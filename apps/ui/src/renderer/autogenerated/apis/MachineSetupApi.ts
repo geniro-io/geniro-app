@@ -22,6 +22,7 @@ import type {
   OwnerClockDto,
   SetupCodeDto,
   SetupPressDto,
+  SyncErased,
   SyncGivenDto,
   UnendedSignInsDto,
 } from '../models/index';
@@ -121,7 +122,7 @@ export class MachineSetupApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async eraseSharedPartsRaw(requestParameters: MachineSetupApiEraseSharedPartsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+    async eraseSharedPartsRaw(requestParameters: MachineSetupApiEraseSharedPartsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SyncErased>> {
         const queryParameters: any = {};
 
         if (requestParameters['access'] != null) {
@@ -148,14 +149,15 @@ export class MachineSetupApi extends runtime.BaseAPI {
             query: queryParameters,
         }, initOverrides);
 
-        return new runtime.VoidApiResponse(response);
+        return new runtime.JSONApiResponse(response);
     }
 
     /**
      * 
      */
-    async eraseSharedParts(requestParameters: MachineSetupApiEraseSharedPartsRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
-        await this.eraseSharedPartsRaw(requestParameters, initOverrides);
+    async eraseSharedParts(requestParameters: MachineSetupApiEraseSharedPartsRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SyncErased> {
+        const response = await this.eraseSharedPartsRaw(requestParameters, initOverrides);
+        return await response.value();
     }
 
     /**

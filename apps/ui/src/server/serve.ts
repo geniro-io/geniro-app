@@ -14,7 +14,11 @@ import {
   askDaemon,
   MAIN_TOKEN_HEADER,
 } from '../main/machine-chats/daemon-json';
-import { readForgotten, readUnended } from '../main/machines/machine-answers';
+import {
+  readErased,
+  readForgotten,
+  readUnended,
+} from '../main/machines/machine-answers';
 import { daemonKeyring } from '../main/machines/own-server/keyring';
 import { SshWay } from '../main/machines/own-server/ssh-way';
 import { AccessKeys } from '../main/remote/access-keys';
@@ -268,12 +272,13 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     signOut: (accessId) => gateway.revokeAccess(accessId),
     nobodyLeft: async () =>
       readForgotten(await askAsMain('DELETE', '/v1/machine-intake/logins')),
-    eraseShared: async (accessId) => {
-      await askAsMain(
-        'DELETE',
-        `/v1/machine-sync/homes${accessId === null ? '' : `?${new URLSearchParams({ access: accessId })}`}`,
-      );
-    },
+    eraseShared: async (accessId) =>
+      readErased(
+        await askAsMain(
+          'DELETE',
+          `/v1/machine-sync/homes${accessId === null ? '' : `?${new URLSearchParams({ access: accessId })}`}`,
+        ),
+      ),
     signedIn: () => gateway.owners(),
   });
   joining.start();

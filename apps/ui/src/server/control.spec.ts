@@ -63,6 +63,7 @@ const control: ServerControl = {
       signIns: {
         left: [],
         unconfirmed: [],
+        unreturned: [],
         othersRemain: false,
         problem: null,
       },

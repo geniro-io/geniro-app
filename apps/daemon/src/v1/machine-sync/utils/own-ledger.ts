@@ -17,8 +17,8 @@ export interface LaidFile {
   pending?: string;
   /** It stood here already as the Mac has it, so it is never taken out. */
   adopted?: boolean;
-  /** The server's own versions put aside, the newest last. */
-  aside: { name: string; exec: boolean }[];
+  /** The server's own versions put aside, each with the rights it had, the newest last. */
+  aside: { name: string; mode: number }[];
 }
 
 export interface LaidValue {
@@ -37,6 +37,8 @@ export interface LaidItem {
 }
 
 export interface LaidSettings {
+  /** There was no such file before Geniro wrote one. */
+  made?: boolean;
   values: Record<string, LaidValue>;
   lists: Record<string, Record<string, LaidItem>>;
   /** The mark of what each Mac gave last, once it was dealt with. */
@@ -53,6 +55,8 @@ export interface LaidPlugins {
   >;
   /** Installed by Geniro, so taken out by it. */
   ours: string[];
+  /** Being installed: found there after a crash, it is Geniro's. */
+  trying?: string;
   /** Added by Geniro. */
   markets: string[];
   failed: Record<string, { at: number; list: string; why: string }>;

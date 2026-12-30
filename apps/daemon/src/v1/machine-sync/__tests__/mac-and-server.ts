@@ -56,10 +56,12 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
+import { MachineReturn } from '../entity/machine-return.entity';
 import { KnowledgePart } from '../parts/knowledge.part';
 import { McpServersPart } from '../parts/mcp-servers.part';
 import { MemoryPart } from '../parts/memory.part';
 import { HomeStores } from '../services/home-stores.service';
+import { SettledReturns } from '../services/settled-returns.service';
 
 export const PROJECT = '0f8fad5b-d9cb-469f-a165-70867728950e';
 export const OTHER_PROJECT = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
@@ -84,6 +86,7 @@ export async function geniro() {
         NodeState,
         Task,
         Project,
+        MachineReturn,
       ],
       allowGlobalContext: true,
       namingStrategy: UnderscoreNamingStrategy,
@@ -174,6 +177,7 @@ export async function geniro() {
         memoryEvents,
       ),
       memoryEvents,
+      new SettledReturns(em),
     ),
     knowledgePart: new KnowledgePart(
       stores,
@@ -185,6 +189,7 @@ export async function geniro() {
         knowledge,
       ),
       knowledgeEvents,
+      new SettledReturns(em),
     ),
     mcp,
     mcpPart: new McpServersPart(stores, mcp.travel),
@@ -203,6 +208,7 @@ export const MACHINE: SyncedMachine = {
   name: 'Dev server',
   projects: [{ id: PROJECT, name: 'Shop' }],
   teams: [],
+  known: { projectIds: [PROJECT], teams: [] },
   chats: 1,
 };
 

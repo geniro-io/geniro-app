@@ -268,25 +268,35 @@ export class CliFilesPart
     void this.reconcileAll();
   }
 
-  override async erase(home: string): Promise<void> {
+  override async erase(home: string): Promise<string[]> {
+    const left: string[] = [];
     await this.inTurn(async () => {
       const laying = await this.open();
       const { doc } = laying;
       const roots = this.roots();
       for (const path of Object.keys(doc.files)) {
-        await this.quietly(() => releaseFile(laying, roots, path, home));
+        const isDone = await this.quietly(() =>
+          releaseFile(laying, roots, path, home),
+        );
+        if (!isDone) {
+          left.push(spotOf(roots, path)?.full ?? path);
+        }
       }
       delete doc.refused[home];
-      for (const { id } of this.settings()) {
-        if (doc.settings[id] !== undefined) {
+      for (const { id, file } of this.settings()) {
+        const laid = doc.settings[id];
+        if (laid !== undefined) {
           await this.takeSettings(doc, home, {
             id,
             mark: '',
             values: {},
             lists: {},
           });
-          delete doc.settings[id].marks[home];
-          delete doc.settings[id].held[home];
+          if ((laid.held[home] ?? []).length > 0) {
+            left.push(file);
+          }
+          delete laid.marks[home];
+          delete laid.held[home];
         }
       }
       for (const laid of Object.values(doc.plugins)) {
@@ -296,6 +306,7 @@ export class CliFilesPart
     });
     // A plugin may take minutes to go, and the Mac waits for the answer.
     void this.reconcileAll();
+    return left.length === 0 ? [] : [named(left)];
   }
 
   async answer(
@@ -550,6 +561,7 @@ export class CliFilesPart
    * out while the Macs' lists stand.
    */
   private async reconcile(own: OwnPlugins): Promise<void> {
+    await this.claimTried(own);
     const laid = (await this.inTurn(() => this.ledger.read())).plugins[own.id];
     if (laid === undefined) {
       return;
@@ -609,17 +621,38 @@ export class CliFilesPart
             now.markets.push(name);
           });
         }
+        await this.amend(own.id, (now) => {
+          now.trying = plugin;
+        });
         await own.install(plugin);
         await this.amend(own.id, (now) => {
           now.ours.push(plugin);
+          delete now.trying;
           delete now.failed[plugin];
         });
       } catch (error) {
         await this.amend(own.id, (now) => {
+          delete now.trying;
           now.failed[plugin] = { at: Date.now(), list, why: wordsOf(error) };
         });
       }
     }
+  }
+
+  /** One whose installing a crash cut off is Geniro's once it stands there. */
+  private async claimTried(own: OwnPlugins): Promise<void> {
+    const { plugins } = await this.inTurn(() => this.ledger.read());
+    const tried = plugins[own.id]?.trying;
+    if (tried === undefined) {
+      return;
+    }
+    const stands = (await own.installed()).plugins.includes(tried);
+    await this.amend(own.id, (now) => {
+      delete now.trying;
+      if (stands) {
+        now.ours.push(tried);
+      }
+    });
   }
 
   private amend(
@@ -660,11 +693,13 @@ export class CliFilesPart
   }
 
   /** One file that cannot be taken out does not keep the rest. */
-  private async quietly(work: () => Promise<void>): Promise<void> {
+  private async quietly(work: () => Promise<void>): Promise<boolean> {
     try {
       await work();
+      return true;
     } catch (error) {
       this.logger.warn(wordsOf(error));
+      return false;
     }
   }
 

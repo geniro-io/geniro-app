@@ -1,10 +1,11 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { atomicWrite } from '../../../../utils/atomic-file';
 import { asRecord } from '../../utils/json-util';
 import type { AgentCommandOptions } from '../adapter.types';
 import {
+  isFileThere,
   type Marketplace,
   OwnFiles,
   OwnPlugins,
@@ -139,6 +140,16 @@ class ClaudeOwnSettings extends OwnSettings {
 
   allowsList(key: string): boolean {
     return LIST_KEYS.includes(key);
+  }
+
+  isThere(): Promise<boolean> {
+    return isFileThere(this.path);
+  }
+
+  async dropEmpty(): Promise<void> {
+    if ((await this.isThere()) && Object.keys(await this.json()).length === 0) {
+      await rm(this.path);
+    }
   }
 
   async current(): Promise<SettingsValues> {

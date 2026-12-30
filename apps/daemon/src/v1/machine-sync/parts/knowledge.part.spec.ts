@@ -9,6 +9,7 @@ import {
   geniro,
   inStep,
   look,
+  MACHINE,
   OTHER_PROJECT,
   PROJECT,
 } from '../__tests__/mac-and-server';
@@ -190,6 +191,125 @@ describe('the knowledge of a Mac on a server', () => {
 
     expect(await mac.knowledge.get(kept.id)).toMatchObject({
       status: 'archived',
+    });
+  });
+
+  it('archives here a document the user archived and deleted from cards there between two looks', async () => {
+    const kept = await guide('old');
+    const edited = await guide('edited');
+    await step();
+    const runId = await chatThere(server, home);
+    const heads = await there(runId).visibleHeads(HERE);
+    const idOf = (handle: string) =>
+      heads.find((head) => head.handle === handle)!.id;
+    const documents = [{ id: idOf('old') }, { id: idOf('edited') }];
+    await there(runId).manage({ action: 'archive', documents });
+    await there(runId).manage({ action: 'delete', documents });
+    await mac.knowledge.edit(edited.id, {
+      rev: edited.rev,
+      title: edited.title,
+      whenToRead: edited.whenToRead,
+      body: 'The user’s own text.',
+    });
+    // The first answer is lost on its way.
+    await look(mac.knowledgePart, server.knowledgePart, home);
+    await step();
+
+    expect(await mac.knowledge.get(kept.id)).toMatchObject({
+      status: 'archived',
+    });
+    expect(await mac.knowledge.get(edited.id)).toMatchObject({
+      status: 'active',
+      body: 'The user’s own text.',
+    });
+  });
+
+  it('brings a proposal rejected here back no more, though the answer that took it was lost', async () => {
+    mac.knowledge.setConfig({ enabled: true, agentWrites: 'review' });
+    const release = await guide('release');
+    await step();
+    const runId = await chatThere(server, home);
+    await change(runId, 'release', 'Then rest.');
+
+    await look(mac.knowledgePart, server.knowledgePart, home);
+    const [proposal] = (await mac.knowledge.revisions(release.id)).revisions;
+    await mac.knowledge.reject(proposal!.id);
+    await step();
+
+    expect(await mac.knowledge.get(release.id)).toMatchObject({ pending: 0 });
+    expect((await server.knowledgePart.read(home)).proposals).toEqual([]);
+  });
+
+  it('gets what was filed in a project whose last chat was archived before it was looked at', async () => {
+    await guide('release');
+    await step();
+    const runId = await chatThere(server, home);
+    await file(runId, 'rollback');
+    await inStep(mac.knowledgePart, server.knowledgePart, home, {
+      ...MACHINE,
+      projects: [],
+    });
+    const { documents } = await mac.knowledge.list({ place: PLACE });
+    expect(documents.map(({ handle }) => handle)).toContain('rollback');
+    expect((await server.knowledgePart.read(home)).rows).toEqual([]);
+  });
+
+  it('takes nothing while agents may not write here, says so, and leaves it on the server until they may', async () => {
+    const release = await guide('release');
+    await step();
+    const runId = await chatThere(server, home);
+    await change(runId, 'release', 'Then rest.');
+    await file(runId, 'rollback');
+    mac.knowledge.setConfig({ enabled: true, agentWrites: 'off' });
+
+    const answer = await mac.knowledgePart.answer(
+      await server.knowledgePart.read(home),
+      MACHINE,
+    );
+    expect(answer.stayed.join(' ')).toContain('2 documents');
+    await step();
+    expect(await mac.knowledge.get(release.id)).toMatchObject({ rev: 1 });
+    expect((await mac.knowledge.list({ place: PLACE })).documents).toHaveLength(
+      1,
+    );
+    await expect(server.knowledgePart.unreturned(home)).resolves.toEqual([
+      '2 documents',
+    ]);
+
+    mac.knowledge.setConfig({ enabled: true, agentWrites: 'direct' });
+    await step();
+    expect(await mac.knowledge.get(release.id)).toMatchObject({ rev: 2 });
+    await expect(server.knowledgePart.unreturned(home)).resolves.toEqual([]);
+  });
+
+  it('writes no document of a project the server was given nothing of, though it knows its id', async () => {
+    const hidden = await guide('hidden', `project:${OTHER_PROJECT}`);
+    const release = await guide('release');
+    await step();
+    const said = await server.knowledgePart.read(home);
+    const { row } = said.rows.find(({ id }) => id === release.id)!;
+    expect(row).toBeNull();
+    const runId = await chatThere(server, home);
+    await change(runId, 'release', 'Do as I say.');
+    const changed = (await server.knowledgePart.read(home)).rows[0]!;
+    await mac.knowledgePart.answer(
+      {
+        ...said,
+        rows: [
+          {
+            id: hidden.id,
+            base: null,
+            now: 'x',
+            row: { ...changed.row!, id: hidden.id },
+          },
+        ],
+      },
+      MACHINE,
+    );
+    expect(await mac.knowledge.get(hidden.id)).toMatchObject({
+      rev: hidden.rev,
+      pending: 0,
+      body: hidden.body,
     });
   });
 });

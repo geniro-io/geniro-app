@@ -32612,6 +32612,25 @@ export interface SweptArchivedDto {
 /**
  * 
  * @export
+ * @interface SyncErased
+ */
+export interface SyncErased {
+    /**
+     * What chats here wrote and a Mac let go has not got, such as "2 notes": it is kept
+     * @type {Array<string>}
+     * @memberof SyncErased
+     */
+    unreturned: Array<string>;
+    /**
+     * What could not be taken out or put back
+     * @type {Array<string>}
+     * @memberof SyncErased
+     */
+    left: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface SyncGivenDto
  */
 export interface SyncGivenDto {

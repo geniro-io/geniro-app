@@ -196,6 +196,8 @@ export interface RemovedMachine {
   signInsProblem: string | null;
   /** Sign-ins the machine answered that it could not erase. */
   notErased: string[];
+  /** What chats there wrote and this Mac has not got: the machine keeps it. */
+  unreturned: string[];
 }
 
 /**

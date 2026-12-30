@@ -58,12 +58,19 @@ export type ServerUnendedSignIn = z.infer<
   typeof unendedSchema
 >['signIns'][number];
 
+/** TWIN: `SyncErasedSchema` in `apps/daemon/src/v1/machine-sync/machine-sync.types.ts`. */
+const erasedSchema = z.object({
+  unreturned: titlesSchema,
+  left: z.array(z.string().max(4_000)).max(50),
+});
+
 /** TWIN: `RemovedMac` in `apps/ui/src/server/connect/joining.ts`. */
 const removedSchema = z.object({
   was: z.boolean(),
   signIns: z.object({
-    left: titlesSchema,
+    left: z.array(z.string().max(4_000)).max(50),
     unconfirmed: signInIdsSchema,
+    unreturned: titlesSchema,
     othersRemain: z.boolean(),
     problem: z.string().max(1_000).nullable(),
   }),
@@ -104,3 +111,7 @@ export const readUnended = (answer: unknown): ServerUnendedSignIn[] =>
 export const readForgotten = (
   answer: unknown,
 ): z.infer<typeof forgottenSchema> => forgottenSchema.parse(answer);
+
+/** Of a server's own daemon, which erased what a Mac shared with its chats there. */
+export const readErased = (answer: unknown): z.infer<typeof erasedSchema> =>
+  erasedSchema.parse(answer);

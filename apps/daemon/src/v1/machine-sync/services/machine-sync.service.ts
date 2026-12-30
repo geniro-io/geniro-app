@@ -375,16 +375,18 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     const em = this.em.fork();
     const runs = await em.find(
       Run,
-      { location: machineLocation(id), archivedAt: null },
-      { fields: ['projectId', 'teamId'] },
+      { location: machineLocation(id) },
+      { fields: ['projectId', 'teamId', 'archivedAt'], filters: false },
     );
-    const places = [
-      ...runs.map(({ projectId, teamId }) => ({
+    const known = [
+      ...runs.map(({ projectId, teamId, archivedAt }) => ({
         projectId,
         teamSlug: librarySlugOf(teamId),
+        isOpen: archivedAt === null,
       })),
-      ...starting,
+      ...[...starting].map((place) => ({ ...place, isOpen: true })),
     ];
+    const places = known.filter(({ isOpen }) => isOpen);
     const projectIds = new Set(places.map(({ projectId }) => projectId));
     const teams = new Set(places.map(({ teamSlug }) => teamSlug));
     return {
@@ -396,6 +398,12 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
         .map((project) => ({ id: project.id, name: project.name }))
         .toSorted((a, b) => a.id.localeCompare(b.id)),
       teams: [...teams].filter((slug) => slug !== null).toSorted(),
+      known: {
+        projectIds: [
+          ...new Set(known.flatMap(({ projectId }) => projectId ?? [])),
+        ],
+        teams: [...new Set(known.flatMap(({ teamSlug }) => teamSlug ?? []))],
+      },
       chats: places.length,
     };
   }

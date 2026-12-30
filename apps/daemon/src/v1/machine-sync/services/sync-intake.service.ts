@@ -3,6 +3,7 @@ import { ConflictException, NotFoundException } from '@packages/common';
 
 import { environment } from '../../../environments';
 import type { SyncedPart } from '../../machines/adapters/synced-part';
+import type { SyncErased } from '../machine-sync.types';
 import { HomeStores } from './home-stores.service';
 import { SYNCED_PARTS } from './machine-sync.service';
 
@@ -25,8 +26,9 @@ export class SyncIntake {
   read(home: string, id: string, access?: string): Promise<unknown> {
     const part = this.find(id);
     return this.inTurn(home, async () => {
+      const store = await this.homes.admit(home);
       if (access !== undefined) {
-        await (await this.homes.open(home)).setFact(ACCESS, access);
+        await store.setFact(ACCESS, access);
       }
       return part.read(home);
     });
@@ -38,21 +40,40 @@ export class SyncIntake {
     return this.inTurn(home, () => part.take(home, checked));
   }
 
-  /** What let a Mac in is taken back: everything it gave goes, and with no `access` everything any of them gave. */
-  async erase(access: string | null): Promise<void> {
+  /**
+   * What let a Mac in is taken back: everything it gave goes, and with no
+   * `access` everything any of them gave. What chats here wrote and it has not
+   * got is put away instead, and is there again once that Mac is let in.
+   */
+  async erase(access: string | null): Promise<SyncErased> {
     this.requireMachine();
+    const erased: SyncErased = { unreturned: [], left: [] };
     for (const home of this.homes.known()) {
       await this.inTurn(home, async () => {
+        const isLeft = this.homes.isLeft(home);
         const store = await this.homes.open(home);
         if (access !== null && (await store.fact(ACCESS)) !== access) {
+          if (isLeft) {
+            await this.homes.leave(home);
+          }
           return;
         }
+        await this.homes.close(home);
+        const unreturned: string[] = [];
+        const left: string[] = [];
         for (const part of this.parts) {
-          await part.erase(home);
+          unreturned.push(...(await part.unreturned(home)));
+          left.push(...(await part.erase(home)));
         }
-        await this.homes.erase(home);
+        erased.unreturned.push(...unreturned);
+        erased.left.push(...left);
+        // Kept with what is left too: by it the next try knows whose it was.
+        await (unreturned.length + left.length === 0
+          ? this.homes.erase(home)
+          : this.homes.leave(home));
       });
     }
+    return erased;
   }
 
   private find(id: string): SyncedPart<unknown, unknown> {

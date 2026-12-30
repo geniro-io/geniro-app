@@ -65,6 +65,8 @@ export interface SignInsLeft {
   left: string[];
   /** Erased here, and the vendor did not say that they ended. */
   unconfirmed: string[];
+  /** What chats here wrote and that Mac has not got: kept for the day it is let in again. */
+  unreturned: string[];
   /** Another Mac is let in, so the sign-ins stay for it. */
   othersRemain: boolean;
   /** Why nothing is known of them. */
@@ -80,6 +82,7 @@ export interface RemovedMac {
 const NOTHING: SignInsLeft = {
   left: [],
   unconfirmed: [],
+  unreturned: [],
   othersRemain: false,
   problem: null,
 };
@@ -101,7 +104,9 @@ export interface JoiningDeps {
   /** No Mac is let in: what they signed this machine in with is erased. */
   nobodyLeft: () => Promise<Pick<SignInsLeft, 'left' | 'unconfirmed'>>;
   /** Erases what the Mac of that access shared with its chats here, or with null what any Mac did. */
-  eraseShared: (accessId: string | null) => Promise<void>;
+  eraseShared: (
+    accessId: string | null,
+  ) => Promise<Pick<SignInsLeft, 'left' | 'unreturned'>>;
   signedIn: () => SignedInOwner[];
 }
 
@@ -269,21 +274,18 @@ export class Joining {
     const was = this.macs().some((mac) => mac.keyId === keyId);
     this.deps.signOut(keyId);
     this.deps.keys.removeMac(keyId);
-    const othersRemain = this.macs().length > 0;
-    const shared = await this.deps
-      .eraseShared(othersRemain ? keyId : null)
-      .then(
-        () => [],
-        () => [SHARED],
-      );
-    if (othersRemain) {
-      return { was, signIns: { ...NOTHING, left: shared, othersRemain } };
+    const { left, unreturned } = await this.deps
+      .eraseShared(this.macs().length > 0 ? keyId : null)
+      .catch(() => ({ left: [SHARED], unreturned: [] }));
+    const shared = { ...NOTHING, left, unreturned };
+    // Asked anew: another Mac may have been let in while that went on.
+    if (this.macs().length > 0) {
+      return { was, signIns: { ...shared, othersRemain: true } };
     }
     const signIns = await this.deps.nobodyLeft().then(
-      (gone) => ({ ...NOTHING, ...gone, left: [...gone.left, ...shared] }),
+      (gone) => ({ ...shared, ...gone, left: [...gone.left, ...left] }),
       (error: unknown) => ({
-        ...NOTHING,
-        left: shared,
+        ...shared,
         problem: error instanceof Error ? error.message : String(error),
       }),
     );

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -119,6 +120,7 @@ function computer() {
       existsSync(at(path)) ? readFileSync(at(path), 'utf8') : null,
     remove: (path: string) => rmSync(at(path), { recursive: true }),
     settings: () => readJson(at('.claude/settings.json')),
+    modeOf: (path: string) => statSync(at(path)).mode & 0o777,
   };
 }
 type Computer = ReturnType<typeof computer>;
@@ -160,9 +162,8 @@ describe('the CLI files a server gets', () => {
     expect(server.text('.claude/CLAUDE.md')).toBe('be brief');
     expect(server.text('.agents/skills/y/SKILL.md')).toBe('y');
     expect(server.text('.cursor/rules/c.mdc')).toBe('c');
-    expect(statSync(server.at('.claude/skills/x/run.sh')).mode & 0o111).toBe(
-      0o111,
-    );
+    expect(server.modeOf('.claude/skills/x/run.sh')).toBe(0o700);
+    expect(server.modeOf('.agents/skills/y/SKILL.md')).toBe(0o600);
     expect(server.text('.claude/projects/p/s.jsonl')).toBeNull();
     expect(server.text('.codex/skills/.system/vendor/SKILL.md')).toBeNull();
     expect((await look(mac.part, server.part, HOME)).gives).toEqual([]);
@@ -190,6 +191,55 @@ describe('the CLI files a server gets', () => {
     expect(server.text('.claude/CLAUDE.md')).toBe("the server's own");
     expect(existsSync(server.at('.claude/skills'))).toBe(false);
   });
+
+  it.each([0o600, 0o640, 0o755])(
+    'puts it back with the rights it had: %o',
+    async (mode) => {
+      const mac = computer();
+      const server = computer();
+      server.put('.claude/CLAUDE.md', "the server's own");
+      chmodSync(server.at('.claude/CLAUDE.md'), mode);
+      mac.put('.claude/CLAUDE.md', "the Mac's");
+      await sync(mac, server);
+      expect(server.modeOf('.claude/CLAUDE.md')).toBe(0o600);
+      await server.part.erase(HOME);
+      expect(server.modeOf('.claude/CLAUDE.md')).toBe(mode);
+    },
+  );
+
+  it('names what it could not put back, and puts it back when asked again', async () => {
+    const mac = computer();
+    const server = computer();
+    server.put('.claude/rules/a.md', "the server's own");
+    mac.put('.claude/rules/a.md', "the Mac's");
+    await sync(mac, server);
+
+    chmodSync(server.at('.claude/rules'), 0o500);
+    await expect(server.part.erase(HOME)).resolves.toEqual([
+      server.at('.claude/rules/a.md'),
+    ]);
+    expect(server.text('.claude/rules/a.md')).toBe("the Mac's");
+
+    chmodSync(server.at('.claude/rules'), 0o700);
+    await expect(server.part.erase(HOME)).resolves.toEqual([]);
+    expect(server.text('.claude/rules/a.md')).toBe("the server's own");
+  });
+
+  it.each([null, '{}'])(
+    'leaves the settings file as it was before the Mac: %s',
+    async (before) => {
+      const mac = computer();
+      const server = computer();
+      if (before !== null) {
+        server.put('.claude/settings.json', before);
+      }
+      mac.put('.claude/settings.json', '{"language":"ru"}');
+      await sync(mac, server);
+      expect(server.settings()).toEqual({ language: 'ru' });
+      await expect(server.part.erase(HOME)).resolves.toEqual([]);
+      expect(server.text('.claude/settings.json')?.trim() ?? null).toBe(before);
+    },
+  );
 
   it('leaves a file changed on the server until the Mac changes its own, and keeps that version', async () => {
     const mac = computer();
@@ -544,6 +594,45 @@ describe('the CLI files a server gets', () => {
       'plugin uninstall good@market',
       'plugin marketplace remove market',
     ]);
+  });
+
+  it('takes out a plugin whose installing a stop cut off', async () => {
+    const mac = computer();
+    const server = computer();
+    mac.put(
+      '.claude/settings.json',
+      JSON.stringify({ enabledPlugins: { 'good@market': true } }),
+    );
+    mac.put(
+      '.claude/plugins/installed_plugins.json',
+      JSON.stringify({ plugins: { 'good@market': [{ scope: 'user' }] } }),
+    );
+    mac.put(
+      '.claude/plugins/known_marketplaces.json',
+      JSON.stringify({
+        market: { source: { source: 'github', repo: 'org/market' } },
+      }),
+    );
+    const save = OwnLedger.prototype.save;
+    const dying = vi
+      .spyOn(OwnLedger.prototype, 'save')
+      .mockImplementation(async function (this: OwnLedger, doc) {
+        if (server.claude.calls.includes('plugin install good@market')) {
+          throw new Error('died');
+        }
+        return save.call(this, doc);
+      });
+    for (const given of (await answerOf(mac, server)).gives) {
+      await server.part.take(HOME, given);
+    }
+    await installsDone(server);
+    dying.mockRestore();
+
+    const restarted = server.start();
+    server.claude.calls.length = 0;
+    await restarted.erase(HOME);
+    await restarted.reconcileAll();
+    expect(server.claude.calls).toContain('plugin uninstall good@market');
   });
 
   it('gives a command no name it would read as an option', async () => {

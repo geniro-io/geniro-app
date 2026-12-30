@@ -50,6 +50,7 @@ const GONE: RemovedMachine = {
   signInsStay: false,
   signInsProblem: null,
   notErased: [],
+  unreturned: [],
 };
 const removeMachine = vi.fn(async () => GONE);
 const openMachine = vi.fn(async () => undefined);
@@ -243,6 +244,19 @@ describe('Settings → Machines', () => {
     const said = document.body.textContent;
     expect(said).toContain('still work by it: GitHub');
     expect(said).toContain(`geniro devices remove ${keyId}`);
+  });
+
+  it('names what chats there wrote and this Mac did not get, and how to get it', async () => {
+    removeMachine.mockResolvedValueOnce({
+      ...GONE,
+      unreturned: ['2 notes', '1 document'],
+    });
+    await show();
+    await choose('Remove');
+    await press('Remove');
+    const said = document.body.textContent;
+    expect(said).toContain('2 notes, 1 document');
+    expect(said).toContain('add Home server again');
   });
 
   it('says that the sign-ins stay where another Mac uses the server', async () => {

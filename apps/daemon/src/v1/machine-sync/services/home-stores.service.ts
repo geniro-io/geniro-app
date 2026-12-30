@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
@@ -17,7 +17,9 @@ import { MemoryService } from '../../memory/services/memory.service';
 import { eraseStore, HomeStore } from './home-store';
 
 const FOLDER = 'homes';
-const FILE = /^([0-9a-f-]{36})\.db$/;
+const FILE = /^([0-9a-f-]{36})\.db(\.left)?$/;
+/** The end of the name of a store whose Mac was let go before it had all of it. */
+const LEFT = '.left';
 
 /** The stores of the Macs whose chats run on this machine, one file each under `homes/`. */
 @Injectable()
@@ -26,6 +28,8 @@ export class HomeStores implements OnModuleDestroy {
   private readonly folder: string;
   private readonly stores = new Map<string, HomeStore>();
   private readonly opening = new Map<string, Promise<HomeStore>>();
+  /** Macs being let go: their chats here write nothing more. */
+  private readonly shut = new Set<string>();
   private readonly listeners = new Set<(geniroId: string) => void>();
 
   constructor(
@@ -42,7 +46,10 @@ export class HomeStores implements OnModuleDestroy {
   /** At boot, before any chat goes on: each one's store is asked for in the midst of a call. */
   async load(): Promise<void> {
     await this.homes.load();
-    for (const geniroId of this.known()) {
+    for (const { geniroId, isLeft } of this.files()) {
+      if (isLeft) {
+        continue;
+      }
       await this.open(geniroId).catch((error: unknown) => {
         this.logger.error(`the store of a Mac did not open: ${String(error)}`);
       });
@@ -75,6 +82,7 @@ export class HomeStores implements OnModuleDestroy {
     if (open !== undefined) {
       return Promise.resolve(open);
     }
+    this.takeUp(geniroId);
     const opening =
       this.opening.get(geniroId) ??
       HomeStore.open(this.pathOf(geniroId), `home-${geniroId}`, this.em, () =>
@@ -89,19 +97,64 @@ export class HomeStores implements OnModuleDestroy {
     return opening;
   }
 
+  /** From now on its chats here read and write nothing; what they were writing is written. */
+  async close(geniroId: string): Promise<void> {
+    this.shut.add(geniroId);
+    const store = await this.open(geniroId);
+    await store.memory.inOrder(() => Promise.resolve());
+    await store.knowledge.inOrder(() => Promise.resolve());
+  }
+
+  /** The Mac is let in again. */
+  admit(geniroId: string): Promise<HomeStore> {
+    this.shut.delete(geniroId);
+    return this.open(geniroId);
+  }
+
   async erase(geniroId: string): Promise<void> {
-    await this.opening.get(geniroId)?.catch(() => undefined);
-    await this.stores.get(geniroId)?.close();
-    this.stores.delete(geniroId);
+    await this.end(geniroId);
     await eraseStore(this.pathOf(geniroId));
   }
 
-  /** Every Mac with a store here. */
+  /** Puts the store away whole, for the day its Mac is let in again. */
+  async leave(geniroId: string): Promise<void> {
+    await this.end(geniroId);
+    const path = this.pathOf(geniroId);
+    renameSync(path, `${path}${LEFT}`);
+  }
+
+  private async end(geniroId: string): Promise<void> {
+    await this.opening.get(geniroId)?.catch(() => undefined);
+    await this.stores.get(geniroId)?.close();
+    this.stores.delete(geniroId);
+  }
+
+  private takeUp(geniroId: string): void {
+    if (this.isLeft(geniroId)) {
+      const path = this.pathOf(geniroId);
+      renameSync(`${path}${LEFT}`, path);
+    }
+  }
+
+  /** Every Mac with a store here, those let go before they had all of it too. */
   known(): string[] {
+    return this.files().map(({ geniroId }) => geniroId);
+  }
+
+  /** Whether its Mac was let go and has not come back. */
+  isLeft(geniroId: string): boolean {
+    const path = this.pathOf(geniroId);
+    return !existsSync(path) && existsSync(`${path}${LEFT}`);
+  }
+
+  private files(): { geniroId: string; isLeft: boolean }[] {
     mkdirSync(this.folder, { recursive: true, mode: 0o700 });
-    return readdirSync(this.folder).flatMap(
-      (name) => FILE.exec(name)?.[1] ?? [],
-    );
+    return readdirSync(this.folder).flatMap((name) => {
+      const [, geniroId, left] = FILE.exec(name) ?? [];
+      return geniroId === undefined
+        ? []
+        : [{ geniroId, isLeft: left !== undefined }];
+    });
   }
 
   private ofRun(runId: string): HomeStore | null {
@@ -111,13 +164,16 @@ export class HomeStores implements OnModuleDestroy {
 
   private isGone(runId: string): boolean {
     const home = this.homes.of(runId);
-    return home !== null && !this.stores.has(home.geniroId);
+    return (
+      home !== null &&
+      (this.shut.has(home.geniroId) || !this.stores.has(home.geniroId))
+    );
   }
 
   /** Never this machine's own store in its stead: what is written there would not reach the Mac. */
   private require(geniroId: string): HomeStore {
     const store = this.stores.get(geniroId);
-    if (store === undefined) {
+    if (store === undefined || this.shut.has(geniroId)) {
       throw new ConflictException(
         'HOME_STORE_MISSING',
         'The memory and the knowledge of the Mac this chat is of are not here',

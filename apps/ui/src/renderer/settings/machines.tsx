@@ -640,6 +640,7 @@ function leftBehind(
     signInsStay,
     signInsProblem,
     notErased,
+    unreturned,
   }: RemovedMachine,
 ): LeftBehind | null {
   const parts: LeftBehind['parts'] = [];
@@ -652,6 +653,12 @@ function leftBehind(
   } else if (signInsLeft) {
     parts.push({
       text: `${name} did not answer, so the sign-ins this Mac gave it may still be there. To erase them, add it again and remove it while it answers.`,
+      command: null,
+    });
+  }
+  if (unreturned.length > 0) {
+    parts.push({
+      text: `Chats on ${name} wrote what this Mac did not get before it was removed: ${unreturned.join(', ')}. It is kept there. To get it, add ${name} again.`,
       command: null,
     });
   }

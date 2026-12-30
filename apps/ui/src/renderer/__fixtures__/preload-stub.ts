@@ -738,6 +738,7 @@ export function createPreloadStub(
         signInsStay: false,
         signInsProblem: null,
         notErased: [],
+        unreturned: [],
       });
     },
     openMachine: () => {

@@ -33,6 +33,8 @@ export async function laySettings(
   const current = await settings.current();
   const change: SettingsChange = { set: {}, add: {}, remove: {} };
   const held: string[] = [];
+  /** Keys that could not be written, each with why. */
+  let refused: Record<string, string> = {};
   const forget: (() => void)[] = [];
   const written: (LaidValue | LaidItem)[] = [];
 
@@ -52,7 +54,11 @@ export async function laySettings(
           if (isDeepStrictEqual(current.values[key], record.laid)) {
             change.set[key] = record.prior;
           }
-          forget.push(() => delete laid.values[key]);
+          forget.push(() => {
+            if (!(key in refused)) {
+              delete laid.values[key];
+            }
+          });
         });
       }
       continue;
@@ -122,10 +128,15 @@ export async function laySettings(
     (part) => Object.keys(part).length > 0,
   );
   if (changes) {
+    if (laid.made === undefined) {
+      laid.made = !(await settings.isThere());
+    }
     await save();
-    const refused = await settings.write(change);
+    refused = await settings.write(change);
     for (const [key, why] of Object.entries(refused)) {
-      delete laid.values[key];
+      if (key in wanted.values) {
+        delete laid.values[key];
+      }
       held.push(`${key} (${why})`);
     }
   }
@@ -135,6 +146,10 @@ export async function laySettings(
   for (const drop of forget) {
     drop();
   }
+  if (laid.made === true && holdsNothing(laid)) {
+    await settings.dropEmpty();
+    delete laid.made;
+  }
   // What one Mac let go of or changed, another may get now: each looks again.
   if (changes) {
     laid.marks = {};
@@ -142,6 +157,12 @@ export async function laySettings(
   laid.marks[home] = wanted.mark;
   laid.held[home] = held;
   await save();
+}
+
+function holdsNothing({ values, lists }: LaidSettings): boolean {
+  return [values, ...Object.values(lists)].every(
+    (kept) => Object.keys(kept).length === 0,
+  );
 }
 
 /** `home` gives it no more: with nobody left, `last` says how it goes. */

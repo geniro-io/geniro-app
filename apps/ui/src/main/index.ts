@@ -63,6 +63,7 @@ import { hideDataFolder } from './key-files';
 import { flushWindowsThen } from './line-measurement-flush';
 import { CodeDoor } from './machine-code/code-door';
 import {
+  askLastLook,
   askMachinePlaces,
   type MachineLinksConfig,
   MachineLinksPush,
@@ -314,6 +315,7 @@ const machines = new MachinesService({
   session: machineWindows,
   windows: machineWindows,
   places: () => askMachinePlaces(supervisor.getHandle()),
+  lastLook: (id) => askLastLook(supervisor.getHandle(), id),
   deviceLabel: DEVICE_LABEL,
   appVersion: app.getVersion(),
   changed: () => {

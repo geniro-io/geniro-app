@@ -90,10 +90,13 @@ function world(machines: Machine[] = [BOX]) {
       signIns: {
         left: [],
         unconfirmed: [],
+        unreturned: [],
         othersRemain: false,
         problem: null,
       },
     } as AccessLeft,
+    /** Looks for what chats there wrote, and what stood when each was taken. */
+    lookedLast: [] as { id: string; isListed: boolean; isReached: boolean }[],
     /** The step that fails. */
     fails: null as Step | null,
     /** The step held until `release`. */
@@ -218,6 +221,13 @@ function world(machines: Machine[] = [BOX]) {
       forget: async (id) => {
         state.paired.delete(id);
       },
+    },
+    lastLook: async (id) => {
+      state.lookedLast.push({
+        id,
+        isListed: state.machines.some((machine) => machine.id === id),
+        isReached: state.openTunnels > 0,
+      });
     },
     windows: {
       open: async ({ id }, _port, signal) => {
@@ -624,6 +634,15 @@ describe('MachinesService', () => {
     expect(state.takenBack).toEqual([{ access: BOX.access, through: null }]);
   });
 
+  it('gets what chats there wrote while the server still lets this Mac in', async () => {
+    const { state, service } = world();
+    await service.open(BOX.id);
+    await service.remove(BOX.id);
+    expect(state.lookedLast).toEqual([
+      { id: BOX.id, isListed: true, isReached: true },
+    ]);
+  });
+
   it('says that the server still trusts this Mac, and the key it kept, instead of a success', async () => {
     const { state, service } = world([{ ...BOX, access: KEYED.access }]);
     state.leaves = {
@@ -645,6 +664,7 @@ describe('MachinesService', () => {
     state.leaves.signIns = {
       left: ['GitHub'],
       unconfirmed: [],
+      unreturned: ['2 notes'],
       othersRemain: false,
       problem: null,
     };
@@ -653,6 +673,7 @@ describe('MachinesService', () => {
       signInsStay: false,
       signInsProblem: null,
       notErased: ['GitHub'],
+      unreturned: ['2 notes'],
     });
     expect(state.commands).toHaveLength(said);
     expect(state.takenBack).toHaveLength(1);

@@ -27,12 +27,6 @@ import {
 } from '../utils/knowledge-travel';
 import { KnowledgeService } from './knowledge.service';
 
-/** What chats on a machine did to the documents they were given, said by that machine. */
-export interface KnowledgeReturned {
-  rows: readonly RowThere<TravellingDocument>[];
-  proposals: readonly TravellingProposal[];
-}
-
 /**
  * This Mac's side of the documents its chats on other machines work with. What
  * comes back stands as an agent's write under the user's own review setting; a
@@ -60,24 +54,26 @@ export class KnowledgeReturns {
 
   /** `where` is the machine's name, for the words the user reads. */
   take(
-    { rows, proposals }: KnowledgeReturned,
+    rows: readonly RowThere<TravellingDocument>[],
     placeKeys: ReadonlySet<string>,
     where: string,
-  ): Promise<RowsReturned & { proposals: string[] }> {
+  ): Promise<RowsReturned> {
     return this.knowledge.inOrder(async () => {
       const taken = new Set<string>();
       const refused = new Set<string>();
-      for (const { id, base, row } of rows) {
-        if (
-          row === null ||
-          row.id !== id ||
-          placeKeyOf(row) !== row.placeKey ||
-          !placeKeys.has(row.placeKey)
-        ) {
+      for (const { id, base, now, row } of rows) {
+        if (!this.knowledge.agentsMayWrite) {
+          refused.add(id);
+          continue;
+        }
+        if (row === null) {
+          if (now === null && base !== null) {
+            await this.archive(id, base, placeKeys);
+          }
           continue;
         }
         const end =
-          this.knowledge.refusalOf(row) === null
+          row.id === id && (await this.mayTake(row, placeKeys))
             ? await this.takeOne(row, base, where)
             : 'refused';
         if (end === 'taken') {
@@ -86,20 +82,67 @@ export class KnowledgeReturns {
           refused.add(id);
         }
       }
+      return { taken, refused };
+    });
+  }
+
+  /** What agents there propose to documents they did not change: `taken` waits for the user here now, or has nothing to wait for. */
+  takeProposals(
+    proposals: readonly TravellingProposal[],
+    placeKeys: ReadonlySet<string>,
+  ): Promise<RowsReturned> {
+    return this.knowledge.inOrder(async () => {
+      const taken = new Set<string>();
+      const refused = new Set<string>();
       const em = this.em.fork();
-      const settled: string[] = [];
       for (const proposal of proposals) {
         const row = await this.documents.getById(proposal.documentId, em);
-        const fits =
-          row !== null &&
-          placeKeys.has(row.placeKey) &&
-          this.knowledge.refusalOf(proposal) === null;
-        if (!fits || (await this.propose(row, proposal, proposal.reason, em))) {
-          settled.push(proposal.id);
-        }
+        // A document deleted here takes its proposals along; any other end leaves one waiting there.
+        const isSettled =
+          row === null ||
+          (this.knowledge.agentsMayWrite &&
+            placeKeys.has(row.placeKey) &&
+            this.knowledge.refusalOf(proposal) === null &&
+            (await this.propose(row, proposal, proposal.reason, em)));
+        (isSettled ? taken : refused).add(proposal.id);
       }
-      return { taken, refused, proposals: settled };
+      return { taken, refused };
     });
+  }
+
+  private async mayTake(
+    row: TravellingDocument,
+    placeKeys: ReadonlySet<string>,
+  ): Promise<boolean> {
+    if (
+      placeKeyOf(row) !== row.placeKey ||
+      !placeKeys.has(row.placeKey) ||
+      this.knowledge.refusalOf(row) !== null
+    ) {
+      return false;
+    }
+    const mine = await this.documents.getById(row.id, this.em.fork());
+    return mine === null || placeKeys.has(mine.placeKey);
+  }
+
+  /** The user deleted it from a card there. Here it is put away, where it can be brought back. */
+  private async archive(
+    id: string,
+    base: string,
+    placeKeys: ReadonlySet<string>,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const mine = await this.documents.getById(id, em);
+    if (
+      mine?.status !== 'active' ||
+      !placeKeys.has(mine.placeKey) ||
+      !saysAsMarked(markedDocument(mine).row, base)
+    ) {
+      return;
+    }
+    mine.status = 'archived';
+    await em.flush();
+    this.knowledge.announce(mine, 'archived');
   }
 
   /** `taken`: this Mac has just that document afterwards; `refused`: it could not be kept here at all. */

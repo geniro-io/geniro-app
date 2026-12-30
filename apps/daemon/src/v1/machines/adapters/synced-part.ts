@@ -10,6 +10,11 @@ export interface SyncedMachine {
   /** The projects of this Mac its chats there are of, and the one about to start. */
   readonly projects: readonly { id: string; name: string }[];
   readonly teams: readonly string[];
+  /** The places of every chat this Mac has or had there, the archived ones too: what was written for one is still taken in. */
+  readonly known: {
+    readonly projectIds: readonly string[];
+    readonly teams: readonly string[];
+  };
   /** How many chats of this Mac's are there, the one about to start among them. */
   readonly chats: number;
 }
@@ -46,8 +51,14 @@ export abstract class SyncedPart<There, Given> {
   abstract read(home: string): Promise<There>;
   /** Done twice, it is done once. */
   abstract take(home: string, given: Given): Promise<void>;
-  /** That Mac works with this machine no more: takes out what lies outside its store, which goes after. */
-  async erase(_home: string): Promise<void> {}
+  /** What chats here wrote and that Mac was not heard to have, in words: "2 notes". */
+  async unreturned(_home: string): Promise<string[]> {
+    return [];
+  }
+  /** That Mac works with this machine no more: takes out what lies outside its store, which goes after. Answers what it could not put back, in words. */
+  async erase(_home: string): Promise<string[]> {
+    return [];
+  }
 
   // On the Mac.
 
@@ -75,6 +86,24 @@ export function inLots<Item>(items: readonly Item[]): Item[][] {
     size += chars;
   }
   return lots;
+}
+
+/** What the machine wrote and this Mac does not take in now, for the user; it stays there. */
+export function waiting(
+  refused: number,
+  one: string,
+  where: string,
+  mayWrite: boolean,
+): string[] {
+  return refused === 0
+    ? []
+    : [
+        `${counted(refused, one)} written by chats there ${refused === 1 ? 'waits' : 'wait'} on ${where}: ${
+          mayWrite
+            ? 'this Mac has no place for it.'
+            : 'agents may not write here now.'
+        }`,
+      ];
 }
 
 /** "1 note", "3 notes". */

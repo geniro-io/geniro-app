@@ -1,8 +1,9 @@
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { asRecord } from '../../utils/json-util';
 import {
+  isFileThere,
   OwnFiles,
   type OwnRoot,
   OwnSettings,
@@ -126,6 +127,21 @@ class CodexOwnSettings extends OwnSettings {
 
   allowsList(): boolean {
     return false;
+  }
+
+  isThere(): Promise<boolean> {
+    return isFileThere(this.path);
+  }
+
+  async dropEmpty(): Promise<void> {
+    const text = await readFile(this.path, 'utf8').catch(() => null);
+    if (text?.trim() === '') {
+      await rm(this.path);
+    }
+  }
+
+  private get path(): string {
+    return join(this.codexHome, CODEX_CONFIG_FILE_NAME);
   }
 
   async current(): Promise<SettingsValues> {

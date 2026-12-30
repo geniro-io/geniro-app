@@ -15,6 +15,7 @@ import { McpServersPart } from './parts/mcp-servers.part';
 import { MemoryPart } from './parts/memory.part';
 import { HomeStores } from './services/home-stores.service';
 import { MachineSync, SYNCED_PARTS } from './services/machine-sync.service';
+import { SettledReturns } from './services/settled-returns.service';
 import { SyncIntake } from './services/sync-intake.service';
 
 const PARTS = [MemoryPart, KnowledgePart, CliFilesPart, McpServersPart];
@@ -34,6 +35,7 @@ const PARTS = [MemoryPart, KnowledgePart, CliFilesPart, McpServersPart];
     DesktopOnlyGuard,
     MainOnlyGuard,
     HomeStores,
+    SettledReturns,
     ...PARTS,
     {
       provide: SYNCED_PARTS,

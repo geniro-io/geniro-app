@@ -22,10 +22,12 @@ import {
   type SyncAnswer,
   type SyncedMachine,
   SyncedPart,
+  waiting,
 } from '../../machines/adapters/synced-part';
 import {
   answerRows,
   GivenRows,
+  isChanged,
   markOf,
   rowGivenSchema,
   rowGoneSchema,
@@ -33,6 +35,7 @@ import {
 } from '../../machines/utils/given-rows';
 import { KNOWLEDGE_SETTINGS } from '../services/home-store';
 import { HomeStores } from '../services/home-stores.service';
+import { SettledReturns } from '../services/settled-returns.service';
 
 const SETTINGS_MARK = 'knowledge-settings-mark';
 
@@ -95,6 +98,7 @@ export class KnowledgePart extends SyncedPart<There, Given> {
     private readonly knowledge: KnowledgeService,
     private readonly returns: KnowledgeReturns,
     private readonly events: KnowledgeEventBus,
+    private readonly settled: SettledReturns,
   ) {
     super();
   }
@@ -146,6 +150,12 @@ export class KnowledgePart extends SyncedPart<There, Given> {
     });
   }
 
+  override async unreturned(home: string): Promise<string[]> {
+    const { rows, proposals } = await this.read(home);
+    const changed = rows.filter(isChanged).length + proposals.length;
+    return changed === 0 ? [] : [counted(changed, 'document')];
+  }
+
   async take(home: string, given: Given): Promise<void> {
     const store = await this.homes.open(home);
     await store.knowledge.inOrder(() =>
@@ -175,16 +185,21 @@ export class KnowledgePart extends SyncedPart<There, Given> {
     there: There,
     machine: SyncedMachine,
   ): Promise<SyncAnswer<Given>> {
-    const places = new Set([
-      placeKeyOf({ projectId: null, teamSlug: null }),
-      ...machine.projects.map(({ id }) =>
-        placeKeyOf({ projectId: id, teamSlug: null }),
-      ),
-      ...machine.teams.map((teamSlug) =>
-        placeKeyOf({ projectId: null, teamSlug }),
-      ),
-    ]);
-    const returned = await this.returns.take(there, places, machine.name);
+    const places = placesOf(
+      machine.projects.map(({ id }) => id),
+      machine.teams,
+    );
+    const known = placesOf(machine.known.projectIds, machine.known.teams);
+    const returned = await this.settled.settle(
+      { geniroId: machine.geniroId, kind: this.id },
+      there.rows.filter(isChanged),
+      (rows) => this.returns.take(rows, known, machine.name),
+    );
+    const proposed = await this.settled.settle(
+      { geniroId: machine.geniroId, kind: 'knowledge-proposal' },
+      there.proposals.map((proposal) => ({ ...proposal, now: proposal.id })),
+      (proposals) => this.returns.takeProposals(proposals, known),
+    );
     const shared = await this.returns.sharedWith(places);
     const { rows, gone } = answerRows(there.rows, shared, returned);
     const settings = {
@@ -204,7 +219,7 @@ export class KnowledgePart extends SyncedPart<There, Given> {
         ? {
             settings: there.settings === mark ? null : { mark, ...settings },
             gone,
-            proposals: returned.proposals,
+            proposals: [...proposed.taken],
           }
         : {}),
       rows: lot,
@@ -212,7 +227,12 @@ export class KnowledgePart extends SyncedPart<There, Given> {
     return {
       gives: lots.filter((given) => markOf(given) !== markOf(nothing)),
       holds: shared.size === 0 ? null : counted(shared.size, 'document'),
-      stayed: [],
+      stayed: waiting(
+        returned.refused.size + proposed.refused.size,
+        'document',
+        machine.name,
+        this.knowledge.agentsMayWrite,
+      ),
     };
   }
 
@@ -220,4 +240,16 @@ export class KnowledgePart extends SyncedPart<There, Given> {
     const listening = this.events.allChanges().subscribe(listener);
     return () => listening.unsubscribe();
   }
+}
+
+/** This Mac's own place with those of the projects and the teams. */
+function placesOf(
+  projectIds: readonly string[],
+  teams: readonly string[],
+): Set<string> {
+  return new Set([
+    placeKeyOf({ projectId: null, teamSlug: null }),
+    ...projectIds.map((projectId) => placeKeyOf({ projectId, teamSlug: null })),
+    ...teams.map((teamSlug) => placeKeyOf({ projectId: null, teamSlug })),
+  ]);
 }

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { Memory } from '../../memory/entity/memory.entity';
 import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
+import { markedMemory } from '../../memory/utils/memory-travel';
 import { Run } from '../../runs/entity/run.entity';
 import {
   agentOf,
@@ -337,5 +339,83 @@ describe('the memory of a Mac on a server', () => {
 
     const { tracks } = await mac.memory.list({});
     expect(tracks).toMatchObject([{ memoryId: day.id, helped: 1 }]);
+  });
+
+  it('takes nothing while memory is off here, says so, and leaves it on the server until it is on', async () => {
+    const day = await note('Release day', PROJECT);
+    await step();
+    const runId = await chatThere(server, home);
+    await save(runId, {});
+    await there(runId).forget(agentOf(runId), day.handle, 'not true', HERE);
+    mac.memory.setConfig({ ...DEFAULT_MEMORY_CONFIG, enabled: false });
+
+    const { stayed } = await mac.memoryPart.answer(
+      await server.memoryPart.read(home),
+      MACHINE,
+    );
+    expect(stayed.join(' ')).toContain('2 notes');
+    await step();
+    expect((await onMac()).map(({ id }) => id)).toEqual([day.id]);
+    await expect(server.memoryPart.unreturned(home)).resolves.toEqual([
+      '2 notes',
+    ]);
+
+    mac.memory.setConfig(DEFAULT_MEMORY_CONFIG);
+    await step();
+    expect((await onMac()).map(({ title }) => title)).toEqual(['Port']);
+    await expect(server.memoryPart.unreturned(home)).resolves.toEqual([]);
+  });
+
+  it('gets what was saved in a project whose last chat was archived before it was looked at', async () => {
+    await note('Shop database', PROJECT);
+    await step();
+    const runId = await chatThere(server, home);
+    const saved = await save(runId, {});
+    await inStep(mac.memoryPart, server.memoryPart, home, {
+      ...MACHINE,
+      projects: [],
+    });
+    expect((await onMac()).map(({ id }) => id)).toContain(saved.id);
+    expect((await server.memoryPart.read(home)).rows).toEqual([]);
+  });
+
+  it('forgets no entry of a project the server was given nothing of, and takes no use from the future', async () => {
+    const hidden = await note('Hidden', OTHER_PROJECT);
+    const day = await note('Release day', PROJECT);
+    await step();
+    const runId = await chatThere(server, home);
+    await save(runId, {
+      handle: day.handle,
+      rev: day.rev,
+      title: 'Release day',
+      body: 'Tuesday.',
+    });
+    const said = await server.memoryPart.read(home);
+    const row = said.rows.find(({ id }) => id === day.id)!.row!;
+    await mac.memoryPart.answer(
+      {
+        ...said,
+        used: [{ id: day.id, at: '2999-01-01T00:00:00.000Z' }],
+        rows: [
+          {
+            id: hidden.id,
+            base: markedMemory(
+              await mac.em.fork().findOneOrFail(Memory, { id: hidden.id }),
+            ).mark,
+            now: 'x',
+            row: { ...row, id: hidden.id, status: 'forgotten' },
+          },
+        ],
+      },
+      MACHINE,
+    );
+    const now = await onMac();
+    expect(now.find(({ id }) => id === hidden.id)).toMatchObject({
+      title: 'Hidden',
+      status: hidden.status,
+      rev: hidden.rev,
+    });
+    const used = now.find(({ id }) => id === day.id)!.lastUsedAt;
+    expect(Date.parse(used!)).toBeLessThanOrEqual(Date.now());
   });
 });

@@ -23,17 +23,19 @@ A chat on a server works with what a chat on the Mac works with (user decision):
 
 - Every Mac has a home of its own there, by its Geniro id: `homes/<id>.db`, an SQLite store run by the same `MemoryService` and `KnowledgeService`. A run a Mac started carries its home and its project there (`RunHomes`), and its tools, index and instructions read that home alone: never the server's own memory, nor another Mac's. Code that reads memory, knowledge or the registry for a run asks `ofRun(runId)`.
 - Only what a chat there may see goes: global entries, and those of a project or team once a chat of it is on that server.
+- What chats there wrote is never lost with a removal: the Mac takes one last look before it goes, and what it has not confirmed by then (`unreturned`) keeps the store, put away as `homes/<id>.db.left` until that Mac is let in again. From the first step of a removal its chats there write nothing more.
 - A Mac that was let go loses its home, and only its own: main names whose access ended (`x-geniro-access`, which the gateway sets and no client may), `DELETE /v1/machine-sync/homes?access=` under `MainOnlyGuard`.
 
 ## Memory and knowledge
 
-- What an agent there wrote is written on the Mac through the same service as an agent's write, so the review setting holds, whatever the server says of who wrote it. An entry changed on both sides keeps the Mac's text; the other stands beside it, a conflict in memory and a proposal in knowledge. A server never deletes on the Mac: a document gone there is archived here.
+- What an agent there wrote is written on the Mac through the same service as an agent's write, by the settings of the Mac as they are now, whatever the server says of who wrote it. What the Mac does not take (memory off, agents may not write) stays on the server and is named. Records are taken for every place a chat of this Mac there ever had, given for those with a chat in the list.
+- A change is decided on the Mac once (`machine_returns`), so a lost answer brings back nothing the user has rejected or deleted since. An entry changed on both sides keeps the Mac's text; the other stands beside it, a conflict in memory and a proposal in knowledge. A server never deletes on the Mac: a document gone there is archived here.
 - Handles stay as they are on both sides: the Mac puts aside a block of numbers for each server (`MemoryHandleBlock`).
 
 ## The CLIs' own files
 
 - One way, Mac to server. What a CLI takes along is its own `OwnFiles` (`agents/adapters/<cli>/<cli>-own-files.ts`): folders, settings by an allowlist, plugins. A setting not on the list never goes; hooks, `env` and credential helpers never get on it.
-- They lie in the CLI's real folders there, which the user's own terminal uses too. The ledger (`cli-files/`) knows every file, key and plugin that was laid and by whom: what stood there is put aside first and comes back; what was changed there is never written over or taken out; two Macs share a file only while its text is the same.
+- They lie in the CLI's real folders there, which the user's own terminal uses too. The ledger (`cli-files/`) knows every file, key and plugin that was laid and by whom: what stood there is put aside first, with its rights, and comes back; what could not be put back is named, stays in the ledger and is tried again by the next removal; what was changed there is never written over or taken out; two Macs share a file only while its text is the same.
 - Nothing is read or written through a link, and a key from the wire names only a place this machine's own adapters list.
 - Plugins are installed by the CLI itself from its marketplaces, in the background (`network-constraints.md` item 5).
 - **A daemon writes into the home folder it runs in.** A spec boots one in a folder of its own (`homeOf` in `boot-daemon.ts`), a stand likewise: never the developer's.

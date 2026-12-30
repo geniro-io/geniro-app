@@ -5,7 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as environments from '../../../environments';
 import type { SyncedPart } from '../../machines/adapters/synced-part';
 import { putServer } from '../../mcp-registry/__tests__/mcp-registry-fixtures';
-import { type Geniro, geniro, MACHINE } from '../__tests__/mac-and-server';
+import { Memory } from '../../memory/entity/memory.entity';
+import {
+  agentOf,
+  chatThere,
+  type Geniro,
+  geniro,
+  MACHINE,
+  PROJECT,
+} from '../__tests__/mac-and-server';
 import { SyncIntake } from './sync-intake.service';
 
 const env = vi.hoisted(() => ({ windowless: true }));
@@ -105,6 +113,65 @@ describe('what Macs share with a machine', () => {
     expect(await macsThere([home])).toEqual([home]);
     await intake.erase('key-after-a-new-line');
     expect(await macsThere([home])).toEqual([]);
+  });
+
+  it('keeps what chats there wrote and the Mac has not got, until that Mac is let in again', async () => {
+    const home = randomUUID();
+    await share(home, 'key');
+    const chat = await chatThere(server, home);
+    const note = {
+      type: 'project' as const,
+      scope: 'project' as const,
+      title: 'Port 5433 is taken',
+      body: 'Use 5434.',
+    };
+    await server.memory.ofRun(chat).save(agentOf(chat), note, {
+      projectId: PROJECT,
+      teamSlug: null,
+    });
+
+    await expect(intake.erase('key')).resolves.toEqual({
+      unreturned: ['1 note'],
+      left: [],
+    });
+    expect(await macsThere([home])).toEqual([]);
+    expect(() =>
+      server.memory
+        .ofRun(chat)
+        .save(
+          agentOf(chat),
+          { ...note, title: 'Written after' },
+          { projectId: PROJECT, teamSlug: null },
+        ),
+    ).toThrow('are not here');
+
+    // Taking it out once more, or another Mac, loses nothing either.
+    await expect(intake.erase('another-key')).resolves.toMatchObject({
+      unreturned: [],
+    });
+    await expect(intake.erase(null)).resolves.toMatchObject({
+      unreturned: ['1 note'],
+    });
+
+    await share(home, 'key-after-coming-back');
+    expect(
+      (
+        await mac.memoryPart.answer(
+          mac.memoryPart.thereSchema.parse(
+            JSON.parse(JSON.stringify(await intake.read(home, 'memory'))),
+          ),
+          MACHINE,
+        )
+      ).stayed,
+    ).toEqual([]);
+    expect(
+      (await mac.em.fork().find(Memory, {})).map(({ title }) => title),
+    ).toContain('Port 5433 is taken');
+    await expect(intake.erase('key-after-coming-back')).resolves.toEqual({
+      unreturned: [],
+      left: [],
+    });
+    expect(server.stores.known()).toEqual([]);
   });
 
   it('is taken in by a machine alone, never by a Mac', async () => {

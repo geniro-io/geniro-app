@@ -81,20 +81,17 @@ export class MemoryReturns {
       const taken = new Set<string>();
       const refused = new Set<string>();
       for (const { id, base, row } of rows) {
-        if (row === null || row.id !== id || !isIn(row, places)) {
+        if (row === null) {
           continue;
         }
-        if (
-          row.status !== 'forgotten' &&
-          this.memory.refusalOfAgent(row) !== null
-        ) {
+        if (row.id !== id || !(await this.mayTake(row, places))) {
           refused.add(id);
         } else if (await this.takeOne(row, base, where)) {
           taken.add(id);
         }
       }
       await this.takeMarks(marks, places);
-      await this.takeUses(used);
+      await this.takeUses(used, places);
       return { taken, refused };
     });
   }
@@ -129,6 +126,24 @@ export class MemoryReturns {
       await em.flush();
       return { first: block.first, last: block.last };
     });
+  }
+
+  /** By the settings and the entry of this Mac as they are now, whatever they were when the chat there wrote. */
+  private async mayTake(
+    row: TravellingMemory,
+    places: MemoryPlaces,
+  ): Promise<boolean> {
+    if (!this.memory.settings.enabled || !isIn(row, places)) {
+      return false;
+    }
+    if (
+      row.status !== 'forgotten' &&
+      this.memory.refusalOfAgent(row) !== null
+    ) {
+      return false;
+    }
+    const mine = await this.memories.getById(row.id, this.em.fork());
+    return mine === null || isIn(mine, places);
   }
 
   /** Whether this Mac has just that text afterwards. */
@@ -305,10 +320,16 @@ export class MemoryReturns {
     }
   }
 
-  private async takeUses(used: MemoryReturned['used']): Promise<void> {
-    const at = new Map(used.map((use) => [use.id, new Date(use.at)]));
+  private async takeUses(
+    used: MemoryReturned['used'],
+    places: MemoryPlaces,
+  ): Promise<void> {
+    const now = Date.now();
+    const at = new Map(
+      used.map((use) => [use.id, new Date(Math.min(Date.parse(use.at), now))]),
+    );
     const rows = await this.memories.getByIds([...at.keys()], this.em.fork());
-    for (const { id, lastUsedAt } of rows) {
+    for (const { id, lastUsedAt } of rows.filter((row) => isIn(row, places))) {
       const use = at.get(id);
       if (use !== undefined && (lastUsedAt === null || use > lastUsedAt)) {
         await this.memories.touch([id], use);

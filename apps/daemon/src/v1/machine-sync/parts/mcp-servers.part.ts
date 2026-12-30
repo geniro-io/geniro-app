@@ -93,11 +93,12 @@ export class McpServersPart extends SyncedPart<There, Given> {
     await this.setGiven(home, [...given.values()]);
   }
 
-  override async erase(home: string): Promise<void> {
+  override async erase(home: string): Promise<string[]> {
     for (const place of await this.given(home)) {
       await this.travel.remove(home, place);
     }
     await this.setGiven(home, []);
+    return [];
   }
 
   async answer(

@@ -1,3 +1,5 @@
+import { lstat } from 'node:fs/promises';
+
 import { z } from 'zod';
 
 /** One file or folder tree of a CLI's own folder that travels to the user's servers. */
@@ -54,8 +56,25 @@ export abstract class OwnSettings {
   abstract allowsList(key: string): boolean;
   /** On the server: what stands there, of the keys it takes. */
   abstract current(): Promise<SettingsValues>;
+  /** On the server: whether the file is there at all. */
+  abstract isThere(): Promise<boolean>;
+  /** On the server: takes the file away when there is nothing in it. */
+  abstract dropEmpty(): Promise<void>;
   /** Answers the keys it could not write, each with why. */
   abstract write(change: SettingsChange): Promise<Record<string, string>>;
+}
+
+/** A link that leads nowhere counts: whoever made it stands there. */
+export function isFileThere(path: string): Promise<boolean> {
+  return lstat(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        return false;
+      }
+      throw error;
+    },
+  );
 }
 
 export interface Marketplace {

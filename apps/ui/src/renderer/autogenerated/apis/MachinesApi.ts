@@ -52,6 +52,10 @@ export interface MachinesApiFindFinishedMachineChatsRequest {
     finishedChatsQueryDto: FinishedChatsQueryDto;
 }
 
+export interface MachinesApiLookAtMachineRequest {
+    machineId: string;
+}
+
 export interface MachinesApiReadChatCopyRequest {
     runId: string;
     copyRequestDto: CopyRequestDto;
@@ -390,6 +394,50 @@ export class MachinesApi extends runtime.BaseAPI {
     async listMachinePlaces(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MachinePlacesDto> {
         const response = await this.listMachinePlacesRaw(initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async lookAtMachineRaw(requestParameters: MachinesApiLookAtMachineRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['machineId'] == null) {
+            throw new runtime.RequiredError(
+                'machineId',
+                'Required parameter "machineId" was null or undefined when calling lookAtMachine().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machines/{machineId}/look`;
+        urlPath = urlPath.replace(`{${"machineId"}}`, encodeURIComponent(String(requestParameters['machineId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async lookAtMachine(requestParameters: MachinesApiLookAtMachineRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.lookAtMachineRaw(requestParameters, initOverrides);
     }
 
     /**

@@ -63,20 +63,23 @@ export async function isThroughLink({ root, path }: Spot): Promise<boolean> {
   return false;
 }
 
+/** No file: a folder, a socket, a link. */
+class SomethingElseThere extends Error {}
+
 /** What stands there, or null. */
 export async function fileThere(
   spot: Spot,
-): Promise<{ data: Buffer; exec: boolean; mark: string } | null> {
+): Promise<{ data: Buffer; mode: number; mark: string } | null> {
   const info = await lstatIfThere(spot.full);
   if (info === null) {
     return null;
   }
   if (!info.isFile()) {
-    throw new Error('something else stands there');
+    throw new SomethingElseThere('something else stands there');
   }
   const data = await readFile(spot.full);
-  const exec = (info.mode & 0o111) !== 0;
-  return { data, exec, mark: fileMark(data, exec) };
+  const mode = info.mode & 0o7777;
+  return { data, mode, mark: fileMark(data, (mode & 0o111) !== 0) };
 }
 
 export interface Laying {
@@ -128,13 +131,14 @@ export async function layFile(
   if (there !== null && (there.mark !== record?.laid || record.adopted)) {
     next.aside.push({
       name: await ledger.putAside(there.data),
-      exec: there.exec,
+      mode: there.mode,
     });
   }
   doc.files[spot.key] = next;
   await makeFolders(doc, dirname(spot.full));
   await ledger.save(doc);
-  await write(spot.full, data, exec);
+  // For the user the agents work as and nobody else on that machine.
+  await write(spot.full, data, exec ? 0o700 : 0o600);
   next.laid = mark;
   delete next.pending;
   await ledger.save(doc);
@@ -142,7 +146,8 @@ export async function layFile(
 
 /**
  * That Mac wants the file no more. Once no Mac does, it goes, and the server's
- * own comes back: only while what stands there is what was laid.
+ * own comes back: only while what stands there is what was laid. It is written
+ * down as gone only after that, so a failure is tried again whole.
  */
 export async function releaseFile(
   { ledger, doc }: Laying,
@@ -154,8 +159,9 @@ export async function releaseFile(
   if (!record?.givers.includes(home)) {
     return;
   }
-  record.givers = record.givers.filter((giver) => giver !== home);
-  if (record.givers.length > 0) {
+  const others = record.givers.filter((giver) => giver !== home);
+  if (others.length > 0) {
+    record.givers = others;
     await ledger.save(doc);
     return;
   }
@@ -163,7 +169,12 @@ export async function releaseFile(
   const restore =
     spot === null || record.adopted || (await isThroughLink(spot))
       ? null
-      : await fileThere(spot).catch(() => null);
+      : await fileThere(spot).catch((error: unknown) => {
+          if (error instanceof SomethingElseThere) {
+            return null;
+          }
+          throw error;
+        });
   let restored: string | null = null;
   if (spot !== null && restore !== null && restore.mark === record.laid) {
     const own = record.aside.at(-1);
@@ -171,7 +182,7 @@ export async function releaseFile(
       await unlink(spot.full);
       await dropEmptyFolders(doc, dirname(spot.full));
     } else {
-      await write(spot.full, await ledger.aside(own.name), own.exec);
+      await write(spot.full, await ledger.aside(own.name), own.mode);
       restored = own.name;
     }
   }
@@ -210,8 +221,8 @@ export async function recover(
   await Promise.all(unused.map((name) => ledger.dropAside(name)));
 }
 
-function write(path: string, data: Buffer, exec: boolean): Promise<void> {
-  return atomicWrite(path, data, { mode: exec ? 0o755 : 0o644 });
+function write(path: string, data: Buffer, mode: number): Promise<void> {
+  return atomicWrite(path, data, { mode });
 }
 
 async function makeFolders(doc: Ledger, folder: string): Promise<void> {

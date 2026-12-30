@@ -53,7 +53,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   MachineIntakeController: 'read giveClock give renew forget unended dismiss',
   MachineKeysController: 'create end load remove',
   MachineSetupController: 'read press giveCode',
-  MachinesController: 'list set',
+  MachinesController: 'list set look',
   McpOAuthCallbackController: 'callback',
   McpRegistryController:
     'list overview add edit remove approve moveServer addToProject setEnabled setCopy setSecrets copySecrets check signIn signInState cancelSignIn signOut setClient discovered matchingCopies move toGlobal setProjectDisabled',

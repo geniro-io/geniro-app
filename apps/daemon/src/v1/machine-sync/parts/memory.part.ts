@@ -8,10 +8,12 @@ import {
   type SyncAnswer,
   type SyncedMachine,
   SyncedPart,
+  waiting,
 } from '../../machines/adapters/synced-part';
 import {
   answerRows,
   GivenRows,
+  isChanged,
   markOf,
   rowGivenSchema,
   rowGoneSchema,
@@ -36,6 +38,7 @@ import {
 } from '../../memory/utils/memory-travel';
 import { type HomeStore, MEMORY_SETTINGS } from '../services/home-store';
 import { HomeStores } from '../services/home-stores.service';
+import { SettledReturns } from '../services/settled-returns.service';
 
 const SETTINGS_MARK = 'memory-settings-mark';
 const USED_THROUGH = 'memory-used-through';
@@ -100,6 +103,7 @@ export class MemoryPart extends SyncedPart<There, Given> {
     private readonly memory: MemoryService,
     private readonly returns: MemoryReturns,
     private readonly events: MemoryEventBus,
+    private readonly settled: SettledReturns,
   ) {
     super();
   }
@@ -149,6 +153,12 @@ export class MemoryPart extends SyncedPart<There, Given> {
     });
   }
 
+  override async unreturned(home: string): Promise<string[]> {
+    const { rows } = await this.read(home);
+    const changed = rows.filter(isChanged).length;
+    return changed === 0 ? [] : [counted(changed, 'note')];
+  }
+
   async take(home: string, given: Given): Promise<void> {
     const store = await this.homes.open(home);
     await store.memory.inOrder(() =>
@@ -179,7 +189,19 @@ export class MemoryPart extends SyncedPart<There, Given> {
       projectIds: new Set(machine.projects.map(({ id }) => id)),
       teamSlugs: new Set(machine.teams),
     };
-    const returned = await this.returns.take(there, places, machine.name);
+    const returned = await this.settled.settle(
+      { geniroId: machine.geniroId, kind: this.id },
+      there.rows.filter(isChanged),
+      (rows) =>
+        this.returns.take(
+          { rows, marks: there.marks, used: there.used },
+          {
+            projectIds: new Set(machine.known.projectIds),
+            teamSlugs: new Set(machine.known.teams),
+          },
+          machine.name,
+        ),
+    );
     const shared = await this.returns.sharedWith(places);
     const { rows, gone } = answerRows(there.rows, shared, returned);
     const settings = {
@@ -217,7 +239,12 @@ export class MemoryPart extends SyncedPart<There, Given> {
     return {
       gives: lots.filter((given) => markOf(given) !== markOf(nothing)),
       holds: shared.size === 0 ? null : counted(shared.size, 'note'),
-      stayed: [],
+      stayed: waiting(
+        returned.refused.size,
+        'note',
+        machine.name,
+        this.memory.settings.enabled,
+      ),
     };
   }
 

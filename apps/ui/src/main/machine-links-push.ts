@@ -76,3 +76,25 @@ export async function askMachinePlaces(
     return null;
   }
 }
+
+/** Long enough for a full look at a slow server; what it did not bring stays kept there. */
+const LAST_LOOK_MS = 30_000;
+
+/** Never throws: the machine is removed either way, and says itself what this Mac has not got. */
+export async function askLastLook(
+  handle: DaemonHandle | null,
+  machineId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  if (handle === null) {
+    return;
+  }
+  await fetchImpl(
+    `http://${handle.host}:${handle.port}/v1/machines/${encodeURIComponent(machineId)}/look`,
+    {
+      method: 'POST',
+      headers: { authorization: `Bearer ${handle.token}` },
+      signal: AbortSignal.timeout(LAST_LOOK_MS),
+    },
+  ).catch(() => undefined);
+}

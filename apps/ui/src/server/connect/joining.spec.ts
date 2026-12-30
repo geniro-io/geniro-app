@@ -30,6 +30,7 @@ let erased: number;
 let eraseFails: boolean;
 let sharedErased: (string | null)[];
 let erasing: Promise<void> | null;
+let sharedBeing: Promise<void> | null;
 let owners: SignedInOwner[];
 
 const allowed = () => {
@@ -88,6 +89,7 @@ beforeEach(async () => {
   eraseFails = false;
   sharedErased = [];
   erasing = null;
+  sharedBeing = null;
   owners = [];
   refuses = 'nothing';
   const identity = JSON.stringify({
@@ -129,6 +131,8 @@ beforeEach(async () => {
         throw new Error('Geniro is starting.');
       }
       sharedErased.push(id);
+      await sharedBeing;
+      return { left: [], unreturned: ['2 notes'] };
     },
     signedIn: () => owners,
   });
@@ -288,6 +292,7 @@ describe('a line of this server', () => {
       signIns: {
         left: ['its memory, skills and MCP keys'],
         unconfirmed: [],
+        unreturned: [],
         othersRemain: false,
         problem: 'Geniro is starting.',
       },
@@ -299,6 +304,7 @@ describe('a line of this server', () => {
       signIns: {
         left: ['GitHub'],
         unconfirmed: ['Codex'],
+        unreturned: ['2 notes'],
         othersRemain: false,
         problem: null,
       },
@@ -362,6 +368,22 @@ describe('a line of this server', () => {
     expect(erased).toBe(0);
   });
 
+  it('leaves the sign-ins to a Mac let in while what the last one shared is erased', async () => {
+    const gone = await lettingIn(MACS_KEY, 'Geniro on Ann');
+    let release = (): void => undefined;
+    sharedBeing = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const removed = joining.remove(gone);
+    await vi.waitFor(() => expect(sharedErased).toEqual([null]));
+    await lettingIn(OTHER_KEY, 'Work Mac');
+    release();
+    await expect(removed).resolves.toMatchObject({
+      signIns: { othersRemain: true, unreturned: ['2 notes'] },
+    });
+    expect(erased).toBe(0);
+  });
+
   it('judges who is left only when its turn comes, behind an erase under way', async () => {
     const gone = await lettingIn(MACS_KEY, 'Geniro on Ann');
     let release = (): void => undefined;
@@ -371,6 +393,7 @@ describe('a line of this server', () => {
     erasing = held;
     const first = joining.remove(gone);
     const again = joining.remove(gone);
+    await vi.waitFor(() => expect(erased).toBe(1));
     await lettingIn(OTHER_KEY, 'Work Mac');
     release();
     await first;

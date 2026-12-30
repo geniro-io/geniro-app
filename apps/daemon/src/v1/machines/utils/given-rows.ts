@@ -68,8 +68,13 @@ export interface MarkedRow<Row> {
 export interface RowsReturned {
   /** The Mac now has them as they stood there. */
   taken: ReadonlySet<string>;
-  /** Not to be had on the Mac, and left where they are. */
+  /** Not to be had on the Mac now, and left where they are. */
   refused: ReadonlySet<string>;
+}
+
+/** Whether the Mac has not heard of how the row stands there: written, changed or deleted since it was given. */
+export function isChanged({ base, now, row }: RowThere<unknown>): boolean {
+  return row !== null || (now === null && base !== null);
 }
 
 /** A short name for a value, alike for equal values. */

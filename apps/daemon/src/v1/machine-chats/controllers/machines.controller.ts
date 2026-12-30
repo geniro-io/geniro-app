@@ -11,7 +11,9 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { MainOnlyGuard } from '../../../auth/main-only.guard';
+import { MachineSync } from '../../machine-sync/services/machine-sync.service';
 import type { BroughtCode, MachinePlaces } from '../../machines/machines.types';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import {
@@ -32,6 +34,7 @@ export class MachinesController {
   constructor(
     private readonly links: MachineLinks,
     private readonly code: MachineCodeService,
+    private readonly sync: MachineSync,
   ) {}
 
   @Get()
@@ -50,6 +53,15 @@ export class MachinesController {
   set(@Body() body: MachineLinksConfigDto): MachinePlaces {
     this.links.set(body);
     return this.links.places();
+  }
+
+  /** Brings the two in step now, and answers once they are or cannot be. */
+  @Post(':machineId/look')
+  @UseGuards(DesktopOnlyGuard)
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'lookAtMachine' })
+  look(@Param('machineId') machineId: string): Promise<void> {
+    return this.sync.again(machineId);
   }
 
   /** What the agent did there, onto a branch of this Mac and into the folder the chat was started in. */

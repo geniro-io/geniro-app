@@ -39,6 +39,8 @@ export interface MachinesDeps extends ConnectionHost {
   providers: MachineProviders;
   /** What the daemon says of each machine now; null when it does not answer. */
   places: () => Promise<readonly { location: string; state: string }[] | null>;
+  /** Has the daemon bring what chats there wrote, while the machine still lets this Mac in. */
+  lastLook: (machineId: string) => Promise<void>;
   windows: {
     open: (
       machine: Machine,
@@ -250,6 +252,9 @@ export class MachinesService {
 
   async remove(id: string): Promise<RemovedMachine> {
     const machine = this.deps.machines().find((known) => known.id === id);
+    if (machine !== undefined) {
+      await this.deps.lastLook(id);
+    }
     const leaving = this.leavingOf(id);
     leaving.abort(new Error(REMOVED));
     const ended = this.drop(id, REMOVED);
@@ -281,6 +286,7 @@ export class MachinesService {
       signInsStay: signIns?.othersRemain ?? false,
       signInsProblem: signIns?.problem ?? null,
       notErased: signIns?.left ?? [],
+      unreturned: signIns?.unreturned ?? [],
     };
   }
 

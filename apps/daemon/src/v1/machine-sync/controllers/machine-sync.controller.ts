@@ -17,12 +17,13 @@ import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { MainOnlyGuard } from '../../../auth/main-only.guard';
 import { ACCESS_ID_HEADER } from '../../../auth/remote-marker';
 import {
+  SyncErasedDto,
   SyncEraseDto,
   SyncGivenDto,
   SyncPlaceDto,
   SyncThereDto,
 } from '../dto/machine-sync.dto';
-import type { SyncThere } from '../machine-sync.types';
+import type { SyncErased, SyncThere } from '../machine-sync.types';
 import { SyncIntake } from '../services/sync-intake.service';
 
 /** What a Mac of the owner's shares with its chats on this machine. A Mac refuses all of it. */
@@ -56,9 +57,9 @@ export class MachineSyncController {
   /** Only the service here knows who is let in. Without `access` nobody is any more, and all of it goes. */
   @Delete()
   @UseGuards(MainOnlyGuard)
-  @HttpCode(204)
   @ApiOperation({ operationId: 'eraseSharedParts' })
-  erase(@Query() { access }: SyncEraseDto): Promise<void> {
+  @ZodResponse({ status: 200, type: SyncErasedDto })
+  erase(@Query() { access }: SyncEraseDto): Promise<SyncErased> {
     return this.intake.erase(access ?? null);
   }
 }

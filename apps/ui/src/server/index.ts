@@ -271,7 +271,7 @@ End it ${endUrl === null ? endWhere : `at ${endUrl}`}, then: geniro devices done
 
 /** What the owner has to know of the sign-ins that did not go, and what to do. */
 function signInsText(
-  { left, othersRemain, problem }: SignInsLeft,
+  { left, unreturned, othersRemain, problem }: SignInsLeft,
   id: string,
 ): string {
   const kept = [
@@ -286,6 +286,11 @@ function signInsText(
       : [`Not erased here, so agents still work by it: ${left.join(', ')}.`]),
   ];
   return [
+    ...(unreturned.length === 0
+      ? []
+      : [
+          `Chats here wrote what this Mac has not got: ${unreturned.join(', ')}. It is kept here, and goes to the Mac once it is let in again.`,
+        ]),
     ...kept,
     ...(problem === null && left.length === 0
       ? []

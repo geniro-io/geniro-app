@@ -2280,6 +2280,7 @@ export function AgentConnections({
     return null;
   }
   const scope = { agent: member.agent, configDir: member.configDir };
+  const listing = mcpByScope.get(mcpScopeKey(scope));
   return (
     <McpDialogButton
       title={`Connections — ${agent.name}`}
@@ -2304,8 +2305,13 @@ export function AgentConnections({
           />
         ) : undefined
       }
-      listing={mcpByScope.get(mcpScopeKey(scope))}
+      listing={listing}
       registry={mcpRegistryFor?.(scope)}
+      switches={{
+        of: 'app',
+        app: agentShortName(identities, member.agent),
+        reach: listing?.toggleReach ?? null,
+      }}
       loading={mcpLoading}
       onRefresh={onRefreshMcp}
       onSetEnabled={

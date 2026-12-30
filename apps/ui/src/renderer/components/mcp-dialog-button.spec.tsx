@@ -49,6 +49,46 @@ const trigger = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[aria-label="Connections"]')!;
 
 describe('McpDialogButton', () => {
+  it('leads from one agent’s switches to the ones for every agent, only where there are some', () => {
+    const onOpenChange = vi.fn();
+    const window_ = (offered: boolean) => (
+      <McpDialogButton
+        title="Connections"
+        open
+        onOpenChange={onOpenChange}
+        listing={listing(['claude.ai Gmail'])}
+        loading={false}
+        onSetEnabled={vi.fn()}
+        switches={{ of: 'agent' }}
+        registry={{
+          servers: [],
+          disabled: [],
+          warning: null,
+          ...(offered
+            ? {
+                accountConnections: {
+                  agent: 'claude',
+                  names: [],
+                  allPrefix: null,
+                },
+              }
+            : {}),
+        }}
+      />
+    );
+    const link = (el: HTMLElement): HTMLButtonElement | null =>
+      el.querySelector('[data-slot="mcp-switch-scope"] button');
+    expect(link(render(window_(false)))).toBeNull();
+    act(() => root!.unmount());
+
+    const press = link(render(window_(true)))!;
+    act(() => press.click());
+
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(window.location.hash).toBe('#/mcp');
+    window.location.hash = '';
+  });
+
   it('asks the OWNER to open it, and stops the press reaching the row', () => {
     // The trigger sits inside rows that are (or may become) activatable, and
     // the open state is the owner's — the Agents panel keeps one open at a time

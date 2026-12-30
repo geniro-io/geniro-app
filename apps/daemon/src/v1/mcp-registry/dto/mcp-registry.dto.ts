@@ -2,6 +2,9 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import {
+  AccountConnectionsQuerySchema,
+  AccountConnectionsSchema,
+  AccountConnectionSwitchSchema,
   McpDiscoveredListSchema,
   McpDiscoverRequestSchema,
   McpMatchingCopiesRequestSchema,
@@ -109,4 +112,16 @@ export class McpMatchingCopiesDto extends createZodDto(
 
 export class McpOAuthCallbackQueryDto extends createZodDto(
   McpOAuthCallbackQuerySchema,
+) {}
+
+export class AccountConnectionsDto extends createZodDto(
+  AccountConnectionsSchema,
+) {}
+
+export class AccountConnectionsQueryDto extends createZodDto(
+  AccountConnectionsQuerySchema,
+) {}
+
+export class AccountConnectionSwitchDto extends createZodDto(
+  AccountConnectionSwitchSchema,
 ) {}

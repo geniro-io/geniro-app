@@ -12,6 +12,7 @@ import type {
   AgentStepServersInput,
 } from '../../agents/adapters/adapter.types';
 import type { SideSpend } from '../../agents/chat.types';
+import type { AccountConnections } from '../../agents/services/account-connections.service';
 import type { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -84,6 +85,7 @@ describe('PluginStepsService', () => {
   let spend: SideSpend[];
   let tokens: CallTokenRegistry;
   let folder: string;
+  let off: string[];
   let steps: PluginStepsService;
 
   beforeEach(() => {
@@ -92,6 +94,7 @@ describe('PluginStepsService', () => {
     asked = [];
     looked = [];
     signedOut = false;
+    off = [];
     spent = null;
     registry = { status: 'ready', detail: null, offered: true };
     listed = new Map([['claude.ai Slack', { target: SLACK_URL }]]);
@@ -167,6 +170,9 @@ describe('PluginStepsService', () => {
       {
         listedTargetsOf: async () => listed,
       } as unknown as AgentMcpService,
+      {
+        isOff: (_agent: string, name: string) => off.includes(name),
+      } as unknown as AccountConnections,
       { port: 47615 } as RuntimeInfo,
     );
   });
@@ -331,6 +337,22 @@ describe('PluginStepsService', () => {
       ]).toEqual([left]);
     },
   );
+
+  it('reads the other source when a connector is off for every agent, and says where to turn it on', async () => {
+    const snapshot = await steps.look(PLUGIN);
+    off = ['claude.ai Slack'];
+
+    expect(await run(snapshot)).toMatchObject({
+      data: { items: [] },
+      missed: [
+        {
+          text: expect.stringContaining('off for every agent') as string,
+          action: 'mcp',
+        },
+      ],
+    });
+    expect(asked.at(-1)!.input.own).toEqual([]);
+  });
 
   it.each([
     ['its bare name', 'qa-reminders'],

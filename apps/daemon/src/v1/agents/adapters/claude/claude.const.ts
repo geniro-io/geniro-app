@@ -840,6 +840,14 @@ export const CLAUDE_DENIED_MCP_SERVERS_KEY = 'deniedMcpServers';
 /** The field of each {@link CLAUDE_DENIED_MCP_SERVERS_KEY} entry that names the server. */
 export const CLAUDE_DENIED_MCP_SERVER_NAME_FIELD = 'serverName';
 
+/**
+ * The `--settings` key that keeps every claude.ai connector out of a turn, one
+ * connected later included; any settings source saying `true` wins. MEASURED on
+ * 2.1.354 with `mcp_status` before any model call: ten connectors without it,
+ * none with it, and every other server unchanged.
+ */
+export const CLAUDE_DISABLE_CONNECTORS_KEY = 'disableClaudeAiConnectors';
+
 /** The `--settings` key listing the only MCP servers a turn may load. */
 export const CLAUDE_ALLOWED_MCP_SERVERS_KEY = 'allowedMcpServers';
 

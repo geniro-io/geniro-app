@@ -276,6 +276,7 @@ export function useMemberRegistryServers(
           scope,
           servers: list.servers,
           projectDisabled: list.projectDisabled,
+          accountConnections: list.accountConnections,
           unavailableReason: null,
         });
       }
@@ -325,16 +326,39 @@ export function useMemberRegistryServers(
     [api, read],
   );
 
+  const turnOnForEveryAgent = useLatestCallback(
+    (agent: CliKind, name: string): void => {
+      if (api === null) {
+        return;
+      }
+      void api
+        .switchAccountConnection({
+          accountConnectionSwitchDto: { agent, name, off: false },
+        })
+        .then(() => read())
+        .catch((err: unknown) =>
+          setAnswered((held) => ({
+            ...held,
+            unavailableReason: describeDaemonError(err),
+          })),
+        );
+    },
+    [api, read],
+  );
+
   return answered.scope === scope
     ? {
         servers: answered.servers,
         projectDisabled: answered.projectDisabled ?? [],
+        accountConnections: answered.accountConnections,
         unavailableReason: answered.unavailableReason,
         turnOnEverywhere,
+        turnOnForEveryAgent,
       }
     : {
         servers: [] as readonly McpRegistryServer[],
         unavailableReason: null,
         turnOnEverywhere,
+        turnOnForEveryAgent,
       };
 }

@@ -77,6 +77,7 @@ export function MemberMcpRow({
               registry={registry}
               loading={mcp.loading}
               hint={hint}
+              switches={{ of: 'agent' }}
               onRefresh={mcp.refresh}
               {...actions}
             />
@@ -86,6 +87,7 @@ export function MemberMcpRow({
               ariaLabel="Servers this agent loads"
               listing={mcp.listing}
               disabled={mcpDisabled}
+              accountConnections={registry?.accountConnections}
               {...allowList}
             />
           ) : null}

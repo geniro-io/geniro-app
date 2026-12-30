@@ -136,6 +136,64 @@ function countOf(el: HTMLElement, group: string): string | null {
   );
 }
 
+describe('McpSection — off for every agent', () => {
+  const windowOf = (
+    accountConnections: { names: string[]; allPrefix: string | null },
+    onTurnOnForEveryAgent = vi.fn(),
+  ) => {
+    const onSetEnabled = vi.fn();
+    const el = render({
+      listing: listing(
+        { name: 'claude.ai Gmail', status: 'needs_auth' },
+        { name: 'claude.ai Slack' },
+        { name: 'codegraph' },
+      ),
+      loading: false,
+      onSetEnabled,
+      onSignIn: vi.fn(),
+      registry: registryWith(new Map(), {
+        accountConnections: { agent: 'claude', ...accountConnections },
+        onTurnOnForEveryAgent,
+      }),
+    });
+    return { el, onSetEnabled, onTurnOnForEveryAgent };
+  };
+  const switchOf = (el: HTMLElement, name: string): HTMLButtonElement =>
+    rowOf(el, name).querySelector('[role="switch"]')!;
+
+  it('asks before one is turned on, then turns it on for every agent and not for this one alone', () => {
+    const { el, onSetEnabled, onTurnOnForEveryAgent } = windowOf({
+      names: ['claude.ai Gmail'],
+      allPrefix: null,
+    });
+    const row = rowOf(el, 'claude.ai Gmail');
+    expect(row.dataset.bucket).toBe('off');
+    expect(row.textContent).toContain('Off for every agent');
+    expect(buttonNamed(row, 'Sign in')).toBeUndefined();
+    expect(switchOf(el, 'claude.ai Slack').getAttribute('aria-checked')).toBe(
+      'true',
+    );
+
+    press(switchOf(el, 'claude.ai Gmail'));
+    expect(onTurnOnForEveryAgent).not.toHaveBeenCalled();
+    press(buttonNamed(document.body, 'Turn on'));
+
+    expect(onTurnOnForEveryAgent).toHaveBeenCalledExactlyOnceWith(
+      'claude.ai Gmail',
+    );
+    expect(onSetEnabled).not.toHaveBeenCalled();
+  });
+
+  it('locks every one while the whole account is off, and leaves the agent app’s own servers alone', () => {
+    const { el } = windowOf({ names: [], allPrefix: 'claude.ai ' });
+
+    expect(switchOf(el, 'claude.ai Gmail').disabled).toBe(true);
+    expect(switchOf(el, 'claude.ai Slack').disabled).toBe(true);
+    expect(switchOf(el, 'codegraph').disabled).toBe(false);
+    expect(countOf(el, 'Off')).toBe('2');
+  });
+});
+
 describe('McpSection — the counts', () => {
   it('counts a Geniro server that failed to connect as needing the user, unless the member has it switched off', () => {
     const failed = aRegistryServer({

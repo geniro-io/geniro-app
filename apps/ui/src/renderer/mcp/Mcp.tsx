@@ -51,6 +51,7 @@ import {
 } from '../settings/use-mcp-registry-controller';
 import { useProjectMcpSwitches } from '../settings/use-project-mcp-switches';
 import { ProjectDot } from '../teams/project-mark';
+import { AccountConnections, shownConnections } from './account-connections';
 import {
   groupsOf,
   needingYouIn,
@@ -60,11 +61,16 @@ import {
   projectViewOf,
 } from './mcp-groups';
 import { ConnectionsHeaderActions } from './mcp-header';
+import {
+  type AccountConnectionsApi,
+  useAccountConnections,
+} from './use-account-connections';
 import { useHeldPlaces } from './use-held-places';
 import type { McpOverviewProject, McpOverviewStore } from './use-mcp-overview';
 import { WorksIn } from './works-in';
 
 export type McpPageClient = McpPlaceToolsClient &
+  AccountConnectionsApi &
   Pick<McpRegistryApi, 'setProjectMcpRegistryDisabled'>;
 
 /** A list this short is read at a glance, so it offers no search. */
@@ -132,6 +138,7 @@ export function Mcp({
     refresh: store.refresh,
   });
   const { disabledIn } = switches;
+  const accounts = useAccountConnections({ api, client });
   const projects = useMemo(
     () =>
       stored.map((project) => ({
@@ -360,10 +367,21 @@ export function Mcp({
       />
     );
 
-  const shownError = error ?? switches.error ?? controller.error;
+  const shownError =
+    error ?? switches.error ?? accounts.error ?? controller.error;
+  const ofAccounts =
+    current === null
+      ? (accounts.list?.accounts.flatMap((account) => account.connections) ??
+        [])
+      : [];
   const noMatch =
     needle !== '' &&
-    (view === null ? !all.some(matches) : own.length + shared.length === 0);
+    (view === null
+      ? !all.some(matches) &&
+        !accounts.list?.accounts.some(
+          (account) => shownConnections(account, needle).length > 0,
+        )
+      : own.length + shared.length === 0);
   const words =
     current === null || view === null
       ? null
@@ -380,7 +398,8 @@ export function Mcp({
         ).length;
 
   const checkable = onScreen.length > 0 && api !== null;
-  const offersSearch = all.length >= SEARCH_FROM || search !== '';
+  const offersSearch =
+    all.length + ofAccounts.length >= SEARCH_FROM || search !== '';
   const searchUnder =
     offersSearch && narrowHeader && (searchOpen || search !== '');
 
@@ -428,7 +447,14 @@ export function Mcp({
               onAdd={tools.openAdd}
               onBringIn={tools.openMove}
               onCheckAll={
-                checkable ? () => controller.recheck(onScreen) : undefined
+                checkable
+                  ? () => {
+                      controller.recheck(onScreen);
+                      if (current === null) {
+                        accounts.ask();
+                      }
+                    }
+                  : undefined
               }
             />
           )
@@ -462,6 +488,7 @@ export function Mcp({
               onDismiss={() => {
                 setError(null);
                 switches.clearError();
+                accounts.clearError();
                 controller.setError(null);
               }}
             />
@@ -526,7 +553,11 @@ export function Mcp({
               ) : servers.length === 0 ? (
                 <EmptyState
                   icon={<Plug />}
-                  heading="No connections yet"
+                  heading={
+                    ofAccounts.length === 0
+                      ? 'No connections yet'
+                      : 'No connections in Geniro yet'
+                  }
                   className="py-[64px]"
                   actions={
                     !remote &&
@@ -601,6 +632,15 @@ export function Mcp({
                     </SettingsGroup>
                   ))}
                 </>
+              )}
+              {current !== null || noMatch || accounts.list === null ? null : (
+                <AccountConnections
+                  list={accounts.list}
+                  needle={needle}
+                  servers={all}
+                  set={accounts.set}
+                  ask={accounts.ask}
+                />
               )}
               {discovered === null || (remote && current !== null) ? null : (
                 <McpCliBanner

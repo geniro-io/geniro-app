@@ -33,6 +33,7 @@ import {
 import { mcpMismatchNotice } from '../utils/mcp-mismatch-notice';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
+import { AccountConnections } from './account-connections.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AgentVersionService } from './agent-version.service';
@@ -48,6 +49,9 @@ import { ProcessRegistry } from './process-registry';
  * what re-reads health, per this feature's design.
  */
 const DEFAULT_MCP_TTL_MS = 5 * 60_000;
+
+/** How far back a reading still says what the account has connected. */
+const ACCOUNT_READING_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
 
 /**
  * How long a listing request will wait for a cold dial before answering
@@ -262,8 +266,10 @@ export interface AgentMcpListedTarget {
   transport: AgentMcpServer['transport'];
 }
 
-/** Constructor options — test seams, not user config. */
+/** Constructor options: test seams, and the optional collaborators. */
 export interface AgentMcpServiceOptions {
+  /** What is off for every agent; absent, nothing is. */
+  accounts?: AccountConnections;
   /** How long a cached listing stays fresh. */
   ttlMs?: number;
   /** Clock (test seam). */
@@ -320,6 +326,7 @@ export class AgentMcpService {
   private readonly now: () => number;
   private readonly resolveVersionFn: AgentVersionService['resolve'];
   private readonly folderlessDirPath: string;
+  private readonly accounts: AccountConnections | null;
   private readonly cache = new Map<string, CacheEntry>();
   /** Each dial still running, with the config epoch it read under. */
   private readonly inFlight = new Map<
@@ -366,6 +373,101 @@ export class AgentMcpService {
       options.resolveVersionFn ??
       ((kind, opts) => versions.resolve(kind, opts));
     this.folderlessDirPath = options.folderlessDir ?? folderlessDirPath();
+    this.accounts = options.accounts ?? null;
+  }
+
+  /** Whether `name` is an account connection off for every agent, which no turn loads. */
+  isOffEverywhere(agent: AgentKind, name: string): boolean {
+    return this.accounts?.isOff(agent, name) ?? false;
+  }
+
+  /**
+   * The account connections this CLI's readings name, and whether there is any
+   * reading at all; never dials. A connection belongs to the account, whatever
+   * folder it was read in, and a turn that ran with one switched off does not
+   * name it, so every reading of the last {@link ACCOUNT_READING_MAX_AGE_MS}
+   * counts, the newest first; the CLI's own listing is complete, so it leaves
+   * out what is older under its profile. `configDir` narrows it to one
+   * profile; absent, every profile answers.
+   */
+  knownAccountConnections(
+    agent: AgentKind,
+    configDir?: string | null,
+  ): { connections: AgentMcpServer[]; read: boolean } {
+    const oldest = this.now() - ACCOUNT_READING_MAX_AGE_MS;
+    const listedAt = new Map<string | null, number>();
+    const listings = [...this.cache].flatMap(([key, entry]) => {
+      const { agent: keyAgent, configDir: profile } = parseKey(key);
+      if (keyAgent !== agent) {
+        return [];
+      }
+      listedAt.set(
+        profile,
+        Math.max(listedAt.get(profile) ?? 0, entry.fetchedAt),
+      );
+      return [{ profile, at: entry.fetchedAt, servers: entry.servers }];
+    });
+    const readings = [
+      ...listings,
+      ...this.harvest.readingsOf(agent).map((report) => ({
+        profile: report.configDir,
+        at: report.harvestedAt,
+        servers: report.servers,
+      })),
+    ]
+      .filter(
+        ({ profile, at }) =>
+          (configDir === undefined || profile === configDir) &&
+          at >= oldest &&
+          at >= (listedAt.get(profile) ?? 0),
+      )
+      .sort((a, b) => b.at - a.at);
+    const known = new Map<string, AgentMcpServer>();
+    for (const server of readings.flatMap(({ servers }) => servers)) {
+      if (
+        !known.has(server.name) &&
+        (this.accounts?.isOfAccount(agent, server.name) ?? false)
+      ) {
+        known.set(server.name, server);
+      }
+    }
+    return { connections: [...known.values()], read: readings.length > 0 };
+  }
+
+  /**
+   * The listing with the account connections off for every agent it lacks: a
+   * turn that ran without them is what the listing may come from, and a row
+   * that vanished could not say it is off.
+   */
+  private withOffEverywhere(
+    agent: AgentKind,
+    configDir: string | null,
+    rows: readonly AgentMcpServer[],
+  ): readonly AgentMcpServer[] {
+    if (this.accounts === null) {
+      return rows;
+    }
+    const known = this.knownAccountConnections(agent, configDir).connections;
+    const listed = new Set(rows.map((row) => row.name));
+    const missing = new Map<string, AgentMcpServer>();
+    for (const name of [
+      ...known.map((row) => row.name),
+      ...this.accounts.off(agent).names,
+    ]) {
+      if (!listed.has(name) && this.isOffEverywhere(agent, name)) {
+        missing.set(
+          name,
+          known.find((row) => row.name === name) ?? {
+            name,
+            target: null,
+            transport: null,
+            status: 'unknown',
+            detail: null,
+          },
+        );
+      }
+    }
+    return missing.size === 0 ? rows : [...rows, ...missing.values()];
   }
 
   /**
@@ -386,7 +488,12 @@ export class AgentMcpService {
   async list(
     agent: AgentKind,
     cwd: string | null,
-    options: { configDir?: string | null; refresh?: boolean } = {},
+    options: {
+      configDir?: string | null;
+      refresh?: boolean;
+      /** Waits for the dial instead of answering `pending`. */
+      blocking?: boolean;
+    } = {},
   ): Promise<AgentMcpListingWire> {
     // Resolved HERE and handed to both halves, because the FACTS read needs the
     // profile as much as the listing does — it decides which account's config
@@ -480,7 +587,8 @@ export class AgentMcpService {
    * profile, without asking anything: the newest cached reading of any CLI
    * version, merged with the turn harvest. Never dials, never spawns, never
    * waits on a dial in flight; `servers: null` when nothing is known or the
-   * CLI cannot be listed.
+   * CLI cannot be listed. A connection off for every agent is left out: no turn
+   * loads it, so its health is nobody's problem.
    */
   knownStatus(
     agent: AgentKind,
@@ -514,7 +622,9 @@ export class AgentMcpService {
       this.harvest.getStale(agent, projectDir, profile),
     );
     return {
-      servers,
+      servers:
+        servers?.filter((row) => !this.isOffEverywhere(agent, row.name)) ??
+        null,
       checkedAt: newest ? new Date(newest.fetchedAt).toISOString() : null,
     };
   }
@@ -1270,8 +1380,8 @@ export class AgentMcpService {
    * and the turn reported none of them: then every connector that a reading of
    * this profile taken in the last TTL shows connected is missing — this
    * folder's reading when there is one, since a folder can switch a connector
-   * off, else any folder's — except one the turn switched off itself. No such
-   * reading, nothing.
+   * off, else any folder's — except one the turn switched off itself or one off
+   * for every agent. No such reading, nothing.
    */
   private connectorsMissingFromTurn(
     agent: AgentKind,
@@ -1303,7 +1413,8 @@ export class AgentMcpService {
         if (
           row.status === 'connected' &&
           row.name.startsWith(prefix) &&
-          !turn.disabled.includes(row.name)
+          !turn.disabled.includes(row.name) &&
+          !this.isOffEverywhere(agent, row.name)
         ) {
           connectors.add(row.name);
         }
@@ -2047,7 +2158,7 @@ export class AgentMcpService {
         ) ?? [])
       : result.servers;
     return {
-      servers: rows.map((row) => {
+      servers: this.withOffEverywhere(agent, configDir, rows).map((row) => {
         // A row may carry reasons of its OWN (a server the CLI loads but its
         // switch or its sign-in cannot address — codex's built-in Apps server).
         // The CLI-wide answer still wins where it has one: a CLI that cannot
@@ -2122,6 +2233,10 @@ export class AgentMcpService {
       // exist, so the adapter answers per folder and a CLI whose gap is fixed
       // keeps its static one.
       interactiveOnlyNote: facts.interactiveOnlyNote ?? staticNote,
+      toggleReach:
+        toggle.toggleUnavailableReason === null
+          ? toggle.changeReach.toggle.where
+          : null,
       plugins: facts.plugins,
     };
   }

@@ -14,6 +14,7 @@ import {
   type MemberRegistryGroup,
   memberServers,
 } from './mcp-section';
+import { type McpSwitches, McpSwitchScope } from './mcp-switch-scope';
 import { Button } from './ui/button';
 import { chipVariants } from './ui/chip';
 import { Dialog } from './ui/dialog';
@@ -59,6 +60,7 @@ export function McpDialogButton({
   loginPanel,
   onAddPluginServer,
   configActions,
+  switches,
   header,
   className,
 }: {
@@ -128,6 +130,8 @@ export function McpDialogButton({
    * {@link onRefresh}, since the daemon has dropped its cached readings.
    */
   configActions?: McpConfigActions;
+  /** What a switch in the window changes, said above the rows; absent where they have none. */
+  switches?: McpSwitches;
   /**
    * Drawn above the listing inside the dialog — an agent POOL's member switch,
    * which decides whose servers the listing below is.
@@ -229,6 +233,19 @@ export function McpDialogButton({
         }
         className="max-w-lg">
         {header}
+        {switches === undefined || onSetEnabled === undefined ? null : (
+          <McpSwitchScope
+            switches={switches}
+            onOpenConnections={
+              registry?.accountConnections === undefined
+                ? undefined
+                : () => {
+                    onOpenChange(false);
+                    window.location.hash = '#/mcp';
+                  }
+            }
+          />
+        )}
         <McpSection
           listing={listing}
           loading={loading}

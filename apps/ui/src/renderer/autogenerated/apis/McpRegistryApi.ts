@@ -15,6 +15,8 @@
 
 import * as runtime from '../runtime';
 import type {
+  AccountConnectionSwitchDto,
+  AccountConnectionsDto,
   McpDiscoverRequestDto,
   McpDiscoveredListDto,
   McpMatchingCopiesDto,
@@ -78,6 +80,10 @@ export interface McpRegistryApiEditMcpRegistryServerRequest {
 
 export interface McpRegistryApiGetMcpSignInRequest {
     signInId: string;
+}
+
+export interface McpRegistryApiListAccountConnectionsRequest {
+    refresh?: string;
 }
 
 export interface McpRegistryApiListDiscoveredMcpServersRequest {
@@ -148,6 +154,10 @@ export interface McpRegistryApiSignInMcpRegistryServerRequest {
 export interface McpRegistryApiSignOutMcpRegistryServerRequest {
     scope: string;
     name: string;
+}
+
+export interface McpRegistryApiSwitchAccountConnectionRequest {
+    accountConnectionSwitchDto: AccountConnectionSwitchDto;
 }
 
 /**
@@ -621,6 +631,47 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async getMcpSignIn(requestParameters: McpRegistryApiGetMcpSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpSignInStateDto> {
         const response = await this.getMcpSignInRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listAccountConnectionsRaw(requestParameters: McpRegistryApiListAccountConnectionsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AccountConnectionsDto>> {
+        const queryParameters: any = {};
+
+        if (requestParameters['refresh'] != null) {
+            queryParameters['refresh'] = requestParameters['refresh'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/account-connections`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listAccountConnections(requestParameters: McpRegistryApiListAccountConnectionsRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AccountConnectionsDto> {
+        const response = await this.listAccountConnectionsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -1377,6 +1428,53 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async signOutMcpRegistryServer(requestParameters: McpRegistryApiSignOutMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
         const response = await this.signOutMcpRegistryServerRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async switchAccountConnectionRaw(requestParameters: McpRegistryApiSwitchAccountConnectionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AccountConnectionsDto>> {
+        if (requestParameters['accountConnectionSwitchDto'] == null) {
+            throw new runtime.RequiredError(
+                'accountConnectionSwitchDto',
+                'Required parameter "accountConnectionSwitchDto" was null or undefined when calling switchAccountConnection().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/account-connections`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['accountConnectionSwitchDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async switchAccountConnection(requestParameters: McpRegistryApiSwitchAccountConnectionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AccountConnectionsDto> {
+        const response = await this.switchAccountConnectionRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

@@ -10,6 +10,7 @@ paths:
   - "apps/ui/src/renderer/components/mcp-server-row*"
   - "apps/ui/src/renderer/projects/project-mcp-*"
   - "apps/daemon/src/v1/agents/**/mcp-gateway*"
+  - "apps/daemon/src/v1/agents/**/account-connections*"
   - "apps/daemon/src/v1/mcp/**/*gateway*"
   - "apps/daemon/src/v1/mcp/code-mode/mcp/**"
   - "apps/ui/src/renderer/components/mcp-migration-*"
@@ -78,6 +79,9 @@ Geniro keeps its own list of MCP servers (`v1/mcp-registry`): global ones and ea
 ## The pages and the popup
 
 - The Connections page (`renderer/mcp/`, a tab of Agents) reads every place at once, `GET /v1/mcp-registry/overview`: the servers, the projects with their names and switches, in one answer, so a project that could not be read never drops out unseen. The menu's number and the page share one copy of it (`use-mcp-overview.ts`, held by the shell), so the number always equals **Needs you**, the ones that do not answer included. Away from the page the announces are read at most once in 30 seconds: every finished check raises one. Viewing connects to nothing and starts nothing.
+- **What an agent app's account brings** (Claude's connectors, ChatGPT's apps) is kept out of every agent from the same page (`GET` and `PUT /v1/mcp-registry/account-connections`; no exceptions for one agent, user decision 2026-12-30). `AccountConnections` (`v1/agents`) holds the names off and "all of them" by agent app, whichever account it runs on; it writes no CLI config. It is stronger than any other switch or list: `McpGatewayDirectory` adds it to every turn's `cliOff`, a read-only one and one with no registry included, so a new path that starts a turn asks there. An adapter says what it can keep off (`AdapterConfig.mcp.accountConnections`, null for Cursor and Grok); the page names an installed app Geniro can neither read nor switch, and never says its connections are off.
+  - Its rows are what turns and listings already reported (`knownAccountConnections`); only a press asks the agent app, which starts the user's own servers. A turn that ran without one does not name it, so readings add up and an off one keeps its row.
+  - The windows of an agent and a chat read what is off from `listMcpRegistryServers`, which every window re-reads on a change, never from the agent app's own listing. Turning one on there turns it on for every agent, after a question.
 - One reading for every place that counts: `needsYou` is `waitsOnUser` (a sign-in, a key, a review or a file that does not read) or `failed`, one group and one number; what a project's chats wait for counts `waitsOnUser` alone, and `offered`, which the daemon says. A server that is off waits on nobody. A project gets its own offered servers plus the global ones it neither switched off nor replaced by a name of its own.
 - `#/mcp` always opens every server, `#/mcp/<projectId>` what one project gets, and `#/settings/mcp` stands for the first. A link from Teams, Add by hand and a phone's tab open every server too, whatever project was picked. The menu, from another section, opens the page as it was left (user decision 2026-12-29), and pressed again on the page, every server; its number may call for a server of another project, so a page narrowed to one says beside Show all how many of other projects need the user.
 - A project's switches go through `useProjectMcpSwitches` alone: one write at a time per project, each with the newest list, and an answer read before a press never undoes it.

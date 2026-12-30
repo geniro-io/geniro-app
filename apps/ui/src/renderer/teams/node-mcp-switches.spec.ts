@@ -142,6 +142,16 @@ describe('the allow list helpers', () => {
     expect(loadingServerNames(undefined, undefined)).toEqual([]);
   });
 
+  it('leaves out a server off for every agent', () => {
+    expect(
+      loadingServerNames(
+        listing([row('codegraph'), row('claude.ai Gmail')]),
+        undefined,
+        { agent: 'claude', names: [], allPrefix: 'claude.ai ' },
+      ),
+    ).toEqual(['codegraph']);
+  });
+
   it('adds a ticked server last and removes an unticked one, leaving [] when the last goes', () => {
     expect(nextMcpAllowed(['a'], 'b', true)).toEqual(['a', 'b']);
     expect(nextMcpAllowed(['a', 'b'], 'a', true)).toEqual(['b', 'a']);

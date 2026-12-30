@@ -4082,6 +4082,14 @@ export interface AgentTurnInput {
    */
   mcpDisabled?: readonly string[];
   /**
+   * This turn loads no connection of the account the CLI is signed in to, one
+   * the caller cannot name included (`AdapterConfig.mcp.accountConnections`).
+   * Set only for a CLI whose connections are servers of their own; the rest are
+   * switched off by name in {@link mcpDisabled}. Part of
+   * `AgentAdapter.sessionKey`.
+   */
+  accountConnectionsOff?: boolean;
+  /**
    * The ONLY MCP servers of the user's this turn loads — a team member's allow
    * list (`TeamMember.mcpAllowed`) — each with the target the CLI's own listing
    * reports for it, or null when no listing named it. geniro's own server
@@ -5624,6 +5632,24 @@ export interface AdapterConfig {
      * it has none.
      */
     readonly accountConnectorPrefix: string | null;
+    /**
+     * The connections this CLI takes from the account it is signed in to, which
+     * Geniro can keep out of every turn, or null when it has none or Geniro can
+     * neither read nor stop them.
+     *
+     * `account` is the account's name in the user's words. `single` is the one
+     * server that carries them all, for a CLI that switches them only together;
+     * null when each is a server of its own under
+     * {@link accountConnectorPrefix} and {@link AgentTurnInput.accountConnectionsOff}
+     * stops them all.
+     */
+    readonly accountConnections: {
+      readonly account: string;
+      readonly single: {
+        readonly server: string;
+        readonly label: string;
+      } | null;
+    } | null;
     /**
      * What this CLI loads in its OWN interactive session that a headless turn
      * never gets — the sentence the panel shows under the rows — or null when

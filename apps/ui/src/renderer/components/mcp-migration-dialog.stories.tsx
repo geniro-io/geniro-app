@@ -201,6 +201,7 @@ function storyApi(list: McpDiscoveredServer[]): McpMigrationClient {
           : [],
         projectDisabled: [],
         redirectUri: null,
+        accountConnections: [],
       }),
     moveDiscoveredMcpServers: ({ mcpMoveRequestDto }) => {
       for (const item of mcpMoveRequestDto.items) {

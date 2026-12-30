@@ -29,6 +29,7 @@ import type {
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
+import { AccountConnections } from './account-connections.service';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentMcpService, BLOCKING_LIST_TIMEOUT_MS } from './agent-mcp.service';
 import { AgentSessionRegistry } from './agent-session.registry';
@@ -102,6 +103,8 @@ function server(name: string): AgentMcpServer {
 
 interface Harness {
   service: AgentMcpService;
+  /** Of `accounts: true` alone. */
+  accounts: AccountConnections;
   sessions: AgentSessionRegistry;
   harvest: McpHarvestStore;
   listMcpServers: ReturnType<typeof vi.fn>;
@@ -118,6 +121,8 @@ interface HarnessOptions {
   version?: string | null;
   /** The CLI's account-connector name prefix (`AdapterConfig.mcp`); null for a CLI without connectors. */
   accountConnectorPrefix?: string | null;
+  /** Wire a real store of what is off for every agent; the test switches it. */
+  accounts?: boolean;
   /**
    * What the CLI's own config files say — defaults to knowing nothing.
    *
@@ -193,6 +198,7 @@ function harness(
   const {
     version = '2.1.220',
     accountConnectorPrefix = null,
+    accounts: withAccounts = false,
     facts,
     toggleUnavailableReason = null,
     approveUnavailableReason = null,
@@ -277,6 +283,7 @@ function harness(
       mcp: {
         listingUnavailableReason: null,
         accountConnectorPrefix,
+        accountConnections: { account: 'Claude', single: null },
         toggleUnavailableReason,
         approveUnavailableReason,
         turnToggleUnavailableReason,
@@ -307,6 +314,9 @@ function harness(
   // Real, not a double: the toggle marks a folder's sessions stale, and the
   // count it gets back is what the tests below observe.
   const sessions = new AgentSessionRegistry();
+  const accounts = new AccountConnections(registry, {
+    file: join(realDir(), 'account-connections.json'),
+  });
   const service = new AgentMcpService(
     registry,
     new ProcessRegistry(),
@@ -314,6 +324,7 @@ function harness(
     harvest,
     sessions,
     {
+      ...(withAccounts ? { accounts } : {}),
       now: () => now,
       resolveVersionFn: () => Promise.resolve(version),
       // Never the default: that resolves under the real userData dir, so a
@@ -324,6 +335,7 @@ function harness(
   );
   return {
     service,
+    accounts,
     sessions,
     harvest,
     listMcpServers,
@@ -537,6 +549,10 @@ describe('AgentMcpService.list', () => {
               toggleUnavailableReason: null,
               notInToggleableScopeReason: 'not a project server',
               userDisabledReason: 'you switched it off yourself',
+              changeReach: {
+                toggle: { where: 'folder', perProfile: true },
+                signIn: { where: 'folder', perProfile: true },
+              },
             },
           }),
           readMcpFolderFacts: () =>
@@ -585,6 +601,10 @@ describe('AgentMcpService.list', () => {
               toggleUnavailableReason: null,
               notInToggleableScopeReason: 'not a project server',
               userDisabledReason: 'you switched it off yourself',
+              changeReach: {
+                toggle: { where: 'folder', perProfile: true },
+                signIn: { where: 'folder', perProfile: true },
+              },
             },
           }),
           readMcpFolderFacts: () =>
@@ -1314,6 +1334,10 @@ describe('AgentMcpService.list', () => {
           toggleUnavailableReason: null,
           notInToggleableScopeReason: 'not a project server',
           userDisabledReason: 'you switched it off yourself',
+          changeReach: {
+            toggle: { where: 'folder', perProfile: true },
+            signIn: { where: 'folder', perProfile: true },
+          },
         },
       }),
       listMcpServers: (
@@ -3328,6 +3352,28 @@ describe('AgentMcpService — account connectors a turn did not load', () => {
     expect(reach({ cwd: there, configDir: null })).toBe(false);
   });
 
+  it('says nothing about a connector off for every agent, and restarts no session for it', async () => {
+    const cwd = realDir();
+    const { service, sessions, accounts } = harness(
+      () => Promise.resolve([server('claude.ai Slack')]),
+      { accountConnectorPrefix: 'claude.ai ', accounts: true },
+    );
+    await service.list(AgentKind.Claude, cwd);
+    accounts.set(AgentKind.Claude, null, true);
+    const marked = vi.spyOn(sessions, 'markStaleWhere');
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [],
+      turnOf(),
+    );
+
+    expect(seen.missing).toEqual([]);
+    expect(marked).not.toHaveBeenCalled();
+  });
+
   it('says nothing about a turn that was allow-listed, which loads on purpose only what it names', async () => {
     const cwd = realDir();
     const { service, sessions } = connectorHarness();
@@ -3570,5 +3616,78 @@ describe('AgentMcpService — knownStatus', () => {
       servers: null,
       checkedAt: null,
     });
+  });
+});
+
+describe('AgentMcpService — connections off for every agent', () => {
+  const needsAuth = {
+    ...server('claude.ai Slack'),
+    status: 'needs_auth' as const,
+  };
+  const connectors = () =>
+    harness(
+      () =>
+        Promise.resolve([
+          server('claude.ai Gmail'),
+          needsAuth,
+          server('codegraph'),
+        ]),
+      { accountConnectorPrefix: 'claude.ai ', accounts: true },
+    );
+
+  it('keeps their rows once the folder’s listing comes from a turn that ran without them', async () => {
+    const cwd = realDir();
+    const { service, accounts, harvest, setNow } = connectors();
+    await service.list(AgentKind.Claude, cwd);
+    accounts.set(AgentKind.Claude, null, true);
+    setNow(1_000 + 6 * 60_000);
+    harvest.record(AgentKind.Claude, cwd, null, [server('codegraph')]);
+
+    const listing = await service.list(AgentKind.Claude, cwd);
+
+    expect(listing.servers.map((row) => row.name)).toEqual([
+      'codegraph',
+      'claude.ai Gmail',
+      'claude.ai Slack',
+    ]);
+  });
+
+  it('knows the account’s connections from the turns of any folder, until the CLI’s own listing says which are left', async () => {
+    const { service, harvest, setNow, listMcpServers } = connectors();
+    const names = (): string[] =>
+      service
+        .knownAccountConnections(AgentKind.Claude)
+        .connections.map((row) => row.name);
+    expect(service.knownAccountConnections(AgentKind.Claude).read).toBe(false);
+    harvest.record(AgentKind.Claude, '/a', null, [
+      server('claude.ai Removed'),
+      server('codegraph'),
+    ]);
+    harvest.record(AgentKind.Claude, '/b', '/profiles/work', [
+      server('claude.ai Work'),
+    ]);
+    expect(names().sort()).toEqual(['claude.ai Removed', 'claude.ai Work']);
+    expect(listMcpServers).not.toHaveBeenCalled();
+
+    setNow(Date.now() + 1_000);
+    await service.list(AgentKind.Claude, null, { refresh: true });
+
+    expect(names().sort()).toEqual([
+      'claude.ai Gmail',
+      'claude.ai Slack',
+      'claude.ai Work',
+    ]);
+  });
+
+  it('asks nobody to sign in to one', async () => {
+    const { service, accounts } = connectors();
+    await service.list(AgentKind.Claude, null);
+    accounts.set(AgentKind.Claude, 'claude.ai Slack', true);
+
+    expect(
+      service
+        .knownStatus(AgentKind.Claude, null)
+        .servers?.map((row) => row.name),
+    ).toEqual(['claude.ai Gmail', 'codegraph']);
   });
 });

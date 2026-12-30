@@ -207,6 +207,27 @@ export class McpHarvestStore extends HarvestStore<AgentMcpServer> {
     return [...folders];
   }
 
+  /** Every report this agent's turns left, whatever their age, for each folder and profile. */
+  readingsOf(agent: AgentKind): {
+    configDir: string | null;
+    harvestedAt: number;
+    servers: AgentMcpServer[];
+  }[] {
+    return this.recordKeys().flatMap((key) => {
+      const { agent: keyAgent, parts } = parseHarvestKey(key);
+      const record = keyAgent === agent ? this.recordAnyAt(key) : null;
+      return record === null
+        ? []
+        : [
+            {
+              configDir: parts[1] ? parts[1] : null,
+              harvestedAt: record.harvestedAt,
+              servers: record.entries,
+            },
+          ];
+    });
+  }
+
   /** Forget everything a turn of this CLI reported — see `forgetAgentAt`. */
   forgetAgent(agent: AgentKind): void {
     this.forgetAgentAt(agent);

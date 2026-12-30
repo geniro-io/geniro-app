@@ -11,6 +11,7 @@ import type {
   AgentStepInput,
   AgentStepServerReading,
 } from '../../agents/adapters/adapter.types';
+import { AccountConnections } from '../../agents/services/account-connections.service';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -136,6 +137,7 @@ export class PluginStepsService {
     private readonly processes: ProcessRegistry,
     private readonly bus: AgentEventBus,
     private readonly listings: AgentMcpService,
+    private readonly accounts: AccountConnections,
     @Inject(RUNTIME_TOKEN) private readonly runtime: RuntimeInfo,
   ) {}
 
@@ -319,7 +321,15 @@ export class PluginStepsService {
       return failed('limit_reached', limitWords(who, spent.resetsAt, now));
     }
     const until = Date.now() + PLUGIN_STEP_TIMEOUT_MS;
-    const missed = unaddressed(step, taken, this.connectorPrefix());
+    const offEverywhere = Object.keys(step.tools).filter((server) =>
+      this.accounts.isOff(STEP_AGENT, server),
+    );
+    const missed = [
+      ...offEverywhere.map(offEverywhereServer),
+      ...unaddressed(step, taken, this.connectorPrefix()).filter(
+        ({ server }) => !offEverywhere.includes(server),
+      ),
+    ];
     let refused: AgentStepInput['refused'] = taken.flatMap(
       ({ server, tools }) =>
         tools
@@ -755,6 +765,15 @@ function unaddressed(
       },
     }));
 }
+
+const offEverywhereServer = (server: string): MissedServer => ({
+  server,
+  signIn: false,
+  notice: {
+    text: `${serverLabel(server)} is off for every agent in Connections`,
+    action: 'mcp',
+  },
+});
 
 const missedServer = (
   server: string,

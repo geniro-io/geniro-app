@@ -101,6 +101,7 @@ A caller is a conversation, not a member: everything the broker keys uses `calle
 ## A member's MCP servers
 
 - `mcpDisabled` writes no CLI config and joins `sessionKey`; geniro's own server is never switched off. claude: `deniedMcpServers` in `--settings` plus one variadic `--disallowedTools` that always carries `Monitor` (geniro's `monitor` replaces it); codex: overrides only for names its config defines (an unknown name fails `thread/start`); cursor: a throwaway `CURSOR_DATA_DIR` with symlinks into the user's store.
+- What is off for every agent (`AccountConnections`, `mcp-registry.md` → _The pages and the popup_) joins `mcpDisabled`, takes its names off `mcpAllowed`, and with the whole account off sets `accountConnectionsOff` (claude: `disableClaudeAiConnectors` in `--settings`).
 - `mcpAllowed` (null = every server) is the ONLY set of the user's servers its turns load, beside geniro's own; also no CLI config, also in `sessionKey`, and passed only to a CLI whose `allowListUnavailableReason` is null. An account connector is matched by URL, which a listing must supply; one with none gets a transcript warning. Never file an MCP harvest from an allow-listed turn.
 
 ## Prompt-cache keep-alive

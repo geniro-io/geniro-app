@@ -4917,6 +4917,8 @@ describe('App — the menu bar’s Claude Code commands', () => {
             return { revisions: [] };
           case '/v1/mcp-registry/discovered':
             return { servers: [], unreadable: [] };
+          case '/v1/mcp-registry/account-connections':
+            return { accounts: [], notSwitchable: [] };
           case '/v1/mcp-registry/overview':
             return {
               servers: [],

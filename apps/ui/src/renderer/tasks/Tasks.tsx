@@ -1264,8 +1264,8 @@ export function Tasks({
             }
           />
           {phone && !showsEpics && projects.length > 0 ? (
-            <div className="flex h-[52px] shrink-0 items-center justify-between gap-[8px] px-[8px]">
-              <span className="flex min-w-0 items-center gap-[2px]">
+            <div className="flex h-[52px] shrink-0 items-center justify-between px-[8px]">
+              <span className="flex min-w-0 items-center">
                 {showFilter}
                 {displayButton}
               </span>

@@ -26,10 +26,7 @@ import {
   PageHeader,
   WIDE_PAGE_COLUMN,
 } from '../components/page-header';
-import { BottomSheet, BottomSheetOptions } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
-import { Chip, ChipChevron } from '../components/ui/chip';
-import { SegmentedControl } from '../components/ui/segmented-control';
 import { Skeleton } from '../components/ui/skeleton';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
@@ -56,6 +53,7 @@ import {
 import { toDayPoints } from './chart-data';
 import { DailyChartCard } from './charts/daily-chart';
 import type { DailyMetricId } from './daily-metrics';
+import { PeriodControl } from './period-control';
 import { dayRangeTitle, formatPeriodDates } from './stats-format';
 import {
   USAGE_PAGE_LABEL,
@@ -66,7 +64,7 @@ import {
   type UsagePageId,
 } from './usage-pages';
 import { UsageTiles } from './usage-tiles';
-import { STATS_PERIODS, type StatsPeriodId, useStats } from './use-stats';
+import { type StatsPeriodId, useStats } from './use-stats';
 
 /**
  * What the app has cost, and where it went.
@@ -100,7 +98,6 @@ export function Stats({
   );
   const phone = useNarrowViewport();
   const identities = useContext(AgentIdentityContext);
-  const narrow = useNarrowViewport(1023);
   const [period, setPeriod] = useState<StatsPeriodId>('30d');
   const [metric, setMetric] = useState<DailyMetricId>('cost');
   const [page, setPage] = useState<UsagePageId | null>(null);
@@ -164,19 +161,7 @@ export function Stats({
     ? formatPeriodDates(data.from, data.to, shownPeriod === 'all')
     : null;
   const title = page === null ? SECTION_LABEL.usage : USAGE_PAGE_LABEL[page];
-  const periodControl = phone ? (
-    <PeriodChip period={period} onSelect={setPeriod} />
-  ) : (
-    <SegmentedControl
-      ariaLabel="Period"
-      options={STATS_PERIODS.map((entry) => ({
-        id: entry.id,
-        label: narrow || entry.id === 'all' ? entry.short : entry.label,
-      }))}
-      value={period}
-      onSelect={setPeriod}
-    />
-  );
+  const periodControl = <PeriodControl period={period} onSelect={setPeriod} />;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -293,48 +278,6 @@ export function Stats({
         />
       </div>
     </div>
-  );
-}
-
-function PeriodChip({
-  period,
-  onSelect,
-}: {
-  period: StatsPeriodId;
-  onSelect: (period: StatsPeriodId) => void;
-}): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const label = STATS_PERIODS.find((entry) => entry.id === period)!.label;
-  return (
-    <>
-      <Chip asChild interactive look="h" tone="active">
-        <button
-          type="button"
-          aria-label="Period"
-          aria-haspopup="dialog"
-          className={cn(
-            PHONE_TOUCH_REACH_CLASS,
-            'h-[30px] rounded-[15px] px-[12px] text-[13.5px] max-sm:text-[13.5px]',
-          )}
-          onClick={() => setOpen(true)}>
-          {label}
-          <ChipChevron />
-        </button>
-      </Chip>
-      <BottomSheet open={open} onClose={() => setOpen(false)} title="Period">
-        <BottomSheetOptions
-          options={STATS_PERIODS.map((entry) => ({
-            value: entry.id,
-            label: entry.label,
-          }))}
-          value={period}
-          onSelect={(value) => {
-            onSelect(value as StatsPeriodId);
-            setOpen(false);
-          }}
-        />
-      </BottomSheet>
-    </>
   );
 }
 

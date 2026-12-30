@@ -9,6 +9,7 @@ import type { MemberRunCell } from './member-work-fold';
 function cell(over: Partial<MemberRunCell> = {}): MemberRunCell {
   return {
     measured: true,
+    tookPart: true,
     spend: { ...emptyTotals(), costUsd: 1, workedMs: 60_000 },
     callsAnswered: 0,
     callsFailed: 0,

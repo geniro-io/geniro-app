@@ -544,9 +544,9 @@ export function InstructionReview({
       {scope === null ? null : (
         <p className="m-0 text-[11px] text-muted-foreground tabular-nums">
           {[
-            plural(scope.fields, 'field', 'fields', formatCount),
+            plural(scope.fields, 'field', 'fields'),
             `${formatCount(scope.chars)} characters`,
-            plural(scope.members, 'member', 'members', formatCount),
+            plural(scope.members, 'member', 'members'),
           ].join(' · ')}
         </p>
       )}

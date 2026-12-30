@@ -109,6 +109,12 @@ describe('ThreadFindBar result marks', () => {
 });
 
 describe('ThreadFindBar on a phone', () => {
+  it('keeps the field at the size iOS does not zoom into', () => {
+    const container = mount(true);
+
+    expect(field(container).className).toContain('max-sm:text-[16px]');
+  });
+
   it('folds the results and lets the keyboard go once one is picked', () => {
     const container = mount(true);
 
@@ -145,6 +151,38 @@ describe('ThreadFindBar on a phone', () => {
     press(field(container), 'Enter');
     act(() => typeInto(field(container), 'bloom filter'));
     expect(rows(container)).toHaveLength(2);
+  });
+});
+
+describe('ThreadFindBar field when the match counter takes room', () => {
+  const typedUpTo = (caret: number): HTMLInputElement => {
+    const { root, container } = openRoot();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((media: string) => ({
+        matches: true,
+        media,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    const draw = (hits: typeof HITS): void =>
+      act(() => root.render(<Harness onJump={() => undefined} hits={hits} />));
+    draw([]);
+    const input = field(container);
+    input.setSelectionRange(caret, caret);
+    Object.defineProperty(input, 'scrollWidth', { value: 300 });
+    Object.defineProperty(input, 'scrollLeft', { value: 0, writable: true });
+    draw(HITS);
+    return input;
+  };
+
+  it('keeps the end of the query and its caret in view', () => {
+    expect(typedUpTo('bloom'.length).scrollLeft).toBe(300);
+  });
+
+  it('does not pull the text away from a caret set in the middle', () => {
+    expect(typedUpTo(2).scrollLeft).toBe(0);
   });
 });
 

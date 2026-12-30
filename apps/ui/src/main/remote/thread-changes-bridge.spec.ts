@@ -489,7 +489,8 @@ describe('what a paired phone may read of the Mac’s folders', () => {
     });
   });
 
-  describe.each([IPC.getGitInfo, IPC.getGitStamp])('%s', (channel) => {
+  const BY_FOLDER = [IPC.getGitInfo, IPC.getGitStamp, IPC.readProjectCode];
+  describe.each(BY_FOLDER)('%s', (channel) => {
     const foreign = async (): Promise<RemoteBridgeResponse> => {
       initGitRepo(other);
       return bridge(channel, other);

@@ -4388,7 +4388,7 @@ describe('App — phone pages and the tab bar', () => {
       onboarding()
         ?.querySelector('[aria-current="step"]')
         ?.getAttribute('aria-label'),
-    ).toContain('Step 1 of 3');
+    ).toContain('Step 1 of 4');
     expect(shell()).not.toBeNull();
     expect(terminalMock.mounts).toBeGreaterThan(0);
 

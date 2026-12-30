@@ -122,6 +122,7 @@ import { MEMORY_SETTINGS } from './catalog/memory';
 import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
 import { USAGE_SETTINGS } from './catalog/usage';
 import { ChangelogPage } from './changelog';
+import { CodeAccountsSettings } from './code-accounts';
 import {
   type ConfigProfileEdit,
   ConfigProfileList,
@@ -437,6 +438,7 @@ function InstructionsGroup({
  */
 export function Settings({
   handle,
+  active = true,
   section = 'general',
   onSectionChange,
   onAddMcpByHand,
@@ -468,6 +470,8 @@ export function Settings({
   /** Settings → Knowledge and search's Your documents row: the Knowledge page. */
   onOpenKnowledge?: () => void;
   handle: DaemonHandle | null;
+  /** False while another page of the app is on show and this one is kept off screen. */
+  active?: boolean;
   /** The live socket, for the panes that follow the daemon's announcements. */
   client?: DaemonClient | null;
   /** An entry's handle Settings → Memory opens on, as a transcript row asks. */
@@ -2405,6 +2409,12 @@ export function Settings({
                         />
                       </SettingsGroup>
                     </SettingsGroups>
+                  ) : section === 'code-accounts' ? (
+                    <CodeAccountsSettings
+                      api={apis?.codeAccounts ?? null}
+                      projects={apis?.projects ?? null}
+                      active={active}
+                    />
                   ) : section === 'fast-actions' ? (
                     <FastActionsPane
                       actions={fastActions}

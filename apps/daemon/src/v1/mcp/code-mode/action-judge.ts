@@ -37,6 +37,8 @@ export interface ActionToJudge {
   run: {
     runId: string;
     callId: string;
+    /** What a hook gets beside the run's tag: the project's GitHub account. */
+    env?: () => Promise<Record<string, string>>;
     processes: ProcessRegistry;
     signal: AbortSignal;
   };
@@ -92,6 +94,10 @@ export async function judgeAction(input: ActionToJudge): Promise<JudgedAction> {
   const slot =
     action.class === 'read' ? ((await input.readSlot?.()) ?? null) : null;
   try {
+    const env = {
+      ...(await run.env?.()),
+      ...runTagEnv(run.runId, currentRunOwner()),
+    };
     let verdict: ScriptHookVerdict = null;
     for (const toolInput of hooked.inputs) {
       const said = await runScriptHooks(hooks, {
@@ -101,7 +107,7 @@ export async function judgeAction(input: ActionToJudge): Promise<JudgedAction> {
         cwd: hooked.cwd,
         mode: policy.mode,
         callId: run.callId,
-        env: runTagEnv(run.runId, currentRunOwner()),
+        env,
         processes: run.processes,
         signal: run.signal,
       });

@@ -26,6 +26,7 @@ export interface FireStartDeps extends Pick<
     scheduleId: string;
     folder: string;
     branch: string;
+    projectId: string;
   }) => Promise<Worktree>;
   discardFireWorktree: (fireId: string) => Promise<unknown>;
 }
@@ -35,6 +36,8 @@ export interface FireStart {
   fireId: string;
   /** The schedule or the trigger it belongs to. */
   ownerId: string;
+  /** Whose GitHub account git uses while the worktree is cut. */
+  projectId: string;
   folder: string;
   branch: string;
   /** What the log calls it: `schedule "Nightly"`. */
@@ -63,6 +66,7 @@ export async function startFire(
       scheduleId: fire.ownerId,
       folder: fire.folder,
       branch: fire.branch,
+      projectId: fire.projectId,
     });
   } catch (error) {
     const line = messageOf(error).trim() || 'git failed without saying why';

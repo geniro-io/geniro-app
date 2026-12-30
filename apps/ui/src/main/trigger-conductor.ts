@@ -19,6 +19,7 @@ interface DueStart {
   startId: string;
   triggerId: string;
   name: string;
+  projectId: string;
   folder: string;
   branch: string;
 }
@@ -77,6 +78,7 @@ export class TriggerConductor {
         await startFire(this.deps, handle, {
           fireId: start.startId,
           ownerId: start.triggerId,
+          projectId: start.projectId,
           folder: start.folder,
           branch: start.branch,
           label: `the chat of message ${start.startId}`,
@@ -114,7 +116,12 @@ function isDueStart(value: unknown): value is DueStart {
     return false;
   }
   const start = value as Record<string, unknown>;
-  return ['startId', 'triggerId', 'name', 'folder', 'branch'].every(
-    (field) => typeof start[field] === 'string',
-  );
+  return [
+    'startId',
+    'triggerId',
+    'name',
+    'projectId',
+    'folder',
+    'branch',
+  ].every((field) => typeof start[field] === 'string');
 }

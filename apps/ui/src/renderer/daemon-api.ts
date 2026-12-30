@@ -8,6 +8,7 @@ import {
   CapabilitiesApi,
   ChatsApi,
   CliAuthApi,
+  CodeAccountsApi,
   CommandCenterApi,
   Configuration,
   DiagnosticsApi,
@@ -466,6 +467,7 @@ export interface DaemonApis {
    * separate controllers: one runs commands, the other never does.
    */
   cliAuth: CliAuthApi;
+  codeAccounts: CodeAccountsApi;
   diagnostics: DiagnosticsApi;
   /** What the app has spent, over a period (`/v1/stats`). */
   stats: StatsApi;
@@ -697,6 +699,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     capabilities: new CapabilitiesApi(config),
     handoff: new HandoffApi(config),
     cliAuth: new CliAuthApi(config),
+    codeAccounts: new CodeAccountsApi(config),
     diagnostics: new DiagnosticsApi(config),
     stats: new StatsApi(config),
     projects: new ProjectsApi(config),

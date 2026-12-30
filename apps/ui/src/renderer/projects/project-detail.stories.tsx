@@ -164,6 +164,7 @@ const meta = {
     onOpenTeam: () => {},
     onNewAgent: () => {},
     onOpenKnowledge: () => {},
+    onOpenCodeAccounts: () => {},
     onBack: () => {},
     onUp: () => {},
     onRequestDelete: () => {},

@@ -206,6 +206,7 @@ function MergeBody({
   const stopped = reading.state === 'held' || reading.state === 'refused';
   const base = facts?.base ?? info.baseRefName ?? 'the base branch';
   const headSha = stopped ? undefined : (facts?.headSha ?? info.headRefOid);
+  const account = facts === null ? (info.account ?? null) : facts.account;
   return (
     <div className="flex h-full flex-col gap-[10px]">
       <div className={cn('flex min-h-0 flex-1 flex-col gap-[10px]', SCROLLER)}>
@@ -225,6 +226,11 @@ function MergeBody({
               </span>
             )}
           </p>
+          {stopped || account === null ? null : (
+            <p data-slot="merge-account" className="m-0 wrap-anywhere">
+              Merging as <span className="text-foreground">{account}</span>
+            </p>
+          )}
         </div>
         {reading.state === 'refused' ? (
           <Callout failed scrolls>
@@ -453,6 +459,7 @@ export function MergePullRequestDialog({
     }
     setBusy(true);
     const result = await merge({
+      account: facts.account,
       headSha: facts.headSha,
       base: facts.base,
       choice:

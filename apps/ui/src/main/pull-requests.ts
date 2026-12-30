@@ -18,6 +18,14 @@ import {
   type PullRequestRef as ParsedPullRequestRef,
   pullRequestRefOf,
 } from '../shared/pull-request-ref';
+import {
+  ACCOUNT_UNKNOWN,
+  accountBinary,
+  type AccountEnv,
+  pullRequestAccounts,
+  type ResolvedAccount,
+  withAccount,
+} from './code-account-env';
 import { neutralEnv } from './probe-env';
 import { COMMITS_UNREAD, type ProviderCommits } from './pull-request-commits';
 import type { FollowedAnswer, FollowLogin } from './pull-request-follow-reader';
@@ -103,6 +111,7 @@ const PROVIDERS: readonly { cli: string; provider: PullRequestProvider }[] = [
 
 function cliRunner(
   binary: string,
+  account: AccountEnv,
   maxBuffer = 1024 * 1024,
   timeout = CLI_TIMEOUT_MS,
 ): ProviderContext['run'] {
@@ -112,7 +121,7 @@ function cliRunner(
         cwd: homedir(),
         timeout,
         maxBuffer,
-        env: neutralEnv(),
+        env: withAccount(neutralEnv(), account),
       });
       return { stdout, stderr };
     } catch (err) {
@@ -136,26 +145,35 @@ export type FollowTarget =
   | { provider: PullRequestProvider; run: ProviderContext['run'] }
   | { missing: string };
 
-export function followTargetOf(kind: PullRequestHostKind): FollowTarget {
+export function followTargetOf(
+  kind: PullRequestHostKind,
+  account: AccountEnv,
+): FollowTarget {
   const entry = PROVIDERS.find(({ provider }) => provider.kind === kind);
   const binary = entry === undefined ? null : resolveBinary(entry.cli);
   return entry === undefined || binary === null
     ? { missing: entry?.cli ?? kind }
-    : { provider: entry.provider, run: cliRunner(binary) };
+    : {
+        provider: entry.provider,
+        run: cliRunner(accountBinary(binary, account), account),
+      };
 }
 
 /** `run` reads and `write` carries the one merge command, which a host may take longer over. */
 export function mergeCliOf(
   kind: PullRequestHostKind,
+  account: AccountEnv,
 ): Record<'run' | 'write', ProviderContext['run']> | { missing: string } {
   const cli = PROVIDERS.find(({ provider }) => provider.kind === kind)?.cli;
-  const binary = cli === undefined ? null : resolveBinary(cli);
-  return binary === null
-    ? { missing: cli ?? kind }
-    : {
-        run: cliRunner(binary),
-        write: cliRunner(binary, undefined, MERGE_TIMEOUT_MS),
-      };
+  const found = cli === undefined ? null : resolveBinary(cli);
+  if (found === null) {
+    return { missing: cli ?? kind };
+  }
+  const binary = accountBinary(found, account);
+  return {
+    run: cliRunner(binary, account),
+    write: cliRunner(binary, account, undefined, MERGE_TIMEOUT_MS),
+  };
 }
 
 /** The refs a resolve will actually ask about: a usable number, in the first {@link MAX_PULL_REQUEST_REPOSITORIES} repositories. */
@@ -180,7 +198,11 @@ function admittedRefs(
 }
 
 type Outcome<Answer> =
-  { missing: PullRequestAccess } | { answer: Answer } | 'too-many' | null;
+  | { missing: PullRequestAccess }
+  | { answer: Answer; login: string | null }
+  | 'too-many'
+  | 'account-unknown'
+  | null;
 
 function missingOf(outcome: Outcome<unknown> | undefined): {
   access?: PullRequestAccess;
@@ -188,6 +210,32 @@ function missingOf(outcome: Outcome<unknown> | undefined): {
   return typeof outcome === 'object' && outcome !== null && 'missing' in outcome
     ? { access: outcome.missing }
     : {};
+}
+
+interface AccountGroup {
+  login: string | null;
+  account: AccountEnv;
+  places: number[];
+}
+
+/** The places of `accounts` that share one account, each group asked in a call of its own. */
+function byAccount(
+  places: readonly number[],
+  accounts: readonly ResolvedAccount[],
+): AccountGroup[] {
+  const groups = new Map<string, AccountGroup>();
+  places.forEach((place, index) => {
+    const resolved = accounts[index] ?? ACCOUNT_UNKNOWN;
+    if (resolved === ACCOUNT_UNKNOWN) {
+      return;
+    }
+    const { login, env: account } = resolved;
+    const key = JSON.stringify(account);
+    const group = groups.get(key) ?? { login, account, places: [] };
+    group.places.push(place);
+    groups.set(key, group);
+  });
+  return [...groups.values()];
 }
 
 async function askProviders<Answer>(
@@ -228,17 +276,33 @@ async function askProviders<Answer>(
     if (live.length === 0) {
       continue;
     }
-    const answers = await ask(
-      provider,
-      live.map((at) => parsed[at] as ParsedPullRequestRef),
-      { run: cliRunner(binary, maxBuffer) },
-    ).catch((): Answer[] => []);
+    const accounts: ResolvedAccount[] =
+      provider.kind === 'github'
+        ? await pullRequestAccounts(
+            'project',
+            live.map((at) => refs[at]?.url ?? ''),
+          )
+        : live.map(() => ({ login: null, env: null }));
     live.forEach((at, index) => {
-      const answer = answers[index];
-      if (answer !== undefined) {
-        outcomes[at] = { answer };
+      if (accounts[index] === ACCOUNT_UNKNOWN) {
+        outcomes[at] = 'account-unknown';
       }
     });
+    for (const { login, account, places } of byAccount(live, accounts)) {
+      const answers = await ask(
+        provider,
+        places.map((at) => parsed[at] as ParsedPullRequestRef),
+        {
+          run: cliRunner(accountBinary(binary, account), account, maxBuffer),
+        },
+      ).catch((): Answer[] => []);
+      places.forEach((at, index) => {
+        const answer = answers[index];
+        if (answer !== undefined) {
+          outcomes[at] = { answer, login };
+        }
+      });
+    }
   }
   return outcomes;
 }
@@ -286,12 +350,21 @@ export async function readPullRequestsByRef(
     if (outcome === 'too-many') {
       return { ref, pullRequest: null, unread: 'too-many' };
     }
+    if (outcome === 'account-unknown') {
+      return { ref, pullRequest: null, unread: 'failed' };
+    }
     if ('missing' in outcome) {
       return { ref, pullRequest: null, access: outcome.missing };
     }
     const { pullRequest, access, unread } = outcome.answer;
     if (pullRequest !== null) {
-      return { ref, pullRequest };
+      return {
+        ref,
+        pullRequest:
+          outcome.login === null
+            ? pullRequest
+            : { ...pullRequest, account: outcome.login },
+      };
     }
     return access === undefined
       ? { ref, pullRequest, unread: unread ?? 'failed' }

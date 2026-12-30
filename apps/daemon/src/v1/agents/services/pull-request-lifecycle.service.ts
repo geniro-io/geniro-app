@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 
 import {
   GH_COMMAND_RUNNER,
@@ -10,6 +10,7 @@ import {
   type PullRequestLifecycleRead,
   type PullRequestLifecycleUnavailable,
 } from '../chat.types';
+import { codeAccountEnv } from '../utils/code-account-env';
 import { asArray, asRecord, asString } from '../utils/json-util';
 import type { ManagedCommandResult } from '../utils/managed-command';
 import { pullRequestOutcomeKey } from '../utils/pull-request-capture';
@@ -27,6 +28,7 @@ import {
   type PullRequestRef,
   pullRequestRefOf,
 } from '../utils/pull-request-ref';
+import { CodeAccountService, LOGIN_UNKNOWN } from './code-account.service';
 
 /** One `gh api` call is a round trip to GitHub; a large timeline answers in seconds. */
 export const GH_QUERY_TIMEOUT_MS = 30_000;
@@ -146,6 +148,8 @@ export class PullRequestLifecycleService {
   constructor(
     @Inject(GH_COMMAND_RUNNER) private readonly run: GhCommandRunner,
     @Inject(GLAB_COMMAND_RUNNER) private readonly runGlab: GlabCommandRunner,
+    /** Whose GitHub account reads it. Optional for the positional specs. */
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {}
 
   private now(): number {
@@ -171,14 +175,7 @@ export class PullRequestLifecycleService {
     const worker = async (): Promise<void> => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         const [key, ref] = next;
-        const cached = this.fresh(key);
-        reads.set(
-          key,
-          cached ??
-            (deadline - this.now() < MIN_GH_TIMEOUT_MS
-              ? unavailable('read-budget-spent')
-              : await this.read(ref, deadline)),
-        );
+        reads.set(key, await this.read(ref, deadline));
       }
     };
     await Promise.all(
@@ -188,20 +185,37 @@ export class PullRequestLifecycleService {
   }
 
   /** `deadline`, when given, bounds every `gh` call of a read it starts and ends it as `read-budget-spent` when it passes; a read already running is joined up to that same deadline. */
-  read(
+  async read(
     ref: PullRequestAddress,
     deadline = Infinity,
   ): Promise<PullRequestLifecycleRead> {
-    const key = pullRequestOutcomeKey(ref);
+    let login: string | null | typeof LOGIN_UNKNOWN;
+    try {
+      login =
+        (await this.codeAccounts?.loginOfPullRequest(
+          pullRequestRefOf(ref),
+          'project',
+        )) ?? null;
+    } catch {
+      login = LOGIN_UNKNOWN;
+    }
+    if (login === LOGIN_UNKNOWN) {
+      return unavailable('unreadable');
+    }
+    // What one account may not see, another may.
+    const key = `${pullRequestOutcomeKey(ref)}\n${login ?? ''}`;
     const cached = this.fresh(key);
     if (cached !== null) {
-      return Promise.resolve(cached);
+      return cached;
     }
     const running = this.inFlight.get(key);
     if (running !== undefined) {
       return this.joined(running, deadline);
     }
-    const reading = this.fetch(ref, deadline)
+    if (deadline - this.now() < MIN_GH_TIMEOUT_MS) {
+      return unavailable('read-budget-spent');
+    }
+    const reading = this.fetch(ref, login, deadline)
       .catch((error: unknown) => {
         if (error instanceof ReadBudgetSpent) {
           return unavailable('read-budget-spent');
@@ -279,12 +293,21 @@ export class PullRequestLifecycleService {
     }
   }
 
-  private gh(
+  private async gh(
+    login: string | null,
     args: string[],
     label: string,
     deadline: number,
   ): Promise<ManagedCommandResult> {
-    return this.runCli(this.run, args, label, deadline);
+    const env = codeAccountEnv(
+      (await this.codeAccounts?.ofLogin(login)) ?? null,
+    );
+    return this.runCli(
+      (command) => this.run({ ...command, env }),
+      args,
+      label,
+      deadline,
+    );
   }
 
   private async runCli(
@@ -313,6 +336,7 @@ export class PullRequestLifecycleService {
 
   private async fetch(
     address: PullRequestAddress,
+    login: string | null,
     deadline: number,
   ): Promise<PullRequestLifecycleRead> {
     const ref = pullRequestRefOf(address);
@@ -320,6 +344,7 @@ export class PullRequestLifecycleService {
       return this.fetchMergeRequest(ref, deadline);
     }
     const result = await this.gh(
+      login,
       [
         'api',
         'graphql',
@@ -343,7 +368,9 @@ export class PullRequestLifecycleService {
     const headRef =
       typeof node.headRefName === 'string' ? node.headRefName : '';
     const actionsPages =
-      headRef === '' ? null : await this.actionsRuns(ref, headRef, deadline);
+      headRef === ''
+        ? null
+        : await this.actionsRuns(ref, login, headRef, deadline);
     const lifecycle = parsePullRequestLifecycle(
       answer,
       actionsPages,
@@ -448,12 +475,14 @@ export class PullRequestLifecycleService {
   /** The branch's Actions runs page by page, or null when they could not be listed. */
   private async actionsRuns(
     ref: PullRequestAddress,
+    login: string | null,
     branch: string,
     deadline: number,
   ): Promise<unknown[] | null> {
     const pages: unknown[] = [];
     for (let page = 1; page <= ACTIONS_RUN_PAGES; page += 1) {
       const result = await this.gh(
+        login,
         [
           'api',
           `repos/${ref.owner}/${ref.repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=${LIFECYCLE_PAGE}&page=${page}`,

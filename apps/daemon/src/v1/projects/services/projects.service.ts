@@ -61,6 +61,7 @@ export type ProjectPatch = {
   createWorktree?: boolean;
   lessons?: Project['lessons'];
   commitAttribution?: Project['commitAttribution'];
+  githubAccount?: string | null;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
   autopilotMaxConcurrent?: number;
@@ -119,6 +120,13 @@ export class ProjectsService {
   /** {@link useRemovalParticipant} for the project's memory, registered by the memory module. */
   useMemoryRemoval(participant: ProjectMemoryRemovalParticipant): void {
     this.memoryRemoval = participant;
+  }
+
+  private accountCheck: ((login: string) => Promise<void>) | null = null;
+
+  /** What refuses a GitHub account a project cannot use, registered by the code accounts module. */
+  useAccountCheck(check: NonNullable<typeof this.accountCheck>): void {
+    this.accountCheck = check;
   }
 
   private boardRemoval:
@@ -370,6 +378,9 @@ export class ProjectsService {
     if (patch.commitAttribution !== undefined) {
       project.commitAttribution = patch.commitAttribution;
     }
+    if (patch.githubAccount !== undefined) {
+      project.githubAccount = patch.githubAccount;
+    }
     const autopilotSwitched =
       patch.autopilotEnabled !== undefined &&
       patch.autopilotEnabled !== project.autopilotEnabled;
@@ -412,6 +423,9 @@ export class ProjectsService {
     }
     if (patch.groupId !== undefined && patch.groupId !== null) {
       await this.refuseUnknownGroup(patch.groupId, em);
+    }
+    if (patch.githubAccount && patch.githubAccount !== project.githubAccount) {
+      await this.accountCheck?.(patch.githubAccount);
     }
     return folder;
   }
@@ -767,6 +781,7 @@ function toWire(project: Project): ProjectWire {
     provider: project.provider,
     lessons: project.lessons,
     commitAttribution: project.commitAttribution,
+    githubAccount: project.githubAccount,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
   };

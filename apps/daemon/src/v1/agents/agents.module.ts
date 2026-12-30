@@ -111,6 +111,7 @@ import { ChatTitleService } from './services/chat-title.service';
 import { ChatUploadStoreService } from './services/chat-upload-store.service';
 import { ChatWaterfallService } from './services/chat-waterfall.service';
 import { CliSessionsService } from './services/cli-sessions.service';
+import { CodeAccountService } from './services/code-account.service';
 import { CodeModeBroker } from './services/code-mode.broker';
 import { CodeStampService } from './services/code-stamp.service';
 import { CommandCenterBroker } from './services/command-center.broker';
@@ -302,6 +303,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   providers: [
     DesktopOnlyGuard,
+    CodeAccountService,
     CommitAttributionService,
     AgentOptionsService,
     GeniroToolsModeService,
@@ -853,6 +855,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
   ],
   exports: [
+    CodeAccountService,
     CommitAttributionService,
     ScriptWaits,
     RunScripts,

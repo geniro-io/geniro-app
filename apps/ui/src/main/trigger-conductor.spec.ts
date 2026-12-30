@@ -18,6 +18,7 @@ const START = {
   startId: 'msg-1',
   triggerId: 'tr1',
   name: 'fix the login',
+  projectId: 'p1',
   folder: '/repo',
   branch: 'geniro/slack-fix-the-login-20261229-0800',
 };
@@ -87,6 +88,7 @@ describe('TriggerConductor', () => {
       scheduleId: 'tr1',
       folder: '/repo',
       branch: START.branch,
+      projectId: 'p1',
     });
     expect(posts).toEqual([
       {

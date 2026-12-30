@@ -414,6 +414,7 @@ export class TriggerChatsService
         startId: message.id,
         triggerId: place.trigger.id,
         name: triggerTitle(message.text),
+        projectId: place.project.id,
         folder: place.project.folder,
         branch: triggerBranchName(thread.source, message.text, message.sentAt),
       });

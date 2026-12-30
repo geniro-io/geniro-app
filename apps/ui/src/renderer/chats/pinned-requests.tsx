@@ -18,8 +18,7 @@ import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { focusOnNothing } from '../components/ui/return-focus';
 import {
-  PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
+  PHONE_TOUCH_REACH_UP_CLASS,
   PHONE_TOUCH_ROW_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
@@ -306,6 +305,9 @@ export function useDockSelection(
   return [shownId, setChosen];
 }
 
+/** The rows over the dock end 6px above it, so a control of its head reaches no further up. */
+const DOCK_CONTROL_REACH_CLASS = 'max-sm:after:h-[36px]';
+
 /** Which of several cards is on screen, with a step to each side. */
 function DockSteps({
   names,
@@ -329,7 +331,9 @@ function DockSteps({
       className={cn(
         'size-[24px] rounded-md text-muted-foreground max-sm:w-[36px]',
         glyph === 'on' && 'max-sm:mr-[4px]',
-        PHONE_TOUCH_REACH_CLASS,
+        PHONE_TOUCH_REACH_UP_CLASS,
+        DOCK_CONTROL_REACH_CLASS,
+        'max-sm:after:min-w-touch',
       )}
       disabled={to === undefined}
       aria-label={label}
@@ -543,7 +547,7 @@ export function PinnedRequests<T extends DockCard>({
         {asLine || answering || shownId === undefined ? null : (
           <div
             data-slot="pinned-request-controls"
-            className="absolute top-0 right-[6px] z-[3] flex h-[36px] items-center max-sm:right-[2px]">
+            className="absolute top-[6px] right-[6px] z-[3] flex h-[24px] items-center max-sm:right-[2px]">
             {requests.length > 1 ? (
               <DockSteps names={names} shownId={shownId} onShow={show} />
             ) : null}
@@ -554,7 +558,8 @@ export function PinnedRequests<T extends DockCard>({
               data-slot="pinned-request-fold"
               className={cn(
                 'size-[24px] rounded-md text-muted-foreground max-sm:w-touch',
-                PHONE_TOUCH_REACH_TALL_CLASS,
+                PHONE_TOUCH_REACH_UP_CLASS,
+                DOCK_CONTROL_REACH_CLASS,
               )}
               aria-label="Fold to one line"
               title="Fold to one line"

@@ -475,6 +475,54 @@ describe('a thread question relayed into the manager chat', () => {
     expect(draw(['relay-1']).closest('[data-steps]')).toBeNull();
   });
 
+  it('on a phone no press of a docked head reaches below its own edge, where the page card and the name’s next line stand', () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    act(() =>
+      root.render(
+        <ThreadContextReaderContext.Provider
+          value={stubThreadContextReader(() => Promise.resolve([]))}>
+          <ThreadOpenContext.Provider value={vi.fn()}>
+            <PinnedRequests
+              requests={['relay-1', 'relay-2'].map((id) => ({
+                id,
+                kind: 'request' as const,
+              }))}
+              renderCard={({ id }) => (
+                <ApprovalCard
+                  toolName={THREAD_QUESTION_CARD}
+                  input={RELAYED_PERMISSION}
+                  requestId={id}
+                  verdict={null}
+                  onRespond={vi.fn()}
+                />
+              )}
+              askerOf={() => null}
+            />
+          </ThreadOpenContext.Provider>
+        </ThreadContextReaderContext.Provider>,
+      ),
+    );
+    const classes = (selector: string): string =>
+      container.querySelector(selector)!.className;
+
+    for (const press of [
+      '[data-slot="thread-question-title"]',
+      '[aria-label="Previous request"]',
+      '[aria-label="Next request"]',
+      '[data-slot="pinned-request-fold"]',
+    ]) {
+      expect(classes(press), press).toContain('max-sm:after:bottom-0');
+      expect(classes(press), press).not.toContain('max-sm:after:top-1/2');
+    }
+    expect(
+      container.querySelector('[data-slot="thread-question-show-context"]')!
+        .parentElement!.className,
+    ).toContain('max-sm:[&>button]:after:bottom-0');
+  });
+
   it('docked, a relayed plan stands once, between the thread line and the question', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>

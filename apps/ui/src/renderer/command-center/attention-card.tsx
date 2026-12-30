@@ -32,7 +32,7 @@ function RequestBody({
     <div
       data-slot="attention-request-context"
       data-kind={kind}
-      className="flex min-w-0 flex-col gap-[14px] px-[12px] pt-[10px] pb-[4px]">
+      className="flex min-w-0 flex-col gap-[14px] px-[12px] pt-[10px] pb-[4px] has-[[data-pages-only]]:pb-[8px]">
       <InboxCardTop
         kind={kind}
         identity={identity}

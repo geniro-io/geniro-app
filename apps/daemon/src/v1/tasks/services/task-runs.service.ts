@@ -78,7 +78,9 @@ import {
   composeTaskPrompt,
   tellsOfAttachedCard,
   tellsOfCheckout,
+  tellsOfTracker,
 } from '../utils/task-prompt';
+import { trackerOf } from '../utils/task-tracker';
 import {
   scheduleFireFolder,
   taskRunFolder,
@@ -476,12 +478,7 @@ export class TaskRunsService implements OnModuleInit {
         settings: input,
         groupId,
         taskInstructions: (kind) =>
-          cardInstructions(
-            labelInstructions,
-            kind,
-            placed,
-            task.parentId !== null,
-          ),
+          cardInstructions(labelInstructions, kind, placed, task),
         owner: {
           taskId: task.id,
           ...identifierOf(task, project),
@@ -771,7 +768,7 @@ export class TaskRunsService implements OnModuleInit {
           labelInstructions,
           'agent',
           input,
-          task.parentId !== null,
+          task,
         ),
       };
       // Before the send, which reads the run row for the turn.
@@ -836,15 +833,15 @@ export class TaskRunsService implements OnModuleInit {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
       await this.moveToWorkplace(run, input);
-      if (input.inCheckout !== null || tellsOfCheckout(run.taskInstructions)) {
+      if (
+        input.inCheckout !== null ||
+        tellsOfCheckout(run.taskInstructions) ||
+        task.trackerKind !== null ||
+        tellsOfTracker(run.taskInstructions)
+      ) {
         await this.runDao.setTaskInstructions(
           run.id,
-          cardInstructions(
-            labelInstructions,
-            'team',
-            input,
-            task.parentId !== null,
-          ),
+          cardInstructions(labelInstructions, 'team', input, task),
           em,
         );
       }
@@ -940,6 +937,7 @@ export class TaskRunsService implements OnModuleInit {
       },
       null,
       task.parentId !== null,
+      trackerOf(task),
     );
     await this.tasks.moveStatus(task.id, {
       from: input.from,
@@ -1397,14 +1395,15 @@ function cardInstructions(
   labelInstructions: string | null,
   kind: 'agent' | 'team',
   { cwd, inCheckout }: PlacedTaskRun,
-  ofEpic: boolean,
+  task: Task,
 ): string {
   return composeTaskInstructions(
     labelInstructions,
     kind,
     null,
     inCheckout === null ? null : checkoutInstructions(cwd, inCheckout),
-    ofEpic,
+    task.parentId !== null,
+    trackerOf(task),
   );
 }
 

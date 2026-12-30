@@ -269,6 +269,64 @@ export class TaskDao extends BaseDao<Task> {
     );
   }
 
+  /** What tells which issue each card stands for, of every card that names one. */
+  async listIssueRefs(
+    projectId: string | null,
+    txEm?: EntityManager,
+  ): Promise<
+    Pick<
+      Task,
+      | 'id'
+      | 'projectId'
+      | 'number'
+      | 'title'
+      | 'status'
+      | 'source'
+      | 'sourceRef'
+      | 'trackerKind'
+      | 'trackerIssueId'
+    >[]
+  > {
+    return this.getAll(
+      {
+        ...(projectId === null ? {} : { projectId }),
+        $or: [{ trackerKind: { $ne: null } }, { sourceRef: { $ne: null } }],
+      },
+      {
+        fields: [
+          'id',
+          'projectId',
+          'number',
+          'title',
+          'status',
+          'source',
+          'sourceRef',
+          'trackerKind',
+          'trackerIssueId',
+        ],
+        orderBy: { createdAt: 'asc' },
+        disableIdentityMap: true,
+      },
+      txEm,
+    );
+  }
+
+  /** Write what one reading of a linked card's issue found; `changedAt` null when it found nothing new, which is no edit of the card. */
+  async writeTracker(
+    taskId: string,
+    fields: Pick<
+      Task,
+      'title' | 'description' | 'sourceRef' | 'trackerUrl' | 'trackerState'
+    >,
+    changedAt: Date | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: taskId, deletedAt: null },
+      { ...fields, ...(changedAt === null ? {} : { updatedAt: changedAt }) },
+    );
+  }
+
   /** The live card a source filed under this reference, or null. */
   async findBySourceRef(
     source: Task['source'],

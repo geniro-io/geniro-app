@@ -59,6 +59,7 @@ import type { TeamMember } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction, instructionParts } from '../__tests__/fixtures';
+import { linkedToLinear } from '../__tests__/linked-card';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import type { ProjectRunStart, StartTaskRun } from '../tasks.types';
@@ -68,7 +69,9 @@ import {
   composeTaskInstructions,
   TASK_REPORT_INSTRUCTIONS,
   TASK_REPORT_INSTRUCTIONS_TEAM,
+  tellsOfTracker,
 } from '../utils/task-prompt';
+import type { CardTracker } from '../utils/task-tracker';
 import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
@@ -362,7 +365,12 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     startTeamRun = vi.fn(
       async (
         slug: string,
-        input: { taskId?: string; title?: string; groupId?: string | null },
+        input: {
+          taskId?: string;
+          title?: string;
+          groupId?: string | null;
+          taskInstructions?: string;
+        },
       ) => {
         const id = `wf-run-${(runSeq += 1)}`;
         await runDao.create({
@@ -374,6 +382,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           taskId: input.taskId ?? null,
           groupId: input.groupId ?? null,
           title: input.title ?? null,
+          taskInstructions: input.taskInstructions ?? null,
         });
         return runWire(id);
       },
@@ -1429,6 +1438,60 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(seen?.taskInstructions).toContain(TASK_REPORT_INSTRUCTIONS);
     // The user's own snapshot is not the card's to rewrite.
     expect(seen?.customInstructions).toBe('Always use pnpm.');
+  });
+
+  describe('a card linked to an issue tracker', () => {
+    const link = async (
+      taskId: string,
+      tracker: CardTracker | null,
+    ): Promise<void> => {
+      await taskDao.updateById(
+        taskId,
+        {
+          sourceRef: 'ENG-142',
+          trackerKind: tracker?.kind ?? null,
+          trackerIssueId: tracker?.issueId ?? null,
+          trackerUrl: tracker?.url ?? null,
+          trackerState: tracker === null ? null : JSON.stringify(tracker.state),
+        },
+        em,
+      );
+    };
+    const toldOf = async (runId: string): Promise<string | null> =>
+      (await new RunDao(orm.em.fork()).getById(runId))?.taskInstructions ??
+      null;
+
+    it('tells an agent of the tracker at its first start and when its thread continues, until the card is unlinked', async () => {
+      const task = await seed();
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(false);
+      await settleAndReturn(task.id);
+
+      await link(task.id, linkedToLinear());
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(true);
+      expect(await toldOf('run-1')).toContain(
+        'https://linear.app/acme/issue/ENG-142/slug',
+      );
+      await settleAndReturn(task.id);
+
+      await link(task.id, null);
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(false);
+    });
+
+    it('tells a team of the tracker, and stops telling it once the card is unlinked', async () => {
+      const task = await seed();
+      await link(task.id, linkedToLinear());
+      await runTeamAndReturn(task.id);
+      expect(tellsOfTracker(await toldOf('wf-run-1'))).toBe(true);
+
+      await link(task.id, null);
+      await service.start(task.id, start());
+
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+      expect(tellsOfTracker(await toldOf('wf-run-1'))).toBe(false);
+    });
   });
 
   it('drops the label block from a continued thread whose labels were ALL removed', async () => {

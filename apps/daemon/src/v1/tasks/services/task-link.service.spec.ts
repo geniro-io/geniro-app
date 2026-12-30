@@ -42,9 +42,10 @@ import { Run } from '../../runs/entity/run.entity';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { instructionParts } from '../__tests__/fixtures';
+import { linkedToLinear } from '../__tests__/linked-card';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
-import { attachedTaskLine } from '../utils/task-prompt';
+import { attachedTaskLine, tellsOfTracker } from '../utils/task-prompt';
 import { taskWorktreesRoot } from '../utils/task-worktree';
 import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
@@ -288,6 +289,23 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       ];
       expect(patch.taskInstructions.slice(0, expected.length)).toBe(expected);
       expect(updateSettings.mock.calls[0]?.[0]).toBe(run.id);
+    });
+
+    it('tells the thread of the tracker its card is linked to', async () => {
+      const linked = await tasks.create({
+        projectId,
+        title: 'Cart is lost',
+        tracker: linkedToLinear(),
+      });
+      const run = await chatRun();
+
+      await attachOwn(linked.id, run.id);
+
+      const [, patch] = updateSettings.mock.calls[0] as [
+        string,
+        { taskInstructions: string },
+      ];
+      expect(tellsOfTracker(patch.taskInstructions)).toBe(true);
     });
 
     it('takes the branch a thread folder has checked out, read from its files', async () => {

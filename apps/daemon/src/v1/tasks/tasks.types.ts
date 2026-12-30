@@ -9,6 +9,10 @@ import {
 } from '../agents/chat.types';
 import type { AgentOptionsSnapshot } from '../agents/utils/agent-options';
 import {
+  ISSUE_TRACKER_KINDS,
+  IssueTrackerKindSchema,
+} from '../mcp-registry/utils/issue-trackers';
+import {
   type AgentKind,
   AgentKindSchema,
   RunStatusSchema,
@@ -76,12 +80,9 @@ export const TaskHandoffSchema = z
 export type TaskHandoff = z.infer<typeof TaskHandoffSchema>;
 
 /**
- * Where a task came from.
- *
- * Only `geniro` today — one the user typed into this app. The field exists
- * before a second source does because it is what an adapter will stamp, and
- * adding it afterwards would mean deciding retroactively what every row
- * already on disk had been.
+ * Who filed a task: this app, or a system analysis. A card taken from an issue
+ * tracker is `geniro` too, and its link is `TaskWire.tracker`: an older build on
+ * the same database refuses a whole board holding a value it does not know.
  */
 export const TASK_SOURCES = ['geniro', 'system_analysis'] as const;
 
@@ -473,6 +474,34 @@ export const EpicSummarySchema = z
   .meta({ id: 'EpicSummary' });
 export type EpicSummary = z.infer<typeof EpicSummarySchema>;
 
+export const TaskTrackerStatusSchema = z
+  .object({
+    name: z.string(),
+    kind: z.enum(['open', 'started', 'done', 'canceled', 'unknown']),
+  })
+  .meta({ id: 'TaskTrackerStatus' });
+export type TaskTrackerStatus = z.infer<typeof TaskTrackerStatusSchema>;
+
+/** The issue a linked card was taken from, as last read. */
+export const TaskTrackerSchema = z
+  .object({
+    kind: IssueTrackerKindSchema,
+    key: z.string().describe('The issue key, ENG-142'),
+    url: z.string().nullable(),
+    status: TaskTrackerStatusSchema.nullable().describe(
+      "The issue's status in the tracker; the card's own column never follows it",
+    ),
+    readAt: z.iso.datetime().describe('When it was last read'),
+    missing: z
+      .boolean()
+      .describe('The last read found no such issue, or no access to it'),
+    cut: z
+      .boolean()
+      .describe('The description was shortened or lost its markup'),
+  })
+  .meta({ id: 'TaskTracker' });
+export type TaskTracker = z.infer<typeof TaskTrackerSchema>;
+
 export const TaskWireSchema = z.object({
   id: z.string(),
   projectId: z.string(),
@@ -515,8 +544,11 @@ export const TaskWireSchema = z.object({
     .string()
     .nullable()
     .describe(
-      "The id this task carries in the system it came from — null for a task made here, since geniro's own id is the one above",
+      'The key of the issue a linked card was taken from, or the reference whoever filed the card gave; null for a card with neither',
     ),
+  tracker: TaskTrackerSchema.nullable().describe(
+    'The issue this card is linked to: its title and description come from there and are changed only there; null for an ordinary card',
+  ),
   folder: z
     .string()
     .nullable()
@@ -820,12 +852,20 @@ export interface StartEpicRun extends Pick<
   worktree?: string;
 }
 
+/** Where a card's text comes from: an issue tracker, or `geniro` for every card linked to none. */
+export const TASK_VIEW_SOURCES = [...ISSUE_TRACKER_KINDS, 'geniro'] as const;
+
 /** What a saved view of a board keeps. */
 export const TaskViewFilterSchema = z
   .object({
     types: z.array(TaskTypeSchema).max(TASK_TYPES.length),
     labels: z.array(z.string().min(1).max(TASK_LABEL_MAX)).max(TASK_LABELS_MAX),
     waiting: z.boolean().describe('Only what waits for the user'),
+    // A view saved before this field has none, and must still read whole.
+    sources: z
+      .array(z.enum(TASK_VIEW_SOURCES))
+      .max(TASK_VIEW_SOURCES.length)
+      .default([]),
   })
   .meta({ id: 'TaskViewFilter' });
 export type TaskViewFilter = z.infer<typeof TaskViewFilterSchema>;

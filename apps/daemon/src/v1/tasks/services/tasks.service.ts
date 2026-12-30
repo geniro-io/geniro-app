@@ -26,6 +26,7 @@ import {
   writeModelParameters,
 } from '../../agents/utils/model-parameters';
 import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
+import type { IssueTrackerKind } from '../../mcp-registry/utils/issue-trackers';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -56,6 +57,14 @@ import { parseTaskFiles } from '../utils/task-files';
 import { resolveTaskFolder } from '../utils/task-folder';
 import { readHandoff } from '../utils/task-handoff';
 import { parseLabels } from '../utils/task-labels';
+import {
+  type CardTracker,
+  type CardTrackerState,
+  namesSameIssue,
+  trackerOf,
+  trackerTitle,
+  trackerWireOf,
+} from '../utils/task-tracker';
 import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
 import { isWorkFinished } from '../utils/work-finished';
 import { namedWorker, settleWorker, type WorkerFields } from '../utils/worker';
@@ -138,6 +147,24 @@ export interface NewTask {
   createWorktree?: boolean;
   source?: TaskSource;
   sourceRef?: string;
+  /** The issue it is linked to; its key becomes the card's `sourceRef`. */
+  tracker?: CardTracker;
+}
+
+/** What one reading found of a linked card's issue; `issue` null when the tracker has it no more. */
+export interface TrackerReading {
+  kind: IssueTrackerKind;
+  issueId: string;
+  readAt: string;
+  connection: CardTrackerState['connection'];
+  issue:
+    | (Pick<CardTracker, 'key' | 'url'> &
+        Pick<CardTrackerState, 'status' | 'cut'> & {
+          title: string;
+          /** Undefined when the tracker did not say: the card keeps its own. */
+          description: string | null | undefined;
+        })
+    | null;
 }
 
 /**
@@ -755,6 +782,101 @@ export class TasksService implements OnModuleInit {
     return this.wireOf(created, em);
   }
 
+  /** File a card for the issue its `sourceRef` names, unless a live card of the project already stands for it. */
+  createForRef(input: NewTask & { sourceRef: string }): Promise<TaskWire> {
+    return this.serialized(input.projectId, async () => {
+      const em = this.em.fork();
+      const project = await this.requireProject(input.projectId, em);
+      const held = (await this.taskDao.listIssueRefs(project.id, em)).find(
+        (card) => namesSameIssue(card, input.sourceRef),
+      );
+      if (held !== undefined) {
+        throw new ConflictException(
+          'TASK_SOURCE_REF_TAKEN',
+          `${input.sourceRef} is already on this board as ${cardName(held, project)} (${held.status}). Nothing was created. Read it with get_task; if this is different work, leave sourceRef out`,
+        );
+      }
+      return this.create(input);
+    });
+  }
+
+  /**
+   * The one writer of a linked card's title, description and tracker fields
+   * once it exists: nothing else of the card moves. A card deleted, unlinked,
+   * linked elsewhere or read more recently meanwhile is left as it is.
+   */
+  async applyTracker(
+    taskId: string,
+    reading: TrackerReading,
+  ): Promise<'updated' | 'unchanged' | 'missing'> {
+    const known = await this.taskDao.getById(taskId, this.em.fork());
+    if (known === null) {
+      return 'unchanged';
+    }
+    return this.serialized(known.projectId, async () => {
+      const em = this.em.fork();
+      const task = await this.taskDao.getById(taskId, em);
+      const held = task === null ? null : trackerOf(task);
+      if (
+        task === null ||
+        held?.kind !== reading.kind ||
+        held.issueId !== reading.issueId ||
+        held.state.readAt > reading.readAt
+      ) {
+        return 'unchanged';
+      }
+      const { issue } = reading;
+      const next = {
+        title: issue?.title ?? task.title,
+        description:
+          issue?.description === undefined
+            ? task.description
+            : issue.description,
+        sourceRef: issue?.key ?? task.sourceRef,
+        trackerUrl: issue === null ? task.trackerUrl : issue.url,
+      };
+      const state: CardTrackerState = {
+        status: issue === null ? held.state.status : issue.status,
+        cut: issue === null ? held.state.cut : issue.cut,
+        missing: issue === null,
+        readAt: reading.readAt,
+        connection: reading.connection,
+      };
+      const changed =
+        next.title !== task.title ||
+        (next.description ?? '') !== (task.description ?? '') ||
+        next.sourceRef !== task.sourceRef ||
+        next.trackerUrl !== task.trackerUrl ||
+        state.missing !== held.state.missing ||
+        state.cut !== held.state.cut ||
+        JSON.stringify(state.status) !== JSON.stringify(held.state.status);
+      await this.taskDao.writeTracker(
+        taskId,
+        { ...next, trackerState: JSON.stringify(state) },
+        changed ? new Date() : null,
+        em,
+      );
+      this.announceInPlace(task);
+      return issue === null ? 'missing' : changed ? 'updated' : 'unchanged';
+    });
+  }
+
+  /** Makes a linked card an ordinary one: its text stays and is the user's to edit, and `sourceRef` still names the issue. */
+  async unlinkTracker(taskId: string): Promise<TaskWire> {
+    const { projectId } = await this.require(taskId, this.em.fork());
+    return this.serialized(projectId, async () => {
+      const em = this.em.fork();
+      const task = await this.require(taskId, em);
+      task.trackerKind = null;
+      task.trackerIssueId = null;
+      task.trackerUrl = null;
+      task.trackerState = null;
+      await em.flush();
+      this.announceInPlace(task);
+      return this.wireOf(task, em);
+    });
+  }
+
   /**
    * File one card inside the caller's transaction, announcing nothing. The
    * counter and the position are read-modify-writes over values that must not
@@ -794,7 +916,14 @@ export class TasksService implements OnModuleInit {
         ...workerFieldsOf(input),
         createWorktree: input.createWorktree ?? null,
         source: input.source ?? 'geniro',
-        sourceRef: input.sourceRef ?? null,
+        sourceRef: input.tracker?.key ?? input.sourceRef ?? null,
+        trackerKind: input.tracker?.kind ?? null,
+        trackerIssueId: input.tracker?.issueId ?? null,
+        trackerUrl: input.tracker?.url ?? null,
+        trackerState:
+          input.tracker === undefined
+            ? null
+            : JSON.stringify(input.tracker.state),
         // Appended to the end of its column, never inserted: a new card is
         // the user's newest thought and moving it is one drag away.
         position: await this.taskDao.nextPositionIn(
@@ -856,6 +985,12 @@ export class TasksService implements OnModuleInit {
     em: EntityManager,
   ): Promise<void> {
     if (type === 'epic') {
+      if (task.trackerKind !== null) {
+        throw new BadRequestException(
+          'EPIC_CONVERT_LINKED',
+          `this task is linked to ${trackerTitle(task.trackerKind)}, and an initiative's goal is written in Geniro: unlink it first`,
+        );
+      }
       const { status, heldBy } = await this.workOf(task.runId, em);
       if (
         this.starting.has(task.id) ||
@@ -927,6 +1062,7 @@ export class TasksService implements OnModuleInit {
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
+    refuseTrackerText(task, patch);
     // Checked before anything is set on the managed row: the board query below
     // may flush, and a refusal must leave the card exactly as it was.
     const blockedBy =
@@ -1330,6 +1466,26 @@ function epicCannotWait(): BadRequestException {
   );
 }
 
+/** A linked card's text is changed in its tracker alone; the text it already has may be sent back. */
+function refuseTrackerText(task: Task, patch: TaskUpdatePatch): void {
+  if (task.trackerKind === null) {
+    return;
+  }
+  const title = patch.title ?? task.title;
+  const description =
+    patch.description === undefined ? task.description : patch.description;
+  if (
+    title !== task.title ||
+    (description ?? '') !== (task.description ?? '')
+  ) {
+    const tracker = trackerTitle(task.trackerKind);
+    throw new ConflictException(
+      'TASK_TEXT_FROM_TRACKER',
+      `the title and description of this card come from ${task.sourceRef ?? 'its issue'} in ${tracker} and are changed only there. Nothing was saved: send the other fields again without title and description`,
+    );
+  }
+}
+
 function toWire(
   task: Task,
   /**
@@ -1380,6 +1536,7 @@ function toWire(
     }),
     source: task.source,
     sourceRef: task.sourceRef,
+    tracker: trackerWireOf(task),
     folder: task.folder,
     agentKind: task.agentKind,
     model: task.model,
@@ -1434,7 +1591,10 @@ function cardPlaceOf(
 }
 
 /** A card as a refusal names it: its key, else its title. */
-function cardName(task: Task, project: Project | null): string {
+function cardName(
+  task: Pick<Task, 'number' | 'title'>,
+  project: Project | null,
+): string {
   return (
     taskIdentifier(project?.taskKey ?? null, task.number) ?? `"${task.title}"`
   );

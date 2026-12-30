@@ -99,6 +99,7 @@ import {
   writeGoalChecks,
   writeProvenGoals,
 } from './stand-goal-checks';
+import { writeLinkedTasks } from './stand-linked-tasks';
 import { savePlugins, writePluginThreads } from './stand-plugins';
 import { writeSavedAgents } from './stand-saved-agents';
 import {
@@ -214,6 +215,7 @@ export const STAND_SCENARIO_NAMES = [
   'busy-team-thread',
   'pool-big-figures',
   'board-states',
+  'linked-tasks',
   'epics',
   'chat-cards',
   'command-center-feed',
@@ -531,6 +533,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'busy-team-thread': writeBusyTeamThread,
   'pool-big-figures': writePoolFigures,
   'board-states': writeBoardStates,
+  'linked-tasks': writeLinkedTasks,
   epics: writeEpics,
   'chat-cards': writeChatCards,
   'command-center-feed': writeCommandCenterFeed,

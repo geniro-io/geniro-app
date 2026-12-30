@@ -132,11 +132,12 @@ export function signInOf(server: McpServerFile): McpSignInMethod {
   return server.auth === 'key' ? 'header_key' : 'none';
 }
 
-/** The file for an Add or an Edit, the secret values that go to the Keychain, and the stored ones it renames (new name to old). */
+/** The file for an Add or an Edit, the secret values that go to the Keychain, and the stored ones it renames (new name to old). `scopes` is what its sign-in asks for, when Geniro adds the server itself. */
 export function mcpServerFileOf(
   name: string,
   input: McpServerInput,
   current: McpServerFile | null,
+  scopes?: readonly string[],
 ): {
   file: McpServerFile;
   secrets: SecretsByPlace;
@@ -184,7 +185,11 @@ export function mcpServerFileOf(
           env: values(input.env, 'env', current?.env),
         }),
     auth: input.auth,
-    ...(current?.oauth ? { oauth: current.oauth } : {}),
+    ...(scopes !== undefined
+      ? { oauth: { scopes: [...scopes] } }
+      : current?.oauth
+        ? { oauth: current.oauth }
+        : {}),
     enabled: input.enabled ?? current?.enabled ?? true,
     ...(current?.movedFrom ? { movedFrom: current.movedFrom } : {}),
   };

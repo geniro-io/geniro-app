@@ -45,6 +45,7 @@ import {
   composeTaskPrompt,
 } from '../utils/task-prompt';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
+import { trackerOf } from '../utils/task-tracker';
 import { taskWorktreesRoot } from '../utils/task-worktree';
 import { LabelInstructionsService } from './label-instructions.service';
 import { TasksService } from './tasks.service';
@@ -268,6 +269,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
         { identifier, title: task.title },
         null,
         task.parentId !== null,
+        trackerOf(task),
       ),
     );
     const landed = await this.moveAttached(task, from, to);

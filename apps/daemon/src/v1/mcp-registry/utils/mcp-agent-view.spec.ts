@@ -14,6 +14,7 @@ const GH_TOKEN = `ghp_${'x7Y'.repeat(12)}`;
 
 function server(over: Partial<McpRegistryServer> = {}): McpRegistryServer {
   return {
+    tracker: null,
     id: 'global/docs',
     scope: 'global',
     projectId: null,

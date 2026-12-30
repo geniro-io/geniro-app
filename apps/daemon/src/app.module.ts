@@ -37,6 +37,7 @@ import { StatsModule } from './v1/stats/stats.module';
 import { StorageModule } from './v1/storage/storage.module';
 import { SuggestedRepliesModule } from './v1/suggested-replies/suggested-replies.module';
 import { SystemAnalysisModule } from './v1/system-analysis/system-analysis.module';
+import { TaskTrackersModule } from './v1/task-trackers/task-trackers.module';
 import { TasksModule } from './v1/tasks/tasks.module';
 import { TeamsModule } from './v1/teams/teams.module';
 
@@ -70,6 +71,7 @@ export class AppModule {
         StatsModule,
         ProjectsModule,
         TasksModule,
+        TaskTrackersModule,
         CommandCenterModule,
         PullRequestsModule,
         SchedulesModule,

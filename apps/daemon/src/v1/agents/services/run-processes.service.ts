@@ -558,9 +558,9 @@ function toWire(row: OwnedProcess): RunProcess {
     depth: row.depth,
     link: row.link,
     name: processName(row),
-    // Redacted before it leaves the daemon: argv is where an MCP server's
-    // launch line can carry a credential this daemon registered.
-    args: redactSecrets(asAgentWrote(row.args)).slice(
+    // Masked before it leaves the daemon: argv is where a launch line can
+    // carry a credential, and the archive dialog shows it whole.
+    args: maskedCommand(asAgentWrote(row.args)).slice(
       0,
       MAX_PROCESS_ARGS_CHARS,
     ),

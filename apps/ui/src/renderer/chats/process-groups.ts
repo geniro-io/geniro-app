@@ -166,11 +166,30 @@ export function unbrokenFlags(line: string): string {
   );
 }
 
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > MAX_COMMAND_CHARS
     ? `${flat.slice(0, MAX_COMMAND_CHARS - 1)}…`
     : flat;
+}
+
+/**
+ * What a group runs, whole, where its `label` is the short of it: only the text
+ * a prompt flag was given is left out.
+ */
+export function wholeCommand({ processes, label }: ProcessGroup): string {
+  const process =
+    processes.find(({ name }) => !SHELLS.has(name)) ?? processes[0];
+  if (process === undefined) {
+    return label;
+  }
+  const words = process.args.trim().split(/\s+/);
+  const prompt = words.findIndex((word) =>
+    PROMPT_FLAGS.has(word.split('=')[0] ?? ''),
+  );
+  return prompt === -1
+    ? words.join(' ')
+    : [...words.slice(0, prompt), words[prompt]?.split('=')[0], '…'].join(' ');
 }
 
 /**

@@ -367,6 +367,18 @@ describe('RunProcessesService', () => {
     );
   });
 
+  it('masks a password a detached command carries in a URL', async () => {
+    const { service } = build(
+      [],
+      [row(500, 1, 500, { args: 'node sync.js postgres://qa:hunter2@db/x' })],
+      true,
+      { tags: { 500: 'run-1' } },
+    );
+    expect((await service.read('run-1')).detached[0]?.args).toBe(
+      'node sync.js postgres://qa:…@db/x',
+    );
+  });
+
   it("shows a script's shell with the command the agent wrote, without the options geniro sets before it", async () => {
     const args = `/bin/zsh -c ${commandShellLine('make; make test', '/bin/zsh')}`;
     const { service } = build(

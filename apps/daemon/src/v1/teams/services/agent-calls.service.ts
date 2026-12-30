@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import {
   BadRequestException,
+  BaseException,
   ConflictException,
   NotFoundException,
 } from '@packages/common';
@@ -11,8 +12,7 @@ import {
   type SavedAgentWire,
   SavedAgentWireSchema,
 } from '../../agent-library/agent-library.types';
-import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
-import { lookUp, namesOf } from '../../agent-library/utils/library-scope';
+import { namesOf } from '../../agent-library/utils/library-scope';
 import {
   type HostRowWire,
   type RowOrigin,
@@ -35,7 +35,6 @@ import {
 import { isChatRun, type TeamRun } from '../../agents/utils/run-kind';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { withoutOwnAccount } from '../../machines/utils/travelling-agent';
-import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import {
   type CallEnvelope,
@@ -55,6 +54,7 @@ import {
   isUnattendedApproval,
 } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
+import { CallableAgents } from './callable-agents.service';
 import { chatLeadOf } from './chat-team.service';
 import { RunTeamService } from './run-team.service';
 import { TeamExecutorService } from './team-executor.service';
@@ -113,8 +113,7 @@ export class AgentCallsService implements OnModuleInit {
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
-    private readonly projects: ProjectDao,
-    private readonly library: AgentLibraryStore,
+    private readonly callable: CallableAgents,
     private readonly gate: TeamProposalBroker,
     private readonly chats: ChatService,
     private readonly executor: TeamExecutorService,
@@ -156,7 +155,17 @@ export class AgentCallsService implements OnModuleInit {
     if (run === null) {
       return refuse('RUN_NOT_ACTIVE', 'the chat is gone');
     }
-    const agents = await this.library.visibleIn(run.projectId);
+    const agents = await this.callable
+      .visibleTo(run)
+      .catch((error: unknown) => {
+        if (error instanceof BaseException) {
+          return refuse(error.errorCode, error.message);
+        }
+        throw error;
+      });
+    if ('status' in agents) {
+      return agents;
+    }
     const here = await this.membersHere(run);
     const callsAnyone = this.leads(run, here.team, caller);
     const wanted = query?.trim().toLowerCase();
@@ -479,46 +488,16 @@ export class AgentCallsService implements OnModuleInit {
     run: Run,
     named: string,
   ): Promise<SavedAgentWire | Refusal> {
-    const files = await this.library.files();
-    const entries = this.library.entriesOf(files);
-    const wanted = named.trim().toLowerCase();
-    const here = entries.filter(
-      ({ projectId }) => projectId === null || projectId === run.projectId,
-    );
-    const byId = here.filter(({ id }) => id.toLowerCase() === wanted);
-    const matches =
-      byId.length > 0
-        ? byId
-        : here.filter(({ name }) => name.toLowerCase() === wanted);
-    const project =
-      run.projectId === null
-        ? null
-        : await this.projects.getById(run.projectId, this.em.fork());
-    // A name leads where a start by it would: to the project's own agent in its place.
-    const reached = matches.map(({ id }) =>
-      lookUp(entries, id, run.projectId, project?.agentId ?? null),
-    );
-    const several = reached.find((found) => found.kind === 'several');
-    const ids = new Set(
-      reached.flatMap((found) => (found.kind === 'found' ? [found.id] : [])),
-    );
-    if (several !== undefined || ids.size > 1) {
-      return refuse(
-        'UNKNOWN_AGENT',
-        `'${named}' could be any of ${several === undefined ? [...ids].join(', ') : namesOf(several.entries)} here — name one by its handle`,
-      );
-    }
-    const [id] = ids;
-    if (id === undefined) {
-      return refuse(
-        'UNKNOWN_AGENT',
-        `there is no agent '${named}' here — list_agents names those there are`,
-      );
-    }
     try {
-      return this.library.wireOf(files, id);
+      const found = await this.callable.find(run, named);
+      return 'agent' in found
+        ? found.agent
+        : refuse(found.refused, found.reason);
     } catch (error) {
-      return refuse('AGENT_CANNOT_RUN', `${messageOf(error)} — tell the user`);
+      if (error instanceof BaseException) {
+        return refuse(error.errorCode, error.message);
+      }
+      throw error;
     }
   }
 
@@ -884,7 +863,7 @@ export class AgentCallsService implements OnModuleInit {
     run: Run,
     waiting: readonly PendingAgentCall[],
   ): Promise<PendingAgentCall[]> {
-    const { agents } = await this.library.list();
+    const agents = await this.callable.left(run);
     const known = new Set(agents.map(({ id }) => id));
     const gone = waiting.filter(({ agentId }) => !known.has(agentId));
     const taken = await this.takenCalls(run);
@@ -982,10 +961,14 @@ export class AgentCallsService implements OnModuleInit {
     pending: readonly PendingAgentCall[],
   ): Promise<boolean> {
     const lead = chatLeadOf(run);
+    const agents = await this.callable.left(run);
     const members: TeamMember[] = [lead];
     const joined: RunJoinedAgent[] = [];
     for (const agentId of new Set(pending.map((call) => call.agentId))) {
-      const entry = await this.library.get(agentId);
+      const entry = agents.find(({ id }) => id === agentId);
+      if (entry === undefined) {
+        return false;
+      }
       const memberId = freeMemberId(
         agentId,
         members.map(({ id }) => id),

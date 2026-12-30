@@ -26,6 +26,7 @@ import {
   type RunJoinedAgent,
 } from '../../agents/utils/chat-team';
 import { chatTeamIdOf } from '../../agents/utils/run-kind';
+import { noHomeAsks } from '../../machines/__tests__/no-machine-acts';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -34,6 +35,7 @@ import { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../__tests__/team-builders';
 import { CALLS_PER_MESSAGE, type Team } from '../teams.types';
 import { AgentCallsService } from './agent-calls.service';
+import { CallableAgents } from './callable-agents.service';
 
 const PROFILE = 'profile-1';
 
@@ -184,8 +186,13 @@ describe('AgentCallsService', () => {
       orm.em,
       runDao,
       itemDao,
-      new ProjectDao(em),
-      library,
+      new CallableAgents(
+        orm.em,
+        runDao,
+        new ProjectDao(em),
+        library,
+        noHomeAsks(),
+      ),
       { runTeamFormOf: () => 'start' } as never,
       chats as never,
       executor as never,

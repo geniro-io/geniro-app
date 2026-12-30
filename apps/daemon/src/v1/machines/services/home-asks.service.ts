@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BaseException, ConflictException } from '@packages/common';
 
+import type { SavedAgentWire } from '../../agent-library/agent-library.types';
 import type { ThreadMessageAnswer } from '../../agents/chat.types';
 import type { BrowserOutcome } from '../../browser/browser.types';
 import type { McpToolResult } from '../../mcp/mcp.types';
@@ -27,6 +28,8 @@ export interface HomeAnswers {
   tool: McpToolResult;
   threadMessage: ThreadMessageAnswer;
   browser: BrowserOutcome;
+  agents: { agents: SavedAgentWire[] };
+  agent: { agent: SavedAgentWire } | { refused: string; reason: string };
 }
 type Kind = keyof HomeAnswers;
 type Doer<Of extends Kind> = (

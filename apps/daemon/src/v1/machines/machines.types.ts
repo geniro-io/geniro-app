@@ -86,6 +86,11 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
     member: z.string().max(500).nullable(),
     replyCreditUntil: z.iso.datetime().nullable(),
   }),
+  z.object({ kind: z.literal('agents') }),
+  z.object({
+    kind: z.literal('agent'),
+    named: z.string().min(1).max(500),
+  }),
   z.object({
     kind: z.literal('browser'),
     memberName: z.string().max(500),

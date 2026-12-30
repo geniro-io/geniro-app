@@ -47,6 +47,9 @@ const RETRIES_LIMIT_MS = 20_000;
 /** Five thousand rows, page by page, over and over cut. */
 const THOUSANDS_LIMIT_MS = 30_000;
 
+/** A call held back by the end of its turn is looked at again after 15 s. */
+const HELD_CALL_LIMIT_MS = 25_000;
+
 const KEY_ID = randomUUID();
 
 let root: string;
@@ -1216,6 +1219,35 @@ describe('a chat of this Mac on the user’s server', () => {
       expect(refused).toMatchObject({ isError: true });
       expect(refused.text).toContain('NOT_FOUND');
     });
+
+    it(
+      'calls a saved agent of this Mac by name',
+      withHeartbeatLimit(HELD_CALL_LIMIT_MS, async () => {
+        await agentNamed('Katherine', { projectId: null });
+        const { status, body } = await ask(mac, 'POST', '/v1/chats', {
+          runId: randomUUID(),
+          agentKind: 'claude',
+          cwd: join(root, 'shelf'),
+          approval: 'auto',
+          location: LOCATION,
+        });
+        expect(status, JSON.stringify(body)).toBe(201);
+        const runId = String(body.id);
+        expect((await call(runId, 'list_agents')).text).toContain('Katherine');
+
+        await say(
+          runId,
+          `TOOL call_agent ${JSON.stringify({ agent: 'Katherine', title: 'Count', message: 'Count the red parcels' })}`,
+        );
+        await vi.waitFor(() =>
+          expect(JSON.stringify(itemsOf('server', runId))).toContain(
+            'You said: Count the red parcels',
+          ),
+        );
+        await settled(runId);
+        await same(runId);
+      }),
+    );
 
     it('works in the browser of this Mac', async () => {
       const window = io(`http://${mac.info.host}:${mac.info.port}`, {

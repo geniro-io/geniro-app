@@ -28,6 +28,7 @@ import { AnalysisJudgeService } from './services/analysis-judge.service';
 import { AnswerImagesService } from './services/answer-images.service';
 import { AvatarStoreService } from './services/avatar-store.service';
 import { CallBroker } from './services/call-broker.service';
+import { CallableAgents } from './services/callable-agents.service';
 import { CapabilitiesService } from './services/capabilities.service';
 import { ChatTeamService } from './services/chat-team.service';
 import { CliProfilesService } from './services/cli-profiles.service';
@@ -175,6 +176,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamProposalService,
     TeamCardsService,
     ChatTeamService,
+    CallableAgents,
     AgentCallsService,
     TeamHealthService,
     CliProfilesService,

@@ -41,8 +41,8 @@ export function starterTeam(agent: CliKind): Team {
         id: 'plan',
         title: 'Plan',
         howToWork:
-          'Before any file changes, the Planner reads the task and the code it touches and returns the steps, the files to change and how to check the result.',
-        goal: 'A plan names what to change and how the result will be checked.',
+          'The Builder asks the Planner for a plan before any file changes, even for a small task. The plan gives the steps, the files to change and how to check the result.',
+        goal: 'The Planner’s plan says what to change and how to check it.',
         responsible: ['planner'],
         next: ['build'],
       },
@@ -51,7 +51,7 @@ export function starterTeam(agent: CliKind): Team {
         title: 'Build',
         howToWork:
           'Make the change the plan describes and run the checks that fit it.',
-        goal: 'The change is made and its checks pass, or it is clear why no check can run.',
+        goal: 'The change is made and the checks that fit it pass.',
         responsible: ['lead'],
         next: ['review'],
       },
@@ -59,8 +59,8 @@ export function starterTeam(agent: CliKind): Team {
         id: 'review',
         title: 'Review',
         howToWork:
-          'The Reviewer reviews the change against the task. Fix what it reports, or say why not.',
-        goal: 'Every bug and risk the review reported is fixed or answered.',
+          'The Builder asks the Reviewer to review the change against the task, even a small one, then fixes what it reports or says why not.',
+        goal: 'The Reviewer reviewed it and each finding is fixed or answered.',
         responsible: ['reviewer'],
         next: ['ship'],
       },

@@ -284,6 +284,24 @@ export function describeDaemonError(err: unknown): string {
   return readableDaemonError(err instanceof Error ? err.message : String(err));
 }
 
+/**
+ * Why a read this app's own process makes (a folder's git, a pull request's
+ * host) gave nothing, on the desktop or through a paired device's bridge: never
+ * the channel's name, the class of the error or what the browser called it.
+ */
+export function describeMainError(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  if (err instanceof FetchError || text.startsWith('remote bridge call')) {
+    return 'The Mac did not answer.';
+  }
+  return describeDaemonError(
+    text.replace(
+      /^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/,
+      '',
+    ),
+  );
+}
+
 const SAVE_REASON_BY_CODE = new Map<string, string>([
   ['EACCES', 'Geniro has no permission to write its file'],
   ['EPERM', 'Geniro has no permission to write its file'],

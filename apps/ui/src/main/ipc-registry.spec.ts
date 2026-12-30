@@ -272,6 +272,9 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'getGitHead',
   'getChangesTotals',
   'readFileLines',
+  // Reads of any folder, for the desktop window's commit figures.
+  'getChangesBase',
+  'listWorktrees',
   'terminalKill',
   'notify',
   'testNotification',

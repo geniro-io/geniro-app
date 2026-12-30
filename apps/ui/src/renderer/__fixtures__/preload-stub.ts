@@ -409,19 +409,17 @@ export function createPreloadStub(
       // Null for the reason `getGitStamp` is all null: the fixture's folder is not a repository.
       return Promise.resolve(null);
     },
-    getChangesSince: () => {
-      note('getChangesSince');
-      // The reason a non-repository gives, so the view shows its own explained
-      // empty state rather than an unexplained blank list.
-      return Promise.resolve({
-        changes: [],
-        truncated: false,
-        unavailableReason: 'Not a git repository.',
-        movedOffStart: false,
-        upstreamBase: null,
-        baseSha: null,
-        pullRequest: null,
-      });
+    getThreadChanges: () => {
+      note('getThreadChanges');
+      return Promise.resolve([]);
+    },
+    getChangeTexts: () => {
+      note('getChangeTexts');
+      return Promise.resolve([]);
+    },
+    getChangesBase: () => {
+      note('getChangesBase');
+      return Promise.resolve(null);
     },
     readFileLines: () => {
       note('readFileLines');

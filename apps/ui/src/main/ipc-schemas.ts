@@ -11,6 +11,7 @@ import {
 import {
   BROWSER_TAB_NAME_MAX,
   BROWSER_TAB_NAME_PATTERN,
+  CHANGE_TEXTS_MAX,
   CLI_KINDS,
   type CliKind,
   hasControlCharacters,
@@ -918,9 +919,6 @@ export const epicPressSchema = z.object({
  */
 export const commitShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
 
-/** `getChangesSince`'s optional third argument — see `readChangesSince`. */
-export const workFolderFlagSchema = z.boolean().optional();
-
 /**
  * `readFileLines`' request. Its shape only: a path outside the repository, a
  * range too long and a sha that is not one are answered by the reader with a
@@ -1008,20 +1006,20 @@ const changesPullRequestSchema = z.object({
   headRefName: branchNameSchema,
   headRefOid: commitShaSchema.optional(),
   baseRefName: branchNameSchema,
+  state: z.enum(['open', 'merged', 'closed']).optional(),
 });
 
-/** Each pull request can cost a few git processes on every read of a folder. */
-const MAX_CHANGES_PULL_REQUESTS = 32;
+/** Every pull request of a long thread, merged ones included. */
+const MAX_CHANGES_PULL_REQUESTS = 500;
 
 /**
- * `getChangesSince`'s optional fourth argument. Row by row, because a list that
+ * The thread's pull requests, for `getThreadChanges`. Row by row, because a list that
  * refused as a whole would cost the read itself, and the rows are only a better
  * base than the default branch.
  */
 export const changesPullRequestsSchema = z
   .array(z.unknown())
-  .optional()
-  .transform((rows = []) =>
+  .transform((rows) =>
     rows
       .flatMap((row) => {
         const parsed = changesPullRequestSchema.safeParse(row);
@@ -1029,6 +1027,32 @@ export const changesPullRequestsSchema = z
       })
       .slice(0, MAX_CHANGES_PULL_REQUESTS),
   );
+
+export const threadChangesRequestSchema = z.object({
+  runId: z.string().min(1).max(200),
+  pullRequests: changesPullRequestsSchema,
+});
+
+export const changeTextRequestSchema = z.object({
+  runId: z.string().min(1).max(200),
+  folder: gitDirSchema,
+  files: z
+    .array(
+      z.object({
+        path: z.string().min(1).max(4096),
+        hash: z.string().min(1).max(64),
+        status: z.enum([
+          'added',
+          'modified',
+          'deleted',
+          'renamed',
+          'copied',
+          'untracked',
+        ]),
+      }),
+    )
+    .max(CHANGE_TEXTS_MAX),
+});
 
 /**
  * A file the renderer asks to be revealed in Finder.

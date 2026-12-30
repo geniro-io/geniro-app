@@ -15,6 +15,7 @@ import { forgetGoalDrafts } from './goal-drafts';
 import { forgetKeptPressesOf } from './kept-presses';
 import { forgetQuestionDrafts } from './question-draft';
 import { forgetReviewMemory } from './review-memory';
+import { forgetViewed } from './review-viewed';
 import { forgetHeldNotes } from './thread-notes-held';
 
 /**
@@ -49,8 +50,7 @@ export const MAX_REMEMBERED_THREADS = 200;
 /**
  * How many folds one thread remembers. A long thread has hundreds of tool rows,
  * and a reader opening them one by one should not grow a localStorage entry
- * without bound; the least recently pressed goes first. A reviewed file takes
- * two, and a review lists up to 500 files.
+ * without bound; the least recently pressed goes first.
  */
 export const MAX_FLAGS_PER_THREAD = 1500;
 
@@ -154,12 +154,22 @@ export function writeThreadFlag(
   key: string,
   value: boolean | null,
 ): void {
+  writeThreadFlags(runId, [[key, value]]);
+}
+
+/** {@link writeThreadFlag} for many keys at the cost of one write. */
+function writeThreadFlags(
+  runId: string,
+  entries: readonly (readonly [string, boolean | null])[],
+): void {
   // A copy, so the cached map is never mutated behind a snapshot that still
   // holds it; delete-then-set moves the key to the recent end for eviction.
   const flags = new Map(flagsOf(runId));
-  flags.delete(key);
-  if (value !== null) {
-    flags.set(key, value);
+  for (const [key, value] of entries) {
+    flags.delete(key);
+    if (value !== null) {
+      flags.set(key, value);
+    }
   }
   while (flags.size > MAX_FLAGS_PER_THREAD) {
     const oldest = flags.keys().next().value;
@@ -176,6 +186,9 @@ export function writeThreadFlag(
   announce(runId);
 }
 
+/** Where a thread's review keeps its folds, so that folding every folder there costs the thread none of its own. */
+export const reviewFoldsOf = (runId: string): string => `${runId}:review`;
+
 /**
  * Drop everything remembered about a thread that no longer exists.
  *
@@ -185,19 +198,23 @@ export function writeThreadFlag(
 export function forgetThread(runId: string): void {
   forgetQuestionDrafts(runId);
   forgetReviewMemory(runId);
+  forgetViewed(runId);
   forgetStoredComposerDrafts(runId);
   forgetCallDrafts(runId);
   forgetGoalDrafts(runId);
   forgetKeptPressesOf(runId);
   forgetArtifactAnswers(runId);
   forgetHeldNotes(runId);
-  localStorage.removeItem(storageKey(runId));
-  parsed.delete(runId);
+  const kept = [runId, reviewFoldsOf(runId)];
+  for (const id of kept) {
+    localStorage.removeItem(storageKey(id));
+    parsed.delete(id);
+  }
   localStorage.setItem(
     INDEX_KEY,
-    JSON.stringify(readIndex().filter((id) => id !== runId)),
+    JSON.stringify(readIndex().filter((id) => !kept.includes(id))),
   );
-  announce(runId);
+  kept.forEach(announce);
 }
 
 const noSubscription = (): (() => void) => () => {};
@@ -290,11 +307,13 @@ export function useThreadFlag(
  * number of them (one per agent card) and so cannot call a hook per fold.
  * Re-renders on any write to the thread; outside a provider it is component
  * state keyed the same way. `thread` names another thread than the one in
- * context, such as the one a review was opened for.
+ * context, such as the one a review was opened for. Storage is read once a
+ * render, whatever the number of folds: each read copies the whole entry out.
  */
 export function useThreadFlags(thread?: string): {
   get: (key: string) => boolean | null;
   set: (key: string, value: boolean | null) => void;
+  setAll: (entries: readonly (readonly [string, boolean | null])[]) => void;
 } {
   const context = useContext(ThreadUiMemoryContext);
   const runId = thread ?? context;
@@ -310,22 +329,30 @@ export function useThreadFlags(thread?: string): {
     runId === null ? 0 : (versions.get(runId) ?? 0),
   );
   if (runId === null) {
-    return {
-      get: (key) => local.get(key) ?? null,
-      set: (key, value) =>
-        setLocal((prev) => {
-          const next = new Map(prev);
+    const setAll = (
+      entries: readonly (readonly [string, boolean | null])[],
+    ): void =>
+      setLocal((prev) => {
+        const next = new Map(prev);
+        for (const [key, value] of entries) {
           if (value === null) {
             next.delete(key);
           } else {
             next.set(key, value);
           }
-          return next;
-        }),
+        }
+        return next;
+      });
+    return {
+      get: (key) => local.get(key) ?? null,
+      set: (key, value) => setAll([[key, value]]),
+      setAll,
     };
   }
+  const flags = flagsOf(runId);
   return {
-    get: (key) => readThreadFlag(runId, key),
+    get: (key) => flags.get(key) ?? null,
     set: (key, value) => writeThreadFlag(runId, key, value),
+    setAll: (entries) => writeThreadFlags(runId, entries),
   };
 }

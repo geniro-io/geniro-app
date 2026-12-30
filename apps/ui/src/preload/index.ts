@@ -304,14 +304,18 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getGitHead, dir) as ReturnType<
       GeniroApi['getGitHead']
     >,
-  getChangesSince: (dir, sha, workFolder, pullRequests) =>
-    ipcRenderer.invoke(
-      IPC.getChangesSince,
-      dir,
-      sha,
-      workFolder,
-      pullRequests,
-    ) as ReturnType<GeniroApi['getChangesSince']>,
+  getThreadChanges: (request) =>
+    ipcRenderer.invoke(IPC.getThreadChanges, request) as ReturnType<
+      GeniroApi['getThreadChanges']
+    >,
+  getChangeTexts: (request) =>
+    ipcRenderer.invoke(IPC.getChangeTexts, request) as ReturnType<
+      GeniroApi['getChangeTexts']
+    >,
+  getChangesBase: (dir, sha) =>
+    ipcRenderer.invoke(IPC.getChangesBase, dir, sha) as ReturnType<
+      GeniroApi['getChangesBase']
+    >,
   readFileLines: (request) =>
     ipcRenderer.invoke(IPC.readFileLines, request) as ReturnType<
       GeniroApi['readFileLines']

@@ -1,11 +1,23 @@
-import { closeSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { extname, isAbsolute, resolve } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
-import { BadRequestException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  BaseException,
+  NotFoundException,
+} from '@packages/common';
 
 import {
   type AttachmentMediaType,
+  type LocalImageSizesWire,
   type LocalImageWire,
   MAX_LOCAL_IMAGE_BYTES,
 } from '../chat.types';
@@ -14,6 +26,7 @@ import {
   type ArtifactFileKind,
   openArtifactFile,
 } from '../utils/artifact-image-policy';
+import { type PictureSize, pictureSizeOf } from '../utils/picture-size';
 
 /**
  * File extension → the media type a data URL must declare for it.
@@ -73,12 +86,50 @@ export class LocalImageService {
    * which `![](a.png)` means anything.
    */
   async read(runId: string, path: string): Promise<LocalImageWire> {
-    const trimmed = path.trim();
-    this.assertImagePath(trimmed);
-    const absolute = isAbsolute(trimmed)
-      ? trimmed
-      : resolve(await this.cwdOf(runId), trimmed);
-    return this.readAt(trimmed, absolute);
+    const { real, mediaType } = await this.locate(runId, path);
+    return {
+      path: path.trim(),
+      mediaType,
+      data: readFileSync(real).toString('base64'),
+    };
+  }
+
+  /**
+   * The pixel size of each referenced image, read from its header, so a
+   * transcript can keep a picture's place without its bytes. One {@link read}
+   * would refuse carries that refusal's code instead.
+   */
+  async readSizes(
+    runId: string,
+    paths: readonly string[],
+  ): Promise<LocalImageSizesWire> {
+    const images: LocalImageSizesWire['images'] = [];
+    for (const path of new Set(paths)) {
+      try {
+        const { real } = await this.locate(runId, path);
+        const size = headerSizeOf(real);
+        images.push({
+          path,
+          width: size?.width ?? null,
+          height: size?.height ?? null,
+          refusal: null,
+        });
+      } catch (error) {
+        if (
+          !(error instanceof BaseException) ||
+          !error.errorCode.startsWith('IMAGE_')
+        ) {
+          throw error;
+        }
+        images.push({
+          path,
+          width: null,
+          height: null,
+          refusal: error.errorCode,
+        });
+      }
+    }
+    return { images };
   }
 
   /**
@@ -110,7 +161,7 @@ export class LocalImageService {
    * The three refusals that keep this an IMAGE channel rather than a file-read
    * one, applied identically by both entry points — on the name as WRITTEN,
    * before anything is opened. The extension is checked again on the REAL
-   * path in {@link readAt}, and that second check is the one that decides.
+   * path in {@link locate}, and that second check is the one that decides.
    */
   private assertImagePath(trimmed: string): AttachmentMediaType {
     if (trimmed === '') {
@@ -138,7 +189,16 @@ export class LocalImageService {
     return mediaType;
   }
 
-  private readAt(trimmed: string, absolute: string): LocalImageWire {
+  /** The file a reference names, once it has passed every refusal. */
+  private async locate(
+    runId: string,
+    path: string,
+  ): Promise<{ real: string; mediaType: AttachmentMediaType }> {
+    const trimmed = path.trim();
+    this.assertImagePath(trimmed);
+    const absolute = isAbsolute(trimmed)
+      ? trimmed
+      : resolve(await this.cwdOf(runId), trimmed);
     let real: string;
     try {
       // Canonicalized before the stat, so the size and the file-kind checks and
@@ -157,11 +217,7 @@ export class LocalImageService {
       );
     }
     assertDisplayable(absolute, stat.size);
-    return {
-      path: trimmed,
-      mediaType,
-      data: readFileSync(real).toString('base64'),
-    };
+    return { real, mediaType };
   }
 
   /**
@@ -187,6 +243,24 @@ export class LocalImageService {
       );
     }
     return run.cwd;
+  }
+}
+
+/** Null too for a file that cannot be opened: reading the picture itself then says why. */
+function headerSizeOf(real: string): PictureSize | null {
+  let fd: number;
+  try {
+    fd = openSync(real, 'r');
+  } catch {
+    return null;
+  }
+  try {
+    return pictureSizeOf((offset, length) => {
+      const bytes = Buffer.alloc(length);
+      return bytes.subarray(0, readSync(fd, bytes, 0, length, offset));
+    });
+  } finally {
+    closeSync(fd);
   }
 }
 

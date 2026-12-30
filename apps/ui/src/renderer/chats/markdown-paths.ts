@@ -92,6 +92,14 @@ export function pictureBarePaths(markdown: string): string {
 const BARE_PICTURE_PATH =
   /(^|[\s"'«“])(\/[^\s<>()[\]"'`]*?\.(?:png|jpe?g|gif|webp))(?=$|[\s.,;:!?"'»”])/gim;
 
+/** `markdown` without its fenced blocks and inline code. */
+export function outsideCode(markdown: string): string {
+  return markdown
+    .split(CODE)
+    .filter((_part, index) => index % 2 === 0)
+    .join(' ');
+}
+
 /** Fenced blocks and inline code spans — ONE capturing group, see above. */
 const CODE = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)/;
 

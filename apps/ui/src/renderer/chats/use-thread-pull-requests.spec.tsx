@@ -88,8 +88,15 @@ describe('changesPullRequestsOf', () => {
         headRefName: 'feature/top',
         headRefOid: 'a'.repeat(40),
         baseRefName: 'feature/stack',
+        state: 'open',
       },
     ]);
+  });
+
+  it('names the merged ones too, so the copies of their branches are not counted as the chat’s work', () => {
+    expect(
+      changesPullRequestsOf([result({ ...info, state: 'merged' })]),
+    ).toMatchObject([{ headRefName: 'feature/top', state: 'merged' }]);
   });
 });
 
@@ -166,6 +173,7 @@ describe('GitLab merge requests', () => {
         headRefName: 'fix/retry',
         headRefOid: 'b'.repeat(40),
         baseRefName: 'release/2.4',
+        state: 'open',
       },
     ]);
   });

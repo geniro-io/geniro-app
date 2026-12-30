@@ -283,10 +283,10 @@ function nothingFound(project: string | null, search: string): string {
 }
 
 function matches(entry: LibraryEntry, search: string): boolean {
-  const about = isUnreadable(entry)
-    ? ''
-    : plainPreview(entry.description ?? '');
-  return `${entry.name} ${about}`.toLowerCase().includes(search.toLowerCase());
+  const about = isUnreadable(entry) ? '' : (entry.description ?? '');
+  return `${entry.name} ${about} ${plainPreview(about)}`
+    .toLowerCase()
+    .includes(search.toLowerCase());
 }
 
 /** Each team's name by slug, and how many teams are based on it. */

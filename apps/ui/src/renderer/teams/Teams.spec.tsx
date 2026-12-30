@@ -6278,6 +6278,26 @@ describe('Teams — a markdown description', () => {
     await type(box, 'Nothing like that');
     expect(container.querySelector('[data-slot="library-card"]')).toBeNull();
   });
+
+  it('is found by a link\'s address as well as its label', async () => {
+    listTeams.mockImplementation(async () => [
+      {
+        ...summary('dev-team', 'Dev Team'),
+        description: 'See [the runbook](https://example.com/on-call)',
+      },
+    ]);
+    await paint(true);
+    const box = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search teams"]',
+    )!;
+
+    for (const query of ['example.com/on-call', 'the runbook']) {
+      await type(box, query);
+      expect(
+        container.querySelector('[data-slot="library-card"]'),
+      ).not.toBeNull();
+    }
+  });
 });
 
 describe('Teams — the name over the description', () => {

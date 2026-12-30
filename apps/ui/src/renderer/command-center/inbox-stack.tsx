@@ -3,6 +3,7 @@ import { CircleCheck, CircleX } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { RelativeAge } from '../chats/relative-age';
+import { RunStatusIcon } from '../chats/run-status';
 import { AttentionBar } from '../components/attention-bar';
 import { CountBadge } from '../components/count-badge';
 import { useLiveValue, useLiveValueFact } from '../components/live-value';
@@ -19,6 +20,7 @@ import {
 } from './attention-kinds';
 import { type InboxStore, type InboxView, needsYouOf } from './inbox-store';
 import type { InboxStackView } from './inbox-words';
+import { DECIDE_LATER } from './still-working';
 import { type AttentionKind, attentionSplitText } from './use-attention-cards';
 import { useStackMotion } from './use-stack-motion';
 
@@ -263,7 +265,7 @@ function CardStack({
         <button
           type="button"
           data-slot="inbox-stack-open"
-          aria-label={`Needs you, ${inboxCountWords(view)}. ${stack.who} ${stack.verb}: ${stack.line}`}
+          aria-label={`Needs you, ${inboxCountWords(view)}. ${stack.who} ${stack.verb}: ${stack.line}${stack.still === null ? '' : `. ${stack.still.words}${DECIDE_LATER}`}`}
           className="absolute inset-0 cursor-pointer rounded-[12px] focus-outline-inset"
           onClick={() => onOpen(null)}
         />
@@ -329,6 +331,17 @@ function CardStack({
                   <PaletteDot color={stack.projectColor} size="sm" />
                 )}
                 <span className="truncate">{stack.title}</span>
+                {stack.still === null ? null : (
+                  <span className="ml-auto flex shrink-0 items-center gap-[4px] font-medium text-foreground">
+                    <RunStatusIcon
+                      status={stack.still.status}
+                      className="size-[12px]"
+                    />
+                    <span data-slot="inbox-stack-still">
+                      {stack.still.short}
+                    </span>
+                  </span>
+                )}
               </span>
             )}
           </div>

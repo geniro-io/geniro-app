@@ -8,6 +8,7 @@ import {
 } from '../command-center/attention-kinds';
 import { type InboxStore, needsYouOf } from '../command-center/inbox-store';
 import { CARD_VERB, type InboxWait } from '../command-center/inbox-words';
+import { stillLineOf } from '../command-center/still-working';
 import { attentionSplitText } from '../command-center/use-attention-cards';
 import {
   ATTENTION_CHIP_CLASS,
@@ -45,13 +46,15 @@ function WaitRow({
   const { icon: Icon } = ATTENTION_GROUP_LOOK[ATTENTION_GROUP_OF[wait.kind]];
   const now = useMinuteNow();
   const age = wait.at === null ? null : formatRelativeTime(wait.at, now);
+  const line =
+    wait.still === null ? wait.line : stillLineOf(wait.still, wait.line);
   return (
     <li>
       <button
         type="button"
         data-slot="waiting-row"
         data-kind={wait.kind}
-        aria-label={`${wait.title} ${CARD_VERB[wait.kind]}: ${wait.line}${age === null ? '' : `, ${age}`}`}
+        aria-label={`${wait.title} ${CARD_VERB[wait.kind]}: ${line}${age === null ? '' : `, ${age}`}`}
         onClick={onPress}
         className="flex w-full cursor-pointer items-center gap-[10px] rounded-md px-[8px] py-[6px] text-left focus-outline-inset is-hover:bg-accent">
         <Icon
@@ -66,7 +69,7 @@ function WaitRow({
             {wait.title}
           </span>
           <span className="truncate text-[12px] leading-[16px] text-muted-foreground">
-            {wait.line}
+            {line}
           </span>
         </span>
         {age === null ? null : (

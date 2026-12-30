@@ -137,6 +137,16 @@ describe('createDaemonApis', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('takes an answer without content, for which Chromium still gives a body', async () => {
+    const answer = new Response('');
+    Object.defineProperty(answer, 'status', { value: 204 });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer));
+    expect(answer.body).not.toBeNull();
+    await expect(
+      createDaemonApis(handle).slack.disconnectSlack(),
+    ).resolves.toBeUndefined();
+  });
+
   it('builds a new client for a new launch token', () => {
     expect(createDaemonApis({ ...handle, token: 'next' })).not.toBe(
       createDaemonApis(handle),

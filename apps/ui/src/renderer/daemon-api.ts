@@ -575,7 +575,8 @@ function timeoutOf(signal: AbortSignal): DOMException | null {
  * so every caller hears that the answer was lost.
  */
 async function withBody(response: Response): Promise<Response> {
-  if (!response.body) {
+  // Chromium gives a 204 a body too, and a Response made with one throws.
+  if (!response.body || response.status === 204) {
     return response;
   }
   return new Response(await response.arrayBuffer(), {

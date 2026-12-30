@@ -70,7 +70,6 @@ export function placeEdit(input: {
   });
   for (const key of [
     'description',
-    'maxActiveTurns',
     'stages',
     'lessons',
     'commitAttribution',

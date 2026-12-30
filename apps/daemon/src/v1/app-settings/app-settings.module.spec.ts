@@ -40,6 +40,7 @@ const settings: AppSettingsValues = {
   },
   keptSessionIdleMinutes: 60,
   keptSessionLimit: null,
+  agentsAtOnce: null,
 };
 
 function knowledgeHolder(): {

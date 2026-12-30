@@ -477,7 +477,7 @@ export interface CallBlockEntry {
   quietSinceWake?: true;
   /**
    * The LATEST call is waiting for room under its run's active-turn cap
-   * (`Workflow.maxActiveTurns`): asked for, not started. Set only while the
+   * (`Settings.agentsAtOnce`): asked for, not started. Set only while the
    * call is still `pending` — its first status row ends it.
    *
    * TWIN PARSER: written by `GraphExecutorService`'s `launchCalleeTurn` as a

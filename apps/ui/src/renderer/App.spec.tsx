@@ -5041,10 +5041,30 @@ describe('App — the menu bar’s Claude Code commands', () => {
 
   describe('what stood open on a page', () => {
     const PAGES = [
-      { page: 'projects', open: '#/projects/p1', shows: 'Projects›' },
-      { page: 'scheduled', open: '#/scheduled/s1', shows: 'Weekly check' },
-      { page: 'knowledge', open: '#/knowledge/d1', shows: 'Clean tree first.' },
-      { page: 'mcp', open: '#/mcp/p1', shows: 'get no connections' },
+      {
+        page: 'projects',
+        open: '#/projects/p1',
+        shows: 'Projects›',
+        lists: 'New project',
+      },
+      {
+        page: 'scheduled',
+        open: '#/scheduled/s1',
+        shows: WEEKLY.prompt,
+        lists: WEEKLY.name,
+      },
+      {
+        page: 'knowledge',
+        open: '#/knowledge/d1',
+        shows: 'Clean tree first.',
+        lists: 'No documents yet',
+      },
+      {
+        page: 'mcp',
+        open: '#/mcp/p1',
+        shows: 'get no connections',
+        lists: 'No connections yet',
+      },
     ];
     const list = (page: string): string => `#/${page}`;
 
@@ -5107,7 +5127,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
       await flush();
     };
 
-    for (const { page, open, shows } of PAGES) {
+    for (const { page, open, shows, lists } of PAGES) {
       it(`is open again on ${page} after another section, and a press in its own section shows the list`, async () => {
         await bootWithOneOfEach(open);
         await waitUntil(() => main()?.includes(shows) === true);
@@ -5157,7 +5177,8 @@ describe('App — the menu bar’s Claude Code commands', () => {
         await act(async () => {
           location.hash = list(page);
         });
-        await waitUntil(() => location.hash === list(page));
+        await waitUntil(() => main()?.includes(lists) === true);
+        expect(location.hash).toBe(list(page));
         expect(main()).not.toContain(shows);
       });
     }

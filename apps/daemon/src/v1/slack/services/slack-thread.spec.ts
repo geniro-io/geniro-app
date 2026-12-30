@@ -115,7 +115,66 @@ describe('a thread of a channel the bot works in', () => {
   });
 });
 
+describe('an answer the agent posts before its turn ends', () => {
+  it('stands in the thread at once, the last message after it, and the agent is told all it was asked there', async () => {
+    const { ts } = mention('run the login check');
+    const { runId } = await startIn(ts);
+    writeBeside(OWNER, 'and the export, just its code', ts);
+    await handedOn(1);
+
+    expect(await built.outsideReplies.reply(runId, 'E-7')).toEqual({
+      status: 'sent',
+      place: 'Slack',
+      asked: ['run the login check', 'and the export, just its code'],
+    });
+    expect(shownIn(ts)).toEqual(['E-7']);
+    expect(slack.statuses.get(ts)?.at(-1)).toBe('processing');
+
+    await answer(built, runId, 'The login check says L-3');
+    await said('L-3');
+    expect(shownIn(ts)).toEqual(['E-7', 'The login check says L-3']);
+  });
+
+  it('is not posted from a turn the user wrote to in Geniro, nor from a chat of no thread', async () => {
+    const { ts } = mention('run the login check');
+    const { runId } = await startIn(ts);
+    await built.sendMessage(runId, 'only here', { clientMessageId: 'mac' });
+    expect(await built.outsideReplies.reply(runId, 'E-7')).toMatchObject({
+      status: 'refused',
+    });
+    expect(await built.outsideReplies.reply('another', 'E-7')).toMatchObject({
+      status: 'refused',
+    });
+    expect(shownIn(ts)).toEqual([]);
+  });
+
+  it('is offered from the first moment of a chat started there, and to no other', async () => {
+    let offered: boolean | null = null;
+    const start = built.startProjectRun.getMockImplementation()!;
+    built.startProjectRun.mockImplementationOnce((input) => {
+      offered = built.outsideReplies.offers(input.runId!);
+      return start(input);
+    });
+    const { ts } = mention('run the login check');
+    const { runId } = await startIn(ts);
+    expect(offered).toBe(true);
+    expect(built.outsideReplies.offers(runId)).toBe(true);
+    expect(built.outsideReplies.offers('another')).toBe(false);
+  });
+});
+
 describe('what the agent is given with a message', () => {
+  it('names with a second message what it still owes, and nothing once that turn is over', async () => {
+    const { ts } = mention('run the login check');
+    const { runId } = await startIn(ts);
+    writeBeside(OWNER, 'just the export’s code', ts);
+    expect((await handedOn(1)).prompt).toContain('- run the login check\n');
+    await answer(built, runId, 'L-3 and E-7');
+    await said('L-3 and E-7');
+    writeBeside(OWNER, 'thanks', ts);
+    expect((await handedOn(2)).prompt).not.toContain('run the login check');
+  });
+
   it('says that only its last message is posted, and keeps the user’s own words in the chat', async () => {
     const { ts } = slack.write(OWNER, '/deploy it');
     const { runId, prompt } = await startIn(ts);
@@ -165,7 +224,7 @@ describe('what the agent is given with a message', () => {
     const next = await handedOn(1);
     expect(next.prompt).toContain('It is the cookie');
     expect(next.prompt).not.toContain('Build 7 failed');
-    expect(next.prompt).not.toContain('fix it');
+    expect(next.prompt.split('</geniro-note>')[1]).not.toContain('fix it');
   });
 
   it('gives nobody else’s message the user’s voice, whatever it says and calls itself', async () => {

@@ -388,6 +388,7 @@ describe('starting a chat', () => {
         projectId: project.id,
         prompt: expect.stringMatching(/\n\nfix the login$/) as string,
         storedPrompt: 'fix the login',
+        startedFrom: 'slack',
         worktree: expect.stringMatching(/^sched-msg-/) as string,
       }),
     );

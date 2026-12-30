@@ -9,6 +9,7 @@ import { isHostMcpServersCall } from '../../agents/utils/host-mcp-servers';
 import { isHostMemoryCall } from '../../agents/utils/host-memory';
 import { isHostMilestoneCall } from '../../agents/utils/host-milestone';
 import { isHostNotifyCall } from '../../agents/utils/host-notify';
+import { isHostPostReplyCall } from '../../agents/utils/host-post-reply';
 import { isHostProjectInstructionsCall } from '../../agents/utils/host-project-instructions';
 import { isHostQuestionCall } from '../../agents/utils/host-question';
 import { isHostResourceCall } from '../../agents/utils/host-resource-card';
@@ -27,7 +28,8 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * notes (`isHostRunRecordCall`); the lead's `notify_user`, which writes
  * only its own flag row (`isHostNotifyCall`); the lead's `propose_team`,
  * `save_project_instructions`, `propose_schedule` and resource tools, whose
- * own card is the gate, and its `list_schedules`;
+ * own card is the gate, and its `list_schedules`; an answer where the user
+ * asked, which its last message reaches as well (`isHostPostReplyCall`);
  * reading Geniro's MCP list and checking an approved server
  * (`isHostMcpServersCall`); linking a card to a thread or unlinking it, called
  * only on the user's words (`isHostTaskLinkCall`); and `execute`, whose every
@@ -43,6 +45,7 @@ export function teamApprovesHostTool(
     isHostMemoryCall(serverName, toolName) ||
     isHostFlagIssueCall(serverName, toolName) ||
     isHostQuestionCall(serverName, toolName) ||
+    isHostPostReplyCall(serverName, toolName) ||
     isHostKnowledgeCall(serverName, toolName) ||
     isHostArtifactAnswersCall(serverName, toolName) ||
     isHostAnswerReviewCommentCall(serverName, toolName) ||

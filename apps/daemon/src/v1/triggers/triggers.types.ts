@@ -13,6 +13,8 @@ export const TriggerSourceSchema = z
   .meta({ id: 'TriggerSource' });
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
+export const SOURCE_NAME: Record<TriggerSource, string> = { slack: 'Slack' };
+
 const TriggerTeamSchema = z
   .object({ slug: z.string(), name: z.string() })
   .meta({ id: 'TriggerTeam' });

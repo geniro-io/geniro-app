@@ -14,6 +14,7 @@ import {
   RunStatusSchema,
   TaskRunPlaceSchema,
 } from '../runs/runs.types';
+import type { TriggerSource } from '../triggers/triggers.types';
 
 /**
  * The board's columns, and the whole vocabulary a task's status may take.
@@ -776,6 +777,8 @@ export interface ProjectRunStart extends Pick<
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
   startedBy: TaskRunStarter;
+  /** The messenger the prompt was written in, for a team's run. */
+  startedFrom?: TriggerSource;
   /**
    * A schedule's run: it works in the fire's own worktree when main cut one
    * (`worktree`), is linked to its schedule, and opens with `firstRow`.

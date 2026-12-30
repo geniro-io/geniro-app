@@ -16,6 +16,7 @@ import {
   RunStatusSchema,
   TaskRunPlaceSchema,
 } from '../runs/runs.types';
+import { TriggerSourceSchema } from '../triggers/triggers.types';
 import type { AgentUsage, UntrustedFolder } from './adapters/adapter.types';
 import type { AgentOptionsSnapshot } from './utils/agent-options';
 import { hasHiddenText, withoutHiddenText } from './utils/hidden-text';
@@ -7060,6 +7061,9 @@ export const RunOutcomePayloadSchema = z.object({
 });
 export type RunOutcomePayload = z.infer<typeof RunOutcomePayloadSchema>;
 
+/** geniro's own tool an agent of a chat started from a messenger answers there with before its turn ends. */
+export const HOST_POST_REPLY_TOOL = 'post_reply';
+
 /** geniro's own tool an agent records one important step of its work with. */
 export const HOST_MILESTONE_TOOL = 'milestone';
 
@@ -11878,6 +11882,9 @@ export const RunWireSchema = z.object({
     .describe(
       'The schedule that opened this run; null for a run no schedule started. The sidebar draws a clock on it',
     ),
+  startedFrom: TriggerSourceSchema.nullable().describe(
+    'The messenger a message opened this run from; null for every other run. Kept when the messenger is disconnected',
+  ),
   project: RunProjectRefSchema.nullable().describe(
     'The project this run was settled into when it was created, while that project exists; null for none, a deleted one, and a run from before projects were recorded on runs. Fixed for the run’s life',
   ),
@@ -12705,6 +12712,7 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   workerName: true,
   chatTeamSize: true,
   taskIdentifier: true,
+  startedFrom: true,
   pullRequests: true,
 })
   .extend({

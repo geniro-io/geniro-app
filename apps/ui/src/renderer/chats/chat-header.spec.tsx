@@ -94,6 +94,23 @@ describe('ChatHeader', () => {
     expect(el.textContent).toBe('Review teamWorking');
   });
 
+  it('marks a chat a messenger started beside its title, on a phone too, and no other chat', () => {
+    const markIn = (el: HTMLElement): string | null | undefined =>
+      el
+        .querySelector('h2')
+        ?.parentElement?.querySelector('[data-slot="source-mark"]')
+        ?.getAttribute('aria-label');
+
+    expect(markIn(render(<ChatHeader {...baseProps} />))).toBeUndefined();
+    expect(
+      markIn(render(<ChatHeader {...baseProps} startedFrom="slack" />)),
+    ).toBe('Started from Slack');
+    stubPhoneViewport();
+    expect(
+      markIn(render(<ChatHeader {...baseProps} startedFrom="slack" />)),
+    ).toBe('Started from Slack');
+  });
+
   it('leads a chat a link opened back to the page the link was pressed on', () => {
     const onBack = vi.fn();
     const el = render(

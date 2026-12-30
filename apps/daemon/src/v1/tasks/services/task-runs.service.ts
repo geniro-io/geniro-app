@@ -47,6 +47,7 @@ import { TeamExecutorService } from '../../teams/services/team-executor.service'
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { triggerMemberId } from '../../teams/utils/team-roster';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
+import type { TriggerSource } from '../../triggers/triggers.types';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
@@ -125,6 +126,7 @@ interface NewRunSpec {
     | { taskId: string; taskIdentifier?: string; workplace: TaskRunPlace }
     | { projectId: string };
   startedBy: TaskRunStarter;
+  startedFrom?: TriggerSource;
 }
 
 /**
@@ -541,6 +543,7 @@ export class TaskRunsService implements OnModuleInit {
       taskInstructions: () => undefined,
       owner: { projectId: project.id },
       startedBy: input.startedBy,
+      startedFrom: input.startedFrom,
     });
     if (input.schedule !== undefined) {
       try {
@@ -662,6 +665,7 @@ export class TaskRunsService implements OnModuleInit {
         storedPrompt: spec.storedPrompt,
         taskInstructions: spec.taskInstructions('team'),
         membersInAuto: 'taskId' in spec.owner,
+        startedFrom: spec.startedFrom,
       });
     }
     if (target.kind === 'saved-agent') {

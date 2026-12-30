@@ -168,6 +168,7 @@ export function ThreadPane({
           activity={activeActivity}
           deciding={decidingRuns.has(activeRun.id)}
           awaitingReply={awaitingReplyRunIds.has(activeRun.id)}
+          startedFrom={activeRun.startedFrom}
           onUnarchive={() => handleUnarchiveOpenRun(activeRun.id)}
           onBack={
             narrowViewport && phoneDetailPage

@@ -42,7 +42,10 @@ function identityOf(
   known: ThreadIdentity | null,
   card: CommandCenterCard,
 ): ThreadIdentity {
-  const identity = known ?? bareThreadIdentity(card.run.title ?? UNTITLED);
+  const identity = known ?? {
+    ...bareThreadIdentity(card.run.title ?? UNTITLED),
+    startedFrom: card.run.startedFrom,
+  };
   if (identity.pullRequest !== null) {
     return identity;
   }

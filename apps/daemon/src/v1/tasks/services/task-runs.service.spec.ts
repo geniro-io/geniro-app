@@ -172,6 +172,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     taskIdentifier: null,
     workplace: null,
     scheduleId: null,
+    startedFrom: null,
     project: null,
     analysisSourceRunId: null,
     analysisSourceSeq: null,
@@ -3157,6 +3158,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         cardless({
           target: { teamSlug: 'dev-team' },
           storedPrompt: 'the open PRs?',
+          startedFrom: 'slack',
         }),
       );
 
@@ -3168,6 +3170,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           groupId: 'group-7',
           prompt: 'list the open PRs',
           storedPrompt: 'the open PRs?',
+          startedFrom: 'slack',
           projectId,
           membersInAuto: false,
         }),

@@ -26,6 +26,7 @@ import {
   type PendingApproval,
 } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
+import { OutsideReplyBroker } from '../../agents/services/outside-reply.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { clearSecrets } from '../../diagnostics/utils/redact';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -178,6 +179,7 @@ export function daemon(profileId = PROFILE) {
     replies,
   );
 
+  const outsideReplies = new OutsideReplyBroker();
   const startProjectRun = vi.fn(async (input: ProjectRunStart) => {
     const run = await seedRun({ id: input.runId });
     await row(
@@ -284,6 +286,7 @@ export function daemon(profileId = PROFILE) {
     } as unknown as AnswerImagesService,
     approvals,
     bus,
+    outsideReplies,
   );
   const connections = new SlackConnectionDao(em);
   const secrets = new SlackSecretsService(keychain.run);
@@ -314,6 +317,7 @@ export function daemon(profileId = PROFILE) {
     threads,
     runs,
     replies,
+    outsideReplies,
     connections,
     secrets,
     close: () => {

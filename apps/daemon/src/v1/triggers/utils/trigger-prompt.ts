@@ -1,3 +1,4 @@
+import { HOST_POST_REPLY_TOOL } from '../../agents/chat.types';
 import { randomFenceTag } from '../../agents/utils/fence-tag';
 import type { ThreadRemark } from '../triggers.types';
 
@@ -20,10 +21,22 @@ export function triggerPrompt(
     source,
     ownerId,
     context,
-  }: { source: string; ownerId: string; context: ThreadContext },
+    asked,
+  }: {
+    source: string;
+    ownerId: string;
+    context: ThreadContext;
+    /** What the user wrote before it to the turn that still runs. */
+    asked: readonly string[];
+  },
 ): string {
+  const note = [
+    ANSWER_RULE(source),
+    ...(asked.length === 0 ? [] : [STILL_ASKED(source, asked)]),
+    ...(context === null ? [UNREAD(source)] : []),
+  ].join('\n');
   return [
-    `<geniro-note>\n${ANSWER_RULE(source)}${context === null ? `\n${UNREAD(source)}` : ''}\n</geniro-note>`,
+    `<geniro-note>\n${note}\n</geniro-note>`,
     ...(context === null || context.length === 0
       ? []
       : [quoted(context, source, ownerId)]),
@@ -32,7 +45,14 @@ export function triggerPrompt(
 }
 
 const ANSWER_RULE = (source: string): string =>
-  `The user wrote this in a ${source} thread and reads your answer there. Only the last message of your turn is posted to that thread. Everything you write before it, an answer given between two steps included, stays in Geniro and is not seen in ${source}. So let the last message of your turn stand on its own and answer everything the user asked in ${source} since the last answer posted there, also what came while you were working.`;
+  `The user wrote this in a ${source} thread and reads your answer there. Only two things reach that thread: the last message of your turn, and what you post with the tool ${HOST_POST_REPLY_TOOL} (inside execute: geniro.${HOST_POST_REPLY_TOOL}). Everything else you write, an answer given between two steps included, stays in Geniro and is not seen in ${source}. Every message of the user there needs its answer: when one is ready while other work still runs, post it with ${HOST_POST_REPLY_TOOL}, and do not end your turn while a message has none. Let the last message of your turn stand on its own and answer everything asked in ${source} that you have not answered there yet.`;
+
+const STILL_ASKED = (source: string, asked: readonly string[]): string =>
+  [
+    `You are still at work on what the user wrote in ${source} before this message, and owe an answer to it:`,
+    ...asked.map((text) => `- ${text}`),
+    'This message comes on top of that and does not replace it, unless its own words say so.',
+  ].join('\n');
 
 const UNREAD = (source: string): string =>
   `The other messages of this ${source} thread could not be read. If you need them, ask the user.`;

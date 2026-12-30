@@ -8,6 +8,7 @@ import { formatRelativeTime } from '../chats/relative-time';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { AttentionBar } from '../components/attention-bar';
 import { ThreadFace } from '../components/thread-face';
+import { SourceMark } from '../components/source-mark';
 import type { ThreadIdentity } from '../components/thread-head';
 import { PullRequestLabel } from '../components/thread-labels';
 import { PaletteDot } from '../components/ui/palette-dot';
@@ -96,6 +97,9 @@ export function InboxCardTop({
             </span>
           )}
           {at === null ? null : <LineAge at={at} />}
+          {identity.startedFrom ? (
+            <SourceMark source={identity.startedFrom} />
+          ) : null}
           {identity.pullRequest === null ? null : (
             <span className="ml-auto flex shrink-0 pl-[4px]">
               <PullRequestLabel

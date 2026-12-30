@@ -21,6 +21,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
+import { OutsideReplyBroker } from '../../agents/services/outside-reply.broker';
 import { combinedAnswer } from '../../agents/utils/card-questions';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { isFolderGone } from '../../agents/utils/turn-folder';
@@ -47,6 +48,7 @@ import {
   type InboundMessage,
   type InboundPress,
   type InboundStop,
+  SOURCE_NAME,
   TRIGGER_STALE_MS,
   TriggerPostError,
   type TriggerSource,
@@ -84,8 +86,6 @@ const SWITCHED_OFF =
 /** The rows that move what a conversation shows while its chat works. */
 const SHOWN_KINDS: ReadonlySet<string> = new Set(['task_list', 'message_read']);
 
-const SOURCE_NAME: Record<TriggerSource, string> = { slack: 'Slack' };
-
 /** A message ready to go to the agent, and how far its thread was read for it. */
 interface AgentWords {
   prompt: string;
@@ -114,6 +114,8 @@ export class TriggerChatsService
   private readonly work = new KeyedChain();
   /** The conversation of each chat started from one. */
   private readonly threadOf = new Map<string, string>();
+  /** The chats being made, whose agent may ask for its tools before their conversation knows them. */
+  private readonly opening = new Set<string>();
   private readonly again = new Map<string, NodeJS.Timeout>();
   private readonly subscriptions: Subscription[] = [];
   private loaded: Promise<void> | null = null;
@@ -136,9 +138,22 @@ export class TriggerChatsService
     private readonly answers: AnswerImagesService,
     private readonly approvals: ApprovalRegistry,
     private readonly bus: AgentEventBus,
+    private readonly outsideReplies: OutsideReplyBroker,
   ) {}
 
   onModuleInit(): void {
+    this.outsideReplies.install({
+      offers: (runId) => this.threadOf.has(runId) || this.opening.has(runId),
+      reply: async (runId, text) => {
+        const threadId = this.threadOf.get(runId);
+        return threadId === undefined
+          ? {
+              status: 'refused',
+              reason: 'this chat is not answered outside Geniro now',
+            }
+          : this.replies.answerNow(threadId, text);
+      },
+    });
     this.subscriptions.push(
       this.bus.allStatuses().subscribe(({ runId, status, awaiting }) => {
         const threadId = this.threadOf.get(runId);
@@ -386,6 +401,7 @@ export class TriggerChatsService
     );
     let runId: string;
     this.making.add(startId);
+    this.opening.add(kept);
     try {
       ({ runId } = await this.taskRuns.startProjectRun({
         ...settings,
@@ -397,15 +413,19 @@ export class TriggerChatsService
         storedPrompt: message.text,
         target: { teamSlug: trigger.teamSlug },
         startedBy: 'user',
+        startedFrom: thread.source,
         worktree: branch === null ? undefined : `sched-${startId}`,
       }));
     } catch (error) {
+      this.opening.delete(kept);
       await this.giveUp(message, thread, messageOf(error), 'starting');
       throw error;
     } finally {
       this.making.delete(startId);
     }
-    if (await this.link(thread, runId)) {
+    const linked = await this.link(thread, runId);
+    this.opening.delete(kept);
+    if (linked) {
       await this.dao.move(startId, 'starting', 'delivered');
       await this.noteRead(thread, words);
       void this.chats
@@ -967,6 +987,7 @@ export class TriggerChatsService
         source: SOURCE_NAME[source],
         ownerId: (await this.senders.ownerOf(source))?.userId ?? 'unknown',
         context,
+        asked: await this.replies.askedOfThisTurn(thread),
       }),
       readTo: context === null ? null : message.messageId,
       remarks: context?.length ?? 0,

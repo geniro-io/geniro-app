@@ -444,6 +444,7 @@ import {
   type RunStatus,
   type TaskRunPlace,
 } from '../../runs/runs.types';
+import type { TriggerSource } from '../../triggers/triggers.types';
 import {
   CALL_MODES,
   type CalleePoolPlan,
@@ -681,6 +682,8 @@ export interface StartTeamRunInput {
   agent?: { id: string; settings?: TeamOverlayMemberSettings };
   /** The autopilot or a schedule opened it, not the user. See `Run.startedUnattended`. */
   startedUnattended?: boolean;
+  /** The messenger its first message came from. */
+  startedFrom?: TriggerSource;
   /** Shared working folder every member runs in. */
   cwd: string;
   /** The user's task — seeds every member's prompt. */
@@ -3059,6 +3062,7 @@ export class TeamExecutorService
           ? {}
           : { teamOrigin: AGENT_ORIGIN, agentId: alone.agentId }),
         startedUnattended: input.startedUnattended === true ? true : null,
+        startedFrom: input.startedFrom ?? null,
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).

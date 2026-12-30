@@ -15,7 +15,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## The header, ⋯ and Details (user decisions, 2026-12-27)
 
-- The open chat's header holds its title, one state, the goals proven, Details and ⋯, nothing else. On a phone it is two lines, and ⋯ opens Details, with the chat's actions and what its row in the list offers (pin, colour, group) at the foot.
+- The open chat's header holds its title, the mark of the messenger that started it (user decision, 2026-12-30), one state, the goals proven, Details and ⋯, nothing else. On a phone it is two lines, and ⋯ opens Details, with the chat's actions and what its row in the list offers (pin, colour, group) at the foot.
 - An action on the chat is a row of ⋯ and of the foot of a phone's Details, both from `header-actions.tsx`, never a button beside the title. A system chat keeps one text button there, its source or its first own action. The foot leaves out what the list above it already opens, and says in a line that the browser and the terminal are on the Mac.
 - What a chat has besides its shelf chips is a row of Details, never a chip over the message box and never a figure in the header again.
 - The rows that change a chat's place are built in `chat-place-menu.tsx` for the list and for ⋯ alike.

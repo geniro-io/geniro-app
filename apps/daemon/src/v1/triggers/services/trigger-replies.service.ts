@@ -10,6 +10,7 @@ import {
   ApprovalRegistry,
   type PendingApproval,
 } from '../../agents/services/approval-registry';
+import type { OutsideReplyAnswer } from '../../agents/services/outside-reply.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { cardIdsOf } from '../../agents/utils/answered-cards';
 import { storedCardQuestions } from '../../agents/utils/card-questions';
@@ -30,6 +31,7 @@ import { TriggerCard } from '../entity/trigger-card.entity';
 import type { TriggerMessage } from '../entity/trigger-message.entity';
 import type { TriggerThread } from '../entity/trigger-thread.entity';
 import {
+  SOURCE_NAME,
   type TriggerPort,
   TriggerPostError,
   type TriggerSource,
@@ -37,6 +39,7 @@ import {
   type WrittenMessage,
 } from '../triggers.types';
 import { everyRow } from '../utils/own-rows';
+import { isWorking } from '../utils/trigger-start';
 import {
   aboutView,
   answerInGeniro,
@@ -101,6 +104,7 @@ interface EndedTurn {
  * module kept, never what a row says of itself.
  * A turn is told by its last message alone; what the agent wrote before it
  * stays in the chat, and each message handed on says so ({@link triggerPrompt}).
+ * An answer it wants told sooner it posts itself ({@link TriggerRepliesService.answerNow}).
  * A message whose answer was lost on the way is written again, so it can stand
  * there twice; none is dropped for that.
  */
@@ -150,6 +154,77 @@ export class TriggerRepliesService {
     return thread === null
       ? null
       : (this.ports.of(thread.source)?.post(thread, view) ?? null);
+  }
+
+  /** Post what the agent answers before its turn ends, and say what else it was asked there. */
+  async answerNow(threadId: string, text: string): Promise<OutsideReplyAnswer> {
+    const thread = await this.dao.read(threadId);
+    if (thread === null || thread.runId === null) {
+      return { status: 'refused', reason: 'this chat has no thread any more' };
+    }
+    const place = SOURCE_NAME[thread.source];
+    if (await this.isElsewhere(thread, thread.runId)) {
+      return {
+        status: 'refused',
+        reason:
+          'the user wrote to this turn in Geniro as well, so it is answered there alone',
+      };
+    }
+    for (const [index, view] of this.partsIn(thread.source, text).entries()) {
+      const before =
+        index === 0
+          ? ''
+          : `, and only its first ${index} message${index === 1 ? '' : 's'} went out`;
+      try {
+        if ((await this.tell(threadId, view)) === null) {
+          return {
+            status: 'refused',
+            reason: `${place} is not connected${before}. Say it in the last message of your turn, which goes there once it is`,
+          };
+        }
+      } catch (error) {
+        return {
+          status: 'refused',
+          reason: `${place} did not take it (${messageOf(error)})${before}. Say it in the last message of your turn`,
+        };
+      }
+    }
+    return {
+      status: 'sent',
+      place,
+      asked: await this.askedSince(thread.runId, thread.repliedSeq),
+    };
+  }
+
+  /** What the user asked of the turn that runs; nothing while none does. */
+  async askedOfThisTurn({
+    runId,
+    repliedSeq,
+  }: TriggerThread): Promise<string[]> {
+    const run =
+      runId === null ? null : await this.runs.getById(runId, this.em.fork());
+    return run === null || !isWorking(run)
+      ? []
+      : this.askedSince(run.id, repliedSeq);
+  }
+
+  private async askedSince(runId: string, after: number): Promise<string[]> {
+    const rows = await this.everyRow(
+      [{ runId, kind: 'message', role: 'user' }],
+      after,
+    );
+    return rows
+      .filter(
+        ({ payload }) =>
+          cardIdsOf(asRecord(parseJsonColumn(payload))).length === 0,
+      )
+      .map((row) => {
+        const words = wordsIn(row).replace(/\s+/g, ' ');
+        return words.length > QUOTE_MAX_CHARS
+          ? `${words.slice(0, QUOTE_MAX_CHARS - 1)}…`
+          : words;
+      })
+      .filter((words) => words !== '');
   }
 
   /** Close the cards nobody waits on any more. */

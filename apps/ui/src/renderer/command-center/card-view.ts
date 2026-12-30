@@ -379,6 +379,7 @@ export function threadIdentityOf(
       run.project === null || run.project === undefined
         ? null
         : (projectColors.get(run.project.id) ?? null),
+    startedFrom: run.startedFrom,
   };
 }
 

@@ -392,6 +392,10 @@ describe('ChatHeader — on a phone', () => {
     [{ status: 'needs-input', awaiting: 'approval' }, 'Needs approval'],
     [{ status: 'held', waits: { commands: 1 } }, 'On a command'],
     [{ status: 'held', waits: { commands: 3 } }, 'On 3 commands'],
+    [
+      { status: 'held', waits: { commands: 3, turnOver: true } },
+      '3 commands running',
+    ],
     [{ status: 'held', waits: { commands: 3 }, deciding: true }, '3 commands'],
     [{ status: 'held', waits: { waitsFor: 'agents' } }, 'On agents'],
     [{ status: 'held', waits: { waitsFor: 'usage-limit' } }, 'Usage limit'],

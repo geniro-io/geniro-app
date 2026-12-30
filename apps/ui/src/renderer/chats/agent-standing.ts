@@ -43,6 +43,25 @@ export interface AgentStanding {
   leftRunning?: true;
   /** The tool call a stalled agent fell silent in, as {@link what} names it. */
   stalledIn?: string;
+  /** {@link what} with no command in it; absent where it quotes none. */
+  whatWithoutCommand?: string | null;
+}
+
+/** A tool its CLI names by an identifier: Cursor names a command by the command itself. */
+const TOOL_BY_NAME = /^running [\w.:-]+$/;
+
+/** What an agent is doing, as the daemon words it, without the command it may quote. */
+export function withoutCommand(doing: string): string {
+  return doing.startsWith('running ') && !TOOL_BY_NAME.test(doing)
+    ? 'running a tool'
+    : doing;
+}
+
+/** A standing for a surface that shows no command. */
+export function standingWithoutCommand(standing: AgentStanding): AgentStanding {
+  return standing.whatWithoutCommand === undefined
+    ? standing
+    : { ...standing, what: standing.whatWithoutCommand };
 }
 
 const counted = (count: number | null, noun: string): string =>
@@ -90,6 +109,12 @@ const SAID_IN_WORDS: ReadonlySet<AgentWait['kind']> = new Set([
   'usage-limit',
 ]);
 
+const quoting = (
+  what: string | null,
+  whatWithoutCommand: string | null,
+): Pick<AgentStanding, 'whatWithoutCommand'> =>
+  what === whatWithoutCommand ? {} : { whatWithoutCommand };
+
 /**
  * An agent's standing: `status` is its own conversation's — `held` once its
  * turn is over and it waits — and `waits` what keeps it from working. Every
@@ -108,13 +133,23 @@ export function agentStanding({
   stalledIn?: string | null;
 }): AgentStanding {
   if (status === 'stalled') {
+    const silentIn = (doing: string | null): string =>
+      doing === null ? 'no output' : `no output, while ${doing}`;
     return {
       status,
       words: threadStatusPhrase({ status }),
       waiting: false,
-      what: stalledIn === null ? 'no output' : `no output, while ${stalledIn}`,
+      what: silentIn(stalledIn),
       since,
-      ...(stalledIn === null ? {} : { stalledIn }),
+      ...(stalledIn === null
+        ? {}
+        : {
+            stalledIn,
+            ...quoting(
+              silentIn(stalledIn),
+              silentIn(withoutCommand(stalledIn)),
+            ),
+          }),
     };
   }
   const turnOver = status === 'completed';
@@ -147,12 +182,16 @@ export function agentStanding({
         : first === 'monitor'
           ? 'monitoring'
           : 'held';
-  const named = awaited
-    .filter(
-      ({ kind, names }) =>
-        kind !== first || names !== undefined || !SAID_IN_WORDS.has(kind),
-    )
-    .map((wait) => WAIT_NAME[wait.kind](wait));
+  const namesOf = (waited: readonly AgentWait[]): string | null => {
+    const named = waited
+      .filter(
+        ({ kind, names }) =>
+          kind !== first || names !== undefined || !SAID_IN_WORDS.has(kind),
+      )
+      .map((wait) => WAIT_NAME[wait.kind](wait));
+    return named.length === 0 ? null : [...new Set(named)].join(', ');
+  };
+  const what = namesOf(awaited);
   return {
     status: shown,
     words: threadStatusPhrase({
@@ -165,8 +204,12 @@ export function agentStanding({
       turnOver,
     }),
     waiting: true,
-    what: named.length === 0 ? null : [...new Set(named)].join(', '),
+    what,
     since,
+    ...quoting(
+      what,
+      namesOf(awaited.map((wait) => ({ ...wait, names: undefined }))),
+    ),
     ...(awaited.every(({ kind }) => kind === 'call')
       ? { namesAgentsOnly: true as const }
       : {}),

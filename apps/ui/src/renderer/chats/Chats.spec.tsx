@@ -11326,6 +11326,91 @@ describe('Chats team runs', () => {
     ]);
   });
 
+  it('lists agents and calls in Details without the commands they left running, fell silent in or ran last', async () => {
+    const start: ChatItem = {
+      ...wfItem(5, 'call_started', 'orch'),
+      payload: { callId: 'call-5', calleeNodeId: 'helper', mode: 'async' },
+      inCall: '',
+    };
+    const silence: ChatItem = {
+      ...wfItem(7, 'system', 'orch'),
+      payload: {
+        callId: 'call-5',
+        callerNodeId: 'orch',
+        calleeNodeId: 'helper',
+        stalledCall: true,
+        silentSince: '2026-12-14T09:00:00.000Z',
+        doing: 'running `deploy --token=s3cr3t`',
+      },
+      inCall: '',
+    };
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-5', 'running', 5)],
+      shells: [
+        {
+          id: 'sh-1',
+          command: 'node dev.js --token=s3cr3t',
+          memberId: 'poet',
+          callId: null,
+          startedAt: Date.now() - 60_000,
+        },
+      ],
+    });
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: ['orch', 'helper', 'poet'].map((id) => ({
+          id,
+          name: id,
+          agent: 'claude',
+          approval: 'auto',
+        })),
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    api.listCallMessages.mockResolvedValue({
+      messages: [],
+      hasOlder: false,
+      latestTool: {
+        ...wfItem(6, 'tool_call', 'helper'),
+        payload: {
+          id: 't6',
+          name: 'Bash',
+          input: { command: 'deploy --token=s3cr3t' },
+        },
+        inCall: 'call-5',
+      },
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockResolvedValue([
+      wfItem(4, 'status', 'poet'),
+      start,
+      silence,
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    openAgentPage('w1');
+    await clickRun(container, 'Review team');
+    await drawCallees();
+    const details = container.querySelector('aside[aria-label="Details"]')!;
+
+    expect(
+      details.querySelector('[data-slot="latest-tool"]')?.textContent,
+    ).toContain('Command');
+    expect(details.textContent).toContain('no output, while running a tool');
+    expect(details.textContent).toContain('1 command running');
+    expect(details.innerHTML).not.toContain('s3cr3t');
+
+    await pickAgent(container, 'poet');
+    expect(
+      details.querySelector('[data-slot="agent-card"]')?.textContent,
+    ).toContain('1 command running');
+    expect(details.innerHTML).not.toContain('s3cr3t');
+  });
+
   it('ends the popup’s conversation as a thread ends its own: the wait, what runs, then the words as they are written', async () => {
     api.readRunState.mockResolvedValue({
       ...emptyRunState(),
@@ -30734,6 +30819,27 @@ describe('Chats — running shells', () => {
     await clickEl(details().querySelector('button[aria-label="Back"]')!);
     await clickEl(detailsRow(container, 'details-watching')!);
     expect(details().textContent).toContain('the dev server log');
+    expect(details().innerHTML).not.toContain('s3cr3t');
+  });
+
+  it('says on the agent’s own Details page that it runs a tool, where its agent app names the tool by the command', async () => {
+    api.listChats.mockResolvedValue([run1]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'start it')]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    openAgentPage('r1');
+    await clickRun(container, 'My chat');
+    const details = (): HTMLElement =>
+      container.querySelector('aside[aria-label="Details"]')!;
+
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: 'running',
+        activity: 'running `node dev.js --token=s3cr3t`',
+      });
+    });
+    expect(details().textContent).toContain('running a tool');
     expect(details().innerHTML).not.toContain('s3cr3t');
   });
 

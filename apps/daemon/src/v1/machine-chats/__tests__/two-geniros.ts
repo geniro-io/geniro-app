@@ -15,6 +15,7 @@ export class CodeDoor {
   /** The next ask is refused with these words. */
   refusal: string | null = null;
   left: string[] = [];
+  settings: string[] = [];
   private readonly server = createServer((incoming, outgoing) => {
     const chunks: Buffer[] = [];
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -51,7 +52,9 @@ export class CodeDoor {
       cwd: this.cwd,
       projectId: null,
       place: again ?? { head: 'a'.repeat(40), work: 'b'.repeat(40), more: 1 },
+      checkout: CHECKOUT,
       left: this.left,
+      settings: this.settings,
     };
   }
 
@@ -66,6 +69,9 @@ export class CodeDoor {
     this.server.close();
   }
 }
+
+/** Which checkout stands at the folder. */
+export const CHECKOUT = '7:9';
 
 export const BROUGHT = {
   branch: 'geniro/chat-12345678',

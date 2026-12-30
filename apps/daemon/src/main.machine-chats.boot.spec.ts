@@ -31,6 +31,7 @@ import { THREAD_OVERVIEW_PARTS } from './v1/agents/chat.types';
 import { writeScriptedClaude } from './v1/external-api/__tests__/scripted-claude';
 import {
   BROUGHT,
+  CHECKOUT,
   CodeDoor,
   Gateway,
   LOCATION,
@@ -1080,13 +1081,18 @@ describe('a chat of this Mac on the user’s server', () => {
     expect((await ask(server, 'GET', '/v1/chats')).body).toHaveLength(before);
   });
 
-  it('tells the agent there which files stayed on this Mac', async () => {
+  it('tells the agent there which files stayed on this Mac, and which it may never commit', async () => {
     door.left = ['.env', 'apps/ui/.env.local'];
+    door.settings = ['apps/daemon/.env'];
     const runId = await start('Look around');
     door.left = [];
+    door.settings = [];
 
     const [there] = rowsOf<any>('server', 'runs', runId);
     expect(there.project_instructions).toContain('.env, apps/ui/.env.local');
+    expect(there.project_instructions).toMatch(
+      /this chat alone: apps\/daemon\/\.env\. Never commit them/,
+    );
   });
 
   it('gives a card and a schedule a copy of their own, and a card that works in the checkout the folder as it stands', async () => {
@@ -1132,6 +1138,7 @@ describe('a chat of this Mac on the user’s server', () => {
       body: {
         machineId: MACHINE_ID,
         folder: join(root, 'shelf'),
+        checkout: CHECKOUT,
         place: { head: 'a'.repeat(40), work: 'b'.repeat(40), more: 1 },
       },
     });

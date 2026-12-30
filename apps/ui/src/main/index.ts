@@ -1081,6 +1081,7 @@ function createWindow(): void {
     if (process.platform === 'darwin' && !isQuitting) {
       event.preventDefault();
       win.hide();
+      win.webContents.send(IPC.onWindowClosed);
     }
   });
 

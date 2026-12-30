@@ -26,8 +26,11 @@ const HOMEBREW_DIRS = ['/opt/homebrew/bin', '/usr/local/bin'];
 const ANSWER_TIMEOUT_MS = 90_000;
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
 
-/** An empty value reads as unset to both CLIs: their own stored logins are what is asked about. */
+/** An empty value reads as unset to both CLIs: their own stored logins are what is asked about, and neither prints its requests. */
 const STORED_LOGINS_ONLY = {
+  DEBUG: '',
+  GH_DEBUG: '',
+  GLAB_DEBUG_HTTP: '',
   GH_TOKEN: '',
   GITHUB_TOKEN: '',
   GITLAB_TOKEN: '',

@@ -975,6 +975,7 @@ export const pullRequestRefSchema = z
 export const pullRequestMergeRequestSchema = z.strictObject({
   ref: pullRequestRefSchema,
   runId: z.string().min(1).max(200),
+  account: z.string().min(1).max(100).nullable(),
   headSha: z.string().regex(/^[0-9a-f]{40,64}$/u),
   base: z.string().min(1).max(1000),
   choice: z.union([

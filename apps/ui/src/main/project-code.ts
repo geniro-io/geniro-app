@@ -15,6 +15,8 @@ const HOST_NAME = /^[a-z0-9][a-z0-9.-]*(?::\d{1,5})?$/u;
 /** TWIN: `GITHUB_REPOSITORY_PATTERN` in the daemon's `v1/code-accounts/code-accounts.types.ts`. */
 const REPOSITORY = /^[a-z0-9_-]+\/[a-z0-9._-]+$/iu;
 
+const PASSWORD_ADDRESS = /^https?:\/\/[^@/:]*:[^@/]+@/iu;
+
 const LOCAL_ADDRESS = /^(?:file:\/\/|\/|\.{1,2}(?:\/|$)|~)/u;
 
 async function git(dir: string, args: readonly string[]): Promise<string> {
@@ -27,14 +29,16 @@ async function git(dir: string, args: readonly string[]): Promise<string> {
 }
 
 export async function readProjectCode(dir: string): Promise<ProjectCode> {
-  let address: string;
+  let addresses: string[];
   try {
     const remotes = (await git(dir, ['remote'])).split('\n');
     const remote = remotes.includes('origin') ? 'origin' : (remotes[0] ?? '');
     if (remote === '') {
       return { place: 'local' };
     }
-    address = await git(dir, ['remote', 'get-url', '--', remote]);
+    addresses = (
+      await git(dir, ['remote', 'get-url', '--push', '--all', '--', remote])
+    ).split('\n');
   } catch (err) {
     const { stderr } = err as { stderr?: unknown };
     return {
@@ -44,17 +48,23 @@ export async function readProjectCode(dir: string): Promise<ProjectCode> {
           : 'unread',
     };
   }
-  if (LOCAL_ADDRESS.test(address)) {
+  if (addresses.every((address) => LOCAL_ADDRESS.test(address))) {
     return { place: 'local' };
   }
-  const remote = parseGitRemote(address);
-  const host = remote?.host ?? '';
+  const remotes = addresses.map(parseGitRemote);
+  const [host = ''] = remotes.map((remote) => remote?.host ?? '');
+  // Git pushes to every address at once, so no one of them says where the code goes.
+  const only = remotes.length === 1 ? remotes[0]?.path : undefined;
   return {
     place: 'host',
-    host: HOST_NAME.test(host) ? host : null,
-    repository:
-      host === 'github.com' && REPOSITORY.test(remote?.path ?? '')
-        ? (remote?.path ?? null)
+    host:
+      HOST_NAME.test(host) && remotes.every((remote) => remote?.host === host)
+        ? host
         : null,
+    repository:
+      host === 'github.com' && only !== undefined && REPOSITORY.test(only)
+        ? only
+        : null,
+    ownLogin: addresses.some((address) => PASSWORD_ADDRESS.test(address)),
   };
 }

@@ -9756,8 +9756,9 @@ export class TeamExecutorService
         );
       }
       const codeAccount =
-        (await preparing(Promise.resolve(this.codeAccounts?.ofRun(runId)))) ??
-        null;
+        (await preparing(
+          Promise.resolve(this.codeAccounts?.startTurn(runId, caller)),
+        )) ?? null;
       const accountWarning =
         this.codeAccounts?.warningFor(runId, codeAccount) ?? null;
       if (accountWarning !== null) {

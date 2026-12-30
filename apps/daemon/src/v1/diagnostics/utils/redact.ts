@@ -79,7 +79,8 @@ export function registerSecret(
  *
  * For a secret too short to register for good, held for the one write known to
  * carry it: that write is masked and no coincidence elsewhere in the log is.
- * Only what is recorded before `run` returns is covered — which is how the
+ * Only what is recorded before `run` returns, or before the promise it returns
+ * settles, is covered — which is how the
  * debug sink records a frame written to a CLI's stdin.
  */
 export function maskWhile<T>(
@@ -91,15 +92,26 @@ export function maskWhile<T>(
     .map((value) => value.trim())
     .filter((value) => value.length > 0)
     .map((value) => ({ value, label }));
-  scoped.push(...entries);
-  try {
-    return run();
-  } finally {
+  const unmask = (): void => {
     for (const entry of entries) {
       const at = scoped.indexOf(entry);
       if (at !== -1) {
         scoped.splice(at, 1);
       }
+    }
+  };
+  scoped.push(...entries);
+  let running = false;
+  try {
+    const result = run();
+    if (result instanceof Promise) {
+      running = true;
+      return result.finally(unmask) as T;
+    }
+    return result;
+  } finally {
+    if (!running) {
+      unmask();
     }
   }
 }

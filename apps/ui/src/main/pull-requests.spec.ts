@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { accounts } from './__tests__/fake-code-accounts';
+import { accounts, chosen, NO_ACCOUNT } from './__tests__/fake-code-accounts';
 import { ALL_AGENT_ENV_KEYS } from './probe-env';
 import { readPullRequestsByRef } from './pull-requests';
 import { parsePullRequests } from './pull-requests-github';
@@ -781,9 +781,7 @@ exit 1`,
     accounts.of = (url) =>
       url.includes('/lost/')
         ? 'unknown'
-        : {
-            GH_CONFIG_DIR: url.includes('/work/') ? '/data/work' : '/data/own',
-          };
+        : chosen(url.includes('/work/') ? 'work' : 'own');
     try {
       const results = await readPullRequestsByRef([
         ref('acme', 'work', 1),
@@ -794,7 +792,7 @@ exit 1`,
       expect(results[1]?.pullRequest?.state).toBe('open');
       expect(results[2]).toMatchObject({ pullRequest: null, unread: 'failed' });
     } finally {
-      accounts.of = () => null;
+      accounts.of = () => NO_ACCOUNT;
     }
     const calls = ghCalls();
     expect(calls).toHaveLength(2);

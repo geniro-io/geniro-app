@@ -30,6 +30,7 @@ import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import type { BrowserOp } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import { unreadableAccount } from '../../code-accounts/__tests__/chosen-account';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import {
   knowledgeWorld,
@@ -18637,10 +18638,7 @@ describe('ChatService — approval modes (parity M1)', () => {
   });
 
   it('starts no agent when it cannot tell which GitHub account to use, and says so', async () => {
-    const codeAccounts = {
-      ofRun: () => Promise.reject(new Error('nothing was started')),
-    } as unknown as CodeAccountService;
-    const { service, claude } = setup({ codeAccounts });
+    const { service, claude } = setup({ codeAccounts: unreadableAccount() });
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
 
     await expect(service.sendMessage(run.id, 'hi')).rejects.toThrow(

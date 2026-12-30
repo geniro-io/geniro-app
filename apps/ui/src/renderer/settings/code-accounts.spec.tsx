@@ -34,6 +34,8 @@ vi.mock('../clipboard', () => ({ writeClipboard: copied }));
 const openRoot = mountRoots();
 const openPage = vi.fn();
 let root: Root;
+/** The Mac's window is closed, which only hides it. */
+let closeWindow: () => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -41,6 +43,12 @@ beforeEach(() => {
   copied.mockClear();
   openPage.mockClear();
   vi.stubGlobal('open', openPage);
+  window.geniro = createPreloadStub({
+    onWindowClosed: (listener) => {
+      closeWindow = listener;
+      return () => undefined;
+    },
+  });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -196,6 +204,59 @@ describe('Settings: GitHub and GitLab', () => {
     expect(api.cancelCodeSignIn).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['the window is closed', () => closeWindow()],
+    [
+      'a phone’s tab is closed',
+      () => window.dispatchEvent(new Event('pagehide')),
+    ],
+  ])('ends it too when %s, and not when it loses focus', async (_case, go) => {
+    const { api } = fakeCodeApi(TWO);
+    await open(api);
+    await press('Add account');
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(api.cancelCodeSignIn).not.toHaveBeenCalled();
+    await act(async () => go());
+    expect(api.cancelCodeSignIn).toHaveBeenCalledWith(
+      { signInId: 'sign-in-1' },
+      { keepalive: true },
+    );
+    expect(text()).not.toContain('WDJB-MJHT');
+  });
+
+  it('keeps on screen what a finished sign-in left to do, until it is read', async () => {
+    const { api, world } = fakeCodeApi(TWO);
+    await open(api);
+    await press('Add account');
+    world.session = session({
+      status: 'done',
+      message: 'gh in Terminal now works as arivera-acme.',
+    });
+    await poll();
+    expect(text()).toContain('gh in Terminal now works as arivera-acme.');
+    expect(has('Try again')).toBe(false);
+    await press('Got it');
+    expect(text()).not.toContain('gh in Terminal now works');
+  });
+
+  it('lets a default account that is signed out be taken back', async () => {
+    const { api } = fakeCodeApi(
+      codeAccounts({ github: { defaultLogin: 'arivera-acme' } }),
+    );
+    await open(api);
+    expect(text()).toContain('arivera-acmeDefaultSigned out');
+    await press('Actions for arivera-acme');
+    await press('Stop using by default…');
+    await press('Stop using');
+    expect(api.setDefaultCodeAccount).toHaveBeenCalledWith({
+      codeDefaultAccountDto: { github: null },
+    });
+    expect(text()).not.toContain('arivera-acme');
+  });
+
   it('ends a sign-in that was cancelled before the daemon answered', async () => {
     const { api } = fakeCodeApi(TWO);
     let answer: (value: ReturnType<typeof session>) => void = () => undefined;
@@ -303,6 +364,7 @@ describe('Settings: GitHub and GitLab', () => {
           place: 'host',
           host: folder === '/code/handbook' ? 'gitlab.com' : 'github.com',
           repository: null,
+          ownLogin: false,
         }),
       });
     });

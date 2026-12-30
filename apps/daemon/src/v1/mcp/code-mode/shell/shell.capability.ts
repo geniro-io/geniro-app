@@ -192,7 +192,10 @@ export class ShellCapability implements ScriptCapability {
                   scope.runId,
                   scope.memberId ?? null,
                 )),
-                ...(await this.codeAccounts?.envOfRun(scope.runId)),
+                ...(await this.codeAccounts?.envOfTurn(
+                  scope.runId,
+                  scope.caller,
+                )),
                 ...runTagEnv(scope.runId, currentRunOwner()),
               },
               signal: scope.signal,

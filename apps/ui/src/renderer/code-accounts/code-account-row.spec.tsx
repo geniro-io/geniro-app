@@ -31,6 +31,13 @@ const ON_GITHUB: ProjectCode = {
   place: 'host',
   host: 'github.com',
   repository: 'acme/storefront',
+  ownLogin: false,
+};
+const ON_ALIAS: ProjectCode = {
+  place: 'host',
+  host: 'github-work',
+  repository: null,
+  ownLogin: false,
 };
 const TWO = codeAccounts({
   github: {
@@ -99,7 +106,12 @@ describe('CodeAccountRow', () => {
     ['a repository with no server', { place: 'local' }, TWO, {}, null],
     [
       'a server neither CLI knows',
-      { place: 'host', host: 'git.acme.example', repository: null },
+      {
+        place: 'host',
+        host: 'git.acme.example',
+        repository: null,
+        ownLogin: false,
+      },
       TWO,
       {},
       null,
@@ -121,7 +133,7 @@ describe('CodeAccountRow', () => {
     ],
     [
       'a GitLab server with a login',
-      { place: 'host', host: 'gitlab.com', repository: null },
+      { place: 'host', host: 'gitlab.com', repository: null, ownLogin: false },
       codeAccounts({
         gitlab: {
           servers: [
@@ -134,7 +146,12 @@ describe('CodeAccountRow', () => {
     ],
     [
       'a GitLab server with none',
-      { place: 'host', host: 'gitlab.acme.example', repository: null },
+      {
+        place: 'host',
+        host: 'gitlab.acme.example',
+        repository: null,
+        ownLogin: false,
+      },
       codeAccounts({}),
       {},
       'Not signed in',
@@ -164,6 +181,16 @@ describe('CodeAccountRow', () => {
     );
   });
 
+  it('checks again on every opening, claiming nothing meanwhile', async () => {
+    const { world, api } = await open(ON_GITHUB, TWO);
+    world.access = [{ login: 'arivera-acme', push: 'yes' }];
+    await openMenu();
+    await openMenu();
+    api.readCodeAccess.mockReturnValueOnce(new Promise(() => {}));
+    await openMenu();
+    expect(items().join('\n')).toContain('arivera-acmeChecking…');
+  });
+
   it('claims nothing about an account GitHub did not answer about', async () => {
     const { world } = await open(ON_GITHUB, TWO);
     world.access = null;
@@ -184,6 +211,26 @@ describe('CodeAccountRow', () => {
     await pick('alex-rivera');
     expect(onPick).toHaveBeenLastCalledWith(null);
   });
+
+  it.each<[string, ProjectCode, string]>([
+    ['a repository with no server', { place: 'local' }, ''],
+    ['a server neither CLI knows', ON_ALIAS, 'isn’t github.com'],
+    [
+      'an address with a password in it',
+      { ...ON_GITHUB, ownLogin: true },
+      'written in the repository’s address',
+    ],
+  ])(
+    'keeps a choice in sight on %s, says when git does not go by it, and takes it back',
+    async (_case, code, words) => {
+      await open(code, ONE, { githubAccount: 'arivera-acme' });
+      expect(row()?.textContent).toContain('arivera-acme');
+      expect(row()?.textContent).toContain(words);
+      await openMenu();
+      await pick('Same as Settings');
+      expect(onPick).toHaveBeenLastCalledWith(null);
+    },
+  );
 
   it('shows a chosen account gh no longer holds as signed out, never as the default one', async () => {
     await open(ON_GITHUB, ONE, { githubAccount: 'arivera-acme' });

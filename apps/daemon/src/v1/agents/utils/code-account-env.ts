@@ -16,14 +16,10 @@ export interface CodeAccount {
  */
 export const CODE_ACCOUNT_FOLDER_ENV = '__GENIRO_CODE_ACCOUNT_FOLDER';
 
-/** What a shell's startup files may not change while an account is chosen. */
-export const CODE_ACCOUNT_KEYS = [
-  'GH_CONFIG_DIR',
-  'GH_TOKEN',
-  'GITHUB_TOKEN',
-] as const;
-
-const GIT_CONFIG_FILE = 'gitconfig';
+/** In an account's folder: git's settings, and the `gh` first on its processes' PATH. */
+export const CODE_ACCOUNT_GIT_CONFIG = 'gitconfig';
+export const CODE_ACCOUNT_BIN = 'bin';
+const GH_FILE = `${CODE_ACCOUNT_BIN}/gh`;
 
 /**
  * The env that makes `gh` and git act as `account`; empty for none, so a
@@ -47,8 +43,36 @@ export function codeAccountEnv(
     GITHUB_TOKEN: '',
     GIT_CONFIG_COUNT: String(entries + 1),
     [`GIT_CONFIG_KEY_${entries}`]: 'include.path',
-    [`GIT_CONFIG_VALUE_${entries}`]: join(account.folder, GIT_CONFIG_FILE),
+    [`GIT_CONFIG_VALUE_${entries}`]: join(
+      account.folder,
+      CODE_ACCOUNT_GIT_CONFIG,
+    ),
   };
+}
+
+/**
+ * Shell lines, for sh, bash and zsh, that set an account's variables from its
+ * folder. Run after the user's own startup files, which may export a token of
+ * another account or number git's entries anew; those entries stay, before ours.
+ */
+export function codeAccountShellLines(): string[] {
+  const folder = `$${CODE_ACCOUNT_FOLDER_ENV}`;
+  const last = '__geniro_last';
+  const count = '__geniro_count';
+  return [
+    `if [ -n "${'$'}{${CODE_ACCOUNT_FOLDER_ENV}:-}" ]; then`,
+    `  export GH_CONFIG_DIR="${folder}" GH_TOKEN= GITHUB_TOKEN=`,
+    `  case "$PATH" in "${folder}/${CODE_ACCOUNT_BIN}":*) ;; *) PATH="${folder}/${CODE_ACCOUNT_BIN}:$PATH" ;; esac`,
+    `  ${count}="${'$'}{GIT_CONFIG_COUNT:-0}"`,
+    `  case "$${count}" in ''|*[!0-9]*) ${count}=0 ;; esac`,
+    `  ${last}=`,
+    `  if [ "$${count}" -gt 0 ]; then eval "${last}=\\${'$'}{GIT_CONFIG_VALUE_$((${count} - 1)):-}"; fi`,
+    `  if [ "$${last}" != "${folder}/${CODE_ACCOUNT_GIT_CONFIG}" ]; then`,
+    `    export "GIT_CONFIG_KEY_$${count}=include.path" "GIT_CONFIG_VALUE_$${count}=${folder}/${CODE_ACCOUNT_GIT_CONFIG}" "GIT_CONFIG_COUNT=$((${count} + 1))"`,
+    '  fi',
+    `  unset ${last} ${count}`,
+    'fi',
+  ];
 }
 
 /** A string as git's own config file quotes it. */
@@ -60,10 +84,36 @@ function shellWord(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+/**
+ * The `gh` an account's processes and git run: the one Geniro checked, whatever
+ * else is on PATH. It asks for the account's own token by name before every
+ * call, since `gh` answers for an account without one with the active account's;
+ * the token itself is thrown away.
+ */
+function ghScript(
+  { login, folder }: Pick<CodeAccount, 'login' | 'folder'>,
+  gh: string | null,
+): string {
+  const refuse = (why: string): string =>
+    `printf '%s\\n' ${shellWord(`geniro: ${why}`)} >&2; exit 1`;
+  return [
+    '#!/bin/sh',
+    ...(gh === null
+      ? [refuse('gh is not installed')]
+      : [
+          `export GH_CONFIG_DIR=${shellWord(folder)} GH_TOKEN= GITHUB_TOKEN=`,
+          `${shellWord(gh)} auth token --hostname github.com --user ${shellWord(login)} >/dev/null 2>&1 || { ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; }`,
+          `exec ${shellWord(gh)} "$@"`,
+        ]),
+    '',
+  ].join('\n');
+}
+
 const HTTPS = 'https://github.com/';
 const SSH_ADDRESSES = [
   'git@github.com:',
   'ssh://git@github.com/',
+  'ssh://git@github.com:22/',
   'ssh://git@ssh.github.com:443/',
 ];
 const OWNER_FIRST_LETTERS = [
@@ -77,14 +127,12 @@ const OWNER_FIRST_LETTERS = [
  * GitHub refuses.
  */
 export function codeAccountFiles(
-  login: string,
+  { login, folder }: Pick<CodeAccount, 'login' | 'folder'>,
   { gh, usable }: { gh: string | null; usable: boolean },
 ): Record<string, string> {
-  const helper =
-    gh === null
-      ? []
-      : [`\thelper = ${gitValue(`!${shellWord(gh)} auth git-credential`)}`];
+  const helper = `!${shellWord(join(folder, GH_FILE))} auth git-credential`;
   return {
+    [GH_FILE]: ghScript({ login, folder }, gh),
     // Without it `gh` runs its move from old settings, which writes to the Keychain.
     'config.yml': 'version: "1"\n',
     'hosts.yml': [
@@ -96,12 +144,12 @@ export function codeAccountFiles(
       ...(usable ? [] : ['            oauth_token: signed-out']),
       '',
     ].join('\n'),
-    [GIT_CONFIG_FILE]: [
+    [CODE_ACCOUNT_GIT_CONFIG]: [
       ...['https://github.com', 'https://gist.github.com'].flatMap((host) => [
         `[credential "${host}"]`,
         // An empty value drops every helper named before it.
         '\thelper =',
-        ...helper,
+        `\thelper = ${gitValue(helper)}`,
       ]),
       // An SSH key is an account of its own, so its addresses go over https too.
       `[url "${HTTPS}"]`,

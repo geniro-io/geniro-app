@@ -18,7 +18,8 @@ export type CodeSignInStage =
   /** The one-time code; without a session it is still being asked for. */
   | { kind: 'code'; session: CodeSignInSessionDto | null; finishing: boolean }
   | { kind: 'token'; busy: boolean }
-  | { kind: 'ended'; message: string };
+  /** `signedIn`: the login stands, and the message says what is left to do. */
+  | { kind: 'ended'; message: string; signedIn: boolean };
 
 export interface CodeSignIn {
   place: CodeSignInPlace;
@@ -68,7 +69,7 @@ export function isSigningIn(
  * One sign-in at a time on a screen: the daemon runs `gh` or `glab`, this
  * follows it. `onSignedIn` reads the accounts again, and the sign-in stays on
  * screen until it has, so no row says "Not signed in" after a success. Leaving
- * the screen ends a sign-in that still waits.
+ * the screen or closing the window ends a sign-in that still waits.
  */
 export function useCodeSignIn(
   api: CodeAccountsClient | null,
@@ -92,8 +93,14 @@ export function useCodeSignIn(
     const mine = attempt.current;
     setStage({ kind: 'code', session, finishing: true });
     void onSignedIn().finally(() => {
-      if (attempt.current === mine) {
+      if (attempt.current !== mine) {
+        return;
+      }
+      const left = session?.message ?? null;
+      if (left === null) {
         setSignIn(null);
+      } else {
+        setStage({ kind: 'ended', message: left, signedIn: true });
       }
     });
   };
@@ -110,13 +117,17 @@ export function useCodeSignIn(
         setSignIn(null);
         return;
       case 'timed-out':
-        setStage({ kind: 'ended', message: EXPIRED });
+        setStage({ kind: 'ended', message: EXPIRED, signedIn: false });
         return;
       case 'failed':
         setStage(
           session.needsToken
             ? { kind: 'token', busy: false }
-            : { kind: 'ended', message: session.message ?? INCOMPLETE },
+            : {
+                kind: 'ended',
+                message: session.message ?? INCOMPLETE,
+                signedIn: false,
+              },
         );
     }
   };
@@ -154,7 +165,11 @@ export function useCodeSignIn(
         },
         (err: unknown) => {
           if (attempt.current === mine) {
-            setStage({ kind: 'ended', message: describeDaemonError(err) });
+            setStage({
+              kind: 'ended',
+              message: describeDaemonError(err),
+              signedIn: false,
+            });
           }
         },
       );
@@ -234,7 +249,8 @@ export function useCodeSignIn(
     attempt.current += 1;
     if (api !== null && waiting.current !== null) {
       void api
-        .cancelCodeSignIn({ signInId: waiting.current })
+        // The page may be going: the request has to outlive it.
+        .cancelCodeSignIn({ signInId: waiting.current }, { keepalive: true })
         .catch(() => undefined);
     }
   }, []);
@@ -243,6 +259,15 @@ export function useCodeSignIn(
     setSignIn(null);
   }, [stop]);
   useEffect(() => () => stop(), [stop]);
+  // Closing the window on macOS only hides it, and nothing here unmounts.
+  useEffect(() => {
+    const unsubscribe = window.geniro.onWindowClosed(cancel);
+    window.addEventListener('pagehide', cancel);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('pagehide', cancel);
+    };
+  }, [cancel]);
 
   const sessionId = waiting.current;
   const showNext = useLatestCallback(show, []);
@@ -263,7 +288,10 @@ export function useCodeSignIn(
             setSignIn((was) =>
               was === null
                 ? null
-                : { ...was, stage: { kind: 'ended', message: LOST } },
+                : {
+                    ...was,
+                    stage: { kind: 'ended', message: LOST, signedIn: false },
+                  },
             );
           }
         },

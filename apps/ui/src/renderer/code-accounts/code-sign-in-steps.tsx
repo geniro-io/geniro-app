@@ -88,19 +88,21 @@ export function CodeSignInSteps({
           <p className="min-w-0 flex-[1_1_200px] text-[13px] leading-[18px] wrap-anywhere text-destructive max-sm:text-[14px]">
             {stage.message}
           </p>
+          {stage.signedIn ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              className={PRESS_CLASS}
+              onClick={controller.retry}>
+              Try again
+            </Button>
+          )}
           <Button
             type="button"
-            variant="secondary"
-            className={PRESS_CLASS}
-            onClick={controller.retry}>
-            Try again
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
+            variant={stage.signedIn ? 'secondary' : 'ghost'}
             className={PRESS_CLASS}
             onClick={controller.cancel}>
-            Cancel
+            {stage.signedIn ? 'Got it' : 'Cancel'}
           </Button>
         </div>
       );

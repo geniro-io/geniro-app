@@ -6,7 +6,7 @@ import type { CodeAccountsClient } from './use-code-accounts';
 /** `checking` until GitHub answered; `unread` when it did not. */
 export type PushAccess = CodeAccessDto['accounts'][number]['push'] | 'checking';
 
-/** Whether each GitHub account may push to `repository`, asked while `active`; the daemon keeps an answer for five minutes. */
+/** Whether each GitHub account may push to `repository`, asked each time `active` begins; the daemon keeps an answer for five minutes. */
 export function useCodeAccess(
   api: CodeAccountsClient | null,
   repository: string | null,
@@ -21,6 +21,7 @@ export function useCodeAccess(
       return undefined;
     }
     let live = true;
+    setRead(null);
     void api.readCodeAccess({ repository }).then(
       ({ accounts }) => {
         if (live) {

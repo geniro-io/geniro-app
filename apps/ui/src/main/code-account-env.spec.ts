@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  accountBinary,
   dropInheritedAccount,
   folderAccount,
   pullRequestAccounts,
@@ -37,13 +38,20 @@ afterEach(() => {
 
 describe('whose account Geniro’s own gh and git act as', () => {
   it('is what the daemon answers, address by address', async () => {
-    daemon(() => Response.json({ envs: [WORK, null] }));
-    expect(await pullRequestAccounts('project', URLS)).toEqual([WORK, null]);
+    const work = { login: 'work', env: WORK };
+    daemon(() => Response.json({ accounts: [work, null] }));
+    expect(await pullRequestAccounts('project', URLS)).toEqual([
+      work,
+      'unknown',
+    ]);
   });
 
   it.each([
     ['refuses', () => new Response('{}', { status: 400 })],
-    ['answers for another number of them', () => Response.json({ envs: [] })],
+    [
+      'answers for another number of them',
+      () => Response.json({ accounts: [] }),
+    ],
     [
       'cannot be reached',
       () => {
@@ -68,6 +76,11 @@ describe('whose account Geniro’s own gh and git act as', () => {
 });
 
 describe('the env of an account', () => {
+  it('runs the gh that checks the account before every call', () => {
+    expect(accountBinary('/opt/bin/gh', WORK)).toBe('/data/work/bin/gh');
+    expect(accountBinary('/opt/bin/gh', null)).toBe('/opt/bin/gh');
+  });
+
   it('keeps the git entries the user already has', () => {
     const env = withAccount(
       {
@@ -93,7 +106,10 @@ describe('the env of an account', () => {
       GIT_CONFIG_KEY_0: 'user.name',
       GIT_CONFIG_VALUE_0: 'Sam',
     };
-    const inherited = withAccount(own, WORK);
+    const inherited = withAccount(
+      { ...own, PATH: '/data/work/bin:/bin' },
+      WORK,
+    );
     dropInheritedAccount(inherited);
     expect(inherited).toEqual(own);
     const plain = { PATH: '/bin', GH_CONFIG_DIR: '/mine', GH_TOKEN: 'mine' };

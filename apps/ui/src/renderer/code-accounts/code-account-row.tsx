@@ -35,6 +35,7 @@ import { useProjectCode } from './use-project-code';
 /** A phone's row with its value under the label, as tall before the value is known. */
 const PHONE_TWO_LINES_CLASS = 'max-sm:min-h-[65px]';
 
+const SETTINGS = '+settings';
 const ADD = '+add';
 const ALL = '+all';
 
@@ -90,7 +91,8 @@ function accountItem(
  * GitHub it is chosen here; at GitLab the repository's address names the server,
  * and the row says who is signed in there. No row for a repository without a
  * server or on one neither CLI knows, nor, where no repository says which
- * account can reach it, for a single account.
+ * account can reach it, for a single account. A choice already made keeps its
+ * row wherever the code is: it still applies, and is taken back here.
  */
 export function CodeAccountRow({
   project,
@@ -109,52 +111,52 @@ export function CodeAccountRow({
   const code = useCodeAccounts(
     api,
     place !== null &&
-      place.place !== 'local' &&
-      (place.place !== 'host' || server !== null),
+      (project.githubAccount !== null ||
+        (place.place !== 'local' &&
+          (place.place !== 'host' || server !== null))),
   );
   const signing = useCodeSignIn(api, code.refresh);
-  if (place === null || place.place === 'local') {
+  if (place === null) {
     return null;
   }
-  if (place.place !== 'host') {
-    return project.githubAccount !== null ||
-      (code.accounts?.github.accounts?.length ?? 0) > 1 ? (
-      <GithubAccountRow
-        project={project}
-        repository={null}
-        api={api}
-        code={code}
-        signing={signing}
-        onPick={onPick}
-        onOpenAccounts={onOpenAccounts}
-      />
-    ) : null;
-  }
-  switch (codeHostOf(code.accounts, server)) {
-    case 'github':
-      return (
+  const host =
+    place.place === 'host' ? codeHostOf(code.accounts, server) : null;
+  const undecided = place.place === 'unread' || place.place === 'no-repository';
+  return (
+    <>
+      {host === 'github' ||
+      project.githubAccount !== null ||
+      (undecided && (code.accounts?.github.accounts?.length ?? 0) > 1) ? (
         <GithubAccountRow
           project={project}
-          repository={place.repository}
+          repository={place.place === 'host' ? place.repository : null}
+          gitLogin={
+            place.place !== 'host' || project.githubAccount === null
+              ? null
+              : host !== 'github'
+                ? 'Git uses its own login here: the repository’s address isn’t github.com.'
+                : place.ownLogin
+                  ? 'Git uses the login written in the repository’s address.'
+                  : null
+          }
           api={api}
           code={code}
           signing={signing}
           onPick={onPick}
           onOpenAccounts={onOpenAccounts}
         />
-      );
-    case 'gitlab':
-      return (
+      ) : null}
+      {host === 'gitlab' ? (
         <GitlabAccountRow server={server ?? ''} code={code} signing={signing} />
-      );
-    case null:
-      return null;
-  }
+      ) : null}
+    </>
+  );
 }
 
 function GithubAccountRow({
   project,
   repository,
+  gitLogin,
   api,
   code,
   signing,
@@ -163,6 +165,8 @@ function GithubAccountRow({
 }: {
   project: Pick<ProjectDto, 'name' | 'githubAccount'>;
   repository: string | null;
+  /** Why git does not go by the account chosen here; null where it does. */
+  gitLogin: string | null;
   api: CodeAccountsClient | null;
   code: CodeAccountsController;
   signing: CodeSignInController;
@@ -240,16 +244,20 @@ function GithubAccountRow({
         triggerRef={trigger}
         className="w-[300px]"
         groups={[
-          ...(entries.length === 0
-            ? []
-            : [
-                {
-                  items: entries.map((entry) => ({
-                    ...accountItem(entry, access(entry.name), repository),
-                    checked: sameLogin(entry.name, used),
-                  })),
-                },
-              ]),
+          {
+            items: [
+              {
+                value: SETTINGS,
+                label: 'Same as Settings',
+                ...(inherited === null ? {} : { subLabel: inherited }),
+                checked: own === null,
+              },
+              ...entries.map((entry) => ({
+                ...accountItem(entry, access(entry.name), repository),
+                checked: own !== null && sameLogin(entry.name, own),
+              })),
+            ],
+          },
           {
             items: [
               ...(missing
@@ -279,7 +287,8 @@ function GithubAccountRow({
           } else if (value === ALL) {
             onOpenAccounts();
           } else {
-            const next = sameLogin(value, inherited) ? null : value;
+            const next =
+              value === SETTINGS || sameLogin(value, inherited) ? null : value;
             if (next !== own) {
               onPick(next);
             }
@@ -287,12 +296,19 @@ function GithubAccountRow({
         }}
         onClose={() => setOpen(false)}
       />
-      {signing.signIn === null ? null : (
+      {signing.signIn?.place.host !== 'github' ? null : (
         <CodeSignInSteps
           controller={signing}
           signIn={signing.signIn}
           className="mx-[14px] mb-[14px]"
         />
+      )}
+      {gitLogin === null ? null : (
+        <p
+          data-slot="git-own-login"
+          className="px-[14px] pb-[12px] text-[12px]/[16px] text-muted-foreground max-sm:text-[13px]/[18px]">
+          {gitLogin}
+        </p>
       )}
       <CodeToolNotice
         host="github"
@@ -365,7 +381,7 @@ function GitlabAccountRow({
           ) : null}
         </span>
       </ValueRowControl>
-      {signing.signIn === null ? null : (
+      {signing.signIn?.place.host !== 'gitlab' ? null : (
         <CodeSignInSteps
           controller={signing}
           signIn={signing.signIn}

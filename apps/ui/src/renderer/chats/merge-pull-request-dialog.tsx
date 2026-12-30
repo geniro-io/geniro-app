@@ -453,6 +453,7 @@ export function MergePullRequestDialog({
     }
     setBusy(true);
     const result = await merge({
+      account: facts.account,
       headSha: facts.headSha,
       base: facts.base,
       choice:

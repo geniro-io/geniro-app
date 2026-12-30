@@ -223,6 +223,7 @@ import { AppSettingsSnapshotService } from '../../app-settings/services/app-sett
 import type { BrowserOp } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import { chosenAccount } from '../../code-accounts/__tests__/chosen-account';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { MemoryService } from '../../memory/services/memory.service';
@@ -35661,14 +35662,7 @@ describe('commit marking', () => {
   it("starts every member as the project's GitHub account beside its own commit identity", async () => {
     const { service, claude } = setup(4870, {
       commitAttribution: commitsOf('coauthor').service,
-      codeAccounts: {
-        ofRun: async () => ({
-          login: 'work',
-          folder: '/data/work',
-          problem: null,
-        }),
-        warningFor: () => null,
-      } as unknown as CodeAccountService,
+      codeAccounts: chosenAccount(),
     });
     await service.startRun({ slug: 'dev-team', team, cwd: dir, prompt: 'go' });
     await drain();

@@ -68,6 +68,9 @@ const refused = (
   text: string,
 ): PullRequestMergeResult => ({ status: 'refused', reason, text });
 
+const MERGE_ACCOUNT_UNKNOWN =
+  'Geniro can’t tell which GitHub account to merge it with. Its projects may use different ones, or its thread is gone. Try again, or merge it on GitHub.';
+
 function sentence(clause: string): string {
   return `${clause.charAt(0).toUpperCase()}${clause.slice(1)}.`;
 }
@@ -94,16 +97,16 @@ export class PullRequestMerger {
     }
     const account = await this.accountOf(parsed.kind, ref.url);
     if (account === ACCOUNT_UNKNOWN) {
-      return { unavailable: `${ACCOUNT_UNKNOWN_REASON}.` };
+      return { unavailable: MERGE_ACCOUNT_UNKNOWN };
     }
-    const cli = (this.deps.cli ?? mergeCliOf)(parsed.kind, account);
+    const cli = (this.deps.cli ?? mergeCliOf)(parsed.kind, account.env);
     if ('missing' in cli) {
       return { unavailable: `${cli.missing} is not installed on this Mac.` };
     }
     const reading = await this.look(parsed, cli.run);
     switch (reading.state) {
       case 'ready':
-        return reading.facts;
+        return { ...reading.facts, account: account.login };
       case 'merged':
         return { unavailable: 'It is already merged.' };
       case 'merging':
@@ -146,7 +149,15 @@ export class PullRequestMerger {
     if (account === ACCOUNT_UNKNOWN) {
       return refused('failed', ACCOUNT_UNKNOWN_REASON);
     }
-    const cli = (this.deps.cli ?? mergeCliOf)(ref.kind, account);
+    if (account.login !== request.account) {
+      return refused(
+        'blocked',
+        account.login === null
+          ? 'its project’s GitHub account changed, check it again'
+          : `its project uses ${account.login} now, check it again`,
+      );
+    }
+    const cli = (this.deps.cli ?? mergeCliOf)(ref.kind, account.env);
     if ('missing' in cli) {
       return refused('failed', `${cli.missing} is not installed on this Mac`);
     }
@@ -241,18 +252,18 @@ export class PullRequestMerger {
     return refusalOf(answer, after, headSha);
   }
 
-  /** A merge is made as the account its thread's project uses now, or not at all. */
+  /** A merge is made as the account the projects of the threads that opened it use now, or not at all. */
   private async accountOf(
     kind: ParsedPullRequestRef['kind'],
     url: string,
   ): Promise<ResolvedAccount> {
     if (kind !== 'github') {
-      return null;
+      return { login: null, env: null };
     }
     const ask =
       this.deps.account ??
-      (async (asked) => (await pullRequestAccounts('project', [asked]))[0]);
-    return (await ask(url)) ?? null;
+      (async (asked) => (await pullRequestAccounts('merge', [asked]))[0]);
+    return (await ask(url)) ?? ACCOUNT_UNKNOWN;
   }
 
   private look(

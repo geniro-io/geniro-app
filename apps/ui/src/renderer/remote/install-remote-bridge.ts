@@ -482,6 +482,7 @@ export function installRemoteBridge(): void {
       invoke(IPC.openUpdateLog) as ReturnType<GeniroApi['openUpdateLog']>,
     onUpdateState: () => noSubscription(),
     onWindowFullScreen: () => noSubscription(),
+    onWindowClosed: () => noSubscription(),
     getSearchModelState: () =>
       invoke(IPC.getSearchModelState) as ReturnType<
         GeniroApi['getSearchModelState']

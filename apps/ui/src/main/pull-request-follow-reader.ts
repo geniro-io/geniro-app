@@ -150,14 +150,15 @@ export class PullRequestFollowReader {
 
   /** What one pull request reads as now, or null while its host is on hold. */
   async read(ref: ParsedPullRequestRef): Promise<FollowedAnswer | null> {
-    const account = await this.accountOf(ref);
-    if (account === ACCOUNT_UNKNOWN) {
+    const resolved = await this.accountOf(ref);
+    if (resolved === ACCOUNT_UNKNOWN) {
       return {
         reading: null,
         why: ACCOUNT_UNKNOWN_REASON,
         failure: 'unavailable',
       };
     }
+    const account = resolved.env;
     const held = holdKey(ref.host, account);
     if (this.isHeld(held)) {
       return null;
@@ -189,12 +190,12 @@ export class PullRequestFollowReader {
   /** Followed as the account it was opened under: read by another it would count as somebody else's. */
   private async accountOf(ref: ParsedPullRequestRef): Promise<ResolvedAccount> {
     if (ref.kind !== 'github') {
-      return null;
+      return { login: null, env: null };
     }
     const ask =
       this.deps.account ??
       (async (url) => (await pullRequestAccounts('author', [url]))[0]);
-    return (await ask(ref.url)) ?? null;
+    return (await ask(ref.url)) ?? ACCOUNT_UNKNOWN;
   }
 
   private async ask(

@@ -63,7 +63,9 @@ export class MonitorBroker extends HostSinkBroker<MonitorSink> {
         return this.monitors.start({
           owner,
           cwd,
-          env: (await this.codeAccounts?.envOfRun(owner.runId)) ?? {},
+          env:
+            (await this.codeAccounts?.envOfTurn(owner.runId, owner.caller)) ??
+            {},
           command: input.command,
           description: input.description,
           timeoutMs: input.timeoutMs,

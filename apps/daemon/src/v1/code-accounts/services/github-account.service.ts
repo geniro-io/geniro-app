@@ -1,5 +1,5 @@
 import { chmod, mkdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
@@ -23,8 +23,14 @@ import {
 import { CodeToolsService } from './code-tools.service';
 
 const FOLDER_NAME = 'code-accounts';
+/** `gh`'s settings with no account in them. Its name is no GitHub name, so no account's folder is it. */
+const NO_ACCOUNT_FOLDER = '.none';
 const ACCESS_FRESH_MS = 5 * 60_000;
+/** An answer GitHub did not give is asked for again sooner. */
+const UNREAD_FRESH_MS = 30_000;
 const NO_ACCESS = /HTTP 40[34]/u;
+const PRIVATE_FILE = 0o600;
+const PRIVATE_PROGRAM = 0o700;
 
 const ChoiceSchema = z.object({
   github: z.object({ default: GithubLoginSchema.nullable() }),
@@ -43,9 +49,10 @@ function unusable(message: string): BadRequestException {
 @Injectable()
 export class GithubAccountService implements OnModuleInit {
   private readonly folder = join(environment.userDataDir, FOLDER_NAME);
+  /** One question for each account and repository; `until` is null while it is on its way. */
   private readonly access = new Map<
     string,
-    { at: number; push: CodePushAccess }
+    { until: number | null; push: Promise<CodePushAccess> }
   >();
 
   constructor(
@@ -119,7 +126,7 @@ export class GithubAccountService implements OnModuleInit {
     try {
       await this.write(
         folder,
-        codeAccountFiles(login, { gh, usable: problem === null }),
+        codeAccountFiles({ login, folder }, { gh, usable: problem === null }),
       );
     } catch (err) {
       throw unusable(
@@ -146,15 +153,36 @@ export class GithubAccountService implements OnModuleInit {
     this.access.clear();
   }
 
-  private async accessOf(
+  private accessOf(login: string, repository: string): Promise<CodePushAccess> {
+    const key = `${login}\u0000${repository}`.toLowerCase();
+    const known = this.access.get(key);
+    if (
+      known !== undefined &&
+      (known.until === null || Date.now() < known.until)
+    ) {
+      return known.push;
+    }
+    const asked: { until: number | null; push: Promise<CodePushAccess> } = {
+      until: null,
+      push: this.askAccess(login, repository),
+    };
+    this.access.set(key, asked);
+    void asked.push.then(
+      (push) => {
+        asked.until =
+          Date.now() + (push === 'unread' ? UNREAD_FRESH_MS : ACCESS_FRESH_MS);
+      },
+      () => {
+        asked.until = 0;
+      },
+    );
+    return asked.push;
+  }
+
+  private async askAccess(
     login: string,
     repository: string,
   ): Promise<CodePushAccess> {
-    const key = `${login}\u0000${repository}`.toLowerCase();
-    const known = this.access.get(key);
-    if (known !== undefined && Date.now() - known.at < ACCESS_FRESH_MS) {
-      return known.push;
-    }
     const account = await this.prepare(login);
     if (account.problem !== null) {
       return 'unread';
@@ -171,18 +199,13 @@ export class GithubAccountService implements OnModuleInit {
       ],
       { env: codeAccountEnv(account) },
     );
-    const push =
-      code === 0
-        ? stdout.trim() === 'true'
-          ? 'yes'
-          : 'no'
-        : NO_ACCESS.test(stderr) && !/rate limit/iu.test(stderr)
-          ? 'no'
-          : 'unread';
-    if (push !== 'unread') {
-      this.access.set(key, { at: Date.now(), push });
+    if (code !== 0) {
+      return NO_ACCESS.test(stderr) && !/rate limit/iu.test(stderr)
+        ? 'no'
+        : 'unread';
     }
-    return push;
+    const said = stdout.trim();
+    return said === 'true' ? 'yes' : said === 'false' ? 'no' : 'unread';
   }
 
   private async problemOf(
@@ -196,14 +219,42 @@ export class GithubAccountService implements OnModuleInit {
     if ((await this.tools.ghKnowsAccounts()) !== true) {
       return `${uses}, and gh on this Mac is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → GitHub and GitLab.`;
     }
+    if (await this.holdsToken(login, await this.noAccountFolder())) {
+      return null;
+    }
+    return (await this.holdsToken(login))
+      ? `${uses}, and gh keeps its login in a file, not in the Keychain, where one project alone can’t use it. Its GitHub commands fail until you sign in again in Settings → GitHub and GitLab.`
+      : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → GitHub and GitLab.`;
+  }
+
+  /**
+   * Whether `gh` finds a token of `login`'s own. Asked under settings that name
+   * no account, it finds one in the Keychain alone, which is all an account's
+   * folder has: one kept in the user's own settings file would pass there and
+   * be missing here, and `gh` would then answer with the active account's.
+   */
+  private async holdsToken(login: string, settings?: string): Promise<boolean> {
     const { code } = await this.tools.run(
       'gh',
       ['auth', 'token', '--hostname', GITHUB_HOST, '--user', login],
-      { discardStdout: true },
+      {
+        discardStdout: true,
+        ...(settings === undefined ? {} : { env: { GH_CONFIG_DIR: settings } }),
+      },
     );
-    return code === 0
-      ? null
-      : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → GitHub and GitLab.`;
+    return code === 0;
+  }
+
+  private async noAccountFolder(): Promise<string> {
+    const folder = join(this.folder, 'github', NO_ACCOUNT_FOLDER);
+    try {
+      await this.write(folder, { 'config.yml': 'version: "1"\n' });
+    } catch (err) {
+      throw unusable(
+        `GitHub accounts could not be checked, so nothing was started: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return folder;
   }
 
   private async write(
@@ -215,8 +266,13 @@ export class GithubAccountService implements OnModuleInit {
     for (const [name, text] of Object.entries(files)) {
       const path = join(folder, name);
       if ((await readFile(path, 'utf8').catch(() => null)) !== text) {
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
         await atomicWrite(path, text, {
-          preserveTarget: { fallbackMode: 0o600 },
+          preserveTarget: {
+            fallbackMode: text.startsWith('#!')
+              ? PRIVATE_PROGRAM
+              : PRIVATE_FILE,
+          },
         });
       }
     }

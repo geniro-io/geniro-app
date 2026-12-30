@@ -496,7 +496,7 @@ export async function pullBranch(dir: string): Promise<BranchPullResult> {
     dir,
     ['pull', '--ff-only'],
     GIT_PULL_TIMEOUT_MS,
-    withAccount(process.env, account),
+    withAccount(process.env, account.env),
   );
   const stashLeft = await restoreWork(dir, stashed.oid);
   if (pull !== true) {

@@ -20,6 +20,7 @@ import {
 } from '../shared/pull-request-ref';
 import {
   ACCOUNT_UNKNOWN,
+  accountBinary,
   type AccountEnv,
   pullRequestAccounts,
   type ResolvedAccount,
@@ -152,7 +153,10 @@ export function followTargetOf(
   const binary = entry === undefined ? null : resolveBinary(entry.cli);
   return entry === undefined || binary === null
     ? { missing: entry?.cli ?? kind }
-    : { provider: entry.provider, run: cliRunner(binary, account) };
+    : {
+        provider: entry.provider,
+        run: cliRunner(accountBinary(binary, account), account),
+      };
 }
 
 /** `run` reads and `write` carries the one merge command, which a host may take longer over. */
@@ -161,13 +165,15 @@ export function mergeCliOf(
   account: AccountEnv,
 ): Record<'run' | 'write', ProviderContext['run']> | { missing: string } {
   const cli = PROVIDERS.find(({ provider }) => provider.kind === kind)?.cli;
-  const binary = cli === undefined ? null : resolveBinary(cli);
-  return binary === null
-    ? { missing: cli ?? kind }
-    : {
-        run: cliRunner(binary, account),
-        write: cliRunner(binary, account, undefined, MERGE_TIMEOUT_MS),
-      };
+  const found = cli === undefined ? null : resolveBinary(cli);
+  if (found === null) {
+    return { missing: cli ?? kind };
+  }
+  const binary = accountBinary(found, account);
+  return {
+    run: cliRunner(binary, account),
+    write: cliRunner(binary, account, undefined, MERGE_TIMEOUT_MS),
+  };
 }
 
 /** The refs a resolve will actually ask about: a usable number, in the first {@link MAX_PULL_REQUEST_REPOSITORIES} repositories. */
@@ -213,10 +219,11 @@ function byAccount(
 ): { account: AccountEnv; places: number[] }[] {
   const groups = new Map<string, { account: AccountEnv; places: number[] }>();
   places.forEach((place, index) => {
-    const account = accounts[index] ?? null;
-    if (account === ACCOUNT_UNKNOWN) {
+    const resolved = accounts[index] ?? ACCOUNT_UNKNOWN;
+    if (resolved === ACCOUNT_UNKNOWN) {
       return;
     }
+    const account = resolved.env;
     const key = JSON.stringify(account);
     const group = groups.get(key) ?? { account, places: [] };
     group.places.push(place);
@@ -269,7 +276,7 @@ async function askProviders<Answer>(
             'project',
             live.map((at) => refs[at]?.url ?? ''),
           )
-        : live.map(() => null);
+        : live.map(() => ({ login: null, env: null }));
     live.forEach((at, index) => {
       if (accounts[index] === ACCOUNT_UNKNOWN) {
         outcomes[at] = 'account-unknown';
@@ -279,7 +286,9 @@ async function askProviders<Answer>(
       const answers = await ask(
         provider,
         places.map((at) => parsed[at] as ParsedPullRequestRef),
-        { run: cliRunner(binary, account, maxBuffer) },
+        {
+          run: cliRunner(accountBinary(binary, account), account, maxBuffer),
+        },
       ).catch((): Answer[] => []);
       places.forEach((at, index) => {
         const answer = answers[index];

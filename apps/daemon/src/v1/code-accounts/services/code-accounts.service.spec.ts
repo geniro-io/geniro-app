@@ -67,6 +67,13 @@ describe('CodeAccountsService: GitHub', () => {
     expect(accounts).toEqual([]);
   });
 
+  it('does not know them when gh answers something else than its list', async () => {
+    const { accounts } = await githubAccounts({
+      stdout: 'A new release of gh is available',
+    });
+    expect(accounts).toBeNull();
+  });
+
   it('says signed out only when GitHub itself refused, never for a dead network', async () => {
     const status = {
       code: 1,

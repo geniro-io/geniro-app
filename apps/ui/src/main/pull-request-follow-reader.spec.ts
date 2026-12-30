@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PullRequestRef } from '../shared/pull-request-ref';
+import { chosen, NO_ACCOUNT } from './__tests__/fake-code-accounts';
 import type { ResolvedAccount } from './code-account-env';
 import {
   FAILING_WAIT_MS,
@@ -62,7 +63,7 @@ const pipelineFree = ok({
   },
 });
 
-let accountOf: (url: string) => ResolvedAccount = () => null;
+let accountOf: (url: string) => ResolvedAccount = () => NO_ACCOUNT;
 
 function reader(answer: (args: readonly string[]) => CliResult): {
   reader: PullRequestFollowReader;
@@ -119,7 +120,7 @@ describe('PullRequestFollowReader', () => {
       stdout: '',
       stderr: 'gh: API rate limit exceeded',
     }));
-    accountOf = () => ({ GH_CONFIG_DIR: '/data/work' });
+    accountOf = () => chosen('work');
     await follow.read(githubRef);
     expect(await follow.read(githubRef)).toBeNull();
     expect(follow.isHeld(githubRef.host)).toBe(false);
@@ -131,7 +132,7 @@ describe('PullRequestFollowReader', () => {
       failure: 'unavailable',
     });
     expect(calls).toHaveLength(asked);
-    accountOf = () => null;
+    accountOf = () => NO_ACCOUNT;
   });
 
   it.each([

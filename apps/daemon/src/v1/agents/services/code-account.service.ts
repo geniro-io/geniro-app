@@ -6,6 +6,7 @@ import {
   ProjectScopeService,
   type RunProjectColumns,
 } from '../../projects/services/project-scope.service';
+import type { Run } from '../../runs/entity/run.entity';
 import { PullRequestFollowDao } from '../dao/pull-request-follow.dao';
 import { RunDao } from '../dao/run.dao';
 import { type CodeAccount, codeAccountEnv } from '../utils/code-account-env';
@@ -23,6 +24,9 @@ export interface CodeAccountSource {
   prepare: (login: string) => Promise<CodeAccount>;
 }
 
+/** Threads of projects with different accounts opened it, or none is left to say. */
+export const LOGIN_UNKNOWN = Symbol('LOGIN_UNKNOWN');
+
 /**
  * Which GitHub account a run's processes act as: its project's, else the one
  * chosen in Settings, else none and `gh` decides as it does in Terminal. Read
@@ -35,6 +39,8 @@ export class CodeAccountService {
   private source: CodeAccountSource | null = null;
   /** What each run was last told of its account, so one trouble is one line. */
   private readonly told = new Map<string, string>();
+  /** By run and conversation, the account its newest turn was started as. */
+  private readonly turns = new Map<string, Map<string, string | null>>();
 
   constructor(
     private readonly em: EntityManager,
@@ -58,45 +64,95 @@ export class CodeAccountService {
     );
   }
 
-  async loginOfFolder(folder: string): Promise<string | null> {
+  /** The account of the work done in `folder`: its card's or its schedule's project, which may use a folder of another one, else the folder's own. */
+  async loginOfFolder(
+    folder: string,
+    owner: { taskId?: string; projectId?: string } = {},
+  ): Promise<string | null> {
     const { project } = await this.projects.projectOf({
-      taskId: null,
+      taskId: owner.taskId ?? null,
       cwd: folder,
+      ...(owner.projectId === undefined ? {} : { projectId: owner.projectId }),
     });
     return this.loginOfProject(project?.id ?? null);
   }
 
+  /** The account a pull request the run just opened is most likely by: its turns', as far as they agree. */
+  async loginOfWork(run: Run): Promise<string | null> {
+    const logins = new Set(this.turns.get(run.id)?.values());
+    const [login = null] = logins;
+    return logins.size === 1 ? login : this.loginOfRun(run);
+  }
+
   /**
-   * `project`: the account its thread's project uses now, to read and merge it.
-   * `author`: the one it was opened under, to follow it, whatever the project
-   * uses since.
+   * `author`: the account it is followed as. `project` and `merge`: the one the
+   * projects of the threads that opened it use now, never the thread that
+   * receives its news, which can be another project's. Threads that disagree
+   * name none. With no such thread left it is read as the account chosen in
+   * Settings, and not merged once any is chosen.
    */
   async loginOfPullRequest(
     ref: PullRequestRef,
-    as: 'project' | 'author',
-  ): Promise<string | null> {
+    as: 'project' | 'merge' | 'author',
+  ): Promise<string | null | typeof LOGIN_UNKNOWN> {
     if (ref.kind !== 'github') {
       return null;
     }
     const em = this.em.fork();
-    const [follow] = await this.follows.byKeys(
-      [pullRequestOutcomeKey(ref)],
-      em,
-    );
-    if (follow !== undefined && as === 'author') {
-      return follow.account;
+    if (as === 'author') {
+      const [follow] = await this.follows.byKeys(
+        [pullRequestOutcomeKey(ref)],
+        em,
+      );
+      if (follow !== undefined) {
+        return follow.account;
+      }
     }
     if (!(await this.source?.anyChosen())) {
       return null;
     }
-    const run =
-      follow === undefined
-        ? await this.runs.newestNamingPullRequest(
-            `${ref.path}/pull/${ref.number}`,
-            em,
-          )
-        : await this.runs.projectColumnsOf(follow.runId, em);
-    return run === null ? this.loginOfProject(null) : this.loginOfRun(run);
+    const runs = await this.runs.openersOfPullRequest(
+      `${ref.path}/pull/${ref.number}`,
+      em,
+    );
+    const logins = new Map<string | undefined, string | null>();
+    for (const run of runs) {
+      const login = await this.loginOfRun(run);
+      logins.set(login?.toLowerCase(), login);
+    }
+    const [login = null] = logins.values();
+    return logins.size > 1 || (logins.size === 0 && as === 'merge')
+      ? LOGIN_UNKNOWN
+      : logins.size === 1
+        ? login
+        : this.loginOfProject(null);
+  }
+
+  /** Whether `login` is an account that works here; asked before a pull request is followed as its author. */
+  async isUsable(login: string): Promise<boolean> {
+    const account = await this.ofLogin(login).catch(() => null);
+    return account !== null && account.problem === null;
+  }
+
+  /** The account a turn starts as, kept for what that turn starts itself: a choice made meanwhile counts from the next one. */
+  async startTurn(runId: string, caller: string): Promise<CodeAccount | null> {
+    const account = await this.ofRun(runId);
+    const turns = this.turns.get(runId) ?? new Map<string, string | null>();
+    this.turns.set(runId, turns.set(caller, account?.login ?? null));
+    return account;
+  }
+
+  /** For a command of a turn at work: as the account the turn was started as. */
+  async envOfTurn(
+    runId: string,
+    /** Null for a command no turn asked for: the user's press. */
+    caller: string | null,
+  ): Promise<Record<string, string>> {
+    const login =
+      caller === null ? undefined : this.turns.get(runId)?.get(caller);
+    return login === undefined
+      ? this.envOfRun(runId)
+      : codeAccountEnv(await this.ofLogin(login));
   }
 
   async ofLogin(login: string | null): Promise<CodeAccount | null> {
@@ -115,12 +171,6 @@ export class CodeAccountService {
       throw new NotFoundException('RUN_NOT_FOUND', `no run: ${runId}`);
     }
     return this.ofLogin(await this.loginOfRun(run));
-  }
-
-  async envOfPullRequest(ref: PullRequestRef): Promise<Record<string, string>> {
-    return codeAccountEnv(
-      await this.ofLogin(await this.loginOfPullRequest(ref, 'project')),
-    );
   }
 
   async envOfRun(runId: string): Promise<Record<string, string>> {

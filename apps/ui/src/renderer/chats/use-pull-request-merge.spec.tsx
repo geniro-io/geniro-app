@@ -30,6 +30,7 @@ import { useThreadPullRequests } from './use-thread-pull-requests';
 const NEWER = 'b'.repeat(40);
 
 const FACTS: PullRequestMergeFacts = {
+  account: 'alex-rivera',
   headSha: PULL_REQUEST_HEAD,
   title: 'Fix the retry worker',
   head: 'fix/retry',
@@ -183,6 +184,7 @@ describe('merging from a thread', () => {
     expect(merge).toHaveBeenCalledExactlyOnceWith({
       ref: expect.objectContaining({ url: PULL_REQUEST_URL }),
       runId: 'run-1',
+      account: 'alex-rivera',
       headSha: PULL_REQUEST_HEAD,
       base: 'main',
       choice: { method: 'squash' },

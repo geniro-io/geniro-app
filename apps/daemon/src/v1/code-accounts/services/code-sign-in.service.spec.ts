@@ -15,7 +15,13 @@ function world(
   {
     status = '',
     api = {},
-  }: { status?: string; api?: Partial<ManagedCommandResult> } = {},
+    switchTo = (login) => login,
+  }: {
+    status?: string;
+    api?: Partial<ManagedCommandResult>;
+    /** Whom `gh` works as after it was told to switch; null for a switch it fails. */
+    switchTo?: (login: string) => string | null;
+  } = {},
 ) {
   const state = { active };
   const logins: {
@@ -27,7 +33,14 @@ function world(
       line.startsWith('config get user')
         ? { stdout: `${state.active ?? ''}\n` }
         : undefined,
-    ({ line }) => (line.startsWith('auth switch') ? {} : undefined),
+    ({ line }) => {
+      if (!line.startsWith('auth switch')) {
+        return undefined;
+      }
+      const next = switchTo(line.split(' ').at(-1) ?? '');
+      state.active = next ?? state.active;
+      return next === null ? { code: 1, stderr: 'keyring is locked' } : {};
+    },
     ({ line }) =>
       line.startsWith('auth status') ? { stderr: status } : undefined,
     ({ line }) => (line.startsWith('api user') ? api : undefined),
@@ -116,6 +129,28 @@ describe('CodeSignInService: a one-time code', () => {
     expect(switches()).toEqual([
       'auth switch --hostname github.com --user third-account',
     ]);
+  });
+
+  it('leaves an account chosen in Terminal just as the sign-in ended', async () => {
+    const { service, state, succeed, switches } = world('alex-rivera');
+    const { id } = await service.start({ host: 'github' });
+    succeed('arivera-acme');
+    state.active = 'third-account';
+    await settled(service, id);
+    expect(switches()).toEqual([]);
+    expect(state.active).toBe('third-account');
+  });
+
+  it('says that gh now works as the new account when it would not go back, and how to', async () => {
+    const { service, succeed, switches } = world('alex-rivera', {
+      switchTo: () => null,
+    });
+    const { id } = await service.start({ host: 'github' });
+    succeed('arivera-acme');
+    const session = await settled(service, id);
+    expect(session.status).toBe('done');
+    expect(session.message).toContain('gh auth switch --user alex-rivera');
+    expect(switches()).toHaveLength(2);
   });
 
   describe('when gh says the account that was active is signed out', () => {
@@ -209,49 +244,87 @@ describe('CodeSignInService: a one-time code', () => {
 
 describe('CodeSignInService: a GitLab access token', () => {
   const TOKEN = 'glpat-abcdefghij0123456789';
-  const signIn = async (row: Record<string, string>, token = TOKEN) => {
+  type Row = { state: string; error?: string };
+  const WORKS: Row = { state: 'success' };
+  const REFUSED: Row = { state: 'error', error: '401 Unauthorized' };
+  const SILENT: Row = { state: 'error', error: 'dial tcp: i/o timeout' };
+
+  /** `before` and `after`: what `glab` says of the server until it is handed a token, and from then on. */
+  const signIn = async (
+    before: Row | null,
+    after: Row = WORKS,
+    token = TOKEN,
+  ) => {
+    let row = before;
+    let shownMeanwhile = '';
     const { tools, calls } = fakeTools(
       ({ line }) =>
         line.startsWith('auth status')
-          ? {
-              stdout: JSON.stringify({
-                hosts: [{ host: 'gitlab.acme.com', ...row }],
-              }),
-            }
+          ? row === null
+            ? {
+                code: 1,
+                stderr:
+                  'No GitLab instances have been authenticated with glab. Run `glab auth login`.',
+              }
+            : {
+                stdout: JSON.stringify({
+                  hosts: [{ host: 'gitlab.acme.com', ...row }],
+                }),
+              }
           : undefined,
-      () => ({}),
+      ({ line }) => {
+        if (line.startsWith('auth login')) {
+          row = after;
+          shownMeanwhile = redactSecrets(`token=${TOKEN}`);
+        }
+        return {};
+      },
     );
     const service = fakeAccounts(tools).signIns;
     const result = await service.signInWithToken({
       server: 'gitlab.acme.com',
       token,
     });
-    return { result, calls };
+    const lines = calls.map(({ line }) => line);
+    return { result, calls, lines, shownMeanwhile: () => shownMeanwhile };
   };
+  const LOGIN = 'auth login --hostname gitlab.acme.com --stdin';
 
-  it('hands the token to glab on stdin alone, and masks it from then on', async () => {
-    const { result, calls } = await signIn({ state: 'success' });
-    expect(result).toEqual({ ok: true, message: null });
-    expect(calls[0]).toMatchObject({
-      line: 'auth login --hostname gitlab.acme.com --stdin',
-      stdin: `${TOKEN}\n`,
-    });
-    expect(calls.map(({ line }) => line).join('\n')).not.toContain(TOKEN);
-    expect(redactSecrets(`token=${TOKEN}`)).not.toContain(TOKEN);
+  it.each([
+    ['a server new to glab', null],
+    ['one that refused the login it had', REFUSED],
+  ])(
+    'hands the token to glab on stdin alone for %s, masks it meanwhile and then forgets it',
+    async (_case, before) => {
+      const { result, calls, lines, shownMeanwhile } = await signIn(before);
+      expect(result).toEqual({ ok: true, message: null });
+      expect(calls.find(({ line }) => line === LOGIN)?.stdin).toBe(
+        `${TOKEN}\n`,
+      );
+      expect(lines.join('\n')).not.toContain(TOKEN);
+      expect(shownMeanwhile()).not.toContain(TOKEN);
+      expect(redactSecrets(TOKEN)).toBe(TOKEN);
+    },
+  );
+
+  it.each([
+    ['works', WORKS],
+    ['may work, on a server that does not answer', SILENT],
+  ])('never replaces a login that %s', async (_case, before) => {
+    const { result, lines } = await signIn(before);
+    expect(result.ok).toBe(false);
+    expect(lines.filter((line) => !line.startsWith('auth status'))).toEqual([]);
   });
 
   it('takes a token the server refuses out of glab again, and never repeats it', async () => {
-    const { result, calls } = await signIn({
-      state: 'error',
-      error: '401 Unauthorized',
-    });
+    const { result, lines } = await signIn(null, REFUSED);
     expect(result.ok).toBe(false);
     expect(result.message).not.toContain(TOKEN);
-    expect(calls.at(-1)?.line).toBe('auth logout --hostname gitlab.acme.com');
+    expect(lines.at(-1)).toBe('auth logout --hostname gitlab.acme.com');
   });
 
   it('runs nothing for text that is no token', async () => {
-    const { result, calls } = await signIn({}, 'not a token\n--flag');
+    const { result, calls } = await signIn(null, WORKS, 'not a token\n--flag');
     expect(result.ok).toBe(false);
     expect(calls).toEqual([]);
   });

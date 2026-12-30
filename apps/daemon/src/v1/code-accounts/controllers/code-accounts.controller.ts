@@ -9,17 +9,19 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { BadRequestException } from '@packages/common';
 import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
-import type {
-  CodeAccess,
-  CodeAccounts,
-  CodeActionResult,
-  CodeSignInSession,
-  CodeTool,
-  ResolvedCodeAccounts,
+import {
+  type CodeAccess,
+  type CodeAccounts,
+  type CodeActionResult,
+  type CodeSignInSession,
+  CodeTokenSignInSchema,
+  type CodeTool,
+  type ResolvedCodeAccounts,
 } from '../code-accounts.types';
 import {
   CodeAccessDto,
@@ -87,7 +89,7 @@ export class CodeAccountsController {
   async resolve(
     @Body() body: ResolveCodeAccountsDto,
   ): Promise<ResolvedCodeAccounts> {
-    return { envs: await this.accounts.resolve(body.target) };
+    return { accounts: await this.accounts.resolve(body.target) };
   }
 
   @Post('sign-ins')
@@ -115,8 +117,19 @@ export class CodeAccountsController {
   @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'signInWithCodeToken' })
   @ZodResponse({ status: 201, type: CodeActionResultDto })
-  signInWithToken(@Body() body: CodeTokenSignInDto): Promise<CodeActionResult> {
-    return this.signIns.signInWithToken(body);
+  @ApiBody({ type: CodeTokenSignInDto })
+  signInWithToken(
+    // Untyped, so the global pipe, whose refusal repeats the value it refuses, never reads it.
+    @Body() body: unknown,
+  ): Promise<CodeActionResult> {
+    const read = CodeTokenSignInSchema.safeParse(body);
+    if (!read.success) {
+      throw new BadRequestException(
+        'CODE_TOKEN_INVALID',
+        'A token sign-in names a server and a token.',
+      );
+    }
+    return this.signIns.signInWithToken(read.data);
   }
 
   @Post('sign-out')

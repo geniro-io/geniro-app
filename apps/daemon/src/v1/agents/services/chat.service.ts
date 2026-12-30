@@ -9422,7 +9422,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       }
       const codeAccount =
         (await untilAborted(
-          Promise.resolve(this.codeAccounts?.ofRun(runId)),
+          Promise.resolve(
+            this.codeAccounts?.startTurn(runId, SINGLE_AGENT_NODE),
+          ),
           startStop.signal,
           STOPPED_BEFORE_LAUNCH,
         )) ?? null;

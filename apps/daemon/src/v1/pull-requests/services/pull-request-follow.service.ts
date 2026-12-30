@@ -390,6 +390,14 @@ export class PullRequestFollowService implements OnModuleInit {
     ) {
       return;
     }
+    if (await this.belongsToAnother(found, reading)) {
+      await this.follows.patch(
+        followId,
+        { account: reading.author, nextReadAt: iso(now) },
+        em,
+      );
+      return;
+    }
     const follow = await this.withRowWritten(found, em);
     const before = stateOf(follow);
     const verdict = readingVerdict(before, reading, now);
@@ -455,6 +463,24 @@ export class PullRequestFollowService implements OnModuleInit {
       );
     }
     after.announce.add(follow.prKey);
+  }
+
+  /**
+   * Whether GitHub names another account signed in here as the author: the one
+   * the follow was made with was a guess, or `gh`'s own active one that has
+   * changed since. It is then read again as its author instead of let go.
+   */
+  private async belongsToAnother(
+    { account }: PullRequestFollow,
+    { host, state, author, viewer }: PullRequestReading,
+  ): Promise<boolean> {
+    return (
+      host === 'github' &&
+      state === 'open' &&
+      author !== viewer &&
+      author.toLowerCase() !== account?.toLowerCase() &&
+      (await this.codeAccounts.isUsable(author))
+    );
   }
 
   private keepAwake(followId: string, until: number | null): void {
@@ -823,7 +849,7 @@ export class PullRequestFollowService implements OnModuleInit {
             em,
           );
     const account =
-      missing.length === 0 ? null : await this.codeAccounts.loginOfRun(run);
+      missing.length === 0 ? null : await this.codeAccounts.loginOfWork(run);
     const now = Date.now();
     for (const pullRequest of missing) {
       const prKey = pullRequestOutcomeKey(pullRequest);

@@ -4,7 +4,7 @@ import {
   codeAccountEnv,
 } from '../../agents/utils/code-account-env';
 
-/** Every thread and project acts as the account `work`. */
+/** Every thread and project acts as the account `work`, and every turn at work as the one it was started as. */
 export function chosenAccount(): CodeAccountService {
   const account: CodeAccount = {
     login: 'work',
@@ -14,7 +14,14 @@ export function chosenAccount(): CodeAccountService {
   return {
     ofRun: async () => account,
     ofProject: async () => account,
+    startTurn: async () => account,
     envOfRun: async () => codeAccountEnv(account),
+    envOfTurn: async (_runId: string, caller: string | null) =>
+      codeAccountEnv(
+        caller === null
+          ? account
+          : { ...account, folder: `/data/turn-${caller}` },
+      ),
     warningFor: () => null,
   } as unknown as CodeAccountService;
 }
@@ -25,6 +32,8 @@ export function unreadableAccount(): CodeAccountService {
   return {
     ofRun: refuse,
     ofProject: refuse,
+    startTurn: refuse,
     envOfRun: refuse,
+    envOfTurn: refuse,
   } as unknown as CodeAccountService;
 }

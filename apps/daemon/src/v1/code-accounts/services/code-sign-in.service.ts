@@ -8,7 +8,7 @@ import {
   lastProgressLine,
   plainTerminalText,
 } from '../../auth/utils/login-output';
-import { redactSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import { maskWhile, redactSecrets } from '../../diagnostics/utils/redact';
 import {
   CODE_SIGN_IN_TIMEOUT_MS,
   type CodeActionResult,
@@ -113,8 +113,9 @@ export class CodeSignInService {
 
   /**
    * Signs in to a server that gives no code. The token goes to `glab` on stdin
-   * and is kept nowhere; `glab` stores even one the server refuses, so what it
-   * made of it is read back.
+   * and is kept nowhere. `glab` drops the login it has there and stores the new
+   * one before it asks the server, so a login that works, or may work, is never
+   * replaced, and what `glab` made of the token is read back.
    */
   async signInWithToken({
     server,
@@ -124,7 +125,35 @@ export class CodeSignInService {
     if (!/^[\w.=-]{8,512}$/u.test(token)) {
       return { ok: false, message: 'That does not look like an access token.' };
     }
-    registerSecret(token, 'gitlab-token');
+    const held = await this.accounts.gitlabServers();
+    if (!Array.isArray(held)) {
+      return {
+        ok: false,
+        message: `Couldn’t check your sign-in to ${server}, so nothing was changed.`,
+      };
+    }
+    switch (held.find(({ host }) => host === server)?.state) {
+      case 'signed-in':
+        return {
+          ok: false,
+          message: `You are already signed in to ${server}. Sign out of it first to use another token.`,
+        };
+      case 'unread':
+        return {
+          ok: false,
+          message: `${server} did not answer, so your sign-in there was left as it is.`,
+        };
+      default:
+        return maskWhile([token], 'gitlab-token', () =>
+          this.handToken(server, token),
+        );
+    }
+  }
+
+  private async handToken(
+    server: string,
+    token: string,
+  ): Promise<CodeActionResult> {
     const { code } = await this.tools.run(
       'glab',
       ['auth', 'login', '--hostname', server, '--stdin'],
@@ -189,11 +218,13 @@ export class CodeSignInService {
     }
     if (host === 'github') {
       const signedInAs = SIGNED_IN_AS.exec(run.output)?.groups?.login ?? null;
-      await this.restoreActiveAccount(run, signedInAs);
+      const left = await this.restoreActiveAccount(run, signedInAs);
       this.github.forgetAccess();
       if (signedInAs !== null) {
         await this.github.prepare(signedInAs);
       }
+      this.end(run, 'done', left);
+      return;
     }
     this.end(run, 'done', null);
   }
@@ -203,31 +234,35 @@ export class CodeSignInService {
    * and every running agent included, so the one before it is made active again
    * at once. One that GitHub is then known to refuse gives way to the new
    * account (user decision 2026-12-30): it would leave agents with no login.
+   * Answers what to tell the user when `gh` would not switch back.
    */
   private async restoreActiveAccount(
     run: SignInRun,
     signedInAs: string | null,
-  ): Promise<void> {
+  ): Promise<string | null> {
     const before =
       run.seenOnce !== null && run.seenOnce !== signedInAs
         ? run.seenOnce
         : run.activeBefore;
     if (before === null || before === signedInAs) {
-      return;
+      return null;
     }
-    await this.makeActive(before);
-    if (signedInAs === null) {
-      return;
+    const now = await this.activeAccount();
+    if (signedInAs !== null && now !== null && now !== signedInAs) {
+      // Switched in Terminal since: that choice is newer than this sign-in.
+      return null;
     }
-    const accounts = await this.accounts.githubAccounts();
-    if (
-      accounts?.find(({ login }) => login === before)?.state === 'signed-out'
-    ) {
+    if (!(await this.makeActive(before)) && !(await this.makeActive(before))) {
+      return `You are signed in, but gh in Terminal now works as ${signedInAs ?? 'the new account'}. To go back, run gh auth switch --user ${before} there.`;
+    }
+    if (signedInAs !== null && (await this.accounts.activeIsRefused())) {
       await this.makeActive(signedInAs);
     }
+    return null;
   }
 
-  private async makeActive(login: string): Promise<void> {
+  /** Whether `gh` then works as `login`, read back rather than taken from its word. */
+  private async makeActive(login: string): Promise<boolean> {
     const { code, stderr } = await this.tools.run('gh', [
       'auth',
       'switch',
@@ -241,6 +276,7 @@ export class CodeSignInService {
         `gh did not switch its account: ${lastProgressLine(stderr) ?? 'no reason given'}`,
       );
     }
+    return (await this.activeAccount()) === login;
   }
 
   /**

@@ -6,6 +6,7 @@ import {
   type AccountEnv,
   folderAccount,
   withAccount,
+  type WorkOwner,
 } from './code-account-env';
 import { defaultRemoteBranch, git } from './git-changes';
 import { gitFailureLine } from './git-failure';
@@ -15,7 +16,7 @@ import type { WorktreeLog } from './worktree-include';
 /** How long a start waits for the server before it goes on from what this Mac last saw of it. */
 export const FETCH_TIMEOUT_MS = 15_000;
 
-/** Starts of one repository this close together share one answer of the server. */
+/** Starts of one repository as one account this close together share one answer of the server. */
 export const FETCH_SHARED_MS = 60_000;
 
 const KILL_AFTER_MS = 2_000;
@@ -48,17 +49,7 @@ function fetchEnv(account: AccountEnv): NodeJS.ProcessEnv {
   };
 }
 
-async function fetchBranch(
-  folder: string,
-  branch: string,
-): Promise<string | null> {
-  const account = await folderAccount(folder);
-  return account === ACCOUNT_UNKNOWN
-    ? ACCOUNT_UNKNOWN_REASON
-    : fetchAs(account, folder, branch);
-}
-
-function fetchAs(
+function fetchBranch(
   account: AccountEnv,
   folder: string,
   branch: string,
@@ -127,12 +118,17 @@ function fetchAs(
   });
 }
 
-function sharedFetch(
+async function sharedFetch(
   folder: string,
   repository: string,
   branch: string,
+  owner: WorkOwner,
 ): Promise<string | null> {
-  const key = `${repository}\n${branch}`;
+  const account = await folderAccount(folder, owner);
+  if (account === ACCOUNT_UNKNOWN) {
+    return ACCOUNT_UNKNOWN_REASON;
+  }
+  const key = `${repository}\n${branch}\n${account.login ?? ''}`;
   const held = fetches.get(key);
   if (
     held !== undefined &&
@@ -141,7 +137,7 @@ function sharedFetch(
     return held.failure;
   }
   const asked: SharedFetch = {
-    failure: fetchBranch(folder, branch),
+    failure: fetchBranch(account.env, folder, branch),
     settledAt: null,
   };
   fetches.set(key, asked);
@@ -165,12 +161,15 @@ function firstOf(folder: string, args: string[]): Promise<string | null> {
  * detached HEAD, work not pushed yet and a repository without `origin` are the
  * base themselves, and ask nobody.
  *
+ * It is asked as the account of `owner`'s project, whose folder this may not be.
+ *
  * Given as a commit rather than `origin/<branch>`, which would become the
  * upstream of the new branch.
  */
 export async function serverBaseOf(
   folder: string,
   log: WorktreeLog,
+  owner: WorkOwner,
 ): Promise<string | null> {
   const current = await read(folder, ['symbolic-ref', '-q', '--short', 'HEAD']);
   const found = await defaultRemoteBranch(folder, READ_CONFIG);
@@ -206,7 +205,12 @@ export async function serverBaseOf(
     '--path-format=absolute',
     '--git-common-dir',
   ]);
-  const failure = await sharedFetch(folder, repository ?? folder, branch);
+  const failure = await sharedFetch(
+    folder,
+    repository ?? folder,
+    branch,
+    owner,
+  );
   const commit = await read(folder, [
     'rev-parse',
     '--verify',

@@ -1421,6 +1421,7 @@ describe('registerIpc mergePullRequest', () => {
       url: 'https://github.com/acme/platform/pull/7',
     },
     runId: 'run-1',
+    account: null,
     headSha: 'a'.repeat(40),
     choice: { method: 'squash' },
     base: 'main',

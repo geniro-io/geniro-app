@@ -73,7 +73,7 @@ const STEPS: Record<OnboardingStepId, { heading: string; lead: string }> = {
   },
   code: {
     heading: 'Connect your code',
-    lead: 'Agents push code and open pull requests from your own account.',
+    lead: 'Agents open pull requests from your own account. Git keeps the login it already has.',
   },
   settings: {
     heading: 'Bring your work in',

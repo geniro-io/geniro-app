@@ -96,10 +96,7 @@ export const CodeSignOutSchema = z.discriminatedUnion('host', [
 ]);
 export type CodeSignOut = z.infer<typeof CodeSignOutSchema>;
 
-/**
- * No bound on `token` here: a refused body is echoed back in the error, and
- * the service checks the token without repeating it.
- */
+/** Read by the route itself, never by the global pipe, whose refusal repeats the value it refuses. */
 export const CodeTokenSignInSchema = z.object({
   server: serverSchema,
   token: z.string(),
@@ -146,22 +143,37 @@ export const MAX_RESOLVED_URLS = 500;
 
 /**
  * Whose account Electron main's own `gh` and git act as. `project`: the one
- * the pull request's project uses now, to read and merge it. `author`: the one
- * it was opened under, to follow it.
+ * the pull request's project uses now, to read it; `merge`: the same, and
+ * unknown once no thread is left to name the project. `author`: the one it was
+ * opened under, to follow it. A folder is asked about for the card or schedule
+ * it works for, whose project the folder may not be.
  */
 export const ResolveCodeAccountsSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('pull-requests'),
-    as: z.enum(['project', 'author']),
+    as: z.enum(['project', 'merge', 'author']),
     urls: z.array(z.string().max(2_000)).max(MAX_RESOLVED_URLS),
   }),
-  z.object({ kind: z.literal('folder'), folder: z.string().min(1) }),
+  z.object({
+    kind: z.literal('folder'),
+    folder: z.string().min(1),
+    taskId: z.string().min(1).optional(),
+    projectId: z.string().min(1).optional(),
+  }),
 ]);
 export type ResolveCodeAccounts = z.infer<typeof ResolveCodeAccountsSchema>;
 
-/** One env per address asked about, in order; null leaves `gh` as it is in Terminal. */
+/** One account per address asked about, in order; null where it is unknown, and nothing may act. */
 export const ResolvedCodeAccountsSchema = z.object({
-  envs: z.array(z.record(z.string(), z.string()).nullable()),
+  accounts: z.array(
+    z
+      .object({
+        login: z.string().nullable(),
+        /** Null leaves `gh` as it is in Terminal. */
+        env: z.record(z.string(), z.string()).nullable(),
+      })
+      .nullable(),
+  ),
 });
 export type ResolvedCodeAccounts = z.infer<typeof ResolvedCodeAccountsSchema>;
 

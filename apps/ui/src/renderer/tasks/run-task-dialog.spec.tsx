@@ -508,6 +508,7 @@ describe('RunTaskDialog where the code host has no login', () => {
     place: 'host',
     host: 'github.com',
     repository: 'acme/storefront',
+    ownLogin: false,
   };
   const SIGNED_OUT = codeAccounts({});
   const button = (words: string): HTMLButtonElement | undefined =>
@@ -614,6 +615,42 @@ describe('RunTaskDialog where the code host has no login', () => {
       expect(document.body.textContent).toContain('The project is gone.');
     });
 
+    it('offers to add an account where none can push', async () => {
+      const { api } = await openOver(GITHUB, TWO, undefined, {
+        access: access('no', 'no'),
+        onChooseAccount: choose,
+      });
+      await act(async () => button('Add account')!.click());
+      expect(api.startCodeSignIn).toHaveBeenCalledWith({
+        startCodeSignInDto: { target: { host: 'github' } },
+      });
+    });
+
+    it('asks which where several can push', async () => {
+      await openOver(
+        GITHUB,
+        codeAccounts({
+          github: {
+            accounts: [
+              ...(TWO.github.accounts ?? []),
+              githubAccount('third-account'),
+            ],
+          },
+        }),
+        undefined,
+        {
+          access: [
+            ...access('no', 'yes'),
+            { login: 'third-account', push: 'yes' },
+          ],
+          onChooseAccount: choose.mockResolvedValue(null),
+        },
+      );
+      await act(async () => button('Change account')!.click());
+      await act(async () => button('third-account')!.click());
+      expect(choose).toHaveBeenCalledWith('third-account');
+    });
+
     it.each<[string, CodeAccessDto['accounts'] | null]>([
       ['the account can push', access('yes', 'yes')],
       ['GitHub did not say', access('unread', 'yes')],
@@ -696,7 +733,7 @@ describe('RunTaskDialog where the code host has no login', () => {
     ['a server neither CLI knows', 'git.acme.example', false],
   ])('on %s', async (_case, host, warns) => {
     await openOver(
-      { place: 'host', host, repository: null },
+      { place: 'host', host, repository: null, ownLogin: false },
       codeAccounts({
         gitlab: {
           servers: [

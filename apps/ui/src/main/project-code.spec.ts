@@ -35,6 +35,7 @@ describe('where a project keeps its code', () => {
       place: 'host',
       host,
       repository: name,
+      ownLogin: false,
     });
   });
 
@@ -49,12 +50,32 @@ describe('where a project keeps its code', () => {
       place: 'host',
       host: null,
       repository: null,
+      ownLogin: false,
     });
   });
 
-  it('keeps a password in the remote’s address to itself', async () => {
+  it('says that the remote’s address holds a password, and keeps it to itself', async () => {
     repository('https://me:hunter2@github.com/acme/web.git');
-    expect(JSON.stringify(await readProjectCode(dir))).not.toContain('hunter2');
+    const code = await readProjectCode(dir);
+    expect(code).toMatchObject({ host: 'github.com', ownLogin: true });
+    expect(JSON.stringify(code)).not.toContain('hunter2');
+  });
+
+  it('names the repository git pushes to, and none where it pushes to several', async () => {
+    repository('https://github.com/upstream/web.git');
+    const pushTo = (...more: string[]): string =>
+      runGit(dir, ['remote', 'set-url', '--push', ...more]);
+    pushTo('origin', 'https://github.com/acme/web.git');
+    expect(await readProjectCode(dir)).toMatchObject({
+      repository: 'acme/web',
+    });
+    pushTo('--add', 'origin', 'https://github.com/mirror/web.git');
+    expect(await readProjectCode(dir)).toMatchObject({
+      host: 'github.com',
+      repository: null,
+    });
+    pushTo('--add', 'origin', 'git@gitlab.com:acme/web.git');
+    expect(await readProjectCode(dir)).toMatchObject({ host: null });
   });
 
   it('tells a repository without a server, a plain folder and a folder that is gone apart', async () => {

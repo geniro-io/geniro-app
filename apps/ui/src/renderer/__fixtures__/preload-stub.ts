@@ -315,6 +315,7 @@ export function createPreloadStub(
     },
     onUpdateState: () => noSubscription('onUpdateState'),
     onWindowFullScreen: () => noSubscription('onWindowFullScreen'),
+    onWindowClosed: () => noSubscription('onWindowClosed'),
     getSearchModelState: () => {
       note('getSearchModelState');
       return Promise.resolve(IDLE_SEARCH_MODEL);

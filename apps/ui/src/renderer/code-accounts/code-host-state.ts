@@ -42,19 +42,39 @@ export function codeEntries(
   if (accounts === null) {
     return null;
   }
-  return host === 'github'
-    ? (accounts.github.accounts?.map(({ login, state }) => ({
-        name: login,
-        state,
-        login: null,
-        isDefault: sameLogin(login, defaultLogin(accounts)),
-      })) ?? null)
-    : (accounts.gitlab.servers?.map((server) => ({
-        name: server.host,
-        state: server.state,
-        login: server.login,
-        isDefault: false,
-      })) ?? null);
+  if (host === 'github') {
+    const {
+      accounts: held,
+      defaultLogin: chosen,
+      defaultUnread,
+    } = accounts.github;
+    const entries = held?.map(({ login, state }) => ({
+      name: login,
+      state,
+      login: null,
+      isDefault: sameLogin(login, defaultLogin(accounts)),
+    }));
+    // `gh` forgets an account that signed out; the choice of it still stands.
+    if (
+      chosen !== null &&
+      !defaultUnread &&
+      entries?.some(({ name }) => sameLogin(name, chosen)) === false
+    ) {
+      return [
+        ...entries,
+        { name: chosen, state: 'signed-out', login: null, isDefault: true },
+      ];
+    }
+    return entries ?? null;
+  }
+  return (
+    accounts.gitlab.servers?.map((server) => ({
+      name: server.host,
+      state: server.state,
+      login: server.login,
+      isDefault: false,
+    })) ?? null
+  );
 }
 
 /** A server that says in its own name that it is GitLab. */

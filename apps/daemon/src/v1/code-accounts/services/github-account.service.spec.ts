@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -21,7 +21,10 @@ import type * as environments from '../../../environments';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import { PullRequestFollowDao } from '../../agents/dao/pull-request-follow.dao';
 import { RunDao } from '../../agents/dao/run.dao';
-import { CodeAccountService } from '../../agents/services/code-account.service';
+import {
+  CodeAccountService,
+  LOGIN_UNKNOWN,
+} from '../../agents/services/code-account.service';
 import {
   codeAccountEnv,
   codeAccountFiles,
@@ -55,8 +58,9 @@ vi.mock('../../../environments', async (importOriginal) => {
 const PR_URL = 'https://github.com/Acme/storefront/pull/12';
 
 let orm: MikroORM;
-/** The accounts `gh` holds a token for. */
+/** The accounts `gh` holds a token for in the Keychain, and in the user's own settings file. */
 let signedIn: Set<string>;
+let inFile: Set<string>;
 let version: string;
 let ghPath: string | null;
 let calls: ToolCall[];
@@ -67,6 +71,7 @@ let accounts: CodeAccountService;
 beforeEach(async () => {
   data.dir = tempDir('code-accounts-');
   signedIn = new Set(['alex-rivera', 'arivera-acme']);
+  inFile = new Set();
   version = 'gh version 2.108.0 (2026-12-16)';
   ghPath = '/opt/tools/gh';
   orm = await MikroORM.init(
@@ -84,10 +89,16 @@ beforeEach(async () => {
   const { em } = orm;
   const fake = fakeTools(
     ({ line }) => (line === '--version' ? { stdout: version } : undefined),
-    ({ line }) =>
-      line.startsWith('auth token --hostname github.com --user ')
-        ? { code: signedIn.has(line.split(' ').at(-1) ?? '') ? 0 : 1 }
-        : undefined,
+    ({ line, env }) => {
+      if (!line.startsWith('auth token --hostname github.com --user ')) {
+        return undefined;
+      }
+      const login = line.split(' ').at(-1) ?? '';
+      const found =
+        signedIn.has(login) ||
+        (env?.GH_CONFIG_DIR === undefined && inFile.has(login));
+      return { code: found ? 0 : 1 };
+    },
     ({ line }) =>
       line.startsWith('auth status')
         ? { code: 1, stderr: 'No GitLab instances have been authenticated' }
@@ -98,6 +109,8 @@ beforeEach(async () => {
           ? { stdout: 'true\n' }
           : { code: 1, stderr: 'gh: Not Found (HTTP 404)' }
         : undefined,
+    ({ line }) =>
+      line.startsWith('api repos/odd/') ? { stdout: '\n' } : undefined,
     ({ line }) =>
       line.startsWith('api repos/')
         ? { code: 1, stderr: 'error connecting to api.github.com' }
@@ -205,6 +218,48 @@ describe('which account an agent of a project acts as', () => {
     await choose('storefront', 'alex-rivera');
     expect((await accounts.ofRun(run))?.login).toBe('alex-rivera');
   });
+
+  it('runs what a turn starts itself as the account the turn was started as, whatever is chosen meanwhile', async () => {
+    const run = await projectWith('storefront', 'arivera-acme');
+    await accounts.startTurn(run, 'agent');
+    await choose('storefront', 'alex-rivera');
+    expect(hostsOf(await accounts.envOfTurn(run, 'agent'))).toContain(
+      'user: arivera-acme',
+    );
+    const [row] = await orm.em.fork().find(Run, { id: run });
+    expect(await accounts.loginOfWork(row!)).toBe('arivera-acme');
+    expect(hostsOf(await accounts.envOfTurn(run, null))).toContain(
+      'user: alex-rivera',
+    );
+
+    await accounts.startTurn(run, 'agent');
+    expect(hostsOf(await accounts.envOfTurn(run, 'agent'))).toContain(
+      'user: alex-rivera',
+    );
+  });
+
+  it('prepares a card’s own copy as the card’s project, in a folder of another one too', async () => {
+    await projectWith('storefront', 'arivera-acme');
+    await projectWith('blog', 'alex-rivera');
+    const em = orm.em.fork();
+    em.persist(
+      Object.assign(new Task(), {
+        id: 'card',
+        projectId: 'storefront',
+        number: 1,
+        title: 'Card',
+        position: 1,
+      }),
+    );
+    await em.flush();
+    expect(await accounts.loginOfFolder('/repo/blog', { taskId: 'card' })).toBe(
+      'arivera-acme',
+    );
+    expect(
+      await accounts.loginOfFolder('/repo/blog', { projectId: 'storefront' }),
+    ).toBe('arivera-acme');
+    expect(await accounts.loginOfFolder('/repo/blog')).toBe('alex-rivera');
+  });
 });
 
 describe('an account that cannot be used', () => {
@@ -213,6 +268,13 @@ describe('an account that cannot be used', () => {
       'is signed out',
       () => {
         signedIn.clear();
+      },
+    ],
+    [
+      'has its login in a file, which its own folder does not see',
+      () => {
+        signedIn.delete('arivera-acme');
+        inFile.add('arivera-acme');
       },
     ],
     [
@@ -289,11 +351,13 @@ describe("the account's folder", () => {
     await service.prepare('arivera-acme');
     const folder = join(data.dir, 'code-accounts', 'github', 'arivera-acme');
     expect(statSync(folder).mode & 0o777).toBe(0o700);
-    for (const name of readdirSync(folder)) {
-      expect(statSync(join(folder, name)).mode & 0o777).toBe(0o600);
-      expect(readFileSync(join(folder, name), 'utf8')).not.toMatch(
-        /token|gh[a-z]_/u,
+    const program = join('bin', 'gh');
+    for (const name of ['config.yml', 'hosts.yml', 'gitconfig', program]) {
+      const path = join(folder, name);
+      expect(statSync(path).mode & 0o777).toBe(
+        name === program ? 0o700 : 0o600,
       );
+      expect(readFileSync(path, 'utf8')).not.toMatch(/oauth_token|gh[a-z]_/u);
     }
     expect(
       calls
@@ -320,35 +384,7 @@ describe('whose account reads, follows and merges a pull request', () => {
     url: PR_URL,
   } as const;
 
-  it('merges as the project’s account now and follows as the one it was opened under', async () => {
-    const run = await projectWith('storefront', 'alex-rivera');
-    const em = orm.em.fork();
-    em.persist(
-      Object.assign(new PullRequestFollow(), {
-        runId: run,
-        prKey: 'acme/storefront#12',
-        url: PR_URL,
-        account: 'arivera-acme',
-        openedAt: new Date(0).toISOString(),
-      }),
-    );
-    await em.flush();
-    expect(await accounts.loginOfPullRequest(urlRef, 'project')).toBe(
-      'alex-rivera',
-    );
-    expect(await accounts.loginOfPullRequest(urlRef, 'author')).toBe(
-      'arivera-acme',
-    );
-    await orm.em
-      .fork()
-      .nativeUpdate(Project, { id: 'storefront' }, { githubAccount: null });
-    expect(await accounts.loginOfPullRequest(urlRef, 'author')).toBe(
-      'arivera-acme',
-    );
-  });
-
-  it('finds the thread of one that is not followed by what the thread recorded', async () => {
-    const run = await projectWith('storefront', 'arivera-acme');
+  const opened = async (run: string): Promise<void> => {
     await orm.em.fork().nativeUpdate(
       Run,
       { id: run },
@@ -358,22 +394,55 @@ describe('whose account reads, follows and merges a pull request', () => {
         ]),
       },
     );
-    await service.setDefaultLogin('alex-rivera');
+  };
+
+  it('merges as the project that opened it, and follows as its author, whichever thread gets its news', async () => {
+    await opened(await projectWith('storefront', 'arivera-acme'));
+    const receiver = await projectWith('blog', 'alex-rivera');
+    const em = orm.em.fork();
+    em.persist(
+      Object.assign(new PullRequestFollow(), {
+        runId: receiver,
+        prKey: 'acme/storefront#12',
+        url: PR_URL,
+        account: 'third-account',
+        openedAt: new Date(0).toISOString(),
+      }),
+    );
+    await em.flush();
+    expect(await accounts.loginOfPullRequest(urlRef, 'merge')).toBe(
+      'arivera-acme',
+    );
     expect(await accounts.loginOfPullRequest(urlRef, 'project')).toBe(
       'arivera-acme',
     );
-    expect(
-      await accounts.loginOfPullRequest(
-        { ...urlRef, number: 1, url: PR_URL.replace('/12', '/1') },
-        'project',
-      ),
-    ).toBe('alex-rivera');
-    expect(
-      await accounts.loginOfPullRequest(
-        { ...urlRef, path: 'me/storefront', owner: 'me' },
-        'project',
-      ),
-    ).toBe('alex-rivera');
+    expect(await accounts.loginOfPullRequest(urlRef, 'author')).toBe(
+      'third-account',
+    );
+  });
+
+  it('names no account where threads of projects with different ones opened it', async () => {
+    await opened(await projectWith('storefront', 'arivera-acme'));
+    await opened(await projectWith('blog', 'alex-rivera'));
+    expect(await accounts.loginOfPullRequest(urlRef, 'project')).toBe(
+      LOGIN_UNKNOWN,
+    );
+    expect(await accounts.loginOfPullRequest(urlRef, 'merge')).toBe(
+      LOGIN_UNKNOWN,
+    );
+  });
+
+  it('reads one no thread is left of as the account of Settings, and merges it only while none is chosen', async () => {
+    await projectWith('storefront', null);
+    expect(await accounts.loginOfPullRequest(urlRef, 'merge')).toBeNull();
+    await choose('storefront', 'arivera-acme');
+    await service.setDefaultLogin('alex-rivera');
+    expect(await accounts.loginOfPullRequest(urlRef, 'project')).toBe(
+      'alex-rivera',
+    );
+    expect(await accounts.loginOfPullRequest(urlRef, 'merge')).toBe(
+      LOGIN_UNKNOWN,
+    );
   });
 });
 
@@ -391,28 +460,62 @@ describe('whether an account may push', () => {
     expect(await service.pushAccess(['arivera-acme'], 'other/app')).toEqual([
       { login: 'arivera-acme', push: 'unread' },
     ]);
+    expect(await service.pushAccess(['arivera-acme'], 'odd/app')).toEqual([
+      { login: 'arivera-acme', push: 'unread' },
+    ]);
+  });
+
+  it('asks GitHub once for screens that ask together, and soon again after silence', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const asked = (): number =>
+      calls.filter(({ line }) => line.startsWith('api repos/')).length;
+    const ask = () => service.pushAccess(['arivera-acme'], 'other/app');
+    try {
+      await Promise.all([ask(), ask()]);
+      await ask();
+      expect(asked()).toBe(1);
+      vi.setSystemTime(Date.now() + 31_000);
+      await ask();
+      expect(asked()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
-/** Real git, in a home of its own, with a stand-in `gh` that answers with the account its folder names. */
+/**
+ * Real git, in a home of its own, with a stand-in `gh` that looks for a token
+ * as the real one does: the account's own in the Keychain, else the active
+ * account's.
+ */
 describe('git under a chosen account', () => {
-  function world(
-    userConfig: string,
-  ): (args: string[], input?: string) => string {
+  function world(userConfig: string) {
     const root = tempDir('code-account-git-');
     const gh = join(root, "Sam's tools", 'gh');
+    const keychain = join(root, 'keychain');
     mkdirSync(join(root, "Sam's tools"));
+    mkdirSync(keychain);
+    writeFileSync(join(keychain, 'arivera-acme'), '');
     writeFileSync(
       gh,
-      '#!/bin/sh\n[ "$3" = get ] || exit 0\nuser=$(sed -n "s/^    user: //p" "$GH_CONFIG_DIR/hosts.yml")\nprintf "username=%s\\npassword=of-%s\\n" "$user" "$user"\n',
+      `#!/bin/sh
+keychain='${keychain}'
+if [ "$2" = token ]; then
+  [ -e "$keychain/$6" ]; exit
+fi
+[ "$3" = get ] || exit 0
+user=$(sed -n "s/^    user: //p" "$GH_CONFIG_DIR/hosts.yml")
+[ -e "$keychain/$user" ] || user=active
+printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
+`,
     );
     chmodSync(gh, 0o755);
     const folder = join(root, 'Application Support', 'arivera-acme');
-    mkdirSync(folder, { recursive: true });
+    mkdirSync(join(folder, 'bin'), { recursive: true });
     for (const [name, text] of Object.entries(
-      codeAccountFiles('arivera-acme', { gh, usable: true }),
+      codeAccountFiles({ login: 'arivera-acme', folder }, { gh, usable: true }),
     )) {
-      writeFileSync(join(folder, name), text);
+      writeFileSync(join(folder, name), text, { mode: 0o700 });
     }
     writeFileSync(join(root, 'gitconfig'), userConfig);
     const env = {
@@ -425,21 +528,40 @@ describe('git under a chosen account', () => {
       GIT_CONFIG_KEY_0: 'user.name',
       GIT_CONFIG_VALUE_0: 'Sam User',
     };
-    return (args, input = '') => {
-      const { status, stdout, stderr } = spawnSync('git', args, {
+    const run = (args: string[], input = '') =>
+      spawnSync('git', args, {
         cwd: root,
         env: { ...env, ...codeAccountEnv({ folder }, env) },
         input,
         encoding: 'utf8',
       });
+    const git = (args: string[], input = ''): string => {
+      const { status, stdout, stderr } = run(args, input);
       expect(stderr).toBe('');
       expect(status).toBe(0);
       return stdout;
     };
+    return {
+      git,
+      run,
+      signOut: () => rmSync(join(keychain, 'arivera-acme')),
+    };
   }
 
+  it('is refused once the account loses its token, though gh would answer with the active one’s', () => {
+    const { run, signOut } = world('');
+    signOut();
+    const { status, stdout, stderr } = run(
+      ['credential', 'fill'],
+      'protocol=https\nhost=github.com\n\n',
+    );
+    expect(status).not.toBe(0);
+    expect(stdout).not.toContain('of-active');
+    expect(stderr).toContain('arivera-acme is signed out');
+  });
+
   it('asks gh for the login in place of every helper the user has, and keeps the user’s own settings', () => {
-    const git = world(
+    const { git } = world(
       '[credential]\n\thelper = "!echo password=of-somebody-else"\n[credential "https://github.com"]\n\thelper = "!echo password=of-somebody-else"\n',
     );
     expect(
@@ -451,13 +573,14 @@ describe('git under a chosen account', () => {
   it.each([
     'git@github.com:acme/storefront.git',
     'ssh://git@github.com/acme/storefront.git',
+    'ssh://git@github.com:22/acme/storefront.git',
     'ssh://git@ssh.github.com:443/acme/storefront.git',
     'https://github.com/acme/storefront.git',
     'https://github.com/9lives/app',
   ])(
     'sends %s over https, where the account decides, even against the user’s own rule for SSH',
     (address) => {
-      const git = world(
+      const { git } = world(
         '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n\tpushInsteadOf = https://github.com/\n',
       );
       expect(git(['ls-remote', '--get-url', address])).toMatch(
@@ -473,7 +596,7 @@ describe('git under a chosen account', () => {
 
   it('leaves other hosts alone', () => {
     expect(
-      world('')([
+      world('').git([
         'ls-remote',
         '--get-url',
         'git@gitlab.com:acme/storefront.git',

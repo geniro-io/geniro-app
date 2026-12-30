@@ -143,7 +143,10 @@ describe('PullRequestFollowService', () => {
       { inCallOf: async () => null } as unknown as ItemCallIndexService,
       new ItemSeqAllocator(em, new ItemDao(em)),
       { settle: async () => [] } as unknown as MergeAskService,
-      { loginOfRun: async () => null } as unknown as CodeAccountService,
+      {
+        loginOfWork: async () => 'ada',
+        isUsable: async (login: string) => login === 'grace',
+      } as unknown as CodeAccountService,
     );
     service.onModuleInit();
   }
@@ -443,6 +446,20 @@ describe('PullRequestFollowService', () => {
       errorCode: 'RUN_FROM_ANOTHER_PROFILE',
     });
     expect(await orm.em.fork().count(Item)).toBe(0);
+  });
+
+  it('goes on following as the author GitHub names, when that account works here', async () => {
+    await thread('chat', [1, 2]);
+    expect(await followOf(1)).toMatchObject({ account: 'ada' });
+    await report([
+      [1, red({ author: 'grace' })],
+      [2, red({ author: 'a-stranger' })],
+    ]);
+    expect(await followOf(1)).toMatchObject({
+      account: 'grace',
+      phase: 'watching',
+    });
+    expect(await followOf(2)).not.toMatchObject({ phase: 'watching' });
   });
 
   it('never follows another profile’s thread', async () => {

@@ -701,6 +701,7 @@ export class CodeModeService {
         charge: readBudget(),
         runId: context.runId,
         memberId: context.memberId,
+        caller: context.caller,
         readDenied: async () => {
           const read = await readRules().catch(() => null);
           return (path) => readDenied(read, path);
@@ -1397,7 +1398,8 @@ export class CodeModeService {
         runId: context.runId,
         callId: rowId,
         env: async () =>
-          (await this.codeAccounts?.envOfRun(context.runId)) ?? {},
+          (await this.codeAccounts?.envOfTurn(context.runId, context.caller)) ??
+          {},
         processes: this.processes,
         signal: script.innerStop.signal,
       },

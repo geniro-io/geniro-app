@@ -23585,6 +23585,7 @@ export type ResolveCodeAccountsDtoTargetOneOfKindEnum = typeof ResolveCodeAccoun
  */
 export const ResolveCodeAccountsDtoTargetOneOfAsEnum = {
     Project: 'project',
+    Merge: 'merge',
     Author: 'author'
 } as const;
 export type ResolveCodeAccountsDtoTargetOneOfAsEnum = typeof ResolveCodeAccountsDtoTargetOneOfAsEnum[keyof typeof ResolveCodeAccountsDtoTargetOneOfAsEnum];
@@ -23607,6 +23608,18 @@ export interface ResolveCodeAccountsDtoTargetOneOf1 {
      * @memberof ResolveCodeAccountsDtoTargetOneOf1
      */
     folder: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf1
+     */
+    taskId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf1
+     */
+    projectId?: string;
 }
 
 
@@ -23626,10 +23639,29 @@ export type ResolveCodeAccountsDtoTargetOneOf1KindEnum = typeof ResolveCodeAccou
 export interface ResolvedCodeAccountsDto {
     /**
      * 
-     * @type {Array<{ [key: string]: string; } | null>}
+     * @type {Array<ResolvedCodeAccountsDtoAccountsInner>}
      * @memberof ResolvedCodeAccountsDto
      */
-    envs: Array<{ [key: string]: string; } | null>;
+    accounts: Array<ResolvedCodeAccountsDtoAccountsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ResolvedCodeAccountsDtoAccountsInner
+ */
+export interface ResolvedCodeAccountsDtoAccountsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolvedCodeAccountsDtoAccountsInner
+     */
+    login: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof ResolvedCodeAccountsDtoAccountsInner
+     */
+    env: { [key: string]: string; } | null;
 }
 /**
  * 

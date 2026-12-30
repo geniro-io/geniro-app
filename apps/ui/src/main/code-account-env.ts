@@ -7,7 +7,10 @@ export type AccountEnv = Readonly<Record<string, string>> | null;
 
 /** The daemon did not say, so nothing may act: not even as the active account. */
 export const ACCOUNT_UNKNOWN = 'unknown' as const;
-export type ResolvedAccount = AccountEnv | typeof ACCOUNT_UNKNOWN;
+export type ResolvedAccount =
+  { login: string | null; env: AccountEnv } | typeof ACCOUNT_UNKNOWN;
+
+const ACCOUNT_FOLDER = '__GENIRO_CODE_ACCOUNT_FOLDER';
 
 export const ACCOUNT_UNKNOWN_REASON =
   'Geniro can’t tell which GitHub account to use here, try again';
@@ -16,12 +19,27 @@ export const ACCOUNT_UNKNOWN_REASON =
 const RESOLVE_TIMEOUT_MS = 30_000;
 
 const answerSchema = z.object({
-  envs: z.array(z.record(z.string(), z.string()).nullable()),
+  accounts: z.array(
+    z
+      .object({
+        login: z.string().nullable(),
+        env: z.record(z.string(), z.string()).nullable(),
+      })
+      .nullable(),
+  ),
 });
 
+type PullRequestAs = 'project' | 'merge' | 'author';
+
+/** The card or the project the work in a folder is for: it may use a folder of another project's. */
+export interface WorkOwner {
+  taskId?: string;
+  projectId?: string;
+}
+
 type Target =
-  | { kind: 'pull-requests'; as: 'project' | 'author'; urls: string[] }
-  | { kind: 'folder'; folder: string };
+  | { kind: 'pull-requests'; as: PullRequestAs; urls: string[] }
+  | ({ kind: 'folder'; folder: string } & WorkOwner);
 
 let daemonHandle: () => DaemonHandle | null = () => null;
 
@@ -55,8 +73,10 @@ async function resolve(
         signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
       },
     );
-    const { envs } = answerSchema.parse(await answer.json());
-    return envs.length === count ? envs : unknown;
+    const { accounts } = answerSchema.parse(await answer.json());
+    return accounts.length === count
+      ? accounts.map((account) => account ?? ACCOUNT_UNKNOWN)
+      : unknown;
   } catch {
     return unknown;
   }
@@ -64,11 +84,12 @@ async function resolve(
 
 /**
  * Whose account each GitHub pull request is asked about as. `project`: the one
- * its thread's project uses now, to read and merge it; `author`: the one it was
- * opened under, to follow it.
+ * the projects of the threads that opened it use now, to read it; `merge`: the
+ * same, unknown once no such thread is left; `author`: the one it was opened
+ * under, to follow it.
  */
 export function pullRequestAccounts(
-  as: 'project' | 'author',
+  as: PullRequestAs,
   urls: readonly string[],
 ): Promise<ResolvedAccount[]> {
   return urls.length === 0
@@ -76,8 +97,14 @@ export function pullRequestAccounts(
     : resolve({ kind: 'pull-requests', as, urls: [...urls] }, urls.length);
 }
 
-export async function folderAccount(folder: string): Promise<ResolvedAccount> {
-  return (await resolve({ kind: 'folder', folder }, 1))[0] ?? ACCOUNT_UNKNOWN;
+export async function folderAccount(
+  folder: string,
+  owner: WorkOwner = {},
+): Promise<ResolvedAccount> {
+  return (
+    (await resolve({ kind: 'folder', folder, ...owner }, 1))[0] ??
+    ACCOUNT_UNKNOWN
+  );
 }
 
 /** `base` acting as `account`. The daemon numbers git's entry from 0; the user's own entries keep their places before it. */
@@ -99,7 +126,14 @@ export function withAccount(
   };
 }
 
-const ACCOUNT_FOLDER = '__GENIRO_CODE_ACCOUNT_FOLDER';
+/** An account's processes find its own `gh` here first. TWIN: `CODE_ACCOUNT_BIN` in the daemon. */
+const binOf = (folder: string): string => `${folder}/bin`;
+
+/** The `gh` that acts as `account`: its own, which checks before every call that the account still has a token. */
+export function accountBinary(binary: string, account: AccountEnv): string {
+  const folder = account?.[ACCOUNT_FOLDER];
+  return folder === undefined ? binary : `${binOf(folder)}/gh`;
+}
 
 /**
  * Drops an account a Geniro was started under: one opened from an agent's shell
@@ -113,6 +147,11 @@ export function dropInheritedAccount(env: NodeJS.ProcessEnv): void {
   }
   delete env[ACCOUNT_FOLDER];
   delete env.GH_CONFIG_DIR;
+  if (env.PATH !== undefined) {
+    env.PATH = env.PATH.split(':')
+      .filter((entry) => entry !== binOf(folder))
+      .join(':');
+  }
   for (const token of ['GH_TOKEN', 'GITHUB_TOKEN']) {
     if (env[token] === '') {
       delete env[token];

@@ -82,6 +82,8 @@ export class ActionCommandService {
     runId: string,
     spec: ActionCommandSpec,
     signal: AbortSignal,
+    /** The conversation whose turn asked for it; null for the user's press. */
+    caller: string | null = null,
   ): Promise<ActionCommandRun> {
     const [command, ...args] = spec.argv;
     // The dialog showed this folder; one swapped since for a link elsewhere
@@ -101,7 +103,7 @@ export class ActionCommandService {
         noExit: 'not_started',
       };
     }
-    const accountEnv = await this.accountEnvOf(runId);
+    const accountEnv = await this.accountEnvOf(runId, caller);
     if ('reason' in accountEnv) {
       return {
         result: { state: 'failed', exitCode: null, error: accountEnv.reason },
@@ -181,9 +183,12 @@ export class ActionCommandService {
 
   private async accountEnvOf(
     runId: string,
+    caller: string | null,
   ): Promise<{ env: Record<string, string> } | { reason: string }> {
     try {
-      return { env: (await this.codeAccounts?.envOfRun(runId)) ?? {} };
+      return {
+        env: (await this.codeAccounts?.envOfTurn(runId, caller)) ?? {},
+      };
     } catch (err) {
       return { reason: err instanceof Error ? err.message : String(err) };
     }

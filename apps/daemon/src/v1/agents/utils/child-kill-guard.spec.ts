@@ -33,7 +33,7 @@ import {
   withChildKillGuard,
   writeKillGuard,
 } from './child-kill-guard';
-import { codeAccountEnv } from './code-account-env';
+import { codeAccountEnv, codeAccountFiles } from './code-account-env';
 import { commandShellLine } from './command-shell';
 
 // Every kill these specs let through lands in a recorder: the guard is
@@ -572,31 +572,78 @@ describe("the user's own startup files", () => {
     ]);
   });
 
-  it.each(['zsh', 'bash'] as const)(
-    "keeps the project's GitHub account when the user's own %s files export another token",
-    (kind) => {
-      const exports =
-        'export GH_TOKEN=theirs GITHUB_TOKEN=theirs GH_CONFIG_DIR=/theirs\n';
-      writeFileSync(join(home, '.zshenv'), exports);
-      writeFileSync(join(home, 'bash-token-env'), exports);
-      const shown = (account: Record<string, string>): string =>
-        run(
-          kind,
-          'printf "%s|%s|%s" "$GH_CONFIG_DIR" "$GH_TOKEN" "$GITHUB_TOKEN"',
-          {
-            env: guardedEnv({
-              BASH_ENV: join(home, 'bash-token-env'),
-              ...account,
-            }),
-            safe: false,
-          },
-        ).stdout;
+  it.each([
+    ['zsh', ['-c']],
+    ['bash', ['-c']],
+    ['bash', ['-l', '-c']],
+  ] as const)(
+    "keeps the project's GitHub account when the user's own %s %j files set up another one, and refuses once it is signed out",
+    (kind, flags) => {
+      const theirs = join(root, 'their-tools');
+      const gh = join(root, 'checked-gh');
+      const token = join(root, 'token-of-work');
+      const folder = join(root, 'accounts', 'work');
+      mkdirSync(theirs, { recursive: true });
+      mkdirSync(join(folder, 'bin'), { recursive: true });
+      const program = { mode: 0o755 };
+      writeFileSync(
+        join(theirs, 'gh'),
+        '#!/bin/sh\nprintf "their gh, %s" "$GH_TOKEN"\n',
+        program,
+      );
+      writeFileSync(
+        gh,
+        `#!/bin/sh\nif [ "$2" = token ]; then [ -e '${token}' ]; exit; fi\nprintf '%s|%s|%s' "$GH_CONFIG_DIR" "$GH_TOKEN" "$GITHUB_TOKEN"\n`,
+        program,
+      );
+      writeFileSync(token, '');
+      for (const [name, text] of Object.entries(
+        codeAccountFiles({ login: 'work', folder }, { gh, usable: true }),
+      )) {
+        writeFileSync(join(folder, name), text, program);
+      }
+      const startup = [
+        'export GH_TOKEN=theirs GITHUB_TOKEN=theirs GH_CONFIG_DIR=/theirs',
+        'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Sam',
+        `export PATH='${theirs}':"$PATH"`,
+        '',
+      ].join('\n');
+      const files = [
+        join(home, '.zshenv'),
+        join(home, '.bash_profile'),
+        join(home, 'bash-token-env'),
+      ];
+      for (const path of files) {
+        writeFileSync(path, startup);
+      }
+      const shell = (line: string, account: Record<string, string>) =>
+        run(kind, line, {
+          env: guardedEnv({
+            BASH_ENV: join(home, 'bash-token-env'),
+            ...account,
+          }),
+          flags: [...flags],
+          safe: false,
+        });
+      const work = codeAccountEnv({ folder }, {});
+      const git = toolPath('git');
       try {
-        expect(shown(codeAccountEnv({ folder: '/data/work' }, {}))).toBe(
-          '/data/work||',
-        );
-        expect(shown({})).toBe('/theirs|theirs|theirs');
+        expect(shell('gh api user', work).stdout).toBe(`${folder}||`);
+        expect(
+          shell(
+            `${git} config user.name; ${git} ls-remote --get-url ssh://git@github.com:22/acme/app`,
+            work,
+          ).stdout.split('\n'),
+        ).toEqual(['Sam', 'https://github.com/acme/app', '']);
+        expect(shell('gh api user', {}).stdout).toBe('their gh, theirs');
+
+        rmSync(token);
+        const refused = shell('gh api user', work);
+        expect(refused.stdout).toBe('');
+        expect(refused.stderr).toContain('work is signed out');
+        expect(refused.status).toBe(1);
       } finally {
+        rmSync(join(home, '.bash_profile'));
         writeFileSync(
           join(home, '.zshenv'),
           'export SEEN_ZDOTDIR="$ZDOTDIR"\nexport FROM_USER_ZSHENV=1\n',

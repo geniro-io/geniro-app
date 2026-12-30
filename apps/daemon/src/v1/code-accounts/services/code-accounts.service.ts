@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 
-import { CodeAccountService } from '../../agents/services/code-account.service';
+import {
+  CodeAccountService,
+  LOGIN_UNKNOWN,
+} from '../../agents/services/code-account.service';
 import { codeAccountEnv } from '../../agents/utils/code-account-env';
 import { parsePullRequestUrl } from '../../agents/utils/pull-request-ref';
 import type {
@@ -21,6 +24,9 @@ import { GithubAccountService } from './github-account.service';
 
 /** What a `gh` too old to renew tokens says of the flag that stops it renewing them. */
 const UNKNOWN_FLAG = /unknown flag/iu;
+
+/** `gh auth status` saying that it holds no account, the one answer that names none. */
+const NO_ACCOUNTS = /not logged in ?to any/iu;
 
 /** `gh` reached GitHub and was refused, or holds no token to ask with: the login is what is wrong. */
 const LOGIN_REFUSED = /HTTP 401|gh auth login/u;
@@ -87,26 +93,29 @@ export class CodeAccountsService {
   /** Whose account Electron main's own `gh` and git calls act as; it starts them with an env of its own, so nothing is inherited here. */
   async resolve(
     target: ResolveCodeAccounts,
-  ): Promise<ResolvedCodeAccounts['envs']> {
+  ): Promise<ResolvedCodeAccounts['accounts']> {
     const logins =
       target.kind === 'folder'
-        ? [await this.chosen.loginOfFolder(target.folder)]
+        ? [await this.chosen.loginOfFolder(target.folder, target)]
         : await Promise.all(
             target.urls.map((url) => {
               const ref = parsePullRequestUrl(url);
               return ref === null
-                ? null
+                ? LOGIN_UNKNOWN
                 : this.chosen.loginOfPullRequest(ref, target.as);
             }),
           );
     const envs = new Map<string | null, Record<string, string>>();
     for (const login of new Set(logins)) {
-      const account = await this.chosen.ofLogin(login);
+      const account =
+        login === LOGIN_UNKNOWN ? null : await this.chosen.ofLogin(login);
       if (account !== null) {
-        envs.set(login, codeAccountEnv(account, {}));
+        envs.set(account.login, codeAccountEnv(account, {}));
       }
     }
-    return logins.map((login) => envs.get(login) ?? null);
+    return logins.map((login) =>
+      login === LOGIN_UNKNOWN ? null : { login, env: envs.get(login) ?? null },
+    );
   }
 
   private async read(): Promise<CodeAccounts> {
@@ -158,13 +167,13 @@ export class CodeAccountsService {
       said = await this.tools.run('gh', ask);
     }
     const output = `${said.stdout}\n${said.stderr}`;
-    if (output.trim() === '') {
+    const accounts = parseGithubStatus(output);
+    if (accounts.length === 0 && !NO_ACCOUNTS.test(output)) {
       return null;
     }
-    const accounts = parseGithubStatus(output);
     // Offline, `gh` calls every token invalid.
     return accounts.some(({ state }) => state === 'signed-out') &&
-      !(await this.githubAnswers())
+      (await this.askAsActive()) === 'unread'
       ? accounts.map((account) =>
           account.state === 'signed-out'
             ? { ...account, state: 'unread' }
@@ -173,7 +182,12 @@ export class CodeAccountsService {
       : accounts;
   }
 
-  private async githubAnswers(): Promise<boolean> {
+  /** Whether GitHub itself refuses the account `gh` works as now, which no silence says. */
+  async activeIsRefused(): Promise<boolean> {
+    return (await this.askAsActive()) === 'refused';
+  }
+
+  private async askAsActive(): Promise<'accepted' | 'refused' | 'unread'> {
     const { code, stderr } = await this.tools.run('gh', [
       'api',
       'user',
@@ -182,6 +196,10 @@ export class CodeAccountsService {
       '--jq',
       '.id',
     ]);
-    return code === 0 || LOGIN_REFUSED.test(stderr);
+    return code === 0
+      ? 'accepted'
+      : LOGIN_REFUSED.test(stderr)
+        ? 'refused'
+        : 'unread';
   }
 }

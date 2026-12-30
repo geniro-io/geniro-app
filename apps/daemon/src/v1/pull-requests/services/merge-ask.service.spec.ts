@@ -161,7 +161,7 @@ describe('A thread asking to merge', () => {
         notify,
         outcomes,
       ),
-      { loginOfRun: async () => null } as unknown as CodeAccountService,
+      { loginOfWork: async () => null } as unknown as CodeAccountService,
     );
     service.onModuleInit();
     await service.setConfig({

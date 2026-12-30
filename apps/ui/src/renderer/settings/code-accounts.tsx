@@ -50,9 +50,9 @@ import { CODE_ACCOUNTS_SETTINGS } from './catalog/code-accounts';
 
 const HELP: Record<CodeHost, string> = {
   github:
-    'Agents push code and open pull requests from the default account, unless their project chooses another on its page. Until you choose a default here, it is the one gh uses in Terminal. Your logins stay where gh keeps them: Geniro stores none.',
+    'Agents open pull requests from the default account, unless their project chooses another on its page. Until you choose one, that is the account gh uses in Terminal, and git pushes with the login it already has on this Mac. Your logins stay where gh keeps them: Geniro stores none.',
   gitlab:
-    'One account for each server. The address of a project’s repository decides which server its agents use. Your logins stay where glab keeps them: Geniro stores none.',
+    'Agents open merge requests from the one account of each server; the address of a project’s repository decides which server. Git pushes with the login it already has on this Mac. Your logins stay where glab keeps them: Geniro stores none.',
 };
 
 /** Settings → GitHub and GitLab: the logins `gh` and `glab` keep, and signing in and out of them. */
@@ -101,7 +101,10 @@ function CodeHostGroup({
 }): React.JSX.Element {
   const add = useRef<HTMLButtonElement>(null);
   const [leaving, setLeaving] = useState<CodeEntry | null>(null);
-  const [promoting, setPromoting] = useState<string | null>(null);
+  const [promoting, setPromoting] = useState<{
+    login: string;
+    stop: boolean;
+  } | null>(null);
   const { signIn } = signing;
   const entries = codeEntries(code.accounts, host);
   const adding = isSigningIn(signIn, host) && signIn?.place.row === null;
@@ -148,10 +151,26 @@ function CodeHostGroup({
                 host === 'github' &&
                 !entry.isDefault &&
                 code.accounts?.github.tool.state === 'ready'
-                  ? () => setPromoting(entry.name)
+                  ? () => setPromoting({ login: entry.name, stop: false })
                   : null
               }
-              onSignOut={() => setLeaving(entry)}
+              onStopDefault={
+                host === 'github' &&
+                entry.isDefault &&
+                entry.state === 'signed-out' &&
+                code.accounts !== null &&
+                code.accounts.github.defaultLogin !== null
+                  ? () => setPromoting({ login: entry.name, stop: true })
+                  : null
+              }
+              onSignOut={
+                host === 'gitlab' ||
+                code.accounts?.github.accounts?.some(
+                  ({ login }) => login === entry.name,
+                )
+                  ? () => setLeaving(entry)
+                  : null
+              }
             />
           ))
         ) : adding ? null : (
@@ -200,7 +219,8 @@ function CodeHostGroup({
       {promoting === null || code.accounts === null ? null : (
         <MakeDefaultDialog
           api={api}
-          login={promoting}
+          login={promoting.login}
+          stop={promoting.stop}
           accounts={code.accounts}
           inheriting={uses.inheriting}
           refresh={code.refresh}
@@ -278,6 +298,7 @@ function NothingYet({
 }
 
 const MAKE_DEFAULT = 'make-default';
+const STOP_DEFAULT = 'stop-default';
 
 /** The parts of a row's second line, as one that starts with a capital unless it starts with a login. */
 function sentence(parts: readonly (string | null)[]): string {
@@ -301,6 +322,7 @@ function CodeEntryRow({
   usedBy,
   cannotChangeActions,
   onMakeDefault,
+  onStopDefault,
   onSignOut,
 }: {
   host: CodeHost;
@@ -312,7 +334,10 @@ function CodeEntryRow({
   cannotChangeActions: boolean;
   /** Null where it is the default already, or cannot be one. */
   onMakeDefault: (() => void) | null;
-  onSignOut: () => void;
+  /** Null unless it was chosen here and is signed out since. */
+  onStopDefault: (() => void) | null;
+  /** Null for one `gh` no longer knows. */
+  onSignOut: (() => void) | null;
 }): React.JSX.Element {
   const press = useRef<HTMLButtonElement>(null);
   const { signIn } = signing;
@@ -379,6 +404,9 @@ function CodeEntryRow({
             ...(onMakeDefault === null
               ? []
               : [{ value: MAKE_DEFAULT, label: 'Use by default' }]),
+            ...(onStopDefault === null
+              ? []
+              : [{ value: STOP_DEFAULT, label: 'Stop using by default…' }]),
             ...(attention
               ? []
               : [
@@ -388,20 +416,26 @@ function CodeEntryRow({
                     disabled: signIn !== null,
                   },
                 ]),
-            {
-              value: SIGN_OUT,
-              label: 'Sign out…',
-              disabled: signIn !== null,
-              ...macDialogRow(),
-            },
+            ...(onSignOut === null
+              ? []
+              : [
+                  {
+                    value: SIGN_OUT,
+                    label: 'Sign out…',
+                    disabled: signIn !== null,
+                    ...macDialogRow(),
+                  },
+                ]),
           ]}
           onSelect={(value) => {
             if (value === SIGN_IN_AGAIN) {
               begin();
             } else if (value === MAKE_DEFAULT) {
               onMakeDefault?.();
+            } else if (value === STOP_DEFAULT) {
+              onStopDefault?.();
             } else {
-              onSignOut();
+              onSignOut?.();
             }
           }}
         />
@@ -417,10 +451,11 @@ function CodeEntryRow({
   );
 }
 
-/** Makes an account the one of every project that chose none; the one `gh` uses in Terminal is stored as no choice at all. */
+/** Makes an account the one of every project that chose none, or takes that back; the one `gh` uses in Terminal is stored as no choice at all. */
 function MakeDefaultDialog({
   api,
   login,
+  stop,
   accounts,
   inheriting,
   refresh,
@@ -428,6 +463,8 @@ function MakeDefaultDialog({
 }: {
   api: CodeAccountsClient | null;
   login: string;
+  /** Leaves the choice to `gh` again. */
+  stop: boolean;
   accounts: CodeAccountsDto;
   /** The projects that follow Settings. */
   inheriting: readonly string[];
@@ -436,9 +473,8 @@ function MakeDefaultDialog({
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ownOfGh = accounts.github.accounts?.some(
-    (account) => account.login === login && account.active,
-  );
+  const ofGh = accounts.github.accounts?.find(({ active }) => active)?.login;
+  const next = stop ? ofGh : login;
   const save = async (): Promise<void> => {
     if (api === null) {
       return;
@@ -447,7 +483,9 @@ function MakeDefaultDialog({
     setError(null);
     try {
       await api.setDefaultCodeAccount({
-        codeDefaultAccountDto: { github: ownOfGh === true ? null : login },
+        codeDefaultAccountDto: {
+          github: stop || ofGh === login ? null : login,
+        },
       });
       await refresh();
       onClose();
@@ -463,17 +501,20 @@ function MakeDefaultDialog({
       phoneSheet
       busy={busy}
       error={error}
-      title={`Use ${login} by default?`}
-      confirmLabel="Use by default"
+      title={
+        stop ? `Stop using ${login} by default?` : `Use ${login} by default?`
+      }
+      confirmLabel={stop ? 'Stop using' : 'Use by default'}
       confirmVariant="default"
       busyLabel="Saving…"
       onCancel={onClose}
       onConfirm={() => void save()}>
       <span className="wrap-anywhere">
         {inheriting.length === 0
-          ? `Projects that choose no account will use ${login}`
-          : `${projectsNamed(inheriting)} will use ${login}`}
-        , from each agent’s next message. gh in Terminal stays as it is.
+          ? 'Projects that choose no account'
+          : projectsNamed(inheriting)}{' '}
+        will use {next ?? 'the account gh uses in Terminal'}, from each agent’s
+        next message. gh in Terminal stays as it is.
       </span>
     </ConfirmDialog>
   );
@@ -528,7 +569,7 @@ function SignOutDialog({
   };
   const after =
     host === 'gitlab' || others.length === 0
-      ? 'Agents can’t push code there until you sign in again.'
+      ? `Agents can’t open ${host === 'github' ? 'pull' : 'merge'} requests there until you sign in again.`
       : bound.length > 0
         ? `Agents of ${projectsNamed(bound)} can’t push code until you sign in again or choose another account.`
         : entry.isDefault

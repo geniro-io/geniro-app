@@ -32,6 +32,7 @@ const INFO: PullRequestInfo = {
 };
 
 const FACTS: PullRequestMergeFacts = {
+  account: null,
   headSha: SHA,
   title: INFO.title,
   head: 'fix/idempotency-key',

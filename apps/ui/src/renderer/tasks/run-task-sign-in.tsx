@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   codeEntries,
@@ -26,6 +26,7 @@ import {
   useCodeSignIn,
 } from '../code-accounts/use-code-sign-in';
 import { useProjectCode } from '../code-accounts/use-project-code';
+import { ActionMenu } from '../components/action-menu';
 import { Button } from '../components/ui/button';
 
 export interface RunTaskSignIn {
@@ -79,7 +80,7 @@ export function useRunTaskSignIn(
   const access = useCodeAccess(
     api,
     repository,
-    code.accounts !== null && missing === null,
+    code.accounts !== null && missing === null && signIn === null,
   );
   if (signIn !== null) {
     return {
@@ -101,28 +102,33 @@ export function useRunTaskSignIn(
     ) {
       return { warning: null, steps: null };
     }
-    const able = accounts.filter(({ login }) => access(login) === 'yes');
-    const other =
-      able.length === 1 && code.accounts.github.tool.state === 'ready'
-        ? able[0]
-        : undefined;
+    const { tool } = code.accounts.github;
+    const able = accounts
+      .map(({ login }) => login)
+      .filter((login) => access(login) === 'yes');
     return {
       steps: null,
       warning: (
         <Warning
           error={chooseError}
           action={
-            other === undefined ? null : (
+            tool.state === 'outdated' ? (
+              <UpdateCodeTool
+                host="github"
+                tool={tool}
+                install={code.install}
+              />
+            ) : able.length === 0 ? (
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                className="max-w-[45%] focus-outline-inset"
-                title={`Use ${other.login}`}
-                busy={choosing}
-                onClick={() => choose(other.login)}>
-                <span className="truncate">Use {other.login}</span>
+                className="focus-outline-inset"
+                onClick={() => signing.begin({ host: 'github', row: null })}>
+                Add account
               </Button>
+            ) : (
+              <UseAnother able={able} busy={choosing} onUse={choose} />
             )
           }>
           {using.login} can’t push to {repository}.
@@ -187,6 +193,61 @@ export function useRunTaskSignIn(
       </Warning>
     ),
   };
+}
+
+/** Switches the project to an account that can push: the only one at once, one of several from a menu. */
+function UseAnother({
+  able,
+  busy,
+  onUse,
+}: {
+  able: readonly string[];
+  busy: boolean;
+  onUse: (login: string) => void;
+}): React.JSX.Element {
+  const press = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const only = able.length === 1 ? able[0] : undefined;
+  const words = only === undefined ? 'Change account' : `Use ${only}`;
+  return (
+    <>
+      <Button
+        ref={press}
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="max-w-[45%] focus-outline-inset"
+        title={words}
+        busy={busy}
+        {...(only === undefined
+          ? { 'aria-haspopup': 'menu' as const, 'aria-expanded': open }
+          : {})}
+        onClick={() =>
+          only === undefined ? setOpen((was) => !was) : onUse(only)
+        }>
+        <span className="truncate">{words}</span>
+      </Button>
+      <ActionMenu
+        open={open}
+        title="Accounts that can push"
+        triggerRef={press}
+        groups={[
+          {
+            items: able.map((login) => ({
+              value: login,
+              label: login,
+              action: true,
+            })),
+          },
+        ]}
+        onSelect={(login) => {
+          setOpen(false);
+          onUse(login);
+        }}
+        onClose={() => setOpen(false)}
+      />
+    </>
+  );
 }
 
 /** The one line under a run's fields, with its one press. */

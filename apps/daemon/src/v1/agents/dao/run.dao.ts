@@ -1597,26 +1597,22 @@ export class RunDao extends BaseDao<Run> {
     return pullRequestsByRun(rows);
   }
 
-  /** The newest thread that recorded the GitHub pull request at `path` (`owner/name/pull/12`). */
-  async newestNamingPullRequest(
+  /** The threads that opened the GitHub pull request at `path` (`owner/name/pull/12`), archived ones too. */
+  async openersOfPullRequest(
     path: string,
     txEm?: EntityManager,
-  ): Promise<RunProjectRow | null> {
+  ): Promise<RunProjectRow[]> {
     const address = `github.com/${path}"`.toLowerCase();
     const rows = await this.getRepo(txEm).find(
       { pullRequests: { $like: `%${address}%` } },
       {
         fields: [...PROJECT_COLUMNS, 'pullRequests'],
-        orderBy: { createdAt: 'desc' },
-        limit: 20,
         disableIdentityMap: true,
       },
     );
     // A `_` in a repository's name matches any character in the search above.
-    return (
-      rows.find(({ pullRequests }) =>
-        pullRequests?.toLowerCase().includes(address),
-      ) ?? null
+    return rows.filter(({ pullRequests }) =>
+      pullRequests?.toLowerCase().includes(address),
     );
   }
 

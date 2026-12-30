@@ -7,9 +7,14 @@ import { useLatestCallback } from './components/use-latest-callback';
 const STEPS_KEPT = 20;
 
 /** The screen on show, as a link pressed on it leaves it. */
-export interface Here extends Omit<WayBack, 'fromView'> {
+export interface Here extends Omit<
+  WayBack,
+  'fromView' | 'fromId' | 'fromProjectId'
+> {
   view: AppView;
   id: string | null;
+  /** The project of the card shown. */
+  projectId?: string;
 }
 
 /**
@@ -21,6 +26,8 @@ export function useCameFrom(here: () => Here): {
   cameFrom: CameFrom | null;
   note: (view: AppView, id: string | null) => void;
   reset: () => void;
+  /** Goes back to the screen of `view` that showed this card; false when no link was pressed there. */
+  returnTo: (view: AppView, projectId: string, id: string) => boolean;
 } {
   const [steps, setSteps] = useState<readonly CameFrom[]>([]);
   const note = useLatestCallback((view: AppView, id: string | null): void => {
@@ -34,6 +41,8 @@ export function useCameFrom(here: () => Here): {
       label: from.label,
       page: from.page,
       fromView: from.view,
+      fromId: from.id,
+      fromProjectId: from.projectId,
       go: () => {
         setSteps((held) => {
           const at = held.indexOf(step);
@@ -49,7 +58,20 @@ export function useCameFrom(here: () => Here): {
   const reset = useLatestCallback((): void => {
     setSteps((held) => (held.length === 0 ? held : NO_STEPS));
   }, []);
-  return { cameFrom: steps.at(-1) ?? null, note, reset };
+  const returnTo = useLatestCallback(
+    (view: AppView, projectId: string, id: string): boolean => {
+      const step = steps.findLast(
+        (held) =>
+          held.fromView === view &&
+          held.fromId === id &&
+          held.fromProjectId === projectId,
+      );
+      step?.go();
+      return step !== undefined;
+    },
+    [],
+  );
+  return { cameFrom: steps.at(-1) ?? null, note, reset, returnTo };
 }
 
 const NO_STEPS: readonly CameFrom[] = [];

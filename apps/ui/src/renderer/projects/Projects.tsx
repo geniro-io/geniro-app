@@ -197,7 +197,7 @@ export function Projects({
         : [openId],
     [openId, projects],
   );
-  const queues = useProjectQueues(apis, client, queuedIds, openId);
+  const { queues } = useProjectQueues(apis, client, queuedIds, openId);
   const activity = useProjectActivity(
     apis,
     client,

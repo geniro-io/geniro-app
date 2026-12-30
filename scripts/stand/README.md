@@ -45,7 +45,7 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCEN
   pnpm --filter @geniro/daemon seed
 ```
 
-No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
+No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `team-results` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
 
 | Scenario                                                                         | For                                                                                                                              |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -61,6 +61,7 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 | `waterfall-figures`, `pool-big-figures`                                          | the run waterfall; the widest call-row figures, for 360px                                                                        |
 | `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed`        | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`)                                |
 | `board-states`, `changes-by-pr`, `agent-authored`, `team-analysis-runs`          | the board, the review screen's roots, what agents wrote, an analysis's run limit                                                 |
+| `team-results`                                                                   | one team with four months of chats, for its Results page: every period, removed agents and a removed stage                       |
 | `epics`                                                                          | the board of one project: every type, an epic in every phase you act on, a thread of every state, a stopped and an empty project |
 | `saved-agents`                                                                   | saved agents, teams made of them and two projects, each on a team of its own based on the shared one                             |
 | `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |

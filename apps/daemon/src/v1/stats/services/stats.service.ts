@@ -41,7 +41,8 @@ import {
   PolledTurnCredit,
   tallyUnpricedTurn,
 } from '../utils/polled-spend';
-import { foldThreadMetrics } from '../utils/thread-metrics-fold';
+import { askedPeriod, clampedPeriod } from '../utils/stats-period';
+import { foldPeriodMetrics } from '../utils/thread-metrics-fold';
 import { eachLocalDay, localDateKey } from '../utils/usage-fold';
 import { UsageEventBus } from './usage-events.bus';
 
@@ -105,11 +106,8 @@ export class StatsService {
    */
   async usage(fromIso?: string, toIso?: string): Promise<UsageStatsWire> {
     const em = this.em.fork();
-    const range = await this.resolveRange(
-      fromIso === undefined ? undefined : new Date(fromIso),
-      toIso === undefined ? undefined : new Date(toIso),
-      em,
-    );
+    const asked = askedPeriod(fromIso, toIso);
+    const range = await this.resolveRange(asked.from, asked.to, em);
     const events = await this.usageDao.inRange(range.from, range.to, em);
     // A worktree is not a project: each folder is filed under the project it
     // belongs to before anything is summed — see `ProjectRootsService`.
@@ -397,32 +395,14 @@ export class StatsService {
         this.ledger.calls(period, em),
       ],
     );
-    const started = foldThreadMetrics({
+    return foldPeriodMetrics({
       runs,
       goals,
       threadOutcomes,
-      toolCalls: [],
-      stages: [],
-      calls: [],
-    });
-    const happened = foldThreadMetrics({
-      runs: [
-        ...new Set([...toolCalls, ...stages, ...calls].map((row) => row.runId)),
-      ].map((runId) => ({ runId })),
-      goals: [],
-      threadOutcomes: [],
       toolCalls,
       stages,
       calls,
     });
-    return {
-      ...started,
-      tools: happened.tools,
-      toolCalls: happened.toolCalls,
-      mcpServers: happened.mcpServers,
-      stages: happened.stages,
-      calls: happened.calls,
-    };
   }
 
   /**
@@ -605,36 +585,6 @@ export class StatsService {
     to: Date | undefined,
     em: EntityManager,
   ): Promise<{ from: Date; to: Date }> {
-    // An unparseable bound is refused rather than allowed through as an
-    // `Invalid Date`: every comparison against one is false, so the range would
-    // silently match no rows and the page would report a period in which
-    // nothing was spent. The route's schema already rejects the shape; this
-    // covers a caller that reached the service directly.
-    for (const bound of [from, to]) {
-      if (bound !== undefined && Number.isNaN(bound.getTime())) {
-        throw new BadRequestException(
-          'STATS_RANGE_INVALID',
-          'the range bounds must be ISO-8601 timestamps',
-        );
-      }
-    }
-    // Refused rather than silently swapped, and judged on the two bounds the
-    // CALLER actually sent — never on one this method substituted or clamped.
-    // Comparing against a substituted start made the same request 400 on a
-    // populated ledger and succeed on an empty one; comparing against a clamped
-    // end would answer a perfectly ordered future window with "the start is
-    // after the end", which is not what the caller did wrong.
-    if (
-      from !== undefined &&
-      to !== undefined &&
-      from.getTime() > to.getTime()
-    ) {
-      throw new BadRequestException(
-        'STATS_RANGE_INVALID',
-        'the start of the range must not be after its end',
-      );
-    }
-
     // BOTH ends are then clamped to the span the ledger can actually answer
     // for. This is what BOUNDS the response: the reply carries one bucket per
     // calendar day in the RESOLVED range, so an unclamped bound expands the
@@ -650,13 +600,7 @@ export class StatsService {
     const now = new Date();
     const end = to === undefined || to.getTime() > now.getTime() ? now : to;
     const floor = await this.defaultStart(end, em);
-    const requested = from ?? floor;
-    const start = requested.getTime() < floor.getTime() ? floor : requested;
-    // A start landing after `end` describes a period outside what the ledger
-    // holds — entirely before its first turn, or entirely in the future. That
-    // is an EMPTY range, which is the honest answer, rather than an error about
-    // a bound the caller never sent.
-    return { from: start.getTime() > end.getTime() ? end : start, to: end };
+    return clampedPeriod(from, floor, end);
   }
 
   /**

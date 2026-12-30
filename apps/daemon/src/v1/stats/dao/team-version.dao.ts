@@ -63,13 +63,17 @@ export class TeamVersionDao extends BaseDao<TeamVersion> {
       .execute();
   }
 
-  /** Every version recorded for a team, oldest first: a hundred copies of a team of hundreds of KB, so read off the event loop. */
+  /** Every version recorded for a team, or those named, oldest first: a hundred copies of a team of hundreds of KB, so read off the event loop. */
   async graphsOf(
     slug: string,
     txEm?: EntityManager,
+    versions?: readonly string[],
   ): Promise<TeamVersionGraph[]> {
+    if (versions?.length === 0) {
+      return [];
+    }
     const em = txEm ?? this.em.fork();
-    const query = em
+    let query = em
       .getKysely<TeamVersionDatabase>({ convertValues: false })
       .selectFrom('team_versions')
       .select(['version', 'graph', 'first_seen_at'])
@@ -77,6 +81,9 @@ export class TeamVersionDao extends BaseDao<TeamVersion> {
       .where('deleted_at', 'is', null)
       .orderBy('first_seen_at', 'asc')
       .orderBy('version', 'asc');
+    if (versions !== undefined) {
+      query = query.where('version', 'in', [...versions]);
+    }
     return (await readOffThread(em, query)).map((row) => ({
       version: row.version,
       graph: row.graph,

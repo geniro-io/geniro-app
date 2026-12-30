@@ -47,7 +47,6 @@ afterEach(() => {
 function drawWith(
   reader: ThreadContextReader | null,
   requestId = 'req-1',
-  folded = false,
 ): void {
   act(() => {
     root.render(
@@ -55,7 +54,6 @@ function drawWith(
         <QuestionContextMessages
           threadRunId="thread-1"
           threadRequestId={requestId}
-          folded={folded}
         />
       </ThreadContextReaderContext.Provider>,
     );
@@ -65,13 +63,8 @@ function drawWith(
 function draw(
   read: ThreadContextReader['read'] | null,
   requestId = 'req-1',
-  folded = false,
 ): void {
-  drawWith(
-    read === null ? null : stubThreadContextReader(read),
-    requestId,
-    folded,
-  );
+  drawWith(read === null ? null : stubThreadContextReader(read), requestId);
 }
 
 const FIVE_LINES = (name: string): string =>

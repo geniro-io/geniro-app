@@ -14,6 +14,11 @@ export function startsAfter(names: readonly string[]): string {
   return `Starts after ${names.length === 0 ? 'another task' : namesInWords(names)}.`;
 }
 
+/** {@link startsAfter} while nothing starts by itself. */
+export function waitsFor(names: readonly string[]): string {
+  return `Waits for ${namesInWords(names)}.`;
+}
+
 /** Why a task cannot start, in one plain sentence; `after` names the tasks it waits for. */
 export function blockedSentence(
   { kind, retryInMs }: Pick<BlockedTask, 'kind' | 'retryInMs'>,

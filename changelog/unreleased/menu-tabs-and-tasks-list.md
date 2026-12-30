@@ -6,4 +6,6 @@
 
 ### Improved
 
+- **The main menu:** folded to icons, it no longer opens over the page when the mouse rests on it, and the button that folds it has its earlier icon back
+
 - **Tasks:** the page opens on all your tasks, the put-off and finished ones too

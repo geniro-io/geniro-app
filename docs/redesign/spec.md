@@ -3,7 +3,7 @@
 **Changed 2026-12-27.** These replace what the steps below say about the same things:
 
 - Navigation: five sections on the rail and in the phone's tabs: Chats, Tasks (Tasks, Initiatives, Scheduled), Projects, Agents (Agents, Teams, Knowledge, Connections), Settings (with Usage). No More page. The pages of a section are rows under it in the main menu, which the owner opens and folds (owner, 2026-12-29; "The main menu" after step 7); on a phone they are tabs.
-- The left column of Chats and Settings can be put away, and the main menu folds to the 64px rail, which opens it over the page.
+- The left column of Chats and Settings can be put away, and the main menu folds to the 64px rail, which opens it over the page on a tap or on →.
 - Names on screen: Needs you (Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Initiative (Epic), Later (Backlog), Phone access (Remote access).
 - Settings (replaces Step 11's pages): Notifications is a page of its own, Search is part of Knowledge and search, Memory has no tabs and holds Learn from finished chats as a page inside it, and a row is a name, one line and a control. On a phone Voice, Storage and Sharing are one line, and a row only the Mac can change shows its value and "On your Mac".
 - Tasks (replaces the header, the row and the task page of the board step): two buttons, after Linear (owner, 2026-12-28): Filter holds the views, the saved filters and what to narrow by; Display holds list or board, grouping, ordering, the properties shown and Task instructions. Autopilot says its state in words. A row reads priority, key, type, title, then at the right label pills, the initiative, one state and the due date; a group's head is a full-width band with its name, count and +, which a phone does not draw. Initiatives stand in the group of their status with their progress. A board card: key and who works it, status and title, pills, the day it was created. The task and the initiative are one scroll with no tabs on both clients, and the task's neighbours are in its ⋯. New task shows Type, Status and Agent; the rest is under Add. On a phone Tasks, Initiatives and Scheduled are one row of tabs.
@@ -477,7 +477,7 @@ The owner asked for the submenus of the left column to stand under the items of 
 What the owner decided:
 
 - **Menu:** 208px, rows of 30, the section's first page is the section's own row, its other pages stand 12px in. A chevron at the right edge opens and folds a section; a press on the name goes there and folds nothing. Tasks and Agents start open. What the owner folded stays folded, over links into the section and restarts, and still shows the row of the page on show.
-- **From the rail the whole menu opens over the page** (chosen out of three drawn; a panel with one section's pages beside its tile was shown and rejected). It covers the rail and the page's edge and moves nothing. It can still be kept open beside the page, and accidental openings by a passing mouse are kept few.
+- **From the rail the whole menu opens over the page** (chosen out of three drawn; a panel with one section's pages beside its tile was shown and rejected). It covers the rail and the page's edge and moves nothing. It can still be kept open beside the page.
 - **Settings keeps its own column** (owner, verbatim: "We dont need this submenu for serrings - keep sidebar there"), with its groups, search and hide button, and no rows in the menu.
 - **Coming back to a section** through the menu opens the page as it was left: the open project, schedule or document, and Connections still narrowed to the project picked there. A press on the section or row on show goes to its list, a link goes where it says, and what was deleted meanwhile gives way to the list. For the session alone; a phone's tabs are as before.
 
@@ -487,7 +487,7 @@ The team's defaults, which the owner was told about and has not decided:
 - **Button:** after the window's buttons, and at the foot of the menu in a browser. It keeps the menu open or folds it at either width.
 - **⌘B** hides the page's own column in Chats and Settings, as before, and folds the menu everywhere else.
 - **Settings** stands at the foot of the menu.
-- **Mouse:** the menu opens over the page once the mouse has lain still on the rail for 400 ms, never for one that crosses it or presses a tile, and closes 300 ms after the mouse leaves, on Esc or on a press outside. Until the mouse moves, a press goes to the tile it lay on, and that section's row is the one highlighted; once it has moved, a press is for what is under it.
+- **Mouse** (owner, 2026-12-30, replacing opening on a mouse at rest): a mouse opens nothing over the page; it lights a tile and a press goes to its section. The menu over the page closes on Esc, on a press outside or on a resize.
 - **Touch and keyboard:** a tap opens it and a tap on a row goes there; → on a tile opens it for the keyboard.
 - **Counts** stand once: on the page's row, and on a folded section for what it hides.
 - **Keyboard:** Tab walks every row, Enter and Space press, → opens a section, ← folds it, and ← on a page goes to its section.

@@ -1,11 +1,15 @@
 import { vi } from 'vitest';
 
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import type { ManagedCommandResult } from '../../agents/utils/managed-command';
 import type { CodeToolName } from '../code-accounts.types';
+import { CodeAccountsService } from '../services/code-accounts.service';
+import { CodeSignInService } from '../services/code-sign-in.service';
 import {
   type CodeToolRunOptions,
   CodeToolsService,
 } from '../services/code-tools.service';
+import type { GithubAccountService } from '../services/github-account.service';
 
 export interface ToolCall extends CodeToolRunOptions {
   tool: CodeToolName;
@@ -53,4 +57,31 @@ export function fakeTools(...answers: Answer[]): {
     throw new Error(`no answer for ${tool} ${call.line}`);
   });
   return { tools, calls };
+}
+
+/** The list and the sign-in over `tools`, with no account chosen anywhere. */
+export function fakeAccounts(tools: CodeToolsService): {
+  accounts: CodeAccountsService;
+  signIns: CodeSignInService;
+  prepared: string[];
+} {
+  const prepared: string[] = [];
+  const github = {
+    defaultLogin: async () => null,
+    forgetAccess: () => undefined,
+    prepare: async (login: string) => {
+      prepared.push(login);
+      return { login, folder: `/data/${login}`, problem: null };
+    },
+  } as unknown as GithubAccountService;
+  const accounts = new CodeAccountsService(
+    tools,
+    github,
+    {} as CodeAccountService,
+  );
+  return {
+    accounts,
+    signIns: new CodeSignInService(tools, accounts, github),
+    prepared,
+  };
 }

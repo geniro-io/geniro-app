@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ManagedCommandResult } from '../../agents/utils/managed-command';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
-import { fakeTools, type ToolCall } from '../__tests__/fake-tools';
-import { CodeAccountsService } from './code-accounts.service';
-import { CodeSignInService } from './code-sign-in.service';
+import {
+  fakeAccounts,
+  fakeTools,
+  type ToolCall,
+} from '../__tests__/fake-tools';
+import type { CodeSignInService } from './code-sign-in.service';
 
 /** A `gh` whose sign-in waits until the test ends it. */
 function world(
@@ -46,7 +49,7 @@ function world(
           })
         : undefined,
   );
-  const service = new CodeSignInService(tools, new CodeAccountsService(tools));
+  const service = fakeAccounts(tools).signIns;
   const succeed = (login: string): void => {
     logins[0]?.call.onOutput?.(`✓ Logged in as ${login}`, 'stderr');
     state.active = login;
@@ -192,10 +195,7 @@ describe('CodeSignInService: a one-time code', () => {
       );
       return { code: 1 };
     });
-    const service = new CodeSignInService(
-      tools,
-      new CodeAccountsService(tools),
-    );
+    const service = fakeAccounts(tools).signIns;
     const { id } = await service.start({
       host: 'gitlab',
       server: 'gitlab.acme.com',
@@ -221,10 +221,7 @@ describe('CodeSignInService: a GitLab access token', () => {
           : undefined,
       () => ({}),
     );
-    const service = new CodeSignInService(
-      tools,
-      new CodeAccountsService(tools),
-    );
+    const service = fakeAccounts(tools).signIns;
     const result = await service.signInWithToken({
       server: 'gitlab.acme.com',
       token,

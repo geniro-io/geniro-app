@@ -30,6 +30,7 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -155,6 +156,7 @@ export class PullRequestFollowService implements OnModuleInit {
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
     private readonly mergeAsks: MergeAskService,
+    private readonly codeAccounts: CodeAccountService,
   ) {}
 
   onModuleInit(): void {
@@ -820,6 +822,8 @@ export class PullRequestFollowService implements OnModuleInit {
             missing.map((pullRequest) => pullRequest.seq),
             em,
           );
+    const account =
+      missing.length === 0 ? null : await this.codeAccounts.loginOfRun(run);
     const now = Date.now();
     for (const pullRequest of missing) {
       const prKey = pullRequestOutcomeKey(pullRequest);
@@ -841,6 +845,7 @@ export class PullRequestFollowService implements OnModuleInit {
           runId: run.id,
           prKey,
           url: pullRequest.url,
+          account,
           openedAt: at,
           nextReadAt: iso(now),
           tries: inherited?.tries ?? 0,

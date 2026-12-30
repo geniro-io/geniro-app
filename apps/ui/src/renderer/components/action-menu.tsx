@@ -153,7 +153,13 @@ export function ActionMenu({
                   )}>
                   <span className="break-words">{item.label}</span>
                   {item.subLabel === undefined ? null : (
-                    <span className="text-[13px] break-words text-muted-foreground">
+                    <span
+                      className={cn(
+                        'text-[13px] break-words',
+                        item.subTone === 'attention'
+                          ? 'text-attention'
+                          : 'text-muted-foreground',
+                      )}>
                       {item.subLabel}
                     </span>
                   )}

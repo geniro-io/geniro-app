@@ -2403,6 +2403,7 @@ export function Settings({
                   ) : section === 'code-accounts' ? (
                     <CodeAccountsSettings
                       api={apis?.codeAccounts ?? null}
+                      projects={apis?.projects ?? null}
                       active={active}
                     />
                   ) : section === 'fast-actions' ? (

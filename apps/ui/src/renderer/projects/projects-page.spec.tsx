@@ -297,6 +297,7 @@ const drawn = (
           onOpenTeam={() => undefined}
           onNewAgent={() => undefined}
           onOpenKnowledge={() => undefined}
+          onOpenCodeAccounts={() => undefined}
           {...props}
         />
       </PracticeProjectPresetContext.Provider>

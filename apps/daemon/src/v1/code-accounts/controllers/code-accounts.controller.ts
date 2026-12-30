@@ -5,6 +5,8 @@ import {
   Get,
   Param,
   Post,
+  Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -12,24 +14,32 @@ import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import type {
+  CodeAccess,
   CodeAccounts,
   CodeActionResult,
   CodeSignInSession,
   CodeTool,
+  ResolvedCodeAccounts,
 } from '../code-accounts.types';
 import {
+  CodeAccessDto,
+  CodeAccessQueryDto,
   CodeAccountsDto,
   CodeActionResultDto,
+  CodeDefaultAccountDto,
   CodeSignInSessionDto,
   CodeSignOutDto,
   CodeTokenSignInDto,
   CodeToolInstallDto,
   CodeToolParamsDto,
+  ResolveCodeAccountsDto,
+  ResolvedCodeAccountsDto,
   StartCodeSignInDto,
 } from '../dto/code-accounts.dto';
 import { CodeAccountsService } from '../services/code-accounts.service';
 import { CodeSignInService } from '../services/code-sign-in.service';
 import { CodeToolsService } from '../services/code-tools.service';
+import { GithubAccountService } from '../services/github-account.service';
 
 /**
  * The user's GitHub and GitLab logins, kept by `gh` and `glab`. A paired device
@@ -45,6 +55,7 @@ export class CodeAccountsController {
     private readonly accounts: CodeAccountsService,
     private readonly signIns: CodeSignInService,
     private readonly tools: CodeToolsService,
+    private readonly github: GithubAccountService,
   ) {}
 
   @Get()
@@ -52,6 +63,31 @@ export class CodeAccountsController {
   @ZodResponse({ status: 200, type: CodeAccountsDto })
   list(): Promise<CodeAccounts> {
     return this.accounts.list();
+  }
+
+  @Put('default')
+  @ApiOperation({ operationId: 'setDefaultCodeAccount' })
+  @ZodResponse({ status: 200, type: CodeAccountsDto })
+  async setDefault(@Body() body: CodeDefaultAccountDto): Promise<CodeAccounts> {
+    await this.github.setDefaultLogin(body.github);
+    return this.accounts.list();
+  }
+
+  @Get('access')
+  @ApiOperation({ operationId: 'readCodeAccess' })
+  @ZodResponse({ status: 200, type: CodeAccessDto })
+  access(@Query() { repository }: CodeAccessQueryDto): Promise<CodeAccess> {
+    return this.accounts.access(repository);
+  }
+
+  @Post('resolve')
+  @UseGuards(DesktopOnlyGuard)
+  @ApiOperation({ operationId: 'resolveCodeAccounts' })
+  @ZodResponse({ status: 201, type: ResolvedCodeAccountsDto })
+  async resolve(
+    @Body() body: ResolveCodeAccountsDto,
+  ): Promise<ResolvedCodeAccounts> {
+    return { envs: await this.accounts.resolve(body.target) };
   }
 
   @Post('sign-ins')

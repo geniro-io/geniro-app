@@ -58,6 +58,10 @@ export const CodeAccountsSchema = z.object({
   github: z.object({
     tool: CodeToolSchema,
     accounts: z.array(GithubAccountSchema).nullable(),
+    /** The account chosen in Settings for projects without one of their own; null leaves it to `gh`. */
+    defaultLogin: z.string().nullable(),
+    /** That choice is kept and cannot be read: a project without its own account starts nothing until one is chosen again. */
+    defaultUnread: z.boolean(),
   }),
   gitlab: z.object({
     tool: CodeToolSchema,
@@ -73,6 +77,8 @@ export const CODE_HOST_PATTERN = /^[a-z0-9][a-z0-9.-]*(?::\d{1,5})?$/u;
 export const GITHUB_LOGIN_PATTERN =
   /^[a-z0-9](?:[a-z0-9-]|_(?=[a-z0-9])){0,63}$/iu;
 
+export const GithubLoginSchema = z.string().regex(GITHUB_LOGIN_PATTERN);
+
 const serverSchema = z.string().toLowerCase().regex(CODE_HOST_PATTERN);
 
 export const StartCodeSignInSchema = z.discriminatedUnion('host', [
@@ -84,7 +90,7 @@ export type StartCodeSignIn = z.infer<typeof StartCodeSignInSchema>;
 export const CodeSignOutSchema = z.discriminatedUnion('host', [
   z.object({
     host: z.literal('github'),
-    login: z.string().regex(GITHUB_LOGIN_PATTERN),
+    login: GithubLoginSchema,
   }),
   z.object({ host: z.literal('gitlab'), server: serverSchema }),
 ]);
@@ -120,6 +126,44 @@ export const CodeActionResultSchema = z.object({
   message: z.string().nullable(),
 });
 export type CodeActionResult = z.infer<typeof CodeActionResultSchema>;
+
+/** `owner/name`, as a GitHub address spells it. */
+export const GITHUB_REPOSITORY_PATTERN = /^[a-z0-9_-]+\/[a-z0-9._-]+$/iu;
+
+/** `unread`: GitHub gave no answer, which is never read as no access. */
+export const CodePushAccessSchema = z.enum(['yes', 'no', 'unread']);
+export type CodePushAccess = z.infer<typeof CodePushAccessSchema>;
+
+export const CodeAccessSchema = z.object({
+  accounts: z.array(
+    z.object({ login: z.string(), push: CodePushAccessSchema }),
+  ),
+});
+export type CodeAccess = z.infer<typeof CodeAccessSchema>;
+
+/** At most this many addresses are asked about in one request. */
+export const MAX_RESOLVED_URLS = 500;
+
+/**
+ * Whose account Electron main's own `gh` and git act as. `project`: the one
+ * the pull request's project uses now, to read and merge it. `author`: the one
+ * it was opened under, to follow it.
+ */
+export const ResolveCodeAccountsSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('pull-requests'),
+    as: z.enum(['project', 'author']),
+    urls: z.array(z.string().max(2_000)).max(MAX_RESOLVED_URLS),
+  }),
+  z.object({ kind: z.literal('folder'), folder: z.string().min(1) }),
+]);
+export type ResolveCodeAccounts = z.infer<typeof ResolveCodeAccountsSchema>;
+
+/** One env per address asked about, in order; null leaves `gh` as it is in Terminal. */
+export const ResolvedCodeAccountsSchema = z.object({
+  envs: z.array(z.record(z.string(), z.string()).nullable()),
+});
+export type ResolvedCodeAccounts = z.infer<typeof ResolvedCodeAccountsSchema>;
 
 /** GitHub's and GitLab's one-time codes both lapse after about this long. */
 export const CODE_SIGN_IN_TIMEOUT_MS = 15 * 60_000;

@@ -61,6 +61,7 @@ export type ProjectPatch = {
   createWorktree?: boolean;
   lessons?: Project['lessons'];
   commitAttribution?: Project['commitAttribution'];
+  githubAccount?: string | null;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
   autopilotMaxConcurrent?: number;
@@ -369,6 +370,9 @@ export class ProjectsService {
     }
     if (patch.commitAttribution !== undefined) {
       project.commitAttribution = patch.commitAttribution;
+    }
+    if (patch.githubAccount !== undefined) {
+      project.githubAccount = patch.githubAccount;
     }
     const autopilotSwitched =
       patch.autopilotEnabled !== undefined &&
@@ -767,6 +771,7 @@ function toWire(project: Project): ProjectWire {
     provider: project.provider,
     lessons: project.lessons,
     commitAttribution: project.commitAttribution,
+    githubAccount: project.githubAccount,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
   };

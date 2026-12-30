@@ -12,6 +12,9 @@ const GIT_TIMEOUT_MS = 5_000;
 /** A host a CLI may be handed: never one it could read as an option. */
 const HOST_NAME = /^[a-z0-9][a-z0-9.-]*(?::\d{1,5})?$/u;
 
+/** TWIN: `GITHUB_REPOSITORY_PATTERN` in the daemon's `v1/code-accounts/code-accounts.types.ts`. */
+const REPOSITORY = /^[a-z0-9_-]+\/[a-z0-9._-]+$/iu;
+
 const LOCAL_ADDRESS = /^(?:file:\/\/|\/|\.{1,2}(?:\/|$)|~)/u;
 
 async function git(dir: string, args: readonly string[]): Promise<string> {
@@ -44,6 +47,14 @@ export async function readProjectCode(dir: string): Promise<ProjectCode> {
   if (LOCAL_ADDRESS.test(address)) {
     return { place: 'local' };
   }
-  const host = parseGitRemote(address)?.host ?? '';
-  return { place: 'host', host: HOST_NAME.test(host) ? host : null };
+  const remote = parseGitRemote(address);
+  const host = remote?.host ?? '';
+  return {
+    place: 'host',
+    host: HOST_NAME.test(host) ? host : null,
+    repository:
+      host === 'github.com' && REPOSITORY.test(remote?.path ?? '')
+        ? (remote?.path ?? null)
+        : null,
+  };
 }

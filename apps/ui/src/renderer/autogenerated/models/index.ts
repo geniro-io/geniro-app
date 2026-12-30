@@ -5163,6 +5163,50 @@ export interface CloseRunGoalDtoGoalSeen {
 /**
  * 
  * @export
+ * @interface CodeAccessDto
+ */
+export interface CodeAccessDto {
+    /**
+     * 
+     * @type {Array<CodeAccessDtoAccountsInner>}
+     * @memberof CodeAccessDto
+     */
+    accounts: Array<CodeAccessDtoAccountsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface CodeAccessDtoAccountsInner
+ */
+export interface CodeAccessDtoAccountsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeAccessDtoAccountsInner
+     */
+    login: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeAccessDtoAccountsInner
+     */
+    push: CodeAccessDtoAccountsInnerPushEnum;
+}
+
+
+/**
+ * @export
+ */
+export const CodeAccessDtoAccountsInnerPushEnum = {
+    Yes: 'yes',
+    No: 'no',
+    Unread: 'unread'
+} as const;
+export type CodeAccessDtoAccountsInnerPushEnum = typeof CodeAccessDtoAccountsInnerPushEnum[keyof typeof CodeAccessDtoAccountsInnerPushEnum];
+
+/**
+ * 
+ * @export
  * @interface CodeAccountsDto
  */
 export interface CodeAccountsDto {
@@ -5197,6 +5241,12 @@ export interface CodeAccountsDtoGithub {
      * @memberof CodeAccountsDtoGithub
      */
     accounts: Array<GithubAccount> | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeAccountsDtoGithub
+     */
+    defaultLogin: string | null;
 }
 /**
  * 
@@ -5235,6 +5285,19 @@ export interface CodeActionResultDto {
      * @memberof CodeActionResultDto
      */
     message: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface CodeDefaultAccountDto
+ */
+export interface CodeDefaultAccountDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeDefaultAccountDto
+     */
+    github: string | null;
 }
 /**
  * 
@@ -21832,6 +21895,12 @@ export interface ProjectDto {
      * @type {string}
      * @memberof ProjectDto
      */
+    githubAccount: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectDto
+     */
     createdAt: string;
     /**
      * 
@@ -21981,6 +22050,12 @@ export interface ProjectForFolderDtoProject {
      * @memberof ProjectForFolderDtoProject
      */
     commitAttribution: CommitAttributionMode | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectForFolderDtoProject
+     */
+    githubAccount: string | null;
     /**
      * 
      * @type {string}
@@ -23222,6 +23297,111 @@ export interface ResetWakesCancelledDto {
      * @memberof ResetWakesCancelledDto
      */
     cancelledCallIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface ResolveCodeAccountsDto
+ */
+export interface ResolveCodeAccountsDto {
+    /**
+     * 
+     * @type {ResolveCodeAccountsDtoTarget}
+     * @memberof ResolveCodeAccountsDto
+     */
+    target: ResolveCodeAccountsDtoTarget;
+}
+/**
+ * @type ResolveCodeAccountsDtoTarget
+ * 
+ * @export
+ */
+export type ResolveCodeAccountsDtoTarget = ResolveCodeAccountsDtoTargetOneOf | ResolveCodeAccountsDtoTargetOneOf1;
+/**
+ * 
+ * @export
+ * @interface ResolveCodeAccountsDtoTargetOneOf
+ */
+export interface ResolveCodeAccountsDtoTargetOneOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf
+     */
+    kind: ResolveCodeAccountsDtoTargetOneOfKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf
+     */
+    as: ResolveCodeAccountsDtoTargetOneOfAsEnum;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf
+     */
+    urls: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const ResolveCodeAccountsDtoTargetOneOfKindEnum = {
+    PullRequests: 'pull-requests'
+} as const;
+export type ResolveCodeAccountsDtoTargetOneOfKindEnum = typeof ResolveCodeAccountsDtoTargetOneOfKindEnum[keyof typeof ResolveCodeAccountsDtoTargetOneOfKindEnum];
+
+/**
+ * @export
+ */
+export const ResolveCodeAccountsDtoTargetOneOfAsEnum = {
+    Project: 'project',
+    Author: 'author'
+} as const;
+export type ResolveCodeAccountsDtoTargetOneOfAsEnum = typeof ResolveCodeAccountsDtoTargetOneOfAsEnum[keyof typeof ResolveCodeAccountsDtoTargetOneOfAsEnum];
+
+/**
+ * 
+ * @export
+ * @interface ResolveCodeAccountsDtoTargetOneOf1
+ */
+export interface ResolveCodeAccountsDtoTargetOneOf1 {
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf1
+     */
+    kind: ResolveCodeAccountsDtoTargetOneOf1KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf1
+     */
+    folder: string;
+}
+
+
+/**
+ * @export
+ */
+export const ResolveCodeAccountsDtoTargetOneOf1KindEnum = {
+    Folder: 'folder'
+} as const;
+export type ResolveCodeAccountsDtoTargetOneOf1KindEnum = typeof ResolveCodeAccountsDtoTargetOneOf1KindEnum[keyof typeof ResolveCodeAccountsDtoTargetOneOf1KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface ResolvedCodeAccountsDto
+ */
+export interface ResolvedCodeAccountsDto {
+    /**
+     * 
+     * @type {Array<{ [key: string]: string; } | null>}
+     * @memberof ResolvedCodeAccountsDto
+     */
+    envs: Array<{ [key: string]: string; } | null>;
 }
 /**
  * 
@@ -36250,6 +36430,12 @@ export interface UpdateProjectDto {
      * @memberof UpdateProjectDto
      */
     commitAttribution?: CommitAttributionMode | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateProjectDto
+     */
+    githubAccount?: string | null;
     /**
      * 
      * @type {boolean}

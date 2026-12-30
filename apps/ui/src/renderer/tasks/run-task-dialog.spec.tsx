@@ -12,6 +12,7 @@ import { SERVICE_SLOW } from '../../shared/service-words';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
+  type CodeAccessDto,
   type CodeAccountsDto,
   FetchError,
   type TaskDto,
@@ -503,17 +504,30 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
 });
 
 describe('RunTaskDialog where the code host has no login', () => {
-  const GITHUB: ProjectCode = { place: 'host', host: 'github.com' };
+  const GITHUB: ProjectCode = {
+    place: 'host',
+    host: 'github.com',
+    repository: 'acme/storefront',
+  };
   const SIGNED_OUT = codeAccounts({});
   const button = (words: string): HTMLButtonElement | undefined =>
     [...document.body.querySelectorAll('button')].find((candidate) =>
       candidate.textContent?.includes(words),
     );
   const onRun = vi.fn();
+  const choose = vi.fn<(login: string) => Promise<string | null>>();
   const openOver = async (
     code: ProjectCode,
     accounts: CodeAccountsDto,
     place?: TaskStartPlace,
+    {
+      access = [],
+      ...project
+    }: {
+      access?: CodeAccessDto['accounts'] | null;
+      projectGithubAccount?: string | null;
+      onChooseAccount?: (login: string) => Promise<string | null>;
+    } = {},
   ) => {
     window.geniro = createPreloadStub({
       readProjectCode: async () => code,
@@ -522,6 +536,7 @@ describe('RunTaskDialog where the code host has no login', () => {
         : { getTaskStartPlace: async () => ({ ok: true, place }) }),
     });
     const fake = fakeCodeApi(accounts);
+    fake.world.access = access;
     root = openRoot().root;
     const draw = (open: boolean): Promise<void> =>
       act(async () => {
@@ -530,6 +545,7 @@ describe('RunTaskDialog where the code host has no login', () => {
             open={open}
             task={aTask({ folder: '/code/web' })}
             codeAccounts={fake.api}
+            {...project}
             onClose={() => {}}
             onRun={onRun}
           />,
@@ -562,6 +578,85 @@ describe('RunTaskDialog where the code host has no login', () => {
     api.startCodeSignIn.mockResolvedValueOnce(world.session);
     await act(async () => button('Sign in')!.click());
     expect(warned()).toBe(false);
+  });
+
+  describe('with several accounts', () => {
+    const TWO = codeAccounts({
+      github: {
+        accounts: [
+          githubAccount('alex-rivera', { active: true }),
+          githubAccount('arivera-acme'),
+        ],
+      },
+    });
+    const access = (
+      mine: 'yes' | 'no' | 'unread',
+      other: 'yes' | 'no',
+    ): CodeAccessDto['accounts'] => [
+      { login: 'alex-rivera', push: mine },
+      { login: 'arivera-acme', push: other },
+    ];
+    beforeEach(() => {
+      choose.mockReset();
+    });
+
+    it('offers the one account that can push, and says why a choice was refused', async () => {
+      choose.mockResolvedValueOnce('The project is gone.');
+      await openOver(GITHUB, TWO, undefined, {
+        access: access('no', 'yes'),
+        onChooseAccount: choose,
+      });
+      expect(document.body.textContent).toContain(
+        'alex-rivera can’t push to acme/storefront.',
+      );
+      await act(async () => button('Use arivera-acme')!.click());
+      expect(choose).toHaveBeenCalledWith('arivera-acme');
+      expect(document.body.textContent).toContain('The project is gone.');
+    });
+
+    it.each<[string, CodeAccessDto['accounts'] | null]>([
+      ['the account can push', access('yes', 'yes')],
+      ['GitHub did not say', access('unread', 'yes')],
+      ['the read failed', null],
+    ])('is silent when %s', async (_case, answers) => {
+      await openOver(GITHUB, TWO, undefined, { access: answers });
+      expect(warned()).toBe(false);
+    });
+
+    it('warns of the project’s own account, not of the default one', async () => {
+      await openOver(
+        GITHUB,
+        codeAccounts({
+          github: {
+            accounts: [githubAccount('alex-rivera', { active: true })],
+          },
+        }),
+        undefined,
+        { projectGithubAccount: 'arivera-acme' },
+      );
+      expect(document.body.textContent).toContain(
+        'Not signed in to GitHub as arivera-acme.',
+      );
+    });
+
+    it('offers the update of a gh that cannot use the chosen account', async () => {
+      const { api } = await openOver(
+        GITHUB,
+        codeAccounts({
+          github: {
+            tool: { ...READY, state: 'outdated' },
+            accounts: TWO.github.accounts,
+          },
+        }),
+        undefined,
+        { projectGithubAccount: 'arivera-acme' },
+      );
+      expect(document.body.textContent).toContain(
+        'gh is too old to use arivera-acme.',
+      );
+      await act(async () => button('Update')!.click());
+      expect(api.installCodeTool).toHaveBeenCalledWith({ tool: 'gh' });
+    });
   });
 
   it('ends the sign-in when the dialog closes', async () => {
@@ -601,7 +696,7 @@ describe('RunTaskDialog where the code host has no login', () => {
     ['a server neither CLI knows', 'git.acme.example', false],
   ])('on %s', async (_case, host, warns) => {
     await openOver(
-      { place: 'host', host },
+      { place: 'host', host, repository: null },
       codeAccounts({
         gitlab: {
           servers: [

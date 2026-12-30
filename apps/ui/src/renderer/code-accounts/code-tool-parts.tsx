@@ -62,10 +62,47 @@ export function InstallCodeTool({
   );
 }
 
+/** The press that updates a host's CLI, or opens its page without Homebrew. */
+export function UpdateCodeTool({
+  host,
+  tool,
+  install,
+}: {
+  host: CodeHost;
+  tool: CodeAccountsDto['github']['tool'];
+  install: CodeAccountsController['install'];
+}): React.JSX.Element {
+  const cli = CODE_TOOL[host];
+  return tool.canInstall ? (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      busy={tool.installing}
+      title={`Updates ${cli} on this Mac with Homebrew, for Terminal too.`}
+      onClick={() => install(host)}>
+      Update
+    </Button>
+  ) : isRemoteRuntime() ? (
+    <span className="text-[13px] text-hint">{ON_YOUR_MAC}</span>
+  ) : (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      title={`Opens the page ${cli} is downloaded from.`}
+      onClick={() => window.open(CODE_TOOL_PAGE[host], '_blank')}>
+      <ExternalLink aria-hidden="true" />
+      Get {cli}
+    </Button>
+  );
+}
+
 /** What a CLI too old for what is asked of it cannot do yet, or null while that costs the user nothing. */
 function updateReason(
   accounts: CodeAccountsDto,
   host: CodeHost,
+  chosen: string | null,
 ): string | null {
   if (accounts[host].tool.state !== 'outdated') {
     return null;
@@ -73,9 +110,12 @@ function updateReason(
   if (host === 'gitlab') {
     return 'Update glab to see your GitLab servers here.';
   }
-  return (accounts.github.accounts?.length ?? 0) > 1
-    ? 'Update gh to choose an account for each project.'
-    : null;
+  const used = chosen ?? accounts.github.defaultLogin;
+  return used !== null
+    ? `Agents can’t use ${used} until gh is updated.`
+    : (accounts.github.accounts?.length ?? 0) > 1
+      ? 'Update gh to choose an account for each project.'
+      : null;
 }
 
 /** The line that offers a host's CLI an update, where being old costs something, and why the last install or update failed. */
@@ -83,16 +123,19 @@ export function CodeToolNotice({
   host,
   accounts,
   install,
+  chosen = null,
 }: {
   host: CodeHost;
   accounts: CodeAccountsDto | null;
   install: CodeAccountsController['install'];
+  /** The GitHub account a project chose for itself, which an old `gh` cannot use. */
+  chosen?: string | null;
 }): React.JSX.Element | null {
   if (accounts === null) {
     return null;
   }
   const { tool } = accounts[host];
-  const reason = updateReason(accounts, host);
+  const reason = updateReason(accounts, host, chosen);
   if (reason === null && tool.installError === null) {
     return null;
   }
@@ -115,28 +158,8 @@ export function CodeToolNotice({
           </span>
         )}
       </span>
-      {reason === null ? null : tool.canInstall ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          busy={tool.installing}
-          title={`Updates ${cli} on this Mac with Homebrew, for Terminal too.`}
-          onClick={() => install(host)}>
-          Update
-        </Button>
-      ) : isRemoteRuntime() ? (
-        <span className="text-[13px] text-hint">{ON_YOUR_MAC}</span>
-      ) : (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          title={`Opens the page ${cli} is downloaded from.`}
-          onClick={() => window.open(CODE_TOOL_PAGE[host], '_blank')}>
-          <ExternalLink aria-hidden="true" />
-          Get {cli}
-        </Button>
+      {reason === null ? null : (
+        <UpdateCodeTool host={host} tool={tool} install={install} />
       )}
     </Row>
   );

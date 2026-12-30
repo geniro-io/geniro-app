@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import { hasControlCharacters } from '../../agents/chat.types';
+import { GithubLoginSchema } from '../../code-accounts/code-accounts.types';
 import {
   AutopilotIntakeStatusSchema,
   TaskSourceSchema,
@@ -115,6 +116,7 @@ export const updateProjectSchema = z
     createWorktree: z.boolean().optional(),
     lessons: LessonOverrideSchema.nullable().optional(),
     commitAttribution: CommitAttributionModeSchema.nullable().optional(),
+    githubAccount: GithubLoginSchema.nullable().optional(),
     /**
      * The three policy fields break the nullable pattern of every field above
      * them, and the reason is the column: these are NOT NULL with defaults, so

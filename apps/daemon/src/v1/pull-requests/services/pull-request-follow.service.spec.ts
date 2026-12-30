@@ -16,6 +16,7 @@ import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.r
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -142,6 +143,7 @@ describe('PullRequestFollowService', () => {
       { inCallOf: async () => null } as unknown as ItemCallIndexService,
       new ItemSeqAllocator(em, new ItemDao(em)),
       { settle: async () => [] } as unknown as MergeAskService,
+      { loginOfRun: async () => null } as unknown as CodeAccountService,
     );
     service.onModuleInit();
   }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fakeTools } from '../__tests__/fake-tools';
-import { CodeAccountsService } from './code-accounts.service';
+import { fakeAccounts, fakeTools } from '../__tests__/fake-tools';
 
 const signedIn = (login: string, active: boolean, scopes: string): string =>
   `  ✓ Logged in to github.com account ${login} (keyring)
@@ -35,7 +34,7 @@ async function githubAccounts(
     ({ line }) => (line.startsWith('api user') ? api : undefined),
     ({ tool }) => (tool === 'glab' ? NO_GITLAB : undefined),
   );
-  const { github } = await new CodeAccountsService(tools).list();
+  const { github } = await fakeAccounts(tools).accounts.list();
   return { accounts: github.accounts, calls };
 }
 
@@ -98,7 +97,7 @@ describe('CodeAccountsService: GitHub', () => {
           : undefined,
       ({ tool }) => (tool === 'glab' ? NO_GITLAB : undefined),
     );
-    const { github } = await new CodeAccountsService(tools).list();
+    const { github } = await fakeAccounts(tools).accounts.list();
     expect(github.accounts).toHaveLength(1);
     expect(
       calls.filter(({ tool }) => tool === 'gh').map(({ line }) => line),
@@ -131,7 +130,7 @@ describe('CodeAccountsService: GitLab', () => {
       ({ tool }) => (tool === 'gh' ? { stderr: 'not logged in' } : undefined),
       () => answer,
     );
-    return (await new CodeAccountsService(tools).list()).gitlab;
+    return (await fakeAccounts(tools).accounts.list()).gitlab;
   };
 
   it('lists every server with its account and whether the server still takes it', async () => {

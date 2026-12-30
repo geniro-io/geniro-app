@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 
 import {
   GH_COMMAND_RUNNER,
@@ -27,6 +27,7 @@ import {
   type PullRequestRef,
   pullRequestRefOf,
 } from '../utils/pull-request-ref';
+import { CodeAccountService } from './code-account.service';
 
 /** One `gh api` call is a round trip to GitHub; a large timeline answers in seconds. */
 export const GH_QUERY_TIMEOUT_MS = 30_000;
@@ -146,6 +147,8 @@ export class PullRequestLifecycleService {
   constructor(
     @Inject(GH_COMMAND_RUNNER) private readonly run: GhCommandRunner,
     @Inject(GLAB_COMMAND_RUNNER) private readonly runGlab: GlabCommandRunner,
+    /** Whose GitHub account reads it. Optional for the positional specs. */
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {}
 
   private now(): number {
@@ -279,12 +282,19 @@ export class PullRequestLifecycleService {
     }
   }
 
-  private gh(
+  private async gh(
+    ref: PullRequestRef,
     args: string[],
     label: string,
     deadline: number,
   ): Promise<ManagedCommandResult> {
-    return this.runCli(this.run, args, label, deadline);
+    const env = await this.codeAccounts?.envOfPullRequest(ref);
+    return this.runCli(
+      (command) => this.run({ ...command, env }),
+      args,
+      label,
+      deadline,
+    );
   }
 
   private async runCli(
@@ -320,6 +330,7 @@ export class PullRequestLifecycleService {
       return this.fetchMergeRequest(ref, deadline);
     }
     const result = await this.gh(
+      ref,
       [
         'api',
         'graphql',
@@ -454,6 +465,7 @@ export class PullRequestLifecycleService {
     const pages: unknown[] = [];
     for (let page = 1; page <= ACTIONS_RUN_PAGES; page += 1) {
       const result = await this.gh(
+        pullRequestRefOf(ref),
         [
           'api',
           `repos/${ref.owner}/${ref.repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=${LIFECYCLE_PAGE}&page=${page}`,

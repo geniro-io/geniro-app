@@ -408,6 +408,12 @@ export function ShellPages({
                   setNewAgentRequest(projectId);
                   setView('agents');
                 }}
+                onOpenCodeAccounts={() => {
+                  noteJump('settings', 'code-accounts');
+                  setSettingsSection('code-accounts');
+                  setSettingsSectionOpen(true);
+                  setView('settings');
+                }}
                 onOpenKnowledge={(projectId) => {
                   setKnowledgeRequest({
                     place: projectPlace(projectId),

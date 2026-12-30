@@ -12,7 +12,13 @@ const GROUPS: MenuGroup[] = [
     items: [
       { value: 'import', label: 'Import notes…' },
       { value: 'export', label: 'Export notes…', disabled: true },
-      { value: 'follow', label: 'Follow this', checked: true },
+      {
+        value: 'follow',
+        label: 'Follow this',
+        subLabel: 'Not saved yet',
+        subTone: 'attention',
+        checked: true,
+      },
       { value: 'forget', label: 'Forget all notes…', tone: 'destructive' },
     ],
   },

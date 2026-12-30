@@ -2536,6 +2536,8 @@ export type ProjectCode =
       place: 'host';
       /** Null for a remote address that names no host. */
       host: string | null;
+      /** `owner/name` on github.com, the one host geniro asks about a repository by its name. */
+      repository: string | null;
     };
 
 /**

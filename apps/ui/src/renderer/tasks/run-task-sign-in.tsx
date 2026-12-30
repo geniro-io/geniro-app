@@ -1,9 +1,18 @@
 import { TriangleAlert } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
-import { codeEntries, missingSignIn } from '../code-accounts/code-host-state';
+import {
+  codeEntries,
+  defaultLogin,
+  missingSignIn,
+  sameLogin,
+} from '../code-accounts/code-host-state';
 import { CodeSignInSteps } from '../code-accounts/code-sign-in-steps';
-import { InstallCodeTool } from '../code-accounts/code-tool-parts';
+import {
+  InstallCodeTool,
+  UpdateCodeTool,
+} from '../code-accounts/code-tool-parts';
+import { useCodeAccess } from '../code-accounts/use-code-access';
 import {
   CODE_HOST_NAME,
   CODE_TOOL,
@@ -26,34 +35,100 @@ export interface RunTaskSignIn {
   steps: React.JSX.Element | null;
 }
 
-/** Says before a run that agents have no login where the folder's code lives, and signs in on the spot; silent on anything less certain. */
+/**
+ * Says before a run that agents have no login where the folder's code lives, or
+ * one that cannot push there, and offers the press that fixes it; silent on
+ * anything less certain. It never holds the run.
+ */
 export function useRunTaskSignIn(
   api: CodeAccountsClient | null,
   /** Null while the dialog is closed, and where the agent opens no pull request. */
   folder: string | null,
   /** Holds the warning back while the dialog says something more pressing. */
   quiet: boolean,
+  /** The GitHub account the task's project chose, and what chooses another for it: it answers what refused it. */
+  account: {
+    own: string | null;
+    choose: (login: string) => Promise<string | null>;
+  },
 ): RunTaskSignIn {
   const read = useProjectCode(folder);
   const server = read?.place === 'host' ? read.host : null;
   const code = useCodeAccounts(api, server !== null);
   const signing = useCodeSignIn(api, code.refresh);
   const { signIn, cancel } = signing;
+  const [choosing, setChoosing] = useState(false);
+  const [chooseError, setChooseError] = useState<string | null>(null);
+  const choose = (login: string): void => {
+    setChoosing(true);
+    setChooseError(null);
+    void account.choose(login).then((error) => {
+      setChoosing(false);
+      setChooseError(error);
+    });
+  };
   const closed = folder === null;
   useEffect(() => {
     if (closed) {
       cancel();
+      setChooseError(null);
     }
   }, [closed, cancel]);
-  const missing = missingSignIn(code.accounts, server);
+  const missing = missingSignIn(code.accounts, server, account.own);
+  const repository = read?.place === 'host' ? read.repository : null;
+  const access = useCodeAccess(
+    api,
+    repository,
+    code.accounts !== null && missing === null,
+  );
   if (signIn !== null) {
     return {
       warning: null,
       steps: <Steps signing={signing} signIn={signIn} />,
     };
   }
-  if (quiet || missing === null || code.accounts === null) {
+  if (quiet || code.accounts === null) {
     return { warning: null, steps: null };
+  }
+  const used = account.own ?? defaultLogin(code.accounts);
+  if (missing === null) {
+    const accounts = code.accounts.github.accounts ?? [];
+    const using = accounts.find(({ login }) => sameLogin(login, used));
+    if (
+      repository === null ||
+      using === undefined ||
+      access(using.login) !== 'no'
+    ) {
+      return { warning: null, steps: null };
+    }
+    const able = accounts.filter(({ login }) => access(login) === 'yes');
+    const other =
+      able.length === 1 && code.accounts.github.tool.state === 'ready'
+        ? able[0]
+        : undefined;
+    return {
+      steps: null,
+      warning: (
+        <Warning
+          error={chooseError}
+          action={
+            other === undefined ? null : (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="max-w-[45%] focus-outline-inset"
+                title={`Use ${other.login}`}
+                busy={choosing}
+                onClick={() => choose(other.login)}>
+                <span className="truncate">Use {other.login}</span>
+              </Button>
+            )
+          }>
+          {using.login} can’t push to {repository}.
+        </Warning>
+      ),
+    };
   }
   const { host, why } = missing;
   const begin = (): void =>
@@ -62,54 +137,85 @@ export function useRunTaskSignIn(
       row:
         host === 'gitlab'
           ? server
-          : (codeEntries(code.accounts, host)?.find(({ active }) => active)
-              ?.name ?? null),
+          : (codeEntries(code.accounts, host)?.find(({ name }) =>
+              sameLogin(name, used),
+            )?.name ?? null),
     });
   return {
     steps: null,
     warning: (
-      <div
-        role="status"
-        data-slot="run-task-sign-in"
-        className="flex items-start gap-[6px] max-sm:[&_[data-slot=button]]:h-touch">
-        <span className="flex h-[28px] shrink-0 items-center text-attention max-sm:h-touch">
-          <TriangleAlert className="size-[13px]" aria-hidden />
-        </span>
-        <p className="flex min-h-[28px] min-w-0 flex-1 flex-col justify-center max-sm:min-h-touch">
-          <span className="wrap-anywhere">
-            {why === 'signed-out'
-              ? `Not signed in to ${placeOf(host, server)}.`
-              : `Needs ${CODE_HOST_NAME[host]}’s own app, ${CODE_TOOL[host]}.`}{' '}
-            Agents can’t open a {host === 'github' ? 'pull' : 'merge'} request.
-          </span>
-          {code.accounts[host].tool.installError === null ? null : (
-            <span className="wrap-anywhere text-destructive">
-              Homebrew couldn’t install {CODE_TOOL[host]}:{' '}
-              {code.accounts[host].tool.installError}
-            </span>
-          )}
-        </p>
-        {why === 'cli-missing' ? (
-          <InstallCodeTool
-            host={host}
-            tool={code.accounts[host].tool}
-            install={code.install}
-            then={begin}
-          />
-        ) : (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="focus-outline-inset"
-            aria-label={`Sign in to ${placeOf(host, server)}`}
-            onClick={begin}>
-            Sign in
-          </Button>
-        )}
-      </div>
+      <Warning
+        error={
+          code.accounts[host].tool.installError === null
+            ? null
+            : `Homebrew couldn’t ${why === 'cli-outdated' ? 'update' : 'install'} ${CODE_TOOL[host]}: ${code.accounts[host].tool.installError}`
+        }
+        action={
+          why === 'signed-out' ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="focus-outline-inset"
+              aria-label={`Sign in to ${placeOf(host, server)}`}
+              onClick={begin}>
+              Sign in
+            </Button>
+          ) : why === 'cli-missing' ? (
+            <InstallCodeTool
+              host={host}
+              tool={code.accounts[host].tool}
+              install={code.install}
+              then={begin}
+            />
+          ) : (
+            <UpdateCodeTool
+              host={host}
+              tool={code.accounts[host].tool}
+              install={code.install}
+            />
+          )
+        }>
+        {why === 'cli-missing'
+          ? `Needs ${CODE_HOST_NAME[host]}’s own app, ${CODE_TOOL[host]}.`
+          : why === 'cli-outdated'
+            ? `${CODE_TOOL[host]} is too old to use ${used ?? 'the chosen account'}.`
+            : host === 'github' && account.own !== null
+              ? `Not signed in to GitHub as ${account.own}.`
+              : `Not signed in to ${placeOf(host, server)}.`}{' '}
+        Agents can’t open a {host === 'github' ? 'pull' : 'merge'} request.
+      </Warning>
     ),
   };
+}
+
+/** The one line under a run's fields, with its one press. */
+function Warning({
+  children,
+  error = null,
+  action,
+}: {
+  children: React.ReactNode;
+  error?: string | null;
+  action: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      role="status"
+      data-slot="run-task-sign-in"
+      className="flex items-start gap-[6px] max-sm:[&_[data-slot=button]]:h-touch">
+      <span className="flex h-[28px] shrink-0 items-center text-attention max-sm:h-touch">
+        <TriangleAlert className="size-[13px]" aria-hidden />
+      </span>
+      <p className="flex min-h-[28px] min-w-0 flex-1 flex-col justify-center max-sm:min-h-touch">
+        <span className="wrap-anywhere">{children}</span>
+        {error === null ? null : (
+          <span className="wrap-anywhere text-destructive">{error}</span>
+        )}
+      </p>
+      {action}
+    </div>
+  );
 }
 
 function placeOf(host: CodeHost, server: string | null): string {

@@ -13,8 +13,25 @@ export interface CodeEntry {
   state: 'signed-in' | 'signed-out' | 'unread';
   /** Who is signed in to a GitLab server. */
   login: string | null;
-  /** The account `gh` works as. */
-  active: boolean;
+  /** The account of every project that chose none: the one chosen in Settings, else the one `gh` uses in Terminal. */
+  isDefault: boolean;
+}
+
+/** GitHub names an account whatever its letter case. */
+export function sameLogin(a: string | null, b: string | null): boolean {
+  return a?.toLowerCase() === b?.toLowerCase();
+}
+
+/** The account of a project that chose none; null when `gh` holds none either, or the choice cannot be read. */
+export function defaultLogin(accounts: CodeAccountsDto): string | null {
+  if (accounts.github.defaultUnread) {
+    return null;
+  }
+  return (
+    accounts.github.defaultLogin ??
+    accounts.github.accounts?.find(({ active }) => active)?.login ??
+    null
+  );
 }
 
 /** One host's logins in one shape; null while they are not known. */
@@ -26,55 +43,77 @@ export function codeEntries(
     return null;
   }
   return host === 'github'
-    ? (accounts.github.accounts?.map(({ login, active, state }) => ({
+    ? (accounts.github.accounts?.map(({ login, state }) => ({
         name: login,
         state,
         login: null,
-        active,
+        isDefault: sameLogin(login, defaultLogin(accounts)),
       })) ?? null)
     : (accounts.gitlab.servers?.map((server) => ({
         name: server.host,
         state: server.state,
         login: server.login,
-        active: false,
+        isDefault: false,
       })) ?? null);
 }
 
 /** A server that says in its own name that it is GitLab. */
 const NAMES_GITLAB = /(?:^|[.-])gitlab[.-]/u;
 
+/** Which of the two a repository's server is; null for one neither CLI is known to serve. */
+export function codeHostOf(
+  accounts: CodeAccountsDto | null,
+  server: string | null,
+): CodeHost | null {
+  return server === null
+    ? null
+    : server === 'github.com'
+      ? 'github'
+      : NAMES_GITLAB.test(server) ||
+          accounts?.gitlab.servers?.some((entry) => entry.host === server)
+        ? 'gitlab'
+        : null;
+}
+
 /**
  * What keeps a pull request from being opened on a repository's server: no
- * login there, or no CLI to hold one. Null on anything less certain: a server
- * neither CLI is known to serve, a list that was not read, a login GitHub did
- * not answer about.
+ * login there, no CLI to hold one, or one too old to use the account chosen.
+ * Null on anything less certain: a server neither CLI is known to serve, a list
+ * that was not read, a login GitHub did not answer about.
  */
 export function missingSignIn(
   accounts: CodeAccountsDto | null,
   server: string | null,
-): { host: CodeHost; why: 'signed-out' | 'cli-missing' } | null {
-  if (accounts === null || server === null) {
-    return null;
-  }
-  const host =
-    server === 'github.com'
-      ? 'github'
-      : NAMES_GITLAB.test(server) ||
-          accounts.gitlab.servers?.some((entry) => entry.host === server)
-        ? 'gitlab'
-        : null;
-  if (host === null) {
+  /** The GitHub account the project chose for itself. */
+  own: string | null,
+): {
+  host: CodeHost;
+  why: 'signed-out' | 'cli-missing' | 'cli-outdated';
+} | null {
+  const host = codeHostOf(accounts, server);
+  if (accounts === null || host === null) {
     return null;
   }
   if (accounts[host].tool.state === 'missing') {
     return { host, why: 'cli-missing' };
   }
+  if (
+    host === 'github' &&
+    accounts.github.tool.state === 'outdated' &&
+    (own ?? accounts.github.defaultLogin) !== null
+  ) {
+    return { host, why: 'cli-outdated' };
+  }
   const entries = codeEntries(accounts, host);
-  if (entries === null) {
+  if (
+    entries === null ||
+    (host === 'github' && own === null && accounts.github.defaultUnread)
+  ) {
     return null;
   }
-  const used = entries.find(({ name, active }) =>
-    host === 'github' ? active : name === server,
+  const wanted = host === 'github' ? (own ?? defaultLogin(accounts)) : server;
+  const used = entries.find(
+    ({ name }) => wanted !== null && sameLogin(name, wanted),
   );
   return used === undefined || used.state === 'signed-out'
     ? { host, why: 'signed-out' }

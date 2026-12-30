@@ -15,12 +15,16 @@
 
 import * as runtime from '../runtime';
 import type {
+  CodeAccessDto,
   CodeAccountsDto,
   CodeActionResultDto,
+  CodeDefaultAccountDto,
   CodeSignInSessionDto,
   CodeSignOutDto,
   CodeTokenSignInDto,
   CodeToolInstallDto,
+  ResolveCodeAccountsDto,
+  ResolvedCodeAccountsDto,
   StartCodeSignInDto,
 } from '../models/index';
 
@@ -32,8 +36,20 @@ export interface CodeAccountsApiInstallCodeToolRequest {
     tool: InstallCodeToolToolEnum;
 }
 
+export interface CodeAccountsApiReadCodeAccessRequest {
+    repository: string;
+}
+
 export interface CodeAccountsApiReadCodeSignInRequest {
     signInId: string;
+}
+
+export interface CodeAccountsApiResolveCodeAccountsRequest {
+    resolveCodeAccountsDto: ResolveCodeAccountsDto;
+}
+
+export interface CodeAccountsApiSetDefaultCodeAccountRequest {
+    codeDefaultAccountDto: CodeDefaultAccountDto;
 }
 
 export interface CodeAccountsApiSignInWithCodeTokenRequest {
@@ -183,6 +199,54 @@ export class CodeAccountsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async readCodeAccessRaw(requestParameters: CodeAccountsApiReadCodeAccessRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CodeAccessDto>> {
+        if (requestParameters['repository'] == null) {
+            throw new runtime.RequiredError(
+                'repository',
+                'Required parameter "repository" was null or undefined when calling readCodeAccess().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['repository'] != null) {
+            queryParameters['repository'] = requestParameters['repository'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/code-accounts/access`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readCodeAccess(requestParameters: CodeAccountsApiReadCodeAccessRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CodeAccessDto> {
+        const response = await this.readCodeAccessRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async readCodeSignInRaw(requestParameters: CodeAccountsApiReadCodeSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CodeSignInSessionDto>> {
         if (requestParameters['signInId'] == null) {
             throw new runtime.RequiredError(
@@ -222,6 +286,100 @@ export class CodeAccountsApi extends runtime.BaseAPI {
      */
     async readCodeSignIn(requestParameters: CodeAccountsApiReadCodeSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CodeSignInSessionDto> {
         const response = await this.readCodeSignInRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async resolveCodeAccountsRaw(requestParameters: CodeAccountsApiResolveCodeAccountsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ResolvedCodeAccountsDto>> {
+        if (requestParameters['resolveCodeAccountsDto'] == null) {
+            throw new runtime.RequiredError(
+                'resolveCodeAccountsDto',
+                'Required parameter "resolveCodeAccountsDto" was null or undefined when calling resolveCodeAccounts().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/code-accounts/resolve`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['resolveCodeAccountsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async resolveCodeAccounts(requestParameters: CodeAccountsApiResolveCodeAccountsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ResolvedCodeAccountsDto> {
+        const response = await this.resolveCodeAccountsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setDefaultCodeAccountRaw(requestParameters: CodeAccountsApiSetDefaultCodeAccountRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CodeAccountsDto>> {
+        if (requestParameters['codeDefaultAccountDto'] == null) {
+            throw new runtime.RequiredError(
+                'codeDefaultAccountDto',
+                'Required parameter "codeDefaultAccountDto" was null or undefined when calling setDefaultCodeAccount().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/code-accounts/default`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['codeDefaultAccountDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setDefaultCodeAccount(requestParameters: CodeAccountsApiSetDefaultCodeAccountRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CodeAccountsDto> {
+        const response = await this.setDefaultCodeAccountRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

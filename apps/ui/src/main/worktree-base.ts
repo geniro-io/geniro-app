@@ -1,5 +1,12 @@
 import { spawn } from 'node:child_process';
 
+import {
+  ACCOUNT_UNKNOWN,
+  ACCOUNT_UNKNOWN_REASON,
+  type AccountEnv,
+  folderAccount,
+  withAccount,
+} from './code-account-env';
 import { defaultRemoteBranch, git } from './git-changes';
 import { gitFailureLine } from './git-failure';
 import { READ_CONFIG, SAFE_CONFIG } from './git-safe-config';
@@ -31,9 +38,9 @@ async function read(folder: string, args: string[]): Promise<string | null> {
 }
 
 /** Asks for no password: neither in a terminal, nor in a window of a helper. */
-function fetchEnv(): NodeJS.ProcessEnv {
+function fetchEnv(account: AccountEnv): NodeJS.ProcessEnv {
   return {
-    ...process.env,
+    ...withAccount(process.env, account),
     GIT_TERMINAL_PROMPT: '0',
     GIT_ASKPASS: '',
     SSH_ASKPASS_REQUIRE: 'never',
@@ -41,7 +48,21 @@ function fetchEnv(): NodeJS.ProcessEnv {
   };
 }
 
-function fetchBranch(folder: string, branch: string): Promise<string | null> {
+async function fetchBranch(
+  folder: string,
+  branch: string,
+): Promise<string | null> {
+  const account = await folderAccount(folder);
+  return account === ACCOUNT_UNKNOWN
+    ? ACCOUNT_UNKNOWN_REASON
+    : fetchAs(account, folder, branch);
+}
+
+function fetchAs(
+  account: AccountEnv,
+  folder: string,
+  branch: string,
+): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawn(
       'git',
@@ -58,7 +79,7 @@ function fetchBranch(folder: string, branch: string): Promise<string | null> {
       ],
       {
         cwd: folder,
-        env: fetchEnv(),
+        env: fetchEnv(account),
         stdio: ['ignore', 'ignore', 'pipe'],
         // A group of its own: it has no terminal for ssh to ask in, and ssh ends with it.
         detached: true,

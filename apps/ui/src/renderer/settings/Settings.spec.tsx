@@ -2573,7 +2573,7 @@ describe('Settings — sections', () => {
       ),
     ].map((button) => button.dataset.section);
 
-  it('lists the sixteen sections in the nav’s order', async () => {
+  it('lists the seventeen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
@@ -2584,6 +2584,7 @@ describe('Settings — sections', () => {
       'system-analysis',
       'changelog',
       'agents',
+      'code-accounts',
       'instructions',
       'fast-actions',
       'plugins',

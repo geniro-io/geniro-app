@@ -13,6 +13,12 @@ import {
   pullRequestRepositoryKey,
 } from '../shared/pull-request-ref';
 import {
+  ACCOUNT_UNKNOWN,
+  ACCOUNT_UNKNOWN_REASON,
+  pullRequestAccounts,
+  type ResolvedAccount,
+} from './code-account-env';
+import {
   githubMergeAnswer,
   githubMergeArgs,
   readGithubMerge,
@@ -45,6 +51,7 @@ export interface PullRequestMergerDeps {
   rememberMethod: (repository: string, method: PullRequestMergeMethod) => void;
   log: (message: string) => void;
   cli?: typeof mergeCliOf;
+  account?: (url: string) => Promise<ResolvedAccount>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -85,7 +92,11 @@ export class PullRequestMerger {
     if (this.running.has(key) || this.awaited.has(key)) {
       return { unavailable: 'Geniro is already merging it.' };
     }
-    const cli = (this.deps.cli ?? mergeCliOf)(parsed.kind);
+    const account = await this.accountOf(parsed.kind, ref.url);
+    if (account === ACCOUNT_UNKNOWN) {
+      return { unavailable: `${ACCOUNT_UNKNOWN_REASON}.` };
+    }
+    const cli = (this.deps.cli ?? mergeCliOf)(parsed.kind, account);
     if ('missing' in cli) {
       return { unavailable: `${cli.missing} is not installed on this Mac.` };
     }
@@ -131,7 +142,11 @@ export class PullRequestMerger {
     if (skipReview && ref.kind !== 'github') {
       return refused('blocked', 'GitLab lets nobody merge past a review');
     }
-    const cli = (this.deps.cli ?? mergeCliOf)(ref.kind);
+    const account = await this.accountOf(ref.kind, request.ref.url);
+    if (account === ACCOUNT_UNKNOWN) {
+      return refused('failed', ACCOUNT_UNKNOWN_REASON);
+    }
+    const cli = (this.deps.cli ?? mergeCliOf)(ref.kind, account);
     if ('missing' in cli) {
       return refused('failed', `${cli.missing} is not installed on this Mac`);
     }
@@ -224,6 +239,20 @@ export class PullRequestMerger {
       return { status: 'unknown' };
     }
     return refusalOf(answer, after, headSha);
+  }
+
+  /** A merge is made as the account its thread's project uses now, or not at all. */
+  private async accountOf(
+    kind: ParsedPullRequestRef['kind'],
+    url: string,
+  ): Promise<ResolvedAccount> {
+    if (kind !== 'github') {
+      return null;
+    }
+    const ask =
+      this.deps.account ??
+      (async (asked) => (await pullRequestAccounts('project', [asked]))[0]);
+    return (await ask(url)) ?? null;
   }
 
   private look(

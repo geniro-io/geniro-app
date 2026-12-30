@@ -1,5 +1,5 @@
 ---
-description: Run processes — the run tag, attribution, usage readout, reaper and sweeps, idle reap, left commands, resource alerts
+description: Run processes — the run tag, attribution, usage readout, reaper and sweeps, idle reap, left commands, resource alerts, a project's GitHub account
 paths:
   - "apps/daemon/src/v1/agents/**/run-process*"
   - "apps/daemon/src/v1/agents/**/run-idle-reap*"
@@ -9,6 +9,8 @@ paths:
   - "apps/daemon/src/v1/agents/**/stranded-*"
   - "apps/daemon/src/v1/agents/**/kill-tree*"
   - "apps/daemon/src/v1/agents/**/child-*"
+  - "apps/daemon/src/v1/agents/**/code-account*"
+  - "apps/daemon/src/v1/code-accounts/services/github-account*"
   - "apps/daemon/src/v1/agents/**/run-ps*"
   - "apps/daemon/src/v1/agents/**/managed-*"
   - "apps/daemon/src/v1/agents/**/action-command*"
@@ -61,6 +63,16 @@ paths:
 - It refuses PID 1, 0 or -1, more than `KILL_GUARD_TARGET_LIMIT` targets in one call, and a process of macOS's own — launchd's job by structure (parent PID 1, leading its group) running from a system folder, never by name. `pkill` and `killall` are refused outright: an agent lists with `pgrep` and kills the PIDs it checked. A table that cannot be read lets the call through (a sandbox refuses `ps`).
 - It is a backstop, not containment: `builtin kill`, an absolute `/bin/kill`, `/bin/sh`, an interactive bash, `zsh -f`, `sudo kill` and other languages' kill calls pass it. The user's own ZDOTDIR and BASH_ENV ride `__GENIRO_USER_*`; a guard never chains to another guard.
 - Its specs use a recorder in place of both kills and a stub `ps`; never let a test reach a real kill.
+
+## GitHub account
+
+- A project's GitHub account (`Project.githubAccount`, else the default in `code-accounts/accounts.json`) reaches a process only as env (`codeAccountEnv`): `GH_CONFIG_DIR` at a folder that names the account, empty `GH_TOKEN` and `GITHUB_TOKEN`, and one more `GIT_CONFIG_*` entry including a gitconfig whose credential helper is that `gh`. No token is in the folder: `gh` finds it in the Keychain by the name. The user's `~/.config/gh`, global git config and active account are never written.
+- With no account chosen, not one variable changes, however many accounts there are.
+- **It fails closed.** `gh` answers for a user without a token with the ACTIVE account's, so an account that is signed out, or a `gh` too old or missing, gets a folder with a token GitHub refuses, and a warning row says why, once for each reason. A choice that cannot be read, or a folder that cannot be written, refuses the start; Settings then still lists the accounts and asks for the default again. Never fall back to the active account.
+- The folder is written anew before every turn and every process (`CodeAccountService`); a changed choice reaches a run with its next message, and closes nothing now.
+- Every place that starts a process for a project asks `CodeAccountService`: agents, team members, `sh.run`, command buttons, monitors, goal checks, plugins and the handoff's terminal command. A new one does too. The user's own terminal tabs do not.
+- The kill guard's shell files put these variables back after the user's own startup files, which may export a `GH_TOKEN`.
+- Not covered: an SSH host alias, a token inside a remote's address, and a user's own `insteadOf` rule longer than the first letter of an owner.
 
 ## Commit marking
 

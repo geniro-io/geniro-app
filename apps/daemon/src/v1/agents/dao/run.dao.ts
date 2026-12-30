@@ -83,6 +83,15 @@ interface AnalysisFactsDatabase {
   };
 }
 
+const PROJECT_COLUMNS = [
+  'id',
+  'projectId',
+  'projectSource',
+  'taskId',
+  'cwd',
+] as const;
+type RunProjectRow = Pick<Run, (typeof PROJECT_COLUMNS)[number]>;
+
 @Injectable()
 export class RunDao extends BaseDao<Run> {
   constructor(em: EntityManager) {
@@ -1560,6 +1569,40 @@ export class RunDao extends BaseDao<Run> {
       },
     );
     return pullRequestsByRun(rows);
+  }
+
+  /** The newest thread that recorded the GitHub pull request at `path` (`owner/name/pull/12`). */
+  async newestNamingPullRequest(
+    path: string,
+    txEm?: EntityManager,
+  ): Promise<RunProjectRow | null> {
+    const address = `github.com/${path}"`.toLowerCase();
+    const rows = await this.getRepo(txEm).find(
+      { pullRequests: { $like: `%${address}%` } },
+      {
+        fields: [...PROJECT_COLUMNS, 'pullRequests'],
+        orderBy: { createdAt: 'desc' },
+        limit: 20,
+        disableIdentityMap: true,
+      },
+    );
+    // A `_` in a repository's name matches any character in the search above.
+    return (
+      rows.find(({ pullRequests }) =>
+        pullRequests?.toLowerCase().includes(address),
+      ) ?? null
+    );
+  }
+
+  /** What a run's project is read from, without the team copies beside it. */
+  async projectColumnsOf(
+    id: string,
+    txEm?: EntityManager,
+  ): Promise<RunProjectRow | null> {
+    return this.getRepo(txEm).findOne(
+      { id },
+      { fields: PROJECT_COLUMNS, disableIdentityMap: true },
+    );
   }
 
   async boardFactsOf(

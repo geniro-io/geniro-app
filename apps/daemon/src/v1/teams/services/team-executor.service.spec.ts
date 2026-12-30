@@ -128,6 +128,7 @@ import type { ChatService } from '../../agents/services/chat.service';
 import { ChatActionsService } from '../../agents/services/chat-actions.service';
 import { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
 import type { ChatUploadStoreService } from '../../agents/services/chat-upload-store.service';
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
   COMMAND_END_WAKE_BATCH_MS,
@@ -1688,6 +1689,8 @@ function setup(
     commitAttribution?: CommitAttributionService;
     /** The settings the app pushed, when a test limits or watches them. */
     appSettings?: AppSettingsSnapshotService;
+    /** The GitHub account the run's project acts as, when a test chooses one. */
+    codeAccounts?: CodeAccountService;
     hostCallWaits?: HostCallWaits;
     goalChecks?: GoalCheckService;
     answerOutbox?: AnswerOutbox;
@@ -2368,6 +2371,7 @@ function setup(
     undefined,
     undefined,
     opts.appSettings,
+    opts.codeAccounts,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -35651,6 +35655,27 @@ describe('commit marking', () => {
     expect(claude.starts[1]!.input.env).toEqual({
       __GENIRO_COMMIT_TRAILERS:
         'Co-authored-by: Peter Parker (Dev Team) <helper.dev-team@agents.geniro.invalid>',
+    });
+  });
+
+  it("starts every member as the project's GitHub account beside its own commit identity", async () => {
+    const { service, claude } = setup(4870, {
+      commitAttribution: commitsOf('coauthor').service,
+      codeAccounts: {
+        ofRun: async () => ({
+          login: 'work',
+          folder: '/data/work',
+          problem: null,
+        }),
+        warningFor: () => null,
+      } as unknown as CodeAccountService,
+    });
+    await service.startRun({ slug: 'dev-team', team, cwd: dir, prompt: 'go' });
+    await drain();
+    expect(claude.starts[0]!.input.env).toMatchObject({
+      __GENIRO_COMMIT_TRAILERS: expect.stringContaining('Tony Stark'),
+      GH_CONFIG_DIR: '/data/work',
+      GITHUB_TOKEN: '',
     });
   });
 

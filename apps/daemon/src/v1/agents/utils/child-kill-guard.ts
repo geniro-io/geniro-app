@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { Logger } from '@nestjs/common';
 
+import { CODE_ACCOUNT_FOLDER_ENV, CODE_ACCOUNT_KEYS } from './code-account-env';
 import { COMMIT_TRAILERS_ENV } from './commit-identity';
 import { MACOS_CORE_ROOTS } from './macos-system-roots';
 
@@ -282,6 +283,21 @@ function gitFunction(dir: string): string {
   return `if [ -n "$${'{'}${COMMIT_TRAILERS_ENV}:-}" ]; then function git { ${shellWord(join(dir, BIN_DIR, 'git'))} "$@"; }; fi`;
 }
 
+/**
+ * Runs `source`, the user's own startup file, and puts back what it changed of
+ * a chosen GitHub account: an `export GH_TOKEN=…` in it would otherwise move
+ * the agent to another account. A shell with no account chosen keeps it all.
+ */
+function keepingCodeAccount(source: string): string[] {
+  const names = CODE_ACCOUNT_KEYS.map((key) => `__geniro_${key}`);
+  return [
+    ...CODE_ACCOUNT_KEYS.map((key) => `  __geniro_${key}="${'${'}${key}-}"`),
+    source,
+    `  if [ -n "${'${'}${CODE_ACCOUNT_FOLDER_ENV}:-}" ]; then export ${CODE_ACCOUNT_KEYS.map((key) => `${key}="$__geniro_${key}"`).join(' ')}; fi`,
+    `  unset ${names.join(' ')}`,
+  ];
+}
+
 function killFunction(dir: string, kills: KillGuardKills): string {
   return `function kill { ${shellWord(join(dir, CHECK_FILE))} "$@" || return 1; ${kills.builtin.map(shellWord).join(' ')} "$@"; }`;
 }
@@ -305,7 +321,7 @@ function zshStartup(dir: string, name: string): string {
     `if [[ -e "$__geniro_user/${marker}" ]]; then __geniro_user="$HOME"; fi`,
     `if [[ -r "$__geniro_user/${name}" ]]; then`,
     '  ZDOTDIR="$__geniro_user"',
-    `  source "$__geniro_user/${name}"`,
+    ...keepingCodeAccount(`  source "$__geniro_user/${name}"`),
     `  if [[ "$ZDOTDIR" != "$__geniro_user" && ! -e "$ZDOTDIR/${marker}" ]]; then export ${KILL_GUARD_USER_ZDOTDIR_ENV}="$ZDOTDIR"; fi`,
     'fi',
     'ZDOTDIR="$__geniro_guard"',
@@ -320,7 +336,7 @@ function bashEnv(dir: string, kills: KillGuardKills): string {
   const user = KILL_GUARD_USER_BASH_ENV_ENV;
   return [
     `if [ -n "${'${'}${user}:-}" ] && [ -r "$${user}" ] && [ ! -e "${'${'}${user}%/*}/${KILL_GUARD_MARKER_FILE}" ]; then`,
-    `  . "$${user}"`,
+    ...keepingCodeAccount(`  . "$${user}"`),
     'fi',
     `case "$PATH:" in ${bin}:*) ;; *) PATH=${bin}:"$PATH" ;; esac`,
     'unalias kill 2>/dev/null',

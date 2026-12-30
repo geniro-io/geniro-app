@@ -24,14 +24,18 @@ function repository(remote?: string, name = 'origin'): void {
 
 describe('where a project keeps its code', () => {
   it.each([
-    ['https://github.com/acme/web.git', 'github.com'],
-    ['git@github.com:acme/web.git', 'github.com'],
-    ['ssh://git@ssh.github.com:443/acme/web.git', 'github.com'],
-    ['git@GitLab.acme.example:team/api.git', 'gitlab.acme.example'],
-    ['https://git.acme.example:8443/team/api.git', 'git.acme.example:8443'],
-  ])('reads the server of %s', async (address, host) => {
+    ['https://github.com/acme/web.git', 'github.com', 'acme/web'],
+    ['git@github.com:acme/web.git', 'github.com', 'acme/web'],
+    ['ssh://git@ssh.github.com:443/acme/web.git', 'github.com', 'acme/web'],
+    ['git@GitLab.acme.example:team/api.git', 'gitlab.acme.example', null],
+    ['https://git.acme.example:8443/team/api', 'git.acme.example:8443', null],
+  ])('reads the server of %s', async (address, host, name) => {
     repository(address);
-    expect(await readProjectCode(dir)).toEqual({ place: 'host', host });
+    expect(await readProjectCode(dir)).toEqual({
+      place: 'host',
+      host,
+      repository: name,
+    });
   });
 
   it('reads the one remote of a repository that has no origin', async () => {
@@ -41,7 +45,11 @@ describe('where a project keeps its code', () => {
 
   it('names no host a CLI could read as an option', async () => {
     repository('ssh://git@-oProxyCommand=x/team/api.git');
-    expect(await readProjectCode(dir)).toEqual({ place: 'host', host: null });
+    expect(await readProjectCode(dir)).toEqual({
+      place: 'host',
+      host: null,
+      repository: null,
+    });
   });
 
   it('keeps a password in the remote’s address to itself', async () => {

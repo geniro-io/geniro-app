@@ -200,4 +200,8 @@ export class Project extends TimestampsEntity {
   /** How team members mark commits in this project's runs; null inherits. */
   @Property({ type: 'string', nullable: true })
   commitAttribution: CommitAttributionMode | null = null;
+
+  /** The GitHub account its agents act as, by login; null: the one chosen in Settings. */
+  @Property({ type: 'string', nullable: true })
+  githubAccount: string | null = null;
 }

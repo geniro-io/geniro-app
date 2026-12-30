@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 
 import type { ProjectCode } from '../../shared/contracts';
 
-/** Where a folder's code lives; null until read, once for a folder. */
+/** What each folder last read as, so a page opened again draws the same rows at once. */
+const known = new Map<string, ProjectCode>();
+
+/** Where a folder's code lives; null until its first read. */
 export function useProjectCode(folder: string | null): ProjectCode | null {
   const [read, setRead] = useState<{
     folder: string;
@@ -18,6 +21,7 @@ export function useProjectCode(folder: string | null): ProjectCode | null {
       .readProjectCode(folder)
       .catch((): ProjectCode => ({ place: 'unread' }))
       .then((code) => {
+        known.set(folder, code);
         if (live) {
           setRead({ folder, code });
         }
@@ -26,5 +30,9 @@ export function useProjectCode(folder: string | null): ProjectCode | null {
       live = false;
     };
   }, [folder]);
-  return read?.folder === folder ? read.code : null;
+  return folder === null
+    ? null
+    : read?.folder === folder
+      ? read.code
+      : (known.get(folder) ?? null);
 }

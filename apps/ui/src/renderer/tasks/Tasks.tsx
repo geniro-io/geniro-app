@@ -1378,6 +1378,12 @@ export function Tasks({
         projectCreatesWorktree={runProject?.createWorktree ?? true}
         projectFolder={runProject?.folder ?? null}
         codeAccounts={apis?.codeAccounts ?? null}
+        projectGithubAccount={runProject?.githubAccount ?? null}
+        onChooseAccount={async (login) =>
+          runProject === null
+            ? null
+            : board.chooseGithubAccount(runProject.id, login)
+        }
         teams={teams}
         agents={agents}
         starting={runTaskId !== null && board.startingTaskIds.has(runTaskId)}

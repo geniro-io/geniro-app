@@ -12,6 +12,7 @@ import { claudeMcpOutputLimitChars } from '../../agents/adapters/claude/claude.c
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatGrants } from '../../agents/services/chat-grants';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import {
   CodeModeBroker,
   type CodeModeSink,
@@ -599,6 +600,7 @@ export class CodeModeService {
     @Optional() private readonly grants?: ChatGrants,
     @Optional() private readonly scriptWaits?: ScriptWaits,
     @Optional() private readonly runScripts?: RunScripts,
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {
     this.capabilities = [files, mcp, shell];
   }
@@ -1394,6 +1396,8 @@ export class CodeModeService {
       run: {
         runId: context.runId,
         callId: rowId,
+        env: async () =>
+          (await this.codeAccounts?.envOfRun(context.runId)) ?? {},
         processes: this.processes,
         signal: script.innerStop.signal,
       },

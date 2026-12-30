@@ -41,6 +41,10 @@ export class PullRequestFollow extends TimestampsEntity {
   @Property({ type: 'text' })
   url!: string;
 
+  /** The GitHub account chosen for its project when it was opened; null: `gh`'s own active one. */
+  @Property({ type: 'string', nullable: true })
+  account: string | null = null;
+
   /** When the agent opened it. */
   @Property({ type: 'string' })
   openedAt!: string;

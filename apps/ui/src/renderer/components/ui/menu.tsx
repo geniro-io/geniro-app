@@ -64,6 +64,8 @@ export interface MenuItem {
    * a path in it would take width from the label rather than sit under it.
    */
   subLabel?: string;
+  /** The second line says something the user should not miss. */
+  subTone?: 'attention';
   /**
    * An action rather than a choice — rendered without a checkmark column and
    * separated from the choices above it ("Choose folder…").
@@ -1211,7 +1213,12 @@ export function Menu({
                         {item.subLabel === undefined ? null : (
                           <span
                             data-slot="menu-item-sublabel"
-                            className="truncate text-[12px]/[16px] text-hint">
+                            className={cn(
+                              'truncate text-[12px]/[16px]',
+                              item.subTone === 'attention'
+                                ? 'text-attention'
+                                : 'text-hint',
+                            )}>
                             {item.subLabel}
                           </span>
                         )}

@@ -6,6 +6,7 @@ import type {
   PullRequestMergeRequest,
   PullRequestRef,
 } from '../shared/contracts';
+import type { AccountEnv, ResolvedAccount } from './code-account-env';
 import { PullRequestMerger } from './pull-request-merge';
 import type { CliResult } from './pull-requests';
 
@@ -255,6 +256,7 @@ function gitlabAnswer(state: GitlabState, args: readonly string[]): CliResult {
 const posted = vi.fn<(url: string, body: unknown) => void>();
 
 beforeEach(() => {
+  Object.assign(account, { now: null, used: [] });
   posted.mockReset();
   vi.stubGlobal(
     'fetch',
@@ -268,6 +270,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** Whose account the daemon names, and the ones the calls were made as. */
+const account: { now: ResolvedAccount; used: AccountEnv[] } = {
+  now: null,
+  used: [],
+};
 
 function merger(
   answer: (args: readonly string[]) => CliResult,
@@ -289,8 +297,12 @@ function merger(
       new Promise((resolve) => {
         waits.push(resolve);
       }),
-    cli: () => ({
-      run: async (args) => answer(args),
+    account: async () => account.now,
+    cli: (_kind, chosen) => ({
+      run: async (args) => {
+        account.used.push(chosen);
+        return answer(args);
+      },
       write: async (args) => {
         writes.push([...args]);
         return write(args);
@@ -384,6 +396,28 @@ describe('merging a pull request on GitHub', () => {
         },
       ),
     );
+  });
+
+  it('acts as the account of the project whose agent opened it, and not at all while the daemon does not say which', async () => {
+    const state = githubState();
+    const work = { GH_CONFIG_DIR: '/data/work' };
+    account.now = work;
+    const { instance, writes } = github(state, lands(state));
+    expect(await instance.merge(pressed())).toEqual({ status: 'merged' });
+    expect(account.used.every((used) => used === work)).toBe(true);
+    expect(writes).toHaveLength(1);
+
+    account.now = 'unknown';
+    const silent = github(githubState());
+    expect(await silent.instance.read(GITHUB)).toEqual({
+      unavailable:
+        'Geniro can’t tell which GitHub account to use here, try again.',
+    });
+    expect(await silent.instance.merge(pressed())).toMatchObject({
+      status: 'refused',
+      reason: 'failed',
+    });
+    expect(silent.writes).toEqual([]);
   });
 
   it('sends nothing for a commit that is no longer the head', async () => {

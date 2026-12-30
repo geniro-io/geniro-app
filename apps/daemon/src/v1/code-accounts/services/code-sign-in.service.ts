@@ -20,6 +20,7 @@ import {
 } from '../code-accounts.types';
 import { CodeAccountsService } from './code-accounts.service';
 import { CodeToolsService } from './code-tools.service';
+import { GithubAccountService } from './github-account.service';
 
 /** How long a start waits for the code before answering without it. */
 const CODE_WAIT_MS = 6_000;
@@ -60,6 +61,7 @@ export class CodeSignInService {
   constructor(
     private readonly tools: CodeToolsService,
     private readonly accounts: CodeAccountsService,
+    private readonly github: GithubAccountService,
   ) {}
 
   async start(target: StartCodeSignIn): Promise<CodeSignInSession> {
@@ -186,7 +188,12 @@ export class CodeSignInService {
       return;
     }
     if (host === 'github') {
-      await this.restoreActiveAccount(run);
+      const signedInAs = SIGNED_IN_AS.exec(run.output)?.groups?.login ?? null;
+      await this.restoreActiveAccount(run, signedInAs);
+      this.github.forgetAccess();
+      if (signedInAs !== null) {
+        await this.github.prepare(signedInAs);
+      }
     }
     this.end(run, 'done', null);
   }
@@ -197,8 +204,10 @@ export class CodeSignInService {
    * at once. One that GitHub is then known to refuse gives way to the new
    * account (user decision 2026-12-30): it would leave agents with no login.
    */
-  private async restoreActiveAccount(run: SignInRun): Promise<void> {
-    const signedInAs = SIGNED_IN_AS.exec(run.output)?.groups?.login ?? null;
+  private async restoreActiveAccount(
+    run: SignInRun,
+    signedInAs: string | null,
+  ): Promise<void> {
     const before =
       run.seenOnce !== null && run.seenOnce !== signedInAs
         ? run.seenOnce

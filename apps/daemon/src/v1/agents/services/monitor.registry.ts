@@ -196,7 +196,7 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
       registryKey: `monitor:${runId}:${id}`,
       commandLine: request.command,
       ...(request.cwd === undefined ? {} : { cwd: request.cwd }),
-      env: runTagEnv(runId, currentRunOwner()),
+      env: { ...request.env, ...runTagEnv(runId, currentRunOwner()) },
       timeoutMs: request.timeoutMs,
       processes: this.processes,
       onData: (chunk) => this.receive(monitor, chunk),

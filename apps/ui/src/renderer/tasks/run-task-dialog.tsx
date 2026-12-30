@@ -61,6 +61,8 @@ export function RunTaskDialog({
   teams = [],
   agents = [],
   codeAccounts = null,
+  projectGithubAccount = null,
+  onChooseAccount = async () => null,
 }: {
   open: boolean;
   /** The card being run, or null while none is. */
@@ -90,6 +92,10 @@ export function RunTaskDialog({
   agents?: readonly SavedAgentWire[];
   /** Where the sign-in at the task's code host is read and made. */
   codeAccounts?: CodeAccountsClient | null;
+  /** The GitHub account the project's agents work under; null for the default one. */
+  projectGithubAccount?: string | null;
+  /** Chooses another for the project; answers what refused it, null once saved. */
+  onChooseAccount?: (login: string) => Promise<string | null>;
 }): React.JSX.Element {
   const prompt = useOwnLiveValue('');
   const identities = useContext(AgentIdentityContext);
@@ -155,6 +161,7 @@ export function RunTaskDialog({
     codeAccounts,
     open && task !== null && !leavesNoPullRequest(found) ? where : null,
     refusedHere || uncheckedWhy !== null || checking,
+    { own: projectGithubAccount, choose: onChooseAccount },
   );
 
   const run = async (): Promise<void> => {
@@ -250,6 +257,7 @@ export function RunTaskDialog({
           className={cn(
             'flex shrink-0 flex-col gap-[6px] overflow-y-auto text-[12px] leading-[17px] *:shrink-0',
             expectsCheckout ? 'h-[108px] max-sm:h-[125px]' : 'h-[51px]',
+            signIn.steps !== null && 'empty:hidden',
           )}>
           {refusedHere ? <NoticeError>{refusal ?? error}</NoticeError> : null}
           {uncheckedWhy === null ? null : (

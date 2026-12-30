@@ -42,7 +42,7 @@ const GH_WITH_ACCOUNTS = [2, 75] as const;
 export type CodeToolRunOptions = Partial<
   Pick<
     Parameters<CodeCommandRunner>[0],
-    'stdin' | 'timeoutMs' | 'signal' | 'onOutput'
+    'stdin' | 'timeoutMs' | 'signal' | 'onOutput' | 'discardStdout' | 'env'
   >
 >;
 
@@ -75,7 +75,7 @@ export class CodeToolsService {
       label: `code-accounts:${tool}`,
       command: binary,
       args,
-      env: STORED_LOGINS_ONLY,
+      env: { ...STORED_LOGINS_ONLY, ...options.env },
     });
   }
 
@@ -84,7 +84,7 @@ export class CodeToolsService {
       state:
         this.find(tool) === null
           ? 'missing'
-          : tool === 'gh' && (await this.ghIsOld())
+          : tool === 'gh' && (await this.ghKnowsAccounts()) === false
             ? 'outdated'
             : 'ready',
       canInstall: this.find('brew') !== null,
@@ -144,20 +144,21 @@ export class CodeToolsService {
     this.installs.delete(tool);
   }
 
-  private async ghIsOld(): Promise<boolean> {
+  /** Whether `gh` reads an account's own token by its name; null when its version cannot be told. */
+  async ghKnowsAccounts(): Promise<boolean | null> {
     const { stdout } = await this.run('gh', ['--version']);
     const version = /\bversion (\d+)\.(\d+)/u.exec(stdout);
     if (version === null) {
-      return false;
+      return null;
     }
     const [major, minor] = [Number(version[1]), Number(version[2])];
     return (
-      major < GH_WITH_ACCOUNTS[0] ||
-      (major === GH_WITH_ACCOUNTS[0] && minor < GH_WITH_ACCOUNTS[1])
+      major > GH_WITH_ACCOUNTS[0] ||
+      (major === GH_WITH_ACCOUNTS[0] && minor >= GH_WITH_ACCOUNTS[1])
     );
   }
 
-  private find(program: CodeToolName | 'brew'): string | null {
+  find(program: CodeToolName | 'brew'): string | null {
     return executableOnPath(
       program,
       [process.env.PATH ?? '', ...HOMEBREW_DIRS].join(delimiter),

@@ -21,6 +21,8 @@ export type CodeAccountsClient = Pick<
   | 'cancelCodeSignIn'
   | 'signInWithCodeToken'
   | 'signOutCodeAccount'
+  | 'setDefaultCodeAccount'
+  | 'readCodeAccess'
 >;
 
 /** The CLI that keeps each host's logins. */

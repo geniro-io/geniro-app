@@ -5,6 +5,7 @@ import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { ChatGrants } from '../../agents/services/chat-grants';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import {
   CodeModeBroker,
   type CodeModeCallerPolicy,
@@ -49,6 +50,7 @@ export class GoalCommandPolicy implements CheckStartRules {
     private readonly em: EntityManager,
     private readonly adapters: AgentAdapterRegistry,
     @Optional() private readonly grants?: ChatGrants,
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {
     checks.useRules(this);
   }
@@ -212,6 +214,7 @@ export class GoalCommandPolicy implements CheckStartRules {
       run: {
         ...run,
         callId: `goal-check:${run.callId}`,
+        env: async () => (await this.codeAccounts?.envOfRun(run.runId)) ?? {},
         processes: this.processes,
       },
     });

@@ -33,6 +33,7 @@ import {
   withChildKillGuard,
   writeKillGuard,
 } from './child-kill-guard';
+import { codeAccountEnv } from './code-account-env';
 import { commandShellLine } from './command-shell';
 
 // Every kill these specs let through lands in a recorder: the guard is
@@ -570,6 +571,39 @@ describe("the user's own startup files", () => {
       'guarded',
     ]);
   });
+
+  it.each(['zsh', 'bash'] as const)(
+    "keeps the project's GitHub account when the user's own %s files export another token",
+    (kind) => {
+      const exports =
+        'export GH_TOKEN=theirs GITHUB_TOKEN=theirs GH_CONFIG_DIR=/theirs\n';
+      writeFileSync(join(home, '.zshenv'), exports);
+      writeFileSync(join(home, 'bash-token-env'), exports);
+      const shown = (account: Record<string, string>): string =>
+        run(
+          kind,
+          'printf "%s|%s|%s" "$GH_CONFIG_DIR" "$GH_TOKEN" "$GITHUB_TOKEN"',
+          {
+            env: guardedEnv({
+              BASH_ENV: join(home, 'bash-token-env'),
+              ...account,
+            }),
+            safe: false,
+          },
+        ).stdout;
+      try {
+        expect(shown(codeAccountEnv({ folder: '/data/work' }, {}))).toBe(
+          '/data/work||',
+        );
+        expect(shown({})).toBe('/theirs|theirs|theirs');
+      } finally {
+        writeFileSync(
+          join(home, '.zshenv'),
+          'export SEEN_ZDOTDIR="$ZDOTDIR"\nexport FROM_USER_ZSHENV=1\n',
+        );
+      }
+    },
+  );
 
   it("follows a ZDOTDIR the user's .zshenv moves to", () => {
     writeFileSync(join(home, '.zshenv'), `export ZDOTDIR='${userConfig}'\n`);

@@ -36,6 +36,12 @@ import {
 import { FETCH_TIMEOUT_MS } from './worktree-base';
 import { prepareFireWorktree, prepareWorktree } from './worktree-service';
 
+vi.mock('./code-account-env', async (importOriginal) =>
+  (await import('./__tests__/fake-code-accounts')).fakeCodeAccounts(
+    importOriginal,
+  ),
+);
+
 let root: string;
 /** The server's own copy, where other people's work lands. */
 let server: string;

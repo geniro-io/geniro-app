@@ -2087,6 +2087,32 @@ describe('a plain question', () => {
     expect(answer.usage!.costUsd).toBeGreaterThan(0);
   });
 
+  it('estimates an answer at the price of the speed tier it was asked at', async () => {
+    const prices = {
+      priceOf: () => ({
+        input: 2,
+        output: 10,
+        cacheRead: 1,
+        cacheWrite: null,
+        tiers: [],
+        contextTokens: null,
+      }),
+    };
+    const costOf = async (modelParameters?: Record<string, string>) => {
+      const { groupSpawnFn } = oneshotSpawn(stdout);
+      const { usage } = await adapterWith({ groupSpawnFn, prices }).askPlain({
+        ...ask,
+        modelParameters,
+      });
+      return usage!.estimatedCostUsd!;
+    };
+
+    const standard = await costOf();
+    expect(await costOf({ service_tier: 'priority' })).toBeGreaterThan(
+      standard,
+    );
+  });
+
   it('leaves an unpriced model without a cost, and a failed turn without an answer', async () => {
     const unpriced = oneshotSpawn(stdout);
     const answer = await adapterWith({

@@ -345,7 +345,6 @@ export function daemon(profileId = PROFILE) {
       tool.folder,
       new ProcessRegistry(),
     ),
-    api,
     connection,
     events,
   );
@@ -366,6 +365,7 @@ export function daemon(profileId = PROFILE) {
     ports,
     threads,
     runs,
+    items,
     replies,
     outsideReplies,
     connections,

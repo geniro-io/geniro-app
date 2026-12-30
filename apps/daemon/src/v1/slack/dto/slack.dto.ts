@@ -20,6 +20,14 @@ export class SlackCodeDto extends createZodDto(z.object({ code: z.string() })) {
   static readonly hidesInput = true;
 }
 
+export class SlackSignOutDto extends createZodDto(
+  z.object({
+    again: z
+      .boolean()
+      .describe('Ask Slack once more; false deletes the sign-in and goes on'),
+  }),
+) {}
+
 export class SlackChannelsDto extends createZodDto(
   z.object({ channels: z.array(SlackChannelSchema) }),
 ) {}

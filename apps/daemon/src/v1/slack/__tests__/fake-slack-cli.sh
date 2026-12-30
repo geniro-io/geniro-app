@@ -4,7 +4,11 @@
 here=$(dirname "$0")
 mode=$(cat "$here/mode" 2>/dev/null)
 printf '%s\n' "$*" >>"$here/calls"
-env >"$here/env"
+# Only what a test asks about: the rest of the environment may hold anybody's secrets.
+{
+  printf 'HOME=%s\nSLACK_DISABLE_TELEMETRY=%s\nSLACK_SKIP_UPDATE=%s\n' "$HOME" "$SLACK_DISABLE_TELEMETRY" "$SLACK_SKIP_UPDATE"
+  printf 'app token given: %s\nbot token given: %s\n' "${SLACK_APP_TOKEN:+yes}." "${SLACK_BOT_TOKEN:+yes}."
+} >"$here/env"
 config=
 before=
 for word in "$@"; do
@@ -29,7 +33,7 @@ case "$1 $2" in
   # A code sent before Confirm was pressed: the tool ends well and signs nobody in.
   [ "$5" = notready1 ] && exit 0
   [ "$5" = eXaMpLe1 ] || fail 'The challenge code is invalid' invalid_challenge
-  printf '{"T1":{"token":"xoxe.xoxp-1-signin"}}' >"$config/credentials.json"
+  printf '{"T1":{"token":"xoxe.xoxp-1-signin","refresh_token":"xoxe-1-signin","exp":4070908800}}' >"$config/credentials.json"
   printf "\n🔑 You've successfully authenticated!\n"
   ;;
 'auth list')
@@ -45,7 +49,7 @@ case "$1 $2" in
   printf '{"apps":{"T1":{"app_id":"A1","team_id":"T1"}}}' >.slack/apps.json
   printf '\n🏠 App Install\n   Installing "Geniro" app to "Acme"\n'
   [ -f "$here/hold" ] && sleep "$(cat "$here/hold")"
-  [ "$mode" = refused ] && fail 'You may not install this' restricted_action
+  [ "${mode#refused}" != "$mode" ] && fail 'You may not install this' restricted_action
   if [ "$mode" = approval ]; then
     printf '\n🔔 Your request to install the app is pending\n'
     exit 0
@@ -58,7 +62,7 @@ case "$1 $2" in
   "$SHELL" -c "$hook" | tee -a "$config/logs.txt"
   ;;
 'logout --all')
-  [ "$mode" = unrevoked ] && fail 'HTTP request failed' http_request_failed
+  [ "${mode%unrevoked}" != "$mode" ] && fail 'HTTP request failed' http_request_failed
   cp -R "$config/.." "$here/left"
   printf '{}' >"$config/credentials.json"
   touch "$here/signed-out"

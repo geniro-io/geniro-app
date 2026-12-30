@@ -17,6 +17,7 @@ import {
   ask,
   chatFromSlack,
   connected,
+  type Daemon,
   daemon,
   diesAfter,
   dueStart,
@@ -267,6 +268,161 @@ describe('S1: words on their way out', () => {
     built.ports.open(next);
     expect(await told).toBeNull();
     expect(next.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('what shows that the chat works, when Slack is cut off', () => {
+  const step = async (built: Daemon, runId: string): Promise<void> => {
+    await row(runId, 'task_list', {
+      mode: 'snapshot',
+      tasks: [{ id: '1', title: 'Read the salaries', status: 'in_progress' }],
+    });
+    built.bus.publish({ runId, item: { kind: 'task_list' } } as never);
+  };
+
+  it('writes no steps to Slack after Disconnect was done', async () => {
+    const built = await ready();
+    const { runId } = await chatFromSlack(built);
+    await quiet();
+    const reading = held(built.items, 'ownFlowRows', true);
+    await step(built, runId);
+    await reading.reached();
+    await built.connection.disconnect();
+    const asked = new Map(slack.asked);
+    reading.release();
+    await quiet();
+    await quiet();
+    expect(slack.asked).toEqual(asked);
+    expect(JSON.stringify(slack.messages)).not.toContain('salaries');
+  });
+
+  it('writes no steps to the thread of the owner before once somebody else is the owner', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    await quiet();
+    const reading = held(built.items, 'ownFlowRows', true);
+    await step(built, runId);
+    await reading.reached();
+    const { code } = await built.connection.issueCode();
+    slack.write(STRANGER, code!.value, { channel: 'D2' });
+    await vi.waitFor(async () => {
+      expect((await built.connection.status()).owner?.userId).toBe(STRANGER);
+    });
+    reading.release();
+    await quiet();
+    await quiet();
+    expect(shownIn(ts).join()).not.toContain('salaries');
+  });
+
+  it('sends nothing more with the token of a connection that was cut, whoever still holds it', async () => {
+    const built = await ready();
+    const port = built.ports.of('slack')!;
+    await built.connection.disconnect();
+    const asked = new Map(slack.asked);
+    const thread = { placeId: 'D1', rootId: '1' };
+    for (const call of [
+      port.post(thread, { kind: 'note', text: 'late' }),
+      port.setState(thread, 'working'),
+      port.mark(thread, '1', 'seen', true),
+      port.remarks(thread, { after: null, before: '2' }),
+    ]) {
+      await expect(call).rejects.toMatchObject({ passing: true });
+    }
+    expect(slack.asked).toEqual(asked);
+  });
+});
+
+describe('Stop that waits its turn', () => {
+  const stops = [
+    ['Slack’s own Stop', false],
+    ['the button in its place', true],
+  ] as const;
+
+  async function working(button: boolean) {
+    const built = await ready();
+    if (button) {
+      slack.refusals.set('agents.sessions.setStatus', 'feature_disabled');
+    }
+    const { ts } = slack.write(OWNER, 'fix the login');
+    const { startId } = await dueStart(built);
+    const { runId } = await built.chats.start(startId, START);
+    const sign = button ? await said('Working…') : null;
+    return {
+      built,
+      runId,
+      ts,
+      stop: () =>
+        sign === null
+          ? slack.pressStop(OWNER, ts)
+          : slack.press(OWNER, sign, 'geniro:stop'),
+    };
+  }
+
+  it.each(stops)(
+    'does nothing by %s once Disconnect began',
+    async (_, button) => {
+      const { built, stop } = await working(button);
+      const passing = held(built.triggers, 'ofThread', true);
+      const cutting = held(built.secrets, 'delete');
+      stop();
+      await passing.reached();
+      const cut = built.connection.disconnect();
+      await cutting.reached();
+      passing.release();
+      await quiet();
+      await quiet();
+      expect(built.cancel).not.toHaveBeenCalled();
+      cutting.release();
+      await cut;
+    },
+  );
+
+  it.each(stops)(
+    'does nothing by %s at a place that was switched off, and says so',
+    async (_, button) => {
+      const { built, runId, stop } = await working(button);
+      const [place] = await built.triggers.list();
+      await built.triggers.update(place!.id, { enabled: false });
+      stop();
+      await said('was switched off');
+      await quiet();
+      expect(built.cancel).not.toHaveBeenCalled();
+      expect((await built.runs.getById(runId))?.status).toBe('running');
+    },
+  );
+});
+
+describe('a new owner who could not be saved', () => {
+  it('leaves the one before with their threads, and the code still good', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    const { respond } = ask(built, runId);
+    announce(built, runId);
+    const card = { ...(await said('pnpm test')) };
+    const { code } = await built.connection.issueCode();
+    const db = orm.em.getConnection();
+    await db.execute(
+      "create trigger full_disk before insert on trigger_owners begin select raise(abort, 'disk is full'); end",
+    );
+    slack.write(STRANGER, code!.value, { channel: 'D2' });
+    await quiet();
+    await quiet();
+    const status = await built.connection.status();
+    expect(status.owner?.userId).toBe(OWNER);
+    expect(status.code?.value).toBe(code!.value);
+    expect(await orm.em.fork().count(TriggerThread, {})).toBe(1);
+    expect(shownIn(ts).join()).not.toContain('Answer this one in Geniro');
+    slack.press(OWNER, card, 'geniro:allow');
+    await vi.waitFor(() => {
+      expect(respond).toHaveBeenCalledOnce();
+    });
+
+    await db.execute('drop trigger full_disk');
+    slack.write(STRANGER, code!.value, { channel: 'D2' });
+    await vi.waitFor(async () => {
+      expect((await built.connection.status()).owner?.userId).toBe(STRANGER);
+    });
+    expect(await orm.em.fork().count(TriggerThread, {})).toBe(0);
   });
 });
 
@@ -841,7 +997,7 @@ describe('N4: two calls Slack holds back at once', () => {
         }),
     );
     const port = new SlackPort(
-      { post: call, update: call } as unknown as SlackApiClient,
+      { post: call } as unknown as SlackApiClient,
       'T1',
       'UBOT',
       'xoxb-any',
@@ -849,7 +1005,7 @@ describe('N4: two calls Slack holds back at once', () => {
     );
     const thread = { placeId: 'D1', rootId: '1' };
     const note = { kind: 'note', text: 'hello' } as const;
-    const both = [port.post(thread, note), port.update(thread, '2', note)];
+    const both = [port.post(thread, note), port.post(thread, note)];
     answers[0]!(new SlackApiError('ratelimited', true, HOUR_MS));
     answers[1]!(new SlackApiError('ratelimited', true, 0));
     await Promise.allSettled(both);

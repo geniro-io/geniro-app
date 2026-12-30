@@ -36,8 +36,9 @@ const REACTION_OF: Record<TriggerMark, string> = {
 /** Where a chat's answers go: always the thread they were asked for in. */
 export class SlackPort implements TriggerPort {
   readonly source = 'slack';
-  /** Until when Slack asked not to be called, by {@link Date.now}. */
-  private waitUntil = 0;
+  /** Until when Slack asked not to be called, by {@link Date.now}: it limits each method on its own, and posts by the channel. */
+  private readonly waits = new Map<string, number>();
+  private readonly closing = new AbortController();
 
   constructor(
     private readonly api: SlackApiClient,
@@ -47,6 +48,11 @@ export class SlackPort implements TriggerPort {
     /** Told of every message written, and of each one Slack refused for good. */
     private readonly onPost: (refusal: SlackApiError | null) => void,
   ) {}
+
+  /** Nothing more goes out with this token, whoever still holds the port. */
+  close(): void {
+    this.closing.abort();
+  }
 
   /** A choice whose name holds a secret would be shown under another one, so it is made in Geniro. */
   fits(view: TriggerView): boolean {
@@ -67,7 +73,7 @@ export class SlackPort implements TriggerPort {
     view: TriggerView,
   ): Promise<WrittenMessage> {
     try {
-      const messageId = await this.told(() =>
+      const messageId = await this.told(`post ${thread.placeId}`, () =>
         this.api.post(this.botToken, {
           channel: thread.placeId,
           threadTs: thread.rootId,
@@ -93,7 +99,7 @@ export class SlackPort implements TriggerPort {
     messageId: string,
     view: TriggerView,
   ): Promise<void> {
-    return this.told(() =>
+    return this.told('update', () =>
       this.api.update(this.botToken, {
         channel: thread.placeId,
         ts: messageId,
@@ -103,13 +109,13 @@ export class SlackPort implements TriggerPort {
   }
 
   remove(thread: TriggerThreadRef, messageId: string): Promise<void> {
-    return this.told(() =>
+    return this.told('remove', () =>
       this.api.remove(this.botToken, thread.placeId, messageId),
     );
   }
 
   setState(thread: TriggerThreadRef, state: TriggerState): Promise<void> {
-    return this.told(() =>
+    return this.told('state', () =>
       this.api.setStatus(this.botToken, {
         channel: thread.placeId,
         threadTs: thread.rootId,
@@ -124,7 +130,7 @@ export class SlackPort implements TriggerPort {
     mark: TriggerMark,
     on: boolean,
   ): Promise<void> {
-    return this.told(() =>
+    return this.told(on ? 'mark' : 'unmark', () =>
       this.api.react(this.botToken, {
         channel: thread.placeId,
         ts: messageId,
@@ -138,18 +144,22 @@ export class SlackPort implements TriggerPort {
     thread: TriggerThreadRef,
     between: { after: string | null; before: string },
   ): Promise<ThreadRemark[]> {
-    const replies = await this.told(() =>
+    const replies = await this.told('remarks', () =>
       this.api.replies(this.botToken, {
         channel: thread.placeId,
         threadTs: thread.rootId,
+        signal: this.closing.signal,
         ...between,
       }),
     );
     return replies.flatMap((reply) => remarkOf(reply, this.botUserId) ?? []);
   }
 
-  private async told<T>(call: () => Promise<T>): Promise<T> {
-    const waits = this.waitUntil - Date.now();
+  private async told<T>(limit: string, call: () => Promise<T>): Promise<T> {
+    if (this.closing.signal.aborted) {
+      throw new TriggerPostError('Slack was disconnected', true);
+    }
+    const waits = (this.waits.get(limit) ?? 0) - Date.now();
     if (waits > 0) {
       throw new TriggerPostError('Slack asked to wait', true, waits);
     }
@@ -160,9 +170,9 @@ export class SlackPort implements TriggerPort {
         throw error;
       }
       if (error.retryAfterMs !== null) {
-        this.waitUntil = Math.max(
-          this.waitUntil,
-          Date.now() + error.retryAfterMs,
+        this.waits.set(
+          limit,
+          Math.max(this.waits.get(limit) ?? 0, Date.now() + error.retryAfterMs),
         );
       }
       throw new TriggerPostError(

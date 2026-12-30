@@ -195,9 +195,12 @@ describe('setting Slack up', () => {
     new TriggersModule(places, built.triggers).onModuleInit();
     for (const id of [TEAM, 'crew-shop']) {
       expect(await places.of({ kind: 'team', id })).toMatchObject([
-        { kind: 'trigger', name: 'Direct messages' },
+        { kind: 'trigger', name: 'a Slack trigger', projectId: project.id },
       ]);
     }
+    expect(
+      JSON.stringify(await places.of({ kind: 'team', id: TEAM })),
+    ).not.toContain('Direct messages');
     expect(await places.of({ kind: 'team', id: 'other' })).toEqual([]);
   });
 
@@ -716,6 +719,31 @@ describe('a connection that is not this one’s any more', () => {
     expect(await copy.chats.due()).toEqual([]);
     expect((await copy.connection.status()).owner).toBeNull();
     expect(await copy.triggers.list()).toEqual([]);
+  });
+
+  it('refuses to turn to an app another computer listens on, and stays with the one it has', async () => {
+    const built = await ready();
+    await chatFromSlack(built);
+    slack.strangers = 1;
+    await expect(built.connection.connect(OTHER_TOKENS)).rejects.toMatchObject({
+      errorCode: 'SLACK_CONNECTED_ELSEWHERE',
+    });
+    expect(await built.connection.status()).toMatchObject({
+      state: 'connected',
+      botName: 'geniro',
+    });
+    expect([...keychain.items.values()].join()).not.toContain(
+      OTHER_TOKENS.botToken,
+    );
+    expect(await orm.em.fork().count(TriggerThread, {})).toBe(1);
+
+    slack.strangers = 0;
+    await built.connection.connect(OTHER_TOKENS);
+    await connected(built);
+    expect(await built.connection.status()).toMatchObject({
+      botName: 'geniro2',
+      sharedWithAnother: false,
+    });
   });
 
   it('forgets the conversations of an app whose tokens were replaced by another app’s', async () => {
@@ -1428,6 +1456,33 @@ describe('when Slack takes no messages', () => {
     await expect(
       port.post({ placeId: 'D1', rootId: '1' }, { kind: 'note', text: 'x' }),
     ).rejects.toMatchObject({ passing: true, retryAfterMs: 7_000 });
+  });
+
+  it('answers all the same while Slack lets it read no thread, and in one place while another has to wait', async () => {
+    const port = new SlackPort(
+      new SlackApiClient(baseUrl),
+      'T1',
+      'UBOT',
+      BOT_TOKEN,
+      vi.fn(),
+    );
+    const note = { kind: 'note', text: 'x' } as const;
+    const here = { placeId: 'C1', rootId: '1' };
+    const there = { placeId: 'D1', rootId: '1' };
+    slack.mishaps.set('conversations.replies', 'busy');
+    const read = () => port.remarks(here, { after: null, before: '2' });
+    await expect(read()).rejects.toMatchObject({ retryAfterMs: 7_000 });
+    await port.post(here, note);
+
+    slack.mishaps.set('chat.postMessage', 'busy');
+    await expect(port.post(here, note)).rejects.toThrow();
+    await port.post(there, note);
+    const asked = new Map(slack.asked);
+    await expect(read()).rejects.toMatchObject({ passing: true });
+    await expect(port.post(here, note)).rejects.toMatchObject({
+      passing: true,
+    });
+    expect(slack.asked).toEqual(asked);
   });
 
   it('explains a file that came without words', async () => {

@@ -119,7 +119,8 @@ export class FakeSlack {
   constructor() {
     this.sockets.on('connection', (socket, request) => {
       this.connections += 1;
-      this.appOf.set(socket, APPS[Number(request.url!.split('app=')[1])]!);
+      const app = APPS[Number(request.url!.split('app=')[1])]!;
+      this.appOf.set(socket, app);
       socket.on('message', (data) => {
         const answer = JSON.parse((data as Buffer).toString()) as {
           envelope_id: string;
@@ -129,7 +130,10 @@ export class FakeSlack {
       socket.send(
         JSON.stringify({
           type: 'hello',
-          num_connections: this.sockets.clients.size + this.strangers,
+          num_connections:
+            [...this.sockets.clients].filter(
+              (other) => this.appOf.get(other) === app,
+            ).length + this.strangers,
           connection_info: { app_id: 'A1' },
         }),
       );

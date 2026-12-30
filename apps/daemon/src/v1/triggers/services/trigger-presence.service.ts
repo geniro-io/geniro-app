@@ -118,6 +118,21 @@ export class TriggerPresenceService implements OnModuleDestroy {
     });
   }
 
+  /**
+   * The last look before anything goes out: what was read before it can take
+   * long enough for the user to disconnect, or for somebody else to become the owner.
+   */
+  private async send<T>(
+    { id, source }: TriggerThread,
+    port: TriggerPort,
+    call: () => Promise<T>,
+  ): Promise<T> {
+    if ((await this.dao.read(id)) === null || this.ports.of(source) !== port) {
+      throw new TriggerPostError('the conversation is over', true);
+    }
+    return call();
+  }
+
   private refreshIn(threadId: string, ms: number): void {
     clearTimeout(this.timers.get(threadId));
     this.timers.set(
@@ -213,7 +228,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
     state: TriggerState,
   ): Promise<boolean> {
     try {
-      await port.setState(thread, state);
+      await this.send(thread, port, () => port.setState(thread, state));
       return true;
     } catch (error) {
       if (error instanceof TriggerPostError && !error.passing) {
@@ -242,8 +257,12 @@ export class TriggerPresenceService implements OnModuleDestroy {
     if (state === 'idle') {
       return;
     }
-    const steps = await this.stepsOf(thread, thread.repliedSeq, Infinity);
+    const steps = await this.shownSteps(thread, thread.repliedSeq, Infinity);
     if (steps.length === 0 && shown.native) {
+      if (progressMessageId !== null) {
+        await this.closeProgress(thread, port, progressMessageId);
+        shown.drawn = '';
+      }
       return;
     }
     const view: TriggerView = {
@@ -262,13 +281,16 @@ export class TriggerPresenceService implements OnModuleDestroy {
       return;
     }
     if (progressMessageId === null) {
-      const { messageId } = await port.post(thread, view);
+      const { messageId } = await this.send(thread, port, () =>
+        port.post(thread, view),
+      );
       await this.dao.change(thread.id, {
         progressMessageId: messageId,
         progressFrom: thread.repliedSeq,
       });
     } else {
-      await port.update(thread, progressMessageId, view);
+      const standing = progressMessageId;
+      await this.send(thread, port, () => port.update(thread, standing, view));
     }
     shown.drawn = drawn;
     shown.drawnAt = Date.now();
@@ -281,22 +303,24 @@ export class TriggerPresenceService implements OnModuleDestroy {
     messageId: string,
   ): Promise<void> {
     const { progressFrom, repliedSeq } = thread;
-    const steps = await this.stepsOf(
+    const steps = await this.shownSteps(
       thread,
       progressFrom,
       repliedSeq > progressFrom ? repliedSeq : Infinity,
     );
     try {
-      await (steps.length === 0
-        ? port.remove(thread, messageId)
-        : port.update(thread, messageId, {
-            kind: 'progress',
-            steps: steps.map((step) =>
-              step.state === 'current' ? { ...step, state: 'open' } : step,
-            ),
-            state: null,
-            stopId: null,
-          }));
+      await this.send(thread, port, () =>
+        steps.length === 0
+          ? port.remove(thread, messageId)
+          : port.update(thread, messageId, {
+              kind: 'progress',
+              steps: steps.map((step) =>
+                step.state === 'current' ? { ...step, state: 'open' } : step,
+              ),
+              state: null,
+              stopId: null,
+            }),
+      );
     } catch (error) {
       if (error instanceof TriggerPostError && error.passing) {
         throw error;
@@ -304,6 +328,21 @@ export class TriggerPresenceService implements OnModuleDestroy {
       this.warn(error);
     }
     await this.dao.change(thread.id, { progressMessageId: null });
+  }
+
+  /** The steps the source may see: none of a turn the user wrote to in Geniro as well. */
+  private async shownSteps(
+    thread: TriggerThread,
+    after: number,
+    through: number,
+  ): Promise<ProgressStep[]> {
+    const steps = await this.stepsOf(thread, after, through);
+    // Asked after the steps were read, so none written for a later message of the user's in Geniro is among them.
+    return thread.runId !== null &&
+      steps.length > 0 &&
+      (await this.replies.isAskedHere(thread, thread.runId, after, through))
+      ? steps
+      : [];
   }
 
   /** The lead's own list as it moved between two rows, without what was done before them; empty when it did not move. */
@@ -426,10 +465,14 @@ export class TriggerPresenceService implements OnModuleDestroy {
     let kept = mark;
     try {
       if (mark !== 'none') {
-        await port.mark(thread, messageId, mark, true);
+        await this.send(thread, port, () =>
+          port.mark(thread, messageId, mark, true),
+        );
       }
       if (stands === 'seen') {
-        await port.mark(thread, messageId, 'seen', false);
+        await this.send(thread, port, () =>
+          port.mark(thread, messageId, 'seen', false),
+        );
       }
     } catch (error) {
       if (error instanceof TriggerPostError && error.passing) {

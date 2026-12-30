@@ -245,12 +245,17 @@ export class SlackApiClient {
       threadTs: string;
       after: string | null;
       before: string;
+      /** Aborted, no further page is asked for. */
+      signal: AbortSignal;
     },
   ): Promise<SlackReply[]> {
-    const { channel, threadTs, after, before } = thread;
+    const { channel, threadTs, after, before, signal } = thread;
     const found: SlackReply[] = [];
     let cursor = '';
     for (let page = 0; page < REPLY_PAGES; page++) {
+      if (signal.aborted) {
+        throw new SlackApiError('unreachable', true);
+      }
       const { body } = await this.call('conversations.replies', botToken, {
         channel,
         ts: threadTs,

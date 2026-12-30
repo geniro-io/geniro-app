@@ -166,23 +166,34 @@ export class SlackCliService {
     await this.did(['app', 'delete', '--app', appId, '--force'], {});
   }
 
-  /** Whether Slack took the sign-in back; the copy on this Mac goes either way. */
+  /**
+   * Whether Slack took the sign-in back. The tool drops its own copy only once
+   * Slack did, so while this is false the same sign-in can be tried again.
+   */
   async signOut(): Promise<boolean> {
-    let revoked = !this.signedIn();
-    for (let tries = 0; !revoked && tries < 2; tries += 1) {
-      revoked = (await this.run(['logout', '--all'], {})).code === 0;
+    for (let tries = 0; this.signedIn() && tries < 2; tries += 1) {
+      await this.run(['logout', '--all'], {});
     }
-    await rm(this.session, { recursive: true, force: true });
-    return revoked;
+    return !this.signedIn();
+  }
+
+  /** When the sign-in that stands runs out by itself; null when the tool does not say. */
+  signInEndsAt(): Date | null {
+    const [, seconds] = /"exp":\s*(\d+)/.exec(this.credentials()) ?? [];
+    return seconds === undefined ? null : new Date(Number(seconds) * 1000);
   }
 
   /** Whether a sign-in of the tool stands in its folder: the file itself is there from the first call on. */
   signedIn(): boolean {
-    const file = join(this.session, 'config', 'credentials.json');
-    return existsSync(file) && readFileSync(file, 'utf8').includes('"token"');
+    return this.credentials().includes('"token"');
   }
 
-  /** Nothing of the tool stays on this Mac. */
+  private credentials(): string {
+    const file = join(this.session, 'config', 'credentials.json');
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  }
+
+  /** Nothing of the tool stays on this Mac, its sign-in included. */
   async remove(): Promise<void> {
     await rm(this.folder, { recursive: true, force: true });
   }

@@ -153,6 +153,17 @@ describe('an answer the agent posts before its turn ends', () => {
     });
   });
 
+  it('does not hold back a last message that differs only in its indents or line breaks', async () => {
+    const { ts } = mention('write the config');
+    const { runId } = await startIn(ts);
+    await built.outsideReplies.reply(runId, 'jobs:\nbuild: x');
+    await answer(built, runId, 'jobs:\n  build: x');
+    await vi.waitFor(() => {
+      expect(shownIn(ts)).toHaveLength(2);
+    });
+    expect(shownIn(ts)[1]).toContain('  build: x');
+  });
+
   it('is not posted from a turn the user wrote to in Geniro, nor from a chat of no thread', async () => {
     const { ts } = mention('run the login check');
     const { runId } = await startIn(ts);

@@ -48,7 +48,7 @@ export type SlackSetupPhase = z.infer<typeof SlackSetupPhaseSchema>;
 export const SlackSetupSchema = z
   .object({
     phase: SlackSetupPhaseSchema.describe(
-      '`command` waits for the code Slack shows, `approval` for an admin of the workspace; `unrevoked` is connected, but Slack did not say that its tool is signed out',
+      '`command` waits for the code Slack shows, `approval` for an admin of the workspace; `unrevoked` holds everything back until Slack says that its tool is signed out',
     ),
     command: z
       .string()
@@ -60,6 +60,10 @@ export const SlackSetupSchema = z
       .string()
       .nullable()
       .describe('The page of an app that was made and is not connected'),
+    signInEndsAt: z
+      .string()
+      .nullable()
+      .describe('When the sign-in Slack did not take back runs out by itself'),
   })
   .meta({ id: 'SlackSetup' });
 export type SlackSetup = z.infer<typeof SlackSetupSchema>;

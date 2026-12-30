@@ -69,6 +69,10 @@ export class TriggerMessage extends TimestampsEntity {
   @Property({ type: 'boolean', default: false })
   asked: boolean = false;
 
+  /** The source's id of the message its sender was asked in. */
+  @Property({ type: 'string', nullable: true })
+  askedIn: string | null = null;
+
   @Property({ type: 'text', nullable: true })
   reason: string | null = null;
 }

@@ -1242,6 +1242,19 @@
   visibility: hidden;
 }
 
+/* WebKit on iOS advances a picture's frames on the main thread, so they stop while the page works; a transform runs apart from it. */
+@supports (-webkit-touch-callout: none) {
+  .spinner-frames {
+    background-color: transparent;
+    mask: none;
+  }
+
+  .spinner-frames > svg {
+    visibility: visible;
+    animation: spin 1s linear infinite;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spinner-frames {
     background-color: transparent;
@@ -1250,6 +1263,7 @@
 
   .spinner-frames > svg {
     visibility: visible;
+    animation: none;
   }
 }
 

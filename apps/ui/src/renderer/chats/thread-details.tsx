@@ -461,7 +461,9 @@ export function ThreadDetails({
   const { reading, comments, reviewWaiting } = changes;
   const hasChanges =
     reading !== null &&
-    (reading.note !== null || (reading.summary?.files ?? 0) > 0);
+    (reading.note !== null ||
+      reading.merged !== null ||
+      (reading.summary?.files ?? 0) > 0);
   return (
     <section
       aria-label="Details"
@@ -491,8 +493,10 @@ export function ThreadDetails({
                 <ReviewCommentsMark counts={comments} size="header" />
                 {reviewWaiting ? (
                   'Review waiting'
-                ) : reading.summary === null ? (
+                ) : reading.summary === null && reading.merged === null ? (
                   'Not counted'
+                ) : reading.partial && reading.approximate ? (
+                  'Total unknown'
                 ) : (
                   <ChangesFigures reading={reading} />
                 )}

@@ -5703,10 +5703,10 @@ describe('App — the menu bar’s Claude Code commands', () => {
           onClose={() => setOpen(false)}
           folder="/work/shop"
           startSha={null}
-          baseSha={null}
           threadId="run-1"
           plan={plan}
           truncated={false}
+          unreadFolders={[]}
           unavailableReason={null}
           error={null}
           loading={false}

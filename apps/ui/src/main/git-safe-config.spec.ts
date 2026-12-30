@@ -15,10 +15,13 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { readWithTexts } from './__tests__/git-changes-repo';
 import { readCodeStamp } from './code-stamp';
 import {
+  readChangesBase,
   readChangesSince,
   readChangesTotals,
+  readChangeTexts,
   readLinkedWorktrees,
 } from './git-changes';
 import { readCommits } from './git-commits';
@@ -118,6 +121,11 @@ const READERS: Record<string, (dir: string) => Promise<unknown>> = {
   countChangedFiles,
   readLinkedWorktrees: (dir) => readLinkedWorktrees(dir),
   readChangesSince: (dir) => readChangesSince(dir, base),
+  readChangesBase: (dir) => readChangesBase(dir, base),
+  readChangeTexts: (dir) =>
+    readChangeTexts(dir, base, [
+      { path: 'src/a.txt', oldPath: null, status: 'modified', hash: '' },
+    ]),
   readChangesTotals: (dir) => readChangesTotals(dir, base),
   readCommits: (dir) => readCommits(dir, base),
   readFileLines: (dir) =>
@@ -186,7 +194,7 @@ describe('a folder being read runs no program its own git config names', () => {
     expect(existsSync(marker)).toBe(true);
 
     expect(await readersThatRan(marker)).toEqual([]);
-    const { changes } = await readChangesSince(repo, base);
+    const { changes } = await readWithTexts(repo, base);
     expect(changes).toMatchObject([
       { path: 'sub', diff: expect.stringContaining('Subproject commit') },
     ]);
@@ -325,7 +333,7 @@ describe('repositories that read as they always did', () => {
     ]);
     git(clone, 'checkout', '-q', '--', '.');
     git(clone, 'update-ref', '-d', 'refs/remotes/origin/main');
-    expect(await readChangesSince(clone, skipped)).toMatchObject({
+    expect(await readWithTexts(clone, skipped)).toMatchObject({
       unavailableReason: null,
       changes: [{ path: 'src/a.txt', diff: null }],
     });

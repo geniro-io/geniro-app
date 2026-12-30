@@ -1136,9 +1136,10 @@ export class StoppedDetachedProcessesDto extends createZodDto(
 export class AppProcessesDto extends createZodDto(AppProcessesWireSchema) {}
 
 /**
- * How many folders one named-paths ask may carry. TWIN: the renderer's
- * `CANDIDATES_PER_ASK` (`chats/use-run-work-folders.ts`) batches by it; the
- * generated client does not carry the bound.
+ * How many folders one named-paths ask may carry. TWIN: the app's
+ * `CANDIDATES_PER_ASK` (`main/thread-changes.ts` and the renderer's
+ * `chats/use-run-work-folders.ts`) batches by it; the generated client does
+ * not carry the bound.
  */
 export const MAX_NAMED_PATHS_PER_ASK = 64;
 

@@ -45,7 +45,7 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCEN
   pnpm --filter @geniro/daemon seed
 ```
 
-No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `team-results` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
+No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `many-changes`, `team-results` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
 
 | Scenario                                                                         | For                                                                                                                              |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,6 +60,7 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 | `unsent-answers`                                                                 | team answers marked Not sent, for the reviewer, the lead and nobody known; Resend needs `--real-agents`                          |
 | `waterfall-figures`, `pool-big-figures`                                          | the run waterfall; the widest call-row figures, for 360px                                                                        |
 | `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed`        | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`)                                |
+| `many-changes`                                                                   | a thread of eleven worktrees and seventeen pull requests, thousands of files, for the changes chip and review; not in `all`      |
 | `board-states`, `changes-by-pr`, `agent-authored`                                | the board, the review screen's roots, what agents wrote                                                                          |
 | `team-analysis-runs`                                                             | one team for its Improvements page: suggestions waiting, four applied days, and 140 chats, an analysis's run limit; beside it a team whose figures are counted by hand, one per other state of an analysis, and an Edit by chatting chat |
 | `team-results`                                                                   | one team with four months of chats, for its Results page: every period, removed agents and a removed stage                       |

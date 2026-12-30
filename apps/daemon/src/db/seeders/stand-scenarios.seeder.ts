@@ -82,6 +82,7 @@ import {
   ARTIFACT_LOOK_PAGES,
 } from './artifact-looks-pages';
 import { writeChangesRepo } from './fixture-changes-repo';
+import { writeManyChangesRepo } from './fixture-many-changes-repo';
 import {
   finishReadme,
   README_RELEASE_RUN_ID,
@@ -226,6 +227,7 @@ export const STAND_SCENARIO_NAMES = [
   'agent-authored',
   'team-analysis-runs',
   'changes-by-pr',
+  'many-changes',
   'saved-agents',
   'team-results',
   'plugins',
@@ -236,12 +238,14 @@ export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
 /**
  * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
- * the analysis team's runs would crowd the chat list, the results team's spend would fill the
- * Usage page, and the plugins stand above every composer.
+ * the analysis team's runs would crowd the chat list, `many-changes` writes a repository of
+ * thousands of files, the results team's spend would fill the Usage page, and the plugins
+ * stand above every composer.
  */
 const NOT_IN_ALL: readonly StandScenarioName[] = [
   'readme',
   'team-analysis-runs',
+  'many-changes',
   'team-results',
   'plugins',
 ];
@@ -540,6 +544,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'long-lists': writeLongLists,
   'agent-authored': writeAgentAuthored,
   'changes-by-pr': writeChangesByPullRequest,
+  'many-changes': writeManyChanges,
   plugins: writePluginThreads,
   readme: writeReadme,
 };
@@ -3685,6 +3690,67 @@ function writeChangesByPullRequest(
   });
   patchSeededRun(em, 'stand-changes-gone-folder', {
     archivedAt: new Date(),
+  });
+}
+
+const MANY_MERGED = [
+  1382, 1381, 1380, 1378, 1374, 1373, 1369, 1368, 1367, 1366, 1364, 1363, 1362,
+  1361,
+];
+
+/**
+ * A thread whose agents worked in eleven worktrees of one repository, with the
+ * public geniro-app's pull requests read from the user's own `gh`: three held
+ * by a worktree and fourteen merged ones, for how the changes chip counts and
+ * the review screen opens.
+ */
+function writeManyChanges(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const folder = standProjectFolder(userDataDir, 'many-changes');
+  const { startSha, worktrees } = writeManyChangesRepo(folder, {
+    open: [
+      'feat/suggested-replies-run-settings',
+      'fix/monitors-in-the-shelf',
+      'fix/review-comment-placement',
+    ],
+    merged: 'fix/phone-header-and-composer-hint',
+  });
+  writeChat(em, {
+    id: 'stand-many-changes',
+    title: 'Many changes in many worktrees',
+    minutesAgo: 60,
+    cwd: folder,
+    pullRequests: [...MANY_MERGED, 1256, 1379, 1383].map(geniroPullRequest),
+    extra: { startSha },
+    items: [
+      say('Move every handler, then review each part in a copy of its own.'),
+      ...worktrees.flatMap((path, index): SeedItem[] => [
+        {
+          kind: 'tool_call',
+          payload: {
+            id: `stand-many-changes-${index}`,
+            name: 'Bash',
+            input: { command: `git worktree add ${path}` },
+          },
+        },
+        {
+          kind: 'tool_result',
+          payload: {
+            id: `stand-many-changes-${index}`,
+            name: 'Bash',
+            result: 'Preparing worktree',
+            isError: false,
+          },
+        },
+      ]),
+      reply(
+        'The large branch is split over its copies; three parts are in review.',
+      ),
+      turnComplete(),
+    ],
   });
 }
 

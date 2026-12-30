@@ -50,6 +50,12 @@ export const SignedOut = host({
   },
 });
 
+export const LongHost = host({
+  host: 'source-control-engineering-and-delivery.internal.acme.example',
+  forge: null,
+  signIn: 'unread',
+});
+
 export const UnknownHost = host({
   host: 'git.acme.example',
   forge: null,

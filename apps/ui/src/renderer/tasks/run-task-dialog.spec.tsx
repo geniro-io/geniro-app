@@ -549,10 +549,12 @@ describe('RunTaskDialog where the code host has no login', () => {
     expect(onRun).toHaveBeenCalledWith('', false);
   });
 
-  it('says so on a paired phone without a button that would act on the Mac', async () => {
+  it('says so on a paired phone with what to do on the Mac, and no button for it', async () => {
     runtime.remote = true;
     await openOver(hosted({}));
-    expect(document.body.textContent).toContain('Not signed in to GitHub');
+    expect(document.body.textContent).toContain(
+      'Not signed in to GitHub: pull requests may fail. Sign in on your Mac.',
+    );
     expect(button('in Terminal')).toBeUndefined();
   });
 

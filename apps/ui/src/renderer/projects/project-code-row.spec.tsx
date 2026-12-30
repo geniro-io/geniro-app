@@ -18,7 +18,9 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const SIGNED_OUT: ProjectCode = {
+type HostedCode = Extract<ProjectCode, { place: 'host' }>;
+
+const SIGNED_OUT: HostedCode = {
   place: 'host',
   host: 'github.com',
   forge: 'github',
@@ -84,12 +86,28 @@ describe('ProjectCodeRow', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it('says on a paired phone what is missing, without a button that would act on the Mac', async () => {
-    runtime.remote = true;
-    const page = await draw(async () => SIGNED_OUT);
-    expect(page.textContent).toContain('not signed in');
-    expect(signInButton(page)).toBeUndefined();
-  });
+  it.each<[string, HostedCode['signIn'], string]>([
+    ['the sign-in', SIGNED_OUT.signIn, 'Sign in on your Mac'],
+    [
+      'the tool',
+      {
+        reason: 'cli-missing',
+        cli: 'gh',
+        host: 'github.com',
+        command: ['brew', 'install', 'gh'],
+      },
+      'Install gh on your Mac',
+    ],
+  ])(
+    'tells a paired phone what to do on the Mac when %s is missing, with no button for it',
+    async (_case, signIn, words) => {
+      runtime.remote = true;
+      const page = await draw(async () => ({ ...SIGNED_OUT, signIn }));
+      expect(page.textContent).toContain(words);
+      expect(signInButton(page)).toBeUndefined();
+      expect(page.textContent).not.toContain('Terminal');
+    },
+  );
 
   it('never reads as signed in when the check failed or the host is unknown', async () => {
     const failed = await draw(async () => {

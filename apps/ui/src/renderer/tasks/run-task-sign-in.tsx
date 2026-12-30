@@ -1,7 +1,11 @@
 import { TriangleAlert } from 'lucide-react';
 
-import { PullRequestAccessFix } from '../chats/pull-request-access';
+import {
+  PullRequestAccessFix,
+  pullRequestAccessOnMac,
+} from '../chats/pull-request-access';
 import { useProjectCode } from '../projects/use-project-code';
+import { isRemoteRuntime } from '../remote/remote-session';
 
 const WORDS = {
   github: { name: 'GitHub', requests: 'pull requests' },
@@ -39,6 +43,7 @@ export function RunTaskSignIn({
           ? `Not signed in to ${name}`
           : `${code.signIn.cli} is not installed`}
         : {requests} may fail.
+        {isRemoteRuntime() ? ` ${pullRequestAccessOnMac(code.signIn)}.` : null}
       </p>
       <PullRequestAccessFix
         access={code.signIn}

@@ -1,11 +1,18 @@
 import { GitBranch } from 'lucide-react';
 
 import type { ProjectCode } from '../../shared/contracts';
-import { PullRequestAccessFix } from '../chats/pull-request-access';
+import {
+  PullRequestAccessFix,
+  pullRequestAccessOnMac,
+} from '../chats/pull-request-access';
 import { HelpHint } from '../components/help-hint';
+import { HINT_PANEL_CLASS, HoverPopover } from '../components/hover-popover';
+import { MiddleCutText } from '../components/middle-cut-text';
 import { Skeleton } from '../components/ui/skeleton';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { ValueRowFact } from '../components/ui/value-row';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { useProjectCode } from './use-project-code';
 
 const FORGE_NAMES: Record<string, string> = {
@@ -32,6 +39,27 @@ function signInWords({ signIn }: HostedCode): string {
   }
 }
 
+function Host({ name }: { name: string }): React.JSX.Element {
+  return (
+    <MiddleCutText
+      text={name}
+      whenCut={
+        <HoverPopover
+          label={`Full address: ${name}`}
+          panelLabel="Full address"
+          className="absolute inset-0"
+          triggerClassName={cn(PHONE_TOUCH_REACH_CLASS, 'size-full rounded-sm')}
+          panelClassName={HINT_PANEL_CLASS}
+          trigger={null}>
+          <p className="text-left text-[12.5px] leading-[1.5] text-foreground [overflow-wrap:anywhere] max-sm:text-[13px]">
+            {name}
+          </p>
+        </HoverPopover>
+      }
+    />
+  );
+}
+
 function CodeValue({ code }: { code: ProjectCode }): React.JSX.Element {
   switch (code.place) {
     case 'unread':
@@ -43,20 +71,36 @@ function CodeValue({ code }: { code: ProjectCode }): React.JSX.Element {
     case 'host': {
       const { host, signIn } = code;
       const access = typeof signIn === 'string' ? null : signIn;
+      const forge = host === null ? undefined : FORGE_NAMES[host];
+      const twoLines = access !== null || forge === undefined;
+      const onMac =
+        access !== null && isRemoteRuntime()
+          ? pullRequestAccessOnMac(access)
+          : null;
       return (
-        <span className="-my-[2px] flex min-w-0 flex-wrap items-center justify-end gap-x-[10px] gap-y-[6px]">
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            {host === null ? 'Another address' : (FORGE_NAMES[host] ?? host)}
-            {' · '}
+        <span className="-my-[2px] flex min-w-0 items-center gap-[10px]">
+          <span
+            className={cn(
+              'relative flex min-w-0',
+              twoLines &&
+                'max-sm:flex-col max-sm:items-end max-sm:leading-[18px]',
+            )}>
+            <Host name={forge ?? host ?? 'Another address'} />
+            <span className={cn('whitespace-pre', twoLines && 'max-sm:hidden')}>
+              {' · '}
+            </span>
             <span
               className={cn(
-                'whitespace-nowrap',
+                'shrink-0 whitespace-nowrap',
+                twoLines && 'max-sm:text-[13px]',
                 access !== null && 'text-attention',
               )}>
-              {signInWords(code)}
+              {onMac ?? signInWords(code)}
             </span>
           </span>
-          {access === null ? null : <PullRequestAccessFix access={access} />}
+          {access === null ? null : (
+            <PullRequestAccessFix access={access} shortWhenNarrow />
+          )}
         </span>
       );
     }
@@ -75,7 +119,7 @@ export function ProjectCodeRow({
       icon={<GitBranch />}
       label="Code"
       hint={
-        <HelpHint subject="Code" reach="past">
+        <HelpHint subject="Code" reach="words">
           <p>
             Agents push and open pull requests with your own login on this Mac:
             gh for GitHub, glab for GitLab. Geniro only checks that it is there.

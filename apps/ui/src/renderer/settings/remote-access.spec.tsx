@@ -748,7 +748,7 @@ describe('RemoteAccess — the public address', () => {
         tunnel: {
           ...CONNECTING.tunnel,
           status: 'error',
-          error: 'Cloudflare did not publish the link.',
+          error: 'Cloudflare did not publish the link',
           detail: null,
         },
       }),
@@ -863,6 +863,55 @@ describe('RemoteAccess — staying current without a press', () => {
 
     expect(container.textContent).toContain('730 512');
     expect(container.textContent).toContain('Pixel — Chrome');
+  });
+
+  it('takes back a failed read once the Mac answers again, however long that took', async () => {
+    vi.useFakeTimers();
+    try {
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      await mount({ remote: true });
+      const error = (): string | undefined =>
+        container.querySelector('[data-slot="remote-access-error"]')
+          ?.textContent ?? undefined;
+
+      geniro.getRemoteAccess.mockRejectedValue(new Error('Failed to fetch'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_WINDOW_MS);
+      });
+      expect(error()).toBeDefined();
+
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
+      });
+      expect(error()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the reason a press was refused through the reads that follow', async () => {
+    vi.useFakeTimers();
+    try {
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      geniro.regenerateRemotePairingCode.mockRejectedValue(
+        new Error('refused'),
+      );
+      await mount();
+      const press = [...container.querySelectorAll('button')].find(
+        (el) => el.textContent === 'New number',
+      )!;
+      await act(async () => press.click());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_MS);
+      });
+      expect(
+        container.querySelector('[data-slot="remote-access-error"]')
+          ?.textContent,
+      ).toContain('refused');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('polls while visible, so a phone that pairs shows up with no focus change', async () => {

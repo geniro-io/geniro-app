@@ -473,7 +473,7 @@ export class RemoteTunnel {
         const minutes = Math.floor((Date.now() - urlAt) / 60_000);
         return minutes < 1
           ? `Waiting for ${chosen.company} to publish the link…`
-          : `${chosen.company} is slow to publish the link: ${String(minutes)}\u00a0min so far, up to ${wholeMinutes(TUNNEL_PUBLISH_WAIT_MS)}. You can leave this page; the link will appear here.`;
+          : `Waiting for ${chosen.company}: ${String(minutes)}\u00a0min so far, up to ${wholeMinutes(TUNNEL_PUBLISH_WAIT_MS)}. You can leave this page.`;
       };
 
       const showWait = (): void => {
@@ -547,7 +547,7 @@ export class RemoteTunnel {
               : !connected
                 ? `${chosen.label} could not connect within ${minutes} minutes: ${complaint ?? 'it reported no error'}. Try again.`
                 : unpublished
-                  ? `${chosen.company} did not publish the link within ${minutes} minutes. The delay is at ${chosen.company}, not on this Mac. Try again later.`
+                  ? `${chosen.company} did not publish the link within ${minutes} minutes. Try again later.`
                   : `The link did not answer within ${minutes} minutes, though ${chosen.label} connected. Try again.`,
             true,
           );

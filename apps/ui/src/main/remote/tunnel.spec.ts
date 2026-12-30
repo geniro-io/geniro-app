@@ -684,8 +684,9 @@ describe('RemoteTunnel', () => {
         );
 
         await vi.advanceTimersByTimeAsync(4 * 60_000);
-        expect(tunnel.state().detail).toContain('Cloudflare is slow');
-        expect(tunnel.state().detail).toContain('4\u00a0min so far, up to 30');
+        expect(tunnel.state().detail).toBe(
+          'Waiting for Cloudflare: 4\u00a0min so far, up to 30. You can leave this page.',
+        );
         await tunnel.stop();
       });
 

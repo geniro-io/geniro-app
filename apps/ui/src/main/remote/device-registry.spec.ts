@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -44,12 +45,13 @@ describe('DeviceRegistry', () => {
     expect(onDisk).not.toContain('raw-token');
   });
 
-  it('writes the file atomically at mode 0600', () => {
+  it('writes its files atomically at mode 0600', () => {
     const registry = registryAt();
     registry.add({ token: 'raw-token', label: 'iPhone' });
 
-    const mode = statSync(filePath).mode & 0o777;
-    expect(mode).toBe(0o600);
+    for (const name of ['remote-devices.json', 'remote-sign-ins.json']) {
+      expect(statSync(join(dir, name)).mode & 0o777).toBe(0o600);
+    }
   });
 
   it('trims the label', () => {
@@ -195,6 +197,17 @@ describe('DeviceRegistry', () => {
     expect(usedAt()).toBe(DEVICE_USED_EVERY_MS);
   });
 
+  it('changes nothing when the details beside the list cannot be written', () => {
+    const registry = registryAt();
+    const [one, two] = ['one', 'two'].map((token) =>
+      registry.add({ token, label: 'iPhone', address: HOME }),
+    );
+    mkdirSync(join(dir, 'remote-sign-ins.json.tmp'));
+
+    expect(() => registry.join('one', two!.id)).toThrow();
+    expect(registry.signedIn('one', HOME)?.id).toBe(one!.id);
+  });
+
   it('removes none of several devices when the file cannot be written', () => {
     const registry = registryAt();
     const ids = ['a', 'b'].map(
@@ -253,8 +266,63 @@ describe('DeviceRegistry', () => {
       expect(back.signedIn('two', HOME)?.id).toBe('two');
       expect(back.signedIn('added-there', HOME)?.id).toBe('added-there');
       expect(back.signedIn('three', HOME)).toBeNull();
-      expect(back.signedIn('link', LINK)).toBeNull();
+      expect(back.signedIn('link', LINK)?.id).toBe('two');
+      expect(back.signedIn('link', HOME)).toBeNull();
+      expect(
+        back.signedIn('link', { ...LINK, host: 'other.trycloudflare.com' }),
+      ).toBeNull();
+
+      back.touch('added-there');
+      expect(registryAt().signedIn('link', LINK)?.id).toBe('two');
     });
+
+    it('brings back no sign-in on a link that was removed there', () => {
+      const registry = registryAt();
+      const link = registry.add({
+        token: 'link',
+        label: 'iPhone',
+        address: LINK,
+      });
+      registry.add({ token: 'home', label: 'iPhone', address: HOME });
+
+      writeBefore(readBefore().filter((entry) => entry.id !== link.id));
+
+      const back = registryAt();
+      expect(back.signedIn('link', LINK)).toBeNull();
+      expect(back.list()).toHaveLength(1);
+      back.revoke(back.list().map(({ id }) => id));
+      expect(back.list()).toHaveLength(0);
+    });
+
+    it.each([
+      ['is gone', null],
+      ['is damaged', '{ not json'],
+      ['names no address one can read', 'bad-host'],
+    ])(
+      'keeps every phone at home when what it could not drop %s',
+      (_how, content) => {
+        const { id } = registryAt().add({
+          token: 'home',
+          label: 'iPhone',
+          address: HOME,
+        });
+        writeBefore(readBefore());
+        const details = join(dir, 'remote-sign-ins.json');
+        if (content === null) {
+          rmSync(details);
+        } else {
+          writeFileSync(
+            details,
+            content === 'bad-host'
+              ? JSON.stringify({ [id]: { device: id, host: 7 } })
+              : content,
+            'utf8',
+          );
+        }
+
+        expect(registryAt().signedIn('home', HOME)?.id).toBe(id);
+      },
+    );
   });
 
   it('reads an unreadable file as empty rather than throwing', () => {

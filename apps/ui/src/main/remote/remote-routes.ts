@@ -161,8 +161,6 @@ function readSameDevice(body: unknown): string | null | undefined {
 
 /** What one sign-in is asked, and what it answered: null for a new device. */
 interface SameDeviceQuestion {
-  /** The row the sign-in got, until it joins another. */
-  deviceId: string;
   offered: string[];
   until: number;
   answer?: string | null;
@@ -255,14 +253,6 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
     return question.answer === undefined && Date.now() < question.until;
   }
 
-  /** The listed devices, without those still to say whether they are a new one. */
-  function settledDevices(): RemoteDevice[] {
-    const open = new Set(
-      [...asked.values()].filter(isOpen).map(({ deviceId }) => deviceId),
-    );
-    return deps.deviceRegistry.list().filter(({ id }) => !open.has(id));
-  }
-
   function admit(req: RouteRequest, address: SignInAddress): RouteResult {
     const token = deps.pairing.mintSessionToken();
     const device = deps.deviceRegistry.add({
@@ -270,10 +260,9 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       label: deriveDeviceLabel(req.userAgent),
       address,
     });
-    const similar = similarDevices(settledDevices(), device);
+    const similar = similarDevices(deps.deviceRegistry.list(), device);
     if (similar.length > 0) {
       asked.set(token, {
-        deviceId: device.id,
         offered: similar.map(({ id }) => id),
         until: Date.now() + PAIRING_SAME_DEVICE_MS,
       });

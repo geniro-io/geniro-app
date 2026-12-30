@@ -6,7 +6,7 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type { RemoteDevice } from '../../shared/remote';
 import {
@@ -77,6 +77,47 @@ function latest(times: readonly string[]): string {
   return times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** What of a sign-in an older version drops from its row when it writes. */
+type KeptDetails = Pick<SignIn, 'host' | 'home' | 'createdAt'> & {
+  device: string;
+};
+
+/**
+ * The second file, which no older version touches: the details of each sign-in
+ * by the id of its row. It decides nothing alone. A row that is gone stays
+ * gone, and one that still has its details is read without it.
+ */
+function keptDetailsPath(filePath: string): string {
+  return join(dirname(filePath), 'remote-sign-ins.json');
+}
+
+function readKeptDetails(filePath: string): Record<string, unknown> {
+  try {
+    return asRecord(
+      JSON.parse(readFileSync(keptDetailsPath(filePath), 'utf8')),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** A row an older version wrote, with the device and the address it dropped. */
+function withKeptDetails(
+  candidate: unknown,
+  kept: () => Record<string, unknown>,
+): unknown {
+  const row = asRecord(candidate);
+  return row.device === undefined && isNonEmptyString(row.id)
+    ? { ...asRecord(kept()[row.id]), ...row }
+    : candidate;
+}
+
 /** One row of the file: a sign-in, and the device it belongs to. */
 interface SignInRow {
   device: string;
@@ -145,10 +186,14 @@ function readDevicesFile(filePath: string): DeviceRecord[] {
   if (!Array.isArray(raw)) {
     return [];
   }
+  let details: Record<string, unknown> | null = null;
+  const kept = (): Record<string, unknown> =>
+    (details ??= readKeptDetails(filePath));
   const devices = new Map<string, DeviceRecord>();
   const seen = new Set<string>();
   for (const candidate of raw) {
-    const row = parseRow(candidate);
+    const row =
+      parseRow(withKeptDetails(candidate, kept)) ?? parseRow(candidate);
     if (!row || seen.has(row.signIn.id)) {
       continue;
     }
@@ -165,22 +210,44 @@ function readDevicesFile(filePath: string): DeviceRecord[] {
 }
 
 /**
- * Atomic write at 0600. The mode is set at CREATION of the temp file, never
- * via a later chmod — a write-then-chmod leaves a window where the file
- * (holding token hashes) is world-readable.
- *
+ * Writes the content beside the file at 0600 and returns the call that puts it
+ * in place. The mode is set at CREATION of the temp file, never via a later
+ * chmod — a write-then-chmod leaves a window where the file (holding token
+ * hashes) is world-readable.
+ */
+function prepareWrite(filePath: string, content: string): () => void {
+  mkdirSync(dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp`;
+  writeFileSync(tmp, content, { mode: 0o600 });
+  return () => renameSync(tmp, filePath);
+}
+
+/**
  * One row a sign-in, each a whole device to a version from before a device
  * held several: such a version, put back, reads every row, lets every phone in
  * and keeps the rows when it writes, dropping only the keys it does not know.
+ * Those go to {@link keptDetailsPath}, once the list is on the disk and before
+ * it is put in place: that rename is the one moment a change takes hold.
  */
 function writeDevicesFile(filePath: string, devices: DeviceRecord[]): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp`;
   const rows = devices.flatMap(({ id: device, label, pairedAt, signIns }) =>
     signIns.map((signIn) => ({ ...signIn, label, pairedAt, device })),
   );
-  writeFileSync(tmp, JSON.stringify(rows, null, 2), { mode: 0o600 });
-  renameSync(tmp, filePath);
+  const replaceList = prepareWrite(filePath, JSON.stringify(rows, null, 2));
+  const details = JSON.stringify(
+    Object.fromEntries(
+      rows.map(({ id, device, host, home, createdAt }) => [
+        id,
+        { device, host, home, createdAt } satisfies KeptDetails,
+      ]),
+    ),
+    null,
+    2,
+  );
+  if (details !== JSON.stringify(readKeptDetails(filePath), null, 2)) {
+    prepareWrite(keptDetailsPath(filePath), details)();
+  }
+  replaceList();
 }
 
 function hashToken(token: string): string {

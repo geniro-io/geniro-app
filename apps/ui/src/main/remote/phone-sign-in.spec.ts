@@ -474,20 +474,34 @@ describe('the question which device it is', () => {
 });
 
 describe('two phones asked at the same time', () => {
-  it('are never offered each other, and each answer moves its own phone alone', async () => {
+  it('each move alone, one that joined the other included', async () => {
     const { deviceId: known } = await phone.pair(HOME, { key: mac.key });
     const [first, second] = [new Phone(mac), new Phone(mac)];
     const { deviceId: firstId } = await first.pair(HOME, { key: mac.key });
-    const { similar } = await second.pair(HOME, { key: mac.key });
-    expect(similar.map(({ id }) => id)).toEqual([known]);
+    await second.pair(HOME, { key: mac.key });
 
-    expect((await second.isDevice(HOME, known)).status).toBe(200);
-    expect((await second.isDevice(HOME, firstId)).status).toBe(409);
-    expect((await first.isDevice(HOME, null)).status).toBe(200);
+    expect((await second.isDevice(HOME, firstId)).status).toBe(200);
+    expect((await second.isDevice(HOME, known)).status).toBe(409);
+    expect((await first.isDevice(HOME, known)).status).toBe(200);
 
     const ids = mac.access.state().devices.map(({ id }) => id);
     expect(ids.sort()).toEqual([known, firstId].sort());
-    expect(await first.waysIn(HOME)).toEqual(EVERY_WAY);
+    mac.access.revokeDevice(known!);
+    expect(await first.waysIn(HOME)).toEqual([]);
+    expect(await second.waysIn(HOME)).toEqual(EVERY_WAY);
+  });
+
+  it('left unanswered, does not hide the phone from itself on the next link', async () => {
+    await phone.pair(HOME, { key: mac.key });
+    const next = new Phone(mac);
+    mac.link = LINKS[0]!;
+    const { deviceId: own } = await next.pair(mac.link, { key: mac.key });
+
+    mac.link = LINKS[1]!;
+    const { similar } = await next.pair(mac.link, { key: mac.key });
+    expect(similar.map(({ id }) => id)).toContain(own);
+    expect((await next.isDevice(mac.link, own)).status).toBe(200);
+    expect(mac.access.state().devices).toHaveLength(2);
   });
 
   it('are told the answer they gave when its reply was lost, and the question again when they scan again', async () => {

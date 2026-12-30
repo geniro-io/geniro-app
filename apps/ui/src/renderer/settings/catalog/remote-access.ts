@@ -14,7 +14,7 @@ export const REMOTE_ACCESS_SETTINGS = defineSettings('remote-access', {
     label: 'Link outside your Wi-Fi',
     words:
       'public address internet address get an address tunnel cloudflared ngrok from anywhere',
-    help: 'Geniro starts a tunnel program on this Mac (cloudflared, else ngrok) and shows the public link it gives. The link works from any network, on mobile data too, until you close it, and it may be a new one each time.\n\nAnyone with the link reaches the pairing screen, so the 6-digit number is then the only thing in front of your agents: keep it to yourself.',
+    help: 'Geniro starts a tunnel program you have on this Mac and shows the public link it gives. It starts cloudflared first, which needs no account. If Cloudflare fails or has no working link after about 25 seconds and ngrok is installed, Geniro starts ngrok too and keeps whichever link answers first. ngrok uses your ngrok account, may show a warning page before Geniro, and its link may contain your public IP address.\n\nThe link works from any network, on mobile data too, until you close it, and it may be a new one each time.\n\nAnyone with the link reaches the pairing screen, so the 6-digit number is then the only thing in front of your agents: keep it to yourself.',
   },
   devices: {
     label: 'Paired devices',

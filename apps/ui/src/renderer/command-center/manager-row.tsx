@@ -28,7 +28,8 @@ import type { InboxStore } from './inbox-store';
 import { managerStatusOf } from './manager-status';
 
 /**
- * The manager's row, first in the chat list under every filter. It waits on the
+ * The manager's row, first in the chat list under every filter, and the head
+ * of the Needs you card while one stands there. It waits on the
  * user only for what the manager itself asks: a thread's question it relays
  * stands on that thread's row.
  */
@@ -36,16 +37,22 @@ export function ManagerRow({
   store,
   active,
   onActivate,
+  heads = false,
+  askedBelow = false,
 }: {
   store: InboxStore;
   active: boolean;
   onActivate: () => void;
+  /** It is the head of the Needs you card, on that card's own surface. */
+  heads?: boolean;
+  /** The card under it is the manager's own, so the row does not say it again. */
+  askedBelow?: boolean;
 }): React.JSX.Element {
   const row = useLiveValueFact(store.view, (view) => view.manager);
   const run = row?.run ?? null;
-  const need = row?.need ?? null;
+  const need = askedBelow ? null : (row?.need ?? null);
   const status =
-    run === null
+    run === null || askedBelow
       ? null
       : managerStatusOf({
           ...run,
@@ -81,7 +88,15 @@ export function ManagerRow({
   return (
     <NavListItem
       active={active}
-      className={cn(CHAT_ROW_CLASS, active && 'bg-accent hover:bg-accent')}
+      className={cn(
+        CHAT_ROW_CLASS,
+        heads &&
+          'rounded-t-[12px] rounded-b-none shadow-none hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]',
+        active && 'bg-accent hover:bg-accent',
+      )}
+      activateClassName={
+        heads ? 'focus-visible:ring-0 focus-outline-inset' : undefined
+      }
       activateLabel={MANAGER_TITLE}
       data={{ 'data-slot': 'manager-row' }}
       onActivate={onActivate}>

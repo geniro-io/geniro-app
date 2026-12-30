@@ -75,7 +75,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
     'setConfig check startSignIn signInStatus cancelSignIn revokeAll link revoke',
   SpeechController: 'setConfig status prepare partial transcribe',
   StatsController:
-    'readToolUsage readToolUsageSubject readScriptTurns setToolUsageConfig readUsage readTeamStats readTeamFigures readTeamResults readTeamVersions readTeamVersionReach restoreTeamVersion',
+    'readToolUsage readToolUsageSubject readScriptTurns setToolUsageConfig readUsage readTeamStats readTeamFigures readTeamImprovements readTeamResults readTeamVersions readTeamVersionReach restoreTeamVersion',
   StorageController: 'usage job clean',
   SuggestedRepliesConfigController: 'setConfig',
   SuggestedRepliesController: 'status figures',

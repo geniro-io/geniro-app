@@ -1684,6 +1684,20 @@ describe('parseTeamsChanged — the teams_changed twin', () => {
   });
 });
 
+describe('DaemonClient — the team_analyses_changed twin', () => {
+  it('tells every listener that a team’s analyses changed', () => {
+    const client = new DaemonClient(handle, {});
+    const changed = vi.fn();
+    client.onTeamAnalysesChanged(changed);
+    client.connect();
+
+    mocks.ref.any?.('team_analyses_changed', {});
+    mocks.ref.any?.('teams_changed', { slug: 'release-team' });
+
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('parseProjectsChanged — the projects_changed twin', () => {
   it('reads the project a write named and whether only its texts changed', () => {
     expect(parseProjectsChanged({ projectId: 'p1' })).toEqual({

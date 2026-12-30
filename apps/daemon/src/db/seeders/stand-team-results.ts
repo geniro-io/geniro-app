@@ -12,7 +12,7 @@ import { TeamVersion } from '../../v1/stats/entity/team-version.entity';
 import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
-import { TeamSchema } from '../../v1/teams/teams.types';
+import { type Team, TeamSchema } from '../../v1/teams/teams.types';
 import {
   canonicalGraphJson,
   canonicalGraphOf,
@@ -22,13 +22,34 @@ import { fixtureId } from './ui-fixtures.seeder';
 
 export const RESULTS_TEAM_ID = 'stand-atlas-team';
 
-const RUN_PREFIX = fixtureId('stand-team-results-');
+/** Who does how much: spend per reply in dollars, minutes per reply, replies per chat. */
+export interface SeededWorker {
+  member: string;
+  agent: AgentKind;
+  cost: number;
+  minutes: number;
+  replies: number;
+}
 
-/** The team's first chat; past 92 days its whole history is drawn by weeks. */
-const HISTORY_DAYS = 115;
-/** When the app began to count pull requests and goals, and when commits. */
-const OUTCOMES_DAYS = 64;
-const COMMITS_DAYS = 9;
+/** What {@link writeTeamResults} writes the history of. */
+export interface TeamHistorySeed {
+  slug: string;
+  runPrefix: string;
+  /** The team's first chat, in days before now. */
+  days: number;
+  /** When the app began to count pull requests and goals, and when commits. */
+  outcomesDays: number;
+  commitsDays: number | null;
+  lead: string;
+  workers: (daysAgo: number) => readonly SeededWorker[];
+  tools: readonly (readonly [string, string | null, number])[];
+  /** The team as it was from so many days ago on, oldest first. */
+  versions: readonly { since: number; team: Team }[];
+  /** Of the accepted pull requests, the part sent back first. */
+  sentBack: number;
+  /** A stage since removed was still worked before this many days ago. */
+  formerStageBefore: number | null;
+}
 
 const { Claude, Codex } = AgentKind;
 
@@ -81,23 +102,22 @@ export const RESULTS_TEAM = TeamSchema.parse({
   ],
 });
 
-/** Who does how much: spend per reply in dollars, minutes per reply, replies per chat. */
-const WORK = [
+const WORK: readonly SeededWorker[] = [
   { member: 'ada', agent: Claude, cost: 0.03, minutes: 1, replies: 9 },
   { member: 'linus', agent: Claude, cost: 0.42, minutes: 8, replies: 3 },
   { member: 'grace', agent: Codex, cost: 0.36, minutes: 4, replies: 2 },
   { member: 'margaret', agent: Claude, cost: 0.17, minutes: 7, replies: 2 },
   { member: 'alan', agent: Claude, cost: 0.38, minutes: 5, replies: 1 },
-] as const;
+];
 
 /** An agent that was on the team in its first month, and is not any more. */
-const FORMER = {
+const FORMER: SeededWorker = {
   member: 'edsger',
   agent: Claude,
   cost: 0.2,
   minutes: 3,
   replies: 2,
-} as const;
+};
 
 const STAGE_MINUTES = { plan: 14, build: 64, review: 22, ship: 9 };
 
@@ -109,6 +129,24 @@ const TOOLS: readonly (readonly [string, string | null, number])[] = [
   ['call_agent', 'geniro', 4],
 ];
 
+/** Past 92 days a whole history is drawn by weeks. */
+const RESULTS_DAYS = 115;
+
+const RESULTS_HISTORY: TeamHistorySeed = {
+  slug: RESULTS_TEAM_ID,
+  runPrefix: fixtureId('stand-team-results-'),
+  days: RESULTS_DAYS,
+  outcomesDays: 64,
+  commitsDays: 9,
+  lead: 'ada',
+  workers: (daysAgo) =>
+    daysAgo > RESULTS_DAYS - 30 ? [...WORK, FORMER] : WORK,
+  tools: TOOLS,
+  versions: [{ since: RESULTS_DAYS, team: RESULTS_TEAM }],
+  sentBack: 0.1,
+  formerStageBefore: 44,
+};
+
 function randomFrom(seed: number): () => number {
   let state = seed;
   return () => {
@@ -117,9 +155,9 @@ function randomFrom(seed: number): () => number {
   };
 }
 
-type Rows = Map<new () => object, object[]>;
+export type Rows = Map<new () => object, object[]>;
 
-function add<Row extends object>(
+export function add<Row extends object>(
   rows: Rows,
   entity: new () => Row,
   fields: Partial<Row>,
@@ -129,13 +167,20 @@ function add<Row extends object>(
   rows.set(entity, own);
 }
 
-/**
- * The history of one team whose chats are gone: what its ledgers kept of every
- * chat over `HISTORY_DAYS`, as the live writers write it. Written again, it
- * replaces its own rows and no other.
- */
-export async function writeTeamResults(em: EntityManager): Promise<void> {
-  const ownRuns = { runId: { $like: `${RUN_PREFIX}%` } };
+export async function insertRows(em: EntityManager, rows: Rows): Promise<void> {
+  for (const [entity, own] of rows) {
+    for (let at = 0; at < own.length; at += 200) {
+      await em.insertMany(entity, own.slice(at, at + 200));
+    }
+  }
+}
+
+/** Takes away what an earlier seed left in the ledgers under this prefix, and nothing else. */
+export async function clearTeamHistory(
+  em: EntityManager,
+  { runPrefix }: Pick<TeamHistorySeed, 'runPrefix'>,
+): Promise<void> {
+  const ownRuns = { runId: { $like: `${runPrefix}%` } };
   const keptByRun: EntityName<{ runId: string }>[] = [
     UsageEvent,
     UsageActivity,
@@ -146,21 +191,46 @@ export async function writeTeamResults(em: EntityManager): Promise<void> {
   for (const entity of keptByRun) {
     await em.nativeDelete(entity, ownRuns);
   }
-  await em.nativeDelete(TeamVersion, { slug: RESULTS_TEAM_ID });
-  await em.nativeDelete(MemberAssessmentRecord, { slug: RESULTS_TEAM_ID });
+}
 
+/** Records the versions the history ran; one the registry already holds, whoever recorded it, stays as it is. */
+export async function recordTeamVersions(
+  em: EntityManager,
+  { slug, versions }: Pick<TeamHistorySeed, 'slug' | 'versions'>,
+  now: number,
+): Promise<void> {
+  await em.upsertMany(
+    TeamVersion,
+    versions.map(({ since, team }) => ({
+      slug,
+      version: teamVersionOf(team),
+      graph: canonicalGraphJson(canonicalGraphOf(team)),
+      firstSeenAt: new Date(now - since * 86_400_000),
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
+    })),
+    { onConflictAction: 'ignore', disableIdentityMap: true },
+  );
+}
+
+/**
+ * The history of one team whose chats are gone: what its ledgers kept of every
+ * chat over its days, as the live writers write it; answers how many chats it
+ * wrote. Written after {@link clearTeamHistory}, it replaces its own rows and no other.
+ */
+export function teamHistoryRows(
+  rows: Rows,
+  history: TeamHistorySeed,
+  now: number,
+): number {
+  const { runPrefix, days } = history;
   const random = randomFrom(20_261_230);
-  const now = Date.now();
-  const rows: Rows = new Map();
-  const version = teamVersionOf(RESULTS_TEAM);
-  add(rows, TeamVersion, {
-    slug: RESULTS_TEAM_ID,
-    version,
-    graph: canonicalGraphJson(canonicalGraphOf(RESULTS_TEAM)),
-    firstSeenAt: new Date(now - HISTORY_DAYS * 86_400_000),
-  });
+  const versions = history.versions.map(({ since, team }) => ({
+    since,
+    version: teamVersionOf(team),
+  }));
   let run = 0;
-  for (let daysAgo = HISTORY_DAYS; daysAgo >= 0; daysAgo -= 1) {
+  for (let daysAgo = days; daysAgo >= 0; daysAgo -= 1) {
     const day = new Date(now);
     day.setDate(day.getDate() - daysAgo);
     day.setHours(9, 0, 0, 0);
@@ -172,26 +242,38 @@ export async function writeTeamResults(em: EntityManager): Promise<void> {
       run += 1;
       const startedAt = day.getTime() + chat * 71 * 60_000;
       if (startedAt < now) {
-        writeChat(rows, random, {
-          runId: `${RUN_PREFIX}${run}`,
+        writeChat(rows, random, history, {
+          runId: `${runPrefix}${run}`,
           number: run,
           startedAt,
           daysAgo,
           now,
-          version,
+          version: versions.findLast(({ since }) => daysAgo <= since)!.version,
         });
       }
     }
   }
+  return run;
+}
+
+/** The Atlas team's history, for the Results page. */
+export async function writeTeamResults(em: EntityManager): Promise<void> {
+  const { runPrefix } = RESULTS_HISTORY;
+  await clearTeamHistory(em, RESULTS_HISTORY);
+  await em.nativeDelete(MemberAssessmentRecord, { slug: RESULTS_TEAM_ID });
+  const now = Date.now();
+  const rows: Rows = new Map();
+  await recordTeamVersions(em, RESULTS_HISTORY, now);
+  const run = teamHistoryRows(rows, RESULTS_HISTORY, now);
   for (const [index, member] of RESULTS_TEAM.members.entries()) {
     add(rows, MemberAssessmentRecord, {
       slug: RESULTS_TEAM_ID,
-      chatRunId: `${RUN_PREFIX}analysis`,
+      chatRunId: `${runPrefix}analysis`,
       chatKind: 'analysis',
       cardSeq: 12,
       filedAt: new Date(now - 4 * 86_400_000),
       runs: 8,
-      runIds: JSON.stringify([`${RUN_PREFIX}${run - 9}`]),
+      runIds: JSON.stringify([`${runPrefix}${run - 9}`]),
       memberId: member.id,
       usefulness: 4,
       quality: [4, 4, 4, 3, 5][index] ?? 4,
@@ -202,16 +284,13 @@ export async function writeTeamResults(em: EntityManager): Promise<void> {
       judgeAgent: Codex,
     });
   }
-  for (const [entity, own] of rows) {
-    for (let at = 0; at < own.length; at += 200) {
-      await em.insertMany(entity, own.slice(at, at + 200));
-    }
-  }
+  await insertRows(em, rows);
 }
 
 function writeChat(
   rows: Rows,
   random: () => number,
+  history: TeamHistorySeed,
   chat: {
     runId: string;
     number: number;
@@ -222,11 +301,12 @@ function writeChat(
   },
 ): void {
   const { runId, number, startedAt, daysAgo, now } = chat;
-  const measured = daysAgo <= OUTCOMES_DAYS;
+  const { lead, tools, sentBack: sentBackShare } = history;
+  const measured = daysAgo <= history.outcomesDays;
   const size = 0.4 + random() * 1.4 * (daysAgo < 12 ? 1.7 : 1);
   let seq = 0;
   let at = startedAt;
-  const inTeam = { runId, teamSlug: RESULTS_TEAM_ID };
+  const inTeam = { runId, teamSlug: history.slug };
   const activity = (key: string, fields: Partial<UsageActivity>): void =>
     add(rows, UsageActivity, {
       ...inTeam,
@@ -246,9 +326,9 @@ function writeChat(
     metricsLedger: measured ? true : null,
   });
 
-  const workers = daysAgo > HISTORY_DAYS - 30 ? [...WORK, FORMER] : WORK;
+  const workers = history.workers(daysAgo);
   for (const worker of workers) {
-    if (worker.member !== 'ada' && random() < 0.15) {
+    if (worker.member !== lead && random() < 0.15) {
       continue;
     }
     const replies = Math.max(1, Math.round(worker.replies * size));
@@ -277,11 +357,11 @@ function writeChat(
         numTurns: 1,
       });
     }
-    if (measured && worker.member !== 'ada') {
+    if (measured && worker.member !== lead) {
       seq += 1;
       activity('call', {
         kind: 'call',
-        memberId: random() < 0.2 && worker.member !== 'linus' ? 'linus' : 'ada',
+        memberId: random() < 0.2 && worker.member !== 'linus' ? 'linus' : lead,
         peerMemberId: worker.member,
         durationMs: callMs,
         costUsd: callUsd,
@@ -299,7 +379,7 @@ function writeChat(
       seq += 1;
       activity('stage', {
         kind: 'stage',
-        memberId: 'ada',
+        memberId: lead,
         stageId,
         stageAction: action,
         durationMs:
@@ -314,18 +394,21 @@ function writeChat(
       move('complete');
     }
   }
-  if (daysAgo > OUTCOMES_DAYS - 20) {
+  if (
+    history.formerStageBefore !== null &&
+    daysAgo > history.formerStageBefore
+  ) {
     seq += 1;
     activity('stage', {
       kind: 'stage',
-      memberId: 'ada',
+      memberId: lead,
       stageId: 'handover',
       stageAction: 'complete',
       durationMs: 3 * 3_600_000,
     });
   }
 
-  for (const [tool, mcpServer, calls] of TOOLS) {
+  for (const [tool, mcpServer, calls] of tools) {
     for (let call = 0; call < calls; call += 1) {
       seq += 1;
       add(rows, ToolCallEvent, {
@@ -348,7 +431,7 @@ function writeChat(
     add(rows, Goal, {
       ...inTeam,
       number: goal,
-      memberId: 'ada',
+      memberId: lead,
       text: 'Ship the change with its tests',
       source: 'agent',
       status: draw < 0.92 ? 'achieved' : draw < 0.98 ? 'open' : 'not_achieved',
@@ -377,7 +460,7 @@ function writeChat(
             : 'changes_requested';
     const sentBack =
       acceptance === 'changes_requested' ||
-      (acceptance === 'accepted' && random() < 0.1);
+      (acceptance === 'accepted' && random() < sentBackShare);
     seq += 1;
     activity('outcome', {
       kind: 'run_outcome',
@@ -393,7 +476,7 @@ function writeChat(
     });
   }
 
-  if (daysAgo <= COMMITS_DAYS) {
+  if (history.commitsDays !== null && daysAgo <= history.commitsDays) {
     for (let commit = 0; commit < 4; commit += 1) {
       add(rows, MemberCommit, {
         ...inTeam,

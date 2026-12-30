@@ -619,6 +619,32 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  async isTeamAnalysis(id: string, txEm?: EntityManager): Promise<boolean> {
+    return (
+      (await this.getRepo(txEm).count({
+        id,
+        analysisTeamSlug: { $ne: null },
+      })) > 0
+    );
+  }
+
+  /** What a list of a team's analyses needs of each, newest first, archived ones included. */
+  async teamAnalysisFacts(
+    slug: string,
+    txEm?: EntityManager,
+  ): Promise<
+    Pick<Run, 'id' | 'createdAt' | 'status' | 'archivedAt' | 'analysisRuns'>[]
+  > {
+    return this.getRepo(txEm).find(
+      { analysisTeamSlug: slug },
+      {
+        fields: ['id', 'createdAt', 'status', 'archivedAt', 'analysisRuns'],
+        orderBy: { createdAt: 'desc' },
+        disableIdentityMap: true,
+      },
+    );
+  }
+
   /**
    * Every analysis of a team a newer one followed: kept as history, its card
    * no longer waits on the user, so its undecided items read as unanswered.

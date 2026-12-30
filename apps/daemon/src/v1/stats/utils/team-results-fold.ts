@@ -173,39 +173,50 @@ export function coveredPeriod(
     : clampedPeriod(asked.from, floor, now);
 }
 
-/** Each stage's completions and skips of the period that were undone since, whenever that was, over all of them. */
+/** A stage completed or skipped in a chat, and whether that was undone since, whenever it was. */
+export interface StageEnd {
+  runId: string;
+  stageId: string;
+  at: Date;
+  reopened: boolean;
+}
+
+export function stageEnds(rows: readonly StageLedgerRow[]): StageEnd[] {
+  const ends: StageEnd[] = [];
+  const last = new Map<string, StageEnd>();
+  for (const row of [...rows].sort((a, b) => a.seq - b.seq)) {
+    const { runId, stageId } = row;
+    const key = `${runId}\u0000${stageId}`;
+    if (row.action === 'complete' || row.action === 'skip') {
+      const end = { runId, stageId, at: row.occurredAt, reopened: false };
+      ends.push(end);
+      last.set(key, end);
+    } else if (row.action === 'reopen') {
+      const end = last.get(key);
+      if (end !== undefined) {
+        end.reopened = true;
+        last.delete(key);
+      }
+    }
+  }
+  return ends;
+}
+
+/** Each stage's completions and skips of the period that were undone since, over all of them. */
 function withReopenedShare(
   stages: readonly StageFiguresWire[],
   rows: readonly StageLedgerRow[],
   within: (at: Date) => boolean,
 ): TeamResultsStageWire[] {
-  const ends = new Map<string, number>();
-  const undone = new Map<string, number>();
-  const count = (of: Map<string, number>, stageId: string): void => {
-    of.set(stageId, (of.get(stageId) ?? 0) + 1);
-  };
-  const lastEnd = new Map<string, StageLedgerRow>();
-  for (const row of [...rows].sort((a, b) => a.seq - b.seq)) {
-    const key = `${row.runId}\u0000${row.stageId}`;
-    if (row.action === 'complete' || row.action === 'skip') {
-      lastEnd.set(key, row);
-      if (within(row.occurredAt)) {
-        count(ends, row.stageId);
-      }
-    } else if (row.action === 'reopen') {
-      const end = lastEnd.get(key);
-      if (end !== undefined && within(end.occurredAt)) {
-        count(undone, row.stageId);
-      }
-      lastEnd.delete(key);
-    }
-  }
+  const ends = stageEnds(rows).filter((end) => within(end.at));
   return stages.map((stage) => {
-    const ended = ends.get(stage.stageId) ?? 0;
+    const own = ends.filter((end) => end.stageId === stage.stageId);
     return {
       ...stage,
       reopenedShare:
-        ended === 0 ? null : (undone.get(stage.stageId) ?? 0) / ended,
+        own.length === 0
+          ? null
+          : own.filter((end) => end.reopened).length / own.length,
     };
   });
 }

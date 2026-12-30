@@ -35,6 +35,7 @@ import { LessonsEventBus } from '../../lessons/services/lessons-events.bus';
 import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ShareEventBus } from '../../shares/services/share-events.bus';
+import { TeamAnalysisEventBus } from '../../stats/services/team-analysis-events.bus';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
@@ -456,6 +457,55 @@ describe('NotificationsGateway', () => {
 
     gw.onModuleDestroy();
     systemAnalyses.publishChanged('analysis-2');
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('broadcasts a change of a team’s analyses to every client, and stops on destroy', () => {
+    const teamAnalyses = new TeamAnalysisEventBus();
+    const gw = new NotificationsGateway(
+      runtime,
+      new AgentEventBus(),
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      teamAnalyses,
+    );
+    const emit = vi.fn();
+    gw.afterInit({
+      emit,
+      to: vi.fn(() => ({ emit: vi.fn() })),
+    } as unknown as Server);
+
+    teamAnalyses.publishChanged();
+    expect(emit).toHaveBeenCalledExactlyOnceWith('team_analyses_changed', {});
+
+    gw.onModuleDestroy();
+    teamAnalyses.publishChanged();
     expect(emit).toHaveBeenCalledTimes(1);
   });
 

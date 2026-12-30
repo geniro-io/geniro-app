@@ -349,10 +349,15 @@ vi.mock('./agents/agents-page', () => ({
   ),
 }));
 vi.mock('./teams/Teams', () => ({
-  Teams: (props: { homeSignal?: number; openRequest?: string | null }) => (
+  Teams: (props: {
+    homeSignal?: number;
+    openRequest?: TeamOpenRequest | null;
+  }) => (
     <>
       <output data-slot="teams-home-signal">{props.homeSignal ?? 0}</output>
-      <output data-slot="teams-open-request">{props.openRequest ?? ''}</output>
+      <output data-slot="teams-open-request">
+        {props.openRequest?.slug ?? ''}
+      </output>
     </>
   ),
 }));
@@ -453,6 +458,7 @@ import type * as remoteSessionModule from './remote/remote-session';
 import type * as scheduledModule from './scheduled/Scheduled';
 import { aTask } from './tasks/__tests__/fixtures';
 import type * as tasksModule from './tasks/Tasks';
+import type { TeamOpenRequest } from './teams/screen/teams-screen';
 import { teamLibraryWrites } from './teams/team-write-signals';
 
 (

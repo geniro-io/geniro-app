@@ -313,7 +313,7 @@ function TopCard({
           </span>
           <StackCount view={view} />
         </div>
-        <p className="m-0 mt-[4px] line-clamp-2 text-[13px] leading-[17px] font-semibold text-foreground max-sm:mt-[5px] max-sm:text-[15px] max-sm:leading-[20px]">
+        <p className="m-0 mt-[4px] line-clamp-2 text-[13px] wrap-anywhere leading-[17px] font-semibold text-foreground max-sm:mt-[5px] max-sm:text-[15px] max-sm:leading-[20px]">
           {stack.line}
         </p>
         <div className="mt-auto min-w-0">

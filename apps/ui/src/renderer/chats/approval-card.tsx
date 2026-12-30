@@ -1200,6 +1200,7 @@ function QuestionCard({
   const attachmentCards =
     attached === undefined ||
     attached.attachments.length === 0 ||
+    (settledLine && !verdict) ||
     !runId ? null : (
       <QuestionAttachments
         threadRunId={runId}

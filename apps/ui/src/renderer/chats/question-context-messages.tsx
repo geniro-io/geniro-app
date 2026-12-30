@@ -102,10 +102,12 @@ function ContextMessage({
 function ContextMessages({
   state,
   expanded,
+  onRetry,
   className,
 }: {
   state: Exclude<ContextState, { kind: 'hidden' }>;
   expanded: boolean;
+  onRetry: () => void;
   className?: string;
 }): React.JSX.Element {
   const messages = state.kind === 'shown' ? state.messages : [];
@@ -124,7 +126,11 @@ function ContextMessages({
           Reading the chat…
         </p>
       ) : state.kind === 'failed' ? (
-        <LoadFailed layout="inline" what="the chat’s messages" />
+        <LoadFailed
+          layout="inline"
+          what="the chat’s messages"
+          onRetry={onRetry}
+        />
       ) : last === undefined ? (
         <p className="text-xs text-muted-foreground">
           The chat said nothing before this question.
@@ -152,11 +158,15 @@ export interface QuestionContext {
   /** Every message is shown in full. */
   open: boolean;
   toggle: () => void;
+  /** Reads them again after a read that failed. */
+  retry: () => void;
+  toggleRef: React.RefObject<HTMLButtonElement | null>;
 }
 
 /**
  * Reads the messages a thread sent before a question. Folded, nothing is read
- * until the toggle is pressed. Null where no reader is provided.
+ * until the toggle is pressed; opened after a read that failed, they are read
+ * again. Null where no reader is provided.
  */
 export function useQuestionContext({
   threadRunId,
@@ -176,6 +186,7 @@ export function useQuestionContext({
     `question-context:${threadRunId}:${threadRequestId ?? 'latest'}:open`,
     false,
   );
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
   const hiddenRef = useRef(folded);
   const reading = useRef(0);
   const load = useLatestCallback((): void => {
@@ -209,20 +220,20 @@ export function useQuestionContext({
   if (reader === null) {
     return null;
   }
-  const hidden = state.kind === 'hidden';
+  const open = state.kind !== 'hidden' && expanded;
   return {
     reader,
     threadRunId,
     state,
-    open: !hidden && expanded,
+    open,
     toggle: () => {
-      if (hidden) {
-        setExpanded(true);
+      setExpanded(!open);
+      if (!open && (state.kind === 'hidden' || state.kind === 'failed')) {
         load();
-        return;
       }
-      setExpanded(!expanded);
     },
+    retry: load,
+    toggleRef,
   };
 }
 
@@ -242,6 +253,7 @@ export function QuestionContextToggle({
 }): React.JSX.Element {
   return (
     <ThreadHeadIcon
+      ref={context.toggleRef}
       slot={TOGGLE_SLOT}
       label={toggleLabel(context.open)}
       title={context.open ? 'Hide messages' : 'Show messages'}
@@ -317,7 +329,14 @@ export function QuestionContextFold({
         <ThreadRunBindings
           reader={context.reader}
           threadRunId={context.threadRunId}>
-          <ContextMessages state={state} expanded />
+          <ContextMessages
+            state={state}
+            expanded
+            onRetry={() => {
+              context.toggleRef.current?.focus({ preventScroll: true });
+              context.retry();
+            }}
+          />
         </ThreadRunBindings>
       )}
     </div>
@@ -404,6 +423,7 @@ export function QuestionContextMessages({
           <ContextMessages
             state={state}
             expanded={open}
+            onRetry={context.retry}
             className="order-1 group-data-[pages-only]/region:hidden"
           />
         </ThreadRunBindings>

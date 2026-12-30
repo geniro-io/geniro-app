@@ -240,6 +240,39 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBe('failed');
   });
 
+  it.each([
+    ['Retry', () => button('Retry')!],
+    ['hiding and showing them', messagesToggle],
+  ])(
+    'reads the messages again after a read that failed, by %s, with the keyboard kept in the card’s head',
+    async (_, press) => {
+      const reader = vi
+        .fn<ThreadContextReader['read']>()
+        .mockRejectedValueOnce(new Error('503'))
+        .mockResolvedValue([
+          { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
+        ]);
+      drawRead(reader);
+      act(() => messagesToggle().click());
+      await settle();
+      expect(container.textContent).toContain(
+        'Couldn’t load the chat’s messages.',
+      );
+      if (press === messagesToggle) {
+        act(() => messagesToggle().click());
+        expect(reader).toHaveBeenCalledTimes(1);
+      }
+
+      press().focus();
+      act(() => press().click());
+      await settle();
+      expect(reader).toHaveBeenCalledTimes(2);
+      expect(messagesShown()).toBe(1);
+      expect(container.textContent).not.toContain('Couldn’t load');
+      expect(document.activeElement).toBe(messagesToggle());
+    },
+  );
+
   it('docked above the composer, the one line naming the thread heads the question card, its messages folded between that line and the question', async () => {
     const reader = vi
       .fn()
@@ -925,6 +958,48 @@ describe('a relayed question once settled', () => {
     expect(
       card().querySelectorAll('[data-slot="question-attachment"]'),
     ).toHaveLength(0);
+  });
+
+  it('shows the page of a skipped question only while its card is open', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.resolve([PLAN]),
+    });
+    act(() =>
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              toolName: 'ask_user_question',
+              attachments: [PLAN_ATTACHED],
+            }}
+            requestId="relay-1"
+            verdict={false}
+            onRespond={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      ),
+    );
+    const flush = (): Promise<void> =>
+      act(async () => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    const pages = (): number =>
+      card().querySelectorAll('[data-slot="question-attachment"]').length;
+    await flush();
+    expect(settledLineOf(container)).toContain('You skipped');
+    expect(pages()).toBe(0);
+
+    press();
+    await flush();
+    expect(pages()).toBe(1);
+
+    press();
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(pages()).toBe(0);
   });
 
   it('opens the whole card with one press and folds it back with the next', () => {

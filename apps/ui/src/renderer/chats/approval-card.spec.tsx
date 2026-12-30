@@ -2623,19 +2623,22 @@ describe("a question the thread asked, on the thread's own card", () => {
     expect(el.querySelector('iframe')).toBeNull();
   });
 
-  it('answered, holds its page in one block with the answer, and stays a plain line without one', async () => {
+  it('holds its page in one block with the answer, and is a plain line without one or skipped', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () => Promise.resolve([PLAN]),
     });
-    const draw = async (pages: number): Promise<HTMLElement> => {
+    const draw = async (
+      pages: number,
+      verdict = true,
+    ): Promise<HTMLElement> => {
       const el = render(
         <ThreadContextReaderContext.Provider value={reader}>
           <ApprovalCard
             toolName="ask_user_question"
             input={{ questions: QUESTIONS }}
             questions={QUESTIONS}
-            verdict
-            answer="Yes"
+            verdict={verdict}
+            answer={verdict ? 'Yes' : null}
             onRespond={vi.fn()}
             runId="thread-1"
             attached={{
@@ -2662,6 +2665,17 @@ describe("a question the thread asked, on the thread's own card", () => {
     expect(withPage.className).not.toContain('bg-transparent');
 
     expect((await draw(0)).className).toContain('bg-transparent');
+
+    const skipped = await draw(1, false);
+    expect(skipped.className).toContain('bg-transparent');
+    expect(
+      skipped.querySelector('[data-slot="question-attachment"]'),
+    ).toBeNull();
+    pressFold(skipped);
+    await flush();
+    expect(
+      skipped.querySelectorAll('[data-slot="question-attachment"]'),
+    ).toHaveLength(1);
   });
 });
 

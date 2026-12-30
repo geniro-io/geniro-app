@@ -281,6 +281,7 @@ export function ThreadFoot({
 
 /** The quiet icon buttons at the end of a thread head. */
 export function ThreadHeadIcon({
+  ref,
   slot,
   label,
   title,
@@ -288,6 +289,7 @@ export function ThreadHeadIcon({
   onClick,
   expanded,
 }: {
+  ref?: React.Ref<HTMLButtonElement>;
   slot: string;
   label: string;
   title: string;
@@ -298,6 +300,7 @@ export function ThreadHeadIcon({
 }): React.JSX.Element {
   return (
     <Button
+      ref={ref}
       type="button"
       variant="ghost"
       size="icon"

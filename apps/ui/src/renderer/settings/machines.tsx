@@ -404,7 +404,7 @@ function MachineRow({
               <span className="whitespace-nowrap">{port}</span>
             </RowText>
           </span>
-          <span className="flex shrink-0 items-center gap-[4px] text-[12px]/[16px] text-muted-foreground max-sm:text-[13px]/[18px]">
+          <span className="flex shrink-0 items-center gap-[4px] text-[12px]/[16px] text-muted-foreground max-sm:min-h-[28px] max-sm:text-[13px]/[18px]">
             <StatusDot
               tone={tone}
               word={word}
@@ -415,18 +415,19 @@ function MachineRow({
                 since {formatDayAndClock(machine.silentSince)}
               </span>
             )}
+            {waits ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-label={`Set up ${machine.name}`}
+                className="ml-auto sm:ml-[8px]"
+                onClick={onSetup}>
+                {remote ? 'See why' : 'Set up'}
+              </Button>
+            ) : null}
           </span>
         </span>
-        {waits ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-label={`Set up ${machine.name}`}
-            onClick={onSetup}>
-            {remote ? 'See why' : 'Set up'}
-          </Button>
-        ) : null}
         {remote ? null : (
           <RowActionsMenu
             label={`Actions for ${machine.name}`}

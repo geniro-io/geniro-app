@@ -316,6 +316,28 @@ describe('Settings → Machines', () => {
     expect(openMachine).toHaveBeenCalledWith('m-1');
   });
 
+  it.each([false, true])(
+    'leaves the name and the address the same room once a machine that needs the user is silent (paired phone: %s)',
+    async (remote) => {
+      setups = [SETUP];
+      /** What takes width from the column of the name and the address on a phone. */
+      const beside = (): number =>
+        host.querySelector('[data-slot="machine-row"] > *')!.children.length;
+      await show(remote);
+      expect(button(remote ? 'See why' : 'Set up')).toBeDefined();
+      const answering = beside();
+
+      act(() => root.unmount());
+      root = createRoot(host);
+      list = [
+        { ...BOX, status: 'no-answer', silentSince: '2026-12-29T10:02:00Z' },
+      ];
+      await show(remote);
+      expect(button(remote ? 'See why' : 'Set up')).toBeUndefined();
+      expect(beside()).toBe(answering);
+    },
+  );
+
   it('adds the server whose line was pasted', async () => {
     addMachine.mockResolvedValueOnce({ ok: true, machine: BOX });
     await show();

@@ -263,7 +263,7 @@ export function DifferenceRow({
               items={menu}
               onSelect={undo.run}
               className="max-sm:after:min-w-touch"
-              menuClassName="w-60"
+              menuClassName={undo.blocked === undefined ? 'w-60' : 'w-[350px]'}
             />
           </span>
         )}

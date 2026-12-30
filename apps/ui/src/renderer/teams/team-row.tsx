@@ -241,7 +241,7 @@ export const TeamRow = memo(function TeamRow({
       {...row}
       className="group/row min-h-[40px] min-w-0 justify-center rounded-control p-0 is-hover:bg-accent/55"
       contentClassName={cn(
-        'flex items-center gap-x-[16px] pr-[6px] text-[13px]',
+        'flex flex-row items-center gap-x-[16px] pr-[6px] text-[13px]',
         indented ? 'pl-[34px]' : 'pl-[12px]',
       )}>
       <span className="flex max-w-[70%] min-w-[max(240px,23%)] shrink-0 items-center gap-[10px]">

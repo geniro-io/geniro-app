@@ -898,8 +898,7 @@ const memberRowOf = (name: string): HTMLElement | null =>
 
 /** Opens one of the team's settings rows. */
 async function openSection(
-  section:
-    'instructions' | 'knowledge' | 'memory' | 'stats' | 'first-read' | 'based',
+  section: 'instructions' | 'knowledge' | 'memory' | 'stats' | 'first-read',
 ): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
     `[data-section-row="${section}"]`,
@@ -6334,5 +6333,82 @@ describe('Teams — the name over the description', () => {
     expect(nameOf()).toBeNull();
     expect(pencil()).not.toBeNull();
     expect(pencil()!.closest('header')).not.toBeNull();
+  });
+});
+
+describe('Teams — who follows a team', () => {
+  const followers: LibraryPlace[] = [
+    { kind: 'team', id: 'web', name: 'Web crew', projectId: 'p1' },
+  ];
+  const row = (): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('[data-section-row="based"]')!;
+  const panel = (): HTMLElement | null =>
+    document.querySelector('[role="dialog"][aria-label="Followed by"]');
+
+  async function openFollowedBy(): Promise<void> {
+    diskFile(WITH_QA);
+    await openBuilder();
+    await act(async () => row().click());
+  }
+
+  beforeEach(() => {
+    client = fakeClient();
+    listTeamPlaces.mockImplementation(async ({ slug }: { slug: string }) => ({
+      places: slug === 'dev-team' ? followers : [],
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lists them over the team’s own page, not on one of its own', async () => {
+    await openFollowedBy();
+
+    expect(panel()!.textContent).toContain('Web crew');
+    expect(panel()!.textContent).toContain(
+      'They follow every change made here',
+    );
+    expect(row().getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('[data-slot="team-name"]')).not.toBeNull();
+  });
+
+  it('opens a follower from its row and closes', async () => {
+    await openFollowedBy();
+    await act(async () =>
+      panel()!.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click(),
+    );
+
+    expect(getTeam).toHaveBeenLastCalledWith({ slug: 'web' });
+    expect(panel()).toBeNull();
+  });
+
+  it('asks for a copy’s name from the panel', async () => {
+    await openFollowedBy();
+    await press('Make a copy that follows it');
+
+    expect(panel()).toBeNull();
+    expect(document.querySelector('#based-name')).not.toBeNull();
+  });
+
+  it('closes on Escape', async () => {
+    await openFollowedBy();
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(panel()).toBeNull();
+    expect(row().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('comes up as a bottom sheet on a phone', async () => {
+    stubPhoneViewport();
+    await openFollowedBy();
+
+    expect(
+      document.querySelector('[data-slot="bottom-sheet"]')?.textContent,
+    ).toContain('Web crew');
   });
 });

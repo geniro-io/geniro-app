@@ -39,7 +39,7 @@ import { personOf } from '../member-person';
 import { memberLabels } from '../member-pick';
 import { StageList } from '../stage-list';
 import { MAX_TEAM_STAGES } from '../stage-validate';
-import { blockReach, TeamsBasedOnIt } from '../team-based';
+import { blockReach, FollowedByRow } from '../team-based';
 import {
   belowOf,
   blockRowsOf,
@@ -135,7 +135,14 @@ export function useTeamFace({
 }) {
   const { onOpenProject, client, onOpenKnowledge } = screen;
   const { teamStore, capabilities, activeSlug, openFileRef, apis } = teamFile;
-  const { basedOn, setSelection, baseName, homeSlug, selection } = pageState;
+  const {
+    basedOn,
+    setSelection,
+    setBasedDialog,
+    baseName,
+    homeSlug,
+    selection,
+  } = pageState;
   const {
     teamFigures,
     projects,
@@ -300,13 +307,13 @@ export function useTeamFace({
         onChange={(projectId) => void moveTeam(projectId)}
       />
       {kids.length === 0 ? null : (
-        <ValueRow
-          data-section-row="based"
-          icon={<Link2 />}
-          label="Followed by"
-          value={plural(kids.length, 'team', 'teams')}
-          title={kids.map((kid) => kid.name).join(', ')}
-          onClick={() => openSection('based')}
+        <FollowedByRow
+          teams={kids}
+          files={basedTeams}
+          places={teamPlaces}
+          projects={projects}
+          onOpen={(slug) => void goToTeam(slug)}
+          onMakeCopy={() => setBasedDialog(true)}
         />
       )}
       {baseName !== null ? null : (
@@ -590,15 +597,6 @@ export function useTeamFace({
               )}
             </LiveTeamPart>
           </div>
-        );
-      case 'based':
-        return (
-          <TeamsBasedOnIt
-            files={basedTeams}
-            places={teamPlaces}
-            projects={projects}
-            onOpen={(slug) => void goToTeam(slug)}
-          />
         );
       case 'knowledge':
         return apis === null ? null : (

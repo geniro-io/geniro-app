@@ -1,6 +1,7 @@
 ### Improved
 
 - The team's name stands over its description with a pencil to edit both, instead of a row in the ⋯ menu
+- **Followed by** opens over the team's page instead of on a page of its own
 
 ### Fixed
 

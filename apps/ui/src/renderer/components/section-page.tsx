@@ -1,9 +1,10 @@
 import type React from 'react';
-import { Suspense } from 'react';
+import { Suspense, useLayoutEffect } from 'react';
 
 import { LoadingState } from './load-state';
 import { type AppView, sectionPages } from './nav-rail';
 import { SectionHeader } from './section-header';
+import { focusTabOnShow } from './section-tabs';
 import { cn } from './ui/utils';
 
 /**
@@ -35,6 +36,14 @@ export function SectionPage({
 }
 
 function PageWait({ view }: { view: AppView }): React.JSX.Element {
+  useLayoutEffect(
+    () => () => {
+      if (document.activeElement?.getAttribute('data-section-tab') === view) {
+        focusTabOnShow(view);
+      }
+    },
+    [view],
+  );
   return sectionPages(view).length < 2 ? (
     <LoadingState>Loading…</LoadingState>
   ) : (

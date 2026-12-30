@@ -45,12 +45,10 @@ export function dueDateView(
   if (dueDate === null) {
     return null;
   }
-  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dueDate);
-  if (parts === null) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
     return null;
   }
   const today = localToday(now);
-  const [, year, month, day] = parts;
   // String comparison, not date arithmetic: `YYYY-MM-DD` sorts
   // lexicographically in calendar order, so this is the whole comparison and it
   // cannot drift by a zone.
@@ -60,12 +58,21 @@ export function dueDateView(
   if (dueToday) {
     return { label: 'Today', overdue: false, dueToday: true };
   }
-  const monthName = MONTHS[Number(month) - 1] ?? month;
-  const sameYear = year === today.slice(0, 4);
-  const label = sameYear
-    ? `${monthName} ${Number(day)}`
-    : `${monthName} ${Number(day)}, ${year}`;
-  return { label, overdue, dueToday: false };
+  return { label: monthDay(dueDate, today), overdue, dueToday: false };
+}
+
+function monthDay(date: string, today: string): string {
+  const [year, month, day] = date.split('-');
+  const words = `${MONTHS[Number(month) - 1] ?? month} ${Number(day)}`;
+  return year === today.slice(0, 4) ? words : `${words}, ${year}`;
+}
+
+/** The local day of a moment as a column of dates reads it, today too: "Dec 3". */
+export function shortDay(iso: string, now: Date = new Date()): string | null {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime())
+    ? null
+    : monthDay(localToday(at), localToday(now));
 }
 
 /** The local day of a moment, as a due date reads: "Dec 3", or "today". */

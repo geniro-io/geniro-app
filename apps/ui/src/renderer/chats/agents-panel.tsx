@@ -2306,6 +2306,7 @@ export function AgentConnections({
           />
         ) : undefined
       }
+      listKey={String(slot)}
       listing={listing}
       registry={mcpRegistryFor?.(scope)}
       switches={{

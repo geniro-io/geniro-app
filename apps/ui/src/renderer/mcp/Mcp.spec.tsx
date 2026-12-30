@@ -1445,6 +1445,53 @@ describe('Every place on one page', () => {
   };
   const switchNamed = (label: string): HTMLButtonElement | null =>
     document.querySelector(`[role="switch"][aria-label="${label}"]`);
+  const mouseOver =
+    (list: HTMLElement) =>
+    (type: 'pointerover' | 'pointerout'): Promise<void> =>
+      act(async () => {
+        list.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, pointerType: 'mouse' }),
+        );
+      });
+
+  it('keeps a server switched off in its details where it stood, until another list is asked for', async () => {
+    api.setMcpRegistryServerEnabled.mockResolvedValue(STRIPE);
+    show([LINEAR, STRIPE]);
+    listPlace.current.search = 's';
+    await renderPage();
+    const mouse = mouseOver(groupOf('Needs you')!);
+    await mouse('pointerover');
+    await press(cardOf('stripe').querySelector('button'));
+    await mouse('pointerout');
+
+    await press(
+      sheet().querySelector<HTMLElement>(
+        '[role="switch"][aria-label="Use stripe"]',
+      ),
+    );
+    show([LINEAR, { ...STRIPE, status: 'disabled' }]);
+    await emit({ scope: 'global', reason: 'changed' });
+
+    expect(namesIn('Changed just now')).toEqual(['stripe']);
+    await type('input[aria-label^="Search"]', 'stri');
+    expect(groupOf('Changed just now')).toBeNull();
+    expect(namesIn('Every project')).toEqual(['stripe']);
+  });
+
+  it('holds no place for a switch whose turn-on question was cancelled', async () => {
+    show([LINEAR, { ...STRIPE, status: 'disabled' }]);
+    await renderPage({ place: 'p-web' });
+    const mouse = mouseOver(groupOf('Every project')!);
+    await mouse('pointerover');
+    await press(switchNamed('Use stripe in this project'));
+    await press(buttonIn(sheet(), 'Cancel'));
+    await mouse('pointerout');
+
+    show([LINEAR, STRIPE]);
+    await emit({ scope: 'global', reason: 'changed' });
+
+    expect(namesIn('Every project')).toEqual(['stripe', 'linear']);
+  });
 
   it('shows a project’s broken server at once with its project and why, and not once it is off', async () => {
     const DOWN = ownOf('p-web', 'errors', {
@@ -1791,6 +1838,25 @@ describe('Every place on one page', () => {
     expect(tileOf('stripe').textContent).toContain('Off');
   });
 
+  it('keeps a switched server where it was when the mouse leaves the list', async () => {
+    api.setMcpRegistryServerEnabled.mockResolvedValue(STRIPE);
+    show([LINEAR, STRIPE]);
+    await renderPage();
+    await press(cardOf('stripe').querySelector('[role="switch"]'));
+    show([LINEAR, { ...STRIPE, status: 'disabled' }]);
+    await emit({ scope: 'global', reason: 'changed' });
+    await act(async () => {
+      groupOf('Changed just now')!.dispatchEvent(
+        new PointerEvent('pointerout', {
+          bubbles: true,
+          pointerType: 'mouse',
+        }),
+      );
+    });
+
+    expect(namesIn('Changed just now')).toEqual(['stripe']);
+  });
+
   it('leaves a fixed server where it was pressed, for one project too, until another list is asked for', async () => {
     const fixed = { ...STRIPE, status: 'ready' as const, secretsMissing: [] };
     show([LINEAR, STRIPE]);
@@ -1920,6 +1986,11 @@ describe('Connections of the accounts agents run on', () => {
     );
     expect(isOn(GMAIL)).toBe('false');
     expect(isOn('Slack for every agent')).toBe('true');
+    expect(
+      [
+        ...accountGroup().querySelectorAll('[data-slot="account-connection"]'),
+      ].map((row) => row.getAttribute('data-mcp-server')),
+    ).toEqual(['Gmail', 'Slack']);
   });
 
   it('keeps all of them out with one switch under a search too, and leaves Geniro’s servers alone', async () => {

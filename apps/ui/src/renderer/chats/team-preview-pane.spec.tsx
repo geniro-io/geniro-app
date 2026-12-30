@@ -81,6 +81,23 @@ describe('TeamPreviewPane', () => {
     expect(el.textContent).toContain('Plan→Ship');
   });
 
+  it('draws a markdown description as a list, with no markers on screen', () => {
+    const el = render({
+      status: 'ready',
+      team: {
+        ...TEAM,
+        description:
+          'Ships things.\n\n- **Manager** coordinates.\n- **QA** checks.',
+      },
+    });
+    const description = el.querySelector(
+      '[data-slot="team-preview-description"]',
+    )!;
+    expect(description.querySelectorAll('li')).toHaveLength(2);
+    expect(description.querySelector('strong')?.textContent).toBe('Manager');
+    expect(description.textContent).not.toContain('**');
+  });
+
   it("draws a skeleton at the members' size while the team loads", () => {
     const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 4 });
     expect(

@@ -11,7 +11,9 @@ import { cn } from './utils';
  * restyles and repaints the page on every display frame for as long as it
  * turns, while the picture's frames advance for every copy together. The
  * picture is a mask over `currentColor`, so the tone still comes from the
- * theme, and the still arc shows when the system asks for less motion.
+ * theme, and the still arc shows when the system asks for less motion. An
+ * iPhone is the exception: there the picture stops while the page works, and
+ * the arc itself turns by a transform the compositor runs.
  *
  * Always `aria-hidden`: it decorates a row that already says in words what is
  * happening, so announcing it again would only interrupt a screen reader.

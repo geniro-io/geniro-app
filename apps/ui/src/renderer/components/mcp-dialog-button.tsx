@@ -63,6 +63,7 @@ export function McpDialogButton({
   configActions,
   switches,
   header,
+  listKey,
   className,
 }: {
   title: string;
@@ -139,6 +140,8 @@ export function McpDialogButton({
    * which decides whose servers the listing below is.
    */
   header?: React.ReactNode;
+  /** Whose servers the listing is, where the window switches between several. */
+  listKey?: string;
   className?: string;
 }): React.JSX.Element {
   const fullTitle = whose === undefined ? title : `${title} — ${whose}`;
@@ -264,6 +267,7 @@ export function McpDialogButton({
           />
         )}
         <McpSection
+          listKey={listKey}
           listing={listing}
           loading={loading}
           hint={hint}

@@ -3350,7 +3350,7 @@ export interface GeniroApi {
   revokeRemoteDevice(deviceId: string): Promise<RemoteAccessState>;
   /**
    * Open a PUBLIC address for the LAN gateway, by starting a tunnel client
-   * (cloudflared, else ngrok) the user has installed on this machine.
+   * (cloudflared, then ngrok) the user has installed on this machine.
    *
    * geniro runs no relay of its own and the daemon still binds `127.0.0.1`:
    * this starts a child process that forwards a public name to the gateway

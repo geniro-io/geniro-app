@@ -87,7 +87,9 @@ export function DeviceCodePanel({
             }
           }}>
           <ExternalLink aria-hidden="true" />
-          <span className="min-w-0 truncate">Copy code and open {site}</span>
+          <span className="min-w-0 truncate leading-[20px]">
+            Copy code and open {site}
+          </span>
         </Button>
         <div className="flex min-w-0 flex-1 items-center gap-[8px]">
           <span

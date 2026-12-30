@@ -294,7 +294,11 @@ function Steps({
     <section
       data-slot="run-task-signing-in"
       aria-label={`Sign in to ${placeOf(signIn.place.host, signIn.server)}`}>
-      <CodeSignInSteps controller={signing} signIn={signIn} />
+      <CodeSignInSteps
+        controller={signing}
+        signIn={signIn}
+        className="p-0 max-sm:p-0"
+      />
     </section>
   );
 }

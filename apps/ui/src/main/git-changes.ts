@@ -17,7 +17,6 @@ import type {
 import { GITHUB_HOST } from '../shared/pull-request-ref';
 import { textHash } from '../shared/text-hash';
 import { createLimit, mapLimited } from './concurrency-limit';
-import { parseGitRemote } from './git-remote';
 import {
   boundedDiff,
   type ChangeEntry,
@@ -26,6 +25,7 @@ import {
   parseRawDiff,
   PatchFigures,
 } from './git-patch';
+import { parseGitRemote } from './git-remote';
 import {
   gitReadEnv,
   IGNORE_SUBMODULE_WORKTREES,

@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
 
 import { type EntityManager } from '@mikro-orm/sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentLibraryStore } from '../../v1/agent-library/services/agent-library-store.service';
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
@@ -67,6 +67,9 @@ import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
+import { MemberCommit } from '../../v1/stats/entity/member-commit.entity';
+import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
+import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { HeldWorkSweepService } from '../../v1/stats/services/held-work-sweep.service';
 import { StatsService } from '../../v1/stats/services/stats.service';
@@ -143,7 +146,7 @@ describe('standScenariosFrom', () => {
     ]);
   });
 
-  it('reads all as every scenario but the readme profile and the team analysis runs', () => {
+  it('reads all as every scenario but the few that need a stand of their own', () => {
     expect(standScenariosFrom('all')).toEqual([
       'waiting-question',
       'waiting-questions',
@@ -924,6 +927,49 @@ describe('StandScenariosSeeder', () => {
             .some((line) => line.subtype === 'task_notification'),
         ).toBe(true);
       }, 15_000);
+    });
+  });
+
+  describe('team-results', () => {
+    const OWN = { runId: { $like: `${PREFIX}team-results-%` } };
+
+    async function kept(): Promise<number[]> {
+      const em = db.em.fork();
+      return Promise.all([
+        em.count(UsageActivity, OWN),
+        em.count(UsageEvent, OWN),
+        em.count(ToolCallEvent, OWN),
+        em.count(MemberCommit, OWN),
+      ]);
+    }
+
+    it('replaces the history of its own team on a second seed, and no other row', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date'],
+        now: new Date('2026-12-30T20:00:00.000Z'),
+      });
+      try {
+        await db.em.fork().insertMany(UsageActivity, [
+          Object.assign(new UsageActivity(), {
+            runId: 'a-real-run',
+            kind: 'thread',
+            dedupKey: 'thread:a-real-run',
+            occurredAt: new Date(),
+          }),
+        ]);
+        await seed(['team-results']);
+        const first = await kept();
+        expect(first.every((rows) => rows > 0)).toBe(true);
+
+        await seed(['team-results']);
+
+        expect(await kept()).toEqual(first);
+        expect(
+          await db.em.fork().count(UsageActivity, { runId: 'a-real-run' }),
+        ).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

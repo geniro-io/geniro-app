@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   TaskStartPlace,
@@ -24,6 +24,11 @@ const openRoot = mountRoots();
 
 beforeEach(() => {
   window.geniro = createPreloadStub();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function renderDialog(task: TaskDto, projectTarget: string | null): void {
@@ -204,6 +209,7 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
     mainBranch: false,
     workingThreads: [],
     changedFiles: 0,
+    existing: null,
   };
 
   const openOn = async (
@@ -486,8 +492,27 @@ describe('RunTaskDialog saying who runs the task and where', () => {
     mainBranch: true,
     workingThreads: [],
     changedFiles: 0,
+    existing: null,
   };
   const inCopy: TaskStartPlace = { ...inCheckout, place: 'worktree' };
+  const standing: TaskStartPlace = {
+    ...inCopy,
+    existing: {
+      folder: '/Users/dev/worktrees/t1',
+      worktreeOf: '/Users/dev/acme',
+      branch: 'geniro/task-t1',
+    },
+  };
+  const attached: TaskStartPlace = {
+    ...inCheckout,
+    place: 'thread',
+    existing: {
+      folder: '/Users/dev/elsewhere',
+      worktreeOf: null,
+      branch: 'theirs',
+    },
+  };
+  const attachedTask = { runId: 'r1', runAttached: true };
 
   const openWith = async (
     task: TaskDto,
@@ -508,9 +533,15 @@ describe('RunTaskDialog saying who runs the task and where', () => {
   it.each<[string, Partial<TaskDto>, TaskStartPlace, string]>([
     ['a worktree of its own', {}, inCopy, 'acme · separate copy'],
     [
-      'the copy it already has',
+      'the copy a rerun goes into',
+      {},
+      standing,
+      'acme · the copy it already has',
+    ],
+    [
+      'the copy kept with the option off',
       { createWorktree: false },
-      inCopy,
+      standing,
       'acme · the copy it already has',
     ],
     [
@@ -526,15 +557,134 @@ describe('RunTaskDialog saying who runs the task and where', () => {
       'acme · not a git repository',
     ],
     [
+      'the folder its own chat works in',
+      attachedTask,
+      attached,
+      'elsewhere · its own chat',
+    ],
+    [
+      'the repository its own chat’s copy was cut from',
+      attachedTask,
+      {
+        ...attached,
+        existing: {
+          folder: '/Users/dev/worktrees/t9',
+          worktreeOf: '/Users/dev/other',
+          branch: 'geniro/task-t9',
+        },
+      },
+      'other · its own chat',
+    ],
+    [
+      'no folder for a chat that has none',
+      attachedTask,
+      { ...attached, existing: null },
       'its own chat',
-      { runId: 'r1', runAttached: true },
-      { ...inCheckout, place: 'thread' },
-      'acme · its own chat',
     ],
   ])('says %s', async (_, over, place, expected) => {
     await openWith(aTask({ folder: '/Users/dev/acme', ...over }), place);
 
     expect(words()).toBe(expected);
+  });
+
+  it.each<[string, Partial<TaskDto>, TaskStartPlace, string]>([
+    ['copy', {}, standing, '/Users/dev/worktrees/t1 · geniro/task-t1'],
+    ['attached chat', attachedTask, attached, '/Users/dev/elsewhere · theirs'],
+  ])(
+    'holds the real path and branch of the %s behind the words',
+    async (_, over, place, expected) => {
+      await openWith(aTask({ folder: '/Users/dev/acme', ...over }), place);
+
+      expect(
+        document
+          .querySelector(`[data-slot="run-task-place"] [title]`)!
+          .getAttribute('title'),
+      ).toBe(expected);
+    },
+  );
+
+  it('names no folder for an attached chat before its own was read', async () => {
+    window.geniro = createPreloadStub({
+      getTaskStartPlace: () => new Promise<TaskStartPlaceResult>(() => {}),
+    });
+    await act(async () => {
+      openRoot().root.render(
+        <RunTaskDialog
+          open
+          task={aTask({ folder: '/Users/dev/acme', ...attachedTask })}
+          onClose={() => {}}
+          onRun={() => {}}
+        />,
+      );
+    });
+
+    expect(words()).toBe('its own chat');
+    expect(
+      document.querySelector('[data-slot="run-task-place"] [title]'),
+    ).toBeNull();
+  });
+
+  const details = (): HTMLButtonElement | null =>
+    document.querySelector<HTMLButtonElement>(
+      '[data-slot="checkout-chats"] button',
+    );
+  const chatsAtWork = (...titles: string[]): TaskStartPlace['workingThreads'] =>
+    titles.map((title, index) => ({
+      runId: `r${index}`,
+      title,
+      taskIdentifier: `ACME-${index + 2}`,
+    }));
+
+  it('opens the name of every chat at work by a press, where the line has only their keys', async () => {
+    await openWith(aTask({ createWorktree: false }), {
+      ...inCheckout,
+      workingThreads: chatsAtWork(
+        'Fix the login',
+        'Write the docs',
+        'Cut a release',
+        'Sort the inbox',
+      ),
+    });
+    expect(document.body.textContent).not.toContain('Sort the inbox');
+
+    await act(async () => {
+      details()!.click();
+    });
+
+    for (const name of [
+      'ACME-2 · Fix the login',
+      'ACME-3 · Write the docs',
+      'ACME-4 · Cut a release',
+      'ACME-5 · Sort the inbox',
+    ]) {
+      expect(document.body.textContent).toContain(name);
+      expect(details()!.getAttribute('aria-label')).toContain(name);
+    }
+  });
+
+  it.each<[string, boolean]>([
+    ['offers no press for one chat whose line is whole', false],
+    ['offers the press for one chat whose line is cut', true],
+  ])('%s', async (_, cut) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(
+      cut ? 400 : 120,
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(120);
+
+    await openWith(aTask({ createWorktree: false }), {
+      ...inCheckout,
+      workingThreads: chatsAtWork('Fix the login'),
+    });
+
+    expect(details() !== null).toBe(cut);
   });
 
   it('names the window and the field for a screen reader', async () => {

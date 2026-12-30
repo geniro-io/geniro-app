@@ -2479,6 +2479,7 @@ describe('running a card', () => {
         mainBranch: false,
         workingThreads: [],
         changedFiles: 2,
+        existing: null,
       },
     }));
     const el = await board();

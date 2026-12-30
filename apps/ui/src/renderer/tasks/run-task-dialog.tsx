@@ -288,13 +288,7 @@ export function RunTaskDialog({
                   <span className="flex shrink-0 justify-center max-sm:w-[20px]">
                     <workplace.icon className="size-[14px]" aria-hidden />
                   </span>
-                  <span
-                    className="flex min-w-0"
-                    title={
-                      [where, place?.place === 'checkout' ? place.branch : null]
-                        .filter(Boolean)
-                        .join(' · ') || undefined
-                    }>
+                  <span className="flex min-w-0" title={workplace.title}>
                     {workplace.folder === null ? null : (
                       <span className="min-w-0 truncate">
                         {workplace.folder}
@@ -384,28 +378,36 @@ function placeWords(
   folder: string | null;
   words: string;
   branch: string | null;
+  /** The full path and branch behind the words. */
+  title: string | undefined;
 } {
-  const name = folder === null ? null : folderName(folder);
+  const existing = place?.existing ?? null;
   const kind =
     place?.place ??
     (task.runAttached ? 'thread' : expectsCheckout ? 'checkout' : 'worktree');
   if (kind === 'thread') {
     return {
       icon: MessagesSquare,
-      folder: name,
+      folder:
+        existing === null
+          ? null
+          : folderName(existing.worktreeOf ?? existing.folder),
       words: 'its own chat',
       branch: null,
+      title: pathAndBranch(existing?.folder ?? null, existing?.branch ?? null),
     };
   }
+  const name = folder === null ? null : folderName(folder);
   if (kind === 'worktree') {
     return {
       icon: WORKPLACE_META.worktree.icon,
       folder: name,
-      words:
-        place !== null && expectsCheckout
-          ? 'the copy it already has'
-          : 'separate copy',
+      words: existing === null ? 'separate copy' : 'the copy it already has',
       branch: null,
+      title: pathAndBranch(
+        existing?.folder ?? folder,
+        existing?.branch ?? null,
+      ),
     };
   }
   if (place !== null && !place.repository) {
@@ -414,6 +416,7 @@ function placeWords(
       folder: name,
       words: 'not a git repository',
       branch: null,
+      title: folder ?? undefined,
     };
   }
   return {
@@ -421,5 +424,13 @@ function placeWords(
     folder: null,
     words: 'project folder',
     branch: place?.branch ?? null,
+    title: pathAndBranch(folder, place?.branch ?? null),
   };
+}
+
+function pathAndBranch(
+  folder: string | null,
+  branch: string | null,
+): string | undefined {
+  return [folder, branch].filter(Boolean).join(' · ') || undefined;
 }

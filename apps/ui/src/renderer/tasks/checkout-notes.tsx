@@ -2,7 +2,10 @@ import { GitBranch, type LucideIcon, TriangleAlert } from 'lucide-react';
 
 import type { TaskStartPlace } from '../../shared/contracts';
 import { HelpHint } from '../components/help-hint';
+import { HINT_PANEL_CLASS, HoverPopover } from '../components/hover-popover';
+import { PHONE_TOUCH_REACH_ABOVE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useTextCut } from '../components/use-text-cut';
 
 /** Whether starting in this checkout needs the user's word first. */
 export function checkoutNeedsConfirm(place: TaskStartPlace): boolean {
@@ -34,6 +37,46 @@ export function NoticeLine({
   );
 }
 
+/** The chats at work in one line, with every full name behind Details where the line holds less than that. */
+function WorkingChats({
+  line,
+  chats,
+}: {
+  line: string;
+  chats: readonly { runId: string; name: string }[];
+}): React.JSX.Element {
+  const { ref, cut } = useTextCut(line);
+  return (
+    <div className="flex min-w-0 items-center gap-[6px]">
+      <span ref={ref} className="min-w-0 truncate text-muted-foreground">
+        {line}
+      </span>
+      {chats.length > 1 || cut ? (
+        <HoverPopover
+          slot="checkout-chats"
+          label={`Details: ${chats.map((chat) => chat.name).join('; ')}`}
+          panelLabel="Chats working in this folder"
+          align="end"
+          className="shrink-0"
+          triggerClassName={cn(
+            PHONE_TOUCH_REACH_ABOVE_CLASS,
+            'rounded-sm px-[2px] font-medium underline-offset-2 is-hover:underline',
+          )}
+          panelClassName={HINT_PANEL_CLASS}
+          trigger="Details">
+          <ul className="flex flex-col gap-[6px] text-[12.5px] leading-[1.5] text-foreground max-sm:text-[13px]">
+            {chats.map((chat) => (
+              <li key={chat.runId} className="[overflow-wrap:anywhere]">
+                {chat.name}
+              </li>
+            ))}
+          </ul>
+        </HoverPopover>
+      ) : null}
+    </div>
+  );
+}
+
 /** What a Run press should know about the checkout the agent will work in: who else is there, what is unsaved, and what a main branch means. */
 export function CheckoutNotes({
   place,
@@ -44,14 +87,15 @@ export function CheckoutNotes({
     return null;
   }
   const { workingThreads, changedFiles, branch } = place;
-  const fullNames = workingThreads.map((thread) =>
-    [thread.taskIdentifier, thread.title ?? 'Untitled chat']
+  const chats = workingThreads.map((thread) => ({
+    runId: thread.runId,
+    name: [thread.taskIdentifier, thread.title ?? 'Untitled chat']
       .filter((part) => part !== null)
       .join(' · '),
-  );
+  }));
   const namedInLine =
     workingThreads.length === 1
-      ? fullNames[0]
+      ? (chats[0]?.name ?? '')
       : workingThreads
           .map(
             (thread) =>
@@ -72,11 +116,7 @@ export function CheckoutNotes({
                   ? 'Another chat is working in this folder. The two can overwrite each other’s changes.'
                   : `${workingThreads.length} other chats are working in this folder. They can overwrite each other’s changes.`}
               </p>
-              <p
-                className="truncate text-muted-foreground"
-                title={fullNames.join('\n')}>
-                {namedInLine}
-              </p>
+              <WorkingChats line={namedInLine} chats={chats} />
             </NoticeLine>
           )}
           {changedFiles === 0 ? null : (

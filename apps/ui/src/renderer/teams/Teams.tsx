@@ -14,6 +14,7 @@ import { useTeamChats } from './screen/use-team-chats';
 import { useTeamDialogs } from './screen/use-team-dialogs';
 import { useTeamEdits } from './screen/use-team-edits';
 import { useTeamFacts } from './screen/use-team-facts';
+import { useTeamFit } from './screen/use-team-fit';
 import { useTeamLeaving } from './screen/use-team-leaving';
 import { useTeamLibraryActions } from './screen/use-team-library-actions';
 import { useTeamLoading } from './screen/use-team-loading';
@@ -89,6 +90,7 @@ export function Teams({
     later,
   });
   const chatParts = useTeamChats({ screen, teamFile, pageState, loadingParts });
+  const fitParts = useTeamFit({ screen, teamFile, teamFacts });
   const libraryParts = useTeamLibraryActions({
     screen,
     teamFile,
@@ -97,6 +99,7 @@ export function Teams({
     savingParts,
     leavingParts,
     chatParts,
+    fitParts,
   });
   const editParts = useTeamEdits({
     teamFile,
@@ -183,6 +186,7 @@ export function Teams({
       readBackParts={readBackParts}
       leavingParts={leavingParts}
       chatParts={chatParts}
+      fitParts={fitParts}
       libraryParts={libraryParts}
       editParts={editParts}
       memberParts={memberParts}

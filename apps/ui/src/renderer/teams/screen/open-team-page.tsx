@@ -48,6 +48,7 @@ import type { TeamDialogsPart } from './use-team-dialogs';
 import type { TeamEditsPart } from './use-team-edits';
 import { useTeamFace } from './use-team-face';
 import type { TeamFactsPart } from './use-team-facts';
+import type { TeamFitPart } from './use-team-fit';
 import { useTeamHeader } from './use-team-header';
 import { useTeamIssues } from './use-team-issues';
 import type { TeamLeavingPart } from './use-team-leaving';
@@ -85,6 +86,7 @@ export function OpenTeamPage({
   readBackParts,
   leavingParts,
   chatParts,
+  fitParts,
   libraryParts,
   editParts,
   memberParts,
@@ -102,6 +104,7 @@ export function OpenTeamPage({
   readBackParts: TeamReadBackPart;
   leavingParts: TeamLeavingPart;
   chatParts: TeamChatsPart;
+  fitParts: TeamFitPart;
   libraryParts: TeamLibraryActionsPart;
   editParts: TeamEditsPart;
   memberParts: MemberSettingsPart;
@@ -686,6 +689,7 @@ export function OpenTeamPage({
       )}
 
       {deleteDialog}
+      {fitParts.fitDialog}
 
       <DialogTakesBackContext.Provider value={false}>
         <ConfirmDialog

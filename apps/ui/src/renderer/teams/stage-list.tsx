@@ -28,6 +28,8 @@ const ROW =
 const OWNERS =
   'flex max-w-[55%] min-w-0 items-center gap-[8px] text-muted-foreground @min-[900px]/team:w-[160px] @min-[900px]/team:shrink-0';
 const OWNER_WORDS = 'min-w-0 truncate max-sm:hidden @max-[900px]/team:hidden';
+const STAGE_LINE =
+  'leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[13px]';
 
 /** "Ada", "Linus, Margaret", "Tomas +2". */
 function ownerWords(names: readonly string[]): string {
@@ -207,8 +209,8 @@ function StartsWithRow({
 
 /**
  * A team's stages in the order they are kept: who takes the first message, then
- * a row per stage with its number, its goal (or what may follow it) and the
- * faces of who does it. A press opens the stage beside the list. With
+ * a row per stage with its number, its goal, under it what may follow it or what
+ * is wrong, and the faces of who does it. A press opens the stage beside the list. With
  * `onMove` a row is dragged to another place by the grip its hover shows.
  */
 export function StageList({
@@ -236,6 +238,7 @@ export function StageList({
   onMove?: (stageId: string, to: number) => void;
 }): React.JSX.Element {
   const list = useRef<HTMLUListElement | null>(null);
+  const rowId = useId();
   const drag = useDragOrder({
     list,
     inRows: true,
@@ -247,7 +250,9 @@ export function StageList({
   );
   const forked = columns.some((column) => column.length > 1);
   const full = stages.length >= MAX_TEAM_STAGES;
-  const lineOf = (stage: TeamStage): { text: string; tone?: string } => {
+  const noteOf = (
+    stage: TeamStage,
+  ): { text: string; tone?: string } | undefined => {
     const problem = problems?.get(stage.id);
     if (problem !== undefined) {
       return problem.code === 'STAGE_GOAL_REQUIRED'
@@ -264,9 +269,7 @@ export function StageList({
       .flatMap((id) => placed.get(id) ?? [])
       .sort((a, b) => a.number - b.number)
       .map(shortNumber);
-    return {
-      text: next.length > 1 ? `Then ${next.join(' or ')}` : stage.goal.trim(),
-    };
+    return next.length > 1 ? { text: `Then ${next.join(' or ')}` } : undefined;
   };
   return (
     <SettingsList
@@ -287,11 +290,17 @@ export function StageList({
         const names = owners.map(
           (owner) => personOf(owner.name, undefined, false).name,
         );
-        const line = lineOf(stage);
+        const goal = stage.goal.trim();
+        const note = noteOf(stage);
         const problem = problems?.get(stage.id);
         const wrong =
           problem !== undefined && problem.code !== 'STAGE_GOAL_REQUIRED';
         const selected = stage.id === selectedId;
+        const goalId = goal === '' ? undefined : `${rowId}-goal-${index}`;
+        const noteId =
+          note === undefined ? undefined : `${rowId}-note-${index}`;
+        const agentsId =
+          owners.length > 0 ? `${rowId}-agents-${index}` : undefined;
         return (
           <li
             key={stage.id}
@@ -316,6 +325,10 @@ export function StageList({
               data-stage-id={stage.id}
               data-error={wrong || undefined}
               aria-current={selected ? 'true' : undefined}
+              aria-describedby={
+                [goalId, noteId, agentsId].filter(Boolean).join(' ') ||
+                undefined
+              }
               aria-label={`${place === undefined ? 'Stage' : stagePlaceLabel(place, columns)}: ${stageTitle(stage)}${problem === undefined ? '' : ', not saved'}`}
               className={cn(ROW, selected && 'bg-accent is-hover:bg-accent')}
               onClick={() => onOpenStage(stage.id)}>
@@ -340,24 +353,30 @@ export function StageList({
                 <span className="truncate font-medium wrap-anywhere max-sm:line-clamp-3 max-sm:whitespace-normal">
                   {stageTitle(stage)}
                 </span>
-                <span
-                  data-slot="stage-line"
-                  className={cn(
-                    'line-clamp-1 leading-[18px] wrap-anywhere text-muted-foreground max-sm:line-clamp-2 max-sm:text-[13px]',
-                    line.tone,
-                    line.tone === undefined &&
-                      owners.length > 0 &&
-                      'max-sm:hidden',
-                  )}>
-                  {line.text}
-                </span>
-                {line.tone === undefined && owners.length > 0 ? (
+                {goalId === undefined ? null : (
                   <span
-                    aria-hidden="true"
-                    className="truncate text-[13px] leading-[18px] text-muted-foreground sm:hidden">
-                    {ownerWords(names)}
+                    id={goalId}
+                    data-slot="stage-line"
+                    className={cn(
+                      STAGE_LINE,
+                      'line-clamp-1 max-sm:line-clamp-2',
+                    )}>
+                    {goal}
                   </span>
-                ) : null}
+                )}
+                {note === undefined ? null : (
+                  <span
+                    id={noteId}
+                    data-slot="stage-line"
+                    className={cn(STAGE_LINE, note.tone)}>
+                    {note.text}
+                  </span>
+                )}
+                {agentsId === undefined ? null : (
+                  <span id={agentsId} className="sr-only">
+                    Agents: {names.join(', ')}
+                  </span>
+                )}
               </span>
               <span className={OWNERS}>
                 {owners.length === 0 ? (

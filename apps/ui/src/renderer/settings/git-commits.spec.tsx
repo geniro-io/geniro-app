@@ -177,7 +177,7 @@ afterEach(() => {
 });
 
 const DEFAULT_DEV_TEAM_LINE =
-  'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>';
+  'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.io>';
 
 describe('Git & commits settings', () => {
   it('shows a failed first read with Retry, and reads again on it', async () => {
@@ -246,7 +246,7 @@ describe('Git & commits settings', () => {
     );
 
     expect(previewLines()).toEqual([
-      'Co-authored-by: Ada Lovelace (Review Crew) <ada-lovelace.review-crew@agents.geniro.invalid>',
+      'Co-authored-by: Ada Lovelace (Review Crew) <ada-lovelace.review-crew@agents.geniro.io>',
       'Geniro-Agent: claude · haiku',
     ]);
   });
@@ -268,7 +268,7 @@ describe('Git & commits settings', () => {
     expect(line).toContain('Grace Hopper');
     expect(line).not.toContain('Platform Reliability Engineering Group');
     expect(line).toContain(
-      '<grace-hopper.platform-reliability@agents.geniro.invalid>',
+      '<grace-hopper.platform-reliability@agents.geniro.io>',
     );
     expect(previewLengths()).toEqual([
       `${Buffer.byteLength(line!, 'utf8')}/100`,

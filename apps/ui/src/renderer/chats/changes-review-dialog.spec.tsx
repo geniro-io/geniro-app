@@ -781,7 +781,9 @@ describe('ChangesReviewDialog — thousands of files', () => {
 
   it('keeps every Viewed mark of a long review, and the thread’s other folds, after folding everything', async () => {
     writeThreadFlag(THREAD, 'agents', true);
-    const changes = many.slice(0, 1_000);
+    const changes = many
+      .slice(0, 1_600)
+      .map((one, at) => ({ ...one, path: `src/folder-${at}/file.ts` }));
     const store = (): ReturnType<typeof useViewedFiles> => marks!;
     let marks: ReturnType<typeof useViewedFiles> | null = null;
     function Marks(): null {

@@ -28,9 +28,12 @@ export class MachineOwnChats {
     private readonly copies: MachineCopiesService,
   ) {}
 
-  /** The machine tells of a chat this Mac may know nothing of. */
-  heardOf(link: OpenLink, runId: string): void {
+  /** The machine tells of a chat this Mac may know nothing of. One whose row changed may be its own by now, out of the archive for one. */
+  heardOf(link: OpenLink, runId: string, isChanged = false): void {
     const looking = this.lookingAt(link.id);
+    if (isChanged) {
+      looking.notOwn.delete(runId);
+    }
     if (this.runs.has(runId) || looking.notOwn.has(runId)) {
       return;
     }

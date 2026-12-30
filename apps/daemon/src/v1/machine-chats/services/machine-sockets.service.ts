@@ -210,7 +210,7 @@ export class MachineSocketsService {
         if (ofCopy(id)) {
           void this.copies.catchUp(id, true);
         } else {
-          this.own.heardOf(link, id);
+          this.own.heardOf(link, id, true);
         }
       }
     });

@@ -640,15 +640,12 @@ const geniroKeyOf = (id: string): string => 'geniro:' + id;
 function RowGroup({
   name,
   title = name,
-  count,
   help,
   rows,
 }: {
   name: string;
   /** What heads it, when not its name. */
   title?: string;
-  /** How many of the servers shown are in this state now, wherever they stand. */
-  count?: number;
   help?: string;
   rows: React.ReactNode[];
 }): React.JSX.Element | null {
@@ -662,11 +659,9 @@ function RowGroup({
       data-group={name}>
       <span className="flex items-center gap-[6px] pt-[8px] text-[13px] leading-[20px] font-semibold">
         {title}
-        {count === undefined ? null : (
-          <span className="text-[12px] font-normal tabular-nums text-hint max-sm:text-[13px]">
-            {count}
-          </span>
-        )}
+        <span className="text-[12px] font-normal tabular-nums text-hint max-sm:text-[13px]">
+          {rows.length}
+        </span>
         {help === undefined ? null : (
           <HelpHint subject={title} reach="words">
             {help}
@@ -1308,9 +1303,6 @@ export function McpSection({
     ]
       .sort(byName)
       .map((entry) => entry.draw());
-  const countNow = (bucket: Bucket): number =>
-    [...shown, ...shownGeniro].filter((view) => view.state.bucket === bucket)
-      .length;
   const onTop = [...shown, ...shownGeniro].filter(
     (view) => view.place === 'needs',
   );
@@ -1390,7 +1382,6 @@ export function McpSection({
       <RowGroup
         name="Needs you"
         title={needsTitle}
-        count={waiting ? countNow('needs') : undefined}
         help={
           waiting
             ? 'These don’t answer, or wait for a sign-in or an approval. A press on a name shows why.'
@@ -1400,7 +1391,6 @@ export function McpSection({
       />
       <RowGroup
         name="On"
-        count={countNow('working') + loneGateway.length}
         rows={[
           ...workingRows,
           ...loneGateway.map((server) => (
@@ -1410,7 +1400,6 @@ export function McpSection({
       />
       <RowGroup
         name="Off"
-        count={countNow('off')}
         help="Off for this agent, in the agent app or in Geniro, or replaced by Geniro’s own in Geniro’s chats."
         rows={offRows}
       />

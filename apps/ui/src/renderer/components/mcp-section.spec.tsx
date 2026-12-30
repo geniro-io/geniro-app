@@ -659,7 +659,7 @@ describe('McpSection — a row switched while the list is open', () => {
     expect(switchOf(el, 'bad')).toBe(pressed);
     expect(pressed.getAttribute('aria-checked')).toBe('false');
     expect(rowOf(el, 'bad').textContent).toContain('Off');
-    expect(headOf(el, 'Needs you')).toBe('Changed just now');
+    expect(headOf(el, 'Needs you')).toBe('Changed just now1');
 
     press(pressed);
     rerender({
@@ -671,21 +671,29 @@ describe('McpSection — a row switched while the list is open', () => {
     expect(headOf(el, 'Needs you')).toContain('Needs you1');
   });
 
-  it('counts the row by its state now, while it stands where it was', () => {
+  it('counts the rows under each heading, a switched one with the group it stays in', () => {
     const el = render({
       listing: listing(bad, good, { name: 'other' }),
       loading: false,
       onSetEnabled: vi.fn(),
     });
+    expect([countOf(el, 'Needs you'), countOf(el, 'On')]).toEqual(['1', '2']);
+    press(switchOf(el, 'bad'));
     press(switchOf(el, 'good'));
     rerender({
-      listing: listing(bad, { ...good, disabled: true }, { name: 'other' }),
+      listing: listing(
+        { ...bad, disabled: true },
+        { ...good, disabled: true },
+        { name: 'other' },
+      ),
       loading: false,
       onSetEnabled: vi.fn(),
     });
 
+    expect(namesIn(el, 'Needs you')).toEqual(['bad']);
     expect(namesIn(el, 'On')).toEqual(['good', 'other']);
-    expect(countOf(el, 'On')).toBe('1');
+    expect([countOf(el, 'Needs you'), countOf(el, 'On')]).toEqual(['1', '2']);
+    expect(headOf(el, 'Needs you')).toBe('Changed just now1');
   });
 
   it('lets a row move that nobody touched', () => {

@@ -156,7 +156,29 @@ export class MachineSocketsService {
     }
   }
 
+  /** What the agents there were writing when the machine went quiet, no longer known to be so. */
+  private quiet(live: Map<string, RunDeltaEvent>): void {
+    for (const delta of live.values()) {
+      this.bus.publishDelta({
+        ...delta,
+        text: '',
+        thinkingTokens: null,
+        thinkingText: null,
+        thinkingSince: null,
+        thinkingStretch: null,
+        composingTool: null,
+        composingBytes: null,
+        spentCostUsd: 0,
+        spentEstimatedCostUsd: null,
+        delegates: undefined,
+      });
+    }
+    live.clear();
+  }
+
   private connect(link: OpenLink): Line {
+    const live = new Map<string, RunDeltaEvent>();
+    let connections = 0;
     const socket = io(`http://127.0.0.1:${link.port}`, {
       path: '/ws',
       transports: ['websocket'],
@@ -173,7 +195,18 @@ export class MachineSocketsService {
           socket.emit('join', { runId });
         }
       }
-      void this.catchUpAll(link.id).then(() => this.own.look(link));
+      const connection = ++connections;
+      void this.catchUpAll(link.id).then(() => {
+        if (connection === connections) {
+          this.copies.setHeard(link.id, true);
+        }
+        return this.own.look(link);
+      });
+    });
+    socket.on('disconnect', () => {
+      connections += 1;
+      this.copies.setHeard(link.id, false);
+      this.quiet(live);
     });
     const ofCopy = (runId: unknown): runId is string =>
       typeof runId === 'string' && this.runs.machineOf(runId) === link.id;
@@ -185,6 +218,7 @@ export class MachineSocketsService {
     });
     socket.on('agent_delta', (delta: RunDeltaEvent) => {
       if (ofCopy(delta.runId)) {
+        live.set(JSON.stringify([delta.runId, delta.ownerKey]), delta);
         this.bus.publishDelta(delta);
       }
     });
@@ -250,7 +284,12 @@ export class MachineSocketsService {
   }
 
   private async catchUpAll(machineId: string): Promise<void> {
-    for (const runId of this.runs.on(machineId)) {
+    const watchedFirst = this.runs
+      .on(machineId)
+      .toSorted(
+        (a, b) => Number(this.watched.has(b)) - Number(this.watched.has(a)),
+      );
+    for (const runId of watchedFirst) {
       await this.copies.catchUp(runId, true);
     }
     this.logger.log(`caught up with the chats of a machine`);

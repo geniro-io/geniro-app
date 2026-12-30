@@ -28,6 +28,7 @@ const HEARD_BY: Readonly<Record<string, string[]>> = {
     'allChanged',
     'allDeltas',
     'allReviewCommentChanges',
+    'allRowsMissed',
     'allStatuses',
     'allThreadMessageChanges',
   ],
@@ -76,6 +77,9 @@ describe('a chat of another machine on the event bus', () => {
         .allThreadMessageChanges(hearing)
         .subscribe(({ runId }) => into.push(`waiting ${runId}`));
       bus
+        .allRowsMissed(hearing)
+        .subscribe(({ runId }) => into.push(`missed ${runId}`));
+      bus
         .allReviewCommentChanges(hearing)
         .subscribe(({ runId }) => into.push(`review ${runId}`));
       bus
@@ -92,11 +96,20 @@ describe('a chat of another machine on the event bus', () => {
       bus.publishRunStatus({ runId, status: 'running' });
       bus.publishDelta({ runId } as never);
       bus.publishThreadMessagesChanged(runId);
+      bus.publishRowsMissed({ runId, afterSeq: 4 });
       bus.publishReviewCommentsChanged(runId);
     }
     bus.publishRunsChanged([{ id: 'here' }, { id: 'there' }] as RunWire[]);
 
-    const kinds = ['item', 'status', 'delta', 'waiting', 'review', 'changed'];
+    const kinds = [
+      'item',
+      'status',
+      'delta',
+      'waiting',
+      'missed',
+      'review',
+      'changed',
+    ];
     expect(heard.default.toSorted()).toEqual(
       kinds.map((kind) => `${kind} here`).toSorted(),
     );

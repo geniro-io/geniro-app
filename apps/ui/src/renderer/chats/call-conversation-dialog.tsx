@@ -120,7 +120,7 @@ function ConversationBody({
   target?: CallConversationTarget | null;
   runId: string;
   api: Pick<ChatsApi, 'listRunItems'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
   delegateState?: Pick<RunStateDto, 'throughSeq' | 'delegates' | 'calls'> &
@@ -154,9 +154,15 @@ function ConversationBody({
       }
     });
     const offReconnect = client.onReconnect(() => retry(row.conversationId));
+    const offMissed = client.onRowsMissed((missed) => {
+      if (missed.runId === runId) {
+        retry(row.conversationId);
+      }
+    });
     return () => {
       offItem();
       offReconnect();
+      offMissed();
     };
   }, [client, runId, retry, row.conversationId]);
 
@@ -372,7 +378,7 @@ export function CallConversationDialog({
   onClose: () => void;
   runId: string;
   api: Pick<ChatsApi, 'listRunItems'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
   delegateState?: Pick<RunStateDto, 'throughSeq' | 'delegates' | 'calls'> &

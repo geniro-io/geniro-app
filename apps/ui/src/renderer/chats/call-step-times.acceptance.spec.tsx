@@ -119,6 +119,7 @@ async function openCard(
         return () => undefined;
       },
       onReconnect: () => () => undefined,
+      onRowsMissed: () => () => undefined,
     },
     openConversation: () => undefined,
   };

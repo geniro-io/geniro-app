@@ -187,7 +187,7 @@ function movesRunState(event: RunStatusEvent): boolean {
  */
 export function useRunState(
   api: Pick<ChatsApi, 'readRunState'> | null,
-  client: Pick<DaemonClient, 'onItem' | 'onRunStatus'> | null,
+  client: Pick<DaemonClient, 'onItem' | 'onRowsMissed' | 'onRunStatus'> | null,
   runId: string | null,
   reconnectNonce: number,
 ): {
@@ -313,6 +313,11 @@ export function useRunState(
         repliesSinceAskRef.current.add(reply);
       }
     });
+    const offMissed = client.onRowsMissed((missed) => {
+      if (missed.runId === runId) {
+        schedule();
+      }
+    });
     const offStatus = client.onRunStatus((event) => {
       if (event.runId === runId && movesRunState(event)) {
         schedule();
@@ -320,6 +325,7 @@ export function useRunState(
     });
     return () => {
       offItem();
+      offMissed();
       offStatus();
       if (timerRef.current !== null) {
         clearTimeout(timerRef.current);

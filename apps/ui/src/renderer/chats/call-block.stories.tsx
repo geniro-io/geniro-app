@@ -637,6 +637,7 @@ function SquadHarness({
           client: {
             onItem: () => () => undefined,
             onReconnect: () => () => undefined,
+            onRowsMissed: () => () => undefined,
           },
           openConversation: fn(),
         }}>

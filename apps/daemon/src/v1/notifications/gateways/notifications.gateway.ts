@@ -208,6 +208,7 @@ export class NotificationsGateway
     { socketId: string; expiry: ReturnType<typeof setTimeout> }
   >();
   private busSubscription?: Subscription;
+  private rowsMissedSubscription?: Subscription;
   private deltaSubscription?: Subscription;
   private statusSubscription?: Subscription;
   private activityTimeSubscription?: Subscription;
@@ -316,6 +317,21 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`agent event bus errored: ${String(err)}`),
     });
+    this.rowsMissedSubscription = this.bus
+      .allRowsMissed({ copies: true })
+      .subscribe({
+        next: (missed) => {
+          try {
+            server.to(runRoom(missed.runId)).emit('rows_missed', missed);
+          } catch (err) {
+            this.logger.error(
+              `failed to emit rows_missed to ${runRoom(missed.runId)}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        },
+        error: (err: unknown) =>
+          this.logger.error(`missed rows bus errored: ${String(err)}`),
+      });
     // The EPHEMERAL live-text plane rides the same rooms, as its own event so
     // a client can ignore it entirely and still receive a complete transcript.
     // Isolated for the same reason as above: a throw here must not kill item
@@ -892,6 +908,7 @@ export class NotificationsGateway
     }
     this.cardReportSenders.clear();
     this.busSubscription?.unsubscribe();
+    this.rowsMissedSubscription?.unsubscribe();
     this.deltaSubscription?.unsubscribe();
     this.statusSubscription?.unsubscribe();
     this.activityTimeSubscription?.unsubscribe();

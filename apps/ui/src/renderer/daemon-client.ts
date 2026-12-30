@@ -1838,6 +1838,28 @@ export function parseThreadMessagesChanged(
   return typeof runId === 'string' ? { runId } : null;
 }
 
+/** Rows of a run past `afterSeq` that were not announced one by one: the window reads them. */
+export interface RowsMissedEvent {
+  runId: string;
+  afterSeq: number;
+}
+
+/**
+ * Read a `rows_missed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `RowsMissed`
+ * (`apps/daemon/src/v1/agents/chat.types.ts`). Change one and change the other.
+ */
+export function parseRowsMissed(data: unknown): RowsMissedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { runId, afterSeq } = data as Record<string, unknown>;
+  return typeof runId === 'string' && typeof afterSeq === 'number'
+    ? { runId, afterSeq }
+    : null;
+}
+
 const COMMAND_CENTER_CHANGE_REASONS = [
   'status',
   'items',
@@ -1964,6 +1986,9 @@ export class DaemonClient {
   >();
   private readonly mcpRegistryChangedListeners = new Set<
     (event: McpRegistryChangedEvent) => void
+  >();
+  private readonly rowsMissedListeners = new Set<
+    (event: RowsMissedEvent) => void
   >();
   private readonly threadMessagesChangedListeners = new Set<
     (event: ThreadMessagesChangedEvent) => void
@@ -2368,6 +2393,14 @@ export class DaemonClient {
           }
         }
       }
+      if (event === 'rows_missed') {
+        const missed = parseRowsMissed(data);
+        if (missed) {
+          for (const listener of this.rowsMissedListeners) {
+            listener(missed);
+          }
+        }
+      }
       if (event === 'thread_messages_changed') {
         const change = parseThreadMessagesChanged(data);
         if (change) {
@@ -2747,6 +2780,13 @@ export class DaemonClient {
     this.suggestedReplyClosedListeners.add(listener);
     return () => {
       this.suggestedReplyClosedListeners.delete(listener);
+    };
+  }
+
+  onRowsMissed(listener: (event: RowsMissedEvent) => void): () => void {
+    this.rowsMissedListeners.add(listener);
+    return () => {
+      this.rowsMissedListeners.delete(listener);
     };
   }
 

@@ -569,6 +569,64 @@ describe('a chat of this Mac on the user’s server', () => {
     Infinity,
   );
 
+  it('has the window that shows the chat read what was written while the server was silent', async () => {
+    const release = join(root, 'release-shown');
+    const runId = await start(`WORK ${release}`);
+    await same(runId);
+    const { host, port, token } = mac.info;
+    const window = io(`http://${host}:${port}`, {
+      path: '/ws',
+      transports: ['websocket'],
+      auth: { token },
+    });
+    const items = async (afterSeq: number) =>
+      (
+        (
+          await ask(
+            mac,
+            'GET',
+            `/v1/chats/${runId}/items?afterSeq=${afterSeq}&limit=50`,
+          )
+        ).body.items as { seq: number }[]
+      ).map(({ seq }) => seq);
+    const announced: number[] = [];
+    const read: number[][] = [];
+    const joined = vi.fn();
+    window.on('joined', joined);
+    window.on('item', (item: { runId: string; seq: number }) => {
+      if (item.runId === runId) {
+        announced.push(item.seq);
+      }
+    });
+    window.on('rows_missed', (missed: { runId: string; afterSeq: number }) => {
+      if (missed.runId === runId) {
+        void items(missed.afterSeq).then((seqs) => read.push(seqs));
+      }
+    });
+    try {
+      window.emit('join', { runId });
+      await vi.waitFor(() => expect(joined).toHaveBeenCalled());
+      const shown = itemsOf('mac', runId).at(-1)!.seq;
+      gateway.cut();
+      await push('no-answer');
+      writeFileSync(release, '');
+      await vi.waitFor(async () =>
+        expect((await row(server, runId)).status).toBe('completed'),
+      );
+      gateway.mend();
+      await push();
+      await vi.waitFor(() => expect(read).toHaveLength(1));
+      const written = itemsOf('server', runId)
+        .map(({ seq }) => seq)
+        .filter((seq) => seq > shown);
+      expect(written.length).toBeGreaterThan(0);
+      expect(announced).not.toEqual(expect.arrayContaining(written));
+      expect(read).toEqual([written]);
+    } finally {
+      window.disconnect();
+    }
+  });
+
   it(
     'leaves a working chat alone when this Mac starts again',
     withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {

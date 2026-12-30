@@ -78,7 +78,7 @@ function RecentMessages({
   row: WorkingAgentRow;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
 }): React.JSX.Element {
   const { messages, latestTool, loading, failed, retry } =
     useRecentCallMessages({
@@ -162,7 +162,7 @@ export function CalledAgents({
   rows: readonly WorkingAgentRow[];
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   work?: ConversationWorkSource;
   onOpen: (row: WorkingAgentRow) => void;
 }): React.JSX.Element {

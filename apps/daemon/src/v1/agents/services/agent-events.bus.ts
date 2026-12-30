@@ -6,6 +6,7 @@ import type {
   PullRequestsCapturedEvent,
   ReplyCreditSpent,
   ReviewCommentsChange,
+  RowsMissed,
   RunCreatedEvent,
   RunDeltaEvent,
   RunItemEvent,
@@ -58,6 +59,7 @@ export class AgentEventBus {
 
   private readonly subject = new Subject<RunItemEvent>();
   private readonly deltas = new Subject<RunDeltaEvent>();
+  private readonly missedRows = new Subject<RowsMissed>();
   private readonly statuses = new Subject<RunStatusEvent>();
   private readonly activityTimes = new Subject<RunStatusEvent>();
   private readonly activityAtWindows = new Map<string, ActivityAtWindow>();
@@ -84,6 +86,15 @@ export class AgentEventBus {
   /** All run-item events, for a single fan-out subscriber (the gateway). */
   all(hearing: Hearing = {}): Observable<RunItemEvent> {
     return this.heard(this.subject, hearing);
+  }
+
+  /** Rows of a copied run that no {@link publish} told of, for the windows that show it. */
+  publishRowsMissed(missed: RowsMissed): void {
+    this.missedRows.next(missed);
+  }
+
+  allRowsMissed(hearing: Hearing = {}): Observable<RowsMissed> {
+    return this.heard(this.missedRows, hearing);
   }
 
   /**

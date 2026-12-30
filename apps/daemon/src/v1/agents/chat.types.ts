@@ -8908,6 +8908,18 @@ export interface ThreadMessagesChange {
 }
 
 /**
+ * The `rows_missed` announce to a run's room: rows past `afterSeq` were written
+ * without being announced one by one, so a window reads them as after a reconnect.
+ *
+ * TWIN PARSER: read by `parseRowsMissed` in
+ * `apps/ui/src/renderer/daemon-client.ts`.
+ */
+export interface RowsMissed {
+  runId: string;
+  afterSeq: number;
+}
+
+/**
  * A run's review comments changed. Names the run, never a comment.
  *
  * TWIN PARSER: `parseReviewCommentsChanged` in

@@ -1017,6 +1017,15 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         replay();
       }
     });
+    const unsubscribeMissed = client.onRowsMissed(({ runId, afterSeq }) => {
+      if (runId === runIdRef.current) {
+        gapAfterRef.current = Math.min(
+          gapAfterRef.current ?? lastSeqRef.current,
+          afterSeq,
+        );
+        replay();
+      }
+    });
     const applied = new Set<string>();
     const unsubscribeVerdict = client.onVerdictAck((ack: VerdictAck) => {
       if (ack.runId === null || ack.requestId === null) {
@@ -1042,6 +1051,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       unsubscribeLiveText();
       unsubscribeDisconnect();
       unsubscribeReconnect();
+      unsubscribeMissed();
       unsubscribeVerdict();
     };
   }, [client, ingest, arriveAll, replay, runIdRef, takeIn, queueCalleeWork]);

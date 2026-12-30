@@ -45,13 +45,15 @@ function doubles(messages: ItemDto[] = [], latestTool: ItemDto | null = null) {
   }));
   let onItem: ((item: ItemDto) => void) | null = null;
   const api: Pick<ChatsApi, 'listCallMessages'> = { listCallMessages };
-  const client: Pick<DaemonClient, 'onItem' | 'onReconnect'> = {
-    onItem: (handler) => {
-      onItem = handler;
-      return () => undefined;
-    },
-    onReconnect: () => () => undefined,
-  };
+  const client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'> =
+    {
+      onItem: (handler) => {
+        onItem = handler;
+        return () => undefined;
+      },
+      onReconnect: () => () => undefined,
+      onRowsMissed: () => () => undefined,
+    };
   const emit = (item: ItemDto): void => act(() => onItem?.(item));
   return { api, client, listCallMessages, emit };
 }

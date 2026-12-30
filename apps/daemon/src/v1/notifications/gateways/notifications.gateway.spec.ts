@@ -991,6 +991,41 @@ describe('NotificationsGateway', () => {
     expect(emit).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the room of a copied run, and nobody else, that rows of it were missed', () => {
+    const bus = new AgentEventBus();
+    const gw = new NotificationsGateway(
+      runtime,
+      bus,
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+    );
+    const emit = vi.fn();
+    const toRoom = vi.fn();
+    const to = vi.fn(() => ({ emit: toRoom }));
+    gw.afterInit({ emit, to } as unknown as Server);
+
+    bus.publishRowsMissed({ runId: 'r1', afterSeq: 7 });
+
+    expect(to).toHaveBeenCalledWith('run:r1');
+    expect(toRoom).toHaveBeenCalledWith('rows_missed', {
+      runId: 'r1',
+      afterSeq: 7,
+    });
+    expect(emit).not.toHaveBeenCalled();
+    gw.onModuleDestroy();
+  });
+
   it('broadcasts a team library write to every client, phone included, until destroyed', () => {
     const teams = new TeamLibraryEventBus();
     const gw = new NotificationsGateway(

@@ -74,6 +74,8 @@ interface Following {
   failures: number;
   /** How the chat ended there, until the whole copy holds it and it was told here. */
   untold: RunStatus | null;
+  /** The newest row the windows were told of, while the copy may hold later ones; null when it holds none. */
+  untoldAfter: number | null;
 }
 
 /** This Mac's copies of the chats that run on the user's other machines. */
@@ -81,6 +83,7 @@ interface Following {
 export class MachineCopiesService {
   private readonly logger = new Logger(MachineCopiesService.name);
   private readonly following = new Map<string, Following>();
+  private readonly heard = new Set<string>();
 
   constructor(
     private readonly rows: MachineCopyDao,
@@ -142,6 +145,15 @@ export class MachineCopiesService {
       following.timer = null;
       void this.catchUp(runId);
     }, afterMs).unref();
+  }
+
+  /** Whether each row the machine writes is told to the windows as it is written, or only once the copy has it. */
+  setHeard(machineId: string, isHeard: boolean): void {
+    if (isHeard) {
+      this.heard.add(machineId);
+    } else {
+      this.heard.delete(machineId);
+    }
   }
 
   /** Brings the copy to where the chat stands now. Never throws: what failed is asked again while the machine answers, and by its next connection. */
@@ -289,6 +301,9 @@ export class MachineCopiesService {
       }
       const state = stateOf(own);
       const afterSeq = await this.items.maxSeq(runId, this.rows.fork());
+      if (!this.heard.has(link.id)) {
+        following.untoldAfter ??= afterSeq;
+      }
       const mine = messageDigests(
         await this.rows.userMessages(runId, afterSeq),
       );
@@ -311,6 +326,15 @@ export class MachineCopiesService {
       if (!(await this.write(link, runId, page))) {
         this.forget(runId);
         return;
+      }
+      if (!page.more && following.untoldAfter !== null) {
+        const told = following.untoldAfter;
+        following.untoldAfter = null;
+        if (page.items.length > 0 || afterSeq > told) {
+          this.bus.publishRowsMissed({ runId, afterSeq: told });
+        }
+        this.bus.publishThreadMessagesChanged(runId);
+        this.bus.publishReviewCommentsChanged(runId);
       }
       const status = page.run.status as RunStatus;
       if (!isTerminalRunStatus(status)) {
@@ -510,6 +534,7 @@ export class MachineCopiesService {
       tablesAt: 0,
       failures: 0,
       untold: null,
+      untoldAfter: null,
     };
     this.following.set(runId, following);
     return following;

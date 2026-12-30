@@ -13,6 +13,7 @@ import {
   mainRepositoryOfWorktree,
   repositoryRootOf,
 } from '../../agents/utils/repository-root';
+import { isFolderGone } from '../../agents/utils/turn-folder';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskDao } from '../dao/task.dao';
 import type {
@@ -124,7 +125,10 @@ export class TaskWorkplaceService {
         folder,
         ...state,
         workingThreads: [],
-        existing: run.cwd === null ? null : await threadFolderOf(run.cwd),
+        existing:
+          run.cwd === null || isFolderGone(run.cwd)
+            ? null
+            : await threadFolderOf(run.cwd),
       };
     }
     resolveTaskFolder(folder);
@@ -147,11 +151,7 @@ export class TaskWorkplaceService {
   }
 }
 
-/** A gone folder names no repository or branch: the search upwards would find its parent's. */
 async function threadFolderOf(cwd: string): Promise<TaskExistingFolder> {
-  if (!existsSync(cwd)) {
-    return { folder: cwd, worktreeOf: null, branch: null };
-  }
   return {
     folder: cwd,
     worktreeOf: await mainRepositoryOfWorktree(cwd),

@@ -2213,7 +2213,7 @@ export interface TaskStartPlace {
   }[];
   /** Files of that checkout with uncommitted changes, untracked ones included; null when git could not say. */
   changedFiles: number | null;
-  /** The folder the card's next run already has: its standing copy, or its attached thread's; null where a run cuts a new copy or works in `folder` itself. */
+  /** The folder the card's next run already has: its standing copy, or its attached thread's; null where a run cuts a new copy, works in `folder` itself, or the thread's folder is gone. */
   existing: {
     folder: string;
     /** The repository `folder` is a linked worktree of. */

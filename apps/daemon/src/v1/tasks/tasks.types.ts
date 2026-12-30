@@ -258,7 +258,7 @@ export const TaskExistingFolderSchema = z
       .string()
       .nullable()
       .describe(
-        'What the folder has checked out now; null for a detached HEAD, a folder in no repository or one that is gone',
+        'What the folder has checked out now; null for a detached HEAD or a folder in no repository',
       ),
   })
   .meta({ id: 'TaskExistingFolder' });
@@ -303,7 +303,7 @@ export const TaskWorkplaceSchema = z.object({
       "The threads at work in that checkout right now, the card's own left out; always empty when the run gets a worktree or continues a thread",
     ),
   existing: TaskExistingFolderSchema.nullable().describe(
-    "The folder the card's next run already has: its standing copy, or the folder of the thread it is attached to; null where a run cuts a new copy or works in the folder itself",
+    "The folder the card's next run already has: its standing copy, or the folder of the thread it is attached to; null where a run cuts a new copy or works in the folder itself, and for an attached thread whose folder is gone",
   ),
 });
 export type TaskWorkplaceWire = z.infer<typeof TaskWorkplaceSchema>;

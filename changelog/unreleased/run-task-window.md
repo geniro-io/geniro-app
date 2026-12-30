@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- The **Run task** window names the folder a repeat run really works in: the copy the task already has, or its linked chat’s folder
+- The **Run task** window names who and where a run really goes to: the folder the task names instead of its project’s, the copy it already has, or its linked chat’s folder and agent

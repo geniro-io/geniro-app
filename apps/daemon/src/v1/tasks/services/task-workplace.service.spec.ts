@@ -331,12 +331,10 @@ describe('TaskWorkplaceService', () => {
     });
   });
 
-  it('reads no branch off the parent of an attached thread’s folder that is gone', async () => {
-    const gone = join(repo, 'gone');
-
-    expect(await service.read(await attachedTo(gone))).toMatchObject({
-      existing: { folder: gone, worktreeOf: null, branch: null },
-    });
+  it('names no folder for an attached thread whose folder is gone, since its next turn moves', async () => {
+    expect(
+      await service.read(await attachedTo(join(repo, 'gone'))),
+    ).toMatchObject({ place: 'thread', existing: null });
   });
 
   it('names no folder for an attached thread that has none', async () => {

@@ -725,7 +725,7 @@ export function QueuedStrip({
                   <p
                     data-slot="queued-refusal"
                     className={cn(
-                      'break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug',
+                      'break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug @max-[560px]/queue:pl-[30px]',
                       (heldReason ?? blockedReason) === null
                         ? 'text-warning'
                         : 'text-hint',

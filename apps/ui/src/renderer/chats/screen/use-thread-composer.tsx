@@ -52,6 +52,13 @@ import type { ThreadVocabularyPart } from './use-thread-vocabulary';
 
 const NO_CHROME_VALUE = createLiveValue(NO_CHROME);
 
+/** The strip's ✕ covers the end of this box, so it is wider than the 44px that stay. */
+const STRIP_RETRY_CLASS = cn(
+  'h-4 p-0 text-xs',
+  PHONE_TOUCH_REACH_BEFORE_CLASS,
+  'max-sm:after:w-[54px]',
+);
+
 const NO_INBOX_OPENING = createLiveValue<InboxOpening | null>(null);
 
 /** The newest compaction of one member's conversation, or of the chat's own. */
@@ -260,7 +267,7 @@ export function useThreadComposer({
         variant="link"
         size="sm"
         data-slot="composer-retry"
-        className={cn('h-4 p-0 text-xs', PHONE_TOUCH_REACH_BEFORE_CLASS)}
+        className={STRIP_RETRY_CLASS}
         onClick={() => void (activeRunId === null ? send() : sendFollowUp())}>
         Retry
       </Button>
@@ -274,7 +281,7 @@ export function useThreadComposer({
         variant="link"
         size="sm"
         data-slot="open-retry"
-        className={cn('h-4 p-0 text-xs', PHONE_TOUCH_REACH_BEFORE_CLASS)}
+        className={STRIP_RETRY_CLASS}
         onClick={() => handleActivateRun(activeRunId)}>
         Retry
       </Button>

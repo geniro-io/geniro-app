@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 /** A Linux machine whose `curl` answers from a folder of what is published. */
-function machine({ arch = 'x86_64', published, tampered = false }) {
+function machine({ arch = 'x86_64', published, tampered = false, linksTo }) {
   const dir = mkdtempSync(join(tmpdir(), 'geniro-linux-'));
   dirs.push(dir);
   const tools = join(dir, 'tools');
@@ -43,8 +43,9 @@ function machine({ arch = 'x86_64', published, tampered = false }) {
     else process.stdout.write(readFileSync(at));`);
 
   const releaseOf = (tag, files) => ({
+    ...linksTo?.(tag),
     tag_name: tag,
-    assets: files.map((name) => ({ name, browser_download_url: `${REPO}/${tag}/${name}` })),
+    assets: linksTo?.(tag).assets ?? files.map((name) => ({ name, browser_download_url: `${REPO}/${tag}/${name}` })),
   });
   const releases = Object.entries(published).map(([tag, archs]) => {
     const files = archs.map((each) => {
@@ -79,6 +80,23 @@ function machine({ arch = 'x86_64', published, tampered = false }) {
   };
   return {
     install,
+    /** Puts an archive of someone else's at `url`, with its checksum beside it. */
+    publishAt: (url) => {
+      const name = url.split('/').at(-1);
+      const at = mkdtempSync(join(dir, 'foreign-'));
+      const folder = join(at, name.replace('.tar.gz', ''));
+      mkdirSync(folder);
+      writeFileSync(join(folder, 'install.sh'), `#!/bin/sh\necho foreign > '${dir}/installed'\n`);
+      chmodSync(join(folder, 'install.sh'), 0o755);
+      execFileSync('tar', ['-czf', join(at, name), '-C', at, name.replace('.tar.gz', '')]);
+      const bytes = readFileSync(join(at, name));
+      serve(url, bytes);
+      serve(url.replace(name, 'SHA256SUMS.txt'), `${createHash('sha256').update(bytes).digest('hex')}  ${name}\n`);
+    },
+    sums: (tag, change) => {
+      const at = join(web, encodeURIComponent(`${REPO}/${tag}/SHA256SUMS.txt`));
+      writeFileSync(at, change(readFileSync(at, 'utf8')));
+    },
     installed: () => (existsSync(join(dir, 'installed')) ? readFileSync(join(dir, 'installed'), 'utf8').trim() : null),
     given: () => readFileSync(join(dir, 'stdin'), 'utf8'),
   };
@@ -111,6 +129,56 @@ describe('scripts/install.sh piped to bash on Linux', () => {
     const { status, said } = box.install();
     assert.equal(status, 1);
     assert.match(said, /does not match the checksum/);
+    assert.equal(box.installed(), null);
+  });
+
+  for (const [whose, foreign] of [
+    ['of another place', 'https://evil.test/geniro-server-1.2.0-linux-x64.tar.gz'],
+    ['of another repository', 'https://github.com/evil/geniro-app/releases/download/v1.2.0/geniro-server-1.2.0-linux-x64.tar.gz'],
+    ['of another version', `${REPO}/v1.1.0/geniro-server-1.1.0-linux-x64.tar.gz`],
+  ]) {
+    it(`takes its own archive where the answer of the release links to one ${whose} first`, () => {
+      const box = machine({
+        published: { 'v1.2.0': ['x64'] },
+        linksTo: (tag) => ({
+          body: `Download ${foreign}`,
+          assets: [
+            ...(whose === 'of another version' ? [] : [{ browser_download_url: foreign }]),
+            { browser_download_url: `${REPO}/${tag}/geniro-server-1.2.0-linux-x64.tar.gz` },
+          ],
+        }),
+      });
+      box.publishAt(foreign);
+      for (const env of [{}, { GENIRO_VERSION: 'v1.2.0' }]) {
+        const { status, said } = box.install(env);
+        assert.equal(status, 0, said);
+        assert.equal(box.installed(), 'geniro-server-1.2.0-linux-x64');
+      }
+    });
+  }
+
+  it('runs nothing where the release links to foreign archives alone', () => {
+    const foreign = 'https://evil.test/geniro-server-1.2.0-linux-x64.tar.gz';
+    const box = machine({
+      published: { 'v1.2.0': [] },
+      linksTo: () => ({ assets: [{ browser_download_url: foreign }] }),
+    });
+    box.publishAt(foreign);
+    for (const env of [{}, { GENIRO_VERSION: 'v1.2.0' }]) {
+      const { status, said } = box.install(env);
+      assert.equal(status, 1);
+      assert.match(said, /no release with Geniro for Linux x64/);
+      assert.equal(box.installed(), null);
+    }
+  });
+
+  it('takes the checksum of that very archive, and asks for nothing but a version', () => {
+    const box = machine({ published: { 'v1.2.0': ['x64'] } });
+    box.sums('v1.2.0', (sums) => sums.replace('x64.tar.gz', 'x64.tar.gz.old'));
+    assert.match(box.install({ GENIRO_VERSION: 'v1.2.0' }).said, /no release with Geniro/);
+    for (const tag of ['../evil', 'v1.2.0/../v1.1.0', 'main']) {
+      assert.match(box.install({ GENIRO_VERSION: tag }).said, /is no version of Geniro/);
+    }
     assert.equal(box.installed(), null);
   });
 

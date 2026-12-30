@@ -575,7 +575,9 @@ async function withBody(response: Response): Promise<Response> {
   if (!response.body) {
     return response;
   }
-  return new Response(await response.arrayBuffer(), {
+  const body = await response.arrayBuffer();
+  // Chromium gives a 204 a body, an empty one, and lets no 204 be built with it.
+  return new Response(body.byteLength === 0 ? null : body, {
     status: response.status,
     statusText: response.statusText,
     headers: response.headers,

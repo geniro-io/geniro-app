@@ -16,11 +16,16 @@ import {
   conversationWorkOf,
 } from '../conversation-work';
 import type { ConversationWorkSource } from '../conversation-work-chips';
+import { followUpDelivery } from '../follow-up-delivery';
 import { MachineLine } from '../machine-line';
 import type { MonitorGroup } from '../monitor-list';
 import { PluginStrip } from '../plugin-strip';
 import { goesByItself } from '../queued-message-store';
-import { QueuedStrip, QueueSummary } from '../queued-strip';
+import {
+  DUE_ONCE_EDITED_NOTE,
+  QueuedStrip,
+  QueueSummary,
+} from '../queued-strip';
 import { callEndedPerDaemon } from '../run-state-readouts';
 import { isSettledRunStatus, isWorkingFilterStatus } from '../run-status';
 import { workingCallBlocks } from '../transcript-groups';
@@ -89,7 +94,7 @@ export function useComposerShelf({
   const { hosted, client } = screen;
   const { drawShelf, chatApi, isHosted } = shell;
   const { pausedQueues, postingIds, steerOutcomes, messageQueue } = unsentParts;
-  const { activeRunId, streaming } = openRun;
+  const { activeRunId, streaming, parkedFactsOf } = openRun;
   const {
     activeRun,
     machineLine,
@@ -265,13 +270,25 @@ export function useComposerShelf({
           },
           ...shelfRoster.pullRequests,
         ];
+  // Closing the editor sends its message at once, by the rule `agentBusy` answers.
+  const onClose =
+    activeRunId !== null && messageQueue.heldByEditor.has(activeRunId)
+      ? followUpDelivery({
+          ...parkedFactsOf(activeRunId, streaming),
+          queued: true,
+          cardWaits,
+        })
+      : null;
+  const dueOnceEdited = onClose?.action === 'queue' && onClose.kickDrain;
+  const queueAdvances = streaming || dueOnceEdited;
   const queuedRows =
     queueRows.length === 0 ? undefined : (
       <QueuedStrip
         messages={queueRows}
         paused={activeRun ? pausedQueues.has(activeRun.id) : false}
         turnInFlight={streaming}
-        advancing={streaming}
+        advancing={queueAdvances}
+        dueOnceEdited={dueOnceEdited}
         awaitsAnswer={cardWaits}
         postingIds={
           landing.length === 0
@@ -292,7 +309,8 @@ export function useComposerShelf({
     <QueueSummary
       count={queueRows.length}
       paused={activeRun ? pausedQueues.has(activeRun.id) : false}
-      advancing={streaming}
+      advancing={queueAdvances}
+      flowingNote={dueOnceEdited ? DUE_ONCE_EDITED_NOTE : undefined}
       awaitsAnswer={cardWaits}
       onTogglePause={
         queueRows.some(goesByItself) ? messageQueue.togglePause : null

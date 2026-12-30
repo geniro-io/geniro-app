@@ -401,10 +401,40 @@ describe('the block above a question in a card that scrolls', () => {
     ).toContain('group-data-[pages-only]/region:hidden');
   });
 
-  it('is put away whole when not even its pages fit, never cut to a sliver', async () => {
+  it.each([
+    ['the Needs you card', undefined],
+    ['the manager’s card', <HeadToggled key="head" />],
+  ])(
+    'keeps its pages whole on %s where not even they fit, and lets the card scroll',
+    async (_where, block) => {
+      layOut({ scroller: 240, least: LEAST });
+
+      const region = await draw(
+        'pinned-request-cards',
+        ANSWERS,
+        undefined,
+        block,
+      );
+
+      expect(region.dataset.away).toBeUndefined();
+      expect(region.style.maxHeight).toBe('46px');
+      expect(region.textContent).toContain('Plan');
+    },
+  );
+
+  it('is put away whole when it has no page and its messages have no room, never cut to a sliver', async () => {
     layOut({ scroller: 240, least: LEAST });
 
-    const region = await draw('pinned-request-cards', ANSWERS);
+    const region = await draw(
+      'pinned-request-cards',
+      ANSWERS,
+      undefined,
+      <QuestionContextMessages
+        threadRunId="thread-1"
+        threadRequestId="r"
+        attachments={{ attachments: [] }}
+      />,
+    );
 
     expect(region.dataset.away).toBe('');
     expect(region.style.maxHeight).toBe('');
@@ -419,7 +449,7 @@ describe('the block above a question in a card that scrolls', () => {
       undefined,
       <HeadToggled />,
     );
-    expect(region.dataset.away).toBe('');
+    expect(region.style.maxHeight).toBe('46px');
 
     await act(async () => {
       container

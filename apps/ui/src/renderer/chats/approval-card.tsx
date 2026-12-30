@@ -24,6 +24,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 import {
   CardCaptionProvider,
   GALLERY_ACTION_CLASS,
@@ -98,6 +99,7 @@ import {
 import {
   imagesOfQuestion,
   joinParts,
+  notePressedAnswer,
   useQuestionDraft,
 } from './question-draft';
 import { formatClockTime } from './relative-time';
@@ -777,6 +779,7 @@ function QuestionCard({
     requestId,
     questions,
     verdict,
+    answer,
     expired,
   });
   const activeTab = useLiveValueFact(draft, (kept) => kept.activeTab);
@@ -905,16 +908,28 @@ function QuestionCard({
     questions.length > 1
       ? combinedAnswer(questions, (index) => answerIn(texts, index, note))
       : answerIn(texts, 0, note);
+  const notePressed = (sent: string | null): void => {
+    if (runId !== null && requestId !== null) {
+      notePressedAnswer(runId, requestId, sent);
+    }
+  };
   const sendAnswer = (
     answerWith: (note: typeof imagesAttachedNote) => string,
-  ): void =>
+  ): void => {
+    const sent = answerWith(imagesAttachedNote);
+    notePressed(sent);
     respond(
       true,
-      answerWith(imagesAttachedNote),
+      sent,
       attachments.toWire(),
       undefined,
       answerWith(imagesInsideNote),
     );
+  };
+  const skip = (): void => {
+    notePressed(null);
+    respond(false);
+  };
   const answerAt = (index: number): string => answerIn(textsStore.get(), index);
   // The per-tab budget: the daemon drops an oversized verdict on the floor
   // (notifications.gateway `readVerdict`), so the tabs share the one wire
@@ -1044,7 +1059,7 @@ function QuestionCard({
   const frozen = responded || answerPress.held;
   const actionClass = cn(PHONE_BUTTON_CLASS, gallery && GALLERY_ACTION_CLASS);
   const skipClass = cn(
-    'max-sm:h-touch max-sm:rounded-[11px] max-sm:bg-accent max-sm:px-[20px] max-sm:text-[15px]',
+    'max-sm:h-touch max-sm:rounded-[11px] max-sm:px-[20px] max-sm:text-[15px]',
     gallery && GALLERY_ACTION_CLASS,
   );
   // One answer on every surface that draws this card, so its words come back to it.
@@ -1240,6 +1255,7 @@ function QuestionCard({
   const card = (
     <TranscriptCard
       data-slot="question-card"
+      {...holdsWords(pending && !responded && typedAnything)}
       data-collapsed={collapsed}
       needsYou={pending}
       // A page never stands loose under a plain line: the two share one block.
@@ -1579,18 +1595,18 @@ function QuestionCard({
                         confirmLabel="Skip"
                         busyLabel="Skipping…"
                         confirmVariant="destructive"
-                        variant="ghost"
+                        variant="secondary"
                         size="default"
                         className={skipClass}
-                        onConfirm={() => respond(false)}>
+                        onConfirm={skip}>
                         Skip
                       </ConfirmActionButton>
                     ) : (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="secondary"
                         className={skipClass}
-                        onClick={() => respond(false)}>
+                        onClick={skip}>
                         Skip
                       </Button>
                     )}

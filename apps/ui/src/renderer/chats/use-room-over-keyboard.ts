@@ -7,8 +7,13 @@ import { holdsItsEnd } from './use-draft-room';
 
 /** Marks a block over the message box that scrolls by itself when a phone's keyboard leaves no room for all of it. */
 const GIVES_ROOM = 'data-gives-room';
-/** On the chips and panels over the message box while they have no room at all. */
+/** On the chips and panels over the message box, and on the messages, while there is no room for them. */
 const NO_ROOM = 'data-no-room';
+/**
+ * On the pane while it is searched over a phone's keyboard. Never `:focus-within`:
+ * a tap takes the focus before its click, which would land where the chips stood.
+ */
+const SEARCHING = 'data-searching';
 /** On a block cut to {@link BLOCK_ROOM}. */
 const SCROLLS = 'data-room-scrolls';
 const BLOCK_ROOM = '--block-room';
@@ -16,14 +21,21 @@ const KEYBOARD_ROOM = '--keyboard-room';
 
 export const GIVES_ROOM_CLASS =
   'data-room-scrolls:max-h-(--block-room) data-room-scrolls:overflow-x-hidden data-room-scrolls:overflow-y-auto data-room-scrolls:overscroll-contain';
-export const NO_ROOM_CLASS =
-  'data-no-room:pointer-events-none data-no-room:invisible data-no-room:absolute data-no-room:inset-x-0 data-no-room:top-0';
+/** With no room for them, the panels leave the queue's own chips: it goes out by itself, so Pause is never out of reach. */
+export const PANELS_NO_ROOM_CLASS =
+  'data-no-room:py-0 data-no-room:[&>:not(:has([data-slot=queue-pause]))]:hidden data-no-room:[&>[data-slot=composer-line]>:not([data-slot=queue-summary],[data-slot=queue-pause])]:hidden';
+export const TRANSCRIPT_NO_ROOM_CLASS =
+  'data-no-room:min-h-0 data-no-room:py-0';
 
-/** What a block keeps in sight: two queued messages or a row of pictures, and half of the next. */
+/** Two queued messages or a row of pictures, and half of the next. */
 const BLOCK_KEPT_PX = 110;
-/** What a conversation keeps while a field in it is typed in. */
-const CONVERSATION_KEPT_PX = 144;
+/** One of them, and half of the next. */
+const BLOCK_LEAST_PX = 66;
+/** What the messages keep: a line, or room for a field of theirs that is typed in. */
+const MESSAGES_KEPT_PX = 40;
+const MESSAGES_TYPED_IN_PX = 144;
 const DRAFT_KEPT_LINES = 5;
+const DRAFT_SHORT_LINES = 3;
 const DRAFT_LEAST_LINES = 2;
 
 export interface RoomWanted {
@@ -31,47 +43,62 @@ export interface RoomWanted {
   room: number;
   draft: number;
   line: number;
-  panels: number;
-  blocks: readonly { height: number; kept: number }[];
+  /** The chips and panels, whole and with the queue's own chips alone. */
+  panels: { height: number; least: number };
+  /** What the messages keep while they can. */
+  messages: number;
+  blocks: readonly { height: number; kept: number; least: number }[];
 }
 
 export interface RoomShared {
   draft: number;
   panels: boolean;
+  messages: boolean;
   blocks: number[];
 }
 
 /**
  * Shares the room over a phone's keyboard so that the draft and its buttons
- * always fit: the blocks scroll first, then a long draft goes down to five
- * lines, then the panels leave, then the draft goes down to two lines.
+ * always fit. What gives way, in order: the blocks scroll, a long draft gets
+ * shorter, the panels leave but for the queue's chips, both go lower, and last
+ * the line kept of the messages.
  */
 export function shareRoom({
   room,
   draft,
   line,
   panels,
+  messages,
   blocks,
 }: RoomWanted): RoomShared {
   let over =
-    draft + panels + blocks.reduce((sum, { height }) => sum + height, 0) - room;
+    draft +
+    panels.height +
+    messages +
+    blocks.reduce((sum, { height }) => sum + height, 0) -
+    room;
   const give = (height: number, kept: number): number => {
     const given = Math.min(Math.max(over, 0), Math.max(height - kept, 0));
     over -= given;
     return height - given;
   };
-  const shared: RoomShared = {
-    draft,
-    panels: true,
-    blocks: blocks.map(({ height, kept }) => give(height, kept)),
+  const leave = (height: number): boolean => {
+    if (over <= 0 || height <= 0) {
+      return false;
+    }
+    over -= height;
+    return true;
   };
-  shared.draft = give(shared.draft, DRAFT_KEPT_LINES * line);
-  if (over > 0 && panels > 0) {
-    shared.panels = false;
-    over -= panels;
-  }
-  shared.draft = give(shared.draft, DRAFT_LEAST_LINES * line);
-  shared.blocks = shared.blocks.map((height, at) => {
+  let heights = blocks.map(({ height, kept }) => give(height, kept));
+  let lines = give(draft, DRAFT_KEPT_LINES * line);
+  const panelsLeft = leave(panels.height - panels.least);
+  heights = heights.map((height, at) =>
+    give(height, blocks[at]?.least ?? height),
+  );
+  lines = give(lines, DRAFT_SHORT_LINES * line);
+  const messagesLeft = leave(messages);
+  lines = give(lines, DRAFT_LEAST_LINES * line);
+  heights = heights.map((height, at) => {
     const back = Math.min(
       Math.max(-over, 0),
       (blocks[at]?.height ?? height) - height,
@@ -79,7 +106,12 @@ export function shareRoom({
     over += back;
     return give(height + back, 0);
   });
-  return shared;
+  return {
+    draft: lines,
+    panels: !panelsLeft,
+    messages: !messagesLeft,
+    blocks: heights,
+  };
 }
 
 const numberOf = (value: string): number => Number.parseFloat(value) || 0;
@@ -117,21 +149,35 @@ function columnOf(pane: HTMLElement): Column | null {
     : null;
 }
 
-function keptOf(block: HTMLElement): number {
+function keptOf(block: HTMLElement): { kept: number; least: number } {
   const field = document.activeElement;
   if (!(field instanceof HTMLElement) || !block.contains(field)) {
-    return BLOCK_KEPT_PX;
+    return { kept: BLOCK_KEPT_PX, least: BLOCK_LEAST_PX };
   }
   const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(field);
-  return (
+  const whole =
     field.offsetHeight +
     numberOf(scrollMarginTop) +
-    numberOf(scrollMarginBottom)
-  );
+    numberOf(scrollMarginBottom);
+  return { kept: whole, least: whole };
+}
+
+function panelsRoom(panels: HTMLElement): { height: number; least: number } {
+  panels.removeAttribute(NO_ROOM);
+  const height = panels.offsetHeight;
+  panels.setAttribute(NO_ROOM, '');
+  return { height, least: panels.offsetHeight };
 }
 
 function fit(column: Column): void {
   const { pane, transcript, dock, panels, draft, blocks } = column;
+  if (
+    pane.clientHeight === 0 ||
+    pane.querySelector('[data-slot="pinned-request-panel"][data-open]') !== null
+  ) {
+    giveBack(column);
+    return;
+  }
   const style = getComputedStyle(draft);
   const line = numberOf(style.lineHeight) || 24;
   const typed = document.activeElement;
@@ -145,21 +191,23 @@ function fit(column: Column): void {
         : total,
     0,
   );
-  const kept = transcript.contains(typed)
-    ? CONVERSATION_KEPT_PX
-    : numberOf(getComputedStyle(transcript).minHeight);
+  const typedInMessages = transcript.contains(typed);
   const shares = blocks.reduce((total, block) => total + block.offsetHeight, 0);
   const most =
     7 * line +
     1.375 * numberOf(getComputedStyle(document.documentElement).fontSize);
   const wanted: RoomWanted = {
-    room: pane.clientHeight - kept - (others - draft.offsetHeight - shares),
+    room:
+      pane.clientHeight -
+      (typedInMessages ? MESSAGES_TYPED_IN_PX : 0) -
+      (others - draft.offsetHeight - shares),
     draft: Math.min(wholeHeight(draft), most),
     line,
-    panels: canLeave ? panels.offsetHeight : 0,
+    panels: canLeave ? panelsRoom(panels) : { height: 0, least: 0 },
+    messages: typedInMessages ? 0 : MESSAGES_KEPT_PX,
     blocks: blocks.map((block) => ({
       height: wholeHeight(block),
-      kept: keptOf(block),
+      ...keptOf(block),
     })),
   };
   const shared = shareRoom(wanted);
@@ -185,6 +233,7 @@ function fit(column: Column): void {
     }
   });
   panels?.toggleAttribute(NO_ROOM, !shared.panels);
+  transcript.toggleAttribute(NO_ROOM, !shared.messages);
   if (endHeld) {
     draft.scrollTop = draft.scrollHeight;
   }
@@ -195,35 +244,57 @@ function uncap(block: HTMLElement): void {
   block.removeAttribute(SCROLLS);
 }
 
-function giveBack({ dock, panels, blocks }: Column): void {
+function giveBack({ transcript, dock, panels, blocks }: Column): void {
   dock.style.removeProperty(KEYBOARD_ROOM);
+  transcript.removeAttribute(NO_ROOM);
   panels?.removeAttribute(NO_ROOM);
   blocks.forEach(uncap);
 }
 
 /**
- * Keeps a chat's message box whole over a phone's keyboard, whatever is swiped:
- * what stands over it gives way and scrolls by itself. An answer typed in a
- * docked card has the room to itself (`use-draft-room.ts`), and a search lets the
- * message box go under the keyboard.
+ * Keeps a chat's message box whole on a phone, over its keyboard above all,
+ * whatever is swiped: what stands over it gives way and scrolls by itself. A
+ * docked card that stands open shares the room itself (`use-draft-room.ts`), and
+ * a search lets the message box go under the keyboard, all but the queue's chips.
  */
 export function useRoomOverKeyboard(
   paneRef: RefObject<HTMLElement | null>,
 ): void {
   const phone = useNarrowViewport();
-  const typing = useTypedUnderKeyboard(
-    (field) =>
-      (paneRef.current?.contains(field) === true &&
-        field.closest(
-          '[data-slot="thread-find-bar"], [data-slot="pinned-request-cards"]',
-        ) === null) ||
-      null,
-  );
-  const active = phone && typing === true;
+  const typing = useTypedUnderKeyboard((field): 'search' | 'answer' | null => {
+    if (paneRef.current?.contains(field) !== true) {
+      return null;
+    }
+    if (field.closest('[data-slot="pinned-request-cards"]') !== null) {
+      return 'answer';
+    }
+    return field.closest('[data-slot="thread-find-bar"]') === null
+      ? null
+      : 'search';
+  });
+  const active = phone ? (typing ?? 'message') : null;
 
   useLayoutEffect(() => {
     const pane = paneRef.current;
-    if (!active || pane === null || typeof ResizeObserver === 'undefined') {
+    if (active !== 'search' || pane === null) {
+      return;
+    }
+    const panels = pane.querySelector(':scope > [data-slot="composer-lines"]');
+    pane.setAttribute(SEARCHING, '');
+    panels?.setAttribute(NO_ROOM, '');
+    return () => {
+      pane.removeAttribute(SEARCHING);
+      panels?.removeAttribute(NO_ROOM);
+    };
+  }, [active, paneRef]);
+
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    if (
+      active !== 'message' ||
+      pane === null ||
+      typeof ResizeObserver === 'undefined'
+    ) {
       return;
     }
     let column: Column | null = null;
@@ -259,6 +330,8 @@ export function useRoomOverKeyboard(
         return;
       }
       sizes.observe(pane);
+      // Its height tells of a card, an alert or a bar that came or left.
+      sizes.observe(column.transcript);
       sizes.observe(column.draft);
       for (const box of [
         ...column.blocks,

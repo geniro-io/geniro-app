@@ -35,7 +35,10 @@ import {
   TranscriptRow,
 } from '../transcript-row';
 import { useDockFade } from '../use-dock-fade';
-import { NO_ROOM_CLASS } from '../use-room-over-keyboard';
+import {
+  PANELS_NO_ROOM_CLASS,
+  TRANSCRIPT_NO_ROOM_CLASS,
+} from '../use-room-over-keyboard';
 import { WaitingMessagesStrip } from '../waiting-messages-strip';
 import type { ChatsScreen } from './chats-screen';
 import type { CallRevealPart } from './use-call-reveal';
@@ -234,8 +237,9 @@ export function ThreadTranscript({
             'flex min-h-[40px] flex-1 flex-col gap-2.5 py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto',
             // Room for Latest, or it covers a field typed in at the foot.
             'max-sm:scroll-pb-[56px]',
-            // A search typed over a phone's keyboard keeps the messages, and the message box goes under it.
-            'max-sm:[[data-slot=thread-find-bar]:focus-within~&]:min-h-[max(40px,calc(var(--visible-viewport-height,0px)-106px))]',
+            // A search typed over a phone's keyboard keeps the messages and the queue's chips, and the message box goes under it.
+            'max-sm:has-[~[data-slot=composer-lines]_[data-slot=queue-pause]]:[--queue-chips:44px] max-sm:[[data-searching]>&]:min-h-[max(40px,calc(var(--visible-viewport-height,0px)-106px-var(--queue-chips,0px)))]',
+            TRANSCRIPT_NO_ROOM_CLASS,
             'has-[~[data-slot=pinned-request]>[data-answering]]:min-h-0 has-[~[data-slot=pinned-request]>[data-answering]]:py-0',
           )}>
           {/* A chat opens on its newest 1,000 items, so a long one
@@ -474,7 +478,7 @@ export function ThreadTranscript({
           style={DOCK_COLUMN_GUTTER}
           className={cn(
             'flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-request-open]]:[&_[data-slot=composer-shelf]:not(:has([data-slot=running-monitors]))]:hidden',
-            NO_ROOM_CLASS,
+            PANELS_NO_ROOM_CLASS,
           )}>
           {activeRun !== null && activeDecision !== null && decisionShown ? (
             <EpicThreadAsk

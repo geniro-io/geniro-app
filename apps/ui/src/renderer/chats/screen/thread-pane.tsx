@@ -157,7 +157,7 @@ export function ThreadPane({
           : cn(
               'flex min-h-0 flex-col',
               // What finds no room over a phone's keyboard even so (`use-room-over-keyboard.ts`) scrolls under the header.
-              'max-sm:scroll-pt-[56px] max-sm:overflow-x-hidden max-sm:overflow-y-auto max-sm:overscroll-none max-sm:has-[[data-slot=thread-find-bar]:focus-within]:overflow-hidden max-sm:[&>[data-slot=chat-header]]:sticky max-sm:[&>[data-slot=chat-header]]:top-0 max-sm:[&>[data-slot=chat-header]]:z-20 max-sm:[&>[data-slot=chat-header]]:bg-background',
+              'max-sm:scroll-pt-[56px] max-sm:overflow-x-hidden max-sm:overflow-y-auto max-sm:overscroll-none max-sm:data-searching:overflow-hidden max-sm:[&>[data-slot=chat-header]]:sticky max-sm:[&>[data-slot=chat-header]]:top-0 max-sm:[&>[data-slot=chat-header]]:z-20 max-sm:[&>[data-slot=chat-header]]:bg-background',
             )
       }>
       {activeRun && hosted?.hideHeader !== true ? (

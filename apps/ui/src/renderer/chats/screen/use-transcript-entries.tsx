@@ -86,7 +86,6 @@ export function useTranscriptEntries({
     landingHeldRef,
     landingSettledRef,
     openedAtKeptPlaceRef,
-    onReaderMoveRef,
     setAboveTail,
   } = place;
   const { onRowRef } = unsentParts;
@@ -365,7 +364,6 @@ export function useTranscriptEntries({
     openedAtKeptPlaceRef,
     pendingScrollRef,
     onRowRef,
-    onReaderMoveRef,
     setAboveTail,
     letGoOfLanding,
     onRead: markRunRead,

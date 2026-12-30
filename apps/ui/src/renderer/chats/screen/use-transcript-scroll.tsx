@@ -113,7 +113,6 @@ export function useTranscriptScroll({
     loadOlderRef,
     openedAtKeptPlaceRef,
     landingHeldRef,
-    onReaderMoveRef,
     lastScrollTopRef,
     setAboveTail,
     upwardIntentRef,
@@ -449,10 +448,10 @@ export function useTranscriptScroll({
   }, [activeRunId, letGoOfLanding]);
 
   /** The reader's own hand moves the transcript, or asks to be moved. */
-  const readerMoves = useLatestCallback((): void => {
-    letGoOfLanding(false);
-    onReaderMoveRef.current();
-  }, [letGoOfLanding]);
+  const readerMoves = useLatestCallback(
+    (): void => letGoOfLanding(false),
+    [letGoOfLanding],
+  );
 
   /**
    * Keep the tail glued to the bottom when a block grows AFTER it rendered.

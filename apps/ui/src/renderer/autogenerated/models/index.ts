@@ -144,6 +144,12 @@ export interface AccountConnectionSwitchDto {
  */
 export interface AccountConnectionsDto {
     /**
+     * The record of what is off cannot be read, so every one is off until a switch writes a new one
+     * @type {boolean}
+     * @memberof AccountConnectionsDto
+     */
+    unreadable: boolean;
+    /**
      * One entry per installed agent app whose account brings connections Geniro can keep off
      * @type {Array<AccountConnectionGroup>}
      * @memberof AccountConnectionsDto

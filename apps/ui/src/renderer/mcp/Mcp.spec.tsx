@@ -1987,11 +1987,10 @@ describe('Connections of the accounts agents run on', () => {
       ),
     );
     expect(isOn(GMAIL)).toBe('true');
-    expect(
-      api.switchAccountConnection.mock.calls.map(
-        ([{ accountConnectionSwitchDto }]) => accountConnectionSwitchDto.off,
-      ),
-    ).toEqual([true, false]);
+    expect(api.switchAccountConnection.mock.calls).toMatchObject([
+      [{ accountConnectionSwitchDto: { off: true } }],
+      [{ accountConnectionSwitchDto: { off: false } }],
+    ]);
 
     await act(async () => second.resolve(answer(claude())));
     expect(isOn(GMAIL)).toBe('true');
@@ -2033,6 +2032,7 @@ describe('Connections of the accounts agents run on', () => {
   });
 
   it('can read the accounts again after a reading, with no server of Geniro’s own, on a phone too', async () => {
+    stubPhoneViewport();
     api.getMcpRegistryOverview.mockResolvedValue(listOf());
     api.listAccountConnections.mockResolvedValue(
       answer(

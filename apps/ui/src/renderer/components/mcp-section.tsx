@@ -398,6 +398,7 @@ function RowSwitch({
       <Switch
         aria-label={'Load ' + server.name}
         checked={false}
+        onCheckedChange={() => undefined}
         disabled
         title="Off for every agent; change it in Connections"
       />

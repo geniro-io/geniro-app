@@ -159,6 +159,7 @@ const openRoot = mountRoots();
 async function mount(
   views: {
     cwd: string | null;
+    machineId?: string;
     onEnded?: (ending: TerminalEnding) => void;
   }[],
 ): Promise<string[]> {
@@ -170,6 +171,7 @@ async function mount(
           <TerminalView
             key={index}
             cwd={view.cwd}
+            machineId={view.machineId ?? null}
             shown
             onEnded={view.onEnded ?? (() => undefined)}
           />
@@ -202,6 +204,24 @@ describe('TerminalView', () => {
 
     expect(vi.mocked(api.terminalCreate).mock.calls[0]![0]).not.toHaveProperty(
       'cwd',
+    );
+  });
+
+  it('ends a shell that started only after its tab was closed', async () => {
+    const started = Promise.withResolvers<void>();
+    vi.mocked(api.terminalCreate).mockReturnValueOnce(started.promise);
+    const [id] = await mount([{ cwd: '/srv/shop', machineId: 'dev' }]);
+    await act(async () => root!.unmount());
+    vi.mocked(api.terminalKill).mockClear();
+    await act(async () => started.resolve());
+    expect(api.terminalKill).toHaveBeenCalledWith(id);
+  });
+
+  it('names the machine the shell is on', async () => {
+    await mount([{ cwd: '/srv/shop', machineId: 'dev' }]);
+
+    expect(api.terminalCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ machine: 'dev', cwd: '/srv/shop' }),
     );
   });
 
@@ -309,7 +329,12 @@ describe('TerminalView', () => {
     await act(async () => {
       root!.render(
         <StrictMode>
-          <TerminalView cwd="/work/app" shown onEnded={() => undefined} />
+          <TerminalView
+            cwd="/work/app"
+            machineId={null}
+            shown
+            onEnded={() => undefined}
+          />
         </StrictMode>,
       );
     });
@@ -387,7 +412,14 @@ describe('TerminalView', () => {
       const next = openRoot().root;
       extra.push(next);
       await act(async () => {
-        next.render(<TerminalView cwd={cwd} shown onEnded={() => undefined} />);
+        next.render(
+          <TerminalView
+            cwd={cwd}
+            machineId={null}
+            shown
+            onEnded={() => undefined}
+          />,
+        );
       });
       act(() => {
         vi.advanceTimersToNextFrame();

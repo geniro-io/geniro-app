@@ -22,6 +22,13 @@ const control: ServerControl = {
     problem: null,
   }),
   code: () => ({ code: '123456', expiresAt: null }),
+  launch: async ({ runId, memberId, sessionId }) => ({
+    command: 'claude',
+    args: [runId, String(memberId), String(sessionId)],
+    cwd: '/srv',
+    env: {},
+    unavailableReason: null,
+  }),
   pair: (label) => ({
     geniroId: 'g-1',
     protocol: 1,
@@ -129,6 +136,14 @@ describe('the control socket', () => {
     ).resolves.toMatchObject({
       line: '203.0.113.9 50000 10.0.0.4 22|[2001:db8::7]:2222',
     });
+  });
+
+  it('names the app that carries on one conversation of a chat', async () => {
+    const path = controlSocketPath(dataDir());
+    servers.push(await serveControl(path, control));
+    await expect(
+      askControl(path, 'GET', '/launch?run=r-1&session=s-1'),
+    ).resolves.toMatchObject({ args: ['r-1', 'null', 's-1'] });
   });
 
   it('makes a key with a name and a right, and nothing with anything else', async () => {

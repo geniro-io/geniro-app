@@ -18,6 +18,12 @@ import type {
   HandoffTargetDto,
 } from '../models/index';
 
+export interface HandoffApiLaunchHandoffRequest {
+    runId: string;
+    memberId?: string;
+    sessionId?: string;
+}
+
 export interface HandoffApiResolveHandoffRequest {
     runId: string;
     memberId?: string;
@@ -32,19 +38,15 @@ export class HandoffApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async resolveHandoffRaw(requestParameters: HandoffApiResolveHandoffRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<HandoffTargetDto>> {
+    async launchHandoffRaw(requestParameters: HandoffApiLaunchHandoffRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<HandoffTargetDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
                 'runId',
-                'Required parameter "runId" was null or undefined when calling resolveHandoff().'
+                'Required parameter "runId" was null or undefined when calling launchHandoff().'
             );
         }
 
         const queryParameters: any = {};
-
-        if (requestParameters['runId'] != null) {
-            queryParameters['runId'] = requestParameters['runId'];
-        }
 
         if (requestParameters['memberId'] != null) {
             queryParameters['memberId'] = requestParameters['memberId'];
@@ -65,7 +67,61 @@ export class HandoffApi extends runtime.BaseAPI {
             }
         }
 
-        let urlPath = `/v1/handoff`;
+        let urlPath = `/v1/handoff/runs/{runId}/launch`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async launchHandoff(requestParameters: HandoffApiLaunchHandoffRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<HandoffTargetDto> {
+        const response = await this.launchHandoffRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async resolveHandoffRaw(requestParameters: HandoffApiResolveHandoffRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<HandoffTargetDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling resolveHandoff().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['memberId'] != null) {
+            queryParameters['memberId'] = requestParameters['memberId'];
+        }
+
+        if (requestParameters['sessionId'] != null) {
+            queryParameters['sessionId'] = requestParameters['sessionId'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/handoff/runs/{runId}`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
 
         const response = await this.request({
             path: urlPath,

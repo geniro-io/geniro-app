@@ -128,6 +128,49 @@ describe('a connection of Geniro’s own', () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it('opens a terminal of the server, and lets go of the key once it had time to start', async () => {
+    vi.useFakeTimers();
+    let held = 0;
+    const way = new SshWay(
+      {
+        address: 'ann@box:2222',
+        access: {
+          by: 'geniro-key',
+          keyId: 'a'.repeat(16),
+          hostKey: 'B'.repeat(43),
+        },
+      },
+      {
+        ...noKeys,
+        hold: async () => {
+          held += 1;
+          return { socket: '/of the daemon/a', end: () => (held -= 1) };
+        },
+      },
+    );
+    try {
+      const { file, args } = await way.terminal(
+        'exec "$SHELL" -l',
+        new AbortController().signal,
+      );
+      expect(file.endsWith('/ssh')).toBe(true);
+      expect(args).toContain('-t');
+      expect(args).not.toContain('-T');
+      expect(args.slice(-3)).toEqual(['--', 'ann@box', 'exec "$SHELL" -l']);
+      expect(args).toContain('ForwardAgent=no');
+      // ssh takes the first it is told.
+      expect(args.find((word) => word.startsWith('BatchMode='))).toBe(
+        'BatchMode=no',
+      );
+      vi.advanceTimersByTime(60_000);
+      expect(held).toBe(1);
+      vi.advanceTimersByTime(30_000);
+      expect(held).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shares no agent, screen, ticket or port, whatever the user’s ssh config turns on, and keeps their route and key', async () => {
     sharingProfile();
     const { signal } = new AbortController();

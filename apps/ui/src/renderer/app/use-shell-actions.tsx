@@ -22,6 +22,7 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import { useSchedules } from '../scheduled/use-schedules';
 import { needsYou as serverNeedsYou } from '../settings/mcp-server-needs';
 import { useTerminalShortcut } from '../terminal/use-terminal-shortcut';
+import type { TerminalPlace } from '../terminal/use-terminal-tabs';
 import {
   useBackgroundJobHistory,
   useBackgroundJobs,
@@ -81,11 +82,11 @@ export function useShellActions({
   } = shellData;
 
   const toggleTerminal = useLatestCallback(
-    (cwd: string | null) => terminals.toggle(cwd),
+    (place: TerminalPlace | null) => terminals.toggle(place),
     [],
   );
   const toggleFolderTerminal = useLatestCallback(
-    (cwd: string) => terminals.toggleFolder(cwd),
+    (place: TerminalPlace) => terminals.toggleFolder(place),
     [],
   );
   useTerminalShortcut(

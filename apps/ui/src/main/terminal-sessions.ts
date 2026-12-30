@@ -8,6 +8,8 @@ import {
   type TerminalDataEvent,
   type TerminalExitEvent,
 } from '../shared/contracts';
+import type { TerminalProgram } from './machines/machine-way';
+import { terminalEnv } from './terminal-env';
 
 /** How long output is coalesced before it crosses to the renderer. */
 const FLUSH_MS = 8;
@@ -23,14 +25,6 @@ export const FLOW_HIGH_WATER = 256_000;
 export const FLOW_LOW_WATER = 32_000;
 /** Per window: a runaway loop in the renderer must not fork-bomb the machine. */
 export const MAX_SESSIONS_PER_OWNER = 20;
-
-/**
- * Environment prefixes a user's shell must not inherit from this process:
- * `GENIRO_` is the daemon's own config, `ELECTRON_` would turn any Electron app
- * launched from the terminal into a bare Node (`ELECTRON_RUN_AS_NODE`), and
- * `npm_` is `pnpm dev`'s script context leaking into the user's `npm`.
- */
-const STRIPPED_ENV_PREFIXES = ['GENIRO_', 'ELECTRON_', 'npm_'] as const;
 
 /** The slice of node-pty's `IPty` this module uses — narrow so a spec can fake it. */
 export interface PtyLike {
@@ -115,6 +109,8 @@ export class TerminalSessions {
   async create(
     owner: TerminalOwner,
     input: TerminalCreateInput,
+    /** What runs in it in place of the user's own shell, which knows by itself where to start. */
+    program?: TerminalProgram,
   ): Promise<void> {
     // Loaded BEFORE the checks below, so nothing can slip between a check and
     // the spawn it guards.
@@ -127,13 +123,14 @@ export class TerminalSessions {
         `at most ${MAX_SESSIONS_PER_OWNER} terminals can be open at once`,
       );
     }
-    const cwd = input.cwd ?? homedir();
+    const cwd = (program === undefined ? input.cwd : undefined) ?? homedir();
     // node-pty reports a missing cwd as a bare `posix_spawnp failed`, which names
     // nothing — and a task's worktree is routinely collected under an open chat.
     if (!isDirectory(cwd)) {
       throw new Error(`the folder no longer exists: ${cwd}`);
     }
-    const pty = spawn(this.shell, ['-l'], {
+    const { file, args } = program ?? { file: this.shell, args: ['-l'] };
+    const pty = spawn(file, args, {
       name: 'xterm-256color',
       cols: input.cols,
       rows: input.rows,
@@ -332,27 +329,6 @@ export function loginShell(): string {
     // No passwd entry for this uid — fall through.
   }
   return process.env.SHELL || '/bin/zsh';
-}
-
-export function terminalEnv(source: NodeJS.ProcessEnv): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(source)) {
-    if (
-      value !== undefined &&
-      !STRIPPED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))
-    ) {
-      env[key] = value;
-    }
-  }
-  env.TERM = 'xterm-256color';
-  env.COLORTERM = 'truecolor';
-  env.TERM_PROGRAM = 'Geniro';
-  // A Finder launch carries no locale, and zsh then mangles every non-ASCII
-  // character typed at the prompt.
-  if (!env.LANG) {
-    env.LANG = 'en_US.UTF-8';
-  }
-  return env;
 }
 
 function isDirectory(path: string): boolean {

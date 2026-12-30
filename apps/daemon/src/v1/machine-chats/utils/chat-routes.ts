@@ -90,7 +90,10 @@ const MARKS: Marks = {
   PluginsController: [['here', 'forRun run press preview check picture']],
   PluginMessagesController: [['here', 'press start']],
   PullRequestFollowsController: [['here', 'list setFix send report merged']],
-  HandoffController: [['here', 'resolve']],
+  HandoffController: [
+    ['act', 'resolve'],
+    ['here', 'launch'],
+  ],
   HeldRunsController: [['here', 'answer']],
   ExternalChatsController: [['here', 'read follow send answer stop']],
   SharesController: [['here', 'list share']],

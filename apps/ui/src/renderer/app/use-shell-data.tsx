@@ -15,7 +15,10 @@ import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useHeldRuns } from '../held-runs/use-held-runs';
 import { isRemoteRuntime } from '../remote/remote-session';
-import { useTerminalTabs } from '../terminal/use-terminal-tabs';
+import {
+  type TerminalPlace,
+  useTerminalTabs,
+} from '../terminal/use-terminal-tabs';
 import { useUpdateState } from '../updates/use-update-state';
 import { useAgentSlots } from '../use-agent-slots';
 import { useAppProcesses } from '../use-app-processes';
@@ -36,7 +39,7 @@ export function useShellData({
 
   const terminals = useTerminalTabs();
   /** The open thread's folder, reported up by `Chats` — where a new terminal starts. */
-  const [chatFolder, setChatFolder] = useState<string | null>(null);
+  const [chatFolder, setChatFolder] = useState<TerminalPlace | null>(null);
   const update = useUpdateState();
   const whatsNew = useWhatsNew(CHANGELOG);
   const [guideOpen, setGuideOpen] = useState(false);

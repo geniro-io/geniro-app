@@ -137,6 +137,7 @@ export function TerminalPanel({
             <TerminalView
               key={tab.key}
               cwd={tab.cwd}
+              machineId={tab.machine?.id ?? null}
               shown={open && tab.key === activeKey}
               onEnded={(ending) => {
                 // A shell the user worked in closes its tab whatever its code: a
@@ -237,7 +238,7 @@ function TerminalTabButton({
           ref={nameRef}
           type="button"
           aria-pressed={active}
-          title={`${tab.cwd ?? 'Home folder'} — double-click to rename`}
+          title={`${tab.cwd ?? 'Home folder'}${tab.machine === null ? '' : ` on ${tab.machine.name}`} — double-click to rename`}
           onClick={onSelect}
           onDoubleClick={() => setEditing(true)}
           className="flex h-full min-w-0 items-center text-[12px] font-normal outline-none focus-outline">

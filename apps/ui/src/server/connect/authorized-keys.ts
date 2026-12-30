@@ -31,6 +31,8 @@ export interface AllowedMac {
   label: string;
 }
 
+type MacKey = AllowedMac & { publicKey: string };
+
 /**
  * The lines of `~/.ssh/authorized_keys` that are Geniro's. Every other line is
  * the user's and stays byte for byte; the file is replaced whole, so sshd
@@ -56,26 +58,35 @@ export class AuthorizedKeys {
   }
 
   /**
-   * A key of a Mac: a shell of this user, and of every port here Geniro's
-   * alone. It opens none here for others: sshd has no word for "no port" and
+   * A key of a Mac: a shell of this user, in a terminal or not, and of every
+   * port here Geniro's alone. It opens none here for others: sshd has no word for "no port" and
    * drops a key whose options it cannot read, so the one named is a port no
    * service has.
    */
-  allowMac({
-    publicKey,
-    keyId,
-    label,
-    port,
-  }: AllowedMac & { publicKey: string; port: number }): void {
-    const named = Buffer.from(label).toString('base64url');
+  allowMac({ publicKey, keyId, label, port }: MacKey & { port: number }): void {
     this.write([
       ...this.lines().filter((line) => macOf(line)?.keyId !== keyId),
-      `restrict,port-forwarding,permitopen="127.0.0.1:${port}",permitlisten="127.0.0.1:1",command="${shellOf(keyId).replaceAll('"', '\\"')}" ${publicKey} ${MAC_MARK}:${keyId}:${named}`,
+      macLine({ publicKey, keyId, label, port }),
     ]);
   }
 
+  /** Every Mac let in gets the rights this version gives one, and the port Geniro has now. */
+  renewMacs(port: number): void {
+    const lines = this.lines();
+    const renewed = lines.map((line) => {
+      const mac = macOf(line);
+      return mac === null ? line : macLine({ ...mac, port });
+    });
+    if (renewed.some((line, at) => line !== lines[at])) {
+      this.write(renewed);
+    }
+  }
+
   macs(): AllowedMac[] {
-    return this.lines().flatMap((line) => macOf(line) ?? []);
+    return this.lines().flatMap((line) => {
+      const mac = macOf(line);
+      return mac === null ? [] : [{ keyId: mac.keyId, label: mac.label }];
+    });
   }
 
   removeMac(keyId: string): boolean {
@@ -132,9 +143,31 @@ function isOnce(line: string): boolean {
   return line.endsWith(` ${ONCE_MARK}`);
 }
 
-function macOf(line: string): AllowedMac | null {
-  const [, , keyId, label = ''] = MAC_LINE.exec(line) ?? [];
-  return keyId === undefined
+function macOf(line: string): MacKey | null {
+  const [, publicKey, keyId, label = ''] = MAC_LINE.exec(line) ?? [];
+  return publicKey === undefined || keyId === undefined
     ? null
-    : { keyId, label: Buffer.from(label, 'base64url').toString('utf8') };
+    : {
+        publicKey,
+        keyId,
+        label: Buffer.from(label, 'base64url').toString('utf8'),
+      };
+}
+
+function macLine({
+  publicKey,
+  keyId,
+  label,
+  port,
+}: MacKey & { port: number }): string {
+  const options = [
+    'restrict',
+    'pty',
+    'port-forwarding',
+    `permitopen="127.0.0.1:${port}"`,
+    'permitlisten="127.0.0.1:1"',
+    `command="${shellOf(keyId).replaceAll('"', '\\"')}"`,
+  ].join(',');
+  const named = Buffer.from(label).toString('base64url');
+  return `${options} ${publicKey} ${MAC_MARK}:${keyId}:${named}`;
 }

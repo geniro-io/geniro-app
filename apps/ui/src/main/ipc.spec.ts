@@ -239,6 +239,7 @@ vi.mock('./task-run-start', async (importOriginal) => ({
 }));
 
 import { registerIpc } from './ipc';
+import type { MachinesService } from './machines/machines.service';
 import type { SearchModelService } from './search-model/search-model.service';
 import type { TerminalSessions } from './terminal-sessions';
 import type { UpdateService } from './update-service';
@@ -922,6 +923,24 @@ describe('registerIpc terminal channels', () => {
     expect(terminals.create).toHaveBeenCalledWith(sender, input);
     expect(listeners.get('destroyed')).toHaveLength(1);
     expect(listeners.get('did-navigate')).toHaveLength(1);
+  });
+
+  it('starts it on the machine named, by the way in that machine has', async () => {
+    const program = { file: '/usr/bin/ssh', args: ['-t', 'box'] };
+    const terminal = vi.fn(async () => program);
+    mocks.handlers.clear();
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals,
+      machines: () => ({ terminal }) as unknown as MachinesService,
+    });
+    const asked = { id: ID, cwd: '/srv/shop', cols: 80, rows: 24 };
+
+    await handler(IPC.terminalCreate)(event, { ...asked, machine: ID });
+    expect(terminal).toHaveBeenCalledWith(ID, { cwd: '/srv/shop' });
+    expect(terminals.create).toHaveBeenCalledWith(sender, asked, program);
   });
 
   it('refuses a relative folder, an unknown key and a malformed id before anything spawns', () => {

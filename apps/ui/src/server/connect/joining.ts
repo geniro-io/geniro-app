@@ -129,9 +129,10 @@ export class Joining {
 
   constructor(private readonly deps: JoiningDeps) {}
 
-  /** A line of an earlier run of the service opens nothing any more. */
+  /** A line of an earlier run of the service opens nothing any more, and the keys let in have the rights of this one. */
   start(): void {
     this.deps.keys.closeOnce();
+    this.deps.keys.renewMacs(this.deps.port);
   }
 
   stop(): void {

@@ -12,7 +12,6 @@ import { HandoffTargetSchema } from '../handoff.types';
 export class HandoffTargetDto extends createZodDto(HandoffTargetSchema) {}
 
 export const HandoffQuerySchema = z.object({
-  runId: z.string().min(1),
   /** The team member; omitted for a single-agent chat. */
   memberId: z.string().min(1).optional(),
   /**

@@ -109,6 +109,7 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
     way: (door) => ({
       accessId: null,
       asks: (problem, command) => new MachineError(problem, command),
+      terminal: () => Promise.reject(new Error('nobody opens a terminal here')),
       run: async (command, { signal, input = '' }) => {
         signal.throwIfAborted();
         return run(door, command, input);

@@ -1,8 +1,13 @@
+import { spawn } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { parseArgs } from 'node:util';
 
 import { DaemonMigrationFailedError } from '../main/daemon-supervisor';
-import type { ServerUnendedSignIn } from '../main/machines/machine-answers';
+import type {
+  ConversationLaunch,
+  ServerUnendedSignIn,
+} from '../main/machines/machine-answers';
+import { terminalEnv } from '../main/terminal-env';
 import type {
   AccessKeyInfo,
   AccessKeysState,
@@ -38,6 +43,7 @@ const HELP = `geniro ${serverVersion()} — Geniro on this machine, without a wi
   geniro devices           the Macs it lets in; geniro devices remove <name or id> shuts one out
                            geniro devices done <sign-in> takes off the list one its vendor did not end
   geniro status [--json]   whether it runs, its version and its address here
+  geniro continue <chat>   go on with a chat of this machine in the agent's own app, here
   geniro pair              a code to type on a phone or in a browser
   geniro serve             run in the foreground; the service does this
   geniro version
@@ -62,6 +68,8 @@ async function main(argv: readonly string[]): Promise<void> {
       access: { type: 'string', default: '' },
       address: { type: 'string', default: '' },
       right: { type: 'string', default: 'read' },
+      member: { type: 'string' },
+      session: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -113,6 +121,9 @@ async function main(argv: readonly string[]): Promise<void> {
       );
       return;
     }
+    case 'continue':
+      process.exitCode = await continueChat(socket, words[0] ?? '', values);
+      return;
     case 'connect':
       await printLine(socket, values);
       return;
@@ -134,6 +145,41 @@ async function main(argv: readonly string[]): Promise<void> {
     default:
       throw new Error(`unknown command: ${command}\n\n${HELP}`);
   }
+}
+
+/** The agent's own app in this terminal, until it ends; its exit code. TWIN: `continueArgs` in `apps/daemon/src/v1/handoff/services/handoff.service.ts`. */
+async function continueChat(
+  socket: string,
+  runId: string,
+  { member, session }: { member?: string; session?: string },
+): Promise<number> {
+  if (runId === '') {
+    throw new Error('geniro continue needs the id of a chat: geniro list');
+  }
+  const asked = new URLSearchParams({
+    run: runId,
+    ...(member === undefined ? {} : { member }),
+    ...(session === undefined ? {} : { session }),
+  });
+  const { command, args, cwd, env, unavailableReason } = (await askControl(
+    socket,
+    'GET',
+    `/launch?${asked}`,
+  )) as ConversationLaunch;
+  if (command === null || cwd === null) {
+    throw new Error(unavailableReason ?? 'This chat cannot be continued here.');
+  }
+  // What the keys of this terminal ask to stop is the app, which hears them itself.
+  process.on('SIGINT', () => undefined);
+  return await new Promise((resolve, reject) => {
+    spawn(command, args, {
+      cwd,
+      env: { ...terminalEnv(process.env), ...env },
+      stdio: 'inherit',
+    })
+      .on('error', reject)
+      .on('exit', (code) => resolve(code ?? 1));
+  });
 }
 
 async function printLine(

@@ -53,12 +53,24 @@ describe('AuthorizedKeys', () => {
     expect(text().trimEnd().split('\n')).toEqual([
       'restrict,command="/opt/geniro/bin/geniro accept",expiry-time="20261229101500Z" ssh-ed25519 AAAAonce geniro-once',
       expect.stringMatching(
-        /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1",command="(?:[^"\\]|\\")+" ssh-ed25519 AAAAmac geniro-mac:a{16}:/,
+        /^restrict,pty,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1",command="(?:[^"\\]|\\")+" ssh-ed25519 AAAAmac geniro-mac:a{16}:/,
       ),
     ]);
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(statSync(dirname(path)).mode & 0o777).toBe(0o700);
     expect(keys.macs()).toEqual([{ keyId: MAC.keyId, label: MAC.label }]);
+  });
+
+  it('gives the Macs let in before the rights and the port of now, and touches nothing else', () => {
+    keys.allowMac(MAC);
+    const now = text().trimEnd();
+    const before = now.replace(',pty,', ',').replace(':47617', ':40000');
+    writeFileSync(path, [...USERS_OWN, before, ''].join('\n'));
+    keys.renewMacs(MAC.port);
+    expect(text()).toBe([...USERS_OWN, now, ''].join('\n'));
+    const { ino } = statSync(path);
+    keys.renewMacs(MAC.port);
+    expect(statSync(path).ino).toBe(ino);
   });
 
   it('runs what a Mac asks for as before, and tells it which key let it in', () => {

@@ -3,7 +3,10 @@ import type { BoardWait } from '../../command-center/board-attention';
 import type { InboxStore } from '../../command-center/inbox-store';
 import type { DaemonClient } from '../../daemon-client';
 import type { SettingsSection } from '../../settings/Settings';
-import type { AgentTerminal } from '../../terminal/use-terminal-tabs';
+import type {
+  AgentTerminal,
+  TerminalPlace,
+} from '../../terminal/use-terminal-tabs';
 import type { HostedThread, ThreadMessage } from '../hosted-thread';
 import type { KnowledgeOpenTarget } from '../knowledge-tool-row';
 import type { WaitReading } from '../waiting';
@@ -108,13 +111,13 @@ export interface ChatsScreenInput {
    * the window below every view, so it is `App`'s; absent in a harness and on a
    * paired device, which hides the control that would call it.
    */
-  onToggleTerminal?: (cwd: string) => void;
+  onToggleTerminal?: (place: TerminalPlace) => void;
   /** Open a terminal tab for a team member: its name, folder and colour. */
   onOpenAgentTerminal?: (agent: AgentTerminal) => void;
   /** Whether the shell's terminal panel is showing, for the header's Terminal button. */
   terminalOpen?: boolean;
   /** Report the open thread's folder, where a terminal opened from the keyboard starts. */
-  onFolderChange?: (cwd: string | null) => void;
+  onFolderChange?: (place: TerminalPlace | null) => void;
   /**
    * Report every unarchived thread's wait, ranked (`waitReadings`) — the
    * title bar's status line, the jump chord and the board's card marks are

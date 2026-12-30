@@ -50,7 +50,7 @@ import { FolderPromptDialog } from './remote/folder-prompt-dialog';
 import { EpicAskContext } from './tasks/epic-thread-ask';
 import { TerminalDock } from './terminal/terminal-dock';
 import { TerminalPanel } from './terminal/terminal-panel';
-import { newTerminalFolder } from './terminal/use-terminal-tabs';
+import { newTerminalPlace } from './terminal/use-terminal-tabs';
 import { CapabilitiesContext } from './use-capabilities';
 
 const LibraryMovedDialog = lazy(() =>
@@ -356,7 +356,7 @@ export function App(): React.JSX.Element {
                               terminals={terminals}
                               onNewTab={() =>
                                 terminals.openTab(
-                                  newTerminalFolder(
+                                  newTerminalPlace(
                                     view === 'chats' ? chatFolder : null,
                                     terminals,
                                   ),

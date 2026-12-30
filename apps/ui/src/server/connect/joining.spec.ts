@@ -52,6 +52,7 @@ const way = ({ address }: SshDoor) => {
   return {
     accessId: null,
     asks: (problem: string) => new MachineError(problem),
+    terminal: () => Promise.reject(new Error('nobody opens a terminal here')),
     run: async (_command: string, { input = '' }: { input?: string }) => {
       const [, lineId] = /command="\/geniro accept ([\w-]+)"/.exec(line) ?? [];
       if (

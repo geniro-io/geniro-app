@@ -3038,6 +3038,8 @@ export interface GeniroApi {
    * quote it, and so the renderer cannot smuggle a second command in.
    */
   openInTerminal(input: {
+    /** The machine it runs on, by its id in the list; this computer otherwise. */
+    machine?: string;
     command: string;
     args: string[];
     cwd: string;
@@ -3488,6 +3490,8 @@ export const TERMINAL_MAX_ROWS = 500;
 /** One tab's shell, as the renderer asks for it. `cwd` absent = home. */
 export interface TerminalCreateInput {
   id: string;
+  /** The machine whose shell it is, by its id in the list; this computer's otherwise. */
+  machine?: string;
   cwd?: string;
   cols: number;
   rows: number;

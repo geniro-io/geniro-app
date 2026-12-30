@@ -17,6 +17,7 @@ import {
 import {
   readErased,
   readForgotten,
+  readLaunch,
   readUnended,
 } from '../main/machines/machine-answers';
 import { daemonKeyring } from '../main/machines/own-server/keyring';
@@ -298,6 +299,18 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       }
       return { code: pairingCode, expiresAt: pairingCodeExpiresAt };
     },
+    launch: async ({ runId, memberId, sessionId }) =>
+      readLaunch(
+        await askAsMain(
+          'GET',
+          `/v1/handoff/runs/${encodeURIComponent(runId)}/launch?${new URLSearchParams(
+            {
+              ...(memberId === null ? {} : { memberId }),
+              ...(sessionId === null ? {} : { sessionId }),
+            },
+          )}`,
+        ),
+      ),
     pair: (label, asked) => {
       const access = joining.accessOf(asked);
       const identified = identity();

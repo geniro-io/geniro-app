@@ -1,4 +1,5 @@
 import { realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
 
 import {
   app,
@@ -1102,6 +1103,13 @@ export function registerIpc({
     pullRequestMerger().merge(pullRequestMergeRequestSchema.parse(request)),
   );
 
+  const getMachines = (): MachinesService => {
+    if (!machines) {
+      throw new Error('Machines are added in Geniro on a Mac.');
+    }
+    return machines();
+  };
+
   // Shape-validated here rather than trusted: this ends in an executable
   // script the main process writes and hands to LaunchServices.
   handle(
@@ -1109,7 +1117,18 @@ export function registerIpc({
     denyRemotely(
       "hands the conversation off to the user's own terminal app on the computer running geniro",
     ),
-    (_event, input: unknown) => openInTerminal(openTerminalSchema.parse(input)),
+    async (_event, input: unknown) => {
+      const { machine, ...target } = openTerminalSchema.parse(input);
+      if (machine === undefined) {
+        await openInTerminal(target);
+        return;
+      }
+      const { file, args } = await getMachines().terminal(machine, {
+        cwd: target.cwd,
+        command: [target.command, ...target.args],
+      });
+      await openInTerminal({ command: file, args, cwd: homedir() });
+    },
   );
 
   // The in-app terminal panel. Every call acts on the SENDER's own shells, so a
@@ -1121,9 +1140,13 @@ export function registerIpc({
   );
   handle(IPC.terminalCreate, terminalDeny, (event, input: unknown) => {
     const owner = terminalOwner(event);
-    const parsed = terminalCreateSchema.parse(input);
+    const { machine, ...asked } = terminalCreateSchema.parse(input);
     watchTerminalOwner(owner);
-    return terminals.create(owner, parsed);
+    return machine === undefined
+      ? terminals.create(owner, asked)
+      : getMachines()
+          .terminal(machine, { cwd: asked.cwd ?? null })
+          .then((program) => terminals.create(owner, asked, program));
   });
   handle(IPC.terminalWrite, terminalDeny, (event, id: unknown, data: unknown) =>
     terminals.write(
@@ -1513,12 +1536,6 @@ export function registerIpc({
   );
 
   handle(IPC.listMachines, ALLOW_REMOTELY, () => machines?.().list() ?? []);
-  const getMachines = (): MachinesService => {
-    if (!machines) {
-      throw new Error('Machines are added in Geniro on a Mac.');
-    }
-    return machines();
-  };
   handle(
     IPC.addMachine,
     denyRemotely(

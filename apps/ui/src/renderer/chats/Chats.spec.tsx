@@ -30336,12 +30336,18 @@ describe('Chats — background sub-agents', () => {
     // The RUN's cwd, not the composer's folder — the two differ the moment a
     // chat is opened from a thread started somewhere else, and the terminal
     // has to land where the agent is working.
-    expect(onToggleTerminal).toHaveBeenCalledWith('/proj');
+    expect(onToggleTerminal).toHaveBeenCalledWith({
+      cwd: '/proj',
+      machine: null,
+    });
     // In the app's own panel: the handoff to the user's terminal app is a
     // different control and must not fire.
     expect(window.geniro.openInTerminal).not.toHaveBeenCalled();
     // The same folder is reported up, for a terminal opened from the keyboard.
-    expect(onFolderChange).toHaveBeenLastCalledWith('/proj');
+    expect(onFolderChange).toHaveBeenLastCalledWith({
+      cwd: '/proj',
+      machine: null,
+    });
   });
 
   it('keeps card and panel running when a delegate reopens after an older untracked snapshot', async () => {
@@ -38783,7 +38789,7 @@ describe('Chats — a chat on a server of the user’s own', () => {
     expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
   });
 
-  it('asks the server about the chat’s folder, and offers no terminal of this Mac', async () => {
+  it('asks the server about the chat’s folder, and opens a terminal in it there', async () => {
     api.listChats.mockResolvedValue([there]);
     const callMachine = vi.fn(() => new Promise<never>(() => {}));
     window.geniro.callMachine =
@@ -38791,10 +38797,11 @@ describe('Chats — a chat on a server of the user’s own', () => {
     const getChangesSince = vi.fn(() => new Promise<never>(() => {}));
     window.geniro.getChangesSince = getChangesSince;
     const onFolderChange = vi.fn();
+    const onToggleTerminal = vi.fn();
     const container = await mount(
       makeClient().client,
       undefined,
-      { onFolderChange, onToggleTerminal: vi.fn() },
+      { onFolderChange, onToggleTerminal },
       amid(dev),
     );
     await clickRun(container, 'My chat');
@@ -38806,8 +38813,45 @@ describe('Chats — a chat on a server of the user’s own', () => {
       [],
     ]);
     expect(getChangesSince).not.toHaveBeenCalled();
-    expect(onFolderChange).not.toHaveBeenCalledWith(there.cwd);
+    const place = {
+      cwd: there.cwd,
+      machine: { id: 'dev', name: 'Dev server' },
+    };
+    expect(onFolderChange).toHaveBeenLastCalledWith(place);
+    runtime.remote = false;
+    await pickHeaderAction(container, 'Terminal');
+    runtime.remote = null;
+    expect(onToggleTerminal).toHaveBeenCalledWith(place);
     expect(container.querySelector('[data-slot="machine-line"]')).toBeNull();
+  });
+
+  it('hands the conversation to the user’s terminal on the server it runs on', async () => {
+    api.listChats.mockResolvedValue([there]);
+    const command = {
+      kind: 'command',
+      command: 'geniro',
+      args: ['continue', 'r1'],
+      cwd: there.cwd,
+      env: {},
+      display: 'geniro continue r1',
+      unavailableReason: null,
+    };
+    handoffApi.resolveHandoff.mockResolvedValue(command);
+    const { client } = makeClient();
+    asOnTheMac(client);
+    const container = await mount(client, undefined, {}, amid(dev));
+    openAgentPage('r1');
+    await clickRun(container, 'My chat');
+    await clickEl(
+      container.querySelector('button[aria-label="Open terminal for claude"]')!,
+    );
+    expect(window.geniro.openInTerminal).toHaveBeenCalledWith({
+      machine: 'dev',
+      command: 'geniro',
+      args: ['continue', 'r1'],
+      cwd: there.cwd,
+      env: {},
+    });
   });
 
   it('names the silent server that holds a picture this Mac has no copy of', async () => {

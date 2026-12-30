@@ -27,6 +27,12 @@ export interface Tunnel {
   close: () => void;
 }
 
+/** A program of this Mac, to be started in a terminal. */
+export interface TerminalProgram {
+  file: string;
+  args: string[];
+}
+
 /** How this app talks to one machine, whoever made it. */
 export interface MachineWay {
   /** Names this Mac's access there, so its session goes with it; null for one of the user's own SSH, where the machine's id in the list names it. */
@@ -38,6 +44,8 @@ export interface MachineWay {
     command: string,
     options: { signal: AbortSignal; input?: string; timeoutMs?: number },
   ) => Promise<string>;
+  /** What shows a terminal of the machine with `command` in it. Good for a start within a minute. */
+  terminal: (command: string, signal: AbortSignal) => Promise<TerminalProgram>;
   tunnel: (
     remotePort: number,
     onClosed: () => void,

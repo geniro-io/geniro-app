@@ -112,6 +112,20 @@ export const readForgotten = (
   answer: unknown,
 ): z.infer<typeof forgottenSchema> => forgottenSchema.parse(answer);
 
+/** TWIN: `HandoffTargetSchema` in `apps/daemon/src/v1/handoff/handoff.types.ts`, of what `geniro continue` runs. */
+const launchSchema = z.object({
+  command: z.string().min(1).nullable(),
+  args: z.array(z.string()),
+  cwd: z.string().nullable(),
+  env: z.record(z.string(), z.string()),
+  unavailableReason: z.string().nullable(),
+});
+export type ConversationLaunch = z.infer<typeof launchSchema>;
+
+/** Of a server's own daemon. */
+export const readLaunch = (answer: unknown): ConversationLaunch =>
+  launchSchema.parse(answer);
+
 /** Of a server's own daemon, which erased what a Mac shared with its chats there. */
 export const readErased = (answer: unknown): z.infer<typeof erasedSchema> =>
   erasedSchema.parse(answer);

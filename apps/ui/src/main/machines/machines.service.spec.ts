@@ -143,6 +143,7 @@ function world(machines: Machine[] = [BOX]) {
             },
       );
     },
+    terminal: async (command) => ({ file: 'ssh', args: [command] }),
     tunnel: async (_remote, onClosed) => {
       answer();
       await at('tunnel');
@@ -607,6 +608,22 @@ describe('MachinesService', () => {
       expect.stringContaining(`--access ${'a'.repeat(16)}`),
       expect.stringContaining(`--access ${'b'.repeat(16)}`),
     ]);
+  });
+
+  it('opens a terminal in a folder there, with a shell or the program named, whatever the words hold', async () => {
+    const { service } = world();
+    const wordsOf = async (asked: Parameters<typeof service.terminal>[1]) =>
+      (await service.terminal(BOX.id, asked)).args[0];
+    await expect(wordsOf({ cwd: null })).resolves.toBe('exec "$SHELL" -l');
+    await expect(wordsOf({ cwd: "/srv/it's a; shop" })).resolves.toBe(
+      `cd '/srv/it'\\''s a; shop' && exec "$SHELL" -l`,
+    );
+    await expect(
+      wordsOf({ cwd: '/srv', command: ['geniro', 'continue', '$(id)'] }),
+    ).resolves.toBe("cd /srv && exec geniro continue '$(id)'");
+    await expect(
+      service.terminal('22222222-2222-4222-8222-222222222222', { cwd: null }),
+    ).rejects.toThrow('not in the list any more');
   });
 
   it('renames a machine for the list and for the chats that run there', async () => {

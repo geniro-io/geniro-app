@@ -1173,6 +1173,19 @@ export abstract class AgentAdapter {
   abstract ownFiles(): OwnFiles | { unavailableReason: string };
 
   /** What this machine's sign-in adds to a process of the default account; a named profile has a login of its own. */
+  /** The same command, signed in as the turns of this Geniro are. */
+  signedIn<Launch extends { args: string[]; env: Record<string, string> }>(
+    launch: Launch,
+    configDir: string | null,
+  ): Launch {
+    const { args, env } = this.signInExtras(configDir);
+    return {
+      ...launch,
+      args: [...args, ...launch.args],
+      env: { ...launch.env, ...env },
+    };
+  }
+
   private signInExtras(configDir: string | null | undefined): LaunchExtras {
     const login = this.machineLogin();
     return login instanceof MachineLogin && !configDir?.trim()

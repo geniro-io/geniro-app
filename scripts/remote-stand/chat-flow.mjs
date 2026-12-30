@@ -168,6 +168,48 @@ async function scenario([{ line, there }]) {
     );
   assert.equal(call('getGitInfo', [cwd]).branch, `geniro/chat-${id}`);
 
+  step('a terminal of the app opens in the chat’s folder there');
+  const terminal = randomUUID();
+  const screen = () => mac.page('window.__terminal');
+  const type = (text) =>
+    mac.page(
+      `window.geniro.terminalWrite('${terminal}', ${JSON.stringify(`${text}\r`)}).then(() => true)`,
+    );
+  mac.page(`(() => {
+    window.__terminal = '';
+    window.geniro.onTerminalData(({ id, data }) => {
+      if (id === '${terminal}') window.__terminal += data;
+    });
+    return window.geniro.terminalCreate(${JSON.stringify({
+      id: terminal,
+      machine: place.location.slice('machine:'.length),
+      cwd,
+      cols: 200,
+      rows: 40,
+    })}).then(() => true);
+  })()`);
+  type('echo "at:$(hostname):$PWD:$TERM"');
+  const name = await there('hostname');
+  await until('the shell to answer', () =>
+    screen().includes(`at:${name}:${cwd}:xterm-256color`),
+  );
+
+  step('and the conversation goes on in it, in the agent’s own app');
+  const { body: target } = await mac.ask('GET', `/v1/handoff/runs/${id}`);
+  assert.equal(target.display, `geniro continue ${id}`);
+  type(target.display);
+  await until('the agent’s own app on that conversation', async () =>
+    /claude.* --resume /.test(
+      await there("pgrep -af -- '--resume' | grep -v pgrep || true"),
+    ),
+  );
+  mac.page(`window.geniro.terminalKill('${terminal}').then(() => true)`);
+  await until(
+    'it to end with its terminal',
+    async () =>
+      (await there("pgrep -af -- '--resume' | grep -v pgrep || true")) === '',
+  );
+
   step('the server goes away: the chat is read, and nothing is taken');
   await there('sudo systemctl stop geniro');
   await placeIn('no-answer');

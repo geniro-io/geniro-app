@@ -12,6 +12,7 @@ import {
   MachineError,
   type MachineWay,
   NoAnswerError,
+  type TerminalProgram,
   type Tunnel,
 } from '../machine-way';
 import type { Keyring } from './keyring';
@@ -20,6 +21,8 @@ import { enterWith, type SshAccess, type SshEntry } from './ssh-entry';
 /** Long enough for a slow handshake, short enough that a dead address is told soon. */
 const RUN_TIMEOUT_MS = 20_000;
 const CONNECT_TIMEOUT_S = 10;
+/** A terminal app may take its time to start; the key is let go of after that. */
+const TERMINAL_START_MS = 80_000;
 const TUNNEL_READY = 'geniro-tunnel-ready';
 const MAX_OUTPUT_CHARS = 64_000;
 
@@ -73,12 +76,7 @@ export class SshWay implements MachineWay {
     }: { input: string; signal: AbortSignal; timeoutMs: number },
   ): Promise<string> {
     return new Promise((resolve, reject) => {
-      const { child, said } = this.spawn(
-        entry,
-        ['ControlMaster=no', 'ControlPath=none'],
-        command,
-        signal,
-      );
+      const { child, said } = this.spawn(entry, NOT_SHARED, command, signal);
       child.stdin.end(input);
       let stdout = '';
       let timedOut = false;
@@ -106,6 +104,23 @@ export class SshWay implements MachineWay {
         }
       });
     });
+  }
+
+  async terminal(
+    command: string,
+    signal: AbortSignal,
+  ): Promise<TerminalProgram> {
+    const entry = await enterWith(this.door.access, this.keyring, signal);
+    setTimeout(entry.leave, TERMINAL_START_MS).unref();
+    return {
+      file: sshBinary(),
+      args: this.argsOf(entry, {
+        terminal: true,
+        // Here somebody is there to answer.
+        options: ['BatchMode=no', ...NOT_SHARED, ...ENDS_WITH_THE_LINE],
+        command,
+      }),
+    };
   }
 
   /**
@@ -165,12 +180,7 @@ export class SshWay implements MachineWay {
     }>((resolve, reject) => {
       const { child, said } = this.spawn(
         entry,
-        [
-          'ControlMaster=yes',
-          `ControlPath=${control}`,
-          'ServerAliveInterval=10',
-          'ServerAliveCountMax=2',
-        ],
+        ['ControlMaster=yes', `ControlPath=${control}`, ...ENDS_WITH_THE_LINE],
         `echo ${TUNNEL_READY}; exec cat >/dev/null`,
         signal,
       );
@@ -208,23 +218,9 @@ export class SshWay implements MachineWay {
     command: string,
     signal: AbortSignal,
   ) {
-    const { destination, port } = targetOf(this.door.address);
     const child = spawn(
       sshBinary(),
-      [
-        ...entry.config,
-        '-T',
-        ...[
-          ...SSH_LIMITS,
-          ...entry.options,
-          `ConnectTimeout=${CONNECT_TIMEOUT_S}`,
-          ...options,
-        ].flatMap((option) => ['-o', option]),
-        ...(port === null ? [] : ['-p', String(port)]),
-        '--',
-        destination,
-        command,
-      ],
+      this.argsOf(entry, { terminal: false, options, command }),
       { env: neutralEnv(), stdio: ['pipe', 'pipe', 'pipe'], signal },
     );
     let stderr = '';
@@ -234,7 +230,38 @@ export class SshWay implements MachineWay {
     child.stdin.on('error', () => undefined);
     return { child, said: () => stderr };
   }
+
+  private argsOf(
+    entry: SshEntry,
+    {
+      terminal,
+      options,
+      command,
+    }: { terminal: boolean; options: readonly string[]; command: string },
+  ): string[] {
+    const { destination, port } = targetOf(this.door.address);
+    return [
+      ...entry.config,
+      terminal ? '-t' : '-T',
+      // ssh takes the first word it is told on anything.
+      ...[
+        ...options,
+        ...SSH_LIMITS,
+        ...entry.options,
+        `ConnectTimeout=${CONNECT_TIMEOUT_S}`,
+      ].flatMap((option) => ['-o', option]),
+      ...(port === null ? [] : ['-p', String(port)]),
+      '--',
+      destination,
+      command,
+    ];
+  }
 }
+
+const NOT_SHARED = ['ControlMaster=no', 'ControlPath=none'];
+
+/** A line that went dead is noticed, not waited on for ever. */
+const ENDS_WITH_THE_LINE = ['ServerAliveInterval=10', 'ServerAliveCountMax=2'];
 
 function targetOf(address: string): SshTarget {
   const target = parseSshAddress(address);

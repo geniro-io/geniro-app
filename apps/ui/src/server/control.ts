@@ -8,6 +8,7 @@ import {
   accessKeyRightSchema,
 } from '../main/ipc-schemas';
 import {
+  type ConversationLaunch,
   type ServerUnendedSignIn,
   signInIdSchema,
 } from '../main/machines/machine-answers';
@@ -15,11 +16,20 @@ import type { AccessKeysService } from '../main/remote/access-keys.service';
 import type { MachinePairing, MachineServiceStatus } from '../shared/machines';
 import type { AskedAccess, Joining } from './connect/joining';
 
+/** A chat of this machine, or one conversation of it. */
+export interface AskedConversation {
+  runId: string;
+  memberId: string | null;
+  sessionId: string | null;
+}
+
 /** What the running service answers its own `geniro` command. */
 export interface ServerControl {
   status: () => MachineServiceStatus;
   /** A six-digit code for a phone or a browser, typed on its pairing screen. */
   code: () => { code: string; expiresAt: string | null };
+  /** The CLI that carries a chat on, with the sign-in it needs: for whoever may open this socket. */
+  launch: (chat: AskedConversation) => Promise<ConversationLaunch>;
   /** A session for the app that asked over SSH. */
   pair: (label: string, asked: AskedAccess) => MachinePairing;
   keys: Pick<AccessKeysService, 'state' | 'create' | 'revoke'>;
@@ -57,6 +67,12 @@ const ROUTES: Record<string, ControlRoute> = {
     control.pair(asked.get('label') ?? '', {
       key: asked.get('key'),
       named: asked.get('access'),
+    }),
+  'GET /launch': (control, asked) =>
+    control.launch({
+      runId: asked.get('run') ?? '',
+      memberId: asked.get('member'),
+      sessionId: asked.get('session'),
     }),
   'POST /connect': (control, asked) =>
     control.joining.connect(

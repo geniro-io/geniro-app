@@ -464,7 +464,7 @@ export function useThreadChips({
       place: isHosted || !narrowViewport ? null : placeOf(run),
       terminalOpen,
       onToggleTerminal:
-        onToggleTerminal === undefined || run.machine
+        onToggleTerminal === undefined
           ? undefined
           : inChat(toggleFolderTerminal),
     };

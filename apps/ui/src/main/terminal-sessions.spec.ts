@@ -1,12 +1,13 @@
 import type * as nodeFsModule from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import type * as nodeOsModule from 'node:os';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IPC } from '../shared/contracts';
+import { terminalEnv } from './terminal-env';
 import type { PtyLike, PtySpawn, TerminalOwner } from './terminal-sessions';
 
 const mocks = vi.hoisted(() => ({
@@ -37,7 +38,6 @@ const {
   loginShell,
   MAX_SESSIONS_PER_OWNER,
   TerminalSessions,
-  terminalEnv,
 } = await import('./terminal-sessions');
 
 class FakePty implements PtyLike {
@@ -152,6 +152,17 @@ describe('TerminalSessions', () => {
     });
     expect(options.env.PATH).toBe('/usr/bin');
     expect(options.env.GENIRO_USER_DATA).toBeUndefined();
+  });
+
+  it('starts the program it is given in place of the shell, whose folder is on another computer', async () => {
+    await sessions.create(
+      owner(1),
+      { id: ID_A, cwd: '/srv/only-there', cols: 80, rows: 24 },
+      { file: '/usr/bin/ssh', args: ['-t', 'box'] },
+    );
+
+    expect(calls[0]!.slice(0, 2)).toEqual(['/usr/bin/ssh', ['-t', 'box']]);
+    expect(calls[0]![2].cwd).toBe(homedir());
   });
 
   it('refuses a folder that no longer exists, naming it, and spawns nothing', async () => {

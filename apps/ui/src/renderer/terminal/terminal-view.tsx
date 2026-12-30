@@ -42,10 +42,13 @@ function ipcReason(err: unknown): string {
  */
 export default function TerminalView({
   cwd,
+  machineId,
   shown,
   onEnded,
 }: {
   cwd: string | null;
+  /** The machine the shell is on; null is this computer. */
+  machineId: string | null;
   /** This tab is the selected one AND the panel is open. */
   shown: boolean;
   onEnded: (ending: TerminalEnding) => void;
@@ -65,6 +68,8 @@ export default function TerminalView({
     }
     const id = randomId();
     let ended = false;
+    let started = false;
+    let isClosed = false;
     let used = false;
     const term = new Terminal({
       fontFamily: readTerminalFont(),
@@ -168,11 +173,17 @@ export default function TerminalView({
     void window.geniro
       .terminalCreate({
         id,
+        ...(machineId === null ? {} : { machine: machineId }),
         ...(cwd === null ? {} : { cwd }),
         cols: Math.min(term.cols, TERMINAL_MAX_COLS),
         rows: Math.min(term.rows, TERMINAL_MAX_ROWS),
       })
       .then(() => {
+        started = true;
+        if (isClosed) {
+          void window.geniro.terminalKill(id).catch(() => undefined);
+          return;
+        }
         // The panel may have been measured again while the shell started.
         if (!ended) {
           sendSize(term.cols, term.rows);
@@ -197,6 +208,7 @@ export default function TerminalView({
     });
 
     return () => {
+      isClosed = true;
       sizeWatch.disconnect();
       themeWatch.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
@@ -205,7 +217,8 @@ export default function TerminalView({
       host.removeEventListener('paste', onPaste, true);
       resized.dispose();
       unsubscribe();
-      if (!ended) {
+      // One still starting is hung up as it starts.
+      if (started && !ended) {
         // The tab is gone, so there is nowhere left to report a failed hang-up.
         void window.geniro.terminalKill(id).catch(() => undefined);
       }

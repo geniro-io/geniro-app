@@ -1,8 +1,14 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
-import { BadRequestException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
+import { environment } from '../../../environments';
 import type { HandoffResult } from '../../agents/adapters/adapter.types';
+import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
@@ -36,6 +42,14 @@ import { RunTeamService } from '../../teams/services/run-team.service';
 import type { HandoffTarget } from '../handoff.types';
 import { shellLine } from '../utils/shell-line';
 
+type HandoffCommand = Extract<HandoffResult, { ok: true }>;
+
+export interface HandoffInputOfRun {
+  runId: string;
+  memberId?: string | null;
+  sessionId?: string | null;
+}
+
 /**
  * Resolves "let me carry this conversation on myself" into something the UI can
  * act on: the command that opens this run's own CLI session, or the reason
@@ -67,11 +81,46 @@ export class HandoffService {
    * renders it as a disabled control with the reason on hover. Only a
    * malformed request — an unknown run or member — is a 4xx.
    */
-  async resolve(input: {
-    runId: string;
-    memberId?: string | null;
-    sessionId?: string | null;
-  }): Promise<HandoffTarget> {
+  async resolve(input: HandoffInputOfRun): Promise<HandoffTarget> {
+    const found = await this.find(input);
+    if ('reason' in found) {
+      return this.unavailable(found.reason);
+    }
+    // Typed in a shell of a server, the CLI itself would not know the sign-ins the service holds.
+    return environment.windowless
+      ? this.command(
+          { command: 'geniro', args: continueArgs(input), env: {} },
+          found.cwd,
+        )
+      : this.command(found.target, found.cwd);
+  }
+
+  /** What `geniro continue` of a server becomes: the CLI signed in as the agents there are. */
+  async launch(input: HandoffInputOfRun): Promise<HandoffTarget> {
+    if (!environment.windowless) {
+      throw new ConflictException('HANDOFF_OF_A_SERVER');
+    }
+    const found = await this.find(input);
+    if ('reason' in found) {
+      return this.unavailable(found.reason);
+    }
+    const { adapter, target, configDir, cwd } = found;
+    // No line to copy: it would show the sign-in.
+    return {
+      ...this.command(adapter.signedIn(target, configDir), cwd),
+      display: null,
+    };
+  }
+
+  private async find(input: HandoffInputOfRun): Promise<
+    | { reason: string }
+    | {
+        adapter: AgentAdapter;
+        target: HandoffCommand;
+        configDir: string | null;
+        cwd: string;
+      }
+  > {
     const em = this.em.fork();
     const run = await this.runDao.getById(input.runId, em);
     if (!run) {
@@ -110,27 +159,28 @@ export class HandoffService {
         held: this.mayHold(run, memberId),
       });
     } catch (error) {
-      return this.unavailable(
-        error instanceof Error ? error.message : String(error),
-      );
+      return {
+        reason: error instanceof Error ? error.message : String(error),
+      };
     }
     if (!target.ok) {
-      return this.unavailable(
-        target.reason === 'unsupported'
-          ? this.reasonFor(agentKind)
-          : 'this agent has not started a session yet — send a message first',
-      );
+      return {
+        reason:
+          target.reason === 'unsupported'
+            ? this.reasonFor(agentKind)
+            : 'this agent has not started a session yet — send a message first',
+      };
     }
     if (!run.cwd) {
-      return this.unavailable(
-        `run ${run.id} has no working directory to open a terminal in`,
-      );
+      return {
+        reason: `run ${run.id} has no working directory to open a terminal in`,
+      };
     }
     const cwd =
       this.turnFolders === undefined
         ? resolveValidCwd(run.cwd)
         : await this.turnFolders.folderFor(run.id, run.cwd);
-    return this.command(target, cwd);
+    return { adapter, target, configDir, cwd };
   }
 
   /**
@@ -187,7 +237,7 @@ export class HandoffService {
    * split stays because the shape is the contract, not the number of callers.
    */
   private command(
-    target: Extract<HandoffResult, { ok: true }>,
+    target: Pick<HandoffCommand, 'command' | 'args' | 'env'>,
     cwd: string,
   ): HandoffTarget {
     return {
@@ -341,4 +391,18 @@ export class HandoffService {
       configDir: null,
     };
   }
+}
+
+/** TWIN: `geniro continue` in `apps/ui/src/server/index.ts`. */
+function continueArgs({
+  runId,
+  memberId,
+  sessionId,
+}: HandoffInputOfRun): string[] {
+  return [
+    'continue',
+    runId,
+    ...(memberId ? ['--member', memberId] : []),
+    ...(sessionId ? ['--session', sessionId] : []),
+  ];
 }

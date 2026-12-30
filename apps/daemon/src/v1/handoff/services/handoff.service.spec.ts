@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type * as environments from '../../../environments';
 import type {
   AdapterConfig,
   HandoffResult,
@@ -9,6 +10,22 @@ import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
 import { AgentKind } from '../../runs/runs.types';
 import { HandoffService } from './handoff.service';
+
+const env = vi.hoisted(() => ({ windowless: false }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const { environment } = await importOriginal<typeof environments>();
+  return {
+    environment: new Proxy(environment, {
+      get: (own, name) =>
+        name === 'windowless'
+          ? env.windowless
+          : (Reflect.get(own, name) as unknown),
+    }),
+  };
+});
+afterEach(() => {
+  env.windowless = false;
+});
 
 /**
  * The service reaches four collaborators and its own job is small: pick the
@@ -63,6 +80,10 @@ function build(
     validateModel: (model: string | null | undefined) =>
       new ClaudeAdapter().validateModel(model),
     handoffTarget,
+    signedIn: (target: HandoffResult & { ok: true }) => ({
+      ...target,
+      env: { ...target.env, SIGN_IN: 'given by the Mac' },
+    }),
     getConfig: () => ({ handoff: handoffConfig }),
     // Derived from the SAME config, exactly as the base class derives it, so
     // this double cannot answer one thing through `getConfig` and another
@@ -402,5 +423,50 @@ describe('HandoffService', () => {
     expect(handoffTarget).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: 'thread-9' }),
     );
+  });
+});
+
+describe('HandoffService on a server', () => {
+  const asked = { runId: 'run-1', memberId: 'lead', sessionId: 'sess-1' };
+
+  it('names the command of the server, which holds no sign-in and works in any shell there', async () => {
+    env.windowless = true;
+    const { service } = build({ run: TEAM_RUN, nodeAgentKind: 'claude' });
+    await expect(service.resolve(asked)).resolves.toMatchObject({
+      kind: 'command',
+      command: 'geniro',
+      args: ['continue', 'run-1', '--member', 'lead', '--session', 'sess-1'],
+      env: {},
+      cwd: process.cwd(),
+      display: 'geniro continue run-1 --member lead --session sess-1',
+    });
+    await expect(service.launch(asked)).resolves.toMatchObject({
+      command: 'claude',
+      args: ['--resume', 'sess-1'],
+      env: { SIGN_IN: 'given by the Mac' },
+      display: null,
+    });
+  });
+
+  it('says why there is nothing to continue', async () => {
+    env.windowless = true;
+    const { service } = build({
+      target: { ok: false, reason: 'no-session' },
+    });
+    for (const answer of [
+      service.resolve({ runId: 'run-1' }),
+      service.launch({ runId: 'run-1' }),
+    ]) {
+      await expect(answer).resolves.toMatchObject({
+        kind: 'unavailable',
+        unavailableReason: expect.stringContaining('send a message first'),
+      });
+    }
+  });
+
+  it('gives no sign-in out on a computer with a window', async () => {
+    await expect(
+      build().service.launch({ runId: 'run-1' }),
+    ).rejects.toMatchObject({ errorCode: 'HANDOFF_OF_A_SERVER' });
   });
 });

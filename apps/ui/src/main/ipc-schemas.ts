@@ -1134,6 +1134,7 @@ const terminalRows = z.number().int().min(1).max(TERMINAL_MAX_ROWS);
  */
 export const terminalCreateSchema = z.strictObject({
   id: terminalIdSchema,
+  machine: machineIdSchema.optional(),
   cwd: absolutePath.optional(),
   cols: terminalCols,
   rows: terminalRows,
@@ -1312,6 +1313,7 @@ export const onboardingInputSchema = z.strictObject({
  * command to a line.
  */
 export const openTerminalSchema = z.strictObject({
+  machine: machineIdSchema.optional(),
   command: z.string().min(1),
   args: z.array(z.string()),
   cwd: absolutePath,

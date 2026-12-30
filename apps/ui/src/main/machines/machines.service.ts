@@ -14,6 +14,7 @@ import {
   type RemovedMachine,
   type UnendedSignIn,
 } from '../../shared/machines';
+import { shellQuote } from '../../shared/shell-quote';
 import { callBridge, MachineSilentError } from './machine-bridge';
 import {
   type ConnectionHost,
@@ -22,7 +23,11 @@ import {
 } from './machine-connection';
 import type { NewMachine } from './machine-provider';
 import type { MachineProviders } from './machine-providers';
-import { AddressNeededError, type MachineWay } from './machine-way';
+import {
+  AddressNeededError,
+  type MachineWay,
+  type TerminalProgram,
+} from './machine-way';
 
 const TICK_MS = 5_000;
 
@@ -288,6 +293,25 @@ export class MachinesService {
       notErased: signIns?.left ?? [],
       unreturned: signIns?.unreturned ?? [],
     };
+  }
+
+  /** A terminal of the machine in that folder, or its home: a shell, or the program named. */
+  terminal(
+    id: string,
+    { cwd, command = [] }: { cwd: string | null; command?: readonly string[] },
+  ): Promise<TerminalProgram> {
+    const machine = this.deps.machines().find((known) => known.id === id);
+    if (machine === undefined) {
+      return Promise.reject(new Error(REMOVED));
+    }
+    const program =
+      command.length === 0 ? '"$SHELL" -l' : command.map(shellQuote).join(' ');
+    return this.deps.providers[machine.kind]
+      .wayTo(machine)
+      .terminal(
+        `${cwd === null ? '' : `cd ${shellQuote(cwd)} && `}exec ${program}`,
+        AbortSignal.any([this.closing.signal, this.leavingOf(id).signal]),
+      );
   }
 
   dismissUnended(id: string): void {

@@ -56,7 +56,7 @@ vi.mock('./chats/Chats', async () => {
       chatSearchSignal?: number;
       command?: { kind: string; seq: number } | null;
       firstLaunchAgent?: string | null;
-      onToggleTerminal?: (cwd: string) => void;
+      onToggleTerminal?: unknown;
       onOpenAgentTerminal?: unknown;
       inbox?: InboxStore | null;
       managerOpen?: boolean;

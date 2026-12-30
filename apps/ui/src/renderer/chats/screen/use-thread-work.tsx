@@ -621,6 +621,14 @@ export function useThreadWork({
     [durableEntries, runState.delegates, jumpToSeq],
   );
 
+  const machineId = machine?.id ?? null;
+  const machineName = machine?.name ?? '';
+  /** Where a terminal of this chat runs; null is this computer. */
+  const terminalMachine = useMemo(
+    () => (machineId === null ? null : { id: machineId, name: machineName }),
+    [machineId, machineName],
+  );
+
   /**
    * Where this thread can be picked up by hand: the CLI invocation that reopens
    * its session, or the reason there is none. Shared by the button's action and
@@ -644,8 +652,13 @@ export function useThreadWork({
     (
       resolve: () => Promise<HandoffTargetDto>,
       fallback: string,
-    ): Promise<void> => openResolvedHandoff(resolve, fallback, setError),
-    [],
+    ): Promise<void> =>
+      openResolvedHandoff(resolve, {
+        fallback,
+        machineId,
+        setError,
+      }),
+    [machineId],
   );
 
   /**
@@ -680,22 +693,26 @@ export function useThreadWork({
       onOpenAgentTerminal?.({
         label: target.label,
         cwd: target.cwd,
+        machine: terminalMachine,
         color: terminalColorOf(target.color),
       });
     },
-    [onOpenAgentTerminal],
+    [onOpenAgentTerminal, terminalMachine],
   );
-  /** The open chat's folder on this computer. */
-  const folderHere = machine === null ? (activeRun?.cwd ?? null) : null;
+  const folder = activeRun?.cwd ?? null;
+  const terminalPlace = useMemo(
+    () => (folder === null ? null : { cwd: folder, machine: terminalMachine }),
+    [folder, terminalMachine],
+  );
   const toggleFolderTerminal = useLatestCallback(() => {
-    if (folderHere !== null) {
-      onToggleTerminal?.(folderHere);
+    if (terminalPlace !== null) {
+      onToggleTerminal?.(terminalPlace);
     }
-  }, [folderHere, onToggleTerminal]);
+  }, [terminalPlace, onToggleTerminal]);
 
   useEffect(() => {
-    onFolderChange?.(folderHere);
-  }, [folderHere, onFolderChange]);
+    onFolderChange?.(terminalPlace);
+  }, [terminalPlace, onFolderChange]);
 
   return {
     shellsByAgent,

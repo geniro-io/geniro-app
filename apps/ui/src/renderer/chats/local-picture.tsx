@@ -74,17 +74,19 @@ function PictureWait({
   slot: string;
 }): React.JSX.Element {
   return failed ? (
-    <span data-slot={`${slot}-unavailable`} className="absolute inset-0">
+    <span
+      data-slot={`${slot}-unavailable`}
+      className="absolute inset-0 [container-type:size]">
       <UnreadPicture
         what={`The picture ${path}`}
         busy={busy}
         onRetry={retry}
         quiet
         className="size-full rounded-[inherit]">
-        <span className="hidden max-w-full px-[12px] wrap-anywhere @xs:line-clamp-6">
+        <span className="hidden max-w-full px-[12px] wrap-anywhere [@container(min-width:320px)_and_(min-height:140px)]:line-clamp-6">
           Could not read {path}
         </span>
-        <span className="max-w-full truncate @xs:hidden">
+        <span className="hidden max-w-full truncate [@container(min-height:52px)]:block [@container(min-width:320px)_and_(min-height:140px)]:hidden">
           {fileNameOf(path)}
         </span>
       </UnreadPicture>
@@ -92,8 +94,8 @@ function PictureWait({
   ) : (
     <span
       data-slot={`${slot}-loading`}
-      className="absolute inset-0 flex items-center justify-center px-[8px] text-center text-[12px] leading-[16px] text-muted-foreground">
-      <span className="line-clamp-3 max-w-full wrap-anywhere">
+      className="absolute inset-0 flex items-center justify-center px-[8px] text-center text-[12px] leading-[16px] text-muted-foreground [container-type:size]">
+      <span className="hidden max-w-full wrap-anywhere [@container(min-width:96px)_and_(min-height:24px)]:line-clamp-3">
         Loading {name}…
       </span>
     </span>
@@ -166,7 +168,7 @@ export function PictureFrame({
         <span inert className="block [&_img]:bg-muted">
           {ownSize(blankOf(size), size)}
         </span>
-        <span className="@container absolute inset-0 overflow-hidden rounded-lg">
+        <span className="absolute inset-0 overflow-hidden rounded-lg">
           {wait}
         </span>
       </span>
@@ -177,7 +179,7 @@ export function PictureFrame({
       ref={setFrame}
       data-slot="picture-frame"
       className={cn(
-        '@container relative block aspect-[4/3] max-h-96 min-h-16 w-full overflow-hidden rounded-lg border border-border',
+        'relative block aspect-[4/3] max-h-96 min-h-16 w-full overflow-hidden rounded-lg border border-border',
         className,
       )}>
       {value !== null ? (

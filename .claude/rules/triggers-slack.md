@@ -9,7 +9,7 @@ paths:
   - "apps/ui/src/renderer/teams/team-triggers.tsx"
   - "apps/ui/src/renderer/teams/trigger-editor.tsx"
   - "apps/ui/src/renderer/teams/use-team-triggers.ts"
-  - "apps/ui/src/renderer/settings/slack.tsx"
+  - "apps/ui/src/renderer/settings/integrations.tsx"
 ---
 # Triggers and Slack
 
@@ -55,7 +55,7 @@ paths:
 
 - Every user has an app of their own, from the manifest link (`utils/slack-app.ts`): Geniro has no app, client secret or server (user decision). A scope added there needs every user to install again, so the check of the granted scopes names what is missing.
 - Both tokens live in one Keychain item (service `geniro.slack`, account the connection's id), are registered for redaction before any use, and are in no response, row or log. A refused body is answered and logged without its values (`hidesInput` on the DTO). The item also holds whose the tokens are, and is the truth: the connection's row, and the conversations of another bot, follow it before anything is opened (`adopt`), after a stop between the two as well. A first connect that fails leaves no row.
-- Nothing connects before the user pastes the tokens. The connection's row carries the profile's id, so a copied database opens none. The connection is app-level, in Settings → Slack; the triggers are on each team's page. Both are the Mac's alone, their routes too: a phone's Triggers row reads "On your Mac" and opens nothing.
+- Nothing connects before the user pastes the tokens. The connection's row carries the profile's id, so a copied database opens none. The connection is app-level, in Settings → Integrations, where another service would be one more group; the triggers are on each team's page. Both are the Mac's alone, their routes too: a phone's Triggers row reads "On your Mac" and opens nothing.
 - Once Slack asks to wait, nothing is written there before that time (`SlackPort.waitUntil`).
 - A start the Keychain did not answer reads as `offline`, says so and is tried again by itself; only tokens that are gone or refused ask for new ones. The next socket opens before Slack closes the old one. A passing failure is tried again; a refused token, a switched off Socket Mode and two tokens of different apps stop with their reason on the page.
 - **Disconnect** forgets the tokens, the owner, every team's triggers and the conversations, and its question says so. The chats stay. A refused token removes nothing.

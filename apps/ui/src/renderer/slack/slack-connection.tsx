@@ -14,7 +14,7 @@ import { StatusDot, type StatusTone } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { describeDaemonError } from '../daemon-api';
-import { SLACK_SETTINGS } from '../settings/catalog/slack';
+import { INTEGRATIONS_SETTINGS } from '../settings/catalog/integrations';
 import { SlackTokensForm } from './slack-tokens-form';
 
 export type SlackConnectionApi = Pick<
@@ -58,11 +58,11 @@ export function SlackConnection({
 }): React.JSX.Element {
   const [replacing, setReplacing] = useState(false);
   const problem = trouble(status);
-  const { tone, word } = SLACK_STATE[status.state];
   return (
     <SettingsGroup
-      title={SLACK_SETTINGS.app.label}
-      settingId={SLACK_SETTINGS.app.id}
+      title={INTEGRATIONS_SETTINGS.slack.label}
+      settingId={INTEGRATIONS_SETTINGS.slack.id}
+      note={<StatusDot {...SLACK_STATE[status.state]} />}
       actions={
         <ConfirmActionButton
           variant="ghost"
@@ -89,7 +89,6 @@ export function SlackConnection({
               ? `${sentence(status.problem ?? 'Slack cannot be reached')}. Geniro keeps trying.`
               : `Write to ${botOf(status)} or mention it`
           }>
-          <StatusDot tone={tone} word={word} />
           <Button
             type="button"
             variant="secondary"
@@ -169,8 +168,8 @@ function OwnerRow({
 
   return (
     <SettingsPanelRow
-      label={SLACK_SETTINGS.owner.label}
-      settingId={SLACK_SETTINGS.owner.id}
+      label={INTEGRATIONS_SETTINGS.slackOwner.label}
+      settingId={INTEGRATIONS_SETTINGS.slackOwner.id}
       layout="fit"
       attention={owner === null}
       error={error ?? undefined}

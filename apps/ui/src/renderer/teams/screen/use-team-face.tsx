@@ -607,7 +607,7 @@ export function useTeamFace({
             )}
             apis={apis}
             client={client}
-            onOpenSlackSettings={() => onOpenSettings?.('slack')}
+            onOpenIntegrations={() => onOpenSettings?.('integrations')}
             onOpenSchedule={(scheduleId) => onOpenSchedule?.(scheduleId)}
           />
         );

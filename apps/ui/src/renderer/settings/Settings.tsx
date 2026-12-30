@@ -134,6 +134,7 @@ import {
 } from './fast-actions';
 import { FoundSettingContext } from './found-setting';
 import { GitCommits } from './git-commits';
+import { IntegrationsSettings } from './integrations';
 import { Knowledge } from './knowledge';
 import { MacOnlySections } from './mac-only-sections';
 import { Memory } from './memory';
@@ -182,7 +183,6 @@ import {
   type SettingsSection,
 } from './settings-sections';
 import { Sharing } from './sharing';
-import { SlackSettings } from './slack';
 import { Storage } from './storage';
 import { SuggestedRepliesSettingsGroup } from './suggested-replies-settings';
 import { SystemAnalysisPage } from './system-analysis';
@@ -467,7 +467,7 @@ export function Settings({
   onContinuePractice?: () => void;
   /** Settings → Knowledge and search's Your documents row: the Knowledge page. */
   onOpenKnowledge?: () => void;
-  /** Settings → Slack's links to what a message there starts; null opens the library. */
+  /** Settings → Integrations' links to what a message there starts; null opens the library. */
   onOpenTeam?: (slug: string | null) => void;
   handle: DaemonHandle | null;
   /** The live socket, for the panes that follow the daemon's announcements. */
@@ -2417,8 +2417,8 @@ export function Settings({
                     />
                   ) : section === 'sharing' ? (
                     <Sharing api={apis?.shares ?? null} />
-                  ) : section === 'slack' ? (
-                    <SlackSettings
+                  ) : section === 'integrations' ? (
+                    <IntegrationsSettings
                       apis={apis}
                       client={client}
                       onOpenTeam={onOpenTeam}

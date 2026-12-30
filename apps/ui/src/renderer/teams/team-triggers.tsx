@@ -65,7 +65,7 @@ export function TeamTriggers({
   schedules,
   apis,
   client,
-  onOpenSlackSettings,
+  onOpenIntegrations,
   onOpenSchedule,
 }: {
   reading: TeamTriggersReading;
@@ -82,7 +82,7 @@ export function TeamTriggers({
   schedules: readonly LibraryPlace[];
   apis: Pick<DaemonApis, 'slack' | 'triggers'>;
   client: DaemonClient | null;
-  onOpenSlackSettings: () => void;
+  onOpenIntegrations: () => void;
   onOpenSchedule: (scheduleId: string) => void;
 }): React.JSX.Element {
   const { status, triggers } = reading;
@@ -184,7 +184,7 @@ export function TeamTriggers({
                     type="button"
                     variant="secondary"
                     size="sm"
-                    onClick={onOpenSlackSettings}>
+                    onClick={onOpenIntegrations}>
                     Connect Slack
                   </Button>
                 </SettingsPanelRow>
@@ -252,8 +252,8 @@ export function TeamTriggers({
               ? [
                   {
                     key: 'slack',
-                    label: 'Slack settings',
-                    onPress: onOpenSlackSettings,
+                    label: 'Integrations',
+                    onPress: onOpenIntegrations,
                   },
                 ]
               : []

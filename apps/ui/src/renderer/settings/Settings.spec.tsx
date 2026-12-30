@@ -2608,7 +2608,7 @@ describe('Settings — sections', () => {
       'memory',
       'knowledge',
       'remote-access',
-      'slack',
+      'integrations',
       'sharing',
     ]);
   });
@@ -4058,15 +4058,15 @@ describe('Settings — addresses, paired devices and search by name', () => {
     );
     expect(listed).toContain('general');
     expect(listed).not.toEqual(
-      expect.arrayContaining(['voice', 'storage', 'slack', 'sharing']),
+      expect.arrayContaining(['voice', 'storage', 'integrations', 'sharing']),
     );
-    for (const section of ['voice', 'storage', 'slack', 'sharing']) {
+    for (const section of ['voice', 'storage', 'integrations', 'sharing']) {
       expect(listed).not.toContain(section);
     }
     expect(nav.textContent).toContain(MAC_ONLY_SECTIONS_TEXT);
   });
 
-  it.each(['voice', 'storage', 'slack', 'sharing'] as const)(
+  it.each(['voice', 'storage', 'integrations', 'sharing'] as const)(
     'shows that line at the address of %s on a paired device, and asks the Mac for nothing',
     async (section) => {
       runtime.remote = true;

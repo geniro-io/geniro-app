@@ -2,4 +2,4 @@
 
 - **Slack:** start a team from Slack and answer it there
 
-  Connect a Slack app of your own in Settings → Slack, then open a team and add a trigger: your direct messages, or a channel. Write to the app there and Geniro opens the team's chat in the project you chose, in its own copy of the code, and brings its questions, permission requests and result back to the same Slack thread, where you answer with buttons or a reply. Only you can start or answer a team there: everyone else is ignored. Your Mac connects to Slack directly, and the tokens stay in your Keychain.
+  Connect a Slack app of your own in Settings → Integrations, then open a team and add a trigger: your direct messages, or a channel. Write to the app there and Geniro opens the team's chat in the project you chose, in its own copy of the code, and brings its questions, permission requests and result back to the same Slack thread, where you answer with buttons or a reply. Only you can start or answer a team there: everyone else is ignored. Your Mac connects to Slack directly, and the tokens stay in your Keychain.

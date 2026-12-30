@@ -64,7 +64,7 @@ const triggers = {
   updateTrigger: vi.fn(),
   deleteTrigger: vi.fn(),
 };
-const openSlack = vi.fn();
+const openIntegrations = vi.fn();
 const listeners = new Set<() => void>();
 const client = {
   onTriggersChanged: (listener: () => void) => {
@@ -102,7 +102,7 @@ function Page({
         schedules={[]}
         apis={apis}
         client={client}
-        onOpenSlackSettings={openSlack}
+        onOpenIntegrations={openIntegrations}
         onOpenSchedule={() => undefined}
       />
     </>
@@ -314,7 +314,7 @@ describe('what starts a team', () => {
     });
     await mount();
     await press('Connect Slack');
-    expect(openSlack).toHaveBeenCalledOnce();
+    expect(openIntegrations).toHaveBeenCalledOnce();
 
     slack.slackStatus.mockResolvedValue({
       ...CONNECTED,

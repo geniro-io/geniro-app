@@ -1,18 +1,18 @@
 import { defineSettings } from '../settings-catalog';
 
-export const SLACK_SETTINGS = defineSettings('slack', {
-  app: {
-    label: 'Your Slack app',
-    words: 'connect slack bot token workspace disconnect integration',
+export const INTEGRATIONS_SETTINGS = defineSettings('integrations', {
+  slack: {
+    label: 'Slack',
+    words: 'your slack app connect bot token workspace disconnect application',
     desktopOnly: true,
   },
-  owner: {
+  slackOwner: {
     label: 'You in Slack',
     words: 'owner who may start agents code',
     desktopOnly: true,
   },
-  teams: {
-    label: 'Teams it starts',
+  slackTeams: {
+    label: 'Teams started from Slack',
     words: 'trigger channel direct message mention start a team',
     desktopOnly: true,
   },

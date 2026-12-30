@@ -6,17 +6,66 @@ import { type FootLink, FootLinks } from '../components/foot-links';
 import { DataState, LoadingState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
+import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { SlackConnection } from '../slack/slack-connection';
+import { SLACK_STATE, SlackConnection } from '../slack/slack-connection';
 import { SlackTokensForm } from '../slack/slack-tokens-form';
 import { useTriggersRead } from '../slack/use-triggers-read';
 import { teamLibraryWrites } from '../teams/team-write-signals';
-import { SLACK_SETTINGS } from './catalog/slack';
+import { INTEGRATIONS_SETTINGS } from './catalog/integrations';
 
-/** Settings → Slack: the user's own Slack app and who it listens to. What a message there starts is set on a team's page. */
-export function SlackSettings({
+/** Settings → Integrations: what an outside service is connected for, then each service with its state. What a message there starts is set on a team's page. */
+export function IntegrationsSettings({
+  apis,
+  client,
+  onOpenTeam,
+}: {
+  apis: DaemonApis | null;
+  client: DaemonClient | null;
+  /** Opens a team's page; null for the library. */
+  onOpenTeam?: (slug: string | null) => void;
+}): React.JSX.Element {
+  return (
+    <SettingsGroups>
+      <SettingsGroup title="How it works">
+        <SettingsPanel>
+          {HOW_IT_WORKS.map(({ label, description }) => (
+            <SettingsPanelRow
+              key={label}
+              label={label}
+              description={description}>
+              {null}
+            </SettingsPanelRow>
+          ))}
+        </SettingsPanel>
+      </SettingsGroup>
+      <SlackIntegration apis={apis} client={client} onOpenTeam={onOpenTeam} />
+    </SettingsGroups>
+  );
+}
+
+const HOW_IT_WORKS = [
+  {
+    label: 'What it is for',
+    description:
+      'Start a team from a service you already use, such as Slack. The team’s questions and its result come back there.',
+  },
+  {
+    label: 'How it connects',
+    description:
+      'Through an app of your own in that service. While Geniro is open, your Mac talks to it directly, with no Geniro server in between, and listens only to you.',
+  },
+  {
+    label: 'Where it is used',
+    description:
+      'On a team’s page, under Triggers. There you choose which messages start the team, and in which project.',
+  },
+] as const;
+
+/** The user's own Slack app and who it listens to. */
+function SlackIntegration({
   apis,
   client,
   onOpenTeam,
@@ -31,46 +80,44 @@ export function SlackSettings({
     client,
   );
   return (
-    <SettingsGroups>
-      <DataState
-        what="the Slack connection"
-        data={data}
-        error={error}
-        onRetry={reload}
-        loading={<LoadingState className="h-auto">Loading…</LoadingState>}>
-        {(status) =>
-          apis === null ? null : status.state === SlackState.None ? (
-            <SettingsGroup
-              title="Connect Slack"
-              settingId={SLACK_SETTINGS.app.id}
-              description="Start a team with a message in Slack and answer it there. The app is your own: your Mac talks to Slack directly, and Geniro has no server in between.">
-              <SettingsPanel>
-                <div className="px-[16px] py-[16px]">
-                  <SlackTokensForm
-                    api={apis.slack}
-                    createAppUrl={status.createAppUrl}
-                    onConnected={reload}
-                  />
-                </div>
-              </SettingsPanel>
-            </SettingsGroup>
-          ) : (
-            <>
-              <SlackConnection
-                api={apis.slack}
-                status={status}
-                onStatus={reload}
-              />
-              <TeamsItStarts
-                api={apis.triggers}
-                client={client}
-                onOpenTeam={onOpenTeam}
-              />
-            </>
-          )
-        }
-      </DataState>
-    </SettingsGroups>
+    <DataState
+      what="the Slack connection"
+      data={data}
+      error={error}
+      onRetry={reload}
+      loading={<LoadingState className="h-auto">Loading…</LoadingState>}>
+      {(status) =>
+        apis === null ? null : status.state === SlackState.None ? (
+          <SettingsGroup
+            title={INTEGRATIONS_SETTINGS.slack.label}
+            settingId={INTEGRATIONS_SETTINGS.slack.id}
+            note={<StatusDot {...SLACK_STATE[status.state]} />}>
+            <SettingsPanel>
+              <div className="px-[16px] py-[16px]">
+                <SlackTokensForm
+                  api={apis.slack}
+                  createAppUrl={status.createAppUrl}
+                  onConnected={reload}
+                />
+              </div>
+            </SettingsPanel>
+          </SettingsGroup>
+        ) : (
+          <>
+            <SlackConnection
+              api={apis.slack}
+              status={status}
+              onStatus={reload}
+            />
+            <TeamsItStarts
+              api={apis.triggers}
+              client={client}
+              onOpenTeam={onOpenTeam}
+            />
+          </>
+        )
+      }
+    </DataState>
   );
 }
 
@@ -88,7 +135,7 @@ function TeamsItStarts({
     async () => (await api.listTriggers()).triggers,
     client,
   );
-  const wayBack = useWayBack('settings', 'slack');
+  const wayBack = useWayBack('settings', 'integrations');
   const toTeam = wayBack?.fromView === 'teams' ? wayBack : null;
   // Which team a project runs, and what it is called, move with the library.
   useEffect(() => teamLibraryWrites.subscribe(reload), [reload]);
@@ -103,7 +150,9 @@ function TeamsItStarts({
       onPress: () => onOpenTeam?.(slug),
     }));
   return (
-    <div data-setting-id={SLACK_SETTINGS.teams.id} className="min-w-0">
+    <div
+      data-setting-id={INTEGRATIONS_SETTINGS.slackTeams.id}
+      className="min-w-0">
       <DataState
         what="the teams it starts"
         data={data}
@@ -111,7 +160,7 @@ function TeamsItStarts({
         onRetry={reload}
         loading={<LoadingState className="h-auto">Loading…</LoadingState>}
         empty={
-          <SettingsGroup title={SLACK_SETTINGS.teams.label}>
+          <SettingsGroup title={INTEGRATIONS_SETTINGS.slackTeams.label}>
             <SettingsPanel>
               <SettingsPanelRow
                 label="No team starts from Slack yet"
@@ -132,11 +181,11 @@ function TeamsItStarts({
         {(triggers) => (
           <div className="flex flex-col gap-[6px]">
             <FootLinks
-              lead="Messages start"
+              lead="Slack messages start"
               links={linksTo(triggers.map(startedBy))}
             />
             <FootLinks
-              lead="Triggers that start nothing now:"
+              lead="Slack triggers that start nothing now:"
               links={linksTo(
                 triggers.map((trigger) =>
                   startedBy(trigger) === null ? trigger.team : null,

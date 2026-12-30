@@ -1,13 +1,13 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Bell,
+  Blocks,
   BookOpen,
   Bot,
   Brain,
   ChartColumn,
   GitCommitHorizontal,
   HardDrive,
-  Hash,
   Mic,
   Puzzle,
   ScanSearch,
@@ -33,7 +33,7 @@ export type SettingsSection =
   | 'knowledge'
   | 'remote-access'
   | 'sharing'
-  | 'slack'
+  | 'integrations'
   | 'general'
   | 'notifications'
   | 'usage'
@@ -71,7 +71,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
     ],
   },
   { title: 'What agents know', sections: ['memory', 'knowledge'] },
-  { title: 'Access', sections: ['remote-access', 'slack', 'sharing'] },
+  { title: 'Access', sections: ['remote-access', 'integrations', 'sharing'] },
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] =
@@ -87,7 +87,7 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
   knowledge: 'Knowledge and search',
   'remote-access': 'Phone access',
   sharing: 'Sharing',
-  slack: 'Slack',
+  integrations: 'Integrations',
   general: 'General',
   notifications: 'Notifications',
   usage: 'Usage',
@@ -107,7 +107,7 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   knowledge: BookOpen,
   'remote-access': Smartphone,
   sharing: Share2,
-  slack: Hash,
+  integrations: Blocks,
   general: SlidersHorizontal,
   notifications: Bell,
   usage: ChartColumn,
@@ -121,7 +121,7 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
 export const MAC_ONLY_SECTIONS: readonly SettingsSection[] = [
   'voice',
   'storage',
-  'slack',
+  'integrations',
   'sharing',
 ];
 

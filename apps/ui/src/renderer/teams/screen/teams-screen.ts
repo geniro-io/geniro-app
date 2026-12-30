@@ -21,7 +21,7 @@ export interface TeamsScreenInput {
   /** The team on show, for the way back to it. */
   onTeamShown?: (slug: string | null) => void;
   /** Opens a Settings section, for what is set up there: a member's agent app, Slack. */
-  onOpenSettings?: (section: 'agents' | 'slack') => void;
+  onOpenSettings?: (section: 'agents' | 'integrations') => void;
   onOpenSchedule?: (scheduleId: string) => void;
   onOpenMcpServers?: () => void;
   /** Opens a project's page, where its changes of this team are compared and edited. */

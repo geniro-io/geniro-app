@@ -1,6 +1,6 @@
 # 💬 Slack
 
-Start a [team](teams.md) with a message in Slack, and answer it there. Connect Slack in **Settings → Slack**, then add a trigger on the team's page.
+Start a [team](teams.md) with a message in Slack, and answer it there. Connect Slack in **Settings → Integrations**, the page of the outside services Geniro works with, then add a trigger on the team's page. The page says what an integration is for, how it connects and where it is used.
 
 - **An app of your own.** **Open Slack** opens Slack's page for a new app with everything filled in. Create it in your workspace, install it, make an app token, and paste the two tokens into Geniro. They stay in your Keychain. There is no Geniro server and no shared Geniro app in between: your Mac connects to Slack directly.
 - **Only you.** After connecting, Geniro shows a one-time code. Send it to the bot in a direct message, and from then on Geniro listens to you alone. Anyone else who writes to the bot, mentions it or presses its buttons is ignored. The code works for ten minutes; **Change** gives a new one. A new person starts afresh: threads and requests of the one before stay in Geniro.

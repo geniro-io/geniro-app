@@ -5,6 +5,7 @@ import { FAST_ACTIONS_SETTINGS } from './fast-actions';
 import { GENERAL_SETTINGS } from './general';
 import { GIT_COMMITS_SETTINGS } from './git-commits';
 import { INSTRUCTIONS_SETTINGS } from './instructions';
+import { INTEGRATIONS_SETTINGS } from './integrations';
 import { KNOWLEDGE_SETTINGS } from './knowledge';
 import { MEMORY_SETTINGS } from './memory';
 import { NOTIFICATIONS_SETTINGS } from './notifications';
@@ -12,7 +13,6 @@ import { PLUGINS_SETTINGS } from './plugins';
 import { REMOTE_ACCESS_SETTINGS } from './remote-access';
 import { SEARCH_SETTINGS } from './search';
 import { SHARING_SETTINGS } from './sharing';
-import { SLACK_SETTINGS } from './slack';
 import { STORAGE_SETTINGS } from './storage';
 import { SYSTEM_ANALYSIS_SETTINGS } from './system-analysis';
 import { USAGE_SETTINGS } from './usage';
@@ -44,7 +44,7 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   KNOWLEDGE_SETTINGS,
   SEARCH_SETTINGS,
   REMOTE_ACCESS_SETTINGS,
-  SLACK_SETTINGS,
+  INTEGRATIONS_SETTINGS,
   SHARING_SETTINGS,
   ELSEWHERE,
 ];

@@ -34,7 +34,7 @@ export interface NewChatRefusal {
   reason: UnsentReason;
   /** The strip that says it, or null where the branch's own strip does. */
   strip: StripMessage | null;
-  failure: SendFailure | null;
+  failure: (SendFailure & { retry: boolean }) | null;
 }
 
 export interface NewChatSend {

@@ -22,6 +22,11 @@ export interface SendAttempt extends SentDraft {
  */
 export interface SendAttempts {
   next(box: string, draft: SentDraft, terms?: unknown): SendAttempt;
+  /**
+   * Whether the box holds something else than its unconfirmed message, which may
+   * have been taken: sent now it would be a second one, so a Retry never sends it.
+   */
+  changed(box: string, draft: SentDraft, terms?: unknown): boolean;
   /** The box's unconfirmed send, or null. */
   of(box: string): SendAttempt | null;
   /** Whether an earlier press under this id went out, so the daemon may have run it already. */
@@ -51,6 +56,9 @@ export interface AttemptStore {
   write(box: string, attempt: HeldAttempt | null): void;
 }
 
+const contentOf = ({ text, sentKeys }: SentDraft, terms: unknown): string =>
+  JSON.stringify([text, sentKeys, terms]);
+
 export function createSendAttempts(store?: AttemptStore): SendAttempts {
   // A send whose answer this page never saw may have been taken.
   const held = new Map<string, HeldAttempt>(
@@ -69,7 +77,7 @@ export function createSendAttempts(store?: AttemptStore): SendAttempts {
   };
   return {
     next(box, draft, terms = null) {
-      const content = JSON.stringify([draft.text, draft.sentKeys, terms]);
+      const content = contentOf(draft, terms);
       const last = held.get(box);
       const attempt =
         last?.content === content
@@ -84,6 +92,14 @@ export function createSendAttempts(store?: AttemptStore): SendAttempts {
             };
       put(box, attempt);
       return attempt;
+    },
+    changed(box, draft, terms = null) {
+      const last = held.get(box);
+      return (
+        last !== undefined &&
+        (last.text !== '' || last.sentKeys.length > 0) &&
+        last.content !== contentOf(draft, terms)
+      );
     },
     of(box) {
       return held.get(box) ?? null;
@@ -160,6 +176,51 @@ export function transcriptHolds(
   clientMessageId: string,
 ): boolean {
   return items.some((item) => isSentAs(item, clientMessageId));
+}
+
+/** The words the transcript holds under a send's id, or null when it holds no such message. */
+export function textHeldUnder(
+  items: readonly ChatItem[],
+  clientMessageId: string,
+): string | null {
+  const row = items.find((item) => isSentAs(item, clientMessageId));
+  if (row === undefined) {
+    return null;
+  }
+  const text = (row.payload as SentPayload)?.text;
+  return typeof text === 'string' ? text : '';
+}
+
+/** How often a send still unanswered looks whether the daemon has its message. */
+export const DELIVERED_LOOK_MS = 1_500;
+
+/**
+ * A send's answer, or the message itself read back from the daemon while that
+ * answer is still on its way, whichever comes first.
+ */
+export async function answeredOrReadBack<T>(
+  answer: Promise<T>,
+  readBack: () => Promise<T | null>,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+  const delivered = new Promise<T>((resolve) => {
+    const look = async (): Promise<void> => {
+      const row = await readBack().catch(() => null);
+      if (row !== null) {
+        resolve(row);
+      } else if (!over) {
+        timer = setTimeout(() => void look(), DELIVERED_LOOK_MS);
+      }
+    };
+    timer = setTimeout(() => void look(), DELIVERED_LOOK_MS);
+  });
+  try {
+    return await Promise.race([answer, delivered]);
+  } finally {
+    over = true;
+    clearTimeout(timer);
+  }
 }
 
 /** The newest seq in `items` — before the first row, which is seq 0, there is none: where the window stood when a message went out. */

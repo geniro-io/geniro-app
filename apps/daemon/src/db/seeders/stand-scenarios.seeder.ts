@@ -1491,6 +1491,8 @@ export const STAND_STUB_PROMPTS = {
   /** Reports while a background command still runs; the release file ends it. */
   leftCommandTeamMember: 'stand:left-command-team-member',
   finishedTeamMember: 'stand:finished-team-member',
+  /** A turn that starts a real server with `nohup … &` and ends: the process outlives it with no command on record. */
+  detachedServer: 'stand:detached-server',
   failingTeamMember: 'stand:failing-team-member',
   /** A lead whose default profile is out of its usage limit: it answers only once moved to another profile or to haiku. */
   usageLimit: 'stand:usage-limit',
@@ -1543,6 +1545,7 @@ const STAND_BACKGROUND_COMMANDS = [
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
 const { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { spawn } = require('node:child_process');
 const { dirname, join } = require('node:path');
 const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
@@ -1874,6 +1877,20 @@ const finishedMemberTurn = () => {
   turn.release();
   return turn;
 };
+const detachedServerTurn = () => {
+  const turn = holdingMessages(['Bash']);
+  const server = join(dirname(LOG_FILE), 'dev-server.js');
+  writeFileSync(server, "require('node:http').createServer((_, reply) => reply.end('ok')).listen(0, '127.0.0.1'); setTimeout(() => process.exit(0), " + LIMIT_MS + ');');
+  send(initLine(['Bash']));
+  const toolUseId = newId('toolu');
+  send(assistantLine([{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: 'nohup node dev-server.js >/dev/null 2>&1 &', description: 'Start the dev server' } }], null, 'stand-stub', usage, 'tool_use'));
+  spawn('/bin/sh', ['-c', 'nohup "$0" "$1" >/dev/null 2>&1 &', process.execPath, server], { detached: true, stdio: 'ignore' }).on('exit', () => {
+    send(toolResultLine(null, toolUseId, '', false));
+    say('The dev server is up.');
+    turn.release();
+  });
+  return turn;
+};
 const failingMemberTurn = () => {
   send(initLine(['Bash']));
   send(assistantLine([{ type: 'text', text: 'Reading the old exports.' }], null, 'stand-stub', usage, null));
@@ -2079,6 +2096,7 @@ const BEHAVIOURS = {
   askingTeamMember: askingMemberTurn,
   leftCommandTeamMember: backgroundMemberTurn(false),
   finishedTeamMember: finishedMemberTurn,
+  detachedServer: detachedServerTurn,
   usageLimit: usageLimitTurn,
   failingTeamMember: failingMemberTurn,
 };

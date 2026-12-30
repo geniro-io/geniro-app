@@ -1375,7 +1375,7 @@ describe('Projects page', () => {
 
   it('names a team as who works here, picked on the project page', async () => {
     teamsApi.listTeams.mockResolvedValue([
-      { slug: 'crew', name: 'Crew', memberCount: 3 },
+      { slug: 'crew', name: 'Crew', shownName: 'Crew', memberCount: 3 },
     ] as never);
     teamsApi.getTeam.mockResolvedValue({
       slug: 'crew',

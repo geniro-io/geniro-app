@@ -6,7 +6,7 @@ import {
   type ProjectWire,
 } from '../../../projects/projects.types';
 import { instructionsLength } from '../../../projects/utils/project-instruction-blocks';
-import type { TeamSummary, TeamWire } from '../../../teams/teams.types';
+import type { StoredTeamSummary, TeamWire } from '../../../teams/teams.types';
 import {
   redactConfigDirs,
   redactOverlaySource,
@@ -170,7 +170,7 @@ export const TEAM_RESULT_PREFACE =
  * The library listing — summaries only, so a large library does not fill the
  * agent's context with every definition.
  */
-export function teamListText(summaries: TeamSummary[]): string {
+export function teamListText(summaries: StoredTeamSummary[]): string {
   if (summaries.length === 0) {
     return 'The team library is empty.';
   }

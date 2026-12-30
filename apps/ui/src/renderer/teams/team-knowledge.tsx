@@ -213,10 +213,11 @@ export function useTeamKnowledge(
 }
 
 /** The Knowledge row's words: how many documents, and how many wait for a review. */
-export function knowledgeWords(
-  { documents, waiting, error }: TeamKnowledge,
-  shared: boolean,
-): string | undefined {
+export function knowledgeWords({
+  documents,
+  waiting,
+  error,
+}: TeamKnowledge): string | undefined {
   if (documents === null) {
     return error === null ? undefined : 'Could not read';
   }
@@ -226,7 +227,6 @@ export function knowledgeWords(
   return [
     `${documents.length} ${documents.length === 1 ? 'document' : 'documents'}`,
     ...(waiting === 0 ? [] : [`${waiting} waiting`]),
-    ...(shared ? ['shared'] : []),
   ].join(' · ');
 }
 

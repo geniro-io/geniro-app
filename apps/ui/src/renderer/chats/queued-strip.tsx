@@ -38,6 +38,8 @@ export interface QueuedStripMessage {
   images: readonly unknown[];
   /** How many of its pictures a reload lost: the row says so, and waits to be sent by hand. */
   lostImages?: number;
+  /** Its first wording was already delivered: the row says so, and waits to be sent by hand. */
+  firstSent?: true;
 }
 
 /** `postingIds` for a caller that never reports one — one instance, not one per render. */
@@ -84,6 +86,7 @@ export function QueuedStrip({
   steerInterrupts = false,
   steerOutcomes = NO_OUTCOMES,
   onEdit,
+  onEditing,
   onRemove,
   onReorder,
   onSteer,
@@ -140,6 +143,8 @@ export function QueuedStrip({
   steerOutcomes?: SteerOutcomes;
   /** Commit new text for the entry with this id. */
   onEdit: (id: string, text: string) => void;
+  /** The entry whose editor is open, or null once it is closed. */
+  onEditing?: (id: string | null) => void;
   onRemove: (id: string) => void;
   /** Send the entry with this id into the turn already running. */
   onSteer: (id: string) => void;
@@ -218,6 +223,11 @@ export function QueuedStrip({
     }
   }, [editingId]);
 
+  useEffect(() => {
+    onEditing?.(editingId);
+    return () => onEditing?.(null);
+  }, [editingId, onEditing]);
+
   // The queue drains on its own, so the row being edited can be sent out from
   // under the editor. Close when the entry itself leaves — keying on the id
   // rather than on `messages.length` means an unrelated row being removed no
@@ -271,6 +281,12 @@ export function QueuedStrip({
                   ? 'Remove it and attach the picture again.'
                   : 'Send it without, or remove it and write it again.'
               }`;
+        const firstSentNote = message.firstSent
+          ? 'Your first version was already delivered. Send now sends this one as a second message.'
+          : null;
+        const waitNote =
+          [firstSentNote, lostNote].filter((note) => note !== null).join(' ') ||
+          null;
         const position = index + 1;
         const isHead = message.id === headId;
         const rowWaits = waitsForUser || !goesByItself(message);
@@ -714,16 +730,16 @@ export function QueuedStrip({
                 </div>
                 {/* Below the controls rather than among them, so a row with no
                     reason keeps its one line at every width. */}
-                {(heldReason ?? blockedReason ?? lostNote) !== null ? (
+                {(heldReason ?? blockedReason ?? waitNote) !== null ? (
                   <p
                     data-slot="queued-refusal"
                     className={cn(
-                      'break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug',
+                      'break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug @max-[560px]/queue:pl-[30px]',
                       (heldReason ?? blockedReason) === null
                         ? 'text-warning'
                         : 'text-hint',
                     )}>
-                    {heldReason ?? blockedReason ?? lostNote}
+                    {heldReason ?? blockedReason ?? waitNote}
                   </p>
                 ) : null}
               </>

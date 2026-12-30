@@ -292,7 +292,7 @@ describe('ShellRows', () => {
     act(() =>
       el.querySelectorAll<HTMLElement>('[data-slot="shell-kill"]')[1]!.click(),
     );
-    expect((confirmInDialog('Stop') as HTMLButtonElement).disabled).toBe(true);
+    expect(confirmInDialog('Stop').disabled).toBe(true);
   });
 
   it('keeps a refused Stop’s reason in its open confirmation', async () => {

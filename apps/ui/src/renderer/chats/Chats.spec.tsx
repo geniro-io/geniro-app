@@ -45,10 +45,10 @@ import {
 import { aSavedAgent } from '../__fixtures__/saved-agents';
 import { createSettingsStore } from '../__fixtures__/settings-store';
 import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
-import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { NO_TOTALS, totals } from '../__tests__/chat-totals';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
 import { InTheShell } from '../__tests__/in-the-shell';
 import { runtime } from '../__tests__/remote-runtime';
@@ -81,9 +81,9 @@ import {
   useCommandCenterBoard,
 } from '../command-center/use-command-center-board';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
-import { DOUBLE_TAP_MS } from '../components/ui/dialog';
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
+import { DOUBLE_TAP_MS } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { narrowViewportQuery } from '../components/use-narrow-viewport';
@@ -31128,7 +31128,9 @@ describe('Chats — running shells', () => {
 
       await act(async () => {
         confirmInDialog('Stop').click();
-        await new Promise((resolve) => setTimeout(resolve, DOUBLE_TAP_MS));
+        await new Promise((resolve) => {
+          setTimeout(resolve, DOUBLE_TAP_MS);
+        });
       });
       expect(api.killChatShell).not.toHaveBeenCalled();
       await act(async () => confirmInDialog('Stop').click());

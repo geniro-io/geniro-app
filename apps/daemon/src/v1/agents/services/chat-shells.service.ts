@@ -20,9 +20,9 @@ import {
   groupSubtree,
   isGroupAnchored,
   listProcesses,
-  rowsReadingWhole,
   pidsRunningCommand,
   type ProcessRow,
+  rowsReadingWhole,
 } from '../utils/process-descendants';
 import { decodePsText } from '../utils/process-usage';
 import { type PlainProcess, scanPlainTable } from '../utils/run-process-scan';

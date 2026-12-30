@@ -3,13 +3,13 @@ import { useMemo, useState } from 'react';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { artifactsFrom } from '../artifact-payload';
 import { withAnchors } from '../history-anchors';
+import { namedByProcess } from '../named-by-process';
 import {
   type ArtifactAnswersStore,
   artifactAnswersStore,
   type ArtifactUrlBuilder,
   artifactUrlBuilder,
 } from '../published-artifact';
-import { namedByProcess } from '../named-by-process';
 import { type AgentMcpScope, mcpScopeKey } from '../use-agent-mcp';
 import { useRunProcesses } from '../use-run-processes';
 import { useRunWaterfall } from '../use-run-waterfall';

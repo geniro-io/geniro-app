@@ -9,7 +9,6 @@ import type { KeptProcessRoot, KeptSessionState } from '../chat.types';
 import type { MonitorSnapshot } from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
 import { commandShellLine } from '../utils/command-shell';
-import type { RecordedGroup } from '../utils/process-descendants';
 import type { ProcessUsageRow } from '../utils/process-usage';
 import {
   RUN_ID_ENV,

@@ -61,6 +61,7 @@ export function PairingScreen({
   const [submitting, setSubmitting] = React.useState(false);
   const [scanned, setScanned] = React.useState(scannedKey !== null);
   const [similar, setSimilar] = React.useState<readonly RemoteDevice[]>([]);
+  const [timeZone, setTimeZone] = React.useState<string>();
   const [error, setError] = React.useState<string | null>(null);
   const [lockedForMs, setLockedForMs] = React.useState<number | null>(null);
 
@@ -105,12 +106,13 @@ export function PairingScreen({
       }
       setSubmitting(false);
       if (result.ok) {
-        const choices = distinctDevices(result.similar);
+        const choices = distinctDevices(result.similar, result.timeZone);
         if (choices.length === 0) {
           onPaired();
           return;
         }
         setSimilar(choices);
+        setTimeZone(result.timeZone);
         return;
       }
       setScanned(false);
@@ -137,7 +139,13 @@ export function PairingScreen({
   });
 
   if (similar.length > 0) {
-    return <SameDeviceScreen devices={similar} onDone={onPaired} />;
+    return (
+      <SameDeviceScreen
+        devices={similar}
+        timeZone={timeZone}
+        onDone={onPaired}
+      />
+    );
   }
   if (scanned) {
     return <ScannedView />;

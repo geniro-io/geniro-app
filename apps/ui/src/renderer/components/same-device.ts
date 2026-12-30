@@ -1,12 +1,16 @@
 import type { RemoteDevice } from '../../shared/remote';
 import { formatAgo, formatDayAndClock } from '../chats/relative-time';
 
-export function usedLine(device: RemoteDevice): string {
-  return `Used ${formatAgo(device.lastSeenAt)}`;
-}
-
-export function pairedLine(device: RemoteDevice): string {
-  return `Paired ${formatDayAndClock(device.pairedAt)}`;
+/** What tells one listed device from another, written as the list on the Mac writes it: in the Mac's time zone. */
+export function deviceLines(
+  device: RemoteDevice,
+  timeZone: string | undefined,
+): { used: string; paired: string } {
+  const now = Date.now();
+  return {
+    used: `Used ${formatAgo(device.lastSeenAt, now, timeZone)}`,
+    paired: `Paired ${formatDayAndClock(device.pairedAt, now, timeZone)}`,
+  };
 }
 
 /**
@@ -16,9 +20,10 @@ export function pairedLine(device: RemoteDevice): string {
  */
 export function distinctDevices(
   devices: readonly RemoteDevice[],
+  timeZone: string | undefined,
 ): RemoteDevice[] {
   const text = (device: RemoteDevice): string =>
-    `${usedLine(device)} ${pairedLine(device)}`;
+    Object.values(deviceLines(device, timeZone)).join(' ');
   return devices.filter(
     (device) =>
       !devices.some(

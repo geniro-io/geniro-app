@@ -386,6 +386,25 @@ describe('PairingScreen — which device this is', () => {
     expect(one).not.toBe(two);
   });
 
+  it('shows the times of the Mac’s own zone, wherever the phone is', async () => {
+    submitPairingMock.mockResolvedValue({
+      ok: true,
+      similar: [
+        {
+          ...device('one', '2025-12-29T13:45:00.000Z'),
+          lastSeenAt: '2025-12-30T23:00:00.000Z',
+        },
+      ],
+      timeZone: 'Asia/Tbilisi',
+    });
+    act(() => root.render(null));
+    render(onPaired, 'scanned-key');
+    await act(async () => undefined);
+
+    expect(container.textContent).toContain('Used Dec 31, 2025');
+    expect(container.textContent).toContain('Paired Dec 29, 2025, 17:45');
+  });
+
   it('offers none of the phones that read the same, and opens the app when that is all of them', async () => {
     const twins = [device('three'), device('four')];
     const show = async (similar: object[]): Promise<void> => {

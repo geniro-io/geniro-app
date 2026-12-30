@@ -145,7 +145,7 @@ function postToGateway(route: string, body: unknown): Promise<Response> {
 
 /**
  * Try a pairing code, or a scanned key. A success names the paired devices
- * this one may turn out to be.
+ * this one may turn out to be, and the Mac's time zone to show them in.
  *
  * A wrong code and a lockout are both told apart only by the SERVER's own
  * wording (`PairingRefusal.message`) — this function never writes that prose
@@ -157,7 +157,8 @@ function postToGateway(route: string, body: unknown): Promise<Response> {
 export async function submitPairing(
   proof: PairingProof,
 ): Promise<
-  { ok: true; similar: RemoteDevice[] } | ({ ok: false } & PairingRefusal)
+  | { ok: true; similar: RemoteDevice[]; timeZone?: string }
+  | ({ ok: false } & PairingRefusal)
 > {
   try {
     const response = await postToGateway(REMOTE_ROUTE_PAIR, proof);
@@ -168,7 +169,11 @@ export async function submitPairing(
       if (state?.twelveHourClock !== undefined) {
         setTwelveHourClock(state.twelveHourClock);
       }
-      return { ok: true, similar: state?.similar ?? [] };
+      return {
+        ok: true,
+        similar: state?.similar ?? [],
+        timeZone: state?.timeZone,
+      };
     }
     const body = (await response
       .json()

@@ -148,13 +148,17 @@ describe('submitPairing', () => {
     onTestFinished(() => setTwelveHourClock(false));
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          jsonResponse(200, { similar: [], twelveHourClock: true }),
-        ),
+      vi.fn().mockResolvedValue(
+        jsonResponse(200, {
+          similar: [],
+          twelveHourClock: true,
+          timeZone: 'Asia/Tbilisi',
+        }),
+      ),
     );
-    await submitPairing({ key: 'scanned' });
+    await expect(submitPairing({ key: 'scanned' })).resolves.toMatchObject({
+      timeZone: 'Asia/Tbilisi',
+    });
     expect(clockOf(new Date(2026, 0, 1, 18, 21))).toBe('6:21 PM');
   });
 

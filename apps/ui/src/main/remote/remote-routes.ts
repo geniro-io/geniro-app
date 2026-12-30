@@ -249,6 +249,12 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
   /** What each sign-in was asked, by its token: the answer moves that sign-in alone. */
   const asked = new Map<string, SameDeviceQuestion>();
 
+  /** How the Mac writes a time of day, for a phone to write the same one. */
+  function macClock(): Pick<RemotePairedState, 'twelveHourClock' | 'timeZone'> {
+    const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+    return { twelveHourClock: deps.twelveHourClock(), timeZone };
+  }
+
   function isOpen(question: SameDeviceQuestion): boolean {
     return question.answer === undefined && Date.now() < question.until;
   }
@@ -271,7 +277,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       paired: true,
       deviceId: device.id,
       similar,
-      twelveHourClock: deps.twelveHourClock(),
+      ...macClock(),
     };
     return { status: 200, body: state, setCookie: buildSessionCookie(token) };
   }
@@ -314,7 +320,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
                     .list()
                     .filter(({ id }) => question.offered.includes(id))
                 : [],
-            twelveHourClock: deps.twelveHourClock(),
+            ...macClock(),
           };
           return { status: 200, body: state };
         }

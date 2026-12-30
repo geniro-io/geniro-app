@@ -132,7 +132,10 @@ describe('createRemoteRoutes: pair', () => {
     expect(result.setCookie).toContain('SameSite=Strict');
     // Deliberately NOT Secure — see the comment at `buildSessionCookie`.
     expect(result.setCookie).not.toContain('Secure');
-    expect(result.body).toMatchObject({ twelveHourClock: true });
+    expect(result.body).toMatchObject({
+      twelveHourClock: true,
+      timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
     const devices = deps.deviceRegistry.list();
     expect(devices).toHaveLength(1);
     expect(devices[0]?.label).toBe('iPhone Safari');

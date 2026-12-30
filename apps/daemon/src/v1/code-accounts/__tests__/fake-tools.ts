@@ -68,6 +68,7 @@ export function fakeAccounts(tools: CodeToolsService): {
   const prepared: string[] = [];
   const github = {
     defaultLogin: async () => null,
+    keepsInFile: async () => false,
     forgetAccess: () => undefined,
     prepare: async (login: string) => {
       prepared.push(login);

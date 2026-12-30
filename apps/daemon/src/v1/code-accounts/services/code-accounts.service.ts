@@ -11,8 +11,8 @@ import type {
   CodeAccounts,
   CodeActionResult,
   CodeSignOut,
-  GithubAccount,
   GitlabServer,
+  ListedGithubAccount,
   ResolveCodeAccounts,
   ResolvedCodeAccounts,
 } from '../code-accounts.types';
@@ -126,9 +126,19 @@ export class CodeAccountsService {
   private async readGithub(): Promise<CodeAccounts['github']> {
     const tool = await this.tools.describe('gh');
     const chosen = await this.github.defaultLogin().catch(() => undefined);
+    const listed = tool.state === 'missing' ? [] : await this.githubAccounts();
     return {
       tool,
-      accounts: tool.state === 'missing' ? [] : await this.githubAccounts(),
+      accounts:
+        listed &&
+        (await Promise.all(
+          listed.map(async (account) => ({
+            ...account,
+            inFile:
+              account.state !== 'signed-out' &&
+              (await this.github.keepsInFile(account.login).catch(() => false)),
+          })),
+        )),
       defaultLogin: chosen ?? null,
       defaultUnread: chosen === undefined,
     };
@@ -157,7 +167,7 @@ export class CodeAccountsService {
     );
   }
 
-  async githubAccounts(): Promise<GithubAccount[] | null> {
+  async githubAccounts(): Promise<ListedGithubAccount[] | null> {
     const { stdout, stderr } = await this.tools.readLogin([
       'auth',
       'status',

@@ -414,6 +414,26 @@ describe('Settings: GitHub and GitLab', () => {
       });
     });
 
+    it('does not let an account gh keeps in a file be the default, and says why', async () => {
+      const { api } = fakeCodeApi(
+        codeAccounts({
+          github: {
+            accounts: [
+              githubAccount('alex-rivera', { active: true }),
+              githubAccount('arivera-acme', { inFile: true }),
+            ],
+          },
+        }),
+      );
+      await open(api, PROJECTS);
+      await press('Actions for arivera-acme');
+      expect(text()).toContain('Kept in a file');
+      const item = [
+        ...document.body.querySelectorAll<HTMLButtonElement>('button'),
+      ].find((one) => one.textContent?.startsWith('Use by default'));
+      expect(item?.disabled).toBe(true);
+    });
+
     it('calls no account the default while the choice cannot be read, and takes a new one', async () => {
       const { api } = fakeCodeApi({
         ...BOTH,

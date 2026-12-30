@@ -18,6 +18,7 @@ import {
   type CodeEntry,
   codeHostOf,
   defaultLogin,
+  IN_FILE,
   NOT_CHECKED,
   sameLogin,
 } from './code-host-state';
@@ -68,7 +69,7 @@ function accountItem(
     state === 'signed-out'
       ? { subLabel: 'Signed out', subTone: 'attention' }
       : inFile && !isDefault
-        ? { subLabel: 'Kept in a file. Sign in again to choose it' }
+        ? { subLabel: IN_FILE }
         : repository === null
           ? {}
           : accessWords(access, repository);

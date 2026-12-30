@@ -111,9 +111,18 @@ beforeEach(async () => {
         (env?.GH_CONFIG_DIR === undefined && inFile.has(login));
       return { code: found ? 0 : 1 };
     },
-    ({ line }) =>
+    ({ tool, line }) =>
       line.startsWith('auth status')
-        ? { code: 1, stderr: 'No GitLab instances have been authenticated' }
+        ? tool === 'gh'
+          ? {
+              stdout: [...signedIn, ...inFile]
+                .map(
+                  (login) =>
+                    `  ✓ Logged in to github.com account ${login} (keyring)\n`,
+                )
+                .join(''),
+            }
+          : { code: 1, stderr: 'No GitLab instances have been authenticated' }
         : undefined,
     ({ line, env }) =>
       line.startsWith('api repos/acme/')
@@ -348,7 +357,7 @@ describe('an account that cannot be used', () => {
     },
   );
 
-  it('cannot be chosen for a project or by default while its login is in a file', async () => {
+  it('is listed as unfit and cannot be chosen for a project or by default while its login is in a file', async () => {
     signedIn.delete('arivera-acme');
     inFile.add('arivera-acme');
     await expect(checkChoice('arivera-acme')).rejects.toThrow('in a file');
@@ -356,6 +365,10 @@ describe('an account that cannot be used', () => {
       'in a file',
     );
     expect(await service.defaultLogin()).toBeNull();
+    expect((await listing.list()).github.accounts).toMatchObject([
+      { login: 'alex-rivera', inFile: false },
+      { login: 'arivera-acme', inFile: true },
+    ]);
     await checkChoice('alex-rivera');
     await service.setDefaultLogin('alex-rivera');
     expect(await service.defaultLogin()).toBe('alex-rivera');

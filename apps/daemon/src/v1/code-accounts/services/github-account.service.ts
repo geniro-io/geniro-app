@@ -105,13 +105,18 @@ export class GithubAccountService implements OnModuleInit {
     );
   }
 
-  /** Refuses to choose an account whose login `gh` keeps in a file: its processes would be refused by GitHub (`holdsToken`). */
-  private async refuseLoginInFile(login: string): Promise<void> {
-    if (
+  /** Whether `gh` keeps the login in a file, where an account's folder does not find it (`holdsToken`). */
+  async keepsInFile(login: string): Promise<boolean> {
+    return (
       this.tools.find('gh') !== null &&
       !(await this.holdsToken(login, await this.noAccountFolder())) &&
       (await this.holdsToken(login))
-    ) {
+    );
+  }
+
+  /** Refuses to choose an account whose processes GitHub would refuse. */
+  private async refuseLoginInFile(login: string): Promise<void> {
+    if (await this.keepsInFile(login)) {
       throw new BadRequestException(
         'CODE_ACCOUNT_IN_FILE',
         `gh keeps the login of ${login} in a file, not in the Keychain, so Geniro can’t choose it. Sign in to it again in Settings → GitHub and GitLab.`,

@@ -45,6 +45,8 @@ export const GithubAccountSchema = z
   })
   .meta({ id: 'GithubAccount' });
 export type GithubAccount = z.infer<typeof GithubAccountSchema>;
+/** What `gh auth status` says of one. */
+export type ListedGithubAccount = Omit<GithubAccount, 'inFile'>;
 
 export const GitlabServerSchema = z
   .object({

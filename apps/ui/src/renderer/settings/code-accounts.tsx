@@ -6,6 +6,7 @@ import {
   codeEntries,
   type CodeEntry,
   codeHostWords,
+  IN_FILE,
   NOT_CHECKED,
 } from '../code-accounts/code-host-state';
 import { CodeSignInSteps } from '../code-accounts/code-sign-in-steps';
@@ -153,6 +154,13 @@ function CodeHostGroup({
                 code.accounts?.github.tool.state === 'ready'
                   ? () => setPromoting({ login: entry.name, stop: false })
                   : null
+              }
+              unfitForDefault={
+                entry.inFile &&
+                // Choosing the one `gh` itself uses stores no choice.
+                !code.accounts?.github.accounts?.some(
+                  ({ login, active }) => active && login === entry.name,
+                )
               }
               onStopDefault={
                 host === 'github' &&
@@ -322,6 +330,7 @@ function CodeEntryRow({
   usedBy,
   cannotChangeActions,
   onMakeDefault,
+  unfitForDefault,
   onStopDefault,
   onSignOut,
 }: {
@@ -334,6 +343,8 @@ function CodeEntryRow({
   cannotChangeActions: boolean;
   /** Null where it is the default already, or cannot be one. */
   onMakeDefault: (() => void) | null;
+  /** Its login is where Geniro cannot choose it: the press is shown with the reason. */
+  unfitForDefault: boolean;
   /** Null unless it was chosen here and is signed out since. */
   onStopDefault: (() => void) | null;
   /** Null for one `gh` no longer knows. */
@@ -403,7 +414,15 @@ function CodeEntryRow({
           items={[
             ...(onMakeDefault === null
               ? []
-              : [{ value: MAKE_DEFAULT, label: 'Use by default' }]),
+              : [
+                  {
+                    value: MAKE_DEFAULT,
+                    label: 'Use by default',
+                    ...(unfitForDefault
+                      ? { disabled: true, subLabel: IN_FILE }
+                      : {}),
+                  },
+                ]),
             ...(onStopDefault === null
               ? []
               : [{ value: STOP_DEFAULT, label: 'Stop using by default…' }]),

@@ -295,6 +295,26 @@ function RemoteLinkRow({
   );
 }
 
+function TunnelWarning({
+  slot,
+  children,
+}: {
+  slot: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <p
+      data-slot={slot}
+      className="m-0 flex items-start gap-[6px] text-[12.5px] text-attention max-sm:text-[13px]">
+      <TriangleAlert
+        aria-hidden="true"
+        className="mt-[2px] size-3.5 shrink-0"
+      />
+      <span className="min-w-0 wrap-anywhere">{children}</span>
+    </p>
+  );
+}
+
 /**
  * The public address, and the one press that opens or closes it.
  *
@@ -378,11 +398,18 @@ function TunnelPanel({
         </SettingsPanelRow>
         {failure === null ? null : (
           <SettingsPanelRow layout="block">
-            <ErrorText className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere max-sm:text-[13px]">
+            <ErrorText className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere whitespace-pre-line max-sm:text-[13px]">
               {failure}
             </ErrorText>
           </SettingsPanelRow>
         )}
+        {tunnel.status === 'starting' && tunnel.error !== null ? (
+          <SettingsPanelRow layout="block">
+            <TunnelWarning slot="tunnel-backup-failed">
+              {tunnel.error}
+            </TunnelWarning>
+          </SettingsPanelRow>
+        ) : null}
         {open && tunnel.url ? (
           <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
             <span className="flex shrink-0 justify-center">
@@ -399,17 +426,18 @@ function TunnelPanel({
                 </span>
                 <CopyButton text={tunnel.url} label="Copy the link" />
               </div>
-              {tunnel.unchecked ? (
+              {tunnel.detail === null ? null : (
                 <p
-                  data-slot="tunnel-unchecked"
-                  className="m-0 flex items-start gap-[6px] text-[12.5px] text-attention max-sm:text-[13px]">
-                  <TriangleAlert
-                    aria-hidden="true"
-                    className="mt-[2px] size-3.5 shrink-0"
-                  />
+                  data-slot="tunnel-note"
+                  className="m-0 text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
+                  {tunnel.detail}
+                </p>
+              )}
+              {tunnel.unchecked ? (
+                <TunnelWarning slot="tunnel-unchecked">
                   This Mac could not check the link. If it does not open on your
                   phone, close it and get a new one.
-                </p>
+                </TunnelWarning>
               ) : null}
             </div>
           </div>

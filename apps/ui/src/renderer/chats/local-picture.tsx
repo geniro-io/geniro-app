@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ZoomableImage } from '../components/ui/image-viewer';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { UnreadPicture } from '../components/unread-picture';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -54,6 +55,14 @@ function drawnLow(url: string, frame: HTMLElement): boolean {
   return height < clientHeight * LOW_PICTURE_SHARE;
 }
 
+/** On the narrowest phone a picture this much wider than tall is drawn lower than one line. */
+const ONE_LINE_SHAPE = 280 / 24;
+
+/** Drawn lower than the one line its place holds on some screen. */
+function lowerThanLine({ width, height }: PixelSize): boolean {
+  return height < 24 || width > height * ONE_LINE_SHAPE;
+}
+
 /** Nothing to look at, of the picture's own size: it lays out exactly as the picture will. */
 function blankOf({ width, height }: PixelSize): string {
   return `data:image/svg+xml,${encodeURIComponent(
@@ -82,7 +91,7 @@ function PictureWait({
         busy={busy}
         onRetry={retry}
         quiet
-        className="size-full rounded-[inherit]">
+        className={cn('size-full rounded-[inherit]', PHONE_TOUCH_REACH_CLASS)}>
         <span className="hidden max-w-full px-[12px] wrap-anywhere [@container(min-width:320px)_and_(min-height:140px)]:line-clamp-6">
           Could not read {path}
         </span>
@@ -94,7 +103,7 @@ function PictureWait({
   ) : (
     <span
       data-slot={`${slot}-loading`}
-      className="absolute inset-0 flex items-center justify-center px-[8px] text-center text-[12px] leading-[16px] text-muted-foreground [container-type:size]">
+      className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-[inherit] px-[8px] text-center text-[12px] leading-[16px] text-muted-foreground [container-type:size]">
       <span className="hidden max-w-full wrap-anywhere [@container(min-width:96px)_and_(min-height:24px)]:line-clamp-3">
         Loading {name}…
       </span>
@@ -105,7 +114,8 @@ function PictureWait({
 /**
  * The one box a picture keeps while it loads, when it could not be read and
  * once it is there, so its arrival never moves the text around it: its own
- * where its size was known from the start, else a preview frame. Only a picture
+ * where its size was known from the start, with room for one line of words
+ * from first to last, else a preview frame. Only a picture
  * that would leave most of that frame empty takes its own size once it is read,
  * and never above the text on screen, which would move.
  */
@@ -153,8 +163,8 @@ export function PictureFrame({
       setLow(value);
     }
   }, [value]);
-  if (value !== null && (size !== null || value === low)) {
-    return ownSize(value, size ?? imageSizeOf(value));
+  if (value !== null && size === null && value === low) {
+    return ownSize(value, imageSizeOf(value));
   }
   const wait = (
     <PictureWait picture={picture} path={path} name={name} slot={slot} />
@@ -163,14 +173,22 @@ export function PictureFrame({
     return (
       <span
         ref={ref}
-        data-slot="picture-place"
-        className={cn('relative block w-fit max-w-full', placeClassName)}>
-        <span inert className="block [&_img]:bg-muted">
-          {ownSize(blankOf(size), size)}
-        </span>
-        <span className="absolute inset-0 overflow-hidden rounded-lg">
-          {wait}
-        </span>
+        data-slot={value === null ? 'picture-place' : 'picture-box'}
+        className={cn(
+          'relative block w-fit max-w-full min-w-[64px]',
+          lowerThanLine(size) && 'min-h-[24px]',
+          placeClassName,
+        )}>
+        {value === null ? (
+          <>
+            <span inert className="block [&_img]:bg-muted">
+              {ownSize(blankOf(size), size)}
+            </span>
+            <span className="absolute inset-0 rounded-lg">{wait}</span>
+          </>
+        ) : (
+          ownSize(value, size)
+        )}
       </span>
     );
   }

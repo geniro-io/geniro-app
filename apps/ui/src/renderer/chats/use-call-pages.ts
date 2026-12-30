@@ -12,6 +12,7 @@ import type {
   CallConversationState,
 } from './call-conversation';
 import { mergeAnchorRows } from './history-anchors';
+import { pageToDraw } from './picture-sizes';
 
 /** The part of the daemon's history read that names one conversation. */
 export type ConversationFilter = Pick<
@@ -21,7 +22,7 @@ export type ConversationFilter = Pick<
 
 export interface ConversationPagesArgs {
   runIdRef: RefObject<string | null>;
-  api: Pick<ChatsApi, 'listRunItems'>;
+  api: Pick<ChatsApi, 'listRunItems' | 'readLocalImageSizes'>;
   /** Read at request time; a page is judged full by the size it was asked for. */
   pageSizeRef: RefObject<number>;
   commitRows: (update: (prev: ChatItem[]) => ChatItem[]) => void;
@@ -105,15 +106,18 @@ export function useConversationPages({
         oldestSeq: held?.oldestSeq ?? null,
       });
       const pageSize = pageSizeRef.current;
-      const read = api
-        .listRunItems({
+      const read = pageToDraw(
+        api,
+        runId,
+        api.listRunItems({
           runId,
           limit: pageSize,
           ...filterOf(conversation),
           ...(beforeSeq === null || beforeSeq === undefined
             ? {}
             : { beforeSeq }),
-        })
+        }),
+      )
         .then(({ items: page, anchors: pageAnchors }) => {
           if (!current()) {
             return;

@@ -15,9 +15,12 @@ app.whenReady().then(() => {
     end(reason),
   );
   window.webContents.on('page-title-updated', (_event, title) => {
-    if (title === 'survived') {
-      end(title);
+    const [, outcome] = title.split('outcome: ');
+    if (outcome !== undefined) {
+      end(outcome);
     }
   });
-  void window.loadFile(join(__dirname, 'index.html'));
+  void window.loadFile(
+    app.commandLine.getSwitchValue('page') || join(__dirname, 'index.html'),
+  );
 });

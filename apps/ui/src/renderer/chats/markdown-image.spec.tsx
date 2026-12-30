@@ -506,6 +506,51 @@ describe('the box a picture stands in', () => {
     });
   });
 
+  it('of a known low picture has room for its Retry from the first frame, and keeps it once the picture is there', async () => {
+    const boxOf = async (
+      size: NonNullable<KnownImage['size']>,
+    ): Promise<{ failed: string; read: string; retry: HTMLElement }> => {
+      await act(async () => root.render(null));
+      let down = true;
+      const box = (): HTMLElement =>
+        container
+          .querySelector('[data-slot="markdown-image"]')!
+          .parentElement!.closest('[data-slot^="picture-"]')!;
+      await act(async () => {
+        root.render(
+          <LocalImageLoaderContext.Provider
+            value={async () => {
+              if (down) {
+                throw new Error('offline');
+              }
+              return pngOfSize(size.width, size.height);
+            }}>
+            <KnownImageContext.Provider
+              value={() => ({ url: null, refusal: null, size })}>
+              <MarkdownContent content="![shot](/tmp/a.png)" />
+            </KnownImageContext.Provider>
+          </LocalImageLoaderContext.Provider>,
+        );
+      });
+      const failed = box().className;
+      const retry = container.querySelector<HTMLElement>(
+        '[data-slot="unread-picture"]',
+      )!;
+      down = false;
+      await act(async () => retry.click());
+      expect(src()).toBe(pngOfSize(size.width, size.height));
+      return { failed, read: box().className, retry };
+    };
+
+    const low = await boxOf({ width: 1200, height: 20 });
+    expect(low.failed).toContain('min-h-[24px]');
+    expect(low.read).toBe(low.failed);
+    expect(low.retry.textContent).toContain('Retry');
+    const usual = await boxOf({ width: 600, height: 400 });
+    expect(usual.failed).not.toContain('min-h');
+    expect(usual.read).toBe(usual.failed);
+  });
+
   it('is one line for a file the daemon had already refused', async () => {
     const load = vi.fn(async () => PNG_300_BY_200);
     await act(async () => {
@@ -554,7 +599,6 @@ describe('a picture far from the screen', () => {
 
     expect(load).not.toHaveBeenCalled();
     expect(place.textContent).toBe('Loading known…');
-    expect(screen.margins()).toEqual(['100% 0px', '100% 0px']);
 
     await screen.bring(place);
     expect(load.mock.calls).toEqual([['/tmp/known.png']]);

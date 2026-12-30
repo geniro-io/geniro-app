@@ -8,21 +8,13 @@ import { vi } from 'vitest';
 export function stubNearScreen(): {
   /** Brings `element` and all it holds near the screen. */
   bring: (element: Element) => Promise<void>;
-  /** The margins the watches were made with. */
-  margins: () => (string | undefined)[];
 } {
   const watches = new Map<Element, IntersectionObserverCallback>();
-  const margins: (string | undefined)[] = [];
   vi.stubGlobal(
     'IntersectionObserver',
     class {
       private readonly watched = new Set<Element>();
-      constructor(
-        private readonly notify: IntersectionObserverCallback,
-        options?: IntersectionObserverInit & { scrollMargin?: string },
-      ) {
-        margins.push(options?.scrollMargin);
-      }
+      constructor(private readonly notify: IntersectionObserverCallback) {}
       observe(element: Element): void {
         this.watched.add(element);
         watches.set(element, this.notify);
@@ -44,6 +36,5 @@ export function stubNearScreen(): {
           }
         }
       }),
-    margins: () => margins,
   };
 }

@@ -44,6 +44,7 @@ import {
   liveTextKey,
   liveTextShapeOf,
 } from './live-text';
+import { pageToDraw } from './picture-sizes';
 import { readMissedRows } from './read-rows-after';
 import { useLiveAnchorAsks } from './use-live-anchor-asks';
 
@@ -137,7 +138,7 @@ export interface RunStreamOptions {
   /** The daemon's socket; null while there is none. */
   client: DaemonClient | null;
   /** Reads the rows a reconnect missed and the anchors they refer to. */
-  chatApi: Pick<ChatsApi, 'listRunItems'> | null;
+  chatApi: Pick<ChatsApi, 'listRunItems' | 'readLocalImageSizes'> | null;
   /** The run on screen, read whenever an event arrives and never captured. */
   runIdRef: RefObject<string | null>;
   /** Rows a reconnect asks for when nothing is held, read at request time. */
@@ -868,13 +869,17 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         // A cursor under zero was never taken: the daemon reads `-1` as the
         // whole transcript, and a socket dropped while a thread was still
         // opening would pull every row of a long run over a phone's connection.
-        read = await (cursor < 0
-          ? api.listRunItems({
-              runId,
-              limit: pageSize,
-              conversation: ListRunItemsConversationEnum.Root,
-            })
-          : readMissedRows(api, runId, cursor, pageSize));
+        read = await pageToDraw(
+          api,
+          runId,
+          cursor < 0
+            ? api.listRunItems({
+                runId,
+                limit: pageSize,
+                conversation: ListRunItemsConversationEnum.Root,
+              })
+            : readMissedRows(api, runId, cursor, pageSize),
+        );
         if (superseded()) {
           return true;
         }

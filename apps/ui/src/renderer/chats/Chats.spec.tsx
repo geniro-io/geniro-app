@@ -118,7 +118,6 @@ import {
   setInspectorItem,
   setInspectorOpen,
 } from './panel-flags';
-import { withPictureSizes } from './picture-sizes';
 import { pluginOpenFlag } from './plugin-blocks';
 import { PluginPageUrlContext } from './plugin-page-url';
 import { READ_REPORT_EVERY_MS } from './read-reports';
@@ -217,7 +216,7 @@ const api = vi.hoisted(() => ({
   exportChat: vi.fn(),
 }));
 /** `api` answering `listRunItems` with pages, built once like the mock it wraps. */
-const pagedApi = withPictureSizes(withHistoryPages(api));
+const pagedApi = withHistoryPages(api);
 /** The sidebar's groups (`/v1/groups`); filing ONE run rides `api` above. */
 const groupApi = vi.hoisted(() => ({
   listRunGroups: vi.fn(),

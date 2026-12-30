@@ -1,38 +1,33 @@
 import { useEffect, useState } from 'react';
 
-/** How far past what is on screen counts as near it: one height of the box that scrolls. */
-const NEAR_MARGIN = '100% 0px';
+import { whenSeen } from './when-seen';
 
 /**
- * True once the element has scrolled into view, or `near` it, and at once where
- * the page has no IntersectionObserver. An element that is folded away, hidden
- * or cut off by a box around it is not seen.
+ * True once the element has scrolled into view, or `near` it ({@link whenSeen}),
+ * and at once where the page has no IntersectionObserver. Seen is said of one
+ * thing: another `of` in the same element has to come into view itself.
  */
 export function useSeen<Node extends Element>(
   watch = true,
   near = false,
+  of: string | null = null,
 ): {
   ref: (node: Node | null) => void;
   seen: boolean;
 } {
   const [node, setNode] = useState<Node | null>(null);
-  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    if (!watch || seen || node === null) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setSeen(true);
-          observer.disconnect();
-        }
-      },
-      // `rootMargin` alone stops at the edge of the box that scrolls.
-      near ? { rootMargin: NEAR_MARGIN, scrollMargin: NEAR_MARGIN } : undefined,
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [watch, near, node, seen]);
+  const [unwatched] = useState(typeof IntersectionObserver === 'undefined');
+  const [sight, setSight] = useState({ of, seen: false });
+  if (sight.of !== of) {
+    setSight({ of, seen: false });
+  }
+  const seen = unwatched || (sight.of === of && sight.seen);
+  useEffect(
+    () =>
+      !watch || seen || node === null
+        ? undefined
+        : whenSeen(node, near, () => setSight({ of, seen: true })),
+    [watch, near, node, seen, of],
+  );
   return { ref: setNode, seen };
 }

@@ -24,6 +24,7 @@ import {
   BOOT_TIMEOUT_MS,
   bootDaemon,
   type BootedDaemon,
+  homeOf,
   STOP_TIMEOUT_MS,
   stopDaemon,
 } from './__tests__/boot-daemon';
@@ -234,6 +235,21 @@ beforeAllDaemon(async () => {
   ]) {
     mkdirSync(join(root, folder));
   }
+  for (const [name, lines] of [
+    ['mac', ['Answer in one line.']],
+    ['server', ['This box is shared.']],
+  ] as const) {
+    const profile = join(homeOf(join(root, name)), '.claude');
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(join(profile, 'CLAUDE.md'), lines.join('\n'));
+  }
+  writeFileSync(
+    join(homeOf(join(root, 'mac')), '.claude', 'settings.json'),
+    JSON.stringify({
+      permissions: { allow: ['Bash(git status)'] },
+      env: { SOME_KEY: 'stays-here' },
+    }),
+  );
   writeFileSync(join(root, 'prompts.log'), '');
   writeScriptedClaude(join(root, 'claude'), join(root, 'prompts.log'));
   [mac, server] = await Promise.all([boot('mac'), boot('server')]);
@@ -1131,11 +1147,18 @@ describe('a chat of this Mac on the user’s server', () => {
       const { body } = await ask(
         mac,
         'GET',
-        `/v1/memories?projectId=${projectId}`,
+        `/v1/memories?scope=project&projectId=${projectId}`,
       );
       const entries = JSON.stringify(body);
       expect(entries).toContain('Refunds round down');
     });
+    const profile = join(homeOf(join(root, 'server')), '.claude');
+    expect(readFileSync(join(profile, 'CLAUDE.md'), 'utf8')).toBe(
+      'Answer in one line.',
+    );
+    const settings = readFileSync(join(profile, 'settings.json'), 'utf8');
+    expect(settings).toContain('Bash(git status)');
+    expect(settings).not.toContain('stays-here');
     const own = await ask(server, 'GET', '/v1/memories');
     expect(JSON.stringify(own.body)).not.toContain('Prices are in cents');
   });

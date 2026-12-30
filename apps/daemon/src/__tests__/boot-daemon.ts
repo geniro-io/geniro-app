@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, inject } from 'vitest';
@@ -48,15 +48,20 @@ export interface BootedDaemon {
   output(): string;
 }
 
+/** The home folder of a daemon booted on `userData`: never the developer's own. */
+export const homeOf = (userData: string): string => join(userData, 'home');
+
 /**
  * Spawns an entry point of the daemon compiled for this run
  * (`compiled-daemon.ts`), tracked until it is gone and keeping what it prints.
  */
 function spawnCompiled(
   entry: string,
-  env: Record<string, string>,
+  env: Record<string, string> & { GENIRO_USER_DATA: string },
 ): { child: ChildProcess; output(): string } {
   const cwd = inject('compiledDaemonDir');
+  const home = homeOf(env.GENIRO_USER_DATA);
+  mkdirSync(home, { recursive: true });
   const child = spawn(process.execPath, [join(cwd, 'dist', entry)], {
     cwd,
     env: {
@@ -65,6 +70,12 @@ function spawnCompiled(
       NODE_ENV: 'development',
       // MikroORM looks for entities in `.ts` files wherever it is set.
       VITEST: undefined,
+      // A daemon writes rules and settings into the home folder it runs in.
+      HOME: home,
+      CLAUDE_CONFIG_DIR: undefined,
+      CODEX_HOME: undefined,
+      CURSOR_CONFIG_DIR: undefined,
+      CURSOR_DATA_DIR: undefined,
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

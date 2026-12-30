@@ -302,7 +302,7 @@ function Suggested({
   if (improvements === null) {
     return (
       <SettingsGroup title="Suggested">
-        <SettingsList aria-hidden="true">
+        <SettingsList aria-hidden="true" className="shadow-panel-sm">
           {Array.from({ length: 3 }, (_, index) => (
             <li key={index} className={cn(VALUE_ROW_CLASS, 'min-h-[54px]')}>
               <Skeleton className="w-[220px] max-w-[60%]" />
@@ -358,7 +358,7 @@ function Suggested({
           </span>
         }
         actions={narrow ? undefined : buttons}>
-        <SettingsList className="overflow-hidden">
+        <SettingsList className="overflow-hidden shadow-panel-sm">
           {suggestions.map(({ itemId, title, target, expected }) => (
             <li key={itemId}>
               <button
@@ -419,7 +419,7 @@ function Suggested({
     );
   return (
     <SettingsGroup title="Suggested" help={help}>
-      <div className="rounded-card bg-card">
+      <div className="rounded-card bg-card shadow-panel-sm">
         <div
           data-slot="suggested-none"
           data-state={analysis.state}
@@ -655,11 +655,11 @@ function Applied({
         </>
       }>
       {rows.length === 0 ? (
-        <div className="rounded-card bg-card px-[14px] py-[14px] text-[13px] text-muted-foreground max-sm:text-[15px]">
+        <div className="rounded-card bg-card shadow-panel-sm px-[14px] py-[14px] text-[13px] text-muted-foreground max-sm:text-[15px]">
           No suggestion was applied yet.
         </div>
       ) : (
-        <div className="rounded-card bg-card">
+        <div className="rounded-card bg-card shadow-panel-sm">
           {narrow ? (
             <ul aria-label="Applied, before and after" className="m-0 p-0">
               {shown.map((row) => (

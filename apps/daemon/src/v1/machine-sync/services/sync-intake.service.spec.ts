@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -175,23 +176,55 @@ describe('what Macs share with a machine', () => {
     expect(server.stores.known()).toEqual([]);
   });
 
-  it('keeps what an agent there said of a note until its Mac has it, when nothing else changed', async () => {
-    const home = randomUUID();
-    await share(home, 'key');
+  /** A chat of that Mac there, whose agent says what it makes of the one note. */
+  async function rating(home: string) {
     const { memories } = await mac.memory.list({});
     const { id, handle } = memories[0]!;
     const chat = await chatThere(server, home);
     await server.em
       .fork()
       .nativeUpdate(Run, { id: chat }, { memoryIndex: `- ${handle} [global]` });
-    await expect(
-      server.memory
-        .ofRun(chat)
-        .feedback(agentOf(chat), 'agent', handle, 'not_useful', 'CI is gone', {
-          projectId: PROJECT,
-          teamSlug: null,
-        }),
-    ).resolves.toMatchObject({ kind: 'marked' });
+    const rate = (verdict: 'helped' | 'not_useful') =>
+      expect(
+        server.memory
+          .ofRun(chat)
+          .feedback(agentOf(chat), 'agent', handle, verdict, 'CI is gone', {
+            projectId: PROJECT,
+            teamSlug: null,
+          }),
+      ).resolves.toMatchObject({ kind: 'marked' });
+    return { id, rate };
+  }
+
+  it('keeps what an agent there said anew of a note while its Mac took what it said before', async () => {
+    const home = randomUUID();
+    await share(home, 'key');
+    const { id, rate } = await rating(home);
+    await rate('helped');
+    const told = mac.memoryPart.thereSchema.parse(
+      await intake.read(home, 'memory', 'key'),
+    );
+    await sleep(2);
+    await rate('not_useful');
+    const { gives } = await mac.memoryPart.answer(told, MACHINE);
+    for (const given of gives) {
+      await intake.take(home, 'memory', given);
+    }
+
+    await expect(intake.erase('key')).resolves.toMatchObject({
+      unreturned: ['1 note rating'],
+    });
+    await share(home, 'key-after-coming-back');
+    expect((await mac.memory.list({})).tracks).toMatchObject([
+      { memoryId: id, helped: 0, notUseful: 1 },
+    ]);
+  });
+
+  it('keeps what an agent there said of a note until its Mac has it, when nothing else changed', async () => {
+    const home = randomUUID();
+    await share(home, 'key');
+    const { id, rate } = await rating(home);
+    await rate('not_useful');
 
     await expect(intake.erase('key')).resolves.toEqual({
       unreturned: ['1 note rating'],

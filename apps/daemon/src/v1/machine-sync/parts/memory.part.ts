@@ -66,7 +66,9 @@ const givenSchema = z.object({
     .nullable(),
   rows: z.array(rowGivenSchema(TravellingMemorySchema)),
   gone: z.array(rowGoneSchema),
-  marks: z.array(z.string()).describe('Marks the Mac has by now'),
+  marks: z
+    .array(z.object({ id: z.string(), at: z.iso.datetime() }))
+    .describe('Marks the Mac has by now, each as it was told then'),
   usedThrough: z.iso.datetime().nullable(),
 });
 type Given = z.infer<typeof givenSchema>;
@@ -170,7 +172,9 @@ export class MemoryPart extends SyncedPart<There, Given> {
           await this.takeHandles(given.handles, em);
         }
         await entries.take(given.rows, given.gone, em);
-        await em.nativeDelete(MemoryMark, { id: { $in: given.marks } });
+        for (const { id, at } of given.marks) {
+          await em.nativeDelete(MemoryMark, { id, updatedAt: new Date(at) });
+        }
         if (given.usedThrough !== null) {
           await store.setFact(USED_THROUGH, given.usedThrough, em);
         }
@@ -228,7 +232,7 @@ export class MemoryPart extends SyncedPart<There, Given> {
           ? await this.returns.putAside(machine.geniroId, there.handlesUpTo)
           : null,
       gone,
-      marks: there.marks.map(({ id }) => id),
+      marks: there.marks.map(({ id, at }) => ({ id, at })),
       usedThrough:
         there.used
           .map(({ at }) => at)

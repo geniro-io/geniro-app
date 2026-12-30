@@ -353,13 +353,6 @@ function TunnelPanel({
       <SettingsPanel>
         <SettingsPanelRow
           {...settingRow(REMOTE_ACCESS_SETTINGS.internetAddress)}
-          error={
-            failure === null
-              ? undefined
-              : remote
-                ? `${failure.replace(/([^.!?…])$/, '$1.')} ${LINK_ON_MAC}`
-                : failure
-          }
           description={
             connecting ? (
               <span
@@ -383,6 +376,13 @@ function TunnelPanel({
             pressButton
           )}
         </SettingsPanelRow>
+        {failure === null ? null : (
+          <SettingsPanelRow layout="block">
+            <ErrorText className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere max-sm:text-[13px]">
+              {failure}
+            </ErrorText>
+          </SettingsPanelRow>
+        )}
         {open && tunnel.url ? (
           <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
             <span className="flex shrink-0 justify-center">
@@ -960,7 +960,16 @@ export function RemoteAccess({
                   onRegenerate={onRegenerate}
                 />
               )}
-              {remote ? devices : null}
+              {devices}
+              {remote ? (
+                <PairElsewhere
+                  state={state}
+                  regenerating={regenerating}
+                  regenerated={regeneratedHere}
+                  onRegenerate={onRegenerate}
+                />
+              ) : null}
+              {/* Last: it grows and shrinks by itself, so nothing may stand under it. */}
               <TunnelPanel
                 remote={remote}
                 tunnel={state.tunnel}
@@ -972,16 +981,6 @@ export function RemoteAccess({
                   runTunnel('close', () => window.geniro.stopRemoteTunnel())
                 }
               />
-              {remote ? (
-                <PairElsewhere
-                  state={state}
-                  regenerating={regenerating}
-                  regenerated={regeneratedHere}
-                  onRegenerate={onRegenerate}
-                />
-              ) : (
-                devices
-              )}
             </>
           ) : null}
         </>

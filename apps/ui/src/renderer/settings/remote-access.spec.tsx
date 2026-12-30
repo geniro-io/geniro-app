@@ -722,6 +722,38 @@ describe('RemoteAccess — the public address', () => {
     expect(geniro.startRemoteTunnel).toHaveBeenCalledOnce();
   });
 
+  it.each([{ remote: false }, { remote: true }])(
+    'stands below every other control, with a refusal under its own row, so neither moves one (remote: $remote)',
+    async ({ remote }) => {
+      geniro.getRemoteAccess.mockResolvedValue({
+        ...LISTENING,
+        tunnel: {
+          ...CONNECTING.tunnel,
+          status: 'error',
+          error: 'cloudflared stopped (exit 1): a long reason.',
+          detail: null,
+        },
+      } satisfies RemoteAccessState);
+      await mount({ remote });
+
+      const row = container.querySelector(
+        `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
+      )!;
+      const after = [...container.querySelectorAll('button')].filter(
+        (button) =>
+          !row.contains(button) &&
+          (row.compareDocumentPosition(button) &
+            Node.DOCUMENT_POSITION_FOLLOWING) !==
+            0,
+      );
+      expect(after).toEqual([]);
+      expect(row.textContent).not.toContain('a long reason');
+      expect(container.textContent).toContain(
+        'cloudflared stopped (exit 1): a long reason.',
+      );
+    },
+  );
+
   it('gives a paired device no press the Mac would refuse, and says where the link is made', async () => {
     const said = async (state: RemoteAccessState): Promise<string> => {
       geniro.getRemoteAccess.mockResolvedValue(state);
@@ -748,13 +780,11 @@ describe('RemoteAccess — the public address', () => {
         tunnel: {
           ...CONNECTING.tunnel,
           status: 'error',
-          error: 'Cloudflare did not publish the link',
+          error: 'Cloudflare did not publish the link.',
           detail: null,
         },
       }),
-    ).toContain(
-      'Cloudflare did not publish the link. Get a link in Geniro on your Mac.',
-    );
+    ).toContain('Get a link in Geniro on your Mac.');
   });
 
   it('cancels a wait through the closing channel', async () => {

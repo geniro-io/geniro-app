@@ -18,8 +18,8 @@ import { appPageOf, TOKENS_FORM_SLOT, useSlackTokens } from './slack-tokens';
 import {
   HINT_CLASS,
   STEP_TITLE_CLASS,
-  tokenStepState,
   TokenStep,
+  tokenStepState,
   WayFoot,
   WayHeading,
 } from './slack-way';
@@ -54,7 +54,12 @@ export function SlackByHand({
       <WayHeading
         title="Set up by hand"
         action={
-          <Button type="button" variant="ghost" size="sm" onClick={onBack}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="-mt-[4px]"
+            onClick={onBack}>
             Back
           </Button>
         }>
@@ -63,7 +68,13 @@ export function SlackByHand({
       <NumberedSteps className="gap-[18px]">
         <NumberedStep
           number={1}
-          state={started ? (tokens.bot === '' ? 'ahead' : 'done') : 'now'}
+          state={
+            tokenStepState('bot', entry) === 'done'
+              ? 'done'
+              : started
+                ? 'ahead'
+                : 'now'
+          }
           scene={
             <GuideScene
               guide={CREATE_GUIDE}
@@ -173,11 +184,13 @@ function ClosedTooEarly({ appUrl }: { appUrl: string }): React.JSX.Element {
               </Button>
             </div>
           </div>
-          <GuideScene
-            guide={NEW_APP_TOKEN_GUIDE}
-            label="Generate an app token"
-            cue={open ? 'open' : null}
-          />
+          <div className="min-w-0 pl-[10px] @max-[600px]:pl-0">
+            <GuideScene
+              guide={NEW_APP_TOKEN_GUIDE}
+              label="Generate an app token"
+              cue={open ? 'open' : null}
+            />
+          </div>
         </div>
       </Expand>
     </div>

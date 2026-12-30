@@ -36,9 +36,11 @@ const CONNECTED: SlackStatusDto = {
   sharedWithAnother: false,
   workspace: { id: 'T1', name: 'Acme' },
   botName: 'geniro',
+  botUserId: 'UBOT',
   owner: null,
   code: null,
   createAppUrl: '',
+  setup: null,
 };
 
 function aTrigger(over: Partial<Trigger> = {}): Trigger {

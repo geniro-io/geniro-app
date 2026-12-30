@@ -127,7 +127,7 @@ export class SlackSetupService
     if (!/^[A-Za-z0-9]{6,40}$/.test(code)) {
       throw new BadRequestException(
         'SLACK_CODE_SHAPE',
-        'That is not the code. Slack shows it after Confirm: letters and digits, with no spaces',
+        'That is not the code. It is letters and digits alone',
       );
     }
     registerSecret(code, 'Slack sign-in code');
@@ -171,7 +171,7 @@ export class SlackSetupService
     code: string,
   ): Promise<void> {
     let made: MadeApp | null;
-    let revoked = false;
+    let revoked: boolean;
     try {
       made = await this.makeApp(attempt, ticket, code);
     } finally {

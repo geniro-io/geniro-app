@@ -55,6 +55,8 @@ export function SlackOneCommand({
   const [failure, setFailure] = useState<string | null>(null);
   const phase = setup?.phase ?? null;
   const command = setup?.command ?? null;
+  /** An app that was made and is not connected: going on with it comes before making one more. */
+  const appUrl = setup?.appUrl ?? null;
   const waiting = phase === SlackSetupPhase.Command;
   const failed = phase === SlackSetupPhase.Failed;
   const approval = phase === SlackSetupPhase.Approval;
@@ -136,16 +138,21 @@ export function SlackOneCommand({
                   ? 'Downloads Slack’s own command-line tool, about 10 MB, and removes it afterwards.'
                   : copied === command && waiting
                     ? 'Copied. Now paste it in Slack.'
-                    : 'Slack’s tool gave you one.'}
+                    : 'Your command is ready.'}
             </span>
             <div className="mt-[4px]">
               {now === 1 ? (
                 <Button
                   type="button"
                   size="sm"
+                  variant={appUrl === null ? 'default' : 'secondary'}
                   busy={starting || phase === SlackSetupPhase.Installing}
                   onClick={() => void start()}>
-                  {failed ? 'Try again' : 'Connect Slack'}
+                  {!failed
+                    ? 'Connect Slack'
+                    : appUrl === null
+                      ? 'Try again'
+                      : 'Make another app'}
                 </Button>
               ) : (
                 <Button
@@ -172,7 +179,7 @@ export function SlackOneCommand({
               <span
                 className={cn(
                   'inline-flex h-control min-w-0 flex-1 items-center rounded-control bg-accent pl-[9px] font-mono text-[12px]',
-                  !waiting && 'text-hint',
+                  !waiting && 'pr-[9px] text-hint',
                 )}>
                 <span
                   className="min-w-0 flex-1 truncate"
@@ -275,9 +282,9 @@ export function SlackOneCommand({
         actions={
           making ? undefined : (
             <>
-              {setup?.appUrl == null ? null : (
-                <Button asChild variant="secondary" size="sm">
-                  <a href={setup.appUrl} target="_blank" rel="noreferrer">
+              {appUrl === null ? null : (
+                <Button asChild size="sm">
+                  <a href={appUrl} target="_blank" rel="noreferrer">
                     Open your app
                   </a>
                 </Button>
@@ -345,7 +352,7 @@ function Work({
       {state === 'done' ? (
         <Check aria-hidden="true" className="size-[12px] text-success" />
       ) : state === 'busy' ? (
-        <Spinner />
+        <Spinner className="size-[12px]" />
       ) : (
         <Circle
           aria-hidden="true"

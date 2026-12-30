@@ -80,7 +80,7 @@ function AppPage({
   return (
     <>
       <Bar>{API}</Bar>
-      <div className="grid min-h-0 flex-1 grid-cols-[92px_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-[122px_minmax(0,1fr)] @max-[600px]:grid-cols-[92px_minmax(0,1fr)]">
         <div className="flex flex-col gap-[3px] border-r border-border px-[6px] py-[8px] text-[11px] text-muted-foreground">
           {pages.map((page) =>
             page === current ? (
@@ -329,8 +329,11 @@ export const NEW_APP_TOKEN_GUIDE: Guide = {
         <Title>App-Level Tokens</Title>
         <GuideSpot
           name="generate"
-          className={cn(PLAIN, 'max-w-full self-start')}>
-          <span className="truncate">Generate Token and Scopes</span>
+          className={cn(
+            PLAIN,
+            'h-auto min-h-[22px] self-start py-[2px] whitespace-normal',
+          )}>
+          Generate Token and Scopes
         </GuideSpot>
       </AppPage>
     ),

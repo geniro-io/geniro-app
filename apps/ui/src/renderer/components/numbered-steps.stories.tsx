@@ -33,6 +33,27 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = { render: () => STEPS };
 
+/** One taken, one to take, one ahead, each beside its picture. */
+export const Progress: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="@container w-[620px]">
+        <NumberedSteps>
+          {(['done', 'now', 'ahead'] as const).map((state, index) => (
+            <NumberedStep
+              key={state}
+              number={index + 1}
+              state={state}
+              scene={<div className="h-[60px] rounded-lg bg-accent" />}>
+              <span>Step {index + 1}</span>
+            </NumberedStep>
+          ))}
+        </NumberedSteps>
+      </div>
+    </ThemePair>
+  ),
+};
+
 /** Both themes. */
 export const Sheet: Story = { render: () => <ThemePair>{STEPS}</ThemePair> };
 

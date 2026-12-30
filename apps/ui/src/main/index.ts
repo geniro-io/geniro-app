@@ -22,8 +22,8 @@ import {
 } from '../shared/contracts';
 import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
-import { isSlackAppLink } from '../shared/slack-links';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
+import { isSlackAppLink } from '../shared/slack-links';
 import { type ThemeId, themeWindowBackground } from '../shared/themes';
 import {
   FIRST_READING_MAX_AGE_MS,

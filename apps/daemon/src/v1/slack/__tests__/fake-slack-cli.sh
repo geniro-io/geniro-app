@@ -12,6 +12,9 @@ for word in "$@"; do
   before=$word
 done
 
+# The real one makes the file at any call, signed in or not.
+[ -f "$config/credentials.json" ] || printf '{}' >"$config/credentials.json"
+
 fail() {
   printf 'Check %s/logs/slack-debug.log for error logs\n\n🚫 %s (%s)\n' "$config" "$1" "$2" >&2
   exit 1
@@ -30,7 +33,7 @@ case "$1 $2" in
   printf "\n🔑 You've successfully authenticated!\n"
   ;;
 'auth list')
-  if [ -f "$config/credentials.json" ]; then
+  if grep -q token "$config/credentials.json"; then
     printf '\nacme (Team ID: %s)\nUser ID: UOWNER\nLast Updated: 2026-12-30 15:00:00 +05:00\nAuthorization Level: Workspace\n\n' "$([ "$mode" = org ] && echo E1 || echo T1)"
   else
     printf '\nYou are not logged in to any Slack accounts\n\n'
@@ -57,7 +60,7 @@ case "$1 $2" in
 'logout --all')
   [ "$mode" = unrevoked ] && fail 'HTTP request failed' http_request_failed
   cp -R "$config/.." "$here/left"
-  rm -f "$config/credentials.json"
+  printf '{}' >"$config/credentials.json"
   touch "$here/signed-out"
   printf '\n🗑️ Authorization successfully revoked for acme\n'
   ;;

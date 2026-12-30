@@ -35,8 +35,8 @@ import {
   type PendingApproval,
 } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
-import { ProcessRegistry } from '../../agents/services/process-registry';
 import { OutsideReplyBroker } from '../../agents/services/outside-reply.broker';
+import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { clearSecrets } from '../../diagnostics/utils/redact';
 import { ProjectDao } from '../../projects/dao/project.dao';

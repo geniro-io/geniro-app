@@ -1,6 +1,13 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, constants, existsSync, openSync, readSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+} from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -169,9 +176,10 @@ export class SlackCliService {
     return revoked;
   }
 
-  /** Whether a sign-in of the tool stands in its folder. */
+  /** Whether a sign-in of the tool stands in its folder: the file itself is there from the first call on. */
   signedIn(): boolean {
-    return existsSync(join(this.session, 'config', 'credentials.json'));
+    const file = join(this.session, 'config', 'credentials.json');
+    return existsSync(file) && readFileSync(file, 'utf8').includes('"token"');
   }
 
   /** Nothing of the tool stays on this Mac. */
@@ -350,9 +358,8 @@ function refusalOf(
       appId,
     );
   }
-  const said = stderr.trim() === '' ? stdout : stderr;
   const [, words, code] =
-    /^\W*(.*?) \(([a-z][a-z0-9_]+)\)\s*$/m.exec(said) ?? [];
+    /^\W*(.*?) \(([a-z][a-z0-9_]+)\)\s*$/m.exec(`${stderr}\n${stdout}`) ?? [];
   return new SlackCliError(
     code ?? null,
     words === undefined

@@ -99,10 +99,13 @@ export function useSlackTokens(
   };
 
   const take = useLatestCallback((event: ClipboardEvent): void => {
-    const target = event.target instanceof Element ? event.target : null;
+    const field =
+      event.target instanceof Element
+        ? event.target.closest('input, textarea, [contenteditable="true"]')
+        : null;
     const elsewhere =
-      target?.closest('input, textarea, [contenteditable="true"]') != null &&
-      target.closest(`[data-slot="${TOKENS_FORM_SLOT}"]`) === null;
+      field !== null &&
+      field.closest(`[data-slot="${TOKENS_FORM_SLOT}"]`) === null;
     const found = tokensIn(event.clipboardData?.getData('text') ?? '');
     if (elsewhere || busy || (found.bot ?? found.app) === undefined) {
       return;

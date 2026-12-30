@@ -218,7 +218,10 @@ describe('the setup through Slack’s command-line tool', () => {
     const config = join(tool.folder, 'session', 'config');
     mkdirSync(config, { recursive: true });
     mkdirSync(join(tool.folder, 'session', 'project'));
-    writeFileSync(join(config, 'credentials.json'), '{}');
+    writeFileSync(
+      join(config, 'credentials.json'),
+      '{"T1":{"token":"xoxe.xoxp-1-signin"}}',
+    );
     daemon().setup.onApplicationBootstrap();
     await gone();
     expect(tool.calls()).toEqual(['logout --all']);
@@ -236,6 +239,7 @@ describe('the setup through Slack’s command-line tool', () => {
     built.setup.cancel();
     expect(built.setup.current()).toBeNull();
     await gone();
+    expect(tool.calls()).toEqual(['login --no-prompt']);
     expect(() => built.setup.submit(CODE)).toThrow('no longer open');
   });
 });

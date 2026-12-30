@@ -28992,6 +28992,73 @@ export interface SlackChannelsDto {
      */
     channels: Array<SlackChannel>;
 }
+/**
+ * 
+ * @export
+ * @interface SlackCodeDto
+ */
+export interface SlackCodeDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCodeDto
+     */
+    code: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackSetup
+ */
+export interface SlackSetup {
+    /**
+     * `command` waits for the code Slack shows, `approval` for an admin of the workspace; `unrevoked` is connected, but Slack did not say that its tool is signed out
+     * @type {SlackSetupPhase}
+     * @memberof SlackSetup
+     */
+    phase: SlackSetupPhase;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackSetup
+     */
+    command: string | null;
+    /**
+     * The app is made in Slack
+     * @type {boolean}
+     * @memberof SlackSetup
+     */
+    created: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackSetup
+     */
+    problem: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackSetup
+     */
+    appUrl: string | null;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackSetupPhase = {
+    Installing: 'installing',
+    Command: 'command',
+    Finishing: 'finishing',
+    Approval: 'approval',
+    Failed: 'failed',
+    Unrevoked: 'unrevoked'
+} as const;
+export type SlackSetupPhase = typeof SlackSetupPhase[keyof typeof SlackSetupPhase];
+
 
 /**
  * 
@@ -29044,6 +29111,12 @@ export interface SlackStatusDto {
     botName: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof SlackStatusDto
+     */
+    botUserId: string | null;
+    /**
+     * 
      * @type {SlackStatusDtoOwner}
      * @memberof SlackStatusDto
      */
@@ -29060,6 +29133,12 @@ export interface SlackStatusDto {
      * @memberof SlackStatusDto
      */
     createAppUrl: string;
+    /**
+     * 
+     * @type {SlackSetup}
+     * @memberof SlackStatusDto
+     */
+    setup: SlackSetup | null;
 }
 
 

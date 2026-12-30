@@ -3,7 +3,7 @@ import { NumberedSteps } from '../components/numbered-steps';
 import { Button } from '../components/ui/button';
 import { OWN_APP_TOKEN_GUIDE, OWN_BOT_TOKEN_GUIDE } from './slack-guides';
 import { appPageOf, TOKENS_FORM_SLOT, useSlackTokens } from './slack-tokens';
-import { tokenStepState, TokenStep, WayFoot, WayHeading } from './slack-way';
+import { TokenStep, tokenStepState, WayFoot, WayHeading } from './slack-way';
 
 /** An app that stands in Slack already: its two tokens, checked before anything is kept. */
 export function SlackOwnApp({
@@ -20,6 +20,7 @@ export function SlackOwnApp({
 }): React.JSX.Element {
   const entry = useSlackTokens(api, onConnected);
   const { refusal } = entry;
+  const its = onNewApp === undefined ? 'the' : 'its';
   const elsewhere = refusal?.code === 'SLACK_CONNECTED_ELSEWHERE';
   return (
     <form
@@ -38,7 +39,7 @@ export function SlackOwnApp({
         <TokenStep
           number={1}
           kind="bot"
-          title="Copy its bot token"
+          title={`Copy ${its} bot token`}
           hint="Open the app in Slack. The token stands on Install App."
           guide={OWN_BOT_TOKEN_GUIDE}
           state={tokenStepState('bot', entry)}
@@ -55,7 +56,7 @@ export function SlackOwnApp({
         <TokenStep
           number={2}
           kind="app"
-          title="Copy its app token"
+          title={`Copy ${its} app token`}
           hint="On Basic Information, under App-Level Tokens. None there? Generate one with the scope connections:write."
           guide={OWN_APP_TOKEN_GUIDE}
           state={tokenStepState('app', entry)}

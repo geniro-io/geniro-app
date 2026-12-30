@@ -32,6 +32,7 @@ import {
   type CallMessageChannel,
   CallMessageChannelContext,
 } from './call-message-box';
+import { dropQueuedEdits } from './queued-edits';
 import {
   readStoredQueueState,
   writeStoredQueueState,
@@ -180,6 +181,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   forgetCallDrafts('run-1');
+  dropQueuedEdits();
   vi.useRealTimers();
 });
 
@@ -702,6 +704,68 @@ describe('messaging a call’s callee directly', () => {
     ).toBe(
       '1 message queued — the next goes out as soon as you save or cancel your edit',
     );
+
+    act(() =>
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Save')!
+        .click(),
+    );
+    await flush();
+    expect(send.mock.calls.map(([, text]) => text)).toEqual([
+      'first',
+      'second, reworded',
+    ]);
+  });
+
+  it('keeps the words typed into the editor of a waiting message through a fold and a reload, and sends nothing old', async () => {
+    let release!: () => void;
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockResolvedValue(undefined);
+    const element = <Harness block={blockOf()} send={send} />;
+    render(element);
+    openBox();
+    await pressEnter(type('first'));
+    await pressEnter(type('second'));
+    await flush();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Edit queued message 2"]',
+        )!
+        .click(),
+    );
+    const editor = (): HTMLTextAreaElement | null =>
+      container.querySelector('[data-slot="queued-rows"] textarea');
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(editor(), 'second, reworded');
+      editor()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    toggleCard();
+    expect(editor()).toBeNull();
+    await act(async () => release());
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    toggleCard();
+    await flush();
+    expect(editor()?.value).toBe('second, reworded');
+
+    dropQueuedEdits();
+    reload(element);
+    await flush();
+    expect(editor()?.value).toBe('second, reworded');
+    expect(send).toHaveBeenCalledTimes(1);
 
     act(() =>
       [...container.querySelectorAll('button')]

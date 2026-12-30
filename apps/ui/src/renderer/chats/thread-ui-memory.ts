@@ -14,6 +14,7 @@ import { forgetStoredComposerDrafts } from './composer-draft-store';
 import { forgetGoalDrafts } from './goal-drafts';
 import { forgetKeptPressesOf } from './kept-presses';
 import { forgetQuestionDrafts } from './question-draft';
+import { forgetQueuedEdits } from './queued-edits';
 import { forgetReviewMemory } from './review-memory';
 import { forgetViewed } from './review-viewed';
 import { forgetHeldNotes } from './thread-notes-held';
@@ -201,6 +202,7 @@ export function forgetThread(runId: string): void {
   forgetViewed(runId);
   forgetStoredComposerDrafts(runId);
   forgetCallDrafts(runId);
+  forgetQueuedEdits(runId);
   forgetGoalDrafts(runId);
   forgetKeptPressesOf(runId);
   forgetArtifactAnswers(runId);

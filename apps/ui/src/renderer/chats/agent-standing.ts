@@ -39,6 +39,8 @@ export interface AgentStanding {
   since: number | null;
   /** {@link what} names agents alone; a command there can run to many lines. */
   namesAgentsOnly?: true;
+  /** Its turn is over and all it has out is commands it left running. */
+  leftRunning?: true;
 }
 
 const counted = (count: number | null, noun: string): string =>
@@ -112,8 +114,14 @@ export function agentStanding({
       since,
     };
   }
+  const turnOver = status === 'completed';
+  // Beside a real wait, a command a finished turn left running is not one.
+  const awaited =
+    turnOver && waits.some(({ kind }) => kind !== 'commands')
+      ? waits.filter(({ kind }) => kind !== 'commands')
+      : waits;
   const first = WAIT_ORDER.find((kind) =>
-    waits.some((wait) => wait.kind === kind),
+    awaited.some((wait) => wait.kind === kind),
   );
   if (first === undefined) {
     return {
@@ -125,7 +133,7 @@ export function agentStanding({
     };
   }
   const countOf = (kind: AgentWait['kind']): number =>
-    waits
+    awaited
       .filter((wait) => wait.kind === kind)
       .reduce((sum, wait) => sum + (wait.count ?? 1), 0);
   const shown: RunStatusKind =
@@ -136,7 +144,7 @@ export function agentStanding({
         : first === 'monitor'
           ? 'monitoring'
           : 'held';
-  const named = waits
+  const named = awaited
     .filter(
       ({ kind, names }) =>
         kind !== first || names !== undefined || !SAID_IN_WORDS.has(kind),
@@ -151,13 +159,15 @@ export function agentStanding({
       commands: first === 'commands' ? countOf(first) : 0,
       monitors: first === 'monitor' ? countOf(first) : 0,
       waitsFor: WAIT_PHRASE[first] ?? null,
+      turnOver,
     }),
     waiting: true,
     what: named.length === 0 ? null : [...new Set(named)].join(', '),
     since,
-    ...(waits.every(({ kind }) => kind === 'call')
+    ...(awaited.every(({ kind }) => kind === 'call')
       ? { namesAgentsOnly: true as const }
       : {}),
+    ...(turnOver && first === 'commands' ? { leftRunning: true as const } : {}),
   };
 }
 
@@ -415,12 +425,15 @@ export function isStandingLive(standing: AgentStanding): boolean {
   return !isSettledRunStatus(standing.status);
 }
 
+const LEFT_RUNNING_WORD = 'with commands running';
+
 /** The word a list of agents counts each standing under, in the order it says them. */
 const COUNT_WORDS: readonly (readonly [string, readonly RunStatusKind[]])[] = [
   ['working', ['running', 'pending']],
   ['need your answer', ['needs-input']],
   ['stalled', ['stalled']],
   ['waiting', ['held', 'monitoring']],
+  [LEFT_RUNNING_WORD, []],
   ['queued', ['queued']],
   ['done', ['completed']],
   ['failed', ['failed']],
@@ -432,7 +445,9 @@ export function standingsSummary(standings: readonly AgentStanding[]): string {
   return COUNT_WORDS.map(
     ([word, statuses]) =>
       [
-        standings.filter(({ status }) => statuses.includes(status)).length,
+        standings.filter(({ status, leftRunning }) =>
+          leftRunning ? word === LEFT_RUNNING_WORD : statuses.includes(status),
+        ).length,
         word,
       ] as const,
   )

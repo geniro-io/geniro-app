@@ -362,22 +362,28 @@ describe('ChatHeader — on a phone', () => {
     expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull();
   });
 
-  it('says the state, the goals proven and the waiting count on its second line', () => {
+  it('keeps the waiting count in the header row beside ⋯, off the state line', () => {
     stubPhoneViewport();
     const el = render(
       <ChatHeader
         {...baseProps}
         status="needs-input"
+        onToggleDetails={() => undefined}
         proof={{ proven: 0, counted: 5, state: 'waiting', line: '' }}
         waiting={<span data-slot="waiting-node">2</span>}
       />,
     );
     const line = el.querySelector('[data-slot="chat-header-status-line"]')!;
+    const header = el.querySelector('[data-slot="chat-header"]')!;
+    const waiting = el.querySelector('[data-slot="waiting-node"]')!;
 
     expect(
       line.querySelector('[data-slot="chat-header-proof"]')!.textContent,
     ).toContain('0/5');
-    expect(el.querySelector('[data-slot="waiting-node"]')).not.toBeNull();
+    expect(waiting.parentElement).toBe(header);
+    expect(waiting.nextElementSibling?.getAttribute('data-slot')).toBe(
+      'chat-header-menu',
+    );
   });
 
   it.each([
@@ -386,6 +392,10 @@ describe('ChatHeader — on a phone', () => {
     [{ status: 'needs-input', awaiting: 'approval' }, 'Needs approval'],
     [{ status: 'held', waits: { commands: 1 } }, 'On a command'],
     [{ status: 'held', waits: { commands: 3 } }, 'On 3 commands'],
+    [
+      { status: 'held', waits: { commands: 3, turnOver: true } },
+      '3 commands running',
+    ],
     [{ status: 'held', waits: { commands: 3 }, deciding: true }, '3 commands'],
     [{ status: 'held', waits: { waitsFor: 'agents' } }, 'On agents'],
     [{ status: 'held', waits: { waitsFor: 'usage-limit' } }, 'Usage limit'],

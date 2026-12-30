@@ -444,7 +444,8 @@ function BackupTools({
           <McpDialogButton
             variant="chip"
             chipNamesItself={false}
-            title={`Connections — backup ${number}`}
+            title="Connections"
+            whose={`backup ${number}`}
             open={mcpOpen}
             onOpenChange={setMcpOpen}
             listing={withNodeSwitches(

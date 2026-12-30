@@ -157,6 +157,17 @@ describe('SignInsCard', () => {
     });
   });
 
+  it('starts no sign-in by itself for a Geniro server that signs out again after it was signed in here', () => {
+    vi.mocked(registryApi.signInMcpRegistryServer).mockClear();
+    draw([account, registry], controller());
+    act(() => logInButtons()[1]!.click());
+    draw([account], controller());
+    draw([account, registry], controller());
+
+    expect(logInButtons()).toHaveLength(2);
+    expect(registryApi.signInMcpRegistryServer).toHaveBeenCalledOnce();
+  });
+
   it('draws the running sign-in under its own row only', () => {
     const session = {
       id: 's1',

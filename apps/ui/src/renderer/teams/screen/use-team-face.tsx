@@ -176,7 +176,7 @@ export function useTeamFace({
     agentLabelOf,
     blockWarnings,
   } = issueParts;
-  const { improveButton, chatButton } = headerParts;
+  const { improveButton, chatButton, editButton } = headerParts;
   const {
     stageMembers,
     leadName,
@@ -335,16 +335,28 @@ export function useTeamFace({
   );
   const teamFace = (
     <div className="@container/team flex flex-col gap-[24px]">
-      {about === '' && !(narrow && activeSlug) ? null : (
+      {about === '' && narrow && !activeSlug ? null : (
         <div className="flex flex-col gap-[14px]">
-          {about === '' ? null : (
-            <div data-slot="team-description" className="max-w-[760px]">
-              <MarkdownContent
-                content={about}
-                className="text-[14px] leading-[22px] max-sm:text-[15px]"
-              />
-            </div>
-          )}
+          <div className="flex flex-col gap-[8px]">
+            {narrow ? null : (
+              <div className="flex max-w-[760px] min-w-0 items-start gap-[4px]">
+                <h2
+                  data-slot="team-name"
+                  className="m-0 min-w-0 text-[20px]/[28px] font-semibold wrap-anywhere text-foreground">
+                  {team.name}
+                </h2>
+                {activeSlug ? editButton : null}
+              </div>
+            )}
+            {about === '' ? null : (
+              <div data-slot="team-description" className="max-w-[760px]">
+                <MarkdownContent
+                  content={about}
+                  className="text-[14px] leading-[22px] max-sm:text-[15px]"
+                />
+              </div>
+            )}
+          </div>
           {narrow && activeSlug ? (
             <div
               data-slot="team-page-actions"

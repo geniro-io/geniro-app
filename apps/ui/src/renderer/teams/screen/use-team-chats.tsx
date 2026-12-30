@@ -3,7 +3,6 @@ import {
   Download,
   History,
   Link2Off,
-  Pencil,
   Trash2,
   Workflow,
 } from 'lucide-react';
@@ -130,12 +129,6 @@ export function useTeamChats({
     return [
       {
         items: [
-          {
-            value: 'rename',
-            label: basedOn === null ? 'Edit name and description' : 'Edit name',
-            icon: <Pencil />,
-            action: true,
-          },
           {
             value: 'versions',
             label: baseName === null ? 'Versions' : `Versions of ${baseName}`,

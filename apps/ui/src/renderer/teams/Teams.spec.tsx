@@ -5133,7 +5133,7 @@ describe('Teams — Edit team while the team cannot be written', () => {
     diskFile();
     await openBuilder();
     await startTurn();
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(nameField(), 'Renamed');
 
     expect(saveButton().disabled).toBe(true);
@@ -5153,7 +5153,7 @@ describe('Teams — Edit team while the team cannot be written', () => {
     const file = diskFile();
     await openBuilder();
     file.write(WITH_QA);
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(nameField(), 'Renamed');
     await press('Save');
 
@@ -5190,7 +5190,7 @@ describe('Teams — Edit team over a file saved elsewhere', () => {
     const file = diskFile();
     await openBuilder();
     file.write({ ...WITH_QA, description: 'Theirs' });
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(field('#team-name'), 'Renamed');
     await press('Save');
 
@@ -5214,7 +5214,7 @@ describe('Teams — Edit team over a file saved elsewhere', () => {
     const file = diskFile();
     await openBuilder();
     file.write({ ...EMPTY, name: 'Their name' });
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(field('#team-name'), 'Renamed');
     await press('Save');
     await pressInDialog('Reload');
@@ -5242,7 +5242,7 @@ describe('Teams — Edit team over a file saved elsewhere', () => {
       }
       return file.read();
     });
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(field('#team-name'), 'Renamed');
     await press('Save');
 
@@ -5895,7 +5895,7 @@ describe('Teams — a team based on another', () => {
       hash: 'saved-1',
     }));
     await openBuilder();
-    await menuRow('Edit name');
+    await press('Edit name');
     await type(document.querySelector('#team-name'), 'Web crew');
     await press('Save');
 
@@ -6275,5 +6275,64 @@ describe('Teams — a markdown description', () => {
 
     await type(box, 'Nothing like that');
     expect(container.querySelector('[data-slot="library-card"]')).toBeNull();
+  });
+});
+
+describe('Teams — the name over the description', () => {
+  const nameOf = (): HTMLElement | null =>
+    container.querySelector('[data-slot="team-name"]');
+  const pencil = (): HTMLButtonElement | null =>
+    document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Edit name and description"]',
+    );
+  const menuLabels = async (): Promise<string[]> => {
+    await press('Team actions');
+    return [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].map((option) => option.textContent?.trim() ?? '');
+  };
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('stands over the description with a pencil that opens both, with no menu row for it', async () => {
+    diskFile({ ...WITH_QA, description: 'Ships it.' });
+    await openBuilder();
+
+    expect(nameOf()?.textContent).toBe('Dev Team');
+    const row = nameOf()!.parentElement!;
+    expect(row.querySelector('button')).toBe(pencil());
+    expect(
+      row.compareDocumentPosition(
+        container.querySelector('[data-slot="team-description"]')!,
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(await menuLabels()).not.toContain('Edit name and description');
+  });
+
+  it('keeps the name and pencil when the team has no description', async () => {
+    diskFile(WITH_QA);
+    await openBuilder();
+
+    expect(nameOf()?.textContent).toBe('Dev Team');
+    await press('Edit name and description');
+    expect(
+      document.querySelector<HTMLTextAreaElement>('#team-description'),
+    ).not.toBeNull();
+  });
+
+  it('puts the pencil in a phone’s header and leaves the name to it', async () => {
+    stubPhoneViewport();
+    diskFile({ ...WITH_QA, description: 'Ships it.' });
+    await openBuilder();
+
+    expect(nameOf()).toBeNull();
+    expect(pencil()).not.toBeNull();
+    expect(pencil()!.closest('header')).not.toBeNull();
   });
 });

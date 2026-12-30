@@ -26738,6 +26738,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',

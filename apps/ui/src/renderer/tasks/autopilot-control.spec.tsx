@@ -373,21 +373,37 @@ describe('AutopilotControl', () => {
     expect(text).toContain('1 more in review');
   });
 
-  it('promises no start while the autopilot is off', () => {
+  it('promises no start while the autopilot is off, and still names what a task waits for', () => {
     openPanel(
       control(
         { autopilotEnabled: false },
         {
           queue: {
             enabled: false,
-            queued: [queuedCard('ORB-2', 'Import customers')],
+            queued: [
+              queuedCard('ORB-2', 'Import customers'),
+              queuedCard('ORB-3', 'Publish prices'),
+            ],
           },
+          startsAfter: (id) => (id === 'task-ORB-3' ? ['ORB-1'] : []),
         },
       ),
     );
 
     expect(panelText()).toContain('Import customers');
     expect(panelText()).toContain('nothing starts by itself');
+    expect(
+      document.body.querySelector('[title="Publish prices"]')?.textContent,
+    ).toContain('ORB-3 · Waits for ORB-1');
+  });
+
+  it('says that the waiting tasks are still being read, never that there are none', () => {
+    openPanel(control({ autopilotEnabled: true }));
+
+    expect(
+      document.body.querySelector('[role="status"]')?.textContent,
+    ).toContain('Loading the waiting tasks');
+    expect(panelText()).not.toContain('No tasks are waiting');
   });
 
   describe('the queue figures and the fix', () => {

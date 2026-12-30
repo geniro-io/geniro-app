@@ -285,6 +285,9 @@ export interface BoardApi {
    * reason. A project whose queue was not read is left out.
    */
   queues: ReadonlyMap<string, ProjectQueueReading>;
+  /** Why the newest read of a project's queue failed, by its id. */
+  queueFailures: ReadonlyMap<string, string>;
+  retryQueue: (projectId: string) => void;
   /** A read is under way, or the board has not answered yet. */
   loading: boolean;
   /** The last failure, in the daemon's own words, until it is dismissed. */
@@ -402,7 +405,11 @@ export function useBoard(
   const [reading, setReading] = useState(false);
   const [tasksError, setTasksError] = useState<string | null>(null);
   const tasks = heldCards ?? NO_TASKS;
-  const queues = useProjectQueues(
+  const {
+    queues,
+    failures: queueFailures,
+    retry: retryQueue,
+  } = useProjectQueues(
     apis,
     client,
     projects.map((project) => project.id),
@@ -1292,6 +1299,8 @@ export function useBoard(
     tasksError,
     tasks,
     queues,
+    queueFailures,
+    retryQueue,
     loading:
       reading || (apis !== null && heldCards === null && tasksError === null),
     error: failure?.message ?? null,

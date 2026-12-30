@@ -912,6 +912,8 @@ export function Tasks({
         project={picked}
         defaultOpen={autopilotOf === picked.id}
         queue={queue}
+        queueError={board.queueFailures.get(picked.id) ?? null}
+        onRetryQueue={() => board.retryQueue(picked.id)}
         startsAfter={startsAfter}
         onOpenTask={openTask}
         onChooseAgent={(taskId) => {

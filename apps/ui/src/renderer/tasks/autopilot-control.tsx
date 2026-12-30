@@ -133,6 +133,9 @@ export interface AutopilotControlProps {
   agents?: readonly SavedAgentWire[];
   /** What the daemon says runs and waits; null while unread. */
   queue?: ProjectQueueDto | null;
+  /** Why that read failed. */
+  queueError?: string | null;
+  onRetryQueue?: () => void;
   /** The names of the unfinished tasks a task waits for. */
   startsAfter?: (taskId: string) => readonly string[];
   onOpenTask?: (taskId: string) => void;
@@ -270,6 +273,8 @@ function AutopilotPanel({
   teams = [],
   agents = [],
   queue = null,
+  queueError = null,
+  onRetryQueue,
   startsAfter = () => [],
   onOpenTask,
   onOpenProjectSettings,
@@ -355,16 +360,16 @@ function AutopilotPanel({
           ) : null}
         </div>
       )}
-      {queue === null ? null : (
-        <AutopilotQueue
-          queue={queue}
-          paused={paused}
-          closed={closed}
-          startsAfter={startsAfter}
-          onOpenTask={closing(onOpenTask)}
-          onChooseAgent={closing(onChooseAgent)}
-        />
-      )}
+      <AutopilotQueue
+        queue={queue}
+        error={queueError}
+        onRetry={onRetryQueue}
+        paused={paused}
+        closed={closed}
+        startsAfter={startsAfter}
+        onOpenTask={closing(onOpenTask)}
+        onChooseAgent={closing(onChooseAgent)}
+      />
     </div>
   );
 }

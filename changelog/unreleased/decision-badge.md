@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- On a phone the working spinner in the chat list is as large as the other status icons and stands level with the chat's title, and the list no longer shifts when a chat starts or stops working
+- The chat list no longer shifts when a chat starts or stops working, and on a phone its working spinner is as large as the other status icons

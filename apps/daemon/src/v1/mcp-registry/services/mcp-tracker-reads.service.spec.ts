@@ -203,7 +203,9 @@ describe('McpTrackerReadsService', () => {
     await expect(reading).rejects.toMatchObject({ code: 'TRACKER_NO_ANSWER' });
 
     disabled.resolve([]);
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
     await expect(one(LIST)).rejects.toMatchObject({
       code: 'TRACKER_NO_ANSWER',
     });

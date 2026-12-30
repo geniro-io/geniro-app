@@ -2952,7 +2952,7 @@ describe('tasks linked to Linear or Jira', () => {
       );
     const asked = (): string[] =>
       mocks.refreshTrackerCards.mock.lastCall?.[0].refreshCardsRequestDto
-        .taskIds;
+        .taskIds as string[];
     await refresh();
     const first = asked();
     expect(first).toHaveLength(50);
@@ -2984,7 +2984,7 @@ describe('tasks linked to Linear or Jira', () => {
 
   it('opens the board of a daemon that knows no linked tasks', async () => {
     const without = <T extends object>(row: T, key: keyof T): T =>
-      JSON.parse(JSON.stringify({ ...row, [key]: undefined }));
+      JSON.parse(JSON.stringify({ ...row, [key]: undefined })) as T;
     mocks.reconcileTasks.mockResolvedValue([without(card(), 'tracker')]);
     mocks.listTaskViews.mockResolvedValue([
       {

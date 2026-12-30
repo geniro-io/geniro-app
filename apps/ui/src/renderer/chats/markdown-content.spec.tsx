@@ -549,7 +549,7 @@ describe('MarkdownContent of a text written outside this Mac', () => {
   );
 
   it('loads no picture and offers no local file or app address, and keeps https links', () => {
-    const load = vi.fn(() => new Promise<never>(() => undefined));
+    const load = vi.fn(() => Promise.withResolvers<string>().promise);
     const picture = '![shot](/tmp/shots/a.png)';
     render(withLoader(load, <MarkdownContent content={picture} />));
     expect(load).toHaveBeenCalledOnce();

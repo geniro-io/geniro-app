@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import {
   afterAllDaemon,
   beforeAllDaemon,
-  type BootedDaemon,
   bootDaemon,
+  type BootedDaemon,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import { writePullRequestAgent } from './__tests__/pull-request-agent';

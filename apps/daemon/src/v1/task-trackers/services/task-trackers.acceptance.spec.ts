@@ -858,7 +858,7 @@ describe('issues of a tracker on the board', () => {
         await runs.create({
           taskId,
           taskInstructions: told(key),
-        } as Partial<Run>)
+        })
       ).id;
     const earlier = await runOf(mine.id, 'ENG-142');
     const latest = await runOf(mine.id, 'ENG-142');

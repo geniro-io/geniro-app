@@ -82,7 +82,8 @@ const ticked = (): (string | undefined)[] =>
   ].map((node) => /ENG-\d+/.exec(node.textContent ?? '')?.[0]);
 
 const sent = (): string[] =>
-  api.takeTrackerIssues.mock.lastCall?.[0].takeIssuesRequestDto.issueIds;
+  api.takeTrackerIssues.mock.lastCall?.[0].takeIssuesRequestDto
+    .issueIds as string[];
 
 const settle = (): Promise<void> => act(async () => undefined);
 

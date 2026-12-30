@@ -23,9 +23,9 @@ import {
   answeredError,
   authRefusal,
   connectionProblem,
-  wordlessProblem,
   gotNoAnswer,
   mayBeNetwork,
+  wordlessProblem,
 } from '../utils/connection-problem';
 import { maskIn, maskOf } from '../utils/mask-server-secrets';
 import { cancelOpenMcpTasks, mcpTasksExtension } from '../utils/mcp-task-call';

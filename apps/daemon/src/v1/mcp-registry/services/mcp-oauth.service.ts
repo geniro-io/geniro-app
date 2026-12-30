@@ -785,8 +785,12 @@ export class McpOAuthService {
         'The sign-in expired — sign in again',
       );
     }
+    const unwanted = new DOMException(
+      'nobody waits for this renewal',
+      'AbortError',
+    );
     if (!stillWanted()) {
-      throw new DOMException('nobody waits for this renewal', 'AbortError');
+      throw unwanted;
     }
     const client = bundle.client;
     let renewed: McpOAuthTokens;
@@ -794,6 +798,9 @@ export class McpOAuthService {
     try {
       const issuer = client.issuer ?? new URL(tokens.resource).origin;
       const metadata = await discoverAuthorizationServerMetadata(issuer);
+      if (!stillWanted()) {
+        throw unwanted;
+      }
       const next = await refreshAuthorization(metadata?.issuer ?? issuer, {
         metadata,
         clientInformation: clientInformationOf(client),
@@ -804,6 +811,9 @@ export class McpOAuthService {
       renewed = tokensOf(next, tokens.resource, tokens.refreshToken);
       kept = await this.keepRenewal(id, bundle, tokens.accessToken, renewed);
     } catch (error) {
+      if (error === unwanted) {
+        throw error;
+      }
       const final = oauthErrorIs(
         error,
         OAuthErrorCode.InvalidGrant,

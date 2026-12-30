@@ -1428,11 +1428,13 @@ describe('McpOAuthService sign-in', () => {
   });
 
   it.each([
-    ['nobody else waits for it', false, 0],
-    ['a turn waits for it too', true, 1],
+    ['at once, nobody else waits for it', false, false, 0],
+    ['at once, a turn waits for it too', false, true, 1],
+    ['while the metadata was read, nobody else waits for it', true, false, 0],
+    ['while the metadata was read, a turn waits for it too', true, true, 1],
   ])(
     'a press that ended before its renewal went out: %s',
-    async (_, joined, refreshes) => {
+    async (_, atMetadata, joined, refreshes) => {
       await putRemote(h, fake, 'remote-tools');
       fake.options.expiresIn = 1;
       await signIn(h, 'remote-tools');
@@ -1447,16 +1449,34 @@ describe('McpOAuthService sign-in', () => {
       }
       fake.forgetRequests();
       const press = new AbortController();
+      const metadata = Promise.withResolvers<void>();
+      const asked = Promise.withResolvers<void>();
+      const served = globalThis.fetch;
+      vi.stubGlobal(
+        'fetch',
+        async (input: string | URL | Request, init?: RequestInit) => {
+          const answer = await served(input, init);
+          if (String(input).includes('/.well-known/')) {
+            asked.resolve();
+            await metadata.promise;
+          }
+          return answer;
+        },
+      );
       const reading = h.oauth.accessToken(
         'global/remote-tools',
         server,
         held,
         press.signal,
       );
+      if (atMetadata) {
+        await asked.promise;
+      }
+      press.abort();
       const turn = joined
         ? h.oauth.accessToken('global/remote-tools', server, held)
         : null;
-      press.abort();
+      metadata.resolve();
 
       await (joined
         ? expect(turn).resolves.toEqual(expect.any(String))

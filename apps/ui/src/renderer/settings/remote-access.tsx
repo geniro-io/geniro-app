@@ -7,7 +7,7 @@ import {
   pairKeyUrl,
   type RemoteAccessState,
 } from '../../shared/remote';
-import { formatAgo } from '../chats/relative-time';
+import { formatAgo, formatDayAndClock } from '../chats/relative-time';
 import { clockOf } from '../clock';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ConfirmDialog } from '../components/confirm-dialog';
@@ -99,13 +99,6 @@ function answered<T>(call: Promise<T>): Promise<T> {
 /** The six digits as the screen shows them: "482 913". */
 function formatPairingCode(code: string): string {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
-}
-
-function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-  });
 }
 
 /** An address without its scheme, as one types it. */
@@ -456,7 +449,7 @@ function DeviceRow({
         </RowText>
         <RowText className="block text-[12.5px] text-muted-foreground max-sm:text-[13px]">
           {here ? 'This device' : `Used ${formatAgo(device.lastSeenAt)}`}
-          {` · paired ${shortDate(device.pairedAt)}`}
+          {` · paired ${formatDayAndClock(device.pairedAt)}`}
         </RowText>
       </div>
       <ConfirmActionButton
@@ -490,6 +483,7 @@ function RemoveOldDevices({
     <ConfirmActionButton
       variant="ghost"
       title="Remove the devices nobody has used for a week."
+      subject={devices.map(({ id }) => id).join()}
       question={`Remove ${count} old ${count === 1 ? 'device' : 'devices'}?`}
       description={
         <>

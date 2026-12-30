@@ -7,6 +7,7 @@ import {
   REMOTE_ROUTE_SESSION,
 } from '../../shared/remote';
 import {
+  answerSameDevice,
   isRemoteRuntime,
   macAnswers,
   readPairing,
@@ -197,6 +198,52 @@ describe('submitPairing', () => {
     const result = await submitPairing({ code: '123456' });
     expect(result.ok).toBe(false);
     expect((result as { message: string }).message.length).toBeGreaterThan(0);
+  });
+});
+
+describe('a Mac that stops answering while a phone pairs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['the key', () => submitPairing({ key: 'scanned' })],
+    ['which device this is', () => answerSameDevice('one')],
+  ])('is not waited for without end: %s', async (_name, ask) => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('timed out', 'TimeoutError')),
+            );
+          }),
+      ),
+    );
+
+    const answer = ask();
+    deadline.abort();
+
+    expect((await answer).ok).toBe(false);
+  });
+
+  it.each([
+    [409, true],
+    [500, false],
+  ])('after a %s, picking is over: %s', async (status, final) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonResponse(status, { message: 'No.' })),
+    );
+    expect(await answerSameDevice('one')).toEqual({
+      ok: false,
+      final,
+      message: 'No.',
+    });
   });
 });
 

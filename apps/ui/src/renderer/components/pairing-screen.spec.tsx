@@ -323,6 +323,29 @@ describe('PairingScreen — a scanned code', () => {
     expect(onPaired).toHaveBeenCalledOnce();
   });
 
+  it('takes no answer to a scan that a newer one replaced', async () => {
+    const { promise, resolve } = Promise.withResolvers<{
+      ok: true;
+      similar: [];
+    }>();
+    submitPairingMock.mockReturnValueOnce(promise);
+    submitPairingMock.mockReturnValueOnce(Promise.withResolvers().promise);
+    const onPaired = vi.fn();
+    for (const key of ['first', 'second']) {
+      act(() => {
+        root.render(
+          <PairingScreen key={key} onPaired={onPaired} scannedKey={key} />,
+        );
+      });
+    }
+
+    resolve({ ok: true, similar: [] });
+    await settle();
+
+    expect(submitPairingMock).toHaveBeenCalledTimes(2);
+    expect(onPaired).not.toHaveBeenCalled();
+  });
+
   it('asks for the number with the reason once the code no longer works', async () => {
     submitPairingMock.mockResolvedValue({ ok: false, message: 'Used.' });
     const onPaired = vi.fn();
@@ -337,10 +360,10 @@ describe('PairingScreen — a scanned code', () => {
 });
 
 describe('PairingScreen — which device this is', () => {
-  const device = (id: string) => ({
+  const device = (id: string, pairedAt = '2026-12-01T10:00:00.000Z') => ({
     id,
     label: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)',
-    pairedAt: '2026-12-01T10:00:00.000Z',
+    pairedAt,
     lastSeenAt: '2026-12-24T10:00:00.000Z',
   });
   const buttons = (): HTMLButtonElement[] => [
@@ -352,10 +375,32 @@ describe('PairingScreen — which device this is', () => {
     onPaired.mockReset();
     submitPairingMock.mockResolvedValue({
       ok: true,
-      similar: [device('one'), device('two')],
+      similar: [device('one'), device('two', '2026-12-01T10:01:00.000Z')],
     });
     render(onPaired, 'scanned-key');
     await act(async () => undefined);
+  });
+
+  it('tells two phones paired on one day apart', () => {
+    const [one, two] = buttons().map((button) => button.textContent);
+    expect(one).not.toBe(two);
+  });
+
+  it('offers none of the phones that read the same, and opens the app when that is all of them', async () => {
+    const twins = [device('three'), device('four')];
+    const show = async (similar: object[]): Promise<void> => {
+      submitPairingMock.mockResolvedValue({ ok: true, similar });
+      act(() => root.render(null));
+      render(onPaired, 'scanned-key');
+      await act(async () => undefined);
+    };
+
+    await show([...twins, device('two', '2026-12-01T10:01:00.000Z')]);
+    expect(buttons()).toHaveLength(2);
+    expect(onPaired).not.toHaveBeenCalled();
+
+    await show(twins);
+    expect(onPaired).toHaveBeenCalledOnce();
   });
 
   it('asks before the app opens, and opens it as the picked device', async () => {

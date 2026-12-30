@@ -128,6 +128,11 @@ export class RemoteAccess {
             : null;
         },
         events: this.events,
+        onError: (message, error) => {
+          void reportMainLog(options.daemonHandle(), 'warn', message, {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        },
         ...options.gatewayOverrides,
       });
   }
@@ -260,12 +265,12 @@ export class RemoteAccess {
     return this.revokeDevices([deviceId]);
   }
 
-  /** Revokes those of the named devices that are still unused: one that came back since is kept. */
+  /** Revokes those of the named devices that are still unused: one that came back since, or is connected now, is kept. */
   removeOldDevices(deviceIds: readonly string[]): RemoteAccessState {
     return this.revokeDevices(
-      this.deviceRegistry
-        .list()
-        .filter(
+      this.gateway
+        .state()
+        .devices.filter(
           (device) =>
             deviceIds.includes(device.id) && isOldRemoteDevice(device),
         )
@@ -274,8 +279,8 @@ export class RemoteAccess {
   }
 
   private revokeDevices(deviceIds: readonly string[]): RemoteAccessState {
+    this.deviceRegistry.revoke(deviceIds);
     for (const deviceId of deviceIds) {
-      this.deviceRegistry.revoke(deviceId);
       this.gateway.disconnectDevice(deviceId);
     }
     this.pairing.rotate();

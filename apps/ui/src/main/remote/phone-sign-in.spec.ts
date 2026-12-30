@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import { connect as netConnect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -7,6 +14,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  isOldRemoteDevice,
   REMOTE_CSRF_HEADER,
   REMOTE_DEVICE_OLD_AFTER_MS,
   REMOTE_ROUTE_BRIDGE,
@@ -14,6 +22,7 @@ import {
   REMOTE_ROUTE_PAIR,
   REMOTE_ROUTE_PAIR_DEVICE,
   REMOTE_ROUTE_SESSION,
+  REMOTE_SESSION_COOKIE,
   type RemotePairedState,
   type RemoteTunnelState,
   TUNNEL_OFF,
@@ -119,6 +128,31 @@ class Mac {
     return (daemon.address() as { port: number }).port;
   }
 
+  /** Until the returned call, the device list can be read and not written. */
+  refuseWrites(): () => void {
+    const tmp = `${this.filePath}.tmp`;
+    mkdirSync(tmp);
+    return () => rmSync(tmp, { recursive: true });
+  }
+
+  /** Puts a file in place with one device of an older version, last used `ago`. */
+  seed(token: string, ago: number): void {
+    const usedAt = new Date(Date.now() - ago).toISOString();
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    writeFileSync(
+      this.filePath,
+      JSON.stringify([
+        {
+          id: token,
+          tokenHash,
+          label: IPHONE,
+          pairedAt: usedAt,
+          lastSeenAt: usedAt,
+        },
+      ]),
+    );
+  }
+
   get key(): string {
     return this.access.state().pairingKey!;
   }
@@ -212,7 +246,7 @@ class Phone {
   socket(
     host: string,
     cookie = this.cookieOn(host),
-  ): Promise<{ closed: Promise<void> } | null> {
+  ): Promise<{ closed: Promise<void>; close: () => void } | null> {
     return new Promise((resolve) => {
       const socket = netConnect(this.mac.port, '127.0.0.1', () => {
         socket.write(
@@ -237,7 +271,9 @@ class Phone {
         });
       });
       socket.on('error', () => undefined);
-      socket.once('data', () => resolve({ closed }));
+      socket.once('data', () =>
+        resolve({ closed, close: () => socket.destroy() }),
+      );
     });
   }
 
@@ -361,6 +397,17 @@ describe('what does not let a phone in', () => {
     expect((await phone.send(closed, REMOTE_ROUTE_SESSION)).status).toBe(403);
   });
 
+  it('knows the phone again when the same public address opens once more, until it is removed', async () => {
+    mac.link = LINKS[0]!;
+    const { deviceId } = await phone.pair(mac.link, { key: mac.key });
+    mac.link = null;
+    mac.link = LINKS[0]!;
+    expect(await phone.waysIn(mac.link)).toEqual(EVERY_WAY);
+
+    mac.access.revokeDevice(deviceId!);
+    expect(await phone.waysIn(mac.link)).toEqual([]);
+  });
+
   it('pairs nobody on a public name that is not the link open now, and spends neither the key nor the number', async () => {
     mac.link = LINKS[0]!;
     const { key, code } = mac;
@@ -419,6 +466,131 @@ describe('the question which device it is', () => {
     expect((await old.isDevice(HOME, lateId)).status).toBe(409);
     expect((await new Phone(mac).isDevice(HOME, oldId)).status).toBe(401);
     expect(rows()).toBe(5);
+  });
+});
+
+describe('two phones asked at the same time', () => {
+  it('are never offered each other, and each answer moves its own phone alone', async () => {
+    const { deviceId: known } = await phone.pair(HOME, { key: mac.key });
+    const [first, second] = [new Phone(mac), new Phone(mac)];
+    const { deviceId: firstId } = await first.pair(HOME, { key: mac.key });
+    const { similar } = await second.pair(HOME, { key: mac.key });
+    expect(similar.map(({ id }) => id)).toEqual([known]);
+
+    expect((await second.isDevice(HOME, known)).status).toBe(200);
+    expect((await second.isDevice(HOME, firstId)).status).toBe(409);
+    expect((await first.isDevice(HOME, null)).status).toBe(200);
+
+    const ids = mac.access.state().devices.map(({ id }) => id);
+    expect(ids.sort()).toEqual([known, firstId].sort());
+    expect(await first.waysIn(HOME)).toEqual(EVERY_WAY);
+  });
+
+  it('are told the answer they gave when its reply was lost, and the question again when they scan again', async () => {
+    const { deviceId: known } = await phone.pair(HOME, { key: mac.key });
+    const next = new Phone(mac);
+    await next.pair(HOME, { key: mac.key });
+    const again = await next.pair(HOME, { key: mac.key });
+    expect(again.similar.map(({ id }) => id)).toEqual([known]);
+
+    await next.isDevice(HOME, known);
+    const repeated = await next.isDevice(HOME, known);
+
+    expect(repeated.status).toBe(200);
+    expect(JSON.parse(repeated.body)).toEqual({
+      paired: true,
+      deviceId: known,
+    });
+    expect(mac.access.state().devices).toHaveLength(1);
+  });
+});
+
+describe('a device in use', () => {
+  const TOKEN = 'old-phone';
+  const COOKIE = `${REMOTE_SESSION_COOKIE}=${TOKEN}`;
+  const LONG_AGO = REMOTE_DEVICE_OLD_AFTER_MS + 60_000;
+  const removeOld = (): number =>
+    mac.access.removeOldDevices([TOKEN]).devices.length;
+
+  it.each([
+    [
+      'a request to the daemon',
+      () => phone.send(HOME, '/v1/chats', undefined, COOKIE),
+    ],
+    ['a live connection', () => phone.socket(HOME, COOKIE)],
+  ])('is not old after %s', async (_name, use) => {
+    mac.seed(TOKEN, LONG_AGO);
+    await use();
+    expect(removeOld()).toBe(1);
+  });
+
+  it('is not old while a connection from long ago is open, nor right after it closed', async () => {
+    mac.seed(TOKEN, LONG_AGO);
+    const open = await phone.socket(HOME, COOKIE);
+    mac.seed(TOKEN, LONG_AGO);
+    expect(removeOld()).toBe(1);
+
+    open!.close();
+    await vi.waitFor(() =>
+      expect(isOldRemoteDevice(mac.registry.list()[0]!)).toBe(false),
+    );
+  });
+});
+
+describe('a device list that cannot be written', () => {
+  const TOKEN = 'old-phone';
+  const COOKIE = `${REMOTE_SESSION_COOKIE}=${TOKEN}`;
+
+  it('refuses a sign-in it cannot bind to its address, on every way in, and lets it in later', async () => {
+    mac.seed(TOKEN, 0);
+    const allowWrites = mac.refuseWrites();
+
+    const session = await phone.send(
+      HOME,
+      REMOTE_ROUTE_SESSION,
+      undefined,
+      COOKIE,
+    );
+    expect(session.status).toBe(500);
+    expect(await phone.socket(HOME, COOKIE)).toBeNull();
+
+    allowWrites();
+    expect(await phone.waysIn(HOME, COOKIE)).toEqual(EVERY_WAY);
+  });
+
+  it('lets a bound phone in though its use cannot be written down', async () => {
+    await phone.pair(HOME, { key: mac.key });
+    const now = Date.now();
+    vi.spyOn(Date.prototype, 'toISOString').mockReturnValue(
+      new Date(now + 3_600_000).toJSON(),
+    );
+    mac.refuseWrites();
+    expect(await phone.waysIn(HOME)).toEqual(EVERY_WAY);
+  });
+
+  it('keeps the question open until its answer is saved', async () => {
+    const { deviceId: known } = await phone.pair(HOME, { key: mac.key });
+    const next = new Phone(mac);
+    await next.pair(HOME, { key: mac.key });
+    const allowWrites = mac.refuseWrites();
+    expect((await next.isDevice(HOME, known)).status).toBe(500);
+
+    allowWrites();
+    expect((await next.isDevice(HOME, known)).status).toBe(200);
+    expect(mac.access.state().devices).toHaveLength(1);
+  });
+
+  it('removes and disconnects nobody', async () => {
+    const { deviceId } = await phone.pair(HOME, { key: mac.key });
+    const open = await phone.socket(HOME);
+    const closed = vi.fn();
+    void open!.closed.then(closed);
+    mac.refuseWrites();
+
+    expect(() => mac.access.revokeDevice(deviceId!)).toThrow();
+
+    expect(await phone.waysIn(HOME)).toEqual(EVERY_WAY);
+    expect(closed).not.toHaveBeenCalled();
   });
 });
 

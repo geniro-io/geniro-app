@@ -103,6 +103,7 @@ export function startRenderer(): void {
       : parsePluginPictureHash(window.location.hash);
 
     let pairingShown = false;
+    let signedIn = false;
 
     function showPairing(): void {
       pairingShown = true;
@@ -113,7 +114,10 @@ export function startRenderer(): void {
           <ErrorBoundary>
             <PairingScreen
               key={key ?? 'number'}
-              onPaired={renderApp}
+              onPaired={() => {
+                signedIn = true;
+                renderApp();
+              }}
               scannedKey={key}
             />
           </ErrorBoundary>
@@ -168,13 +172,20 @@ export function startRenderer(): void {
       // already let in before it can show anything else. A Mac that gives no
       // answer signs nobody out: the app says so and keeps trying, and hears
       // from the event stream if this browser turns out not to be paired.
-      onRemotePairingLost(showPairing);
+      onRemotePairingLost(() => {
+        signedIn = false;
+        showPairing();
+      });
       // Scanned while this address is open already, the code changes the
-      // fragment alone and loads nothing.
+      // fragment alone and loads nothing. One that comes before the Mac said
+      // whether this browser is signed in waits for that answer.
       window.addEventListener('hashchange', ({ oldURL }) => {
         const key = takeScannedKey(oldURL);
-        if (key !== null && pairingShown) {
-          scannedKey = key;
+        if (key === null || signedIn) {
+          return;
+        }
+        scannedKey = key;
+        if (pairingShown) {
           showPairing();
         }
       });
@@ -184,6 +195,7 @@ export function startRenderer(): void {
           return;
         }
         if (pairing === 'paired') {
+          signedIn = true;
           scannedKey = null;
         }
         renderApp();

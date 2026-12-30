@@ -9,7 +9,10 @@ import {
 import { dirname } from 'node:path';
 
 import type { RemoteDevice } from '../../shared/remote';
-import { DEVICE_MAX_SIGN_INS } from './remote.types';
+import {
+  DEVICE_MAX_PUBLIC_SIGN_INS,
+  DEVICE_USED_EVERY_MS,
+} from './remote.types';
 
 /**
  * Options-as-test-seams: the caller (main, over `app.getPath('userData')`)
@@ -26,7 +29,7 @@ export interface AddDeviceInput {
   token: string;
   label: string;
   /** The address it signs in on; left out, the first home address it is used on. */
-  host?: string;
+  address?: SignInAddress;
 }
 
 /** Where a request came to: one of this Mac's home addresses, or the public link open now. */
@@ -37,6 +40,8 @@ export interface SignInAddress {
 
 /** One browser's session on one address. */
 interface SignIn {
+  /** Its row in the file: the id its device had until it joined another. */
+  id: string;
   /**
    * The session token's hash, never the token. The file sits in userData
    * beside `daemon.json`, and a readable token is a standing key to the whole
@@ -45,6 +50,8 @@ interface SignIn {
   tokenHash: string;
   /** The one address it works on; null for one made before addresses were kept, until its first use. */
   host: string | null;
+  /** Whether that address is this Mac's own on its network, not a public link. */
+  home: boolean;
   createdAt: string;
   lastSeenAt: string;
 }
@@ -70,53 +77,53 @@ function latest(times: readonly string[]): string {
   return times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
 }
 
-function parseSignIn(candidate: unknown): SignIn | null {
-  if (typeof candidate !== 'object' || candidate === null) {
-    return null;
-  }
-  const { tokenHash, host, createdAt, lastSeenAt } = candidate as Record<
-    string,
-    unknown
-  >;
-  if (!isNonEmptyString(tokenHash) || !SHA256_HEX.test(tokenHash)) {
-    return null;
-  }
-  if (host !== null && !isNonEmptyString(host)) {
-    return null;
-  }
-  if (!isIsoTimestamp(createdAt) || !isIsoTimestamp(lastSeenAt)) {
-    return null;
-  }
-  return { tokenHash, host, createdAt, lastSeenAt };
+/** One row of the file: a sign-in, and the device it belongs to. */
+interface SignInRow {
+  device: string;
+  label: string;
+  pairedAt: string;
+  signIn: SignIn;
 }
 
 /**
- * One entry salvaged from the on-disk record, or null. Mirrors
+ * One row salvaged from the on-disk record, or null. Mirrors
  * `settings.ts`'s `salvageList`: a field that fails its shape check costs
- * only this entry, never the whole file. An entry written before a device held
- * several sign-ins carries its one session on itself.
+ * only this row, never the whole file. A row an older version wrote names
+ * neither a device nor an address: it is a device of its own.
  */
-function parseDevice(candidate: unknown): DeviceRecord | null {
+function parseRow(candidate: unknown): SignInRow | null {
   if (typeof candidate !== 'object' || candidate === null) {
     return null;
   }
   const record = candidate as Record<string, unknown>;
-  const { id, label, pairedAt } = record;
-  if (!isNonEmptyString(id)) {
+  const { id, tokenHash, label, pairedAt, lastSeenAt } = record;
+  const { device = id, host = null, createdAt = pairedAt } = record;
+  if (!isNonEmptyString(id) || !isNonEmptyString(device)) {
+    return null;
+  }
+  if (!isNonEmptyString(tokenHash) || !SHA256_HEX.test(tokenHash)) {
     return null;
   }
   if (typeof label !== 'string') {
     return null;
   }
-  if (!isIsoTimestamp(pairedAt)) {
+  if (host !== null && !isNonEmptyString(host)) {
     return null;
   }
-  const signIns = (
-    Array.isArray(record.signIns)
-      ? record.signIns
-      : [{ ...record, host: null, createdAt: pairedAt }]
-  ).flatMap((entry: unknown) => parseSignIn(entry) ?? []);
-  return signIns.length === 0 ? null : { id, label, pairedAt, signIns };
+  if (
+    !isIsoTimestamp(pairedAt) ||
+    !isIsoTimestamp(createdAt) ||
+    !isIsoTimestamp(lastSeenAt)
+  ) {
+    return null;
+  }
+  const home = host === null || record.home === true;
+  return {
+    device,
+    label,
+    pairedAt,
+    signIn: { id, tokenHash, host, home, createdAt, lastSeenAt },
+  };
 }
 
 /**
@@ -138,28 +145,41 @@ function readDevicesFile(filePath: string): DeviceRecord[] {
   if (!Array.isArray(raw)) {
     return [];
   }
-  const salvaged: DeviceRecord[] = [];
+  const devices = new Map<string, DeviceRecord>();
   const seen = new Set<string>();
   for (const candidate of raw) {
-    const device = parseDevice(candidate);
-    if (!device || seen.has(device.id)) {
+    const row = parseRow(candidate);
+    if (!row || seen.has(row.signIn.id)) {
       continue;
     }
-    seen.add(device.id);
-    salvaged.push(device);
+    seen.add(row.signIn.id);
+    const { device: id, label, pairedAt, signIn } = row;
+    const device = devices.get(id);
+    if (device === undefined) {
+      devices.set(id, { id, label, pairedAt, signIns: [signIn] });
+    } else {
+      device.signIns.push(signIn);
+    }
   }
-  return salvaged;
+  return [...devices.values()];
 }
 
 /**
  * Atomic write at 0600. The mode is set at CREATION of the temp file, never
  * via a later chmod — a write-then-chmod leaves a window where the file
  * (holding token hashes) is world-readable.
+ *
+ * One row a sign-in, each a whole device to a version from before a device
+ * held several: such a version, put back, reads every row, lets every phone in
+ * and keeps the rows when it writes, dropping only the keys it does not know.
  */
 function writeDevicesFile(filePath: string, devices: DeviceRecord[]): void {
   mkdirSync(dirname(filePath), { recursive: true });
   const tmp = `${filePath}.tmp`;
-  writeFileSync(tmp, JSON.stringify(devices, null, 2), { mode: 0o600 });
+  const rows = devices.flatMap(({ id: device, label, pairedAt, signIns }) =>
+    signIns.map((signIn) => ({ ...signIn, label, pairedAt, device })),
+  );
+  writeFileSync(tmp, JSON.stringify(rows, null, 2), { mode: 0o600 });
   renameSync(tmp, filePath);
 }
 
@@ -203,14 +223,17 @@ export class DeviceRegistry {
   add(input: AddDeviceInput): RemoteDevice {
     const devices = readDevicesFile(this.filePath);
     const timestamp = this.now();
+    const id = randomUUID();
     const device: DeviceRecord = {
-      id: randomUUID(),
+      id,
       label: input.label.trim(),
       pairedAt: timestamp,
       signIns: [
         {
+          id,
           tokenHash: hashToken(input.token),
-          host: input.host ?? null,
+          host: input.address?.host ?? null,
+          home: input.address?.home ?? true,
           createdAt: timestamp,
           lastSeenAt: timestamp,
         },
@@ -228,18 +251,21 @@ export class DeviceRegistry {
       .map(toDevice);
   }
 
-  /** Marks the device, and the sign-in it came by, as used now. */
+  /** Marks the device, and the sign-in it came by, as used now; written at most once in {@link DEVICE_USED_EVERY_MS}. */
   touch(token: string): void {
-    this.updateSignIn(token, (signIn) => ({
-      ...signIn,
-      lastSeenAt: this.now(),
-    }));
+    const now = this.now();
+    this.updateSignIn(token, (signIn) =>
+      Math.abs(Date.parse(now) - Date.parse(signIn.lastSeenAt)) <
+      DEVICE_USED_EVERY_MS
+        ? signIn
+        : { ...signIn, lastSeenAt: now },
+    );
   }
 
-  /** Returns whether a device was actually removed. */
-  revoke(id: string): boolean {
+  /** Removes the devices in one write, so a failure removes none; returns whether any was there. */
+  revoke(ids: readonly string[]): boolean {
     const devices = readDevicesFile(this.filePath);
-    const next = devices.filter((device) => device.id !== id);
+    const next = devices.filter((device) => !ids.includes(device.id));
     if (next.length === devices.length) {
       return false;
     }
@@ -268,21 +294,31 @@ export class DeviceRegistry {
     return signIn.host === address.host ? toDevice(device) : null;
   }
 
-  /** Hands every sign-in of one device to another and drops its row; false when either is gone. */
-  join(id: string, intoId: string): boolean {
+  /**
+   * Moves this one sign-in to another device, and drops the row it leaves
+   * empty; false when either is gone. Every public link is an address of its
+   * own, so those are capped, the least recently used going first; a sign-in
+   * at home is never dropped for them.
+   */
+  join(token: string, intoId: string): boolean {
+    const hash = hashToken(token);
     const devices = readDevicesFile(this.filePath);
-    const from = devices.find((device) => device.id === id);
+    const from = devices.find(({ signIns }) =>
+      signIns.some((signIn) => signIn.tokenHash === hash),
+    );
+    const moved = from?.signIns.find((signIn) => signIn.tokenHash === hash);
     const into = devices.find((device) => device.id === intoId);
-    if (from === undefined || into === undefined || from === into) {
+    if (!from || !moved || !into || from === into) {
       return false;
     }
-    into.signIns = [...from.signIns, ...into.signIns]
-      .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt))
-      .slice(0, DEVICE_MAX_SIGN_INS);
-    writeDevicesFile(
-      this.filePath,
-      devices.filter((device) => device !== from),
-    );
+    from.signIns = from.signIns.filter((signIn) => signIn !== moved);
+    const signIns = [moved, ...into.signIns];
+    const onLinks = signIns
+      .filter((signIn) => !signIn.home)
+      .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
+    const dropped = onLinks.slice(DEVICE_MAX_PUBLIC_SIGN_INS);
+    into.signIns = signIns.filter((signIn) => !dropped.includes(signIn));
+    writeDevicesFile(this.filePath, devices);
     return true;
   }
 
@@ -298,8 +334,11 @@ export class DeviceRegistry {
       );
       const current = device.signIns[index];
       if (current !== undefined) {
-        device.signIns[index] = change(current);
-        writeDevicesFile(this.filePath, devices);
+        const next = change(current);
+        if (next !== current) {
+          device.signIns[index] = next;
+          writeDevicesFile(this.filePath, devices);
+        }
         return;
       }
     }

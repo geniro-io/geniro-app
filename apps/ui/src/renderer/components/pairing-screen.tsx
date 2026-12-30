@@ -9,6 +9,7 @@ import {
   useOwnLiveValue,
 } from './live-value';
 import { PairingPage } from './pairing-page';
+import { distinctDevices } from './same-device';
 import { SameDeviceScreen } from './same-device-screen';
 import { Button } from './ui/button';
 import { FieldError } from './ui/input';
@@ -86,18 +87,30 @@ export function PairingScreen({
     submit({ code: code.get() });
   }
 
+  const shown = React.useRef(false);
+  React.useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
   function submit(proof: PairingProof): void {
     setSubmitting(true);
     setError(null);
     setLockedForMs(null);
     void submitPairing(proof).then((result) => {
+      if (!shown.current) {
+        return;
+      }
       setSubmitting(false);
       if (result.ok) {
-        if (result.similar.length === 0) {
+        const choices = distinctDevices(result.similar);
+        if (choices.length === 0) {
           onPaired();
           return;
         }
-        setSimilar(result.similar);
+        setSimilar(choices);
         return;
       }
       setScanned(false);

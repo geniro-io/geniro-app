@@ -851,7 +851,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
     deviceRegistry.add({
       token: 'link-session',
       label: 'phone',
-      host: 'abc.trycloudflare.com',
+      address: { host: 'abc.trycloudflare.com', home: false },
     });
 
     const staticRoot = mkdtempSync(join(tmpdir(), 'geniro-gateway-static-'));

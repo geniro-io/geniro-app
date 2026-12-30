@@ -489,6 +489,24 @@ describe('RemoteAccess — the old devices', () => {
     expect(removeOld()).toBeUndefined();
   });
 
+  it('takes the question back when another device turns old under it', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
+    await mount();
+    await act(async () => removeOld()!.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...LISTENING,
+      devices: [...WITH_OLD.devices, used('d', 7)],
+    });
+    await act(async () => window.dispatchEvent(new Event('focus')));
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]')).toBeNull(),
+    );
+    expect(geniro.removeOldRemoteDevices).not.toHaveBeenCalled();
+  });
+
   it('is not offered on a paired device, nor with nothing old', async () => {
     geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
     await mount({ remote: true });

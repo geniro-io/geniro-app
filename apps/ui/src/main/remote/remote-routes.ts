@@ -157,6 +157,15 @@ function readSameDevice(body: unknown): string | null | undefined {
     : undefined;
 }
 
+/** What one sign-in is asked, and what it answered: null for a new device. */
+interface SameDeviceQuestion {
+  /** The row the sign-in got, until it joins another. */
+  deviceId: string;
+  offered: string[];
+  until: number;
+  answer?: string | null;
+}
+
 /** The devices `added` may turn out to be: the same kind, the last used first. */
 function similarDevices(
   devices: readonly RemoteDevice[],
@@ -237,19 +246,32 @@ function createInertIpcEvent(): IpcMainInvokeEvent {
  * socket involved.
  */
 export function createRemoteRoutes(deps: RemoteRoutesDeps) {
-  /** What each device that just paired was asked, by its id: one answer, then none. */
-  const asked = new Map<string, { offered: string[]; until: number }>();
+  /** What each sign-in was asked, by its token: the answer moves that sign-in alone. */
+  const asked = new Map<string, SameDeviceQuestion>();
+
+  function isOpen(question: SameDeviceQuestion): boolean {
+    return question.answer === undefined && Date.now() < question.until;
+  }
+
+  /** The listed devices, without those still to say whether they are a new one. */
+  function settledDevices(): RemoteDevice[] {
+    const open = new Set(
+      [...asked.values()].filter(isOpen).map(({ deviceId }) => deviceId),
+    );
+    return deps.deviceRegistry.list().filter(({ id }) => !open.has(id));
+  }
 
   function admit(req: RouteRequest, address: SignInAddress): RouteResult {
     const token = deps.pairing.mintSessionToken();
     const device = deps.deviceRegistry.add({
       token,
       label: deriveDeviceLabel(req.userAgent),
-      host: address.host,
+      address,
     });
-    const similar = similarDevices(deps.deviceRegistry.list(), device);
+    const similar = similarDevices(settledDevices(), device);
     if (similar.length > 0) {
-      asked.set(device.id, {
+      asked.set(token, {
+        deviceId: device.id,
         offered: similar.map(({ id }) => id),
         until: Date.now() + PAIRING_SAME_DEVICE_MS,
       });
@@ -269,7 +291,6 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         const state: RemoteSessionState = { paired: false, deviceId: null };
         return { status: 200, body: state };
       }
-      deps.deviceRegistry.touch(signedIn.token);
       const state: RemoteSessionState = {
         paired: true,
         deviceId: signedIn.device.id,
@@ -291,10 +312,16 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       }
       if ('key' in proof) {
         if (req.signedIn !== null) {
+          const question = asked.get(req.signedIn.token);
           const state: RemotePairedState = {
             paired: true,
             deviceId: req.signedIn.device.id,
-            similar: [],
+            similar:
+              question !== undefined && isOpen(question)
+                ? deps.deviceRegistry
+                    .list()
+                    .filter(({ id }) => question.offered.includes(id))
+                : [],
           };
           return { status: 200, body: state };
         }
@@ -326,9 +353,11 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
     },
 
     /**
-     * `POST /__geniro/pair/device` — a device that just paired says which of
-     * the offered ones it is, or that it is new. One answer, soon after
-     * pairing: later it would let any paired device take over another's row.
+     * `POST /__geniro/pair/device` — a sign-in that was just made says which of
+     * the offered devices it is on, or that it is a new one. One answer, soon
+     * after pairing: later it would let any paired device take over another's
+     * row. The same answer again is told the same, since the first reply may
+     * never have reached the phone.
      */
     sameDevice({ signedIn, body }: RouteRequest): RouteResult {
       if (signedIn === null) {
@@ -338,30 +367,41 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       if (answer === undefined) {
         return { status: 400, body: { error: 'malformed answer' } };
       }
-      const { id } = signedIn.device;
-      const question = asked.get(id);
-      asked.delete(id);
-      const open = question !== undefined && Date.now() < question.until;
-      if (open && answer === null) {
-        const state: RemoteSessionState = { paired: true, deviceId: id };
-        return { status: 200, body: state };
+      const { device, token } = signedIn;
+      const question = asked.get(token);
+      if (question?.answer !== undefined) {
+        const refusal: PairingRefusal = {
+          message: 'This device has already been picked.',
+        };
+        const state: RemoteSessionState = { paired: true, deviceId: device.id };
+        return question.answer === answer
+          ? { status: 200, body: state }
+          : { status: 409, body: refusal };
       }
-      if (
-        !open ||
-        answer === null ||
-        !question.offered.includes(answer) ||
-        !deps.deviceRegistry.join(id, answer)
-      ) {
+      const accepted =
+        question !== undefined &&
+        isOpen(question) &&
+        (answer === null ||
+          (question.offered.includes(answer) &&
+            deps.deviceRegistry.join(token, answer)));
+      if (!accepted) {
+        asked.delete(token);
         const refusal: PairingRefusal = {
           message: 'Too late to pick: it is listed as a new device.',
         };
         return { status: 409, body: refusal };
       }
-      // What it already holds open is filed under the row that just went, so
-      // removing the device would miss it: ended here, it comes back as the
-      // device it joined.
-      deps.disconnectDevice(id);
-      const state: RemoteSessionState = { paired: true, deviceId: answer };
+      question.answer = answer;
+      if (answer !== null) {
+        // What it already holds open is filed under the row it just left, so
+        // removing the device would miss it: ended here, it comes back as the
+        // device it joined.
+        deps.disconnectDevice(device.id);
+      }
+      const state: RemoteSessionState = {
+        paired: true,
+        deviceId: answer ?? device.id,
+      };
       return { status: 200, body: state };
     },
 
@@ -413,7 +453,6 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         const response: RemoteBridgeResponse = { refusal };
         return { status: 200, body: response };
       }
-      deps.deviceRegistry.touch(signedIn.token);
       try {
         const value = await entry.handler(
           createInertIpcEvent(),
@@ -446,7 +485,6 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         res.end(JSON.stringify({ error: 'not paired' }));
         return;
       }
-      deps.deviceRegistry.touch(signedIn.token);
       res.writeHead(200, {
         'content-type': 'text/event-stream',
         'cache-control': 'no-store',

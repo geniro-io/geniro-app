@@ -126,9 +126,13 @@ const PAIRING_TRANSPORT_FAILURE_MESSAGE =
 /** What proves the person stands at the Mac: the digits they typed, or the key of the QR code they scanned. */
 export type PairingProof = { code: string } | { key: string };
 
+/** Long enough for a slow mobile network through a public link; past it the screen says so and can be used again. */
+const PAIRING_ANSWER_TIMEOUT_MS = 15_000;
+
 function postToGateway(route: string, body: unknown): Promise<Response> {
   return fetch(route, {
     method: 'POST',
+    signal: AbortSignal.timeout(PAIRING_ANSWER_TIMEOUT_MS),
     credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
@@ -177,8 +181,8 @@ export async function submitPairing(
 
 /**
  * Say which listed device this one is, or null for a new one. `final` tells a
- * refusal, after which this device stays listed as a new one, from a Mac that
- * did not answer.
+ * refusal, after which nothing can be picked, from a Mac that did not answer or
+ * could not save the answer: there the same pick can be tried again.
  */
 export async function answerSameDevice(
   deviceId: string | null,
@@ -195,7 +199,7 @@ export async function answerSameDevice(
       .catch(() => null)) as Partial<PairingRefusal> | null;
     return {
       ok: false,
-      final: true,
+      final: response.status < 500,
       message: body?.message ?? 'Your Mac did not take the answer.',
     };
   } catch {

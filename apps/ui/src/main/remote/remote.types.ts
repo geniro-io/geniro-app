@@ -183,7 +183,10 @@ export const PAIRING_SAME_DEVICE_MS = 5 * 60_000;
 export const PAIRING_SAME_DEVICE_OFFERED = 3;
 
 /**
- * How many sign-ins one device keeps, the least recently used going first:
- * each public link is a new address, so each adds one.
+ * How many sign-ins on public links one device keeps, the least recently used
+ * going first: each new link adds one. Those at home are not counted.
  */
-export const DEVICE_MAX_SIGN_INS = 20;
+export const DEVICE_MAX_PUBLIC_SIGN_INS = 20;
+
+/** How often a device in use has that written down: requests come by the dozen. */
+export const DEVICE_USED_EVERY_MS = 60_000;

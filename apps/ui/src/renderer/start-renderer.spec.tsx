@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
     createRoot: vi.fn(() => ({ render: vi.fn(), unmount: vi.fn() })),
     remote: false,
     pairing: 'paired',
+    pairingAnswer: null as Promise<string> | null,
     pairingLost: null as (() => void) | null,
   };
 });
@@ -53,7 +54,7 @@ vi.mock('./styles/global.css', () => ({}));
 vi.mock('./remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<typeof remoteSessionModule>()),
   isRemoteRuntime: () => mocks.remote,
-  readPairing: () => Promise.resolve(mocks.pairing),
+  readPairing: () => mocks.pairingAnswer ?? Promise.resolve(mocks.pairing),
 }));
 vi.mock('./remote/install-remote-bridge', () => ({
   installRemoteBridge: () => undefined,
@@ -300,6 +301,32 @@ describe('startRenderer', () => {
       window.location.hash = '#pair=first-scan';
       const shown = await start('unpaired');
       expect(shown()).toBe('first-scan');
+    });
+
+    it('waits for a Mac that has not said yet whether the phone is signed in', async () => {
+      const { promise, resolve } = Promise.withResolvers<string>();
+      mocks.remote = true;
+      mocks.pairingAnswer = promise;
+      const render = vi.fn();
+      mocks.createRoot.mockImplementation(() => ({ render, unmount: vi.fn() }));
+      onTestFinished(() => {
+        mocks.remote = false;
+        mocks.pairingAnswer = null;
+      });
+      startRenderer();
+
+      window.location.hash = '#pair=second-scan';
+      await vi.waitFor(() =>
+        expect(window.location.href).not.toContain('pair'),
+      );
+      expect(render).not.toHaveBeenCalled();
+      resolve('unpaired');
+
+      await vi.waitFor(() => expect(render).toHaveBeenCalled());
+      expect(
+        elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props
+          .scannedKey,
+      ).toBe('second-scan');
     });
 
     it('works on the pairing screen that is open already', async () => {

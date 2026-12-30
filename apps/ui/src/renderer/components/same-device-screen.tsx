@@ -2,9 +2,9 @@ import * as React from 'react';
 
 import { deviceName } from '../../shared/device-name';
 import type { RemoteDevice } from '../../shared/remote';
-import { formatAgo, formatShortDate } from '../chats/relative-time';
 import { answerSameDevice } from '../remote/remote-session';
 import { PairingPage } from './pairing-page';
+import { pairedLine, usedLine } from './same-device';
 import { Button } from './ui/button';
 import { FieldError } from './ui/input';
 
@@ -76,7 +76,7 @@ export function SameDeviceView({
   return (
     <PairingPage
       title={`Is this your ${kind}?`}
-      lead="Tap it below, and your Mac keeps one entry for it.">
+      lead="Tap it below, and your Mac keeps one entry for it. Not sure? Say it is a new device.">
       <ul className="m-0 mt-[22px] flex list-none flex-col gap-[8px] p-0">
         {devices.map((device) => (
           <li key={device.id}>
@@ -89,11 +89,9 @@ export function SameDeviceView({
               disabled={closed || (picked !== null && picked !== device.id)}
               onClick={() => onPick(device.id)}>
               <span className="flex min-w-0 flex-col gap-[6px]">
-                <span className="truncate">
-                  {`Used ${formatAgo(device.lastSeenAt)}`}
-                </span>
+                <span className="truncate">{usedLine(device)}</span>
                 <span className="truncate text-[13px] font-normal text-muted-foreground">
-                  {`Paired ${formatShortDate(device.pairedAt)}`}
+                  {pairedLine(device)}
                 </span>
               </span>
             </Button>

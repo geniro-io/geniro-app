@@ -4,7 +4,7 @@
 
 Geniro can live on a Linux machine of yours, without a window, and keep your agents working while the Mac is shut. You run one command there and paste the line it prints into **Settings → Machines** on the Mac. The way in is the server's own SSH: there is no Geniro account and no server of ours in between.
 
-What is on the server stays there: its chats, projects, agents and settings are its own, apart from your Mac's. A chat you start there from the Mac is in both lists.
+What is on the server stays there: its chats, projects, agents, memory and settings are its own, apart from your Mac's. A chat you start there from the Mac is in both lists, and works with what your Mac knows ([below](#4-the-same-memory-rules-and-tools)).
 
 ## What you need
 
@@ -62,6 +62,9 @@ Once the server is in the list, your Mac gets it ready. The window **Set up <nam
 | GitHub                           | `gh` on the server gets the sign-in of `gh` on your Mac, so agents reach your private repositories and pull requests.                                                       |
 | Claude                           | You press **Sign in to Claude** once. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
 | Codex                            | You press **Continue with ChatGPT** once. Each server then gets a session of its own, which it renews by itself.                                                            |
+| Memory and knowledge             | What agents remember and the documents they read go to the server, and what an agent there writes down comes back.                                                          |
+| Rules, skills and plugins        | Your own instruction files, skills, agents, commands, plugins and some settings of your agent apps.                                                                         |
+| MCP servers and keys             | The MCP servers you keep in Geniro, with their keys.                                                                                                                        |
 | Cursor, Grok                     | They have no sign-in that several machines can share. Press **Sign in** on each server; the page opens on your Mac.                                                         |
 
 A second server asks for no sign-in to Claude, Codex or GitHub. A step that failed says why and has **Try again**, and the others go on without it. An agent you are not signed in to on the Mac either is offered and not asked for.
@@ -70,7 +73,7 @@ A second server asks for no sign-in to Claude, Codex or GitHub. A step that fail
 
 **When OpenAI refuses.** Some ChatGPT accounts, those of a workspace for example, may not be used this way. Geniro says so and offers the ordinary **Sign in** on each server. A Codex chat begun with one way of signing in cannot go on with the other: start a new one.
 
-**What is sent.** The sign-ins above, your git name and email, your time zone and language. They go to the server over its SSH, and stand there in files only your user may read. Whoever can sign in to the server as your user, or as root, can use them: add only a server you trust.
+**What is sent.** The sign-ins above, your git name and email, your time zone and language, and what the [next part](#4-the-same-memory-rules-and-tools) names, the keys of your MCP servers with it. It all goes to the server over its SSH, and the sign-ins and keys stand there in a file only your user may read. Whoever can sign in to the server as your user, or as root, can use them: add only a server you trust.
 
 **By hand.** What you set on the server yourself is left alone. `claude`, `codex login --device-auth` and `gh auth login` work there as anywhere, and a token of your own can stand in `~/.config/geniro/server.env` (`chmod 600`, then `sudo systemctl restart geniro`):
 
@@ -80,7 +83,26 @@ CLAUDE_CODE_OAUTH_TOKEN=…
 
 For GitLab install `glab` there and sign it in.
 
-## 4. Open it from your Mac
+## 4. The same memory, rules and tools
+
+A chat you start there from the Mac works with what a chat on the Mac works with. Geniro asks no question about it and there is nothing to press: it goes when the server is added and again whenever it changes. The rows in **Set up <name>** say how much is there. Where the server differs from your Mac, a row says in how many things and names them on a press.
+
+**Memory and knowledge.** The global entries, and those of a project once a chat of it runs there. Other projects' stay on the Mac. What an agent on the server saves or changes comes back while the Mac is open, or the next time it is, and is treated as an agent's write on the Mac: your review setting holds for it. When both sides changed one entry, yours stands and the other waits for you, a memory under **Conflicts** and a document as a proposal.
+
+**Rules, skills and plugins.** From the Mac to the server, never back:
+
+| App    | What goes                                                                                                                                                                                                                                                |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude | `CLAUDE.md`, rules, skills, agents, commands and output styles; the list of your plugins, which Claude on the server then installs from their own marketplaces; of its settings the model, effort, language, output style, thinking and permission rules |
+| Codex  | `AGENTS.md`, skills, prompts and command rules; the model and seven more settings                                                                                                                                                                        |
+| Cursor | Rules, skills, agents and commands                                                                                                                                                                                                                       |
+| Grok   | Nothing: it keeps no such files of yours                                                                                                                                                                                                                 |
+
+They lie on the server where that app keeps them, in `~/.claude` for example, so its own chats and your terminal there use them too. A file that stood there before is put aside and comes back when the Mac is removed. One changed on the server stays changed there until you change yours. Hooks, the `env` of a settings file, permission rules that name a folder of the Mac or hold a key, files whose name says they hold a secret, and plugins from a folder on the Mac do not go. Geniro does not read your texts for secrets: a key written inside `CLAUDE.md` or a skill goes with it. Two Macs on one user of a server share these folders: where they differ, the Mac that came first wins, and the other's window says so.
+
+**MCP servers and keys.** All you keep in Geniro, with their keys, at once. Of a server you signed in to with a browser only the short pass goes, never what renews it: your Mac sends a new one while it is open, and with the Mac shut such a server works until the pass runs out, often within the hour. A server that starts a program needs that program there: one that is missing is named. Servers at an address of your own network are refused there. Those kept in the settings of an agent app stay on the Mac and are named: move them to Geniro to have them there. You change servers on the Mac only.
+
+## 5. Open it from your Mac
 
 **⋯ → Open window** shows that Geniro in a window of its own. No code is asked for: the way in vouches for you, and this window has the same rights as the app on a Mac.
 
@@ -92,7 +114,7 @@ In a new chat choose **Folder → Choose folder…** and type the path on the se
 
 **The work comes back** with **Changes → Bring to this Mac**: onto the branch `geniro/chat-…` of your repository and into the folder the chat was started in. What you changed there in the meantime is merged or, where the two do not fit, left as it is and named. Your current branch and what you have staged are not touched, and Undo takes out the files you have not touched since. When another folder stands where the chat was started, nothing is written. Putting it into the folder needs git 2.38 or newer on the Mac; with an older one you get the branch.
 
-The chat runs with the server's agent logins, MCP servers, memory and knowledge. Yours stay on the Mac. Archiving it on the Mac archives it on the server and takes its copy of the repository away, with unfinished work committed to the branch first.
+The chat runs with the server's agent logins, and with the memory, knowledge, rules and MCP servers of your Mac. Archiving it on the Mac archives it on the server and takes its copy of the repository away, with unfinished work committed to the branch first.
 
 Close the window, the app or the Mac whenever you like. The agents go on, and the window shows everything they did when you come back.
 
@@ -108,7 +130,7 @@ So does the board of the server: autopilot takes its next card, schedules run in
 | Update this app     | The app on this Mac is too old for that Geniro.                                                                              |
 | Another Geniro      | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 
-**⋯ → Remove…** takes the machine off the list and takes the Mac's key back. The sign-ins the server was given are erased only when no other Mac uses it: agents there that worked with them then stop. The chats stay.
+**⋯ → Remove…** takes the machine off the list and takes the Mac's key back. The server's copy of this Mac's memory, knowledge, MCP servers and keys goes with it, and so do the rules and skills it laid there, unless they were changed on the server. The sign-ins the server was given are erased only when no other Mac uses it: agents there that worked with them then stop. The chats stay.
 
 Erasing is not the same as ending. The ChatGPT sign-in is the server's own, so Geniro also asks OpenAI to end it; when OpenAI does not confirm, a line under the list says so, with where to end it, until you press **Done**. The sign-ins to Claude and GitHub are the ones your Mac keeps using, so Geniro does not end them. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read.
 
@@ -179,7 +201,8 @@ Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` to
 ## What does not work there
 
 - The browser beside a chat, dictation, search by meaning, opening Finder and the terminal panel.
-- MCP servers you sign in to with a browser. Those with a key work.
+- For chats started from the server's own window: MCP servers you sign in to with a browser. Those with a key work.
+- For chats started from the Mac: earlier versions of a knowledge document, and how often an entry was read there does not count on the Mac.
 - Export of memory and deleting it for good.
 
 ## If something is wrong

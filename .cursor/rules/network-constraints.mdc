@@ -51,6 +51,7 @@ No geniro backend, telemetry, account or sync. geniro never holds a credential o
 ## 5. A CLI vendor's installer, on the user's press or on a server they added
 
 - `curl -fsSL <url> | <shell>` with the one constant script URL of the CLI's descriptor (`main/agents/<cli>.ts` → `installer`). On a Mac never unasked. A machine the user added runs it for the CLIs this Mac has and it lacks (user decision 2026-12-29); updating them stays the user's press.
+- There too `claude plugin` installs the plugins the user has on this Mac, from the marketplaces it names (user decision 2026-12-29). It takes a public address or one that git reaches by a key, never one with a sign-in in it.
 
 ## 6. An encrypted artifact page, through the user's own CLI
 
@@ -123,7 +124,8 @@ User decisions 2026-12-28 and 2026-12-29. Mechanics: `apps/ui/src/main/AGENTS.md
 - With no machine added nothing is run or checked.
 - The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
 - Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.
-- What is sent there is what the user started there, and no more (user decision; `machine-chats.md`): a chat's messages with their files, the saved agent or team it runs with, its project's instructions, and the code of the folder it was started in (user decision 2026-12-29), its `.env` files only for a project the user said so for. Never an account folder, a file a CLI keeps its sign-in in, memory, knowledge or a setting. The machine clones what it can from the repository itself.
+- What is sent there is what the user started there, and no more (user decision; `machine-chats.md`): a chat's messages with their files, the saved agent or team it runs with, its project's instructions, and the code of the folder it was started in (user decision 2026-12-29), its `.env` files only for a project the user said so for. Never an account folder or a file a CLI keeps its sign-in in. The machine clones what it can from the repository itself.
+- What keeps it in step with this Mac sends (user decisions 2026-12-29; `machine-sync.md`): memory and knowledge of the Mac and of the projects with a chat there, the user's own rules, skills and allowed settings of their CLIs, and Geniro's MCP servers with their keys, all at once. Never a refresh token, an access key, a paired device or a share key.
 - What setting it up sends (user decision 2026-12-29; `machine-chats.md` → _Setting a machine up_): the sign-ins that stand in the user's list there, the name and email of their git, the time zone and the language. They go through the tunnel in a body, never in an address, an argument or a log. The page of a sign-in made on the machine is opened in the browser of this Mac, and what the browser brings back to this Mac's loopback goes to the CLI there.
 
 ## LAN gateway

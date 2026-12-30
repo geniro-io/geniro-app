@@ -42,6 +42,7 @@ export const APP_SETTINGS_FIELDS = [
   'lessons',
   'keptSessionIdleMinutes',
   'keptSessionLimit',
+  'agentsAtOnce',
   'semanticSearch',
   'commitAttribution',
 ] as const;
@@ -78,6 +79,10 @@ export const CliProfileDirsSchema = z
 export type CliProfileDirs = z.infer<typeof CliProfileDirsSchema>;
 
 export const THEME_IDS = ['system', 'light', 'dark'] as const;
+
+/** The most called agents one run may be told to work at once (`Settings.agentsAtOnce`). */
+export const MAX_AGENTS_AT_ONCE = 64;
+const agentsAtOnce = z.number().int().min(1).max(MAX_AGENTS_AT_ONCE).nullable();
 
 export const MAX_RUN_CONFIGS = 50;
 export const MAX_RUN_CONFIG_NAME = 80;
@@ -244,6 +249,7 @@ export const AppSettingsValuesSchema = z.strictObject({
     .min(MIN_KEPT_SESSION_LIMIT)
     .max(MAX_KEPT_SESSION_LIMIT)
     .nullable(),
+  agentsAtOnce,
   semanticSearch: SemanticSearchSchema,
   commitAttribution: CommitAttributionSettingsSchema,
 });
@@ -381,6 +387,11 @@ export const SettingsPatchInputSchema = z
       .optional()
       .describe(
         'How many run CLI processes are kept at once; null for the automatic limit.',
+      ),
+    agentsAtOnce: agentsAtOnce
+      .optional()
+      .describe(
+        'How many called agents of one chat work at the same time, one number for every team; the rest wait their turn. null for no limit.',
       ),
     semanticSearch: z
       .strictObject({ enabled: z.boolean() })

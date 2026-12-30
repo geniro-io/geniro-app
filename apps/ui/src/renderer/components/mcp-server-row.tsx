@@ -104,7 +104,7 @@ export function McpServerRow({
           setHeldHeight(event.currentTarget.offsetHeight)
         }
         className={cn(
-          'flex min-h-[54px] min-w-0 items-center gap-[12px] px-[14px] py-[8px] max-sm:min-h-[60px]',
+          'flex min-h-[54px] min-w-0 items-center gap-[12px] px-[14px] py-[8px] max-sm:min-h-[60px] max-sm:gap-[8px]',
           wideFix && 'max-sm:flex-wrap',
         )}>
         {open === undefined ? (

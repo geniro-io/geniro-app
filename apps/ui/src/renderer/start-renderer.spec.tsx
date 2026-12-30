@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  type MockInstance,
   onTestFinished,
   vi,
 } from 'vitest';
@@ -106,7 +107,10 @@ beforeAll(async () => {
   await import('./App');
 });
 
+let listen: MockInstance<typeof window.addEventListener>;
+
 beforeEach(() => {
+  listen = vi.spyOn(window, 'addEventListener');
   stubMatchMedia(false);
   setThemePreference(DEFAULT_THEME_PREFERENCE);
   delete document.documentElement.dataset.theme;
@@ -122,6 +126,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const [type, listener] of listen.mock.calls) {
+    window.removeEventListener(type, listener);
+  }
+  listen.mockRestore();
   vi.unstubAllGlobals();
   window.location.hash = '';
   mocks.browserWindowApp.mockClear();
@@ -269,30 +277,57 @@ describe('startRenderer', () => {
     );
   });
 
-  it('takes a scanned key out of the address before anything reads it, and hands it to the pairing screen of an unpaired phone alone', async () => {
-    mocks.remote = true;
-    mocks.getSettings.mockReturnValue(new Promise(() => {}));
-    onTestFinished(() => {
-      mocks.remote = false;
-      mocks.pairing = 'paired';
-    });
-    const keyShown = async (pairing: string): Promise<unknown> => {
+  describe('a scanned key', () => {
+    const start = async (pairing: string): Promise<() => unknown> => {
+      mocks.remote = true;
       mocks.pairing = pairing;
+      mocks.getSettings.mockReturnValue(new Promise(() => {}));
       const render = vi.fn();
       mocks.createRoot.mockImplementation(() => ({ render, unmount: vi.fn() }));
-      window.location.hash = `#pair=${'k'.repeat(22)}`;
+      onTestFinished(() => {
+        mocks.remote = false;
+        mocks.pairing = 'paired';
+      });
       startRenderer();
       expect(window.location.href).not.toContain('pair');
       await vi.waitFor(() => expect(render).toHaveBeenCalled());
-      if (pairing !== 'unpaired') {
-        mocks.pairingLost?.();
-      }
-      return elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props
-        .scannedKey;
+      return () =>
+        elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props
+          .scannedKey;
     };
 
-    expect(await keyShown('unpaired')).toBe('k'.repeat(22));
-    expect(await keyShown('paired')).toBeNull();
+    it('leaves the address before anything reads it, and signs in an unpaired phone', async () => {
+      window.location.hash = '#pair=first-scan';
+      const shown = await start('unpaired');
+      expect(shown()).toBe('first-scan');
+    });
+
+    it('works on the pairing screen that is open already', async () => {
+      const shown = await start('unpaired');
+      expect(shown()).toBeNull();
+
+      window.location.hash = '#pair=second-scan';
+
+      await vi.waitFor(() => expect(shown()).toBe('second-scan'));
+      expect(window.location.href).not.toContain('pair');
+    });
+
+    it('is dropped by a phone that is paired', async () => {
+      window.location.hash = '#pair=first-scan';
+      const shown = await start('paired');
+      mocks.pairingLost?.();
+      expect(shown()).toBeNull();
+    });
+
+    it('leaves the page a paired phone has open where it is', async () => {
+      const open = await start('paired');
+      window.history.replaceState(null, '', '#/chats/run-1');
+      window.location.hash = '#pair=second-scan';
+      await vi.waitFor(() =>
+        expect(window.location.hash).toBe('#/chats/run-1'),
+      );
+      expect(open()).toBeUndefined();
+    });
   });
 
   for (const { pairing, screen, asksForCode } of [

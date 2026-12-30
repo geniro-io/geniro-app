@@ -134,24 +134,6 @@ function PairQr({
   );
 }
 
-/** One line of the way in without the camera, its button at the right. */
-function TypedStep({
-  children,
-  action,
-}: {
-  children: React.ReactNode;
-  action: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <li className="flex min-w-0 items-start gap-[10px]">
-      <div className="flex min-w-0 flex-1 flex-col gap-[2px] text-[13px] leading-[20px]">
-        {children}
-      </div>
-      <div className="flex shrink-0 items-center">{action}</div>
-    </li>
-  );
-}
-
 /** The Mac's card for pairing one more device: the code to scan, or the address to open and the number to type. */
 function PairCard({
   state,
@@ -189,52 +171,52 @@ function PairCard({
                 It signs in the one phone that scans it. No number needed.
               </span>
             </li>
-            <TypedStep
-              action={
-                url === null ? null : (
-                  <CopyButton text={url} label="Copy the address" />
-                )
-              }>
+            <li className="flex min-w-0 flex-col gap-[2px] text-[13px] leading-[20px]">
               {url === null ? (
-                <span>Looking for this Mac’s address…</span>
+                <span className="text-muted-foreground">
+                  Looking for this Mac’s address…
+                </span>
               ) : (
                 <>
                   <span className="text-muted-foreground">Or open</span>
-                  <span className="type-mono font-medium break-all">
-                    {bareAddress(url)}
-                  </span>
+                  <Row>
+                    <span className="type-mono min-w-0 font-medium break-all">
+                      {bareAddress(url)}
+                    </span>
+                    <CopyButton text={url} label="Copy the address" />
+                  </Row>
                 </>
               )}
-            </TypedStep>
-            <TypedStep
-              action={
+            </li>
+            <li className="flex min-w-0 flex-col gap-[2px] text-[13px] leading-[20px]">
+              <span className="text-muted-foreground">
+                and type this number there
+              </span>
+              <Row>
+                {state.pairingCode === null ? (
+                  <span className="text-muted-foreground">No number yet</span>
+                ) : (
+                  <span className="font-mono text-[24px] leading-[30px] font-semibold tracking-[0.1em] whitespace-nowrap">
+                    {formatPairingCode(state.pairingCode)}
+                  </span>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="-mr-[8px] max-sm:h-touch"
+                  className="max-sm:h-touch"
                   title="Replace the code and the number with new ones now."
                   busy={regenerating}
                   onClick={onRegenerate}>
                   New number
                 </Button>
-              }>
-              <span className="text-muted-foreground">
-                and type this number there
-              </span>
-              {state.pairingCode === null ? (
-                <span className="text-muted-foreground">No number yet</span>
-              ) : (
-                <span className="font-mono text-[24px] leading-[30px] font-semibold tracking-[0.1em] whitespace-nowrap">
-                  {formatPairingCode(state.pairingCode)}
-                </span>
-              )}
+              </Row>
               {state.pairingCodeExpiresAt === null ? null : (
                 <span className="text-[12.5px] text-muted-foreground">
                   Changes at {clockOf(new Date(state.pairingCodeExpiresAt))}
                 </span>
               )}
-            </TypedStep>
+            </li>
           </ul>
         </div>
       </SettingsPanel>

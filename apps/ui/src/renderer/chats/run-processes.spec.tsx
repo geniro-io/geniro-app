@@ -136,6 +136,35 @@ describe('RunProcesses', () => {
     ).toEqual(['npm', 'playwright-mcp']);
   });
 
+  it('gives by a tap the folder of a server and of the agent app, which their rows leave out', () => {
+    const el = mount({
+      data: reading({
+        places: [
+          { pid: 100, folder: '/proj', ports: [] },
+          { pid: 101, folder: '/proj/tools', ports: [8100] },
+        ],
+      }),
+      loading: false,
+      error: null,
+    });
+    const opened = (role: string): (string | null)[] => {
+      act(() =>
+        el
+          .querySelector<HTMLButtonElement>(
+            `[data-role="${role}"] button[aria-expanded]`,
+          )
+          ?.click(),
+      );
+      return [
+        ...el.querySelectorAll(
+          `[data-role="${role}"] [data-slot="process-where"]`,
+        ),
+      ].map((line) => line.textContent);
+    };
+    expect(opened('cli')).toEqual(['/proj']);
+    expect(opened('server')).toEqual(['port 8100', '/proj/tools']);
+  });
+
   it('says why when the process table could not be read, instead of claiming nothing runs', () => {
     const el = mount({
       data: reading({ trees: [], unavailableReason: 'ps failed' }),
@@ -194,13 +223,15 @@ describe('RunProcesses — what the agents left detached', () => {
       const trigger = buttons.find((button) =>
         all
           ? button.textContent === 'Stop all'
-          : button.getAttribute('aria-label') ===
-            'Stop pnpm › next-server, pid 500',
+          : button.getAttribute('aria-label') === 'Stop next-server, pid 501',
       ) as HTMLButtonElement;
       act(() => trigger.click());
       expect(stop).not.toHaveBeenCalled();
       const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
       expect(dialog.textContent).toContain('will become unavailable');
+      expect(dialog.textContent).toContain(
+        'next-server, pid 501, with pnpm (pid 500)',
+      );
       await act(async () => {
         (
           [...dialog.querySelectorAll('button')].find(
@@ -270,7 +301,7 @@ describe('RunProcesses — what the agents left detached', () => {
       onStopDetached: stop,
     });
     const trigger = el.querySelector(
-      '[aria-label="Stop pnpm › next-server, pid 500"]',
+      '[aria-label="Stop next-server, pid 501"]',
     ) as HTMLButtonElement;
     act(() => trigger.click());
     const clickDialog = async (label: string) => {

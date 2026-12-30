@@ -61,7 +61,13 @@ export function withoutCommand(doing: string): string {
 export function standingWithoutCommand(standing: AgentStanding): AgentStanding {
   return standing.whatWithoutCommand === undefined
     ? standing
-    : { ...standing, what: standing.whatWithoutCommand };
+    : {
+        ...standing,
+        what: standing.whatWithoutCommand,
+        ...(standing.stalledIn === undefined
+          ? {}
+          : { stalledIn: withoutCommand(standing.stalledIn) }),
+      };
 }
 
 const counted = (count: number | null, noun: string): string =>

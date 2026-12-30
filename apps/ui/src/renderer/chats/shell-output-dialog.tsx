@@ -244,6 +244,13 @@ export function ShellOutputDialog({
       className="w-full max-w-[640px]">
       <div ref={bodyRef} className="flex min-w-0 flex-col gap-[8px]">
         {shell.byProcess ? <ProcessPlaceLines place={shell.byProcess} /> : null}
+        {live && shell.stops !== undefined && shell.stops.processes > 1 ? (
+          <p
+            data-slot="command-stop"
+            className="m-0 text-[12px] [overflow-wrap:anywhere] text-muted-foreground max-sm:text-[13px]">
+            {`Stop ends ${shell.stops.processes} processes: ${shell.stops.lines.join('; ')}.${shell.stops.shared ? ' Another running command matches some of these too, and may end with this one.' : ''}`}
+          </p>
+        ) : null}
         {shell.description === null ? null : (
           <p className="m-0 text-[12px] text-muted-foreground">
             {shell.description}

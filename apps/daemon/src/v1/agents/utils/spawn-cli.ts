@@ -560,11 +560,11 @@ export interface CliSession {
    */
   readonly endedRunning: StoppedCommands | null;
   /**
-   * Where each command the CLI reports running runs, by the call that launched
-   * it, as last recorded — its process groups and their members, empty while it
-   * runs with nothing recorded.
+   * Where the command a call launched runs, as last recorded — its process
+   * groups and their members: empty while it runs with nothing recorded, null
+   * when the CLI reports no command of that call running.
    */
-  recordedCommands(): ReadonlyMap<string, readonly RecordedGroup[]>;
+  recordedGroupsOf(callId: string): readonly RecordedGroup[] | null;
   /**
    * Terminate the CLI's process group — the CLI and whatever shares its group
    * (claude's MCP servers; codex gives each of its own a group). Its
@@ -3353,23 +3353,6 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     ]),
   ];
 
-  const recordedCommands = (): Map<string, RecordedGroup[]> => {
-    const byCall = new Map<string, RecordedGroup[]>();
-    for (const id of commandWork()) {
-      const callId =
-        shellWork.get(id) ??
-        delegateCommandCalls.get(id) ??
-        (executeCalls.has(id) ? id : undefined);
-      if (callId !== undefined) {
-        byCall.set(callId, [
-          ...(byCall.get(callId) ?? []),
-          ...(commandGroups.get(id) ?? []),
-        ]);
-      }
-    }
-    return byCall;
-  };
-
   /** A reading for the burst this belongs to — see {@link COMMAND_GROUP_READ_DELAY_MS}. */
   const requestCommandGroups = (): void => {
     if (processGone) {
@@ -5037,7 +5020,17 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     get detachedRunning() {
       return runningShells.size + detachedDelegateCommands().length;
     },
-    recordedCommands,
+    recordedGroupsOf: (callId) => {
+      const work = commandWork().filter(
+        (id) =>
+          (shellWork.get(id) ??
+            delegateCommandCalls.get(id) ??
+            (executeCalls.has(id) ? id : undefined)) === callId,
+      );
+      return work.length === 0
+        ? null
+        : work.flatMap((id) => commandGroups.get(id) ?? []);
+    },
     get runningCommands() {
       return currentCommands();
     },
@@ -5191,7 +5184,7 @@ function deadSession(message: string): CliSession {
     detachedRunning: 0,
     runningCommands: [],
     endedRunning: null,
-    recordedCommands: () => new Map(),
+    recordedGroupsOf: () => null,
     close: () => {},
     closed: Promise.resolve(),
   };

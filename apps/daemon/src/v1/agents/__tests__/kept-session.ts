@@ -53,8 +53,8 @@ export class KeptSession implements AgentSession {
     this.settle = null;
   }
 
-  recordedCommands(): ReadonlyMap<string, never[]> {
-    return new Map();
+  recordedGroupsOf(): null {
+    return null;
   }
 
   subagentRecoveryBlocked(): boolean {

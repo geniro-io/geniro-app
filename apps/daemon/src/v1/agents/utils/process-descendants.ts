@@ -414,6 +414,30 @@ export function commandTargets(
 }
 
 /**
+ * The rows that read as the WHOLE of `command`, or else of one command of it,
+ * compared at full length and without quoting: what tells two commands apart
+ * that {@link commandTargets} matches to each other's processes, since they
+ * begin alike for longer than it compares.
+ */
+export function pidsReadingWhole(
+  rows: readonly ProcessRow[],
+  command: string,
+): number[] {
+  const { whole, parts } = needleSets(command);
+  for (const needles of [whole, parts]) {
+    const texts = needles.map(withoutQuoting);
+    const read = rows.filter((row) => {
+      const args = normalizeCommand(withoutQuoting(row.args));
+      return texts.some((text) => args.includes(text));
+    });
+    if (read.length > 0) {
+      return read.map((row) => row.pid);
+    }
+  }
+  return [];
+}
+
+/**
  * The programs a command feeds a heredoc to, as `ps` shows each once the
  * shell has exec'd it (`perl -`, `node -`): nothing of the script is left in
  * the table. Too bare for a Stop, which {@link commandTargets} never reads them

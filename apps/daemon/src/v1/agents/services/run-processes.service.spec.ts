@@ -88,8 +88,8 @@ function build(
     keptLimit?: number | null;
     /** Monitors the registry reports running. */
     monitors?: MonitorSnapshot[];
-    /** Where each running command was recorded, by the call that started it. */
-    commands?: Record<string, RecordedGroup[]>;
+    /** What a Stop of each running command would end, by the call that started it. */
+    stops?: Record<string, number[]>;
   } = {},
 ): { service: RunProcessesService; listUsage: ReturnType<typeof vi.fn> } {
   const em = { fork: () => em } as unknown as EntityManager;
@@ -106,7 +106,6 @@ function build(
       runId === undefined
         ? roots
         : roots.filter((root) => root.key.startsWith(runId)),
-    recordedCommands: () => new Map(Object.entries(options.commands ?? {})),
     keptSessions: () => options.kept ?? [],
     config: { limit: options.keptLimit ?? null, automaticLimit: 8 },
   } as unknown as AgentSessionRegistry;
@@ -132,6 +131,16 @@ function build(
           (options.monitors ?? []).filter((m) => m.owner.runId === runId),
         listAll: () => options.monitors ?? [],
       } as unknown as MonitorRegistry,
+      {
+        stopTargets: () =>
+          Promise.resolve(
+            Object.entries(options.stops ?? {}).map(([callId, pids]) => ({
+              callId,
+              pids,
+              ownPids: pids,
+            })),
+          ),
+      },
       {
         listUsage,
         readPlaces: (pids) =>
@@ -368,6 +377,8 @@ describe('RunProcessesService', () => {
   });
 
   it.each([
+    '--conditions s3cr3t sync.js',
+    '-W s3cr3t.py sync.js',
     'sync.js --token=s3cr3t',
     'sync.js --api-key s3cr3t',
     'sync.js s3cr3t',
@@ -405,59 +416,56 @@ describe('RunProcessesService', () => {
     ]);
   });
 
-  it('ties a command to the processes it was recorded in, and to none once its group is another’s', async () => {
-    const recorded = (pid: number, startedAt = 1_000): RecordedGroup => ({
-      pgid: pid,
-      members: [{ pid, startedAt }],
-    });
+  it('lists under each command what its Stop would end, one matched to two commands under both', async () => {
     const { service } = build(
       [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
       [
         row(100, DAEMON, 100),
         row(101, 100, 101, { args: '/bin/zsh -c node dev.js' }),
-        row(102, 101, 101, { args: 'node dev.js' }),
-        row(103, 100, 103),
+        row(102, 101, 101, { args: 'node dev.js --token=s3cr3t' }),
+        row(700, 1, 700),
       ],
       true,
-      {
-        tags: { 100: 'run-1' },
-        commands: {
-          'call-1': [recorded(101)],
-          'call-reused': [recorded(103, 99_000_000)],
-          'call-unrecorded': [],
-        },
-      },
+      { stops: { shop: [102, 101], admin: [102, 700], ended: [999] } },
     );
-    expect((await service.read('run-1')).commands).toEqual([
-      { callId: 'call-1', pids: [101, 102] },
+    const { commands, places } = await service.read('run-1');
+    expect(
+      commands.map(({ callId, processes }) => [
+        callId,
+        processes.map(({ pid, name, depth }) => [pid, name, depth]),
+      ]),
+    ).toEqual([
+      [
+        'shop',
+        [
+          [101, 'zsh', 0],
+          [102, 'dev.js', 1],
+        ],
+      ],
+      [
+        'admin',
+        [
+          [102, 'dev.js', 0],
+          [700, expect.any(String), 0],
+        ],
+      ],
     ]);
+    expect(places.map(({ pid }) => pid)).toContain(700);
   });
 
-  it('names no command by a process recorded for another one too', async () => {
-    const group = (pid: number): RecordedGroup => ({
-      pgid: pid,
-      members: [{ pid, startedAt: 1_000 }],
-    });
+  it('answers the fields an older page reads with the name and the description', async () => {
     const { service } = build(
       [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
       [
-        row(100, DAEMON, 100),
-        row(101, 100, 101),
-        row(102, 100, 102),
-        row(103, 100, 103),
+        row(100, DAEMON, 100, { args: 'node dev.js --token=s3cr3t' }),
+        row(700, DAEMON, 700),
       ],
       true,
-      {
-        tags: { 100: 'run-1' },
-        commands: {
-          'call-shop': [group(101), group(102)],
-          'call-admin': [group(101), group(102), group(103)],
-        },
-      },
+      { monitors: [monitorOf(700)] },
     );
-    expect((await service.read('run-1')).commands).toEqual([
-      { callId: 'call-admin', pids: [103] },
-    ]);
+    const { trees, monitors } = await service.read('run-1');
+    expect(trees[0]?.processes[0]?.args).toBe('dev.js');
+    expect(monitors[0]?.command).toBe(monitors[0]?.description);
   });
 
   it("shows a script's shell with the command the agent wrote, without the options geniro sets before it", async () => {

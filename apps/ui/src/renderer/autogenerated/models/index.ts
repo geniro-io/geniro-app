@@ -24698,11 +24698,17 @@ export interface RunCommandProcesses {
      */
     callId: string;
     /**
-     * 
+     * every process a Stop of the command ends, depth-first; one listed under several commands is matched to each of them
+     * @type {Array<RunProcess>}
+     * @memberof RunCommandProcesses
+     */
+    processes: Array<RunProcess>;
+    /**
+     * of `processes`, those known to be this command’s and no other’s, by which it is named
      * @type {Array<number>}
      * @memberof RunCommandProcesses
      */
-    pids: Array<number>;
+    ownPids: Array<number>;
 }
 /**
  * 
@@ -25902,6 +25908,12 @@ export interface RunMonitor {
      * @memberof RunMonitor
      */
     rssBytes: number;
+    /**
+     * `description` again, never the command: a page left open since before an update still reads this field
+     * @type {string}
+     * @memberof RunMonitor
+     */
+    command?: string;
 }
 /**
  * 
@@ -26059,6 +26071,12 @@ export interface RunProcess {
      * @memberof RunProcess
      */
     elapsedSeconds: number | null;
+    /**
+     * `name` again, never the command line: a page left open since before an update still reads this field
+     * @type {string}
+     * @memberof RunProcess
+     */
+    args?: string;
 }
 
 
@@ -26203,7 +26221,7 @@ export interface RunProcessesDto {
      */
     places: Array<RunProcessPlace>;
     /**
-     * the commands the run’s agents have running, each with its processes among those listed; one whose processes are not known is left out
+     * the commands the run’s agents have running, each with the processes its Stop would end; one whose processes are not found is left out
      * @type {Array<RunCommandProcesses>}
      * @memberof RunProcessesDto
      */

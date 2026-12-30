@@ -1481,7 +1481,7 @@ class FakeAdapter {
       shellsRunning: 0,
       detachedRunning: 0,
       runningCommands: [],
-      recordedCommands: () => new Map(),
+      recordedGroupsOf: () => [],
       endedRunning: null,
       pid: null,
       noteCloseCause: (cause: SessionCloseCause | null) => {

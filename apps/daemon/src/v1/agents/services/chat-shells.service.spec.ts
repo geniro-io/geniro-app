@@ -244,6 +244,13 @@ function service(
           payload: JSON.stringify({ id, result: 'done' }),
         })),
     ],
+    openToolCallsOf: async () =>
+      calls
+        .filter((call) => !(live.answered ?? []).includes(call.id))
+        .map((call) => ({
+          kind: 'tool_call',
+          payload: JSON.stringify({ id: call.id }),
+        })),
     // What `persistItemAndEmit` writes through — the real helper runs, so the
     // close is pinned as the row it actually stores rather than as a call to a
     // doubled `close`.
@@ -276,45 +283,61 @@ function service(
       uncounted.push({ runId, workId, memberId });
     },
   } as unknown as ChatService;
+  const shells = new ChatShellsService(
+    fakeEntityManager(),
+    itemDao,
+    bus,
+    seqs,
+    chats,
+    {
+      processRoots: () =>
+        (live.roots ?? []).map((pid) => ({
+          key: 'run-1',
+          agent: 'codex',
+          cwd: '/work',
+          pid,
+        })),
+      recordedGroupsOf: (_runId: string, callId: string) =>
+        live.recordedGroups?.[callId] ??
+        live.recorded?.[callId]?.map((pid) => ({
+          pgid: pid,
+          members: [{ pid, startedAt: 0 }],
+        })) ??
+        null,
+    } as unknown as AgentSessionRegistry,
+    NO_CALL_INDEX,
+    {
+      rowsOf: async (
+        _runId: string,
+        kinds: readonly string[],
+        atLeast: unknown,
+      ) => {
+        expect([kinds, atLeast]).toEqual([
+          ['shell_open', 'shell_info'],
+          'fresh',
+        ]);
+        return rows;
+      },
+    } as unknown as RunKindRowsCache,
+    machineReaper(live.roots ?? []),
+  );
+  const kill = shells.kill.bind(shells);
+  // Whatever a Stop signals, the reading before it had named.
+  shells.kill = async (runId, callId) => {
+    const named = (await shells.stopTargets({ id: runId })).find(
+      (target) => target.callId === callId,
+    );
+    const before = machine.signals.length;
+    const answer = await kill(runId, callId);
+    expect(named?.pids ?? []).toEqual(
+      expect.arrayContaining(
+        machine.signals.slice(before).map(({ pid }) => pid),
+      ),
+    );
+    return answer;
+  };
   return {
-    service: new ChatShellsService(
-      fakeEntityManager(),
-      itemDao,
-      bus,
-      seqs,
-      chats,
-      {
-        processRoots: () =>
-          (live.roots ?? []).map((pid) => ({
-            key: 'run-1',
-            agent: 'codex',
-            cwd: '/work',
-            pid,
-          })),
-        recordedGroupsOf: (_runId: string, callId: string) =>
-          live.recordedGroups?.[callId] ??
-          live.recorded?.[callId]?.map((pid) => ({
-            pgid: pid,
-            members: [{ pid, startedAt: 0 }],
-          })) ??
-          null,
-      } as unknown as AgentSessionRegistry,
-      NO_CALL_INDEX,
-      {
-        rowsOf: async (
-          _runId: string,
-          kinds: readonly string[],
-          atLeast: unknown,
-        ) => {
-          expect([kinds, atLeast]).toEqual([
-            ['shell_open', 'shell_info'],
-            'fresh',
-          ]);
-          return rows;
-        },
-      } as unknown as RunKindRowsCache,
-      machineReaper(live.roots ?? []),
-    ),
+    service: shells,
     asked,
     written,
     published,
@@ -456,6 +479,86 @@ describe('ChatShellsService', () => {
     expect(answer.shells).toEqual([]);
     // …and it does not go looking for words it has no rows to attach them to.
     expect(asked).toEqual([]);
+  });
+});
+
+describe('ChatShellsService.stopTargets', () => {
+  it('finds a command the agent waits on inside the CLI’s own process group, with the group a program of it leads', async () => {
+    machine.processes = [
+      { pid: 100, ppid: 1, pgid: 100, args: 'claude' },
+      { pid: 101, ppid: 100, pgid: 100, args: 'node /mcp/server.js' },
+      { pid: 102, ppid: 100, pgid: 100, args: '/bin/zsh -c pnpm preview' },
+      { pid: 103, ppid: 102, pgid: 103, args: 'pnpm preview' },
+      { pid: 104, ppid: 1, pgid: 103, args: 'chrome --headless' },
+    ];
+    const { service: svc } = service(
+      [],
+      [{ id: 'call-fg', command: 'pnpm preview' }],
+      { roots: [100] },
+    );
+
+    expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
+      { callId: 'call-fg', pids: [102, 103, 104], ownPids: [102, 103, 104] },
+    ]);
+    expect(machine.signals).toEqual([]);
+  });
+
+  it('names under each of two commands matched to the same processes all that its Stop ends', async () => {
+    machine.processes = [
+      { pid: 41, ppid: 1, args: 'node shop.js' },
+      { pid: 42, ppid: 1, args: 'node admin.js' },
+    ];
+    const { service: svc } = service(
+      [
+        lifecycle(1, 'shell_open', 'shop'),
+        lifecycle(2, 'shell_open', 'admin'),
+        lifecycle(3, 'shell_open', 'gone'),
+      ],
+      [
+        { id: 'shop', command: 'node shop.js' },
+        { id: 'admin', command: 'node admin.js' },
+        { id: 'gone', command: 'node gone.js' },
+      ],
+      {
+        answered: ['shop', 'admin', 'gone'],
+        recorded: { shop: [41, 42], admin: [41, 42] },
+      },
+    );
+
+    expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
+      { callId: 'shop', pids: [41, 42], ownPids: [41] },
+      { callId: 'admin', pids: [41, 42], ownPids: [42] },
+    ]);
+  });
+
+  it('tells apart by their whole text commands that begin alike for longer than a Stop compares, and claims nothing for two written the same', async () => {
+    const folder = `/work/${'long-'.repeat(40)}`;
+    const run = (name: string): string =>
+      `cd "${folder}" && node serve.js --name ${name}`;
+    machine.processes = [
+      { pid: 41, ppid: 1, args: `/bin/zsh -c eval '${run('shop')}'` },
+      { pid: 42, ppid: 41, args: 'node serve.js --name shop' },
+      { pid: 51, ppid: 1, args: 'node serve.js --name admin' },
+      { pid: 61, ppid: 1, args: 'node serve.js --name twin' },
+      { pid: 62, ppid: 1, args: 'node serve.js --name twin' },
+    ];
+    const ids = ['shop', 'admin', 'twin-1', 'twin-2'];
+    const all = [41, 42, 51, 61, 62];
+    const { service: svc } = service(
+      ids.map((id, index) => lifecycle(index + 1, 'shell_open', id)),
+      ids.map((id) => ({ id, command: run(id.replace(/-\d$/, '')) })),
+      {
+        answered: ids,
+        recorded: Object.fromEntries(ids.map((id) => [id, all])),
+      },
+    );
+
+    expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
+      { callId: 'shop', pids: all, ownPids: [41, 42] },
+      { callId: 'admin', pids: all, ownPids: [51] },
+      { callId: 'twin-1', pids: all, ownPids: [] },
+      { callId: 'twin-2', pids: all, ownPids: [] },
+    ]);
   });
 });
 

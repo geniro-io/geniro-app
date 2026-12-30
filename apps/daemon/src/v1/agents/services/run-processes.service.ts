@@ -12,7 +12,6 @@ import {
   type KeptSessionState,
   type KeptThread,
   type ProcessFigures,
-  type RunCommandProcesses,
   type RunMonitor,
   type RunProcess,
   type RunProcessesWire,
@@ -22,11 +21,6 @@ import {
 import { RunDao } from '../dao/run.dao';
 import { asAgentWrote } from '../utils/command-shell';
 import { maskedCommand } from '../utils/command-text';
-import {
-  groupSubtree,
-  isGroupAnchored,
-  type RecordedGroup,
-} from '../utils/process-descendants';
 import { readProcessPlaces } from '../utils/process-places';
 import {
   listProcessUsage,
@@ -36,13 +30,14 @@ import {
   processTreeOf,
   type ProcessUsageRow,
 } from '../utils/process-usage';
-import { capSelection, type ScannedProcess } from '../utils/run-process-scan';
+import { capSelection } from '../utils/run-process-scan';
 import {
   callConversationOf,
   parseSessionKey,
   runIdOfSessionKey,
 } from '../utils/session-keys';
 import { AgentSessionRegistry } from './agent-session.registry';
+import { ChatShellsService } from './chat-shells.service';
 import { MonitorRegistry } from './monitor.registry';
 import { RunProcessAttribution } from './run-process-attribution.service';
 import { RunProcessReaper } from './run-process-reaper.service';
@@ -96,6 +91,7 @@ export class RunProcessesService {
     private readonly attribution: RunProcessAttribution,
     private readonly reaper: RunProcessReaper,
     private readonly monitors: MonitorRegistry,
+    private readonly shells: Pick<ChatShellsService, 'stopTargets'>,
     options: RunProcessesOptions = {},
   ) {
     this.listUsage = options.listUsage ?? listProcessUsage;
@@ -387,9 +383,10 @@ export class RunProcessesService {
     const sampledAt = new Date().toISOString();
     const roots = this.sessions.processRoots(runId);
     // Read even with no kept CLI: what its agents detached outlives them.
-    const [rows, attributed] = await Promise.all([
+    const [rows, attributed, targets] = await Promise.all([
       this.listUsage(),
       this.attribution.attribute(fresh ? 'fresh' : 'readout'),
+      this.shells.stopTargets(run),
     ]);
     if (rows === null) {
       return emptyReading(sampledAt, PS_UNREADABLE);
@@ -416,6 +413,18 @@ export class RunProcessesService {
       ...detached,
       ...monitors.flatMap((monitor) => monitor.processes),
     ];
+    const commands = targets
+      .map(({ callId, pids, ownPids }) => ({
+        callId,
+        ownPids,
+        processes: processSetTree(rows, new Set(pids)).map(toWire),
+      }))
+      .filter(({ processes }) => processes.length > 0);
+    const shown = new Set(
+      [...all, ...commands.flatMap(({ processes }) => processes)].map(
+        (proc) => proc.pid,
+      ),
+    );
     return {
       sampledAt,
       trees,
@@ -427,10 +436,11 @@ export class RunProcessesService {
           : capSelection(owned).overCap === null
             ? 'ended'
             : 'kept',
-      places: [...(await this.readPlaces(all.map((proc) => proc.pid)))].map(
-        ([pid, place]) => ({ pid, ...place }),
-      ),
-      commands: commandProcesses(this.sessions.recordedCommands(runId), owned),
+      places: [...(await this.readPlaces([...shown]))].map(([pid, place]) => ({
+        pid,
+        ...place,
+      })),
+      commands,
       processes: all.length,
       cpuPercent: roundCpu(all.reduce((sum, proc) => sum + proc.cpuPercent, 0)),
       rssBytes: all.reduce((sum, proc) => sum + proc.rssBytes, 0),
@@ -555,6 +565,7 @@ function monitorFor(
   return {
     id: monitor.id,
     description: monitor.description,
+    command: monitor.description,
     startedAt: monitor.startedAt,
     endsAt: monitor.endsAt,
     pid: monitor.pid,
@@ -564,42 +575,15 @@ function monitorFor(
   };
 }
 
-/**
- * The processes of each command among `owned`. One recorded for several is
- * nobody's: commands written alike from their start are matched to each other's.
- */
-function commandProcesses(
-  recorded: ReadonlyMap<string, readonly RecordedGroup[]>,
-  owned: readonly ScannedProcess[],
-): RunCommandProcesses[] {
-  const commands = [...recorded].map(([callId, groups]) => ({
-    callId,
-    pids: [
-      ...groupSubtree(
-        owned,
-        groups.filter((group) => isGroupAnchored(group, owned)),
-      ),
-    ],
-  }));
-  const claims = new Map<number, number>();
-  for (const pid of commands.flatMap(({ pids }) => pids)) {
-    claims.set(pid, (claims.get(pid) ?? 0) + 1);
-  }
-  return commands
-    .map(({ callId, pids }) => ({
-      callId,
-      pids: pids.filter((pid) => claims.get(pid) === 1),
-    }))
-    .filter(({ pids }) => pids.length > 0);
-}
-
 function toWire(row: OwnedProcess): RunProcess {
+  const name = processName(row);
   return {
     pid: row.pid,
     ppid: row.ppid,
     depth: row.depth,
     link: row.link,
-    name: processName(row),
+    name,
+    args: name,
     cpuPercent: roundCpu(row.cpuPercent),
     rssBytes: row.rssBytes,
     elapsedSeconds: row.elapsedSeconds,

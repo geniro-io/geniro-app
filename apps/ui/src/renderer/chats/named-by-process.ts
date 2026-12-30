@@ -3,7 +3,13 @@ import type { AgentDisplay } from './agent-activity';
 import { standingWithoutCommand } from './agent-standing';
 import type { ConversationWorkSource } from './conversation-work-chips';
 import type { ListedMonitor } from './monitor-list';
-import { type GroupPlace, groupPlace, processIdentity } from './process-groups';
+import {
+  commandProcessesOf,
+  type GroupPlace,
+  groupPlace,
+  processIdentity,
+  processLines,
+} from './process-groups';
 import type { ShellRun } from './shell-activity';
 import type { RunProcessesState } from './use-run-processes';
 
@@ -32,10 +38,6 @@ export function namedByProcess({
   data,
   error,
 }: Pick<RunProcessesState, 'data' | 'error'>): NamedByProcess {
-  const listed = [
-    ...(data?.trees.flatMap((tree) => tree.processes) ?? []),
-    ...(data?.detached ?? []),
-  ];
   const unnamed =
     data === null && error === null
       ? 'Reading its process…'
@@ -52,10 +54,15 @@ export function namedByProcess({
         };
   };
   const shell = (run: ShellRun): ShellRun => {
-    const pids = data?.commands.find(({ callId }) => callId === run.id)?.pids;
+    const { ended, own } = commandProcessesOf(data?.commands ?? [], run.id);
     return {
       ...run,
-      ...named(listed.filter(({ pid }) => pids?.includes(pid) === true)),
+      ...named(own),
+      stops: {
+        lines: processLines(ended, data?.places ?? []),
+        processes: ended.length,
+        shared: own.length < ended.length,
+      },
     };
   };
   const monitor = (open: OpenMonitor): ListedMonitor => ({

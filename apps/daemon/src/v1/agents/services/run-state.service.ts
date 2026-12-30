@@ -276,7 +276,7 @@ export class RunStateService {
 
     return {
       openRequests,
-      openToolCalls: wire(await this.openToolCalls(runId, run.teamId, em)),
+      openToolCalls: wire(await this.itemDao.openToolCallsOf(run, em)),
       throughSeq,
       waitingCards,
       calls,
@@ -311,36 +311,6 @@ export class RunStateService {
           ? null
           : new Date(hold.heldSince).toISOString(),
     };
-  }
-
-  /**
-   * The foreground commands of every conversation with a turn open: a chat's,
-   * and each team conversation whose newest status row says running.
-   */
-  private async openToolCalls(
-    runId: string,
-    teamId: string | null,
-    em: EntityManager,
-  ): Promise<Item[]> {
-    if (teamId === null) {
-      // A chat's turn is open from its last ending on, whatever the run row
-      // says — a cancelled chat still answers off-turn.
-      return this.itemDao.openTurnToolCalls(
-        runId,
-        { memberId: null, inCall: null },
-        em,
-      );
-    }
-    const rows: Item[] = [];
-    for (const conversation of await this.itemDao.runningConversations(
-      runId,
-      em,
-    )) {
-      rows.push(
-        ...(await this.itemDao.openTurnToolCalls(runId, conversation, em)),
-      );
-    }
-    return rows.sort((a, b) => a.seq - b.seq);
   }
 
   /**

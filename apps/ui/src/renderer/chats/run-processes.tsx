@@ -36,6 +36,7 @@ import {
   type MonitorFacts,
   type ProcessGroup,
   processIdentity,
+  processLines,
   ROLE_CAPTION,
   ROLE_ORDER,
 } from './process-groups';
@@ -151,23 +152,38 @@ function NestedProcess({
   detached: boolean;
   monitor: boolean;
 }): React.JSX.Element {
+  const { folder, ports } = groupPlace([process], places);
   return (
     <li
-      className="flex items-baseline gap-1.5 text-[12px] max-sm:text-[13px]"
+      className="flex flex-col text-[12px] max-sm:text-[13px]"
       title={processTitle(process, places, detached, monitor)}
       style={{
         paddingLeft: `${Math.min(process.depth - baseDepth, MAX_INDENT_DEPTH) * 10}px`,
       }}>
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        <span className="min-w-0 truncate text-foreground">{process.name}</span>
-        <span className="shrink-0 font-mono text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums">
-          {process.pid}
+      <span className="flex items-baseline gap-1.5">
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="min-w-0 truncate text-foreground">
+            {process.name}
+          </span>
+          <span className="shrink-0 font-mono text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums">
+            {process.pid}
+          </span>
         </span>
+        <ProcessFigureCells
+          cpuPercent={process.cpuPercent}
+          rssBytes={process.rssBytes}
+        />
       </span>
-      <ProcessFigureCells
-        cpuPercent={process.cpuPercent}
-        rssBytes={process.rssBytes}
-      />
+      {[ports, folder].map((part) =>
+        part === null ? null : (
+          <span
+            key={part}
+            data-slot="process-where"
+            className="[overflow-wrap:anywhere] text-muted-foreground">
+            {part}
+          </span>
+        ),
+      )}
     </li>
   );
 }
@@ -185,7 +201,7 @@ function GroupRow({
   colorClass: string | null;
   action?: React.ReactNode;
 }): React.JSX.Element {
-  const expandable = group.processes.length > 1;
+  const expandable = group.processes.length > 0;
   const [open, setOpen] = useThreadFlag(memoryKey, false);
   const place = groupPlace(group.processes, places);
   const detail = groupDetail(group, place);
@@ -198,7 +214,8 @@ function GroupRow({
   const badge =
     group.monitor !== null ? 'monitor' : group.detached ? 'detached' : null;
   // The programs take the whole first line; what tells a group from another of
-  // the same program stands under it. A server runs in its agent's folder.
+  // the same program stands under it. A server runs in its agent's folder, so
+  // its own stands with each process, once the row is opened.
   const isCommand = group.role === 'command';
   const detailBelow = group.role !== 'cli';
   const line = (
@@ -540,14 +557,14 @@ function sameGroup(then: ProcessGroup, now: ProcessGroup): boolean {
   );
 }
 
-/** What the question before a Stop calls one group. */
+/** What the question before a Stop calls one group: all it ends. */
 function stopLabel(
   { monitor, processes }: ProcessGroup,
   places: readonly RunProcessPlace[],
 ): string {
   return [
     monitor?.description ?? null,
-    processes.length === 0 ? null : processIdentity(processes, places),
+    processes.length === 0 ? null : processLines(processes, places).join('; '),
   ]
     .filter((part) => part !== null)
     .join(': ');

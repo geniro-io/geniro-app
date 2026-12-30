@@ -302,7 +302,7 @@ export class RunProcessReaper {
     runId: string,
     pids: readonly number[],
   ): Promise<number[]> {
-    const { targets, usage, roots } = await this.freshReading(runId);
+    const { targets, usage, roots } = await this.runReading(runId, 'fresh');
     const held = new Set(
       roots.flatMap((pid) => processTreeOf(usage, pid).map((row) => row.pid)),
     );
@@ -444,8 +444,27 @@ export class RunProcessReaper {
    * agent that started it is alive, which {@link stopDetached}'s whole-tree
    * exclusion would not allow.
    */
-  async stopCandidates(runId: string): Promise<StopCandidate[]> {
-    const reading = await this.freshReading(runId);
+  stopCandidates(runId: string): Promise<StopCandidate[]> {
+    return this.candidates(runId, 'fresh');
+  }
+
+  /** The same from a reading a readout may share, for what is only shown: none when it could not be read. */
+  async readoutCandidates(runId: string): Promise<StopCandidate[]> {
+    try {
+      return await this.candidates(runId, 'readout');
+    } catch (err: unknown) {
+      if (err instanceof BadRequestException) {
+        return [];
+      }
+      throw err;
+    }
+  }
+
+  private async candidates(
+    runId: string,
+    freshness: 'fresh' | 'readout',
+  ): Promise<StopCandidate[]> {
+    const reading = await this.runReading(runId, freshness);
     const { targets, usage } = reading;
     const roots = new Set(reading.roots);
     // A root that leads no group shares its spawner's, the daemon's; its pid
@@ -555,17 +574,19 @@ export class RunProcessReaper {
   }
 
   /**
-   * The run's processes, the usage table and the live CLI roots, all read
-   * fresh — refused rather than guessed at when either table is unreadable,
+   * The run's processes, the usage table and the live CLI roots — refused rather than guessed at when either table is unreadable,
    * the run is over the cap, or a root is missing from the usage table.
    */
-  private async freshReading(runId: string): Promise<{
+  private async runReading(
+    runId: string,
+    freshness: 'fresh' | 'readout',
+  ): Promise<{
     targets: ScannedProcess[];
     usage: ProcessUsageRow[];
     roots: readonly number[];
   }> {
     const [reading, usage] = await Promise.all([
-      this.attribution.attribute('fresh'),
+      this.attribution.attribute(freshness),
       this.listUsage(),
     ]);
     if (reading === null || usage === null) {

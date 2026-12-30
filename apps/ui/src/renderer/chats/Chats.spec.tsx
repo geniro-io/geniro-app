@@ -11315,7 +11315,7 @@ describe('Chats team runs', () => {
     const popup = await openCallPopup(container);
     expect(
       popup.querySelector('[data-slot="stalled-call-words"]')?.textContent,
-    ).toContain('while running pnpm test');
+    ).toContain('while running a tool');
     expect(popup.querySelector('[aria-label^="Stop"]')).toBeNull();
     await act(async () => {
       [...popup.querySelectorAll('button')]
@@ -30866,14 +30866,8 @@ describe('Chats — running shells', () => {
   function commandsRun(programs: Record<string, string>): void {
     const rows = Object.entries(programs).map(([callId, name], index) => ({
       callId,
-      name,
-      pid: 900 + index,
-    }));
-    api.readRunProcesses.mockResolvedValue({
-      sampledAt: '2026-09-07T12:00:00.000Z',
-      trees: [],
-      detached: rows.map(({ pid, name }) => ({
-        pid,
+      process: {
+        pid: 900 + index,
         ppid: 1,
         depth: 0,
         link: 'root',
@@ -30881,10 +30875,19 @@ describe('Chats — running shells', () => {
         cpuPercent: 0,
         rssBytes: 1,
         elapsedSeconds: 60,
-      })),
+      },
+    }));
+    api.readRunProcesses.mockResolvedValue({
+      sampledAt: '2026-09-07T12:00:00.000Z',
+      trees: [],
+      detached: rows.map(({ process }) => process),
       monitors: [],
       places: [],
-      commands: rows.map(({ callId, pid }) => ({ callId, pids: [pid] })),
+      commands: rows.map(({ callId, process }) => ({
+        callId,
+        processes: [process],
+        ownPids: [process.pid],
+      })),
       onArchive: 'ended',
       processes: rows.length,
       cpuPercent: 0,
@@ -30947,6 +30950,45 @@ describe('Chats — running shells', () => {
     await clickEl(detailsRow(container, 'details-watching')!);
     expect(details().textContent).toContain('the dev server log');
     expect(details().innerHTML).not.toContain('s3cr3t');
+  });
+
+  it('opens Details beside a daemon of the version before an update, naming nothing it cannot trust', async () => {
+    api.listChats.mockResolvedValue([run1]);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'build it'),
+      bashCall(1, 'node vite.js --token=s3cr3t'),
+    ]);
+    const process = {
+      pid: 900,
+      ppid: 1,
+      depth: 0,
+      link: 'root',
+      name: 's3cr3t',
+      args: 'node vite.js --token=s3cr3t',
+      cpuPercent: 0,
+      rssBytes: 1,
+      elapsedSeconds: 60,
+    };
+    api.readRunProcesses.mockResolvedValue({
+      sampledAt: '2026-09-07T12:00:00.000Z',
+      trees: [],
+      detached: [process],
+      monitors: [],
+      processes: 1,
+      cpuPercent: 0,
+      rssBytes: 1,
+      unavailableReason: null,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('r1', true);
+    await clickRun(container, 'My chat');
+    const [row] = await runningCommands(container);
+    expect(row!.textContent).toContain('Process not known');
+    const details = container.querySelector('aside[aria-label="Details"]')!;
+    expect(details.textContent).toContain('unnamed program');
+    expect(details.textContent).toContain('pid 900');
+    expect(details.innerHTML).not.toContain('s3cr3t');
   });
 
   it('says on the agent’s own Details page that it runs a tool, where its agent app names the tool by the command', async () => {

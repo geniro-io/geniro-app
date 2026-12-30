@@ -1225,21 +1225,17 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
    * no live process of the run reports it running.
    */
   recordedGroupsOf(runId: string, callId: string): RecordedGroup[] | null {
-    return this.recordedCommands(runId).get(callId) ?? null;
-  }
-
-  /** The same for every command those processes report running, by its call. */
-  recordedCommands(runId: string): Map<string, RecordedGroup[]> {
     const prefix = runSessionKeyPrefix(runId);
-    const byCall = new Map<string, RecordedGroup[]>();
+    let groups: RecordedGroup[] | null = null;
     for (const [key, entry] of this.entries) {
       if ((key === runId || key.startsWith(prefix)) && entry.session.alive) {
-        for (const [callId, own] of entry.session.recordedCommands()) {
-          byCall.set(callId, [...(byCall.get(callId) ?? []), ...own]);
+        const own = entry.session.recordedGroupsOf(callId);
+        if (own !== null) {
+          groups = [...(groups ?? []), ...own];
         }
       }
     }
-    return byCall;
+    return groups;
   }
 
   /**

@@ -79,7 +79,16 @@ const READING: RunProcessesDto = {
       rssBytes: 2,
     },
   ],
-  commands: [{ callId: 'call-1', pids: [101, 102] }],
+  commands: [
+    {
+      callId: 'call-1',
+      processes: [
+        proc(101, 'zsh', 0),
+        { ...proc(102, 'dev.js', 1), ppid: 101 },
+      ],
+      ownPids: [101, 102],
+    },
+  ],
   onArchive: 'ended',
   places: [{ pid: 102, folder: '/p/shop', ports: [3000] }],
   processes: 5,
@@ -96,16 +105,60 @@ describe('namedByProcess', () => {
       ...SHELL,
       command: 'dev.js in /p/shop, port 3000, pid 102',
       byProcess: {
+        name: 'dev.js',
         programs: 'dev.js',
         folder: '/p/shop',
         ports: 'port 3000',
         pid: 102,
       },
+      stops: {
+        lines: ['dev.js in /p/shop, port 3000, pid 102, with zsh (pid 101)'],
+        processes: 2,
+        shared: false,
+      },
     });
     expect(named.monitor(MONITOR)).toEqual({
       ...MONITOR,
       command: 'tail, pid 701',
-      byProcess: { programs: 'tail', folder: null, ports: null, pid: 701 },
+      byProcess: {
+        name: 'tail',
+        programs: 'tail',
+        folder: null,
+        ports: null,
+        pid: 701,
+      },
+    });
+  });
+
+  it('names a command only by what no other is matched to, and its Stop by all it ends', () => {
+    const shop = { ...proc(201, 'shop.js', 0), ppid: 100 };
+    const admin = { ...proc(202, 'admin.js', 0), ppid: 100 };
+    const seed = { ...proc(203, 'seed.js', 0), ppid: 100 };
+    const named = namedByProcess({
+      data: {
+        ...READING,
+        commands: [
+          { callId: 'call-1', processes: [shop, admin], ownPids: [] },
+          { callId: 'call-2', processes: [shop, admin, seed], ownPids: [203] },
+        ],
+      },
+      error: null,
+    });
+
+    expect(named.shell(SHELL)).toMatchObject({
+      command: 'Process not known',
+      byProcess: null,
+      stops: {
+        lines: ['shop.js, pid 201', 'admin.js, pid 202'],
+        shared: true,
+      },
+    });
+    expect(named.shell({ ...SHELL, id: 'call-2' })).toMatchObject({
+      command: 'seed.js, pid 203',
+      stops: {
+        lines: ['shop.js, pid 201', 'admin.js, pid 202', 'seed.js, pid 203'],
+        shared: true,
+      },
     });
   });
 

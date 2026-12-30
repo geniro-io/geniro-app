@@ -115,14 +115,58 @@ describe('processName', () => {
     );
   });
 
-  it('names an interpreter by the script it runs, skipping its flags', () => {
+  it.each([
+    [
+      'node --max-old-space-size=4096 /usr/local/bin/codegraph serve',
+      'codegraph',
+    ],
+    [
+      'node --enable-source-maps --inspect=127.0.0.1:9229 dist/server.mjs',
+      'server.mjs',
+    ],
+    ['bun --hot src/dev.ts', 'dev.ts'],
+    ['python3 -u /opt/app/worker.py', 'worker.py'],
+    ['python3 -um http.server 8000', 'http.server'],
+    ['ruby -w tasks/sync.rb', 'sync.rb'],
+    ['perl -w bin/report.pl', 'report.pl'],
+  ])('names an interpreter by the script it runs: %s', (args, name) => {
     expect(
-      processName({
-        args: 'node --max-old-space-size=4096 /usr/local/bin/codegraph serve',
-        comm: 'node',
-      }),
-    ).toBe('codegraph');
+      processName(
+        { args, comm: null },
+        (path) => path === '/usr/local/bin/codegraph',
+      ),
+    ).toBe(name);
   });
+
+  it.each([
+    'node --conditions hunter2 server.mjs',
+    'node -C hunter2 server.mjs',
+    'node --require hunter2.js server.mjs',
+    'node --import=./a hunter2.mjs server.mjs',
+    'node --title=my hunter2.js server.mjs',
+    'node --env-file hunter2.js server.mjs',
+    'node --some-future-option hunter2.js server.mjs',
+    'node hunter2 server.mjs',
+    'node /Users/hunter2 files/server.mjs',
+    'node ./hunter2 files/server.mjs',
+    'bun --cwd hunter2.ts run dev.ts',
+    'bun run hunter2',
+    'deno run --allow-read=hunter2.ts main.ts',
+    'python3 -W hunter2.py app.py',
+    'python3 -X hunter2.py app.py',
+    'python3 -c hunter2.py',
+    'ruby -r hunter2.rb app.rb',
+    'ruby -I hunter2.rb app.rb',
+    'perl -I hunter2.pl app.pl',
+    'perl -Mhunter2 app.pl',
+  ])(
+    'falls back to the interpreter where an option may take the word: %s',
+    (args) => {
+      expect(processName({ args, comm: null }, () => false)).toBe(
+        args.split(' ')[0],
+      );
+    },
+  );
 
   it('keeps a retitled process its own name — `npm exec` is npm, not its argument', () => {
     expect(
@@ -161,7 +205,8 @@ describe('processName', () => {
 
   it.each([
     ['python3 - hunter2', 'python3'],
-    ['bun https://a.test/?sig=hunter2', 'unnamed program'],
+    ['bun https://a.test/?sig=hunter2', 'bun'],
+    ['https://a.test/?sig=hunter2', 'unnamed program'],
     ['postgres: checkpointer', 'postgres'],
   ])('never takes an argument for the program: %s', (args, name) => {
     expect(processName({ args, comm: null })).toBe(name);

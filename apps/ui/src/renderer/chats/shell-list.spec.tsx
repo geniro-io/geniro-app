@@ -114,6 +114,67 @@ describe('ShellRows', () => {
     expect(onKill).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }));
   });
 
+  it.each([
+    [
+      { lines: ['shop.js, pid 1', 'admin.js, pid 2'], shared: true },
+      ['shop.js, pid 1', 'admin.js, pid 2', 'may end with this one'],
+    ],
+    [{ lines: [], shared: false }, ['has not found which processes run it']],
+  ])(
+    'asks about all a Stop ends where the command is named by its process',
+    (stops, said) => {
+      const el = render(
+        [
+          shell({
+            command: 'Process not known',
+            byProcess: null,
+            stops: { ...stops, processes: stops.lines.length },
+          }),
+        ],
+        undefined,
+        vi.fn(),
+      );
+      act(() => killButton(el)!.click());
+      const words = document.querySelector('[role="dialog"]')?.textContent;
+      for (const part of said) {
+        expect(words).toContain(part);
+      }
+    },
+  );
+
+  it('tells commands of no known process apart by what each is for, in full and in the question before its Stop', () => {
+    const purposes = ['the shop', 'the admin', 'the docs'].map(
+      (what) =>
+        `Serve the preview of ${what} with the seeded synthetic data on this Mac`,
+    );
+    const el = render(
+      purposes.map((description, index) =>
+        shell({
+          id: `c${index}`,
+          command: 'Process not known',
+          description,
+          byProcess: null,
+          stops: { lines: [], processes: 0, shared: false },
+        }),
+      ),
+      undefined,
+      vi.fn(),
+    );
+    const notes = [...el.querySelectorAll('[data-slot="shell-note"]')];
+    expect(notes.map((note) => note.textContent)).toEqual(purposes);
+    expect(notes.some((note) => note.matches('.truncate'))).toBe(false);
+
+    act(() =>
+      el
+        .querySelector<HTMLElement>(
+          `[aria-label="Stop Process not known: ${purposes[1]}"]`,
+        )!
+        .click(),
+    );
+    const target = document.querySelector('[data-slot="shell-stop-target"]');
+    expect(target?.textContent).toContain(`${purposes[1]} · running for `);
+  });
+
   it('keeps a refused Stop’s reason in its open confirmation', async () => {
     const reason =
       'pnpm dev: geniro could not confirm that the process running this command is this thread’s own, so it stopped nothing — ask the agent to stop it';

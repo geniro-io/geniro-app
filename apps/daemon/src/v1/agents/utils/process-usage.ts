@@ -1,4 +1,5 @@
-import { basename } from 'node:path';
+import { statSync } from 'node:fs';
+import { basename, isAbsolute } from 'node:path';
 
 import type { RunProcess } from '../chat.types';
 import type { ProcessRow } from './process-descendants';
@@ -21,20 +22,27 @@ export interface ProcessUsageRow extends ProcessRow {
 
 /**
  * Executables that RUN something else, so the process is named after what
- * they run: `node /usr/local/bin/codegraph serve` is codegraph, not node.
+ * they run: `node /usr/local/bin/codegraph serve` is codegraph, not node. Each
+ * with the options that stand before a script and take no value of their own.
+ *
+ * After any other option nothing tells the script from the option's value:
+ * `node --conditions secret server.mjs`, or a value holding spaces, which `ps`
+ * prints as if they parted arguments.
  */
-const INTERPRETERS = new Set([
-  'node',
-  'bun',
-  'deno',
-  'python',
-  'python3',
-  'ruby',
-  'perl',
-]);
+const INTERPRETERS: Readonly<Record<string, RegExp>> = {
+  node: /^--(?:enable-source-maps|expose-gc|no-warnings|no-deprecation|throw-deprecation|trace-(?:warnings|deprecation|uncaught)|preserve-symlinks(?:-main)?|experimental-(?:strip-types|transform-types|vm-modules)|inspect(?:-brk|-wait)?(?:=[\d.:]+)?|watch|max-(?:old|semi)-space-size=\d+)$/,
+  bun: /^--(?:bun|watch|hot|smol|silent)$/,
+  deno: /^--quiet$/,
+  python: /^-[bBdEiIOPqsSuvx]+$/,
+  python3: /^-[bBdEiIOPqsSuvx]+$/,
+  ruby: /^(?:-[vwdsS]+|-W[012]?|--yjit)$/,
+  perl: /^-[wWtTsSuUX]+$/,
+};
 
-/** A flag by which an interpreter runs code from argv instead of a script: `-e`, `-pe`, `-ecode`, `--eval=code`. */
-const INLINE_CODE_FLAG = /^-(?:\w*[ecp]$|[np]*[ec]|-(?:eval|print)(?:=|$))/;
+/** `-m` alone or after other letters: the next word is the module python runs. */
+const PYTHON_MODULE = /^-[bBdEiIOPqsSuvx]*m$/;
+
+const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|pyw?|rb|pl)$/;
 
 /**
  * The whole process table with CPU and memory, or null when `ps` could not be
@@ -158,10 +166,12 @@ const PROGRAM_NAME = /^[\p{L}\p{N}_@.+ -]+$/u;
 
 /**
  * What a process IS, in one word: the executable, or the script an
- * interpreter is running. Never an argument, since any of them can be a secret.
+ * interpreter is running where nothing else can stand in its place. Never an
+ * argument, since any of them can be a secret.
  */
 export function processName(
   row: Pick<ProcessUsageRow, 'args' | 'comm'>,
+  isFile: (path: string) => boolean = isFileOnDisk,
 ): string {
   // argv[0] is the executable path when it was spawned by path, and that path
   // can hold spaces — so it is matched against `comm` rather than split. Only
@@ -174,33 +184,49 @@ export function processName(
   const argv0 = byComm
     ? (row.comm as string)
     : (row.args.split(/\s+/)[0] ?? '');
-  const exe = basename(argv0) || argv0;
-  const tokens = row.args.slice(argv0.length).trim().split(/\s+/);
-  const scriptAt = interpretedScriptAt(exe, tokens);
-  const script = scriptAt === -1 ? undefined : tokens[scriptAt];
-  const name = (
-    script === undefined ? exe : basename(script) || script
-  ).replace(/:$/, '');
-  return PROGRAM_NAME.test(name) ? name : 'unnamed program';
+  const exe = (basename(argv0) || argv0).replace(/:$/, '');
+  const program = PROGRAM_NAME.test(exe) ? exe : 'unnamed program';
+  const script = scriptOf(
+    exe,
+    row.args.slice(argv0.length).trim().split(/\s+/),
+    isFile,
+  );
+  return script !== null && PROGRAM_NAME.test(script) ? script : program;
 }
 
-/**
- * Where, in the arguments after the executable, the script an interpreter
- * runs is — or -1 for an executable that is no interpreter, or one running
- * inline code: `node -e <code>`'s first word is source text, not a program, and
- * the first after `python3 -` is an argument of the script on its stdin.
- */
-function interpretedScriptAt(exe: string, args: readonly string[]): number {
-  if (!INTERPRETERS.has(exe)) {
-    return -1;
+/** The script or module an interpreter runs, or null where its arguments leave room for doubt. */
+function scriptOf(
+  exe: string,
+  args: readonly string[],
+  isFile: (path: string) => boolean,
+): string | null {
+  const standalone = Object.hasOwn(INTERPRETERS, exe)
+    ? INTERPRETERS[exe]
+    : undefined;
+  if (standalone === undefined) {
+    return null;
   }
-  const scriptAt = args.findIndex(
-    (token) => token !== '' && !token.startsWith('-'),
-  );
-  const inline = args
-    .slice(0, scriptAt === -1 ? args.length : scriptAt)
-    .some((token) => token === '-' || INLINE_CODE_FLAG.test(token));
-  return inline ? -1 : scriptAt;
+  const at = args.findIndex((arg) => !standalone.test(arg));
+  const arg = args[at];
+  if (arg === undefined) {
+    return null;
+  }
+  if (exe.startsWith('python') && PYTHON_MODULE.test(arg)) {
+    return args[at + 1] ?? null;
+  }
+  // A folder with a space in its name ends the word early: `/My App/x.js`.
+  return !arg.startsWith('-') &&
+    (SCRIPT_FILE.test(arg) || (isAbsolute(arg) && isFile(arg)))
+    ? basename(arg)
+    : null;
+}
+
+function isFileOnDisk(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
 }
 
 /**

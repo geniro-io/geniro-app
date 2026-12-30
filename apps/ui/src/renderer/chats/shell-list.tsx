@@ -8,7 +8,7 @@ import { cn } from '../components/ui/utils';
 import { useSecondNow } from '../components/use-second-tick';
 import { BlockStateMark, type BlockStatus } from './block-shell';
 import { formatElapsed } from './live-row';
-import { ProcessPlaceLines } from './process-place';
+import { CommandStopLines, ProcessPlaceLines } from './process-place';
 import type { ShellRun, ShellStatus } from './shell-activity';
 
 /**
@@ -110,6 +110,12 @@ function ShellRow({
   const note = [leftRunning, shell.description]
     .filter((part): part is string => part !== null)
     .join(' · ');
+  const processUnknown = shell.byProcess === null;
+  const named =
+    processUnknown && shell.description !== null
+      ? `${shell.command}: ${shell.description}`
+      : shell.command;
+  const runningFor = elapsed === null ? null : `running for ${elapsed}`;
   const actions =
     onOpen === undefined &&
     (onKill === undefined || shell.status !== 'running') ? null : (
@@ -121,7 +127,7 @@ function ShellRow({
             variant="ghost"
             size="sm"
             className="h-[24px] shrink-0 px-[6px] text-[12px] text-muted-foreground max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
-            title={`Show what this command has printed — ${shell.command}`}
+            title={`Show what this command has printed — ${named}`}
             onClick={() => onOpen(shell)}>
             Output
           </Button>
@@ -132,14 +138,27 @@ function ShellRow({
             variant="ghost"
             size="sm"
             className="h-[24px] shrink-0 px-[6px] text-[12px] text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
-            title={`Stop this command (${shell.command})`}
-            aria-label={`Stop ${shell.command}`}
+            title={`Stop this command (${named})`}
+            aria-label={`Stop ${named}`}
             question="Stop this command?"
             description={
               <span className="flex flex-col gap-2">
-                <code className="font-mono text-xs max-sm:text-[13px] break-all text-foreground">
-                  {shell.command}
-                </code>
+                {shell.stops === undefined ? (
+                  <code className="font-mono text-xs max-sm:text-[13px] break-all text-foreground">
+                    {shell.command}
+                  </code>
+                ) : (
+                  <>
+                    <span
+                      data-slot="shell-stop-target"
+                      className="text-foreground [overflow-wrap:anywhere]">
+                      {[agentName, shell.description, runningFor]
+                        .filter((part) => part !== null)
+                        .join(' · ')}
+                    </span>
+                    <CommandStopLines stops={shell.stops} />
+                  </>
+                )}
                 It is killed with everything it started. This cannot be undone.
               </span>
             }
@@ -151,7 +170,7 @@ function ShellRow({
         )}
       </Row>
     );
-  const hasDetail = agentName !== null || note !== '';
+  const hasDetail = agentName !== null || (note !== '' && !processUnknown);
   return (
     <li
       data-slot="shell-row"
@@ -179,6 +198,13 @@ function ShellRow({
       {shell.byProcess ? (
         <ProcessPlaceLines place={shell.byProcess} className="pl-[20px]" />
       ) : null}
+      {processUnknown && note !== '' ? (
+        <p
+          data-slot="shell-note"
+          className="m-0 pl-[20px] [overflow-wrap:anywhere] text-muted-foreground max-sm:text-[13px]">
+          {note}
+        </p>
+      ) : null}
       {hasDetail || actions !== null ? (
         <Row gap={2} className="min-h-[24px] pl-[20px]">
           <Row gap={1.5} className="flex-1 text-muted-foreground">
@@ -190,7 +216,7 @@ function ShellRow({
                 {agentName}
               </span>
             )}
-            {note === '' ? null : (
+            {note === '' || processUnknown ? null : (
               <RowText data-slot="shell-note" title={note}>
                 {note}
               </RowText>

@@ -5688,6 +5688,12 @@ export const RunProcessSchema = z
       ),
     rssBytes: z.number().int().describe('resident memory'),
     elapsedSeconds: z.number().int().nullable(),
+    args: z
+      .string()
+      .optional()
+      .describe(
+        '`name` again, never the command line: a page left open since before an update still reads this field',
+      ),
   })
   .meta({ id: 'RunProcess' });
 export type RunProcess = z.infer<typeof RunProcessSchema>;
@@ -5736,6 +5742,12 @@ export const RunMonitorSchema = z
       .describe('the shell first, then its group depth-first'),
     cpuPercent: z.number(),
     rssBytes: z.number().int(),
+    command: z
+      .string()
+      .optional()
+      .describe(
+        '`description` again, never the command: a page left open since before an update still reads this field',
+      ),
   })
   .meta({ id: 'RunMonitor' });
 export type RunMonitor = z.infer<typeof RunMonitorSchema>;
@@ -5749,11 +5761,20 @@ export const RunProcessPlaceSchema = z
   })
   .meta({ id: 'RunProcessPlace' });
 
-/** What ties a command an agent runs to its processes, so it can be named by them. */
+/** What ties a command an agent runs to its processes, so it can be named by them and its Stop can say what it ends. */
 export const RunCommandProcessesSchema = z
   .object({
     callId: z.string().describe('the tool call that started the command'),
-    pids: z.array(z.number().int()),
+    processes: z
+      .array(RunProcessSchema)
+      .describe(
+        'every process a Stop of the command ends, depth-first; one listed under several commands is matched to each of them',
+      ),
+    ownPids: z
+      .array(z.number().int())
+      .describe(
+        'of `processes`, those known to be this command’s and no other’s, by which it is named',
+      ),
   })
   .meta({ id: 'RunCommandProcesses' });
 export type RunCommandProcesses = z.infer<typeof RunCommandProcessesSchema>;
@@ -5796,7 +5817,7 @@ export const RunProcessesWireSchema = z.object({
   commands: z
     .array(RunCommandProcessesSchema)
     .describe(
-      'the commands the run’s agents have running, each with its processes among those listed; one whose processes are not known, or may be another command’s, is left out',
+      'the commands the run’s agents have running, each with the processes its Stop would end; one whose processes are not found is left out',
     ),
   processes: z
     .number()

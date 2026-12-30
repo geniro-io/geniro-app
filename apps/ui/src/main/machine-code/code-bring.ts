@@ -1,4 +1,4 @@
-import { lstatSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -28,6 +28,7 @@ import {
 import { changesOf, planChanges, treeWith, type Unit } from './folder-changes';
 import {
   type Aside,
+  bringWrittenBack,
   putBackAside,
   turnedRound,
   writeUnits,
@@ -106,7 +107,16 @@ function storeDir(runId: string): string {
 }
 
 export async function forgetBrought(runId: string): Promise<void> {
+  const root = await readFile(rootNote(runId), 'utf8').catch(() => null);
+  if (root !== null && existsSync(root)) {
+    await bringWrittenBack(root, asideOf(runId));
+  }
   await rm(storeDir(runId), { recursive: true, force: true });
+}
+
+/** Names the user's folder, for when only the chat's id is known. */
+function rootNote(runId: string): string {
+  return join(storeDir(runId), 'folder');
 }
 
 /**
@@ -164,7 +174,7 @@ async function bring(
   return folders.run(target.root, async () => {
     confirm();
     const aside = asideOf(runId);
-    const found = await putBackAside(target.root, aside);
+    const found = await foundAside(target.root, aside);
     const branch = await keepBranch(target, store, runId, tip, {
       kept: kept.branch,
       confirm,
@@ -265,7 +275,7 @@ async function undo({
   return folders.run(target.root, async () => {
     confirm();
     const aside = asideOf(runId);
-    const found = await putBackAside(target.root, aside);
+    const found = await foundAside(target.root, aside);
     const { tree, back, left } = await turnedRound(target, store, last.units);
     const { made, originals } = await writeUnits(target, store, tree, back, {
       aside,
@@ -328,11 +338,18 @@ async function isAlike(
   return (await store.treeOf(one)) === (await store.treeOf(other));
 }
 
-/** Names in the user's folder for the moment files are put in place. */
+/** Where the user finds what earlier bringings left aside, or null when that is nothing. */
+async function foundAside(root: string, aside: Aside): Promise<string | null> {
+  const back = await putBackAside(root, aside);
+  return (await bringWrittenBack(root, aside)) ?? back;
+}
+
+/** Where the user's files go for the moment others are put in place, and after it. */
 function asideOf(runId: string): Aside {
   return {
     side: `.geniro-${runId}`,
     kept: `.geniro-kept-${runId.slice(0, 8)}`,
+    away: join(storeDir(runId), 'originals'),
   };
 }
 
@@ -395,6 +412,7 @@ async function openStore(
   confirm();
   await mkdir(codeRoot(), { recursive: true, mode: 0o700 });
   const store = await CodeStore.open(storeDir(runId), target);
+  await writeFile(rootNote(runId), target.root);
   const stored = await readFile(join(store.dir, 'geniro.json'), 'utf8').catch(
     () => null,
   );

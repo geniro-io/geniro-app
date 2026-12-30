@@ -12,7 +12,7 @@ import {
   rmdir,
   symlink,
 } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 import { runGit } from './code-git';
 import { folderConfig, inFolder, snapshotOf } from './code-snapshot';
@@ -39,6 +39,8 @@ export interface Aside {
   side: string;
   /** For the originals nobody could put back: Geniro never deletes it. */
   kept: string;
+  /** A folder of Geniro's own for the originals something took the place of: a program may have one open and write to it yet. */
+  away: string;
 }
 
 export interface Written {
@@ -88,13 +90,12 @@ export async function writeUnits(
         stampOf(target.root, path, unit) === seen.get(path) &&
         (was === null) === (seen.get(path) === null),
     );
+  const seenFile = (path: string): string =>
+    seen.get(path)?.split(',').slice(0, -1).join() ?? '';
   const isAsSeen = (path: string, at: string): boolean =>
     holds(() => {
       const found = lookAt(at);
-      return (
-        found !== undefined &&
-        seen.get(path)?.startsWith(`${fileOf(found)},`) === true
-      );
+      return found !== undefined && fileOf(found) === seenFile(path);
     });
   const ready = units.filter(isStill);
   if (ready.length === 0) {
@@ -127,15 +128,42 @@ export async function writeUnits(
       }
     }
   }
+  let here: string | null = null;
   for (const { path, was } of made.flat()) {
     const old = join(dir, OLD, path);
     if (was !== null && isAsSeen(path, old)) {
-      await rm(old, { force: true }).catch(() => undefined);
+      await moveNew(old, join(aside.away, seenFile(path), path)).catch(
+        // The folder is on another volume, where only a copy could go.
+        async () => {
+          here = join(target.root, aside.kept);
+          await keepIn(here, path, old).catch(() => undefined);
+        },
+      );
     }
   }
   const originals = await putBackAside(target.root, aside).catch(() => dir);
   await rm(staged, { recursive: true, force: true }).catch(() => undefined);
-  return { made, stuck, originals };
+  return { made, stuck, originals: originals ?? here };
+}
+
+/**
+ * The originals put away that were written to since then come back into the
+ * user's folder, beside what took their place. Answers with where they are.
+ */
+export async function bringWrittenBack(
+  root: string,
+  { away, kept }: Aside,
+): Promise<string | null> {
+  let originals: string | null = null;
+  for (const { file, path: named } of await filesUnder(away)) {
+    const [before = '', ...path] = named.split(sep);
+    const now = lookAt(file);
+    if (now !== undefined && fileOf(now) !== before) {
+      originals = join(root, kept);
+      await keepIn(originals, join(...path), file);
+    }
+  }
+  return originals;
 }
 
 /**
@@ -148,18 +176,8 @@ export async function putBackAside(
 ): Promise<string | null> {
   const dir = join(root, side);
   const old = join(dir, OLD);
-  const files = await readdir(old, { withFileTypes: true, recursive: true })
-    .then((entries) => entries.filter((entry) => !entry.isDirectory()))
-    .catch((error: unknown) => {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return [];
-      }
-      throw error;
-    });
   let originals: string | null = null;
-  for (const { parentPath, name } of files) {
-    const file = join(parentPath, name);
-    const path = relative(old, file);
+  for (const { file, path } of await filesUnder(old)) {
     const isBack =
       leadsThere(root, path, []) &&
       (await putNew(file, join(root, path)).then(
@@ -176,26 +194,41 @@ export async function putBackAside(
   return originals;
 }
 
+async function filesUnder(
+  folder: string,
+): Promise<{ file: string; path: string }[]> {
+  const entries = await readdir(folder, {
+    withFileTypes: true,
+    recursive: true,
+  }).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  });
+  return entries
+    .filter((entry) => !entry.isDirectory())
+    .map(({ parentPath, name }) => join(parentPath, name))
+    .map((file) => ({ file, path: relative(folder, file) }));
+}
+
+/** Under its own path, or the first free name beside it. */
 async function keepIn(
   folder: string,
   path: string,
   file: string,
 ): Promise<void> {
-  for (let at = 1; ; at += 1) {
-    const place = join(folder, at === 1 ? path : `${path}.${at}`);
-    const isKept = await putNew(file, place).then(
-      () => true,
-      (error: unknown) => {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-          return false;
-        }
-        throw error;
-      },
-    );
-    if (isKept) {
-      return;
-    }
+  let place = join(folder, path);
+  for (let at = 2; lookAt(place) !== undefined; at += 1) {
+    place = join(folder, `${path}.${at}`);
   }
+  await moveNew(file, place);
+}
+
+/** Moved and never copied: what a program with the file open writes from now on goes along. */
+async function moveNew(file: string, place: string): Promise<void> {
+  await mkdir(dirname(place), { recursive: true, mode: 0o700 });
+  await rename(file, place);
 }
 
 /** The changed files as this folder's own rules would write them, somewhere aside. */

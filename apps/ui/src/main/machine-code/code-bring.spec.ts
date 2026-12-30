@@ -53,7 +53,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
-import { moveBranch } from './code-bring';
+import { forgetBrought, moveBranch } from './code-bring';
 import type * as codeGit from './code-git';
 
 /** Dozens of git processes on both sides. */
@@ -504,6 +504,63 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
 
       expect(read(two.mac, 'a.txt')).toBe('agent');
       expect(read(originals ?? '', 'a.txt')).toMatch(/^late/);
+    });
+
+    describe('and goes on writing into the file it had open once all is done', () => {
+      const KEPT = `.geniro-kept-${RUN.slice(0, 8)}`;
+      /** Bring is over, and only then an editor saves into the file that stood there. */
+      const writeAfter = async () => {
+        let open: number | null = null;
+        const brought = await replace((file) => {
+          open = openSync(file, 'r+');
+        });
+        writeSync(open!, 'late');
+        closeSync(open!);
+        return brought;
+      };
+
+      it('keeps that beside what Undo puts back, and says where', async () => {
+        expect(await writeAfter()).toMatchObject({ files: 1, originals: null });
+        expect(existsSync(join(two.mac, KEPT))).toBe(false);
+
+        expect(await two.undo()).toMatchObject({
+          files: 1,
+          originals: join(two.mac, KEPT),
+        });
+
+        expect(read(two.mac, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+        expect(read(two.mac, KEPT, 'a.txt')).toMatch(/^late/);
+      });
+
+      it('leaves that in the folder when the chat is deleted', async () => {
+        await writeAfter();
+        await forgetBrought(RUN);
+
+        expect(read(two.mac, KEPT, 'a.txt')).toMatch(/^late/);
+      });
+
+      it('leaves nothing in the folder when nobody wrote and the chat is deleted', async () => {
+        await replace(() => undefined);
+        await forgetBrought(RUN);
+
+        expect(existsSync(join(two.mac, KEPT))).toBe(false);
+      });
+
+      it('keeps the original in the folder where it cannot be moved to Geniro’s own', async () => {
+        const brought = replace(() => {
+          mocks.beforeRename = (_from, to) => {
+            if (to.startsWith(two.data) && to.includes('originals')) {
+              throw Object.assign(new Error('cross-device'), { code: 'EXDEV' });
+            }
+          };
+        });
+
+        expect(await brought).toMatchObject({
+          files: 1,
+          originals: join(two.mac, KEPT),
+        });
+        expect(read(two.mac, KEPT, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+      });
     });
   });
 

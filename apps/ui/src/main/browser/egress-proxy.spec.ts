@@ -10,6 +10,7 @@ import {
   type Server as HttpServer,
 } from 'node:http';
 import type * as Net from 'node:net';
+import type * as Os from 'node:os';
 import {
   type AddressInfo,
   connect,
@@ -28,6 +29,7 @@ import {
   type EgressProxy,
   PROXY_CONNECT_FAILED,
   proxyConnectFailure,
+  reachesHomeNetwork,
   reachesThisMac,
   startEgressProxy,
 } from './egress-proxy';
@@ -37,11 +39,23 @@ type Resolved = { address: string; family: number }[];
 const network = vi.hoisted(() => ({
   /** What a name resolves to, or null for the machine's own resolver. */
   resolve: null as ((name: string) => Resolved) | null,
+  /** Addresses of this Mac beside its real ones. */
+  own: [] as string[],
 }));
 
 /** An address no machine has: a connection to it is carried to 127.0.0.1, where the test servers listen. */
 const REMOTE = '192.0.2.10';
 
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof Os>();
+  return {
+    ...os,
+    networkInterfaces: () => ({
+      ...os.networkInterfaces(),
+      test0: network.own.map((address) => ({ address, family: 'IPv6' })),
+    }),
+  };
+});
 vi.mock('node:dns', async (importOriginal) => {
   const dns = await importOriginal<typeof Dns>();
   return {
@@ -630,6 +644,7 @@ describe('egress proxy of the chats on another computer, over real sockets', () 
 
   afterEach(async () => {
     network.resolve = null;
+    network.own = [];
     await proxy.close();
     await closeServer(there);
   });
@@ -677,6 +692,45 @@ describe('egress proxy of the chats on another computer, over real sockets', () 
     expect(proxy.leadsElsewhere('https://site.test/')).toBe(false);
   });
 
+  it.each([
+    '192.168.1.1',
+    '10.0.0.5',
+    '172.20.0.2',
+    '169.254.169.254',
+    '100.100.0.7',
+    '[fe80::1]',
+    '[fd00::7]',
+    '[::ffff:192.168.1.1]',
+    '[2001:db8::99]',
+  ])(
+    'opens %s neither as a page nor as a tunnel, and says so',
+    async (host) => {
+      network.own = ['2001:db8::99'];
+
+      const { status, said } = await get502(`http://${host}:8080/`);
+      const tunnel = await sendConnect(proxy.port, `${host}:8080`);
+      tunnel.socket.destroy();
+
+      expect(proxyConnectFailure(status, said)).toContain('home network');
+      expect(tunnel.head).toMatch(/^HTTP\/1\.1 502 /);
+      expect(proxy.tunnelFailure(`https://${host}:8080/`)).toContain(
+        'home network',
+      );
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it('opens no name that has an address of the home network, whatever else it has', async () => {
+    network.resolve = () => [
+      { address: REMOTE, family: 4 },
+      { address: '192.168.1.1', family: 4 },
+    ];
+
+    const { status, said } = await get502('http://printer.test:8080/');
+
+    expect(proxyConnectFailure(status, said)).toContain('home network');
+  });
+
   it('says that nothing answered when the port there is not served', async () => {
     await closeServer(there);
     there = createHttpServer();
@@ -692,6 +746,15 @@ describe('egress proxy of the chats on another computer, over real sockets', () 
       'nothing answered on this port',
     );
   });
+});
+
+describe('reachesHomeNetwork', () => {
+  it.each([REMOTE, '1.1.1.1', '2606:4700::1111', '::ffff:1.1.1.1'])(
+    'does not hold for %s',
+    (address) => {
+      expect(reachesHomeNetwork(address)).toBe(false);
+    },
+  );
 });
 
 describe('reachesThisMac', () => {

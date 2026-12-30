@@ -120,7 +120,7 @@ In a new chat choose **Folder → Choose folder…** and type the path on the se
 
 **A terminal.** ⌘J in such a chat opens the server's shell in the chat's folder, and **Continue in terminal** in **Details** opens the agent's own app there with this conversation. It is your Mac's `ssh`, so a dropped connection ends it, as it does any other.
 
-**A site the agent runs there.** `http://localhost:3000` in the chat's browser is the server's port 3000, and links to it in the chat open there. Your phone does not reach it, as it does not reach one on your Mac.
+**A site the agent runs there.** `http://localhost:3000` in the chat's browser is the server's port 3000, and links to it in the chat open there. Your phone does not reach it, as it does not reach one on your Mac. The rest of the public internet opens from your Mac as usual. Addresses of your Mac and of your home network, a router or a NAS for example, do not open in the browser of such a chat: open those in your own browser.
 
 **What its agent uses of your Mac.** The board, your chats and threads, your saved agents and the browser beside the chat are the Mac's, so the Mac answers for them while it is on and the server answers it: the agent works its card and reports on it, pictures included, files cards, searches your chats, writes to another thread and calls a saved agent, all as an agent on the Mac does, with the same questions to you. The browser is the one of that chat alone, with none of your other sign-ins. While the Mac is away the agent hears that within ten seconds and goes on without it. A schedule, a project or a setting it proposes on a card is still the server's own, not your Mac's.
 

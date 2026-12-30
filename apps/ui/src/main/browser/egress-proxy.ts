@@ -13,8 +13,9 @@ import {
   isIP,
   type LookupFunction,
   type Server,
-  type Socket,
+  Socket,
 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import type { Duplex } from 'node:stream';
 
 import { isLoopbackAddress } from '../../shared/loopback-address';
@@ -175,35 +176,107 @@ export function reachesThisMac(address: string): boolean {
 }
 
 /**
- * {@link resolveName} for a gated proxy: a name with any address on this Mac is
- * refused. `connect` dials the very answer judged here, so a name cannot be
- * resolved to something else between the check and the connection.
+ * Every address that is not of the public internet. TWIN: `BLOCKED` in the
+ * daemon's `remote-image.ts`. NAT64, 6to4 and Teredo carry an IPv4 address a
+ * gateway may translate to a private one, so they are refused whole.
  */
-const resolveOutside: LookupFunction = (hostname, options, callback) => {
-  resolveName(hostname, options, (error, address, family) => {
-    const addresses = Array.isArray(address)
-      ? address.map((entry) => entry.address)
-      : [address];
-    if (error === null && addresses.some(reachesThisMac)) {
-      callback(new Error(`${hostname} resolves to this Mac`), address, family);
-      return;
-    }
-    callback(error, address, family);
-  });
-};
+const notPublic = new BlockList();
+for (const [network, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+] as const) {
+  notPublic.addSubnet(network, prefix, 'ipv4');
+}
+for (const [network, prefix] of [
+  ['::', 96],
+  ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['2001::', 32],
+  ['2002::', 16],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['fec0::', 10],
+  ['ff00::', 8],
+] as const) {
+  notPublic.addSubnet(network, prefix, 'ipv6');
+}
+
+/** Whether `address` is this Mac's own or of a network it stands in, a public address of its own among them. */
+export function reachesHomeNetwork(address: string): boolean {
+  const bare = address.split('%', 1)[0] ?? '';
+  const version = isIP(bare);
+  if (version === 0) {
+    return true;
+  }
+  const family = version === 6 ? 'ipv6' : 'ipv4';
+  const own = new BlockList();
+  for (const { address: ours, family: itsFamily } of Object.values(
+    networkInterfaces(),
+  ).flatMap((found) => found ?? [])) {
+    own.addAddress(ours, itsFamily === 'IPv6' ? 'ipv6' : 'ipv4');
+  }
+  return notPublic.check(bare, family) || own.check(bare, family);
+}
+
+/**
+ * {@link resolveName} that refuses a name with any address `isRefused` names.
+ * `connect` dials the very answer judged here, so a name cannot be resolved to
+ * something else between the check and the connection.
+ */
+function resolveBut(
+  isRefused: (address: string) => boolean,
+  why: (hostname: string) => string,
+): LookupFunction {
+  return (hostname, options, callback) => {
+    resolveName(hostname, options, (error, address, family) => {
+      const addresses = Array.isArray(address)
+        ? address.map((entry) => entry.address)
+        : [address];
+      if (error === null && addresses.some(isRefused)) {
+        callback(new Error(why(hostname)), address, family);
+        return;
+      }
+      callback(error, address, family);
+    });
+  };
+}
+
+const resolveOutside = resolveBut(
+  reachesThisMac,
+  (hostname) => `${hostname} resolves to this Mac`,
+);
+
+const AT_HOME =
+  'a chat on a server does not open addresses of this Mac or of its home network';
+const resolvePublic = resolveBut(reachesHomeNetwork, () => AT_HOME);
 
 type Dial = (target: ConnectTarget) => Socket;
 
-/** `localhost` leads to the other computer, and nothing else a page there names may lead to this Mac. */
+/** `localhost` leads to the other computer, and nothing else a page there names may lead to this Mac or its home network. */
 function dialAway(
   { host, port }: ConnectTarget,
   elsewhere: DialElsewhere,
 ): Socket {
   const isHere =
     isIP(host) === 0 ? isLocalhostName(host) : reachesThisMac(host);
-  return isHere
-    ? elsewhere(port)
-    : connect({ host, port, lookup: resolveOutside });
+  if (isHere) {
+    return elsewhere(port);
+  }
+  if (isIP(host) !== 0 && reachesHomeNetwork(host)) {
+    const refused = new Socket();
+    setImmediate(() => refused.destroy(new Error(AT_HOME)));
+    return refused;
+  }
+  return connect({ host, port, lookup: resolvePublic });
 }
 
 const bareHost = (hostname: string): string =>
@@ -354,7 +427,8 @@ class AdmissionGate {
  * stops; a page's own requests and WebSockets carry the header.
  *
  * With `elsewhere` it is the proxy of the chats that work on another computer:
- * `localhost` is that computer's ({@link dialAway}).
+ * `localhost` is that computer's, and of the rest only the public internet is
+ * open ({@link dialAway}).
  */
 export function startEgressProxy({
   admit,

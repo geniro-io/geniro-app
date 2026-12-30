@@ -3177,7 +3177,7 @@ export interface AskedOfChatDto {
  * 
  * @export
  */
-export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4;
+export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5;
 /**
  * 
  * @export
@@ -3424,6 +3424,35 @@ export const AskedOfChatDtoAskOneOf4SenderTargetEnum = {
     Team: 'team'
 } as const;
 export type AskedOfChatDtoAskOneOf4SenderTargetEnum = typeof AskedOfChatDtoAskOneOf4SenderTargetEnum[keyof typeof AskedOfChatDtoAskOneOf4SenderTargetEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf5
+ */
+export interface AskedOfChatDtoAskOneOf5 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5
+     */
+    kind: AskedOfChatDtoAskOneOf5KindEnum;
+    /**
+     * A `SavedAgentWire`, as it stands where the user picked it
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf5
+     */
+    agent: { [key: string]: any; };
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf5KindEnum = {
+    AddAgent: 'addAgent'
+} as const;
+export type AskedOfChatDtoAskOneOf5KindEnum = typeof AskedOfChatDtoAskOneOf5KindEnum[keyof typeof AskedOfChatDtoAskOneOf5KindEnum];
 
 /**
  * 
@@ -20560,6 +20589,19 @@ export interface OwedMonitorStop {
      * @memberof OwedMonitorStop
      */
     telling: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface OwnChatsDto
+ */
+export interface OwnChatsDto {
+    /**
+     * Chats begun in the window of this Geniro itself
+     * @type {Array<string>}
+     * @memberof OwnChatsDto
+     */
+    runIds: Array<string>;
 }
 /**
  * 

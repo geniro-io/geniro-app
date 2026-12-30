@@ -29,6 +29,7 @@ import type {
   MachineLinksConfigDto,
   MachinePlacesDto,
   MachineStartDto,
+  OwnChatsDto,
   SaidOfChatDto,
 } from '../models/index';
 
@@ -69,6 +70,11 @@ export interface MachinesApiReadChatCopyFileRequest {
 
 export interface MachinesApiReadChatPlaceRequest {
     runId: string;
+}
+
+export interface MachinesApiReadWorkedFileRequest {
+    runId: string;
+    path: string;
 }
 
 export interface MachinesApiSetMachineLinksRequest {
@@ -404,6 +410,43 @@ export class MachinesApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async listOwnMachineChatsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OwnChatsDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-exchange/chats`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listOwnMachineChats(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OwnChatsDto> {
+        const response = await this.listOwnMachineChatsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async lookAtMachineRaw(requestParameters: MachinesApiLookAtMachineRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
         if (requestParameters['machineId'] == null) {
             throw new runtime.RequiredError(
@@ -635,6 +678,61 @@ export class MachinesApi extends runtime.BaseAPI {
     async readMachineFacts(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MachineFactsDto> {
         const response = await this.readMachineFactsRaw(initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readWorkedFileRaw(requestParameters: MachinesApiReadWorkedFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling readWorkedFile().'
+            );
+        }
+
+        if (requestParameters['path'] == null) {
+            throw new runtime.RequiredError(
+                'path',
+                'Required parameter "path" was null or undefined when calling readWorkedFile().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['path'] != null) {
+            queryParameters['path'] = requestParameters['path'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-exchange/chats/{runId}/worked-file`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readWorkedFile(requestParameters: MachinesApiReadWorkedFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.readWorkedFileRaw(requestParameters, initOverrides);
     }
 
     /**

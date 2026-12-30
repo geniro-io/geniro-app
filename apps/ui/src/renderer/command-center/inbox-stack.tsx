@@ -407,7 +407,7 @@ function FailedLine({ store }: { store: InboxStore }): React.JSX.Element {
   );
 }
 
-/** The card's part of the block, under the manager's row; null where the manager stands alone. */
+/** The card's part of the block, under the manager's row. */
 function CardBody({
   shape,
   store,

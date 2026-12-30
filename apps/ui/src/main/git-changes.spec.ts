@@ -1190,6 +1190,27 @@ describe('readChangeTexts', () => {
     ]);
   });
 
+  it('never opens a new file that became ignored since it was listed', async () => {
+    const sha = initRepo();
+    writeFileSync(join(dir, 'secret.txt'), 'secret\n');
+    writeFileSync(join(dir, 'fresh.txt'), 'fresh\n');
+    const files = await listed(sha);
+    writeFileSync(join(dir, '.gitignore'), 'secret.txt\n');
+
+    await withGitShim(async (shim) => {
+      const texts = await readChangeTexts(dir, sha, files);
+
+      expect(texts.map(({ path }) => path)).toEqual([
+        'fresh.txt',
+        'secret.txt',
+      ]);
+      expect(texts.map(kindOf)).toEqual(['text', 'changed']);
+      const opened = shim.calls().filter((call) => call.includes('--no-index'));
+      expect(opened).toHaveLength(1);
+      expect(opened[0]).toContain('fresh.txt');
+    });
+  });
+
   it('reads a new file listed by its stamp alone, until it is touched', async () => {
     const sha = initRepo();
     for (let at = 0; at < 30; at += 1) {

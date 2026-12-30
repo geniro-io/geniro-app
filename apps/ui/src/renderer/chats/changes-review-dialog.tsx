@@ -274,7 +274,6 @@ function viewedTickTone(status: GitChange['status']): string {
 }
 
 const NO_COMMENTS: readonly ReviewComment[] = [];
-
 /** Where a comment belongs: its pull request, else the folder it was made in. */
 function placeOfComment(comment: ReviewComment): string {
   return comment.pullRequest
@@ -295,6 +294,11 @@ function placesOf(group: ReviewGroup): string[] {
     `${PULL_REQUEST_PLACE}${pullRequestKey(result.ref)}`,
     ...(local === null ? [] : [local.folder]),
   ];
+}
+
+/** The folder a group read on this Mac comes from. */
+function folderOfGroup({ root }: ReviewGroup): string {
+  return root.kind === 'folder' ? root.reading.folder : root.local!.folder;
 }
 
 const FILES_PANE_DEFAULT = 248;
@@ -509,6 +513,7 @@ function ReviewScreen({
   reading,
   texts,
   truncated,
+  unreadFolders,
   unavailableReason: reason,
   movedOffStart = false,
   upstreamBase = null,
@@ -534,6 +539,8 @@ function ReviewScreen({
   reading?: ChangesReading | null;
   texts: ChangeTexts;
   truncated: boolean;
+  /** The folders the newest read has no answer about; null when that is all of them. */
+  unreadFolders: readonly string[] | null;
   unavailableReason: string | null;
   movedOffStart?: boolean;
   upstreamBase?: GitChanges['upstreamBase'];
@@ -800,11 +807,16 @@ function ReviewScreen({
   /** Whether the list a comment is missing from was read whole. */
   const listRead = (comment: ReviewComment): boolean => {
     const group = groupOfComment(comment);
-    return group === undefined
-      ? !comment.pullRequest && !truncated
-      : group.host === null
-        ? !truncated && (reason === null || group.files.length > 0)
-        : !unreadGroup(group);
+    if (group === undefined ? comment.pullRequest : group.host !== null) {
+      return group !== undefined && !unreadGroup(group);
+    }
+    const folder = group === undefined ? comment.folder : folderOfGroup(group);
+    return (
+      !truncated &&
+      unreadFolders !== null &&
+      !unreadFolders.includes(folder) &&
+      (group === undefined || reason === null || group.files.length > 0)
+    );
   };
   const hiddenPlaces = new Set(
     mergedShown

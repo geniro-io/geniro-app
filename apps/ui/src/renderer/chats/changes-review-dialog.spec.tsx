@@ -283,6 +283,7 @@ function screen(over: Partial<ScreenInput> = {}): ScreenInput {
     threadId: THREAD,
     changes: [FILE_A, FILE_B],
     truncated: false,
+    unreadFolders: [],
     unavailableReason: null,
     error: null,
     loading: false,
@@ -778,6 +779,37 @@ describe('ChangesReviewDialog — thousands of files', () => {
     await press(inForm('Send anyway'));
     expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
   });
+
+  it.each([
+    { said: 'that folder', unreadFolders: ['/repo/worktree'] },
+    { said: 'any folder', unreadFolders: null },
+  ])(
+    'does not call a draft outdated while $said was not read',
+    async ({ unreadFolders }) => {
+      const send = vi.fn(async () => undefined);
+      const ctl = review({
+        comments: [comment({ folder: '/repo/worktree' })],
+        send,
+      });
+      await mount(screen({ review: ctl, unreadFolders }));
+
+      expect(text()).toContain('its files were not read');
+      expect(text()).not.toContain('No longer changed');
+
+      await press(must('Send review · 1'));
+      const inForm = (label: string): HTMLElement =>
+        [
+          ...document.querySelectorAll<HTMLElement>('#finish-review button'),
+        ].find((button) => button.textContent === label)!;
+      await press(inForm('Send review'));
+      expect(send).not.toHaveBeenCalled();
+      await press(inForm('Send anyway'));
+      expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+
+      await update(screen({ review: ctl, unreadFolders: ['/repo/other'] }));
+      expect(text()).toContain('No longer changed');
+    },
+  );
 
   it('keeps every Viewed mark of a long review, and the thread’s other folds, after folding everything', async () => {
     writeThreadFlag(THREAD, 'agents', true);

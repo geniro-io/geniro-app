@@ -38,6 +38,8 @@ export interface ChatChanges {
   truncated: boolean;
   /** Which folders git gave no answer about and what stands here is without; null for none. */
   incomplete: string | null;
+  /** The folders the newest read has no answer about; null when that is all of them. */
+  unreadFolders: readonly string[] | null;
   /** Why there is no answer at all about the thread's own folder. */
   unavailableReason: string | null;
   /**
@@ -233,12 +235,25 @@ export function useChatChanges(
     ];
   }, [cwd, startSha, read]);
   const primary = read?.folders[0]?.result;
+  const unreadFolders = useMemo(
+    () =>
+      read === null || error !== null
+        ? null
+        : read.folders.flatMap(({ folder, result }) =>
+            result.failed === true ||
+            (result.unavailableReason !== null && result.changes.length === 0)
+              ? [folder]
+              : [],
+          ),
+    [read, error],
+  );
 
   return {
     folders,
     truncated:
       read !== null && read.folders.some(({ result }) => result.truncated),
     incomplete: read?.incomplete ?? null,
+    unreadFolders,
     unavailableReason: primary?.unavailableReason ?? null,
     movedOffStart: primary?.movedOffStart ?? false,
     upstreamBase: primary?.upstreamBase ?? null,

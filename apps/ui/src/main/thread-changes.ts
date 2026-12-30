@@ -23,7 +23,10 @@ const CANDIDATES_PER_ASK = 64;
 /** Threads whose lists are remembered; the one least recently read is forgotten past this. */
 const MAX_LISTED_THREADS = 16;
 
-/** Lists of one thread remembered: the window and a paired phone each hold one of their own. */
+/**
+ * Lists of one thread remembered, whole ones and partial ones apart: the window and a
+ * paired phone each hold one of their own, and keep a whole one while git fails.
+ */
 const LISTS_PER_THREAD = 3;
 
 const FOLDERS_UNREAD = 'geniro could not find this chat’s folders.';
@@ -43,7 +46,11 @@ interface ListedFolder {
   files: ReadonlyMap<string, GitChange>;
 }
 
-type ThreadList = ReadonlyMap<string, ListedFolder>;
+interface ThreadList {
+  /** Git answered about every folder. */
+  whole: boolean;
+  folders: ReadonlyMap<string, ListedFolder>;
+}
 
 const fileKey = (file: Pick<GitChange, 'path' | 'status' | 'hash'>): string =>
   [file.status, file.path, file.hash ?? ''].join('\0');
@@ -52,7 +59,7 @@ const fileKey = (file: Pick<GitChange, 'path' | 'status' | 'hash'>): string =>
  * The changes of one thread, read for the desktop window and a paired phone. Both
  * name only the thread: its folder and start come from the daemon, its other
  * folders from git and its own transcript, and a text is read only for a file one
- * of its lists held, from that list's base.
+ * of its lists held, from that list's base, while the thread still has the folder.
  */
 export class ThreadChangesReader {
   private readonly lists = new Map<string, ThreadList[]>();
@@ -108,17 +115,29 @@ export class ThreadChangesReader {
       return change === undefined ? [] : [{ ...change, hash: file.hash }];
     });
     const read =
-      listed === undefined || known.length === 0
+      listed === undefined ||
+      known.length === 0 ||
+      !(await this.holds(runId, folder))
         ? []
         : await readChangeTexts(folder, listed.base, known);
-    const texts = new Map(read.map((text) => [fileKey(text), text]));
+    const texts = new Map(read.map((text, at) => [fileKey(known[at]!), text]));
     return files.map(
-      ({ path, status }) =>
-        texts.get(fileKey({ path, status })) ?? {
-          path,
-          status,
+      (file) =>
+        texts.get(fileKey(file)) ?? {
+          path: file.path,
+          status: file.status,
           unread: 'changed',
         },
+    );
+  }
+
+  /** Whether the thread is still there and `folder` still one of its own. */
+  private async holds(runId: string, folder: string): Promise<boolean> {
+    const { cwd, createdAt } = await this.run(runId);
+    return (
+      cwd === folder ||
+      (cwd !== null &&
+        (await this.workFolders(runId, cwd, createdAt, folder)).length > 0)
     );
   }
 
@@ -129,7 +148,7 @@ export class ThreadChangesReader {
     files: ChangeTextRequest['files'],
   ): ListedFolder | undefined {
     const lists = (this.lists.get(runId) ?? []).flatMap(
-      (list) => list.get(folder) ?? [],
+      (list) => list.folders.get(folder) ?? [],
     );
     return (
       lists.find((list) =>
@@ -139,26 +158,31 @@ export class ThreadChangesReader {
   }
 
   private remember(runId: string, read: readonly ThreadFolderChanges[]): void {
-    const list: ThreadList = new Map(
-      read.flatMap(({ folder, result }): [string, ListedFolder][] =>
-        result.baseSha === null
-          ? []
-          : [
-              [
-                folder,
-                {
-                  base: result.baseSha,
-                  files: new Map(
-                    result.changes.map((change) => [fileKey(change), change]),
-                  ),
-                },
+    const list: ThreadList = {
+      whole: read.every(({ result }) => result.failed !== true),
+      folders: new Map(
+        read.flatMap(({ folder, result }): [string, ListedFolder][] =>
+          result.baseSha === null
+            ? []
+            : [
+                [
+                  folder,
+                  {
+                    base: result.baseSha,
+                    files: new Map(
+                      result.changes.map((change) => [fileKey(change), change]),
+                    ),
+                  },
+                ],
               ],
-            ],
+        ),
       ),
-    );
-    const lists = [list, ...(this.lists.get(runId) ?? [])];
+    };
+    const older = this.lists.get(runId) ?? [];
+    const alike = older.filter(({ whole }) => whole === list.whole);
+    const dropped = new Set(alike.slice(LISTS_PER_THREAD - 1));
     this.lists.delete(runId);
-    this.lists.set(runId, lists.slice(0, LISTS_PER_THREAD));
+    this.lists.set(runId, [list, ...older.filter((one) => !dropped.has(one))]);
     for (const oldest of this.lists.keys()) {
       if (this.lists.size <= MAX_LISTED_THREADS) {
         break;
@@ -177,24 +201,28 @@ export class ThreadChangesReader {
       .flatMap((listed) => z.array(runSchema).parse(listed))
       .find(({ id }) => id === runId);
     if (run === undefined) {
+      this.lists.delete(runId);
       throw new Error('This chat no longer exists.');
     }
     return run;
   }
 
-  /** The worktrees made since the thread started that its own tool calls name. */
+  /** The worktrees made since the thread started that its own tool calls name, or `only` that one of them. */
   private async workFolders(
     runId: string,
     cwd: string,
     startedAt: string,
+    only?: string,
   ): Promise<string[]> {
-    const candidates = await readLinkedWorktrees(cwd, {
+    const listed = await readLinkedWorktrees(cwd, {
       createdAfterMs: Date.parse(startedAt),
       tasksRoot: await this.tasksRoot(),
     });
-    if (candidates === null) {
+    if (listed === null) {
       throw new Error(FOLDERS_UNREAD);
     }
+    const candidates =
+      only === undefined ? listed : listed.filter((path) => path === only);
     const named = new Set<string>();
     for (let at = 0; at < candidates.length; at += CANDIDATES_PER_ASK) {
       const answer = namedSchema.parse(

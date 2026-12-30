@@ -507,6 +507,7 @@ export function ChatDialogs({
           review={rosterReviewComments}
           plan={rosterReviewPlan}
           truncated={false}
+          unreadFolders={[]}
           unavailableReason={null}
           error={null}
           loading={false}
@@ -534,6 +535,7 @@ export function ChatDialogs({
           plan={changesPlan}
           reading={changesReading}
           truncated={chatChanges.truncated}
+          unreadFolders={chatChanges.unreadFolders}
           unavailableReason={chatChanges.unavailableReason}
           movedOffStart={chatChanges.movedOffStart}
           upstreamBase={chatChanges.upstreamBase}

@@ -201,6 +201,7 @@ const meta = {
     threadId: 'run-1',
     plan: FOLDER_PLAN,
     truncated: false,
+    unreadFolders: [],
     unavailableReason: null,
     error: null,
     loading: false,

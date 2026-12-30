@@ -5671,6 +5671,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
           threadId="run-1"
           plan={plan}
           truncated={false}
+          unreadFolders={[]}
           unavailableReason={null}
           error={null}
           loading={false}

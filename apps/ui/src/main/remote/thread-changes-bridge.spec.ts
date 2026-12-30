@@ -28,6 +28,7 @@ import {
   makeRepoDir,
   removeRepoDir,
   runGit,
+  withFakeGit,
 } from '../__tests__/git-changes-repo';
 import type { DaemonSupervisor } from '../daemon-supervisor';
 
@@ -56,6 +57,7 @@ let start = '';
 let named: string[] = [];
 let daemon: Server;
 let down = false;
+let deleted = false;
 let bridge: (
   channel: string,
   ...args: unknown[]
@@ -79,7 +81,9 @@ function startDaemon(): Promise<Server> {
       return;
     }
     answer(
-      url.pathname === '/v1/chats' && url.searchParams.get('runId') === RUN
+      !deleted &&
+        url.pathname === '/v1/chats' &&
+        url.searchParams.get('runId') === RUN
         ? [
             {
               id: RUN,
@@ -104,6 +108,7 @@ beforeEach(async () => {
   start = initGitRepo(repo);
   named = [];
   down = false;
+  deleted = false;
   daemon = await startDaemon();
   const supervisor = {
     getHandle: () => ({
@@ -268,6 +273,84 @@ describe('what a paired phone may read of the Mac’s folders', () => {
 
     expect((await textOf(change, mine)).diff).toContain(`+in ${mine}`);
     expect(await textOf(change, someone)).toMatchObject({ unread: 'changed' });
+  });
+
+  it('gives no text of a thread deleted since it was listed, nor of a folder the thread no longer names', async () => {
+    const mine = join(trees, 'mine');
+    runGit(repo, ['worktree', 'add', '-q', '--detach', mine]);
+    for (const dir of [repo, mine]) {
+      writeFileSync(join(dir, 'README.md'), 'secret\n');
+    }
+    named = [mine];
+    const folders = await listed();
+    const own = fileIn(folders, 'README.md');
+    const theirs = folders[1]!.result.changes[0]!;
+    expect((await textOf(theirs, mine)).diff).toContain('+secret');
+
+    named = [];
+    expect(await textOf(theirs, mine)).toMatchObject({ unread: 'changed' });
+    expect((await textOf(own)).diff).toContain('+secret');
+
+    deleted = true;
+    const answer = await bridge(IPC.getChangeTexts, {
+      runId: RUN,
+      folder: repo,
+      files: [{ path: own.path, status: own.status, hash: own.hash }],
+    });
+    expect(answer).toHaveProperty('error');
+    expect(JSON.stringify(answer)).not.toContain('secret');
+  });
+
+  it('gives each of two versions asked for together its own answer', async () => {
+    writeFileSync(join(repo, 'README.md'), 'first\n');
+    const first = fileIn(await listed(), 'README.md');
+    writeFileSync(join(repo, 'README.md'), 'second\n');
+    const second = fileIn(await listed(), 'README.md');
+
+    for (const files of [
+      [first, second],
+      [second, first],
+    ]) {
+      const texts = valueOf(
+        await bridge(IPC.getChangeTexts, {
+          runId: RUN,
+          folder: repo,
+          files: files.map(({ path, status, hash }) => ({
+            path,
+            status,
+            hash,
+          })),
+        }),
+      ) as ChangeText[];
+      expect(texts[files.indexOf(first)]).toEqual({
+        path: 'README.md',
+        status: 'modified',
+        unread: 'changed',
+      });
+      expect(texts[files.indexOf(second)]!.diff).toContain('+second');
+    }
+  });
+
+  it('still gives the texts of the last whole list after git failed for a folder many times', async () => {
+    const mine = join(trees, 'mine');
+    runGit(repo, ['worktree', 'add', '-q', '--detach', mine]);
+    writeFileSync(join(mine, 'README.md'), 'mine\n');
+    named = [mine];
+    const change = (await listed())[1]!.result.changes[0]!;
+
+    await withFakeGit(
+      (_bin, realGit) => [
+        `case "$PWD" in "${mine}") exit 128;; esac`,
+        `exec ${realGit} "$@"`,
+      ],
+      async () => {
+        for (let at = 0; at < 4; at += 1) {
+          expect((await listed())[1]!.result.failed).toBe(true);
+        }
+      },
+    );
+
+    expect((await textOf(change, mine)).diff).toContain('+mine');
   });
 
   it('fails the read rather than passing the folder alone off as the thread when its folders cannot be found', async () => {

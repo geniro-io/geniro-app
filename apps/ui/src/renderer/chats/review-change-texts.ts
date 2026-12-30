@@ -204,7 +204,11 @@ export class ChangeTexts {
   /** The list is read again once by itself, and a file still moving then waits for a press. */
   private moved(asked: Asked): void {
     const held = this.entries.get(asked.file.key);
-    if (held === undefined || held.relisted === true) {
+    if (
+      held === undefined ||
+      held.wanted !== asked.file.change.hash ||
+      held.relisted === true
+    ) {
       this.settle(asked, { error: CHANGED });
       return;
     }

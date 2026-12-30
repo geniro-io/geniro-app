@@ -568,8 +568,8 @@ interface CountedCommit {
  * the start, since only what is uncommitted there is counted.
  *
  * A pull request that is over holds what its host says it ended at and nothing
- * pushed to its branch since; the fetched branch stands in only while that
- * commit is not in this repository.
+ * pushed to its branch since. While that commit is not in this repository nothing
+ * tells the two apart, so the folder counts both rather than hide new work.
  */
 async function countedElsewhere(
   dir: string,
@@ -598,11 +598,7 @@ async function countedElsewhere(
   const counted = heads.filter((head) => present.has(head.sha));
   const remotes = new Map(
     pullRequests
-      .filter(({ state, headRefOid }) =>
-        (state ?? 'open') === 'open'
-          ? true
-          : headRefOid !== undefined && !present.has(headRefOid),
-      )
+      .filter(({ state }) => (state ?? 'open') === 'open')
       .map(({ headRefName }) => [
         `refs/remotes/origin/${headRefName}`,
         headRefName,
@@ -1159,8 +1155,8 @@ type ReadText = { diff: string | null } | { unread: 'failed' | 'later' };
 /**
  * The text of some of a folder's listed files, for the ones being drawn, given
  * only while it is the text the list was made of: the file is still the one whose
- * hash was listed, and a new one is still untracked and not ignored once it was
- * read. One answer is bounded in bytes and time, and says of each file it leaves
+ * hash was listed, and a new one is untracked and not ignored both before it is
+ * read and after. One answer is bounded in bytes and time, and says of each file it leaves
  * out whether it changed, failed or waits for the next answer.
  */
 export function readChangeTexts(
@@ -1188,8 +1184,16 @@ async function readTexts(
     Promise.all(files.map(({ path }) => fileStamp(join(root, path))));
   const isNew = ({ status }: ListedFile): boolean => status === 'untracked';
 
-  const before = await stamps();
-  const [tracked, fresh] = await Promise.all([
+  const fresh = files.filter(isNew);
+  const untracked = (): Promise<ReadonlySet<string> | null> =>
+    stillUntracked(
+      dir,
+      fresh.map(({ path }) => path),
+      config,
+    );
+
+  const [before, readable] = await Promise.all([stamps(), untracked()]);
+  const [tracked, added] = await Promise.all([
     trackedTexts(
       dir,
       base,
@@ -1197,19 +1201,28 @@ async function readTexts(
       files.filter((file) => !isNew(file)),
       deadline,
     ),
-    newFileTexts(root, files.filter(isNew), config, deadline),
+    newFileTexts(
+      root,
+      fresh.filter(({ path }) => readable?.has(path)),
+      config,
+      deadline,
+    ),
   ]);
-  const allowed = await stillUntracked(
-    dir,
-    files.filter(isNew).map(({ path }) => path),
-    config,
-  );
+  const allowed = await untracked();
   const after = await stamps();
 
   let carried = 0;
   return files.map((file, at): ChangeText => {
     const { path, status, hash } = file;
-    const read = (isNew(file) ? fresh : tracked).get(path) ?? {
+    if (isNew(file)) {
+      if (readable === null || allowed === null) {
+        return { path, status, unread: 'failed' };
+      }
+      if (!readable.has(path) || !allowed.has(path)) {
+        return { path, status, unread: 'changed' };
+      }
+    }
+    const read = (isNew(file) ? added : tracked).get(path) ?? {
       unread: 'failed',
     };
     if ('unread' in read) {
@@ -1218,13 +1231,10 @@ async function readTexts(
     if (read.diff === null) {
       return { path, status, diff: null };
     }
-    if (isNew(file) && allowed === null) {
-      return { path, status, unread: 'failed' };
-    }
     const asListed =
       textHash(read.diff) === hash ||
       (before[at] === after[at] && textHash(after[at]!) === hash);
-    if (!asListed || (isNew(file) && !allowed!.has(path))) {
+    if (!asListed) {
       return { path, status, unread: 'changed' };
     }
     const bytes = Buffer.byteLength(read.diff);

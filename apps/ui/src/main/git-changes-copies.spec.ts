@@ -154,14 +154,16 @@ describe('readChangesSince — copies of one branch', () => {
     },
   );
 
-  it('counts nothing of a merged pull request whose last commit was made on its host and never fetched', async () => {
-    const work = worktree('work', '-b', 'fix/one', start);
-    commitFileIn(work, 'one.ts', '1\n', 'one');
+  it('counts what is new on a branch whose merged pull request ended at a commit this clone never fetched', async () => {
+    commitFileIn(dir, 'one.ts', '1\n', 'fix: one, squashed');
+    runGit(dir, ['push', '-q', 'origin', 'main']);
+    const work = worktree('work', '-b', 'fix/one', 'main');
+    commitFileIn(work, 'after.ts', 'later\n', 'the branch used again');
     runGit(work, ['push', '-q', 'origin', 'fix/one']);
 
     expect(
       (await counted([pullRequest('fix/one', 'd'.repeat(40), 'merged')])).work,
-    ).toEqual([]);
+    ).toEqual(['after.ts']);
   });
 
   it('counts a commit in the copy that is left once the older folder is gone from the disk', async () => {

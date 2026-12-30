@@ -316,6 +316,7 @@ describe('a reading of folders and pull requests together', () => {
       partial: true,
       note: 'Git gave no answer about card-padding.',
     });
+    expect(thread.now().changes.unreadFolders).toEqual([WORKTREE]);
 
     disk = [
       [OWN, holding([change('DESIGN.md', 1, 1)])],
@@ -327,6 +328,7 @@ describe('a reading of folders and pull requests together', () => {
       partial: false,
       note: null,
     });
+    expect(thread.now().changes.unreadFolders).toEqual([]);
   });
 
   it('invents no figure when the first read fails, and keeps the last one when a later read does', async () => {
@@ -352,6 +354,7 @@ describe('a reading of folders and pull requests together', () => {
     await act(() => thread.now().changes.refresh(true));
     expect(thread.now().reading?.summary?.files).toBe(1);
     expect(thread.now().reading?.note).toContain('the last figures read');
+    expect(thread.now().changes.unreadFolders).toBeNull();
   });
 
   it('never shows one thread the figures of another in the same folder', async () => {

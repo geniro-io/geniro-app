@@ -152,7 +152,11 @@ function ShellRow({
                     <span
                       data-slot="shell-stop-target"
                       className="text-foreground [overflow-wrap:anywhere]">
-                      {[agentName, shell.description, runningFor]
+                      {[
+                        agentName,
+                        shell.description ?? 'No description',
+                        runningFor,
+                      ]
                         .filter((part) => part !== null)
                         .join(' · ')}
                     </span>

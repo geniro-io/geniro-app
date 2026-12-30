@@ -566,10 +566,8 @@ export function ArchiveThreadDialog({
                 data-slot="archive-still-running"
                 className="mt-1.5 mb-1.5 list-disc pl-5 text-foreground">
                 {listed.map((line, index) => (
-                  <li key={index} title={line} className="min-w-0">
-                    <span className="line-clamp-2 [overflow-wrap:anywhere]">
-                      {line}
-                    </span>
+                  <li key={index} className="[overflow-wrap:anywhere]">
+                    {line}
                   </li>
                 ))}
                 {left.map((identity) => (

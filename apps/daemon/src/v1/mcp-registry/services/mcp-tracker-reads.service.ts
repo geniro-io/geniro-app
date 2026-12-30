@@ -44,6 +44,8 @@ export type TrackerConnectionStatus =
 
 export interface TrackerConnection {
   ref: TrackerConnectionRef;
+  /** The server file's text this was read from: a read goes only where this text leads. */
+  definition: string;
   kind: IssueTrackerKind;
   status: TrackerConnectionStatus;
 }
@@ -58,10 +60,13 @@ export interface TrackerCall {
 /** Calls one reading tool of a connected tracker and answers its data; it throws only a {@link TrackerReadError}. */
 export type TrackerRead = (call: TrackerCall) => Promise<unknown>;
 
-interface OpenedTracker {
-  kind: IssueTrackerKind;
-  launch: McpServerLaunch;
-  tools: Tool[];
+/** One press's way to a connection: what it was allowed to reach, for which projects, and until when. */
+interface TrackerReach {
+  connection: TrackerConnection;
+  projectIds: readonly string[];
+  signal: AbortSignal;
+  /** The tools as the connection now open named them; another connection names its own. */
+  listed: { generation: number; tools: Promise<Tool[]> } | null;
 }
 
 const STATUS_OF: Partial<Record<McpServerStatus, TrackerConnectionStatus>> = {
@@ -105,17 +110,27 @@ export class McpTrackerReadsService {
   }
 
   /**
-   * A reader for one press: the connection is opened and its tools are listed
-   * once, on the first call. Past `signal` every call answers no answer,
-   * whatever the connection still waits for.
+   * A reader for one press, for the cards of these projects: the connection is
+   * opened once, on the first call. Past `signal` every call answers no answer
+   * and nothing more is opened or sent.
    */
-  reader(ref: TrackerConnectionRef, signal: AbortSignal): TrackerRead {
-    let opening: Promise<OpenedTracker> | undefined;
+  reader(
+    connection: TrackerConnection,
+    projectIds: readonly string[],
+    signal: AbortSignal,
+  ): TrackerRead {
+    const reach: TrackerReach = {
+      connection,
+      projectIds,
+      signal,
+      listed: null,
+    };
+    let opening: Promise<McpServerLaunch> | undefined;
     return async (call) => {
-      opening ??= this.open(ref);
+      opening ??= this.open(reach);
       try {
         return await orAborted(
-          opening.then((opened) => this.call(opened, call, signal)),
+          opening.then((launch) => this.call(reach, launch, call)),
           signal,
         );
       } catch (error) {
@@ -136,44 +151,88 @@ export class McpTrackerReadsService {
     const { status } = await this.runtime.stateOf(projectId, stored);
     return {
       ref: { projectId, name: stored.key },
+      definition: stored.hash,
       kind,
       status: switchedOff ? 'off' : (STATUS_OF[status] ?? 'not_ready'),
     };
   }
 
-  private async open(ref: TrackerConnectionRef): Promise<OpenedTracker> {
-    const stored = await this.store.files(ref.projectId).get(ref.name);
-    const kind = trackerKindOf(stored?.value ?? null);
-    if (kind === null) {
-      throw new TrackerReadError('TRACKER_NOT_READY');
-    }
-    const launch = await this.runtime
-      .launch(ref.projectId, ref.name, homedir())
+  private async open(reach: TrackerReach): Promise<McpServerLaunch> {
+    await this.requireAllowed(reach);
+    const { ref, definition } = reach.connection;
+    return this.runtime
+      .launch(ref.projectId, ref.name, homedir(), false, definition)
       .catch((error: unknown) => {
         throw error instanceof BadRequestException
           ? new TrackerReadError('TRACKER_NOT_READY')
           : error;
       });
-    const tools = await this.runtime.use(launch, (client) => allTools(client));
-    return { kind, launch, tools };
+  }
+
+  /** The connection may have been edited, removed or switched off since the press began. */
+  private async requireAllowed({
+    connection: { ref, definition },
+    projectIds,
+    signal,
+  }: TrackerReach): Promise<void> {
+    const stored = await this.store.files(ref.projectId).get(ref.name);
+    const off =
+      ref.projectId === null
+        ? await Promise.all(
+            projectIds.map((id) => this.projects.mcpRegistryDisabled(id)),
+          )
+        : [];
+    if (
+      stored?.hash !== definition ||
+      off.some((names) => names.includes(ref.name))
+    ) {
+      throw new TrackerReadError('TRACKER_NOT_READY');
+    }
+    requireTime(signal);
   }
 
   private async call(
-    { kind, launch, tools }: OpenedTracker,
+    reach: TrackerReach,
+    launch: McpServerLaunch,
     { tool: name, args, needs }: TrackerCall,
-    signal: AbortSignal,
   ): Promise<unknown> {
-    const tool = ISSUE_TRACKERS[kind].readTools.includes(name)
-      ? tools.find((listed) => listed.name === name)
-      : undefined;
-    if (tool === undefined || writes(tool)) {
+    const { signal, connection } = reach;
+    if (!ISSUE_TRACKERS[connection.kind].readTools.includes(name)) {
       throw new TrackerReadError('TRACKER_TOOLS_CHANGED');
     }
-    const fitted = fittedArguments(tool, args, needs);
-    const result = await this.runtime.use(launch, (client) =>
-      callRegistryTool(client, { name, arguments: fitted }, { signal }),
+    await this.requireAllowed(reach);
+    const result = await this.runtime.use(
+      launch,
+      async (client, generation) => {
+        requireTime(signal);
+        if (reach.listed?.generation !== generation) {
+          reach.listed = { generation, tools: allTools(client) };
+        }
+        const tool = (await reach.listed.tools).find(
+          (listed) => listed.name === name,
+        );
+        const fitted =
+          tool === undefined || writes(tool)
+            ? null
+            : fittedArguments(tool, args, needs);
+        // Returned, not thrown: the server answered, so its connection stands.
+        return fitted === null
+          ? null
+          : callRegistryTool(client, { name, arguments: fitted }, { signal });
+      },
+      { wordless: true },
     );
+    if (result === null) {
+      throw new TrackerReadError('TRACKER_TOOLS_CHANGED');
+    }
     return dataOf(result);
+  }
+}
+
+/** An `AbortError`, which the pool holds against no server. */
+function requireTime(signal: AbortSignal): void {
+  if (signal.aborted) {
+    throw new DOMException('the press ran out of time', 'AbortError');
   }
 }
 
@@ -183,19 +242,19 @@ function writes({ annotations }: Tool): boolean {
   );
 }
 
-/** What of `args` the tool still takes; refused when it lost one we need or wants one we do not know. */
+/** What of `args` the tool still takes; null when it lost one we need or wants one we do not know. */
 function fittedArguments(
   tool: Tool,
   args: Record<string, unknown>,
   needs: readonly string[],
-): Record<string, unknown> {
+): Record<string, unknown> | null {
   const taken = new Set(Object.keys(tool.inputSchema.properties ?? {}));
   const required = tool.inputSchema.required ?? [];
   if (
     needs.some((name) => !taken.has(name)) ||
     required.some((name) => args[name] === undefined)
   ) {
-    throw new TrackerReadError('TRACKER_TOOLS_CHANGED');
+    return null;
   }
   return Object.fromEntries(
     Object.entries(args).filter(([name]) => taken.has(name)),

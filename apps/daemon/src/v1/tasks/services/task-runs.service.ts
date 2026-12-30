@@ -836,7 +836,7 @@ export class TaskRunsService implements OnModuleInit {
       if (
         input.inCheckout !== null ||
         tellsOfCheckout(run.taskInstructions) ||
-        task.trackerKind !== null ||
+        trackerOf(task) !== null ||
         tellsOfTracker(run.taskInstructions)
       ) {
         await this.runDao.setTaskInstructions(

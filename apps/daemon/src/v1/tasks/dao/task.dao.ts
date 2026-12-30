@@ -285,6 +285,7 @@ export class TaskDao extends BaseDao<Task> {
       | 'sourceRef'
       | 'trackerKind'
       | 'trackerIssueId'
+      | 'trackerUrl'
     >[]
   > {
     return this.getAll(
@@ -303,6 +304,7 @@ export class TaskDao extends BaseDao<Task> {
           'sourceRef',
           'trackerKind',
           'trackerIssueId',
+          'trackerUrl',
         ],
         orderBy: { createdAt: 'asc' },
         disableIdentityMap: true,

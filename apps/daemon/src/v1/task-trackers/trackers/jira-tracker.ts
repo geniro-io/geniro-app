@@ -49,6 +49,8 @@ interface Site {
   url: string;
   host: string;
   name: string;
+  /** What tells its issues from another site's; null when it is the only one. */
+  label: string | null;
 }
 
 const idOf = z.union([z.string().min(1), z.number().transform(String)]);
@@ -211,16 +213,19 @@ async function sitesOf(read: TrackerRead): Promise<Site[]> {
   const listed = Array.isArray(answer)
     ? answer
     : Object.values(answer ?? {}).find(Array.isArray);
-  const sites = new Map(
-    readAnswer(z.array(SiteSchema), listed).map((site) => [
-      site.id,
-      { ...site, host: new URL(site.url).host },
-    ]),
-  );
-  if (sites.size === 0) {
+  const sites = [
+    ...new Map(
+      readAnswer(z.array(SiteSchema), listed).map((site) => [site.id, site]),
+    ).values(),
+  ];
+  if (sites.length === 0) {
     throw new TrackerReadError('TRACKER_NO_SITE');
   }
-  return [...sites.values()];
+  return sites.map((site) => ({
+    ...site,
+    host: new URL(site.url).host,
+    label: sites.length > 1 ? statusNameOf(site.name) : null,
+  }));
 }
 
 /**
@@ -244,7 +249,8 @@ function searchOf(query: string | null): string | null {
  * Up to `limit` issues of one site. A page shorter than asked that still has
  * more behind it cannot be followed by its own cursor, which skips what it
  * left out (#221), so the list starts again in pages of the size the server
- * really gives.
+ * really gives. No page asks for more than is still wanted, so the site never
+ * hands over more than `limit` different issues.
  */
 async function search(
   read: TrackerRead,
@@ -289,7 +295,7 @@ async function search(
     let cursor: string | undefined;
     const seen = new Set<string>();
     for (let n = 0; n < PAGES_MAX && found.size < limit; n += 1) {
-      last = await page(REAL_PAGE, cursor);
+      last = await page(Math.min(REAL_PAGE, limit - found.size), cursor);
       keep(last.nodes);
       if (!last.more || last.cursor === null || seen.has(last.cursor)) {
         break;
@@ -378,7 +384,7 @@ function issueOf(site: Site, { id, key, fields }: RawIssue): TrackerIssue {
   return {
     id: `${site.id}:${id}`,
     key,
-    url: issueLink(`https://${site.host}/browse/${key}`, site.host),
+    url: issueLink(`https://${site.host}/browse/${key}`, site.host, key),
     title: titleOf(fields.summary),
     status: fields.status
       ? {
@@ -388,6 +394,7 @@ function issueOf(site: Site, { id, key, fields }: RawIssue): TrackerIssue {
         }
       : null,
     updatedAt: instantOf(fields.updated),
+    site: site.label,
   };
 }
 

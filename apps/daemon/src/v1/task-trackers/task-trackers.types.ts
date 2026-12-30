@@ -42,7 +42,6 @@ export const TrackerConnectionsQuerySchema = z.object({
   projectId: z.string().min(1).max(64),
 });
 
-/** Why one issue was not read. */
 export const TrackerFailureCodeSchema = z
   .enum([...TRACKER_READ_CODES, 'TRACKER_OFF', 'TRACKER_ISSUE_MISSING'])
   .meta({ id: 'TrackerFailureCode' });
@@ -68,6 +67,10 @@ export const TrackerIssueRowSchema = z
     title: z.string(),
     status: TaskTrackerStatusSchema.nullable(),
     updatedAt: z.iso.datetime().nullable(),
+    site: z
+      .string()
+      .nullable()
+      .describe('The Jira site it is on, when the sign-in sees several'),
     cards: z
       .array(TrackerIssueCardSchema)
       .describe('The live cards of this issue, on every board'),

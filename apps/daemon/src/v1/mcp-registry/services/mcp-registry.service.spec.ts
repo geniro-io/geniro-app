@@ -1755,6 +1755,38 @@ describe('connecting an issue tracker', () => {
     }
   });
 
+  it('asks Jira’s sign-in for the narrow rights alone, and a cancelled one leaves the tracker added and not signed in', async () => {
+    const fake = await startFakeOAuthServer({
+      resourceScopes: ['read:jira:agent-interface', 'delete:jira', 'manage'],
+    });
+    stand.trackers = JSON.stringify({ jira: fake.mcpUrl });
+    try {
+      const h = harness(tempDir('mcp-home-'), []);
+      const { name } = await h.service.connectTracker('jira');
+
+      const { authorizeUrl, signInId } = await h.oauth.start(null, name);
+      expect(
+        new URL(authorizeUrl ?? '').searchParams.get('scope')?.split(' '),
+      ).toEqual([
+        'read:me',
+        'read:account',
+        'offline_access',
+        'read:jira:agent-interface',
+        'write:jira:agent-interface',
+        'search:jira:agent-interface',
+      ]);
+
+      h.oauth.cancel(signInId ?? '');
+      expect(h.oauth.status(signInId ?? '').state).toBe('expired');
+      expect((await h.service.overview()).servers).toMatchObject([
+        { name: 'jira', status: 'needs_sign_in' },
+      ]);
+    } finally {
+      stand.trackers = null;
+      await fake.close();
+    }
+  });
+
   it('keeps another server that holds the tracker’s name, and counts no project’s own copy as connected', async () => {
     const h = harness(tempDir('mcp-home-'), [
       { id: 'web', name: 'Web', folder: '/tmp/web' },

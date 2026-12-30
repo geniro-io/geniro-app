@@ -37207,6 +37207,12 @@ export interface TrackerIssueRow {
      */
     updatedAt: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    site: string | null;
+    /**
      * The live cards of this issue, on every board
      * @type {Array<TrackerIssueCard>}
      * @memberof TrackerIssueRow

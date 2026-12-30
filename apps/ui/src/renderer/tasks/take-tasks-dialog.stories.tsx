@@ -53,7 +53,14 @@ function Window({
     listProblem: null,
     source: LINEAR,
     blocked: null,
-    reading: { own, found: null, ticked, failed },
+    reading: {
+      own,
+      found: null,
+      ticked,
+      unadded: new Set(failed.keys()),
+      failed,
+    },
+    listing: false,
     adding: false,
     outcome: failed.size === 0 ? null : '1 of 2 added · 1 failed',
     show: nothing,
@@ -97,6 +104,27 @@ export const Reading: StoryObj = {
 
 export const Empty: StoryObj = {
   render: () => <Window own={{ state: 'read', answer: issuesOf([]) }} />,
+};
+
+/** After a change of the project: nothing is read until the press. */
+export const NotLoaded: StoryObj = {
+  render: () => <Window own={null} />,
+};
+
+/** The same key on two sites of one Jira sign-in. */
+export const SeveralSites: StoryObj = {
+  render: () => (
+    <Window
+      own={{
+        state: 'read',
+        answer: issuesOf(
+          ['Acme', 'Acme Labs'].map((site) =>
+            anIssue('SHOP-88', { id: `${site}-88`, site }),
+          ),
+        ),
+      }}
+    />
+  ),
 };
 
 export const NoAnswer: StoryObj = {

@@ -4,7 +4,6 @@ import { cn } from '../components/ui/utils';
 import { PILL_CLASS } from './task-parts';
 import { trackerName } from './tracker-words';
 
-/** What the tracker last said of the issue. */
 export function trackerStatusWord(tracker: TaskTracker): string | null {
   return tracker.missing ? 'Not found' : (tracker.status?.name ?? null);
 }

@@ -51,6 +51,10 @@ import { Task } from '../../tasks/entity/task.entity';
 import { TaskAttachmentService } from '../../tasks/services/task-attachment.service';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TasksService } from '../../tasks/services/tasks.service';
+import {
+  composeTaskInstructions,
+  tellsOfTracker,
+} from '../../tasks/utils/task-prompt';
 import { fakeJira, type FakeJiraSite, jiraIssue } from '../__tests__/fake-jira';
 import {
   fakeLinear,
@@ -480,6 +484,71 @@ describe('issues of a tracker on the board', () => {
     });
   });
 
+  it('takes the same key of another workspace or tracker for another issue', async () => {
+    sites[0]!.issues.push(jiraIssue('ENG-142'));
+    await tasks.create({
+      projectId: web.id,
+      title: 'Another company’s',
+      sourceRef: 'https://linear.app/globex/issue/ENG-142/slug',
+    });
+
+    const row = (await list()).issues.find(({ key }) => key === 'ENG-142');
+    expect(row?.cards).toEqual([]);
+    expect((await take(['ENG-142'])).added).toHaveLength(1);
+    const [theirs] = (
+      await trackers.issues({
+        projectId: web.id,
+        connection: JIRA,
+        query: 'ENG-142',
+      })
+    ).issues;
+    expect(
+      (
+        await trackers.take({
+          projectId: web.id,
+          connection: JIRA,
+          issueIds: [theirs!.id],
+        })
+      ).added,
+    ).toHaveLength(1);
+    await expect(
+      tasks.createForRef({
+        projectId: web.id,
+        title: 'Again',
+        sourceRef: 'https://linear.app/acme/issue/ENG-142/slug',
+      }),
+    ).rejects.toMatchObject({ errorCode: 'TASK_SOURCE_REF_TAKEN' });
+  });
+
+  it('answers a repeat with the card it made, without asking the tracker, though the issue is gone', async () => {
+    await take(['ENG-142']);
+    const { id } = await cardOf('ENG-142');
+    change('ENG-142', { trashed: true });
+    const calls = linear.toolCalls();
+
+    expect(await take(['ENG-142'])).toMatchObject({
+      added: [],
+      already: [{ taskId: id, issueKey: 'ENG-142' }],
+      failed: [],
+    });
+    expect(linear.toolCalls()).toBe(calls);
+  });
+
+  it('leaves the goal of a card that became an initiative on an older build alone', async () => {
+    await take(['ENG-142']);
+    const { id } = await cardOf('ENG-142');
+    await em
+      .fork()
+      .nativeUpdate(Task, { id }, { type: 'epic', title: 'My own goal' });
+
+    expect((await tasks.get(id)).tracker).toBeNull();
+    expect((await trackers.refresh({ taskIds: [id] })).unchanged).toEqual([id]);
+    expect((await tasks.get(id)).title).toBe('My own goal');
+    await expect(
+      tasks.update(id, { title: 'My better goal' }),
+    ).resolves.toMatchObject({ title: 'My better goal' });
+  });
+
   it('names both duplicates already on the board, oldest first', async () => {
     for (const title of ['First', 'Second']) {
       await tasks.create({
@@ -763,6 +832,50 @@ describe('issues of a tracker on the board', () => {
     expect((await take(['ENG-142'])).added).toEqual([]);
     expect((await trackers.refresh({ taskIds: [id] })).unchanged).toEqual([id]);
     expect((await tasks.get(id)).title).toBe('Mine now');
+  });
+
+  it('unlink takes the leave to touch the issue out of every chat the card ran in, and nothing else', async () => {
+    await take(['ENG-142', 'ENG-147']);
+    const mine = await cardOf('ENG-142');
+    const other = await cardOf('ENG-147');
+    const runs = new RunDao(em.fork());
+    const told = (key: string): string =>
+      composeTaskInstructions('LABEL BLOCK', 'agent', null, null, false, {
+        kind: 'linear',
+        issueId: idOf(key),
+        key,
+        url: null,
+        state: {
+          status: null,
+          readAt: new Date(0).toISOString(),
+          missing: false,
+          cut: false,
+          connection: LINEAR,
+        },
+      });
+    const runOf = async (taskId: string, key: string): Promise<string> =>
+      (
+        await runs.create({
+          taskId,
+          taskInstructions: told(key),
+        } as Partial<Run>)
+      ).id;
+    const earlier = await runOf(mine.id, 'ENG-142');
+    const latest = await runOf(mine.id, 'ENG-142');
+    const strangers = await runOf(other.id, 'ENG-147');
+
+    await trackers.unlink({ taskId: mine.id });
+
+    const now = async (runId: string): Promise<string | null | undefined> =>
+      (await new RunDao(em.fork()).getById(runId))?.taskInstructions;
+    for (const runId of [earlier, latest]) {
+      const text = await now(runId);
+      expect(tellsOfTracker(text ?? null)).toBe(false);
+      expect(text).not.toContain('ENG-142');
+      expect(text).toContain('unlinked this card');
+      expect(text?.startsWith('LABEL BLOCK')).toBe(true);
+    }
+    expect(await now(strangers)).toBe(told('ENG-147'));
   });
 
   it('finds an issue by words, by key and by link, a closed one included', async () => {

@@ -117,12 +117,14 @@ export const linearTracker: IssueTracker = {
         archiveMode: 'active',
         select: LISTED,
       },
-      needs: ['view', 'filter'],
+      needs: ['view', 'filter', 'limit'],
     });
     const { issues, page } = readAnswer(ListSchema, answer);
     return {
-      issues: issues.map(issueOf),
-      more: page?.hasMore ?? issues.length >= ISSUES_PER_PRESS,
+      issues: issues.slice(0, ISSUES_PER_PRESS).map(issueOf),
+      more:
+        issues.length > ISSUES_PER_PRESS ||
+        (page?.hasMore ?? issues.length === ISSUES_PER_PRESS),
       silentSites: [],
     };
   },
@@ -146,7 +148,8 @@ export const linearTracker: IssueTracker = {
 };
 
 function isIssueUrl(text: string): boolean {
-  return issueLink(text, HOST) !== null && isIssueKey(issueKeyOfRef(text));
+  const key = issueKeyOfRef(text);
+  return isIssueKey(key) && issueLink(text, HOST, key) !== null;
 }
 
 /** The named issues by their id; one the server left out is not there. */
@@ -197,7 +200,7 @@ function issueOf(raw: z.infer<typeof IssueSchema>): TrackerIssue {
   return {
     id: raw.id,
     key: raw.identifier,
-    url: issueLink(raw.url, HOST),
+    url: issueLink(raw.url, HOST, raw.identifier),
     title: titleOf(raw.title),
     status: raw.status
       ? {
@@ -206,6 +209,7 @@ function issueOf(raw: z.infer<typeof IssueSchema>): TrackerIssue {
         }
       : null,
     updatedAt: instantOf(raw.updatedAt),
+    site: null,
   };
 }
 

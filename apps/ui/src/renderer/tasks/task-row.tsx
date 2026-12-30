@@ -61,7 +61,7 @@ export function taskWords(
     taskIdentifier(taskKey, task.number),
     TASK_TYPE_META[task.type].label,
     task.title,
-    task.tracker === null ? null : trackerWords(task.tracker),
+    !task.tracker ? null : trackerWords(task.tracker),
     task.epic === null ? null : doneWords(task.epic),
     taskStatusMeta(task.status).label,
     rowStateWords(state, taskKey),
@@ -181,11 +181,11 @@ export const TaskRow = memo(function TaskRow({
           ) : (
             <RowStateMark state={state} taskKey={taskKey} />
           )}
-          {task.tracker === null ? null : (
+          {!task.tracker ? null : (
             <TrackerChip
               tracker={task.tracker}
               className="shrink"
-              statusClassName={project === null ? undefined : 'hidden'}
+              statusClassName="hidden"
             />
           )}
           {project !== null ? (
@@ -247,7 +247,7 @@ export const TaskRow = memo(function TaskRow({
         <EpicProgress task={task} />
       </span>
       <span className="flex min-w-0 items-center gap-[6px]">
-        {task.tracker === null ? null : (
+        {!task.tracker ? null : (
           <TrackerChip
             tracker={task.tracker}
             statusClassName={

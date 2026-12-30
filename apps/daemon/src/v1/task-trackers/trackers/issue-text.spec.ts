@@ -26,16 +26,19 @@ describe('what a card takes of an issue', () => {
   });
 
   it('links only to the tracker itself', () => {
-    expect(issueLink('https://linear.app/acme/issue/ENG-1', 'linear.app')).toBe(
-      'https://linear.app/acme/issue/ENG-1',
-    );
+    const own = 'https://linear.app/acme/issue/ENG-1/slug';
+    expect(issueLink(own, 'linear.app', 'ENG-1')).toBe(own);
     for (const url of [
       'http://linear.app/acme/issue/ENG-1',
-      'https://linear.app.evil.example/ENG-1',
+      'https://linear.app.evil.example/acme/issue/ENG-1',
+      'https://user:pass@linear.app/acme/issue/ENG-1',
+      'https://linear.app/acme/issue/ENG-2',
+      'https://linear.app/logout',
+      `${own}?${'x'.repeat(600)}`,
       'javascript:alert(1)',
       null,
     ]) {
-      expect(issueLink(url, 'linear.app')).toBeNull();
+      expect(issueLink(url, 'linear.app', 'ENG-1')).toBeNull();
     }
   });
 });

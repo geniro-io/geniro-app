@@ -43,7 +43,9 @@ export interface LoopbackMcpOffers {
   noKeepAlive?: boolean;
   /** Requests of `method` (`tools/call` by default), to `tool` alone when named, are refused with this HTTP status; everything else is answered. `times`: only that many of them. */
   refusesCalls?: {
-    status: 401 | 403 | 429;
+    status: 401 | 403 | 429 | 500;
+    /** What it says beside the status. */
+    body?: string;
     wwwAuthenticate?: string;
     retryAfter?: string;
     method?: 'tools/call' | 'tools/list' | 'tasks/get';
@@ -65,8 +67,8 @@ export interface LoopbackMcpOffers {
 export interface LoopbackMcpAnswer {
   input: z.ZodObject;
   answer: (args: Record<string, unknown>) => unknown;
-  /** Listed as `readOnlyHint: false`. */
-  writes?: boolean;
+  /** Listed as `readOnlyHint: false`, or as `destructiveHint: true`. */
+  writes?: boolean | 'destructive';
 }
 
 export interface LoopbackMcpTasks {
@@ -179,14 +181,14 @@ export async function startLoopbackMcpServer(
           (refusal.tool === undefined || refusal.tool === toolOf(body))
         ) {
           refusals -= 1;
-          const { status, wwwAuthenticate, retryAfter } = refusal;
+          const { status, wwwAuthenticate, retryAfter, body: said } = refusal;
           response.writeHead(status, {
             ...(wwwAuthenticate === undefined
               ? {}
               : { 'www-authenticate': wwwAuthenticate }),
             ...(retryAfter === undefined ? {} : { 'retry-after': retryAfter }),
           });
-          response.end('{"error":"refused"}');
+          response.end(said ?? '{"error":"refused"}');
           return;
         }
         const limit = offers.callLimit;
@@ -557,7 +559,10 @@ function offeredServer(
       {
         description: `${name} tool`,
         inputSchema: input,
-        annotations: { readOnlyHint: writes !== true },
+        annotations:
+          writes === 'destructive'
+            ? { destructiveHint: true }
+            : { readOnlyHint: writes !== true },
       },
       (args) => {
         const data = dataOf(args);

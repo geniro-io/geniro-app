@@ -90,8 +90,12 @@ export const TaskCard = memo(function TaskCard({
       </span>
       <span className="flex w-full min-w-0 flex-wrap items-center gap-[6px] empty:hidden">
         <RowStateMark state={state} taskKey={taskKey} />
-        {task.tracker === null ? null : (
-          <TrackerChip tracker={task.tracker} className="max-w-full" />
+        {!task.tracker ? null : (
+          <TrackerChip
+            tracker={task.tracker}
+            className="max-w-full"
+            statusClassName="@max-[760px]/board:hidden"
+          />
         )}
         {project === null ? null : <ProjectPill project={project} />}
         {has('priority') ? (

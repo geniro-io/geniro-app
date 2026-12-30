@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -9,10 +10,15 @@ import type { AgentSessionRegistry } from '../../agents/services/agent-session.r
 import type { ProjectsService } from '../../projects/services/projects.service';
 import {
   type LoopbackMcpAnswer,
+  type LoopbackMcpOffers,
   type LoopbackMcpServer,
   startLoopbackMcpServer,
 } from '../__tests__/loopback-mcp-server';
-import { putServer, tempListsStore } from '../__tests__/mcp-registry-fixtures';
+import {
+  putServer,
+  rewriteServer,
+  tempListsStore,
+} from '../__tests__/mcp-registry-fixtures';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
@@ -20,7 +26,10 @@ import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
-import { McpTrackerReadsService } from './mcp-tracker-reads.service';
+import {
+  McpTrackerReadsService,
+  type TrackerRead,
+} from './mcp-tracker-reads.service';
 
 const stand = vi.hoisted(() => ({ trackers: null as string | null }));
 vi.mock('../../../environments', async (importOriginal) => {
@@ -49,20 +58,26 @@ describe('McpTrackerReadsService', () => {
   let answers: Record<string, LoopbackMcpAnswer>;
   let server: LoopbackMcpServer;
   let close: () => void;
+  let pool: McpClientPool;
+  let offers: LoopbackMcpOffers;
+  let held: Promise<string[]> | null;
   const off = new Map<string, string[]>();
 
   beforeEach(async () => {
     off.clear();
+    held = null;
     answers = { ListIssues: echo(), CreateIssue: echo() };
-    server = await startLoopbackMcpServer({ answers });
+    offers = { answers };
+    server = await startLoopbackMcpServer(offers);
     stand.trackers = JSON.stringify({ linear: server.url });
     store = new McpServerStoreService({ root: tempDir('tracker-reads-') });
     const projects = {
-      mcpRegistryDisabled: (id: string) => Promise.resolve(off.get(id) ?? []),
+      mcpRegistryDisabled: (id: string) =>
+        held ?? Promise.resolve(off.get(id) ?? []),
     } as unknown as ProjectsService;
     const events = new McpRegistryEventBus();
     const secrets = new McpSecretsService(fakeKeychain().run);
-    const pool = new McpClientPool(
+    pool = new McpClientPool(
       new McpServerProcesses(),
       { idleMinutes: 60 } as AgentSessionRegistry,
       { version: 'test' } as RuntimeInfo,
@@ -84,6 +99,7 @@ describe('McpTrackerReadsService', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     close();
     stand.trackers = null;
     await server.close();
@@ -93,12 +109,15 @@ describe('McpTrackerReadsService', () => {
     tool: string,
     args: Record<string, unknown> = { view: 'All' },
     needs: readonly string[] = [],
-    name = 'linear',
-  ) =>
-    reads.reader(
-      { projectId: null, name },
-      new AbortController().signal,
-    )({ tool, args, needs });
+  ) => linearReader().then((reader) => reader({ tool, args, needs }));
+
+  const linearReader = async (
+    signal = new AbortController().signal,
+  ): Promise<TrackerRead> => {
+    const [connection] = await reads.connectionsOf('web');
+    return reads.reader(connection!, ['web'], signal);
+  };
+  const LIST = { tool: 'ListIssues', args: { view: 'All' }, needs: [] };
 
   it('calls a reading tool, leaving out an argument it no longer takes', async () => {
     expect(await read('ListIssues', { view: 'All', select: ['x'] })).toEqual({
@@ -118,22 +137,107 @@ describe('McpTrackerReadsService', () => {
     expect(server.toolCalls()).toBe(0);
   });
 
-  it('sends nothing to a reading tool the server marks as writing', async () => {
-    answers.ListIssues = echo({ writes: true });
+  it.each([true, 'destructive'] as const)(
+    'sends nothing to a reading tool the server marks as writing (%s)',
+    async (writes) => {
+      answers.ListIssues = echo({ writes });
 
-    await expect(read('ListIssues')).rejects.toMatchObject({
+      await expect(read('ListIssues')).rejects.toMatchObject({
+        code: 'TRACKER_TOOLS_CHANGED',
+      });
+      expect(server.toolCalls()).toBe(0);
+    },
+  );
+
+  it('reads the marks again on a connection opened anew under the same press', async () => {
+    const one = await linearReader();
+    await one(LIST);
+    answers.ListIssues = echo({ writes: true });
+    close();
+
+    await expect(one(LIST)).rejects.toMatchObject({
       code: 'TRACKER_TOOLS_CHANGED',
     });
-    expect(server.toolCalls()).toBe(0);
+    expect(server.toolCalls()).toBe(1);
+  });
+
+  it('sends nothing to the address the connection was given after the press began', async () => {
+    const other = await startLoopbackMcpServer({ answers });
+    stand.trackers = JSON.stringify({ linear: server.url, jira: other.url });
+    const unopened = await linearReader();
+    const opened = await linearReader();
+    await opened(LIST);
+
+    await rewriteServer(store, null, 'linear', {
+      kind: 'remote',
+      url: other.url,
+    });
+
+    for (const one of [unopened, opened]) {
+      await expect(one(LIST)).rejects.toMatchObject({
+        code: 'TRACKER_NOT_READY',
+      });
+    }
+    expect([server.toolCalls(), other.connects()]).toEqual([1, 0]);
+    await other.close();
+  });
+
+  it('sends nothing once the project switched the connection off, in the middle of a press too', async () => {
+    const one = await linearReader();
+    await one(LIST);
+    off.set('web', ['linear']);
+
+    await expect(one(LIST)).rejects.toMatchObject({
+      code: 'TRACKER_NOT_READY',
+    });
+    expect(server.toolCalls()).toBe(1);
+  });
+
+  it('opens nothing for a press that ran out of time', async () => {
+    const press = new AbortController();
+    const one = await linearReader(press.signal);
+    const disabled = Promise.withResolvers<string[]>();
+    held = disabled.promise;
+    const reading = one(LIST);
+    press.abort();
+    await expect(reading).rejects.toMatchObject({ code: 'TRACKER_NO_ANSWER' });
+
+    disabled.resolve([]);
+    await new Promise((resolve) => setImmediate(resolve));
+    await expect(one(LIST)).rejects.toMatchObject({
+      code: 'TRACKER_NO_ANSWER',
+    });
+    expect([server.connects(), server.toolLists()]).toEqual([0, 0]);
+  });
+
+  it('keeps the words of a failed answer out of the log and the connection’s state', async () => {
+    const written: string[] = [];
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation((line: unknown) => {
+      written.push(String(line));
+    });
+    offers.refusesCalls = {
+      status: 500,
+      body: 'Secret plan could not be read',
+    };
+
+    await expect(read('ListIssues')).rejects.toMatchObject({
+      code: 'TRACKER_NO_ANSWER',
+    });
+
+    expect(written.join('\n')).toContain('HTTP 500');
+    expect(written.join('\n')).not.toMatch(/secret/i);
+    expect(pool.lastOutcome('global/linear')?.error).toBe(
+      'The server answered HTTP 500',
+    );
   });
 
   it('reaches no connection that is not a tracker', async () => {
     const other = await startLoopbackMcpServer({ answers });
     await putServer(store, null, 'other', { kind: 'remote', url: other.url });
 
-    await expect(
-      read('ListIssues', undefined, [], 'other'),
-    ).rejects.toMatchObject({ code: 'TRACKER_NOT_READY' });
+    expect(
+      (await reads.connectionsOf('web')).map(({ ref }) => ref.name),
+    ).toEqual(['linear']);
     expect(other.connects()).toBe(0);
     await other.close();
   });
@@ -148,7 +252,7 @@ describe('McpTrackerReadsService', () => {
       await putServer(store, 'web', name, { kind: 'remote', url });
     }
 
-    expect(await reads.connectionsOf('web')).toEqual([
+    expect(await reads.connectionsOf('web')).toMatchObject([
       {
         ref: { projectId: 'web', name: 'atlassian' },
         kind: 'jira',
@@ -161,7 +265,7 @@ describe('McpTrackerReadsService', () => {
     await putServer(store, 'web', 'own', { kind: 'remote', url: server.url });
     off.set('web', ['linear']);
 
-    expect(await reads.connectionsOf('web')).toEqual([
+    expect(await reads.connectionsOf('web')).toMatchObject([
       {
         ref: { projectId: 'web', name: 'own' },
         kind: 'linear',

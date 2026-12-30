@@ -31,5 +31,20 @@ describe('what a Refresh says it did', () => {
     expect(refreshWords(answer({ unchanged: ids(50) }), 63)).toBe(
       '50 of 63 updated · Refresh again for the rest',
     );
+    expect(
+      refreshWords(
+        answer({
+          unchanged: ids(49),
+          failed: [{ taskId: 't9', code: 'TRACKER_NO_ANSWER' }],
+        }),
+        63,
+      ),
+    ).toBe('49 of 63 updated · 1 failed · Refresh again for the rest');
+    expect(
+      refreshWords(answer({ unchanged: ids(2), missing: ['t9'] }), 3),
+    ).toBe('1 not found');
+    expect(refreshWords(answer({ updated: ids(2), missing: ['t9'] }), 3)).toBe(
+      '2 updated · 1 not found',
+    );
   });
 });

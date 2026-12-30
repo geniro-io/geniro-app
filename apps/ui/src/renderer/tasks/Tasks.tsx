@@ -826,12 +826,7 @@ export function Tasks({
   );
   const take = useTakeTasks(apis?.taskTrackers ?? null, remote);
   const showTake = (): void => {
-    const into = startingProject(
-      pickedId === null
-        ? projects.filter(({ id }) => trackersIn(trackers, [id]).length > 0)
-        : projects,
-      pickedId,
-    );
+    const into = startingProject(projects, pickedId);
     if (into !== null) {
       take.show({ id: into.id, name: into.name }, pickedId === null);
     }
@@ -840,7 +835,7 @@ export function Tasks({
     api: apis?.taskTrackers ?? null,
     remote,
     projectNameOf: (projectId) => projectById.get(projectId)?.name ?? null,
-    onOpenConnections: remote ? undefined : onOpenConnections,
+    onOpenConnections,
     onChanged: board.refreshTasks,
   });
   const projectGone = useProjectGoneUnderDialog(
@@ -1169,7 +1164,7 @@ export function Tasks({
       title="Take tasks from Linear or Jira"
       onClick={showTake}>
       <Download className="size-[14px]" aria-hidden />
-      <span className="@max-[900px]/page-header:sr-only">Take tasks</span>
+      <span className="@max-[760px]/page-header:sr-only">Take tasks</span>
     </Button>
   ) : null;
 
@@ -1196,7 +1191,7 @@ export function Tasks({
               <Download aria-hidden />
               Take tasks
             </Button>
-          ) : remote || onOpenConnections === undefined ? null : (
+          ) : onOpenConnections === undefined ? null : (
             <Button variant="secondary" onClick={onOpenConnections}>
               <Download aria-hidden />
               Take tasks from Linear or Jira
@@ -1290,7 +1285,9 @@ export function Tasks({
       />
     );
 
-  const linkedShown = showsEpics ? [] : linkedToRefresh(shown);
+  const linkedShown = showsEpics
+    ? []
+    : linkedToRefresh([...new Set(onScreen.flatMap((group) => group.shown))]);
   const [oldestLinked] = linkedShown;
   const openLinked =
     openTaskRow !== null && isLinked(openTaskRow) ? openTaskRow : null;
@@ -1357,7 +1354,11 @@ export function Tasks({
                     trackers,
                     openLinked.projectId,
                     openLinked.tracker.kind,
-                    projectById.get(openLinked.projectId)?.name ?? null,
+                    {
+                      remote,
+                      project:
+                        projectById.get(openLinked.projectId)?.name ?? null,
+                    },
                   ),
                   onRefresh: () => trackerCards.refresh([openLinked]),
                   onUnlink: () =>
@@ -1368,7 +1369,7 @@ export function Tasks({
                         openLinked.number,
                       ) ?? 'The task',
                     ),
-                  ...(remote || onOpenConnections === undefined
+                  ...(onOpenConnections === undefined
                     ? {}
                     : { onOpenConnections }),
                 }

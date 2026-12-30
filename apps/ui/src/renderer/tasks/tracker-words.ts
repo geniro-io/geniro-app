@@ -10,7 +10,6 @@ const TRACKER_NAMES: Readonly<Record<IssueTrackerKind, string>> = {
   [IssueTrackerKind.Jira]: 'Jira',
 };
 
-/** A tracker as a person calls it. */
 export function trackerName(kind: IssueTrackerKind): string {
   return TRACKER_NAMES[kind] ?? kind;
 }
@@ -116,7 +115,6 @@ export function trackerProblemOf(
     : { sentence: describeDaemonError(err), detail: null, remedy: 'retry' };
 }
 
-/** A problem on one line. */
 export function problemLine({ sentence, detail }: TrackerProblem): string {
   return detail === null
     ? sentence

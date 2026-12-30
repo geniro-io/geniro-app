@@ -7,7 +7,7 @@ import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { ageWords } from './due-date';
 import { trackerStatusWord } from './tracker-chip';
-import { trackerName } from './tracker-words';
+import { trackerName, type TrackerProblem } from './tracker-words';
 
 /** One line tall, so what a line has no room for wraps out of sight under it. */
 const LINE_CLASS = 'h-[28px] max-sm:h-touch';
@@ -24,10 +24,9 @@ export function TrackerLine({
   tracker: TaskTracker;
   busy: boolean;
   /** Why the tracker cannot be read now, known without asking it. */
-  unavailable?: string | null;
+  unavailable?: TrackerProblem | null;
   onRefresh: () => void;
   onUnlink: () => void;
-  /** Absent where a connection cannot be changed, as on a phone. */
   onOpenConnections?: () => void;
 }): React.JSX.Element {
   const name = trackerName(tracker.kind);
@@ -123,10 +122,17 @@ export function TrackerLine({
       ) : unavailable === null ? null : (
         <p className="flex min-w-0 flex-wrap items-center gap-x-[8px]">
           <span>
-            {unavailable} · Updated {age}
+            {unavailable.sentence}
+            {unavailable.detail === null ? null : ` · ${unavailable.detail}`} ·
+            Updated {age}
           </span>
-          {onOpenConnections === undefined ? null : (
-            <Button variant="link" size="sm" onClick={onOpenConnections}>
+          {onOpenConnections === undefined ||
+          unavailable.remedy !== 'connections' ? null : (
+            <Button
+              variant="link"
+              size="sm"
+              className="px-0"
+              onClick={onOpenConnections}>
               Open Connections
             </Button>
           )}

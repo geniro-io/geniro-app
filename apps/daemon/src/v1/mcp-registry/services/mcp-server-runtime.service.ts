@@ -31,6 +31,7 @@ import {
   McpClientPool,
   type McpConnectionOutcome,
   type McpServerLaunch,
+  type McpUseOptions,
 } from './mcp-client-pool.service';
 import { McpFolderLists } from './mcp-folder-lists';
 import { McpOAuthService } from './mcp-oauth.service';
@@ -351,14 +352,21 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return problem === null || !problem.final;
   }
 
-  /** How to reach a server for a turn in `folder`, or why it cannot be. */
+  /** How to reach a server for a turn in `folder`, or why it cannot be; refused before any key is used once its file is not `definition` any more. */
   async launch(
     projectId: string | null,
     name: string,
     folder: string,
     pressed = false,
+    definition?: string,
   ): Promise<McpServerLaunch> {
     const stored = await this.store.files(projectId).getOrThrow(name);
+    if (definition !== undefined && stored.hash !== definition) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_READY',
+        `${name} was changed meanwhile`,
+      );
+    }
     const state = await this.stateOf(projectId, stored, true);
     const askedAgain =
       pressed &&
@@ -438,7 +446,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   use<T>(
     launch: McpServerLaunch,
     work: (client: Client, generation: number) => Promise<T>,
-    options?: { listOnly?: boolean },
+    options?: Pick<McpUseOptions<T>, 'listOnly' | 'wordless'>,
   ): Promise<T> {
     return this.pool.use(launch, work, options);
   }

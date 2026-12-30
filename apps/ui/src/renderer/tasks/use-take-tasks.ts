@@ -31,15 +31,16 @@ export type IssuesReading =
 
 /** What was read and ticked of one connection since the window opened. */
 export interface SourceReading {
-  own: IssuesReading;
+  /** The list of the user's own issues; null until a press asked for it. */
+  own: IssuesReading | null;
   /** The last search of the whole tracker; null until one was asked. */
   found: { query: string; reading: IssuesReading } | null;
   ticked: ReadonlySet<string>;
-  /** Why an issue was not added, by its id. */
+  /** What the last Add was asked for and did not add. */
+  unadded: ReadonlySet<string>;
   failed: ReadonlyMap<string, string>;
 }
 
-/** The project a window adds to, as it names it. */
 export interface TakeProject {
   id: string;
   name: string;
@@ -52,12 +53,12 @@ export interface TakeTasksState {
   choosesProject: boolean;
   /** The trackers this project can read; null until they were listed. */
   connections: readonly TrackerConnection[] | null;
-  /** The listing itself failed. */
   listProblem: string | null;
   source: TrackerConnection | null;
   /** Why the source cannot be read for this project, known without asking it. */
   blocked: TrackerProblem | null;
   reading: SourceReading | null;
+  listing: boolean;
   adding: boolean;
   /** How the last Add ended, when the window stayed open. */
   outcome: string | null;
@@ -84,6 +85,7 @@ const CLOSED: TakeTasksState = {
   source: null,
   blocked: null,
   reading: null,
+  listing: false,
   adding: false,
   outcome: null,
 };
@@ -172,8 +174,9 @@ function withCards(
 
 /**
  * The Take tasks window: what it read and what is ticked. The tracker is asked
- * only inside the handler of a press (opening, a source, a search, Try again,
- * Add), never from an effect: that is what the user allowed.
+ * only inside the handler of a press (opening, a source, a search, Load, Try
+ * again, Add), never from an effect and never for a change of the project: that
+ * is what the user allowed.
  */
 export function useTakeTasks(
   api: DaemonApis['taskTrackers'] | null,
@@ -191,9 +194,10 @@ export function useTakeTasks(
   const change = (key: string, next: Partial<SourceReading>): void => {
     const held = readings.current.get(key);
     const reading: SourceReading = {
-      own: { state: 'reading' },
+      own: null,
       found: null,
       ticked: new Set(),
+      unadded: new Set(),
       failed: new Map(),
       ...held,
       ...next,
@@ -257,6 +261,7 @@ export function useTakeTasks(
     source: TrackerConnection,
     listed: readonly TrackerConnection[],
     into: TakeProject,
+    mayRead: boolean,
   ): void => {
     onShow.current = source;
     const key = connectionKey(source.ref);
@@ -267,22 +272,28 @@ export function useTakeTasks(
       listProblem: null,
       source,
       blocked,
+      listing: false,
       reading: readings.current.get(key) ?? null,
       outcome: null,
     }));
-    if (blocked === null && !readings.current.has(key)) {
+    if (
+      mayRead &&
+      blocked === null &&
+      (readings.current.get(key)?.own ?? null) === null
+    ) {
       void read(source, null);
     }
   };
 
   /** Lists what `into` can read, then shows the source on show, or the first one. */
-  const list = async (into: TakeProject): Promise<void> => {
+  const list = async (into: TakeProject, mayRead: boolean): Promise<void> => {
     if (api === null) {
       return;
     }
     const window = opening.current;
     const live = (): boolean =>
       window === opening.current && project.current?.id === into.id;
+    setState((current) => ({ ...current, listing: true }));
     try {
       const { connections } = await api.listTrackerConnections({
         projectId: into.id,
@@ -292,9 +303,9 @@ export function useTakeTasks(
       }
       const source = onShow.current ?? firstSource(connections);
       if (source === null) {
-        setState((current) => ({ ...current, connections }));
+        setState((current) => ({ ...current, connections, listing: false }));
       } else {
-        showSource(source, connections, into);
+        showSource(source, connections, into, mayRead);
       }
     } catch (err: unknown) {
       if (!live()) {
@@ -307,8 +318,8 @@ export function useTakeTasks(
       });
       setState((current) =>
         source === null
-          ? { ...current, listProblem: problemLine(problem) }
-          : { ...current, blocked: problem },
+          ? { ...current, listing: false, listProblem: problemLine(problem) }
+          : { ...current, listing: false, blocked: problem },
       );
     }
   };
@@ -321,7 +332,7 @@ export function useTakeTasks(
       project.current = into;
       onShow.current = null;
       setState({ ...CLOSED, open: true, projectId: into.id, choosesProject });
-      void list(into);
+      void list(into, true);
     },
     [],
   );
@@ -340,7 +351,7 @@ export function useTakeTasks(
       listProblem: null,
       outcome: null,
     }));
-    void list(into);
+    void list(into, false);
   }, []);
 
   const pickSource = useLatestCallback((source: TrackerConnection): void => {
@@ -349,7 +360,7 @@ export function useTakeTasks(
       return;
     }
     localStorage.setItem(LAST_SOURCE_KEY, connectionKey(source.ref));
-    showSource(source, state.connections, into);
+    showSource(source, state.connections, into, true);
   }, []);
 
   const search = useLatestCallback((query: string): void => {
@@ -371,7 +382,7 @@ export function useTakeTasks(
         listProblem: null,
         blocked: null,
       }));
-      void list(project.current);
+      void list(project.current, true);
     } else if (reading?.found?.reading.state === 'failed') {
       void read(source, reading.found.query);
     } else {
@@ -425,6 +436,9 @@ export function useTakeTasks(
           waiting(),
         );
       } catch (err: unknown) {
+        if (window === opening.current) {
+          change(key, { unadded: new Set(issueIds) });
+        }
         settle(problemLine(trackerProblemOf(err, source.title, around)));
         return null;
       }
@@ -435,7 +449,7 @@ export function useTakeTasks(
           [...made.added, ...made.already].map((issue) => issue.id),
         );
         change(key, {
-          own: withCards(held.own, made, into),
+          own: held.own === null ? null : withCards(held.own, made, into),
           found:
             held.found === null
               ? null
@@ -444,6 +458,7 @@ export function useTakeTasks(
                   reading: withCards(held.found.reading, made, into),
                 },
           ticked: new Set([...held.ticked].filter((id) => !done.has(id))),
+          unadded: new Set(made.failed.map(({ id }) => id)),
           failed: new Map(
             made.failed.map(({ id, code }) => [
               id,
@@ -452,11 +467,16 @@ export function useTakeTasks(
           ),
         });
       }
-      const placed = made.added.length + made.already.length;
       settle(
         made.failed.length === 0
           ? null
-          : `${placed} of ${issueIds.length} added · ${made.failed.length} failed`,
+          : [
+              `${made.added.length} of ${issueIds.length} added`,
+              ...(made.already.length === 0
+                ? []
+                : [`${made.already.length} already on your board`]),
+              `${made.failed.length} failed`,
+            ].join(' · '),
       );
       return made.failed.length === 0 ? made.added.length : null;
     },

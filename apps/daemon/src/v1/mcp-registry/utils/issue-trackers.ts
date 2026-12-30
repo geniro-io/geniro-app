@@ -11,7 +11,6 @@ export type IssueTrackerKind = z.infer<typeof IssueTrackerKindSchema>;
 
 export interface IssueTrackerFacts {
   title: string;
-  /** What Connect adds. */
   url: string;
   /** A connection to this host is this tracker, whatever its path. */
   host: string;
@@ -61,7 +60,6 @@ export function standTrackers(): Partial<Record<IssueTrackerKind, string>> {
     : {};
 }
 
-/** The address Connect adds for a tracker. */
 export function trackerUrl(kind: IssueTrackerKind): string {
   return standTrackers()[kind] ?? ISSUE_TRACKERS[kind].url;
 }

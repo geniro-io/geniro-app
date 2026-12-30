@@ -975,7 +975,7 @@ function EpicTaskRow({
             )}>
             {task.title}
           </span>
-          {task.tracker === null ? null : (
+          {!task.tracker ? null : (
             <TrackerChip
               tracker={task.tracker}
               keyOnly

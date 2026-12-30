@@ -51,7 +51,10 @@ const TRACKERS: Readonly<Record<IssueTrackerKind, IssueTracker>> = {
 /** One press of the user's: when it began and how its trackers are read. */
 interface Press {
   at: string;
-  read: (ref: TrackerConnectionRef) => TrackerRead;
+  read: (
+    connection: TrackerConnection,
+    projectIds: readonly string[],
+  ) => TrackerRead;
 }
 
 interface LinkedCard {
@@ -89,9 +92,11 @@ export class TaskTrackersService {
     await this.requireProject(projectId, this.em.fork());
     return {
       connections: (await this.reads.connectionsOf(projectId)).map(
-        (connection) => ({
-          ...connection,
-          title: ISSUE_TRACKERS[connection.kind].title,
+        ({ ref, kind, status }) => ({
+          ref,
+          kind,
+          status,
+          title: ISSUE_TRACKERS[kind].title,
         }),
       ),
     };
@@ -102,9 +107,13 @@ export class TaskTrackersService {
     connection: ref,
     query,
   }: TrackerIssuesRequest): Promise<TrackerIssuesWire> {
-    const { kind } = await this.readable(projectId, ref);
+    const connection = await this.readable(projectId, ref);
+    const { kind } = connection;
     return this.pressed(kind, 'list', async (press) => {
-      const list = await TRACKERS[kind].list(press.read(ref), query ?? null);
+      const list = await TRACKERS[kind].list(
+        press.read(connection, [projectId]),
+        query ?? null,
+      );
       const em = this.em.fork();
       const projects = new Map(
         (await this.projectDao.listAll(em)).map((project) => [
@@ -149,10 +158,27 @@ export class TaskTrackersService {
     connection: ref,
     issueIds,
   }: TakeIssuesRequest): Promise<TakenIssuesWire> {
-    const { kind } = await this.readable(projectId, ref);
-    const ids = [...new Set(issueIds)];
+    const connection = await this.readable(projectId, ref);
+    const { kind } = connection;
+    const held = await this.taskDao.listIssueRefs(projectId, this.em.fork());
+    const standing: TakenIssuesWire['already'] = [];
+    const ids = [...new Set(issueIds)].filter((id) => {
+      const card = held.find(
+        (known) => known.trackerKind === kind && known.trackerIssueId === id,
+      );
+      if (card !== undefined) {
+        standing.push({ id, taskId: card.id, issueKey: card.sourceRef ?? '' });
+      }
+      return card === undefined;
+    });
+    if (ids.length === 0) {
+      return { added: [], already: standing, failed: [] };
+    }
     return this.pressed(kind, 'take', async (press) => {
-      const readings = await TRACKERS[kind].issues(press.read(ref), ids);
+      const readings = await TRACKERS[kind].issues(
+        press.read(connection, [projectId]),
+        ids,
+      );
       const failed: TakenIssuesWire['failed'] = [];
       const read: TrackerIssueText[] = [];
       for (const id of ids) {
@@ -170,7 +196,7 @@ export class TaskTrackersService {
         ref,
       });
       this.logFailures('take', kind, ids.length, failed);
-      return { added, already, failed };
+      return { added, already: [...standing, ...already], failed };
     });
   }
 
@@ -227,8 +253,10 @@ export class TaskTrackersService {
       }
       await Promise.all(
         [...rounds].map(async ([key, asked]) => {
-          const { ref, kind } = asked[0]!.left[0]!;
-          const read = readers.get(key) ?? press.read(ref);
+          const connection = asked[0]!.left[0]!;
+          const { ref, kind } = connection;
+          const read =
+            readers.get(key) ?? press.read(connection, projectsOf(cards, key));
           readers.set(key, read);
           const readings = await TRACKERS[kind].issues(read, [
             ...new Set(asked.map((card) => card.issueId)),
@@ -416,8 +444,8 @@ export class TaskTrackersService {
     const started = Date.now();
     const signal = AbortSignal.timeout(this.pressDeadlineMs);
     const slots = createTurnSemaphore(READS_AT_ONCE);
-    const read = (ref: TrackerConnectionRef): TrackerRead => {
-      const one = this.reads.reader(ref, signal);
+    const read: Press['read'] = (connection, projectIds) => {
+      const one = this.reads.reader(connection, projectIds, signal);
       return async (call) => {
         const slot = await slots.acquire(signal);
         if (slot === null) {
@@ -446,6 +474,17 @@ export class TaskTrackersService {
       );
     }
   }
+}
+
+/** The projects whose cards are still to be asked of this connection. */
+function projectsOf(cards: readonly LinkedCard[], key: string): string[] {
+  return [
+    ...new Set(
+      cards
+        .filter(({ left }) => left.some(({ ref }) => keyOf(ref) === key))
+        .map(({ task }) => task.projectId),
+    ),
+  ];
 }
 
 const isReadable = ({ status }: TrackerConnection): boolean =>

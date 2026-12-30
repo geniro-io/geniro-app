@@ -74,6 +74,16 @@ const row = (words: string): HTMLButtonElement =>
     ),
   ].find((node) => node.textContent?.includes(words))!;
 
+const ticked = (): (string | undefined)[] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="take-tasks-row"][aria-checked="true"]',
+    ),
+  ].map((node) => /ENG-\d+/.exec(node.textContent ?? '')?.[0]);
+
+const sent = (): string[] =>
+  api.takeTrackerIssues.mock.lastCall?.[0].takeIssuesRequestDto.issueIds;
+
 const settle = (): Promise<void> => act(async () => undefined);
 
 /** A key as the browser gives it: an unhandled Enter or Space presses the focused button. */
@@ -97,6 +107,15 @@ async function key(target: HTMLElement, name: string): Promise<void> {
 
 async function press(node: HTMLElement): Promise<void> {
   await act(async () => node.click());
+}
+
+async function pickApp(): Promise<void> {
+  await press(document.querySelector<HTMLElement>('[aria-label="Project"]')!);
+  await press(
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (node) => node.textContent?.includes('App'),
+    )!,
+  );
 }
 
 const field = (): HTMLInputElement =>
@@ -196,10 +215,21 @@ describe('the Take tasks window', () => {
     expect(row('ENG-142').textContent).toContain('On your board');
     expect(row('ENG-147').textContent).toContain('No answer from Linear');
 
+    await press(button('Try again'));
+    expect(sent()).toEqual(['id-ENG-147']);
+  });
+
+  it('offers Try again after an Add that got no answer, until something else is ticked', async () => {
+    api.takeTrackerIssues.mockRejectedValue(new Error('cut off'));
+    await open();
+    await press(row('ENG-142'));
     await press(button('Add 1 task'));
-    expect(api.takeTrackerIssues.mock.calls[1]?.[0]).toMatchObject({
-      takeIssuesRequestDto: { issueIds: ['id-ENG-147'] },
-    });
+    expect(button('Try again')).toBeDefined();
+
+    await press(row('ENG-147'));
+    expect(button('Try again')).toBeUndefined();
+    await press(button('Add 2 tasks'));
+    expect(sent()).toEqual(['id-ENG-142', 'id-ENG-147']);
   });
 
   it('asks the tracker for typed words only on Enter, and once', async () => {
@@ -250,12 +280,7 @@ describe('the Take tasks window', () => {
     expect(row('ENG-142').disabled).toBe(true);
     expect(row('ENG-142').textContent).toContain('On your board · WEB-12 +1');
 
-    await press(document.querySelector<HTMLElement>('[aria-label="Project"]')!);
-    await press(
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (node) => node.textContent?.includes('App'),
-      )!,
-    );
+    await pickApp();
     expect(row('ENG-142').disabled).toBe(false);
     expect(row('ENG-142').textContent).toContain('Also in Web · WEB-12');
     expect(api.listTrackerIssues).toHaveBeenCalledOnce();
@@ -267,12 +292,7 @@ describe('the Take tasks window', () => {
     api.listTrackerConnections.mockResolvedValue({
       connections: [{ ...LINEAR, status: 'off' }],
     });
-    await press(document.querySelector<HTMLElement>('[aria-label="Project"]')!);
-    await press(
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (node) => node.textContent?.includes('App'),
-      )!,
-    );
+    await pickApp();
 
     expect(dialog()?.textContent).toContain('Linear is off for App');
     expect(button('Add 1 task').disabled).toBe(true);
@@ -280,24 +300,93 @@ describe('the Take tasks window', () => {
     expect(openConnections).toHaveBeenCalledOnce();
   });
 
-  it('reads the tracker once the project is changed to one that has it, a listing that failed first included', async () => {
+  it.each([
+    ['switched off', [{ ...LINEAR, status: 'off' as const }]],
+    ['missing', []],
+  ])(
+    'reads nothing for a change to a project that has the tracker, %s in the one before, until Load tasks is pressed',
+    async (_, connections) => {
+      api.listTrackerConnections.mockResolvedValueOnce({ connections });
+      await open({ choosesProject: true });
+      await pickApp();
+      expect(api.listTrackerIssues).not.toHaveBeenCalled();
+
+      await press(button('Load tasks'));
+      expect(api.listTrackerIssues).toHaveBeenCalledOnce();
+      expect(row('ENG-142').disabled).toBe(false);
+    },
+  );
+
+  it('reads the tracker at Try again, when what the project can read was not listed', async () => {
     api.listTrackerConnections.mockResolvedValueOnce({
       connections: [{ ...LINEAR, status: 'off' }],
     });
     await open({ choosesProject: true });
+    api.listTrackerConnections.mockRejectedValueOnce(new Error('cut off'));
+    await pickApp();
     expect(api.listTrackerIssues).not.toHaveBeenCalled();
 
-    api.listTrackerConnections.mockRejectedValueOnce(new Error('cut off'));
-    await press(document.querySelector<HTMLElement>('[aria-label="Project"]')!);
-    await press(
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (node) => node.textContent?.includes('App'),
-      )!,
-    );
     await press(button('Try again'));
-
     expect(api.listTrackerIssues).toHaveBeenCalledOnce();
     expect(row('ENG-142').disabled).toBe(false);
+  });
+
+  it('adds the ticked tasks on show and no other', async () => {
+    api.takeTrackerIssues.mockResolvedValue(taken());
+    await open();
+    await press(row('ENG-142'));
+    await press(row('ENG-147'));
+
+    await type('147');
+    expect(ticked()).toEqual(['ENG-147']);
+    expect(button('Add 1 task')).toBeDefined();
+    await type('');
+    expect(ticked()).toEqual(['ENG-142', 'ENG-147']);
+    expect(button('Add 2 tasks')).toBeDefined();
+
+    await type('147');
+    await press(button('Add 1 task'));
+    expect(sent()).toEqual(['id-ENG-147']);
+  });
+
+  it('counts a task another device put on the board apart from the ones it added', async () => {
+    api.takeTrackerIssues.mockResolvedValue(
+      taken({
+        already: [{ id: 'id-ENG-142', taskId: 't9', issueKey: 'ENG-142' }],
+        failed: [{ id: 'id-ENG-147', code: 'TRACKER_NO_ANSWER' }],
+      }),
+    );
+    await open();
+    await press(row('ENG-142'));
+    await press(row('ENG-147'));
+    await press(button('Add 2 tasks'));
+
+    expect(dialog()?.textContent).toContain(
+      '0 of 2 added · 1 already on your board · 1 failed',
+    );
+  });
+
+  it('names the site of each of two Jira tasks with one key, and does not call a share of each site the newest of all', async () => {
+    api.listTrackerConnections.mockResolvedValue({ connections: [JIRA] });
+    api.listTrackerIssues.mockResolvedValue(
+      issuesOf(
+        [
+          ...['Acme', 'Acme Labs'].map((site) =>
+            anIssue('SHOP-88', { id: `${site}-88`, site }),
+          ),
+          ...Array.from({ length: 48 }, (_, index) =>
+            anIssue(`SHOP-${index}`, { site: 'Acme' }),
+          ),
+        ],
+        { more: true },
+      ),
+    );
+    await open();
+
+    expect(row('SHOP-88 · Acme Labs')).toBeDefined();
+    expect(row('SHOP-88 · Acme ·')).toBeDefined();
+    expect(dialog()?.textContent).toContain('Showing the first 50');
+    expect(dialog()?.textContent).not.toContain('most recently updated');
   });
 
   it('keeps the ticks of two trackers apart and adds those of the one on show', async () => {

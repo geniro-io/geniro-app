@@ -93,6 +93,36 @@ describe('a list of Jira issues', () => {
     expect(list).toMatchObject({ more: true, silentSites: ['initech'] });
   });
 
+  it('never receives more than fifty different issues, however many sites answer', async () => {
+    const { read } = reader(
+      ['SHOP', 'OPS', 'APP'].map((prefix, n) =>
+        site({
+          id: `cloud-${n + 1}`,
+          name: prefix.toLowerCase(),
+          issues: issuesOf(60, prefix),
+        }),
+      ),
+      { page: 5 },
+    );
+    const received = new Set<string>();
+    const counted = async (call: TrackerCall): Promise<unknown> => {
+      const answer = (await read(call)) as {
+        issues?: { nodes: { key: string }[] };
+      };
+      answer.issues?.nodes.forEach(({ key }) => received.add(key));
+      return answer;
+    };
+
+    const list = await jiraTracker.list(counted, null);
+
+    expect(received.size).toBeLessThanOrEqual(50);
+    expect(list.issues).toHaveLength(received.size);
+    expect(list.more).toBe(true);
+    expect(new Set(list.issues.map((issue) => issue.site))).toEqual(
+      new Set(['shop', 'ops', 'app']),
+    );
+  });
+
   it('fails when every site does, and says so when the sign-in sees none', async () => {
     const silent = reader([site({ refuses: 'app is not installed (403)' })]);
     await expect(jiraTracker.list(silent.read, null)).rejects.toMatchObject({

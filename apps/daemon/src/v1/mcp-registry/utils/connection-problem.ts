@@ -295,6 +295,23 @@ export function isWordedProblem(text: string): boolean {
   );
 }
 
+/** {@link connectionProblem} without a word the server wrote. */
+export function wordlessProblem(error: unknown): string {
+  const status =
+    error instanceof SdkHttpError
+      ? error.status
+      : /\(HTTP (\d{3})\)/.exec(
+          error instanceof Error ? error.message : '',
+        )?.[1];
+  if (status !== undefined && authRefusal(error) === null) {
+    return `The server answered HTTP ${status}`;
+  }
+  const problem = connectionProblem(error);
+  return isWordedProblem(problem)
+    ? problem
+    : 'The server answered with an error';
+}
+
 function placeOf(system: SystemError): string | null {
   if (system.address !== undefined) {
     return system.port === undefined

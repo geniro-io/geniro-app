@@ -33,6 +33,7 @@ export function anIssue(
     title: `Issue ${key}`,
     status: { name: 'Todo', kind: 'open' },
     updatedAt: '2026-01-01T00:00:00.000Z',
+    site: null,
     cards: [],
     ...over,
   };

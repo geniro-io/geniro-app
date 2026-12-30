@@ -8,11 +8,12 @@ import {
   TASK_TITLE_MAX,
   type TaskPriority,
 } from '../../tasks/tasks.types';
+import { issueKeyOfRef } from '../../tasks/utils/task-tracker';
 
 const STATUS_NAME_MAX = 80;
+const LINK_MAX = 500;
 const DAY = /^\d{4}-\d{2}-\d{2}/;
 
-/** An issue's key, in the one form both trackers use. */
 export const IssueKeySchema = z
   .string()
   .max(60)
@@ -64,13 +65,20 @@ export function descriptionOf(
   };
 }
 
-/** A link to an issue, only when it leads to the tracker itself. */
+/** A link to the issue `key`, only when it leads to that issue on the tracker itself. */
 export function issueLink(
   raw: string | null | undefined,
   host: string,
+  key: string,
 ): string | null {
-  const url = raw ? URL.parse(raw) : null;
-  return url?.protocol === 'https:' && url.host === host ? url.href : null;
+  const url = raw && raw.length <= LINK_MAX ? URL.parse(raw) : null;
+  return url?.protocol === 'https:' &&
+    url.host === host &&
+    url.username === '' &&
+    url.password === '' &&
+    issueKeyOfRef(url.href) === key.toUpperCase()
+    ? url.href
+    : null;
 }
 
 export function dayOf(raw: string | null | undefined): string | null {
@@ -114,7 +122,6 @@ const BLOCKS: ReadonlySet<string> = new Set([
   'table',
 ]);
 
-/** The words of an HTML description, a line for each block. */
 export function textOfHtml(html: string): string {
   const read = (node: DefaultTreeAdapterMap['node']): string => {
     if ('value' in node) {
@@ -137,7 +144,6 @@ const ADF_BLOCKS: ReadonlySet<string> = new Set([
   'tableRow',
 ]);
 
-/** The words of an Atlassian Document Format description. */
 export function textOfAdf(document: unknown): string {
   const read = (node: unknown): string => {
     if (typeof node !== 'object' || node === null) {

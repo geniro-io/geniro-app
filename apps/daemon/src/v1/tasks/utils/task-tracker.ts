@@ -35,12 +35,21 @@ export interface CardTracker {
 
 type TrackerColumns = Pick<
   Task,
-  'trackerKind' | 'trackerIssueId' | 'trackerUrl' | 'trackerState' | 'sourceRef'
+  | 'type'
+  | 'trackerKind'
+  | 'trackerIssueId'
+  | 'trackerUrl'
+  | 'trackerState'
+  | 'sourceRef'
 >;
 
-/** The original of a linked card; null for any other card. */
+/** The original of a linked card; null for any other card, and for an initiative, whose text is always the user's. */
 export function trackerOf(task: TrackerColumns): CardTracker | null {
-  if (task.trackerKind === null || task.trackerIssueId === null) {
+  if (
+    task.type === 'epic' ||
+    task.trackerKind === null ||
+    task.trackerIssueId === null
+  ) {
     return null;
   }
   const state = CardTrackerStateSchema.safeParse(
@@ -87,12 +96,29 @@ export function trackerTitle(kind: IssueTrackerKind): string {
 
 const KEY_IN_LINK =
   /(?:\/(?:issue|browse)\/|[?&]selectedIssue=)([A-Za-z][A-Za-z0-9_]*-\d+)(?:[/?#&]|$)/;
+const IS_LINK = /^https?:\/\//i;
 
 /** The issue a `sourceRef` names, whether it is a key in any case or a link to the issue. */
 export function issueKeyOfRef(ref: string): string {
-  const link = /^https?:\/\//i.test(ref) ? KEY_IN_LINK.exec(ref) : null;
+  const link = IS_LINK.test(ref) ? KEY_IN_LINK.exec(ref) : null;
   return (link?.[1] ?? ref).trim().toUpperCase();
 }
+
+/** The site or workspace a link leads to; null for a bare key, which names none. */
+function placeOfRef(ref: string | null): string | null {
+  const url = ref !== null && IS_LINK.test(ref) ? URL.parse(ref) : null;
+  if (url === null) {
+    return null;
+  }
+  return url.host === 'linear.app'
+    ? `${url.host}/${url.pathname.split('/')[1]?.toLowerCase()}`
+    : url.host;
+}
+
+type IssueCard = Pick<
+  Task,
+  'source' | 'sourceRef' | 'trackerKind' | 'trackerIssueId' | 'trackerUrl'
+>;
 
 /**
  * Whether a card stands for this issue: linked to it by the id that never
@@ -100,23 +126,34 @@ export function issueKeyOfRef(ref: string): string {
  * card never does, whatever its reference reads like.
  */
 export function standsForIssue(
-  card: Pick<Task, 'source' | 'sourceRef' | 'trackerKind' | 'trackerIssueId'>,
-  issue: { kind: IssueTrackerKind; id: string; key: string },
+  card: IssueCard,
+  issue: {
+    kind: IssueTrackerKind;
+    id: string;
+    key: string;
+    url: string | null;
+  },
 ): boolean {
   if (card.trackerKind !== null) {
     return card.trackerKind === issue.kind && card.trackerIssueId === issue.id;
   }
-  return namesSameIssue(card, issue.key);
+  return namesSameIssue(card, issue.key, issue.url);
 }
 
-/** Whether a card's own reference names the issue `ref` does. */
+/** Whether a card's own reference names the issue `ref` does. The same key on another site or in another workspace is another issue; a bare key fits any. */
 export function namesSameIssue(
-  card: Pick<Task, 'source' | 'sourceRef'>,
+  card: IssueCard,
   ref: string,
+  url: string | null = ref,
 ): boolean {
-  return (
-    card.source === 'geniro' &&
-    card.sourceRef !== null &&
-    issueKeyOfRef(card.sourceRef) === issueKeyOfRef(ref)
-  );
+  if (
+    card.source !== 'geniro' ||
+    card.sourceRef === null ||
+    issueKeyOfRef(card.sourceRef) !== issueKeyOfRef(ref)
+  ) {
+    return false;
+  }
+  const own = placeOfRef(card.trackerUrl ?? card.sourceRef);
+  const asked = placeOfRef(url);
+  return own === null || asked === null || own === asked;
 }

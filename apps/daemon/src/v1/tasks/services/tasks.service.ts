@@ -57,6 +57,7 @@ import { parseTaskFiles } from '../utils/task-files';
 import { resolveTaskFolder } from '../utils/task-folder';
 import { readHandoff } from '../utils/task-handoff';
 import { parseLabels } from '../utils/task-labels';
+import { tellsOfTracker, withTrackerUnlinked } from '../utils/task-prompt';
 import {
   type CardTracker,
   type CardTrackerState,
@@ -793,7 +794,7 @@ export class TasksService implements OnModuleInit {
       if (held !== undefined) {
         throw new ConflictException(
           'TASK_SOURCE_REF_TAKEN',
-          `${input.sourceRef} is already on this board as ${cardName(held, project)} (${held.status}). Nothing was created. Read it with get_task; if this is different work, leave sourceRef out`,
+          `${input.sourceRef} is already on this board as ${taskIdentifier(project.taskKey, held.number) ?? held.id} (${held.status}). Nothing was created. Read it with get_task; if this is different work, leave sourceRef out`,
         );
       }
       return this.create(input);
@@ -861,6 +862,22 @@ export class TasksService implements OnModuleInit {
     });
   }
 
+  /** Every chat the card ever ran in keeps its instructions for the next message, so each loses the leave to touch the issue. */
+  private async forgetTracker(
+    taskId: string,
+    em: EntityManager,
+  ): Promise<void> {
+    for (const run of await this.runDao.listTaskInstructions(taskId, em)) {
+      if (tellsOfTracker(run.taskInstructions)) {
+        await this.runDao.setTaskInstructions(
+          run.id,
+          withTrackerUnlinked(run.taskInstructions),
+          em,
+        );
+      }
+    }
+  }
+
   /** Makes a linked card an ordinary one: its text stays and is the user's to edit, and `sourceRef` still names the issue. */
   async unlinkTracker(taskId: string): Promise<TaskWire> {
     const { projectId } = await this.require(taskId, this.em.fork());
@@ -872,6 +889,7 @@ export class TasksService implements OnModuleInit {
       task.trackerUrl = null;
       task.trackerState = null;
       await em.flush();
+      await this.forgetTracker(task.id, em);
       this.announceInPlace(task);
       return this.wireOf(task, em);
     });
@@ -1468,7 +1486,8 @@ function epicCannotWait(): BadRequestException {
 
 /** A linked card's text is changed in its tracker alone; the text it already has may be sent back. */
 function refuseTrackerText(task: Task, patch: TaskUpdatePatch): void {
-  if (task.trackerKind === null) {
+  const tracked = trackerOf(task);
+  if (tracked === null) {
     return;
   }
   const title = patch.title ?? task.title;
@@ -1478,10 +1497,10 @@ function refuseTrackerText(task: Task, patch: TaskUpdatePatch): void {
     title !== task.title ||
     (description ?? '') !== (task.description ?? '')
   ) {
-    const tracker = trackerTitle(task.trackerKind);
+    const tracker = trackerTitle(tracked.kind);
     throw new ConflictException(
       'TASK_TEXT_FROM_TRACKER',
-      `the title and description of this card come from ${task.sourceRef ?? 'its issue'} in ${tracker} and are changed only there. Nothing was saved: send the other fields again without title and description`,
+      `the title and description of this card come from ${tracked.key} in ${tracker} and are changed only there. Nothing was saved: send the other fields again without title and description`,
     );
   }
 }

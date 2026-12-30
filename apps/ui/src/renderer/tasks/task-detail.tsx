@@ -118,7 +118,7 @@ import {
 import { isClosed } from './task-status';
 import { TaskTypeIcon } from './task-type-icon';
 import { TrackerLine } from './tracker-line';
-import { trackerName } from './tracker-words';
+import { trackerName, type TrackerProblem } from './tracker-words';
 import type { CardDeletion } from './use-board';
 import { useCutsWorktrees } from './use-cuts-worktrees';
 import {
@@ -148,7 +148,7 @@ interface TaskAction {
 export interface TaskTrackerActions {
   refreshing: boolean;
   /** Why the tracker cannot be read now, known without asking it. */
-  unavailable: string | null;
+  unavailable: TrackerProblem | null;
   onRefresh: () => void;
   /** Rejects when the link stayed. */
   onUnlink: () => Promise<void>;
@@ -519,7 +519,7 @@ export function TaskDetail({
   const workedMs = totals.workedMs;
   const spentUsd = totals.costUsd;
   const measured = hasThread && (workedMs !== null || spentUsd !== null);
-  const { tracker } = task;
+  const tracker = task.tracker ?? null;
   const trackerTitle = tracker === null ? null : trackerName(tracker.kind);
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
@@ -954,7 +954,7 @@ export function TaskDetail({
         <div
           data-slot="task-description"
           className="py-[4px] text-[13.5px] max-sm:text-[16px]">
-          <MarkdownContent content={task.description} />
+          <MarkdownContent content={task.description} foreign />
         </div>
       ) : (
         <p className="py-[4px] text-[13.5px] text-hint max-sm:text-[16px]">

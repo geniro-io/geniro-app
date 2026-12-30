@@ -1511,6 +1511,144 @@ describe('a card another screen asks the board to open', () => {
     expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e1' });
     expect(buttonNamed('Plan it', el)).toBeDefined();
   });
+
+  const absent = (el: HTMLElement): Element | null =>
+    el.querySelector('[data-slot="task-missing"]');
+
+  it.each([
+    ['the card once the board has it', 'new', [card(), card({ id: 'new' })]],
+    ['that it is gone once the board still lacks it', 'new', [card()]],
+  ])(
+    'offers Retry when the read that looks a card up fails, and then shows %s',
+    async (_what, taskId, rows) => {
+      const onAddressChange = vi.fn();
+      const el = await board({ onAddressChange });
+      mocks.reconcileTasks.mockRejectedValueOnce(new Error('daemon away'));
+
+      await ask({ projectId: 'p1', taskId });
+
+      expect(absent(el)?.textContent).toContain('Couldn’t load this task');
+      expect(absent(el)?.textContent).not.toContain('no longer exists');
+      expect(onAddressChange).toHaveBeenLastCalledWith({
+        page: 'tasks',
+        projectId: 'p1',
+        taskId,
+      });
+
+      mocks.reconcileTasks.mockResolvedValue(rows);
+      await pressButton('Retry', el);
+
+      if (rows.length > 1) {
+        expect(absent(el)).toBeNull();
+        expect(cardPage(el)).not.toBeNull();
+      } else {
+        expect(absent(el)?.textContent).toContain('This task no longer exists');
+      }
+    },
+  );
+
+  it.each([
+    ['another project', 'p2'],
+    ['no project at all', 'nowhere'],
+  ])(
+    'does not open a card for an address that names %s',
+    async (_what, projectId) => {
+      mocks.listProjects.mockResolvedValue([project, other]);
+      const onAddressChange = vi.fn();
+
+      const el = await board({
+        projectRequest: { projectId, taskId: 't1' },
+        onAddressChange,
+      });
+
+      expect(absent(el)?.textContent).toContain('This task no longer exists');
+      expect(cardPage(el)).toBeNull();
+      expect(onAddressChange).toHaveBeenLastCalledWith({
+        page: 'tasks',
+        projectId,
+        taskId: 't1',
+      });
+    },
+  );
+
+  /** Asks for a card the board lacks while its reread is held open. */
+  async function askAndHold(): Promise<() => Promise<void>> {
+    let answer: (rows: TaskDto[]) => void = () => undefined;
+    mocks.reconcileTasks.mockImplementationOnce(
+      () =>
+        new Promise<TaskDto[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await ask({ projectId: 'p1', taskId: 'late' });
+    return () => act(async () => answer([card(), card({ id: 'b' })]));
+  }
+
+  it.each([
+    [
+      'opening a card from the list',
+      async (el: HTMLElement) => press(cardNode(el)),
+      't1',
+    ],
+    [
+      'stepping to the next card',
+      async (el: HTMLElement) => pressButton('Next task', el),
+      'b',
+    ],
+  ])(
+    'drops the search for a card once the user moves on by %s',
+    async (_how, move, shownId) => {
+      boards({ p1: [card(), card({ id: 'b' })] });
+      const onAddressChange = vi.fn();
+      const el = await board({ onAddressChange });
+      if (shownId === 'b') {
+        await press(cardNode(el));
+      }
+      const release = await askAndHold();
+
+      await move(el);
+      await release();
+
+      expect(absent(el)).toBeNull();
+      expect(cardPage(el)).not.toBeNull();
+      expect(onAddressChange).toHaveBeenLastCalledWith({
+        page: 'tasks',
+        projectId: 'p1',
+        taskId: shownId,
+      });
+    },
+  );
+
+  it.each([
+    ['turning to Initiatives', async () => turnTo('initiatives')],
+    [
+      'pressing the section again',
+      async (el: HTMLElement) => openPage(el, 'tasks'),
+    ],
+  ])('drops the search for a card on %s', async (_how, move) => {
+    boards({ p1: [card()] });
+    const onAddressChange = vi.fn();
+    const el = await board({ onAddressChange });
+    const release = await askAndHold();
+
+    await move(el);
+    await release();
+
+    expect(absent(el)).toBeNull();
+    expect(cardPage(el)).toBeNull();
+    expect(onAddressChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('calls a missing card an initiative or a task on the Initiatives page, which cannot tell', async () => {
+    const el = await board();
+    await turnTo('initiatives');
+
+    await ask({ projectId: 'p1', taskId: 'gone' });
+
+    expect(absent(el)?.textContent).toContain(
+      'This initiative or task no longer exists',
+    );
+  });
 });
 
 describe('an initiative in the list', () => {

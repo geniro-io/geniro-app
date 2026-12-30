@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { AppView } from '../components/nav-rail';
-import { keepsHeldAddress } from '../components/use-phone-back-entry';
+import {
+  keepsHeldAddress,
+  underPhonePage,
+} from '../components/use-phone-back-entry';
 import { formatRoute, parseRoute, type Route } from '../routing';
 import type { SettingsSection } from '../settings/Settings';
 import type { TaskAddress } from '../tasks/Tasks';
@@ -10,6 +13,9 @@ import type { AppPagesPart } from './use-app-pages';
 import type { ShellDataPart } from './use-shell-data';
 import type { WayAroundPart } from './use-way-around';
 import type { WindowStatePart } from './use-window-state';
+
+/** Marks the entry a link to a card made, so a Back onto it is not read as the link again. */
+const LINKED_CARD = 'geniroLinkedCard';
 
 /** The item an address names, null for one that names a page alone. */
 function itemOf(route: Route): string | null {
@@ -139,7 +145,9 @@ export function useAddressBar({
   } = appPages;
   const { settingsSectionOpen, showFirstPage, setSettingsSectionOpen } =
     windowState;
-  const { noteJump } = wayAround;
+  const { noteJump, returnTo } = wayAround;
+  const shownTaskRef = useRef(shownTask);
+  shownTaskRef.current = shownTask;
   const { inbox } = shellData;
 
   /**
@@ -261,12 +269,18 @@ export function useAddressBar({
           if (route.projectId) {
             setBoardProjectRequest({ projectId: route.projectId });
           }
-        } else if (route.projectId && !history.state) {
-          // A link's entry has no state; an entry a phone page marked is that page's to answer.
-          setBoardProjectRequest({
-            projectId: route.projectId,
-            taskId: route.taskId,
-          });
+        } else if (route.projectId) {
+          const { projectId, taskId } = route;
+          if (!history.state) {
+            setBoardProjectRequest({ projectId, taskId });
+            history.replaceState({ [LINKED_CARD]: true }, '');
+          } else if (
+            !underPhonePage() &&
+            shownTaskRef.current?.taskId !== taskId &&
+            !returnTo(route.view, taskId)
+          ) {
+            setBoardProjectRequest({ projectId, taskId });
+          }
         }
       }
       if (route.view === 'settings') {

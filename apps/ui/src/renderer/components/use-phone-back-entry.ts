@@ -360,6 +360,11 @@ export function keepsHeldAddress(address: string | null): boolean {
   return true;
 }
 
+/** Whether the current entry is the one under a phone page: landing on it closes that page. */
+export function underPhonePage(): boolean {
+  return typeof entryState()?.[UNDER] === 'string';
+}
+
 /** Runs `run` once the traversal under way has landed, or after {@link HOLD_STEP_MS} if it raised no pop. */
 function afterNextPop(run: (popped: boolean) => void): void {
   const landed = (event?: Event): void => {
@@ -907,6 +912,16 @@ export function usePhoneBackEntry(
         return;
       }
       if (!pushedRef.current) {
+        const page = entryState()?.[PAGE];
+        if (
+          openRef.current &&
+          marked === undefined &&
+          typeof page === 'string' &&
+          page.startsWith(`${owner}:`) &&
+          !held.has(page)
+        ) {
+          hold(page);
+        }
         return;
       }
       if (

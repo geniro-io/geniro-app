@@ -218,7 +218,7 @@ function DisplayPanel({
                       })
                     }
                     className={cn(
-                      'h-[26px] cursor-pointer rounded-full px-[10px] text-[12.5px] ring-1 transition-colors duration-fast ring-inset focus-outline max-sm:h-touch max-sm:px-[13px] max-sm:text-[15px]',
+                      'h-[26px] cursor-pointer rounded-full px-[10px] text-[12.5px] ring-1 transition-colors duration-fast ring-inset focus-outline max-sm:h-touch max-sm:min-w-touch max-sm:px-[13px] max-sm:text-[15px]',
                       on
                         ? 'bg-secondary text-foreground ring-transparent'
                         : 'text-hint ring-border is-hover:text-foreground',

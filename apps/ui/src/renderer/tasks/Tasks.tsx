@@ -146,6 +146,9 @@ const MOVE_ORDER: readonly string[] = [
 /** The project the last task was created in, which a new one starts from while all are listed. */
 const NEW_TASK_PROJECT_KEY = 'geniro:tasks:new-project';
 
+/** A task opens over its initiative's page. */
+const EPIC_BACK_OWNERS = ['board-card'];
+
 const BUILT_IN_VIEWS: readonly string[] = [ALL_VIEW, ACTIVE_VIEW, BACKLOG_VIEW];
 
 /** Whether a task opens in a popup instead of as a page, as Display says. */
@@ -174,6 +177,13 @@ interface SoughtCard {
   projectId: string;
   taskId: string;
   within: string | null;
+}
+
+/** A card asked for that the board does not have, or could not be asked about. */
+interface AbsentCard {
+  card: SoughtCard;
+  /** Why the read that would tell failed; null once a read answered without the card. */
+  failure: string | null;
 }
 
 /** The card a page of its own shows. */
@@ -333,6 +343,7 @@ export function Tasks({
     [cards],
   );
   const openEpic = useLatestCallback((epicId: string): void => {
+    forgetSought();
     setOpenTaskId(null);
     setOpenEpicId(epicId);
   }, []);
@@ -341,6 +352,7 @@ export function Tasks({
       if (epics.some((epic) => epic.id === taskId)) {
         openEpic(taskId);
       } else {
+        forgetSought();
         setOpenTaskId(taskId);
       }
     },
@@ -351,19 +363,20 @@ export function Tasks({
   useEffect(() => {
     if (openedOn.current !== page) {
       openedOn.current = page;
+      forgetSought();
       setOpenTaskId(null);
       setOpenEpicId(null);
     }
   }, [page]);
-  const { sought, missing, forgetSought } = useBoardRequest({
-    page,
+  const { sought, absent, forgetSought } = useBoardRequest({
     request: projectRequest,
     cards,
     loading:
       board.loading || !board.projectsLoaded || board.tasksError !== null,
+    readError: board.readError,
     onRefresh: board.refreshTasks,
     onHandled: onProjectRequestHandled,
-    onMissing: () => {
+    onAbsent: () => {
       setOpenTaskId(null);
       setOpenEpicId(null);
     },
@@ -771,7 +784,7 @@ export function Tasks({
   }, [openTaskId, focusRow, forgetSought]);
   const taskCameFrom = useWayBack(
     'tasks',
-    openTaskId ?? missing?.taskId ?? null,
+    openTaskId ?? absent?.card.taskId ?? null,
   );
   const epicCameFrom = useWayBack('tasks', openEpicId);
   const listWayBack = useWayBack('tasks', pickedId);
@@ -779,11 +792,12 @@ export function Tasks({
     closeTask();
     taskCameFrom?.go();
   };
-  const cardCoversBoard = phone && (openTaskRow !== null || missing !== null);
+  const cardCoversBoard = phone && (openTaskRow !== null || absent !== null);
   const closeCardForPhone = usePhoneBackEntry(
     'board-card',
     active && cardCoversBoard,
     backFromTask,
+    { addressFollowsPicks: true },
   );
   const closeEpic = useLatestCallback((): void => {
     const id = openEpicId;
@@ -800,6 +814,7 @@ export function Tasks({
     'board-epic',
     active && phone && epicRow !== null,
     leaveEpic,
+    { stackedOwners: EPIC_BACK_OWNERS },
   );
   const closeCard = cardCoversBoard ? closeCardForPhone : backFromTask;
   /** A link on the open task's page: back from what it opens leads to that task. */
@@ -847,6 +862,7 @@ export function Tasks({
       setOpenEpicId(null);
       closeCardForPhone();
     } else if (phone && epicRow !== null) {
+      forgetSought();
       leaveEpicForPhone();
     } else {
       setOpenTaskId(null);
@@ -857,7 +873,7 @@ export function Tasks({
 
   const shownAddress =
     sought ??
-    missing ??
+    absent?.card ??
     (shownRow === null
       ? null
       : { projectId: shownRow.projectId, taskId: shownRow.id });
@@ -903,8 +919,7 @@ export function Tasks({
     [],
   );
 
-  const cardCovers =
-    missing !== null || (openTaskRow !== null && !opensInPopup);
+  const cardCovers = absent !== null || (openTaskRow !== null && !opensInPopup);
   const listHidden = !phone && (cardCovers || epicRow !== null);
   const { scroller, keepPlace } = useScrollPerPage(
     page,
@@ -1186,7 +1201,7 @@ export function Tasks({
     epicRow === null
       ? pageName
       : (taskIdentifier(taskKeyOf(epicRow), epicRow.number) ?? 'Initiative'),
-    setOpenTaskId,
+    openTask,
   );
   const openProject =
     openTaskRow === null ? null : projectById.get(openTaskRow.projectId);
@@ -1194,9 +1209,11 @@ export function Tasks({
   const runTask = work.find((row) => row.id === runTaskId) ?? null;
   const runProject = projectById.get(runTask?.projectId ?? '') ?? null;
   const card =
-    missing !== null ? (
+    absent !== null ? (
       <TaskMissing
-        what={showsEpics ? 'initiative' : 'task'}
+        what={showsEpics ? 'initiative or task' : 'task'}
+        failure={absent.failure}
+        onRetry={board.refreshTasks}
         list={pageName}
         cameFrom={taskCameFrom}
         active={active}
@@ -1695,81 +1712,82 @@ function soughtBy(request: BoardRequest | null): SoughtCard | null {
 
 /** Opens what another page or an address asked for: a project's list, or one card once it was read, whatever the list shows. */
 function useBoardRequest({
-  page,
   request,
   cards,
   loading,
+  readError,
   onRefresh,
   onHandled,
-  onMissing,
+  onAbsent,
   onOpenProject,
   onOpenCard,
 }: {
-  page: 'tasks' | 'initiatives';
   request: BoardRequest | null;
   cards: readonly TaskDto[];
   loading: boolean;
+  readError: string | null;
   onRefresh: () => void;
   onHandled: (() => void) | undefined;
-  onMissing: () => void;
+  onAbsent: () => void;
   onOpenProject: (projectId: string) => void;
   onOpenCard: (cardId: string, within: string | null) => void;
 }): {
   sought: SoughtCard | null;
-  /** The card asked for that the board does not have. */
-  missing: SoughtCard | null;
+  absent: AbsentCard | null;
   forgetSought: () => void;
 } {
   // Seeded so the address never reads as a list while a reload's card is sought.
-  const [wanted, setWanted] = useState<SoughtCard | null>(() =>
+  const [sought, setSought] = useState<SoughtCard | null>(() =>
     soughtBy(request),
   );
-  const [missing, setMissing] = useState<SoughtCard | null>(null);
+  const [absent, setAbsent] = useState<AbsentCard | null>(null);
   const reread = useRef(false);
   const openProject = useLatestCallback(onOpenProject, []);
   const openCard = useLatestCallback(onOpenCard, []);
   const refresh = useLatestCallback(onRefresh, []);
   const handled = useLatestCallback(() => onHandled?.(), []);
-  const reportMissing = useLatestCallback(onMissing, []);
-  useEffect(() => {
-    setMissing(null);
-  }, [page]);
+  const reportAbsent = useLatestCallback(onAbsent, []);
   useEffect(() => {
     if (request === null) {
       return;
     }
     const next = soughtBy(request);
     reread.current = false;
-    setMissing(null);
-    setWanted(next);
+    setAbsent(null);
+    setSought(next);
     if (next === null) {
       openProject(request.projectId);
     }
     handled();
   }, [request, openProject, handled]);
   useEffect(() => {
-    if (wanted === null) {
+    if (sought === null) {
       return;
     }
-    if (cards.some((card) => card.id === wanted.taskId)) {
-      openCard(wanted.taskId, wanted.within);
-      setWanted(null);
+    const found = cards.some(
+      (card) =>
+        card.id === sought.taskId && card.projectId === sought.projectId,
+    );
+    if (found) {
+      openCard(sought.taskId, sought.within);
     } else if (!loading) {
       if (reread.current) {
-        setWanted(null);
-        setMissing(wanted);
-        reportMissing();
+        setAbsent({ card: sought, failure: readError });
+        if (readError === null) {
+          setSought(null);
+        }
+        reportAbsent();
       } else {
         reread.current = true;
         refresh();
       }
     }
-  }, [wanted, loading, cards, openCard, refresh, reportMissing]);
+  }, [sought, loading, cards, readError, openCard, refresh, reportAbsent]);
   const forgetSought = useLatestCallback((): void => {
-    setWanted(null);
-    setMissing(null);
+    setSought(null);
+    setAbsent(null);
   }, []);
-  return { sought: wanted, missing, forgetSought };
+  return { sought, absent, forgetSought };
 }
 
 /** Which types and labels carry instructions, and in which project; null for every one. */

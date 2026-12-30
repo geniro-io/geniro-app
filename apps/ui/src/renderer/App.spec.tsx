@@ -3132,6 +3132,78 @@ describe('App — a task and its chat', () => {
     expect(page()).toBeNull();
     expect(container.querySelector('[data-task-id="t1"]')).not.toBeNull();
   });
+
+  it('takes a task’s popup off the chat it opened, and brings it back with the draft', async () => {
+    stubMatchMedia(false);
+    history.replaceState(null, '', '#/tasks');
+    localStorage.setItem('geniro:task-detail:popup', '1');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    const answers: Record<string, unknown> = {
+      '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+      '/v1/tasks/reconcile': [
+        aTask({ status: TaskStatus.InProgress, runId: 'run-7' }),
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const answer = answers[new URL(url).pathname];
+        return answer === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(answer);
+      }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      localStorage.removeItem('geniro:task-detail:popup');
+    });
+    const dialog = (): HTMLElement | null =>
+      document.body.querySelector('[role="dialog"]');
+    const button = (name: string): HTMLButtonElement | undefined =>
+      [...document.body.querySelectorAll('button')].find(
+        (node) =>
+          node.getAttribute('aria-label') === name ||
+          node.textContent?.trim() === name,
+      );
+    const pressOn = async (
+      find: () => HTMLElement | null | undefined,
+    ): Promise<void> => {
+      await waitUntil(() => (find() ?? null) !== null);
+      await act(async () => find()!.click());
+      await flush();
+    };
+    const title = (): HTMLInputElement | null =>
+      document.body.querySelector('[aria-label="Task title"]');
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    await pressOn(() =>
+      container.querySelector<HTMLElement>('[data-task-id="t1"]'),
+    );
+    await pressOn(() => button('Edit title'));
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(title(), 'Card, renamed');
+      title()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await pressOn(() => button('Open chat'));
+
+    expect(location.hash).toContain('#/chats');
+    expect(dialog()).toBeNull();
+
+    await pressOn(() =>
+      container.querySelector<HTMLElement>('[aria-label="Back to the task"]'),
+    );
+    await waitUntil(() => dialog() !== null);
+
+    expect(location.hash).toBe('#/tasks/p1/t1');
+    expect(dialog()!.textContent).toContain('Card, renamed');
+  });
 });
 
 describe('App — a task’s own address', () => {
@@ -3236,31 +3308,89 @@ describe('App — a task’s own address', () => {
     expect(location.hash).toBe('#/tasks');
   });
 
-  it('keeps a phone task over its initiative when Back returns to it from another tab', async () => {
-    stubMatchMedia(true);
+  it('keeps the way back through linked tasks after a browser Back on a wide screen', async () => {
+    const bodies = {
+      '/v1/projects': answers['/v1/projects'],
+      '/v1/tasks/reconcile': [
+        aTask({ title: 'Alpha' }),
+        aTask({ id: 't2', title: 'Beta' }),
+        aTask({ id: 't3', title: 'Gamma' }),
+      ],
+    };
+    stubMatchMedia(false);
     history.replaceState(null, '', '#/tasks');
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
     });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = bodies[new URL(url).pathname as keyof typeof bodies];
+        return body === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(body);
+      }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const title = (): string | undefined =>
+      page()?.querySelector('[aria-label="Edit title"]')?.textContent ??
+      undefined;
+    const link = async (address: string): Promise<void> => {
+      await act(async () => {
+        location.hash = address;
+      });
+      await flush();
+    };
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    await waitUntil(() => row() !== null);
+    await act(async () => row()!.click());
+    await flush();
+    await link('#/tasks/p1/t2');
+    await link('#/tasks/p1/t3');
+
+    await afterPopstate(() => history.back(), 'the browser back');
+    await flush();
+    expect(title()).toBe('Beta');
+    await act(async () => back().click());
+    await flush();
+
+    expect(title()).toBe('Alpha');
+  });
+
+  describe('on a phone, through links and Back', () => {
+    const initiative = aTask({
+      id: 'e1',
+      type: TaskType.Epic,
+      title: 'Guest payments',
+      epic: {
+        phase: EpicPhase.Draft,
+        needs: null,
+        done: 0,
+        total: 1,
+        proposal: null,
+        unmet: null,
+        unchecked: null,
+        runId: null,
+      },
+    });
     const bodies: Record<string, unknown> = {
       '/v1/projects': answers['/v1/projects'],
       '/v1/tasks/reconcile': [
+        initiative,
         aTask({
-          id: 'e1',
-          type: TaskType.Epic,
-          title: 'Guest payments',
-          epic: {
-            phase: EpicPhase.Draft,
-            needs: null,
-            done: 0,
-            total: 1,
-            proposal: null,
-            unmet: null,
-            unchecked: null,
-            runId: null,
-          },
+          title: 'Alpha',
+          parent: { id: 'e1', number: null, title: 'Guest payments' },
         }),
+        aTask({ id: 't2', title: 'Beta' }),
+        aTask({ id: 't3', title: 'Gamma' }),
         aTask({
+          id: 't4',
+          title: 'Delta',
           parent: { id: 'e1', number: null, title: 'Guest payments' },
         }),
       ],
@@ -3273,43 +3403,142 @@ describe('App — a task’s own address', () => {
         check: null,
       },
     };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => {
-        const body = bodies[new URL(url).pathname];
-        return body === undefined
-          ? new Promise<Response>(() => {})
-          : Response.json(body);
-      }),
-    );
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
+    const ALPHA = 'Task: Alpha #/tasks/p1/t1';
+    const BETA = 'Task: Beta #/tasks/p1/t2';
+    const GAMMA = 'Task: Gamma #/tasks/p1/t3';
+    const INITIATIVE = 'initiative #/tasks/p1/e1';
+    const LIST = 'list #/tasks';
+
     const shown = (selector: string): HTMLElement | null =>
       [...container.querySelectorAll<HTMLElement>(selector)].find(
         (node) => node.closest('[hidden]') === null,
       ) ?? null;
+    const onScreen = (): string => {
+      const task = shown('[aria-label^="Task: "]');
+      const page =
+        task?.getAttribute('aria-label') ??
+        (shown('[data-task-id="t2"]')
+          ? 'list'
+          : shown('[data-task-id="t1"]')
+            ? 'initiative'
+            : 'other');
+      return `${page} ${location.hash}`;
+    };
     const pressShown = async (selector: string): Promise<void> => {
       await waitUntil(() => shown(selector) !== null);
       await act(async () => shown(selector)!.click());
       await flush();
     };
-    const listRow = (): HTMLElement | null => shown('[data-task-id="e1"]');
-    await act(async () => {
-      root.render(<App />);
+    const press = (id: string): Promise<void> =>
+      pressShown(`[data-task-id="${id}"]`);
+    const link = async (address: string): Promise<void> => {
+      await act(async () => {
+        location.hash = address;
+      });
+      await flush();
+    };
+    const chatsTab = (): Promise<void> =>
+      pressShown('[data-slot="bottom-tab-bar"] button[aria-label^="Chats"]');
+    const back = async (): Promise<string> => {
+      await afterPopstate(() => history.back(), 'the platform back');
+      await flush();
+      return onScreen();
+    };
+
+    async function start(address: string): Promise<void> {
+      stubMatchMedia(true);
+      history.replaceState(null, '', address);
+      window.geniro = createPreloadStub({
+        ensureDaemon: () => Promise.resolve(HANDLE),
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          const body = bodies[new URL(url).pathname];
+          return body === undefined
+            ? new Promise<Response>(() => {})
+            : Response.json(body);
+        }),
+      );
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      await act(async () => {
+        root.render(<App />);
+      });
+      await flush();
+    }
+
+    it('goes back from a linked task to the one that linked it, then to the list', async () => {
+      await start('#/tasks');
+      await press('t1');
+      await link('#/tasks/p1/t2');
+      expect(onScreen()).toBe(BETA);
+
+      expect(await back()).toBe(ALPHA);
+      expect(await back()).toBe(LIST);
     });
-    await flush();
-    await pressShown('[data-task-id="e1"]');
-    await pressShown('[data-task-id="t1"]');
-    await pressShown(
-      '[data-slot="bottom-tab-bar"] button[aria-label^="Chats"]',
-    );
 
-    await afterPopstate(() => history.back(), 'the platform back');
-    await flush();
+    it('goes back one task at a time through a chain of links', async () => {
+      await start('#/tasks');
+      await press('t1');
+      await link('#/tasks/p1/t2');
+      await link('#/tasks/p1/t3');
+      expect(onScreen()).toBe(GAMMA);
 
-    expect(location.hash).toBe('#/tasks/p1/t1');
-    expect(listRow()).toBeNull();
+      expect(await back()).toBe(BETA);
+      expect(await back()).toBe(ALPHA);
+      expect(await back()).toBe(LIST);
+    });
+
+    it('keeps the initiative under the tasks a link leads through', async () => {
+      await start('#/tasks');
+      await press('e1');
+      await press('t1');
+      await link('#/tasks/p1/t2');
+      expect(onScreen()).toBe(BETA);
+
+      expect(await back()).toBe(ALPHA);
+      expect(await back()).toBe(INITIATIVE);
+      expect(await back()).toBe(LIST);
+    });
+
+    it('goes back through linked tasks to the chat the first link was in', async () => {
+      await start('#/chats');
+      await link('#/tasks/p1/t1');
+      await link('#/tasks/p1/t2');
+      expect(onScreen()).toBe(BETA);
+
+      expect(await back()).toBe(ALPHA);
+      expect(await back()).toContain('#/chats');
+    });
+
+    it('closes onto the initiative after stepping to its next task from the menu', async () => {
+      await start('#/tasks');
+      await press('e1');
+      await press('t1');
+      await pressShown('[data-slot="side-sheet"] [aria-label="More actions"]');
+      await act(async () =>
+        [...document.body.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+          .find((node) => node.textContent?.includes('Next task'))!
+          .click(),
+      );
+      await flush();
+      expect(onScreen()).toBe('Task: Delta #/tasks/p1/t4');
+
+      expect(await back()).toBe(INITIATIVE);
+    });
+
+    it('goes back to the task, then its initiative, then the list after a trip to another tab', async () => {
+      await start('#/tasks');
+      await press('e1');
+      await press('t1');
+      await chatsTab();
+
+      expect(await back()).toBe(ALPHA);
+      expect(await back()).toBe(INITIATIVE);
+      expect(await back()).toBe(LIST);
+    });
   });
 });
 

@@ -1410,7 +1410,7 @@ export function TaskDetail({
     return (
       <>
         <Dialog
-          open
+          open={active}
           onClose={onClose}
           title={
             <MenuAnchorContext.Provider value="viewport">

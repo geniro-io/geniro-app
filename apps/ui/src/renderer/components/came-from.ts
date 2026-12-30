@@ -9,6 +9,8 @@ export interface WayBack {
   page: string;
   /** The view it was pressed on. */
   fromView: AppView;
+  /** The item that view showed. */
+  fromId?: string | null;
   go: () => void;
 }
 

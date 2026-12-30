@@ -40,10 +40,10 @@ export function LivesInField({
   onChange: (projectId: string | null) => void;
 }): React.JSX.Element {
   return (
-    <Field label="Available in" htmlFor={id}>
+    <Field label="Project" htmlFor={id}>
       <Select
         id={id}
-        aria-label="Available in"
+        aria-label="Project"
         value={value ?? EVERY_PROJECT}
         groups={[
           {

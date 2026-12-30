@@ -51,7 +51,9 @@ export function differenceWords(
       : [`${plural(differences.otherwise, 'agent')} set up differently`]),
     ...(added.length === 0 ? [] : [`${namesOf(added)} added`]),
     ...(leftOut.length === 0 ? [] : [`without ${namesOf(leftOut)}`]),
-    ...(lead === null ? [] : [`${splitName(lead).name} takes the first message`]),
+    ...(lead === null
+      ? []
+      : [`${splitName(lead).name} takes the first message`]),
     ...(differences.instructions === 0
       ? []
       : [plural(differences.instructions, 'instruction')]),

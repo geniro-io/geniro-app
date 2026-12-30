@@ -146,7 +146,7 @@ export function targetSections({
   teamsFirst = false,
   nobody,
   agentsUnread = null,
-  teamLibrary = teams,
+  teamLibrary,
 }: {
   value: string;
   projectDefault?: ProjectDefaultChoice | null;
@@ -168,7 +168,7 @@ export function targetSections({
   /** Why the saved agents are not listed yet. */
   agentsUnread?: SavedAgentsUnread;
   /** The whole library, where a based team's base is found even when the list leaves it out. */
-  teamLibrary?: readonly TargetTeam[];
+  teamLibrary: readonly TargetTeam[];
 }): PanelSection[] {
   const q = query.trim().toLowerCase();
   const matches = (...words: string[]): boolean =>

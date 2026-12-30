@@ -79,7 +79,7 @@ export function libraryBands(
       ? [...rows]
       : [...rows].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const byName = (rows: TeamRowPlan[]): TeamRowPlan[] =>
-    inOrder(rows, ({ name }) => name);
+    inOrder(rows, ({ name, aside }) => `${name} ${aside ?? ''}`);
 
   const teamRow = (entry: LibraryEntry, sayProject: boolean): TeamRowPlan => ({
     entry,

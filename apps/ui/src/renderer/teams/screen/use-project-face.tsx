@@ -484,7 +484,10 @@ export function useProjectFace({
     count === null || count === 0 ? [] : [plural(count, one)];
   const everythingElse = [
     ...counted(stages.length, 'stage'),
-    ...counted(opened.under.instructionBlocks.length, 'instruction'),
+    ...counted(
+      opened.under.instructionBlocks.length - differences.changedBlocks.length,
+      'instruction',
+    ),
     ...counted(teamKnowledge.documents?.length ?? null, 'document'),
     ...counted(
       memoryQuery.trim() === '' && !teamMemories.more

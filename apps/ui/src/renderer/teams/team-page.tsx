@@ -12,6 +12,7 @@ import { LoadFailed, LoadingState } from '../components/load-state';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useSectionFocus } from '../components/use-section-focus';
 
 /** A part of a team that opens as a page of its own from its row. */
@@ -43,9 +44,12 @@ export interface FollowingTeam {
   ownName: string | null;
 }
 
-/** The own name beside the project's, on the title's line. */
-function ownNameTail(following: FollowingTeam | null): React.ReactNode {
-  return following === null || following.ownName === null ? undefined : (
+/** The own name beside the project's, on the title's line; a phone says it in the line under the title. */
+function useOwnNameTail(following: FollowingTeam | null): React.ReactNode {
+  const narrow = useNarrowViewport();
+  return narrow ||
+    following === null ||
+    following.ownName === null ? undefined : (
     <span
       data-slot="team-own-name"
       className="max-w-[240px] truncate text-[13px] text-muted-foreground">
@@ -131,6 +135,7 @@ export function TeamPage({
   const parent = section === null ? null : parentSectionOf(section);
   const inSubsection = parent !== null && onCloseSubsection !== undefined;
   const base = baseParentsOf(following);
+  const ownNameTail = useOwnNameTail(following);
   const above = [{ label: 'Teams', onPress: onUp }, ...base];
   return (
     <section data-slot="team-page" className="flex h-full min-h-0">
@@ -154,7 +159,7 @@ export function TeamPage({
           }
           title={inSection ? TEAM_SECTION_TITLE[section] : title}
           titleLead={inSection ? undefined : following?.lead}
-          titleTail={inSection ? undefined : ownNameTail(following)}
+          titleTail={inSection ? undefined : ownNameTail}
           backLabel={inSection ? undefined : 'Teams'}
           saveState={
             saveState === undefined ? undefined : (
@@ -243,6 +248,7 @@ export function TeamOpening({
   onUp: () => void;
   cameFrom?: WayBack | null;
 }): React.JSX.Element {
+  const ownNameTail = useOwnNameTail(following);
   return (
     <section data-slot="team-opening" className="flex h-full min-h-0 flex-col">
       <PageHeader
@@ -254,7 +260,7 @@ export function TeamOpening({
         keptParents={baseParentsOf(following)}
         title={title}
         titleLead={following?.lead}
-        titleTail={ownNameTail(following)}
+        titleTail={ownNameTail}
         backLabel="Teams"
         actions={headerActions}
         column={LIBRARY_PAGE_COLUMN}

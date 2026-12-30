@@ -6193,7 +6193,7 @@ describe('Teams — agents a team is made of', () => {
     await act(async () =>
       document
         .querySelector<HTMLButtonElement>(
-          '[role="dialog"] [aria-label="Available in"]',
+          '[role="dialog"] [aria-label="Project"]',
         )!
         .click(),
     );

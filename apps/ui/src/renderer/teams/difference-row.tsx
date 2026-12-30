@@ -23,7 +23,7 @@ export function DifferenceGlyph({
   return (
     <span
       aria-hidden="true"
-      className="flex size-[32px] shrink-0 items-center justify-center rounded-full bg-accent text-muted-foreground [&>svg]:size-[16px]">
+      className="flex size-[32px] shrink-0 items-center justify-center rounded-full bg-accent text-muted-foreground transition-colors duration-fast group-hover/difference:bg-card [&>svg]:size-[16px]">
       {children}
     </span>
   );
@@ -44,7 +44,7 @@ export function DifferenceValue({
   return (
     <span
       data-slot="difference-value"
-      className="flex max-w-full min-w-0 items-baseline justify-end gap-[5px] max-sm:flex-wrap max-sm:justify-start max-sm:gap-y-0">
+      className="flex max-w-full min-w-0 flex-wrap items-baseline justify-end gap-x-[5px] max-sm:justify-start">
       {what === null ? null : <span className="shrink-0">{what}</span>}
       {below === null ? null : (
         <s
@@ -217,7 +217,7 @@ export function DifferenceRow({
             )}
           </span>
           {children === undefined ? null : (
-            <span className="flex max-w-[62%] min-w-0 flex-col items-end gap-[2px] text-right text-muted-foreground max-sm:max-w-full max-sm:items-start max-sm:text-left max-sm:text-[13px] max-sm:leading-[18px]">
+            <span className="flex max-w-[72%] min-w-0 flex-col items-end gap-[2px] text-right text-muted-foreground max-sm:max-w-full max-sm:items-start max-sm:text-left max-sm:text-[13px] max-sm:leading-[18px]">
               {children}
             </span>
           )}
@@ -287,19 +287,23 @@ export function DifferenceAgentRow({
         colorKey={changed.member.id}
         size={24}
       />
-      <span className="min-w-[72px] flex-1 truncate">{name}</span>
-      <span className="flex max-w-[62%] min-w-0 items-baseline gap-[5px] text-muted-foreground max-sm:text-[13px]">
-        <PartValue
-          part={parts[0]!}
-          of={changed}
-          agentsApi={agentsApi}
-          named={false}
-        />
-        {rest === '' ? null : (
-          <span title={rest} className="min-w-[40px] shrink-[4] truncate">
-            · {rest}
-          </span>
-        )}
+      <span className="flex min-w-0 flex-1 items-center gap-[12px] max-sm:flex-col max-sm:items-start max-sm:gap-0">
+        <span className="min-w-[72px] flex-1 truncate max-sm:w-full max-sm:flex-none">
+          {name}
+        </span>
+        <span className="flex max-w-[72%] min-w-0 items-baseline gap-[5px] text-muted-foreground max-sm:max-w-full max-sm:text-[13px] max-sm:leading-[18px]">
+          <PartValue
+            part={parts[0]!}
+            of={changed}
+            agentsApi={agentsApi}
+            named={false}
+          />
+          {rest === '' ? null : (
+            <span title={rest} className="min-w-[40px] shrink-[4] truncate">
+              · {rest}
+            </span>
+          )}
+        </span>
       </span>
       <ChevronRight
         aria-hidden="true"

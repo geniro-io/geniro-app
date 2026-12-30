@@ -164,13 +164,22 @@ export const TeamRow = memo(function TeamRow({
         )}>
         <RowGlyph plan={plan} projectGone={projectGone} color={color} />
       </span>
-      <span title={name} className="min-w-0 truncate" data-slot="team-row-name">
+      <span
+        title={name}
+        className={cn(
+          'min-w-0 truncate',
+          kind === 'project' && aside !== null && 'max-w-[55%] shrink-0',
+        )}
+        data-slot="team-row-name">
         {name}
       </span>
       {aside === null ? null : (
         <span
           title={aside}
-          className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-[6px] text-muted-foreground">
+          className={cn(
+            'flex items-center gap-[6px] text-muted-foreground',
+            kind === 'team' ? 'min-w-[40px] shrink-[9999]' : 'min-w-0',
+          )}>
           {kind === 'team' ? <ProjectDot color={color} /> : null}
           <span className="min-w-0 truncate">{aside}</span>
         </span>
@@ -224,7 +233,7 @@ export const TeamRow = memo(function TeamRow({
       {...row}
       className="group/row min-h-[40px] min-w-0 justify-center rounded-control p-0 is-hover:bg-accent/55"
       contentClassName={cn(
-        'grid grid-cols-[minmax(0,3fr)_minmax(0,8fr)_minmax(128px,auto)_28px] items-center gap-x-[16px] pr-[6px] text-[13px]',
+        'grid grid-cols-[minmax(240px,3fr)_minmax(0,8fr)_minmax(128px,auto)_28px] items-center gap-x-[16px] pr-[6px] text-[13px]',
         indented ? 'pl-[34px]' : 'pl-[12px]',
       )}>
       <span className="flex min-w-0 items-center gap-[10px]">{title}</span>

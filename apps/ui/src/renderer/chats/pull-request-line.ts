@@ -40,6 +40,8 @@ export type PullRequestLineAction =
 
 export interface PullRequestLineChip {
   word: string;
+  /** Why it calls the user, for the chip's tooltip and accessible name. */
+  reason?: string;
   tone: 'neutral' | 'destructive' | 'attention';
 }
 
@@ -145,7 +147,13 @@ function calledLine(
   ): PullRequestLineView =>
     line('flag', 'attention', said, {
       action,
-      chip: NEEDS_YOU_CHIP,
+      chip: {
+        ...NEEDS_YOU_CHIP,
+        reason:
+          said.text === undefined
+            ? said.strong
+            : `${said.strong} (${said.text})`,
+      },
       needsUser: true,
     });
   switch (follow.needsUser) {

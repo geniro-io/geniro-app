@@ -601,7 +601,7 @@ function openFirst(
 
 /**
  * A list of pull requests with the settled ones behind one line, shut each time
- * the list opens. A lone pull request is the list, so nothing folds it.
+ * the list opens.
  */
 function FoldedPullRequests({
   results,
@@ -614,7 +614,7 @@ function FoldedPullRequests({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const rows = openFirst(results);
-  const settled = rows.length > 1 ? rows.filter(isSettledPullRequest) : [];
+  const settled = rows.filter(isSettledPullRequest);
   return (
     <div className={className}>
       {rows.filter((row) => !settled.includes(row)).map(children)}
@@ -634,6 +634,7 @@ function FoldedPullRequests({
 }
 
 const MAX_TROUBLES_NAMED = 3;
+const NO_CALLS: ReadonlySet<PullRequestRefResult> = new Set();
 
 function troublesPhrase(troubles: readonly string[]): string {
   const named = troubles.slice(0, MAX_TROUBLES_NAMED).join(', ');
@@ -644,12 +645,19 @@ function troublesPhrase(troubles: readonly string[]): string {
 const checksTrouble = (result: PullRequestRefResult): string | null =>
   failingChecks(result) ? FAILING_CHECKS_WORD : null;
 
+const hostTrouble = (result: PullRequestRefResult): string | null =>
+  checksTrouble(result) ??
+  (result.pullRequest?.state === 'open' &&
+  result.pullRequest.landing?.conflict === true
+    ? 'conflict'
+    : null);
+
 function PullRequestListChip({
   results,
   onOpen,
   face,
-  tone = 'neutral',
-  troubleOf = checksTrouble,
+  calls = NO_CALLS,
+  troubleOf = hostTrouble,
   children,
 }: {
   results: readonly PullRequestRefResult[];
@@ -657,7 +665,8 @@ function PullRequestListChip({
   onOpen?: () => void;
   /** What the chip draws and says in place of the count: one pull request's own. */
   face?: { trigger: React.ReactNode; label: string };
-  tone?: 'neutral' | 'attention';
+  /** The ones that wait for the user: named first, and the mark takes the attention tone. */
+  calls?: ReadonlySet<PullRequestRefResult>;
   /** What is wrong with one of them, in a word or two; the chip then carries the warning mark and names it. */
   troubleOf?: (result: PullRequestRefResult) => string | null;
   children: (close: () => void, showRepo: boolean) => React.ReactNode;
@@ -673,7 +682,10 @@ function PullRequestListChip({
   const summary = open === 0 ? count : `${count} · ${open} open`;
   const showRepo =
     new Set(results.map((row) => pullRequestRepositoryKey(row.ref))).size > 1;
-  const troubles = results.flatMap((row) => {
+  const named = [
+    ...results.filter((row) => calls.has(row)),
+    ...results.filter((row) => !calls.has(row)),
+  ].flatMap((row) => {
     const word = troubleOf(row);
     return word === null
       ? []
@@ -683,6 +695,7 @@ function PullRequestListChip({
             : word,
         ];
   });
+  const troubles = [...new Set(named)];
   const troubled = troubles.length > 0;
   const trouble = troublesPhrase(troubles);
   const name = face?.label ?? summary;
@@ -700,11 +713,7 @@ function PullRequestListChip({
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={shelfChip({
-        role: 'counter',
-        tone,
-        className: 'shrink-0',
-      })}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[24rem] max-w-[calc(100vw-2rem)] p-1.5"
       trigger={
         <>
@@ -732,7 +741,7 @@ function PullRequestListChip({
               data-shelf-needs-user=""
               className={cn(
                 'size-3.5 shrink-0 in-data-shelf-compact:-ml-[3px] in-data-shelf-compact:size-[12px]!',
-                tone === 'attention' ? 'text-attention' : 'text-destructive',
+                calls.size > 0 ? 'text-attention' : 'text-destructive',
               )}
             />
           ) : null}
@@ -889,19 +898,20 @@ export function ThreadPullRequestChips({
   );
   const troubleOf = (result: PullRequestRefResult): string | null => {
     const chip = chips[results.indexOf(result)] ?? null;
-    return chip === null || chip.tone === 'neutral'
-      ? checksTrouble(result)
-      : chip.word;
+    if (chip === null || chip.tone === 'neutral') {
+      return checksTrouble(result);
+    }
+    return chip.reason === undefined
+      ? chip.word
+      : `${chip.word}: ${chip.reason}`;
   };
   const single = results.length === 1;
   return (
     <PullRequestListChip
       results={results}
       onOpen={onOpen}
-      tone={
-        chips.some((chip) => chip?.tone === 'attention')
-          ? 'attention'
-          : 'neutral'
+      calls={
+        new Set(results.filter((_, at) => chips[at]?.tone === 'attention'))
       }
       troubleOf={troubleOf}
       face={

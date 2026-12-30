@@ -470,7 +470,7 @@ export function PullRequestChecksMark({
   );
 }
 
-/** The end of a list row: an open pull request shows its checks, any other its state word. */
+/** The end of a list row: an open pull request shows its conflict or its checks, any other its state word. */
 function PullRequestListEnd({
   pullRequest,
   underLine,
@@ -486,15 +486,26 @@ function PullRequestListEnd({
       </span>
     );
   }
-  return underLine && pullRequest.landing ? null : (
+  if (underLine && pullRequest.landing) {
+    return null;
+  }
+  return pullRequest.landing?.conflict === true &&
+    pullRequest.checks !== 'failing' ? (
+    <span
+      data-slot="pull-request-conflict"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground">
+      <StateGlyph state="failed" />
+      Conflict
+    </span>
+  ) : (
     <PullRequestChecksMark checks={pullRequest.checks} />
   );
 }
 
 /**
  * One pull request in the shelf's list: its state dot, its number, its title on
- * one line, and at the right its checks, or its word once it is merged or
- * closed. The size and the recorded acceptance stay on the row's tooltip.
+ * one line, and at the right its conflict or checks, or its word once it is
+ * merged or closed. The size and the recorded acceptance stay on the row's tooltip.
  *
  * `below` is the status line drawn under it (`PullRequestEntry`): the row then
  * stands on one line at every width, shows the way to the host and leaves to

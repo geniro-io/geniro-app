@@ -573,7 +573,7 @@ describe('ThreadPullRequestChips', () => {
     expect(settledFold()?.textContent).toBe('Merged & closed · 2');
   });
 
-  it('shows a lone merged pull request without a fold', () => {
+  it('folds a lone merged pull request too, and opens it on a press', () => {
     render([result('platform', 87, 'merged')]);
     act(() =>
       container
@@ -582,8 +582,12 @@ describe('ThreadPullRequestChips', () => {
         )
         ?.click(),
     );
+    expect(listed()).toEqual([]);
+    expect(settledFold()?.textContent).toBe('Merged · 1');
+
+    act(() => settledFold()?.click());
+
     expect(listed()).toEqual([expect.stringContaining('#87')]);
-    expect(settledFold()).toBeNull();
   });
 
   it('hands the list to the PANEL from inside it', () => {

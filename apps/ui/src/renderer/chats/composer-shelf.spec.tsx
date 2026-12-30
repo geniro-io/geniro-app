@@ -526,6 +526,44 @@ describe('ThreadPullRequestChips with groups', () => {
     );
   });
 
+  it('warns of a conflict whose CI is green, on the chip and in its row, once for a pull request two threads share', async () => {
+    const conflicting = result(9, 'open');
+    conflicting.pullRequest!.checks = 'passing';
+    conflicting.pullRequest!.landing = { ...CLEAR_LANDING, conflict: true };
+    const green = result(7, 'open');
+    green.pullRequest!.checks = 'passing';
+    green.pullRequest!.landing = CLEAR_LANDING;
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[
+          { id: 'run-a', name: 'Fix it', results: [green, conflicting] },
+          { id: 'run-b', name: 'Review it', results: [conflicting] },
+        ]}
+      />,
+    );
+    const chip = el.querySelector<HTMLButtonElement>(
+      '[data-slot="thread-pull-requests"] button',
+    )!;
+    expect(
+      chip.querySelector('[data-slot="pull-request-trouble"]'),
+    ).not.toBeNull();
+    expect(chip.title).toBe('Pull requests · 3 open of 3\n#9 conflict');
+    expect(chip.getAttribute('aria-label')).toBe(
+      '3 pull requests · 3 open · #9 conflict — show the list',
+    );
+
+    await press(el, 'thread-pull-requests');
+
+    const [healthy, broken] = [
+      ...document.querySelectorAll('[data-slot="pull-request-list-row"]'),
+    ].map((row) => row.textContent);
+    expect(healthy).toContain('CI passing');
+    expect(healthy).not.toContain('Conflict');
+    expect(broken).toContain('Conflict');
+    expect(broken).not.toContain('CI passing');
+  });
+
   it('offers no review where nothing opens one', async () => {
     const el = mount(
       <ThreadPullRequestChips
@@ -571,9 +609,14 @@ describe('ThreadPullRequestChips — automatic fixes', () => {
         fixing={pullRequestFixing({ follow: { needsUser: 'tries' }, send })}
       />,
     );
-    expect(
-      el.querySelector('[data-slot="pull-request-chip"]')!.textContent,
-    ).toContain('needs you');
+    const chip = el.querySelector<HTMLButtonElement>(
+      '[data-slot="pull-request-chip"] button',
+    )!;
+    expect(chip.textContent).toContain('needs you');
+    expect(chip.title).toMatch(/\nneeds you: CI still fails after 3 tries$/);
+    expect(chip.getAttribute('aria-label')).toMatch(
+      / · needs you: CI still fails after 3 tries — show the list$/,
+    );
 
     await press(el, 'pull-request-chip');
 
@@ -592,6 +635,56 @@ describe('ThreadPullRequestChips — automatic fixes', () => {
         .click();
     });
     expect(send).toHaveBeenCalledWith(PULL_REQUEST_URL);
+  });
+});
+
+describe('ThreadPullRequestChips — several, one of them calling the user', () => {
+  const numbered = (
+    number: number,
+    landing: Partial<typeof CLEAR_LANDING>,
+  ): PullRequestRefResult => {
+    const built = pullRequestResult({
+      landing: { ...CLEAR_LANDING, ...landing },
+    });
+    const url = `https://github.com/o/r/pull/${number}`;
+    return {
+      ref: { ...built.ref, number, url },
+      pullRequest: { ...built.pullRequest!, number, url },
+    };
+  };
+  const chipOf = (
+    results: PullRequestRefResult[],
+    follow: Parameters<typeof pullRequestFixing>[0] = {},
+  ): HTMLButtonElement =>
+    mount(
+      <ThreadPullRequestChips
+        results={results}
+        fixing={pullRequestFixing(follow)}
+      />,
+    ).querySelector<HTMLButtonElement>(
+      '[data-slot="thread-pull-requests"] button',
+    )!;
+
+  it('names the one that waits first and why, with an attention mark on the ground every chip has', () => {
+    const conflicts = [1, 2, 3].map((n) => numbered(n, { conflict: true }));
+    const calm = chipOf([numbered(1, {}), numbered(2, {})]);
+    const calling = chipOf(
+      [
+        ...conflicts,
+        pullRequestResult({ landing: { ...CLEAR_LANDING, checks: 'failed' } }),
+      ],
+      { follow: { needsUser: 'no_push' } },
+    );
+
+    expect(calling.className).toBe(calm.className);
+    expect(
+      calling
+        .querySelector('[data-slot="pull-request-trouble"]')!
+        .classList.contains('text-attention'),
+    ).toBe(true);
+    expect(calling.title).toBe(
+      'Pull requests · 4 open of 4\n#482 needs you: CI still fails (the agent finished without a push), #1 conflict, #2 conflict and 1 more',
+    );
   });
 });
 

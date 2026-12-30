@@ -9008,6 +9008,24 @@ describe('TeamExecutorService — follow-up messages', () => {
     });
   });
 
+  it('gives the lead a start’s whole prompt and keeps in the chat the words it was asked to keep', async () => {
+    const { service, claude, itemDao } = setup();
+    await service.startRun({
+      slug: 'two',
+      team: LEAD_AND_PEER,
+      cwd: dir,
+      prompt: 'Asked in Slack.\n\nlook',
+      storedPrompt: 'look',
+    });
+    await drain();
+
+    expect(turnsOf(claude, 'role-a')[0]!.input.prompt).toContain(
+      'Asked in Slack.\n\nlook',
+    );
+    const [seed] = itemDao.items.filter(({ kind }) => kind === 'message');
+    expect(JSON.parse(seed!.payload)).toEqual({ text: 'look' });
+  });
+
   it('refuses a follow-up to an archived run', async () => {
     const { service, runDao } = setup();
     const run = await service.startRun({

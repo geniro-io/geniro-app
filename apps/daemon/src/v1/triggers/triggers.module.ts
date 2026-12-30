@@ -14,6 +14,7 @@ import { TriggerChatsService } from './services/trigger-chats.service';
 import { TriggerEventBus } from './services/trigger-events.bus';
 import { TriggerGate } from './services/trigger-gate';
 import { TriggerPorts } from './services/trigger-ports.registry';
+import { TriggerPresenceService } from './services/trigger-presence.service';
 import { TriggerRepliesService } from './services/trigger-replies.service';
 import { TriggerSendersService } from './services/trigger-senders.service';
 import { TriggersService } from './services/triggers.service';
@@ -43,6 +44,7 @@ import { TriggersService } from './services/triggers.service';
     TriggerSendersService,
     TriggersService,
     TriggerRepliesService,
+    TriggerPresenceService,
     TriggerChatsService,
   ],
   exports: [

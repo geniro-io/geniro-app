@@ -3154,7 +3154,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     it('starts a team run for the team the request names, and sends it no second message', async () => {
       const started = await service.startProjectRun(
-        cardless({ target: { teamSlug: 'dev-team' } }),
+        cardless({
+          target: { teamSlug: 'dev-team' },
+          storedPrompt: 'the open PRs?',
+        }),
       );
 
       expect(started).toEqual({ runId: 'wf-run-1' });
@@ -3164,6 +3167,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           cwd: '/tmp/geniro-task-runs-spec',
           groupId: 'group-7',
           prompt: 'list the open PRs',
+          storedPrompt: 'the open PRs?',
           projectId,
           membersInAuto: false,
         }),

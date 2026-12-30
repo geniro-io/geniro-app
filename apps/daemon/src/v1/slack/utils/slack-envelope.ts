@@ -3,13 +3,29 @@ import { z } from 'zod';
 import type {
   InboundMessage,
   InboundPress,
+  InboundStop,
+  ThreadRemark,
 } from '../../triggers/triggers.types';
+import type { SlackReply } from '../services/slack-api.client';
 import { pressOf } from './slack-blocks';
 import { typedText } from './slack-text';
 
+const EnvelopeSchema = z.object({
+  authorizations: z.array(z.object({ user_id: z.string() })).optional(),
+});
+
+const StopSchema = z.object({
+  team_id: z.string(),
+  event: z.object({
+    type: z.literal('agent_session_stopped'),
+    channel: z.string(),
+    thread_ts: z.string(),
+    user: z.string(),
+  }),
+});
+
 const EventSchema = z.object({
   team_id: z.string(),
-  authorizations: z.array(z.object({ user_id: z.string() })).optional(),
   event: z.object({
     type: z.string(),
     subtype: z.string().optional(),
@@ -51,7 +67,7 @@ export function writtenAt(ts: string): Date {
 
 /** Whether Slack sent this to another app's bot, so the two tokens belong to different apps. */
 export function isForAnotherBot(payload: unknown, botUserId: string): boolean {
-  const parsed = EventSchema.safeParse(payload);
+  const parsed = EnvelopeSchema.safeParse(payload);
   const authorized = parsed.data?.authorizations ?? [];
   return (
     authorized.length > 0 &&
@@ -59,7 +75,18 @@ export function isForAnotherBot(payload: unknown, botUserId: string): boolean {
   );
 }
 
-/** A person's own message to the bot: a direct one or a mention. Null for every other event. */
+/** The subtypes of a message a person typed; every other one is Slack's own notice or a bot's. */
+const TYPED: ReadonlySet<string | undefined> = new Set([
+  undefined,
+  'file_share',
+  'thread_broadcast',
+]);
+
+/**
+ * A person's own message: a direct one, a mention, or a reply in a channel's
+ * thread, which counts only where the bot already works. Null for every other
+ * event. A mention in a channel comes twice, as both, under one id.
+ */
 export function messageOf(
   payload: unknown,
   botUserId: string,
@@ -70,11 +97,17 @@ export function messageOf(
   }
   const { team_id: teamId, event } = parsed.data;
   const direct = event.type === 'message' && event.channel_type === 'im';
+  const addressed = direct || event.type === 'app_mention';
+  const reply =
+    event.type === 'message' &&
+    (event.channel_type === 'channel' || event.channel_type === 'group') &&
+    event.thread_ts !== undefined &&
+    event.thread_ts !== event.ts;
   if (
-    (!direct && event.type !== 'app_mention') ||
+    (!addressed && !reply) ||
     event.bot_id !== undefined ||
     event.user === botUserId ||
-    (event.subtype !== undefined && event.subtype !== 'file_share')
+    !TYPED.has(event.subtype)
   ) {
     return null;
   }
@@ -82,12 +115,64 @@ export function messageOf(
     source: 'slack',
     sender: { workspaceId: event.user_team ?? teamId, userId: event.user },
     direct,
+    addressed,
     placeId: event.channel,
     rootId: event.thread_ts ?? event.ts,
     externalId: `slack:${teamId}:${event.channel}:${event.ts}`,
+    messageId: event.ts,
     text: typedText(event.text, botUserId),
     sentAt: writtenAt(event.ts),
     hasFiles: (event.files ?? []).length > 0,
+  };
+}
+
+/** Somebody else's message in a thread, or the owner's own beside the bot; null for the bot's and for Slack's notices. */
+export function remarkOf(
+  reply: SlackReply,
+  botUserId: string,
+): ThreadRemark | null {
+  const { ts, subtype, user, bot_id: botId, text, attachments, files } = reply;
+  const authorId = user ?? botId;
+  if (
+    authorId === undefined ||
+    user === botUserId ||
+    (!TYPED.has(subtype) && subtype !== 'bot_message')
+  ) {
+    return null;
+  }
+  const { user_profile: person, bot_profile: bot, username } = reply;
+  const written =
+    typedText(text, botUserId) ||
+    (attachments ?? []).flatMap(({ fallback }) => fallback ?? []).join('\n');
+  const attached = files?.length ?? 0;
+  return written === '' && attached === 0
+    ? null
+    : {
+        messageId: ts,
+        authorId,
+        authorName:
+          person?.display_name ||
+          person?.real_name ||
+          bot?.name ||
+          username ||
+          null,
+        text: written,
+        files: attached,
+      };
+}
+
+/** Slack's own Stop on the sign that the bot works; null for anything else. */
+export function stopOf(payload: unknown): InboundStop | null {
+  const parsed = StopSchema.safeParse(payload);
+  if (!parsed.success) {
+    return null;
+  }
+  const { team_id: workspaceId, event } = parsed.data;
+  return {
+    source: 'slack',
+    sender: { workspaceId, userId: event.user },
+    placeId: event.channel,
+    rootId: event.thread_ts,
   };
 }
 

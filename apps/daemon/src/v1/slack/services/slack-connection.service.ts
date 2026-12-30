@@ -27,6 +27,7 @@ import {
   buttonPressOf,
   isForAnotherBot,
   messageOf,
+  stopOf,
 } from '../utils/slack-envelope';
 import { SlackPort } from './slack.port';
 import { SlackApiClient, SlackApiError, TOKEN_GONE } from './slack-api.client';
@@ -257,6 +258,7 @@ export class SlackConnectionService
     const port = new SlackPort(
       this.api,
       row.teamId,
+      row.botUserId,
       tokens.botToken,
       (refusal) => {
         if (this.live?.port === port) {
@@ -340,8 +342,11 @@ export class SlackConnectionService
       return;
     }
     const message = messageOf(payload, row.botUserId);
+    const stop = stopOf(payload);
     if (message !== null) {
       await this.chats.receive(message);
+    } else if (stop !== null) {
+      await this.chats.stop(stop);
     }
     taken();
   }

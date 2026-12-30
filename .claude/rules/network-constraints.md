@@ -145,7 +145,7 @@ User decision 2026-12-29. Mechanics: `triggers-slack.md`.
 
 - `slack.com` and the socket address its `apps.connections.open` answers with, under the two tokens the user pasted, and only once they did. No Geniro app, client secret, server or public address: Slack never calls the Mac, the Mac holds the connection.
 - Held open while Slack is set up and Geniro runs, unlike every other item here: that is what a message can arrive on.
-- Read: the bot's own name and workspace, the channels it was added to, direct messages to it and mentions of it. Written: only answers in the thread the owner wrote in.
+- Read: the bot's own name and workspace, the channels it was added to, direct messages to it, and every message of those channels: Slack has no narrower event for a reply without a mention. One that is not the owner's, or stands outside a thread the bot works in, is dropped unread; the other messages of such a thread are asked for (`conversations.replies`) only when the owner writes there, and go to the agent alone. Written, in the thread the owner wrote in: answers, the list of steps, the sign of work and reactions on the owner's messages.
 - What leaves the Mac is what the agent says there: its answer, its questions, and the command or call it asks leave for, with registered secrets masked. An unregistered one can show.
 - What arrives starts an agent on this Mac, so only the owner's messages and presses count (`triggers-slack.md` → _Who is heard_).
 - `GENIRO_SLACK_API_URL` works on a stand alone, for a loopback address.

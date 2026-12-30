@@ -8,7 +8,7 @@ import {
 } from '@mikro-orm/decorators/legacy';
 import { TimestampsEntity } from '@packages/mikroorm';
 
-import type { TriggerSource } from '../triggers.types';
+import type { TriggerSource, TriggerState } from '../triggers.types';
 
 /** One conversation at a source and the chat it opened. */
 @Entity({ tableName: 'trigger_threads' })
@@ -41,9 +41,25 @@ export class TriggerThread extends TimestampsEntity {
   @Property({ type: 'text', nullable: true })
   cwd: string | null = null;
 
-  /** The message that says how the start went, rewritten as it goes. */
+  /** What the source was last told the chat does. */
+  @Property({ type: 'string', default: 'idle' })
+  state: TriggerState = 'idle';
+
+  /** The message with the agent's list of steps, edited as they move; null while there is none. */
   @Property({ type: 'string', nullable: true })
-  statusMessageId: string | null = null;
+  progressMessageId: string | null = null;
+
+  /** `repliedSeq` when that message was written: it belongs to the turn after it. */
+  @Property({ type: 'integer', default: -1 })
+  progressFrom: number = -1;
+
+  /** Who pressed Stop, said in the thread already; null once the chat was written to again. */
+  @Property({ type: 'string', nullable: true })
+  stoppedBy: string | null = null;
+
+  /** The message up to which the agent was given the rest of the thread. */
+  @Property({ type: 'string', nullable: true })
+  readTo: string | null = null;
 
   /**
    * Whether the turn that ended at `repliedSeq` was asked for here alone. A

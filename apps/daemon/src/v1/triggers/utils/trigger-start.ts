@@ -1,7 +1,20 @@
+import { readRestartContinuation } from '../../agents/utils/run-restart-continuation';
+import type { Run } from '../../runs/entity/run.entity';
 import { scheduleSlug } from '../../schedules/utils/schedule-names';
 import type { TriggerSource } from '../triggers.types';
 
 const TITLE_MAX_CHARS = 80;
+
+/** Whether a turn of the chat runs; one Geniro stopped with holds until somebody says to go on. */
+export function isWorking({
+  status,
+  restartContinuation,
+}: Pick<Run, 'status' | 'restartContinuation'>): boolean {
+  return (
+    status === 'running' &&
+    readRestartContinuation(restartContinuation ?? null)?.held !== true
+  );
+}
 
 /** The chat's first name, until its agent gives it one: the message's first line. */
 export function triggerTitle(text: string): string {

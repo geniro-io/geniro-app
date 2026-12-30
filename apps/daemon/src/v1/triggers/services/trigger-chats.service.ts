@@ -23,7 +23,6 @@ import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { combinedAnswer } from '../../agents/utils/card-questions';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
-import { readRestartContinuation } from '../../agents/utils/run-restart-continuation';
 import { isFolderGone } from '../../agents/utils/turn-folder';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -47,14 +46,22 @@ import {
   type DueTriggerStart,
   type InboundMessage,
   type InboundPress,
+  type InboundStop,
   TRIGGER_STALE_MS,
   TriggerPostError,
   type TriggerSource,
 } from '../triggers.types';
-import { triggerBranchName, triggerTitle } from '../utils/trigger-start';
+import { type ThreadContext, triggerPrompt } from '../utils/trigger-prompt';
+import {
+  isWorking,
+  triggerBranchName,
+  triggerTitle,
+} from '../utils/trigger-start';
 import { TriggerGate } from './trigger-gate';
 import { TriggerPorts } from './trigger-ports.registry';
+import { TriggerPresenceService } from './trigger-presence.service';
 import {
+  GO_ON,
   NO_LONGER_NEEDED,
   TriggerRepliesService,
 } from './trigger-replies.service';
@@ -74,7 +81,23 @@ const WAITS: ReadonlySet<string> = new Set([
 const SWITCHED_OFF =
   'What started this chat was switched off or changed in Geniro, so nothing from this thread reaches the agent. Go on with the chat in Geniro.';
 
+/** The rows that move what a conversation shows while its chat works. */
+const SHOWN_KINDS: ReadonlySet<string> = new Set(['task_list', 'message_read']);
+
 const SOURCE_NAME: Record<TriggerSource, string> = { slack: 'Slack' };
+
+/** A message ready to go to the agent, and how far its thread was read for it. */
+interface AgentWords {
+  prompt: string;
+  readTo: string | null;
+  remarks: number;
+}
+
+function broughtAlong({ remarks }: AgentWords): string {
+  return remarks === 0
+    ? ''
+    : ` · with ${remarks} other message${remarks === 1 ? '' : 's'} of its thread to read`;
+}
 
 /**
  * The owner's messages and presses, turned into chats, answers and
@@ -103,6 +126,7 @@ export class TriggerChatsService
     private readonly ports: TriggerPorts,
     private readonly gate: TriggerGate,
     private readonly replies: TriggerRepliesService,
+    private readonly presence: TriggerPresenceService,
     private readonly projects: ProjectDao,
     private readonly runs: RunDao,
     private readonly items: ItemDao,
@@ -118,19 +142,34 @@ export class TriggerChatsService
     this.subscriptions.push(
       this.bus.allStatuses().subscribe(({ runId, status, awaiting }) => {
         const threadId = this.threadOf.get(runId);
+        if (threadId === undefined) {
+          return;
+        }
         if (
-          threadId !== undefined &&
-          (awaiting !== undefined ||
-            (status !== null &&
-              status !== undefined &&
-              isTerminalRunStatus(status)))
+          awaiting !== undefined ||
+          (status !== null &&
+            status !== undefined &&
+            isTerminalRunStatus(status))
         ) {
           this.attend(threadId);
+        } else if (status === 'running') {
+          this.presence.refresh(threadId);
+        }
+      }),
+      this.bus.all().subscribe(({ runId, item }) => {
+        const threadId = SHOWN_KINDS.has(item.kind)
+          ? this.threadOf.get(runId)
+          : undefined;
+        if (threadId !== undefined) {
+          this.presence.refresh(threadId);
         }
       }),
       this.bus.allDeleted().subscribe((runId) => {
+        const threadId = this.threadOf.get(runId);
         if (this.threadOf.delete(runId)) {
-          void this.dao.forgetRun(runId).catch(this.report('forget a chat'));
+          void this.forgetChat(threadId!, runId).catch(
+            this.report('forget a chat'),
+          );
         }
       }),
     );
@@ -175,6 +214,55 @@ export class TriggerChatsService
     });
   }
 
+  /**
+   * The owner pressed Stop in a conversation: nothing of it runs or waits any
+   * more, and their next message goes on with the same chat. Said at once, by
+   * whom: how the turn ends is not told on top of it.
+   */
+  async stop(stop: InboundStop): Promise<void> {
+    const { source, sender } = stop;
+    await this.gate.run(source, async () => {
+      if (await this.senders.admits(source, sender)) {
+        const thread = await this.dao.at(source, stop);
+        if (thread !== null) {
+          await this.stopChat(thread, sender.userId);
+        }
+      }
+    });
+  }
+
+  private async stopChat(thread: TriggerThread, by: string): Promise<void> {
+    const { id, runId } = thread;
+    const run =
+      runId === null ? null : await this.runs.getById(runId, this.em.fork());
+    const waiting = await this.dao.dropWaiting(id);
+    const starting = (await this.dao.messagesIn('starting', id)).length > 0;
+    // A turn the user began in Geniro is not stopped from here.
+    const working =
+      run !== null &&
+      isWorking(run) &&
+      (await this.replies.isAwaited(thread, run.id));
+    if (thread.stoppedBy === null && (waiting > 0 || starting || working)) {
+      await this.dao.change(id, { stoppedBy: by });
+      void this.replies.say(thread, { kind: 'stopped', by, text: GO_ON });
+      if (working) {
+        void this.executor.cancel(run.id).catch(this.report('stop a chat'));
+      }
+    }
+    this.presence.refresh(id);
+  }
+
+  private async forgetChat(threadId: string, runId: string): Promise<void> {
+    await this.leave(await this.dao.read(threadId));
+    await this.dao.forgetRun(runId);
+  }
+
+  private async leave(thread: TriggerThread | null): Promise<void> {
+    if (thread !== null) {
+      this.presence.leave(thread, await this.dao.markable(thread.id));
+    }
+  }
+
   /** Whether the message was the code that makes its sender the owner. */
   private async claims(message: InboundMessage): Promise<boolean> {
     const { source, sender } = message;
@@ -200,6 +288,13 @@ export class TriggerChatsService
 
   private async settle(press: InboundPress): Promise<void> {
     const { action } = press;
+    if (action.kind === 'stop') {
+      const thread = await this.dao.read(press.cardId);
+      if (thread?.source === press.source && thread.placeId === press.placeId) {
+        await this.stopChat(thread, press.sender.userId);
+      }
+      return;
+    }
     const card =
       action.kind === 'run' || action.kind === 'skip'
         ? null
@@ -281,12 +376,13 @@ export class TriggerChatsService
     { branch, ...settings }: StartTriggerRunInput,
   ): Promise<{ runId: string }> {
     await this.load();
-    const { source } = await this.requireThread(
-      await this.requireStart(startId),
-    );
+    const asked = await this.requireStart(startId);
+    const opened = await this.requireThread(asked);
+    const words = await this.wordsFor(opened, asked);
     const kept = randomUUID();
-    const { message, thread, trigger } = await this.gate.run(source, () =>
-      this.reserve(startId, kept),
+    const { message, thread, trigger } = await this.gate.run(
+      opened.source,
+      () => this.reserve(startId, kept),
     );
     let runId: string;
     this.making.add(startId);
@@ -297,7 +393,8 @@ export class TriggerChatsService
         projectId: trigger.projectId,
         folder: message.folder ?? undefined,
         title: triggerTitle(message.text),
-        prompt: message.text,
+        prompt: words.prompt,
+        storedPrompt: message.text,
         target: { teamSlug: trigger.teamSlug },
         startedBy: 'user',
         worktree: branch === null ? undefined : `sched-${startId}`,
@@ -310,7 +407,16 @@ export class TriggerChatsService
     }
     if (await this.link(thread, runId)) {
       await this.dao.move(startId, 'starting', 'delivered');
-      void this.noteStart(runId, thread, trigger);
+      await this.noteRead(thread, words);
+      void this.chats
+        .noteInfo(
+          runId,
+          `Started from ${SOURCE_NAME[thread.source]} · ${trigger.placeName}${broughtAlong(words)}`,
+        )
+        .catch(this.report('note a start'));
+      if ((await this.dao.read(thread.id))?.stoppedBy) {
+        await this.executor.cancel(runId);
+      }
       this.attend(thread.id);
     }
     return { runId };
@@ -356,6 +462,8 @@ export class TriggerChatsService
         `${startId} is not waiting to be started`,
       );
     }
+    // What was stopped before is dropped already: this start is of a later message.
+    await this.dao.change(thread.id, { stoppedBy: null });
     return { message, thread, trigger: place.trigger };
   }
 
@@ -426,6 +534,7 @@ export class TriggerChatsService
   private async forget(source: TriggerSource): Promise<void> {
     for (const thread of await this.dao.linked(source)) {
       this.threadOf.delete(thread.runId!);
+      await this.leave(thread);
       for (const card of await this.dao.openCards(thread.id)) {
         this.replies.sayClosed(thread, card, 'Answer this one in Geniro.');
       }
@@ -434,16 +543,22 @@ export class TriggerChatsService
   }
 
   private async keep(message: InboundMessage): Promise<void> {
-    const { source, placeId, rootId, direct, hasFiles } = message;
+    const { source, placeId, rootId, direct, addressed, hasFiles } = message;
     const text = message.text.trim();
     const place = direct ? DIRECT_PLACE : placeId;
     const standing = await this.dao.at(source, { placeId, rootId });
+    if (standing === null && !addressed) {
+      return;
+    }
     const say = (words: string): void => {
       void this.replies.say(message, { kind: 'note', text: words });
     };
     const trigger = await (standing === null
       ? this.triggers.startedIn(source, place)
       : this.triggers.ofThread(standing));
+    if (!addressed && (trigger === null || text === '')) {
+      return;
+    }
     if (trigger === null) {
       say(
         standing !== null
@@ -481,6 +596,7 @@ export class TriggerChatsService
     const kept = Object.assign(new TriggerMessage(), {
       threadId: thread.id,
       externalId: message.externalId,
+      messageId: message.messageId,
       text,
       sentAt: message.sentAt,
       cardId: question?.card?.id ?? null,
@@ -492,9 +608,8 @@ export class TriggerChatsService
     if (hasFiles) {
       say('Files are not passed on, the agent gets your words alone.');
     }
-    if (!late && thread.runId === null) {
-      void this.acknowledge(thread).catch(this.report('note a status line'));
-    } else if (!late && question !== null && question.card === null) {
+    this.presence.refresh(thread.id);
+    if (!late && question !== null && question.card === null) {
       say(
         'The agent waits for an answer first: use the buttons, or answer in Geniro. What you wrote goes to it after that.',
       );
@@ -531,53 +646,6 @@ export class TriggerChatsService
     };
   }
 
-  private async acknowledge(thread: TriggerThread): Promise<void> {
-    const statusMessageId = await this.replies.say(thread, {
-      kind: 'note',
-      text: 'Got it, starting.',
-    });
-    if (statusMessageId !== null) {
-      await this.dao.change(thread.id, { statusMessageId });
-    }
-  }
-
-  private async noteStart(
-    runId: string,
-    thread: TriggerThread,
-    trigger: MessageTrigger,
-  ): Promise<void> {
-    try {
-      await this.chats.noteInfo(
-        runId,
-        `Started from ${SOURCE_NAME[thread.source]} · ${trigger.placeName}`,
-      );
-      const project = await this.projects.getById(
-        trigger.projectId,
-        this.em.fork(),
-      );
-      await this.tellStatus(
-        thread,
-        `Working on it in ${project?.name ?? 'Geniro'}.`,
-      );
-    } catch (error) {
-      this.report('note a start')(error);
-    }
-  }
-
-  /** Rewrite the conversation's own status line, or write one when it has none. */
-  private async tellStatus(thread: TriggerThread, text: string): Promise<void> {
-    const statusMessageId =
-      (await this.dao.read(thread.id))?.statusMessageId ?? null;
-    if (statusMessageId === null) {
-      await this.replies.say(thread, { kind: 'note', text });
-    } else {
-      await this.replies.rewrite(thread, statusMessageId, {
-        kind: 'note',
-        text,
-      });
-    }
-  }
-
   private async giveUp(
     message: TriggerMessage,
     thread: TriggerThread,
@@ -585,9 +653,11 @@ export class TriggerChatsService
     from: 'queued' | 'starting',
   ): Promise<void> {
     if (await this.dao.move(message.id, from, 'failed', { reason })) {
-      void this.tellStatus(thread, `Could not start: ${reason}`).catch(
-        this.report('tell a failed start'),
-      );
+      void this.replies.say(thread, {
+        kind: 'note',
+        text: `Could not start: ${reason}\nPut it right in Geniro, then write here again.`,
+      });
+      this.presence.refresh(thread.id);
     }
   }
 
@@ -634,13 +704,8 @@ export class TriggerChatsService
       kind: 'note',
       text: !run
         ? 'Skipped.'
-        : thread.runId === null
-          ? 'Got it, starting.'
-          : 'Got it, passing it on.',
+        : `Running it now: “${message.text.slice(0, 200)}”`,
     });
-    if (run && thread.runId === null) {
-      await this.dao.change(thread.id, { statusMessageId: messageId });
-    }
     this.attend(thread.id);
   }
 
@@ -721,7 +786,9 @@ export class TriggerChatsService
         await this.replies
           .bringUpToDate(threadId)
           .catch(this.tryAgain(threadId));
+        this.presence.refresh(threadId);
         await this.handOver(threadId);
+        this.presence.refresh(threadId);
       })
       .catch(this.tryAgain(threadId));
   }
@@ -762,14 +829,27 @@ export class TriggerChatsService
     }
     let reason: string;
     try {
-      const next = await this.gate.run(thread.source, () =>
-        this.nextFor(thread, messageId),
-      );
+      const look = () =>
+        this.gate.run(thread.source, () => this.nextFor(thread, messageId));
+      const seen = await look();
+      if (typeof seen === 'string') {
+        return seen === 'done';
+      }
+      const words = await this.wordsFor(thread, seen.message);
+      // Reading the thread takes a while, and the owner may have disconnected or stopped it meanwhile.
+      const next = await look();
       if (typeof next === 'string') {
         return next === 'done';
       }
-      await this.write(next.run, next.message, next.ownTurn);
+      await this.dao.change(threadId, { stoppedBy: null });
+      await this.write(next.run, next.message, words.prompt, next.ownTurn);
       await this.dao.move(messageId, 'queued', 'delivered');
+      await this.noteRead(thread, words);
+      if (words.remarks > 0) {
+        void this.chats
+          .noteInfo(next.run.id, `Sent${broughtAlong(words)}`)
+          .catch(this.report('note what was read'));
+      }
       return true;
     } catch (error) {
       if (error instanceof ConflictException && WAITS.has(error.errorCode)) {
@@ -875,19 +955,69 @@ export class TriggerChatsService
     return 'done';
   }
 
+  /** A message as the agent gets it: with what stands in the thread beside it since the agent last read there. */
+  private async wordsFor(
+    thread: TriggerThread,
+    message: TriggerMessage,
+  ): Promise<AgentWords> {
+    const { source } = thread;
+    const context = await this.contextOf(thread, message);
+    return {
+      prompt: triggerPrompt(message.text, {
+        source: SOURCE_NAME[source],
+        ownerId: (await this.senders.ownerOf(source))?.userId ?? 'unknown',
+        context,
+      }),
+      readTo: context === null ? null : message.messageId,
+      remarks: context?.length ?? 0,
+    };
+  }
+
+  /** The thread's other messages before this one; in the owner's direct messages there are none. */
+  private async contextOf(
+    thread: TriggerThread,
+    { messageId }: TriggerMessage,
+  ): Promise<ThreadContext> {
+    const port = this.ports.of(thread.source);
+    if (thread.place === DIRECT_PLACE || port === null) {
+      return [];
+    }
+    try {
+      const [remarks, { messages }] = await Promise.all([
+        port.remarks(thread, { after: thread.readTo, before: messageId }),
+        this.dao.saidHere(thread.id),
+      ]);
+      const kept = new Set(messages.map((message) => message.messageId));
+      return remarks.filter((remark) => !kept.has(remark.messageId));
+    } catch (error) {
+      this.report('read a thread')(error);
+      return null;
+    }
+  }
+
+  private async noteRead(
+    { id }: TriggerThread,
+    { readTo }: AgentWords,
+  ): Promise<void> {
+    if (readTo !== null) {
+      await this.dao.change(id, { readTo });
+    }
+  }
+
   /** `ownTurn`: a turn of its own or none, so it never joins one the user began in Geniro meanwhile. */
   private async write(
     run: Run,
     message: TriggerMessage,
+    prompt: string,
     ownTurn: boolean,
   ): Promise<void> {
     await this.executor.sendMessage(
       run.id,
-      message.text,
+      prompt,
       [],
       message.id,
       undefined,
-      undefined,
+      message.text,
       undefined,
       undefined,
       true,
@@ -995,14 +1125,6 @@ export class TriggerChatsService
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Whether a turn of the chat runs; one Geniro stopped with holds until somebody says to go on. */
-function isWorking({ status, restartContinuation }: Run): boolean {
-  return (
-    status === 'running' &&
-    readRestartContinuation(restartContinuation ?? null)?.held !== true
-  );
 }
 
 /** Whether a message waited too long since it was written, or since its sender said to run it. */

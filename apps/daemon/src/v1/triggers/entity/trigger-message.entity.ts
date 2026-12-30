@@ -4,6 +4,8 @@ import { DateTimeType } from '@mikro-orm/core';
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { TimestampsEntity } from '@packages/mikroorm';
 
+import type { TriggerMark } from '../triggers.types';
+
 /**
  * Opens the id of a start, which names its worktree beside those of schedule
  * fires. TWIN: `TRIGGER_START_PREFIX` in `apps/ui/src/main/trigger-conductor.ts`.
@@ -26,6 +28,10 @@ export class TriggerMessage extends TimestampsEntity {
   /** The source's own id of the event, which it sends again when it hears no answer. */
   @Property({ type: 'string', unique: true })
   externalId!: string;
+
+  /** The source's id of the message itself. */
+  @Property({ type: 'string', default: '' })
+  messageId!: string;
 
   @Property({ type: 'text' })
   text!: string;
@@ -54,6 +60,10 @@ export class TriggerMessage extends TimestampsEntity {
   /** The id its chat takes, kept before the chat is made, so a stop between the two never makes a second one. */
   @Property({ type: 'string', nullable: true })
   runId: string | null = null;
+
+  /** What stands on it at the source; `none` once it is over and nothing is put there any more, null before the first. */
+  @Property({ type: 'string', nullable: true })
+  mark: TriggerMark | 'none' | null = null;
 
   /** Whether its sender was asked since it last became `stale`. */
   @Property({ type: 'boolean', default: false })

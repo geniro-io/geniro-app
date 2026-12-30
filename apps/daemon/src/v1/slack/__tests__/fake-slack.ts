@@ -44,6 +44,15 @@ export interface PostedMessage {
   buttons: { actionId: string; value: string; label: string }[];
 }
 
+/** A message a person or another app wrote. */
+interface HeardMessage {
+  channel: string;
+  threadTs: string;
+  ts: string;
+  text: string;
+  [field: string]: unknown;
+}
+
 interface Block {
   text?: { text?: string } | string;
   elements?: Block[];
@@ -56,6 +65,14 @@ interface Block {
 /** A stand-in for Slack on this Mac: the Web API methods Geniro calls, and Socket Mode. */
 export class FakeSlack {
   readonly messages: PostedMessage[] = [];
+  /** What was written in channels, as `conversations.replies` gives it. */
+  readonly heard: HeardMessage[] = [];
+  /** Every status set, by the thread it was set for. */
+  readonly statuses = new Map<string, string[]>();
+  /** The bot's own reactions, by message. */
+  readonly reactions = new Map<string, Set<string>>();
+  /** Every edit of a message, by its `ts`: when, and what it then showed. */
+  readonly edits = new Map<string, { at: number; shown: string }[]>();
   /** Events Geniro has not said it took. */
   readonly unacknowledged = new Set<string>();
   /** Answers by method, taken before the ordinary one: an error code. */
@@ -66,6 +83,8 @@ export class FakeSlack {
   readonly asked = new Map<string, number>();
   /** Connections of the same app from elsewhere. */
   strangers = 0;
+  /** How many replies of a thread one answer holds. */
+  pageSize = 200;
   scopes: readonly string[] = SLACK_BOT_SCOPES;
   teamId = TEAM;
   channels = [{ id: 'C1', name: 'dev', is_private: false }];
@@ -158,6 +177,41 @@ export class FakeSlack {
     return `${Math.floor(at / 1000)}.${String(at % 1000).padStart(3, '0')}000`;
   }
 
+  /** What somebody wrote in a channel's thread without the bot hearing of it. */
+  overheard(
+    user: string,
+    text: string,
+    where: { threadTs?: string; ts?: string; [field: string]: unknown } = {},
+  ): string {
+    const { ts = this.ts(), threadTs = ts, ...fields } = where;
+    this.heard.push({ channel: 'C1', user, text, ts, threadTs, ...fields });
+    return ts;
+  }
+
+  /** The person pressed Slack's own Stop on the sign that the bot works. */
+  pressStop(user: string, threadTs: string, channel = 'D1'): void {
+    const envelopeId = `s-${this.ts()}`;
+    this.unacknowledged.add(envelopeId);
+    this.send({
+      type: 'events_api',
+      envelope_id: envelopeId,
+      payload: {
+        team_id: TEAM,
+        authorizations: [
+          { team_id: TEAM, user_id: this.listening().botUser, is_bot: true },
+        ],
+        event: {
+          type: 'agent_session_stopped',
+          channel,
+          thread_ts: threadTs,
+          user,
+          event_ts: this.ts(),
+          streaming_message_ts: [],
+        },
+      },
+    });
+  }
+
   /** What a person wrote to the bot; sending the same `ts` again is Slack's own retry. */
   write(
     user: string,
@@ -172,6 +226,15 @@ export class FakeSlack {
   ): { ts: string } {
     const { channel = 'D1', ts = this.ts() } = where;
     const direct = channel.startsWith('D');
+    if (!direct) {
+      this.heard.push({
+        channel,
+        user,
+        text,
+        ts,
+        threadTs: where.threadTs ?? ts,
+      });
+    }
     const envelopeId = `e-${this.ts()}`;
     this.unacknowledged.add(envelopeId);
     this.send({
@@ -244,6 +307,48 @@ export class FakeSlack {
     return (this.http.address() as AddressInfo).port;
   }
 
+  /** One page of a thread as Slack gives it: its first message comes with each, whatever `oldest` says. */
+  private threadPage(fields: Record<string, string>): object {
+    const {
+      channel,
+      ts: threadTs,
+      oldest = '0',
+      latest = '9'.repeat(12),
+    } = fields;
+    const thread = [
+      ...this.heard,
+      ...this.messages.map(({ ts, text, ...message }) => ({
+        ts,
+        text,
+        channel: message.channel,
+        threadTs: message.threadTs ?? ts,
+        user: this.listening().botUser,
+        bot_id: 'B1',
+      })),
+    ]
+      .filter(
+        (message) =>
+          message.channel === channel && message.threadTs === threadTs,
+      )
+      .sort((a, b) => Number(a.ts) - Number(b.ts));
+    const [root, ...replies] = thread;
+    const asked = replies.filter(
+      ({ ts }) => Number(ts) > Number(oldest) && Number(ts) < Number(latest),
+    );
+    const from = Number(fields.cursor ?? 0);
+    const page = asked.slice(from, from + this.pageSize);
+    return {
+      messages: [...(root === undefined ? [] : [root]), ...page],
+      has_more: from + this.pageSize < asked.length,
+      response_metadata: {
+        next_cursor:
+          from + this.pageSize < asked.length
+            ? String(from + this.pageSize)
+            : '',
+      },
+    };
+  }
+
   private async answer(request: IncomingMessage): Promise<{
     status: number;
     headers?: Record<string, string>;
@@ -306,8 +411,48 @@ export class FakeSlack {
       case 'chat.update': {
         const message = this.messages.find(({ ts }) => ts === fields.ts);
         Object.assign(message!, drawn(fields));
+        this.edits.set(fields.ts!, [
+          ...(this.edits.get(fields.ts!) ?? []),
+          { at: Date.now(), shown: message!.shown },
+        ]);
         return { status: 200, body: { ok: true, ts: fields.ts } };
       }
+      case 'chat.delete': {
+        const at = this.messages.findIndex(({ ts }) => ts === fields.ts);
+        this.messages.splice(at, 1);
+        return { status: 200, body: { ok: true, ts: fields.ts } };
+      }
+      case 'agents.sessions.setStatus': {
+        const { thread_ts: thread, status } = fields;
+        this.statuses.set(thread!, [
+          ...(this.statuses.get(thread!) ?? []),
+          status!,
+        ]);
+        return { status: 200, body: { ok: true, status } };
+      }
+      case 'reactions.add':
+      case 'reactions.remove': {
+        const names = this.reactions.get(fields.timestamp!) ?? new Set();
+        this.reactions.set(fields.timestamp!, names);
+        const changes = names.has(fields.name!) !== method.endsWith('add');
+        if (!changes) {
+          return {
+            status: 200,
+            body: {
+              ok: false,
+              error: method.endsWith('add') ? 'already_reacted' : 'no_reaction',
+            },
+          };
+        }
+        if (method.endsWith('add')) {
+          names.add(fields.name!);
+        } else {
+          names.delete(fields.name!);
+        }
+        return { status: 200, body: { ok: true } };
+      }
+      case 'conversations.replies':
+        return { status: 200, body: { ok: true, ...this.threadPage(fields) } };
       default:
         return { status: 200, body: { ok: false, error: 'unknown_method' } };
     }

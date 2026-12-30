@@ -1,6 +1,9 @@
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import type {
+  ThreadRemark,
+  TriggerMark,
   TriggerPort,
+  TriggerState,
   TriggerThreadRef,
   TriggerView,
   WrittenMessage,
@@ -12,8 +15,23 @@ import {
   type SlackMessage,
   slackMessage,
 } from '../utils/slack-blocks';
-import { writtenAt } from '../utils/slack-envelope';
-import { type SlackApiClient, SlackApiError } from './slack-api.client';
+import { remarkOf, writtenAt } from '../utils/slack-envelope';
+import {
+  type SlackApiClient,
+  SlackApiError,
+  type SlackSessionStatus,
+} from './slack-api.client';
+
+const STATUS_OF: Record<TriggerState, SlackSessionStatus> = {
+  working: 'processing',
+  waiting: 'suspended',
+  idle: 'active',
+};
+
+const REACTION_OF: Record<TriggerMark, string> = {
+  seen: 'eyes',
+  read: '+1',
+};
 
 /** Where a chat's answers go: always the thread they were asked for in. */
 export class SlackPort implements TriggerPort {
@@ -24,6 +42,7 @@ export class SlackPort implements TriggerPort {
   constructor(
     private readonly api: SlackApiClient,
     readonly workspaceId: string,
+    private readonly botUserId: string,
     private readonly botToken: string,
     /** Told of every message written, and of each one Slack refused for good. */
     private readonly onPost: (refusal: SlackApiError | null) => void,
@@ -52,7 +71,7 @@ export class SlackPort implements TriggerPort {
         this.api.post(this.botToken, {
           channel: thread.placeId,
           threadTs: thread.rootId,
-          ...drawn(thread, view),
+          ...drawn(view),
         }),
       );
       this.onPost(null);
@@ -78,9 +97,55 @@ export class SlackPort implements TriggerPort {
       this.api.update(this.botToken, {
         channel: thread.placeId,
         ts: messageId,
-        ...drawn(thread, view),
+        ...drawn(view),
       }),
     );
+  }
+
+  remove(thread: TriggerThreadRef, messageId: string): Promise<void> {
+    return this.told(() =>
+      this.api.remove(this.botToken, thread.placeId, messageId),
+    );
+  }
+
+  setState(thread: TriggerThreadRef, state: TriggerState): Promise<void> {
+    return this.told(() =>
+      this.api.setStatus(this.botToken, {
+        channel: thread.placeId,
+        threadTs: thread.rootId,
+        status: STATUS_OF[state],
+      }),
+    );
+  }
+
+  mark(
+    thread: TriggerThreadRef,
+    messageId: string,
+    mark: TriggerMark,
+    on: boolean,
+  ): Promise<void> {
+    return this.told(() =>
+      this.api.react(this.botToken, {
+        channel: thread.placeId,
+        ts: messageId,
+        name: REACTION_OF[mark],
+        on,
+      }),
+    );
+  }
+
+  async remarks(
+    thread: TriggerThreadRef,
+    between: { after: string | null; before: string },
+  ): Promise<ThreadRemark[]> {
+    const replies = await this.told(() =>
+      this.api.replies(this.botToken, {
+        channel: thread.placeId,
+        threadTs: thread.rootId,
+        ...between,
+      }),
+    );
+    return replies.flatMap((reply) => remarkOf(reply, this.botUserId) ?? []);
   }
 
   private async told<T>(call: () => Promise<T>): Promise<T> {
@@ -111,10 +176,6 @@ export class SlackPort implements TriggerPort {
 }
 
 /** The one way out to Slack: whatever is said there passes the mask first, before any of it is cut. */
-function drawn(thread: TriggerThreadRef, view: TriggerView): SlackMessage {
-  return slackMessage(maskedView(view), isDirect(thread));
-}
-
-function isDirect({ placeId }: TriggerThreadRef): boolean {
-  return placeId.startsWith('D');
+function drawn(view: TriggerView): SlackMessage {
+  return slackMessage(maskedView(view));
 }

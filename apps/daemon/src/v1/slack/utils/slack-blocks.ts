@@ -12,8 +12,11 @@ const BLOCKS_MAX = 50;
 const ANSWER_MAX = 11_500;
 const REQUEST_MAX = 2900;
 const PREVIEW_MAX = 150;
+/** Together they stay within one section. */
+const STEPS_MAX = 25;
+const STEP_MAX = 110;
 
-const ACTION = /^geniro:(allow|deny|run|skip|send|pick)(?::(\d{1,3}))?$/;
+const ACTION = /^geniro:(allow|deny|run|skip|stop|send|pick)(?::(\d{1,3}))?$/;
 const QUESTION_BLOCK = 'question:';
 const SELECT = 'geniro:select';
 
@@ -23,18 +26,13 @@ export interface SlackMessage {
   blocks: object[];
 }
 
-export function slackMessage(view: TriggerView, direct: boolean): SlackMessage {
+export function slackMessage(view: TriggerView): SlackMessage {
   switch (view.kind) {
     case 'note':
       return message(view.text, [section(view.text)]);
     case 'answer': {
       const text = withoutMentions(view.text);
-      return message(view.text, [
-        { type: 'markdown', text: clip(text, ANSWER_MAX) },
-        ...(text.length > ANSWER_MAX
-          ? [section('The rest of the answer is in Geniro.')]
-          : []),
-      ]);
+      return message(view.text, [{ type: 'markdown', text }]);
     }
     case 'permission':
       return message(`The agent asks to use ${view.toolName}`, [
@@ -66,9 +64,60 @@ export function slackMessage(view: TriggerView, direct: boolean): SlackMessage {
     case 'question':
       return message(
         `The agent asks: ${view.questions[0]?.question ?? ''}`,
-        questionBlocks(view.cardId, view.questions, direct),
+        questionBlocks(view.cardId, view.questions),
       );
+    case 'stopped':
+      return message(`Stopped. ${view.text}`, [
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text: `Stopped by <@${escapeSlack(view.by)}>. ${escapeSlack(view.text)}`,
+          },
+        },
+      ]);
+    case 'progress':
+      return progressMessage(view);
   }
+}
+
+const STATE_WORDS = {
+  working: 'Working…',
+  waiting: 'Waiting for your answer',
+} as const;
+
+const STEP_SIGN = { open: '☐', current: '▸', done: '☑' } as const;
+
+/** The agent's steps by their names alone, those that do not fit counted; the state and Stop only where Slack shows none of its own. */
+function progressMessage({
+  steps,
+  state,
+  stopId,
+}: Extract<TriggerView, { kind: 'progress' }>): SlackMessage {
+  const lines = steps.map(
+    (step) =>
+      `${STEP_SIGN[step.state]} ${clip(step.title.replace(/\s+/g, ' ').trim(), STEP_MAX)}`,
+  );
+  const shown = lines.slice(0, STEPS_MAX);
+  const words = [
+    ...(state === null ? [] : [STATE_WORDS[state]]),
+    ...shown,
+    ...(lines.length > shown.length
+      ? [`… and ${lines.length - shown.length} more`]
+      : []),
+  ].join('\n');
+  const done = steps.filter((step) => step.state === 'done').length;
+  return message(
+    steps.length === 0
+      ? STATE_WORDS[state ?? 'working']
+      : `${done} of ${steps.length} steps done`,
+    [
+      section(words),
+      ...(stopId === null
+        ? []
+        : [actions([button('Stop', 'geniro:stop', stopId, 'danger')])]),
+    ],
+  );
 }
 
 /** Whether the view can be shown whole, and pressed where it asks; a request is never cut. */
@@ -104,6 +153,7 @@ export function pressOf(
     case 'deny':
     case 'run':
     case 'skip':
+    case 'stop':
       return { kind };
     case 'pick':
       return { kind: 'answer', picks: [[Number(option)]] };
@@ -117,7 +167,6 @@ export function pressOf(
 function questionBlocks(
   cardId: string,
   questions: readonly CardQuestion[],
-  direct: boolean,
 ): object[] {
   if (!asksOnce(questions)) {
     return [
@@ -153,7 +202,7 @@ function questionBlocks(
       type: 'context',
       elements: [
         plain(
-          `${question!.options.length === 0 ? 'Answer' : 'Or answer'} in this thread in your own words${direct ? '' : ', mentioning me'}.`,
+          `${question!.options.length === 0 ? 'Answer' : 'Or answer'} in this thread in your own words.`,
         ),
       ],
     },

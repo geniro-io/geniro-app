@@ -51,7 +51,15 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     fields: Partial<
       Pick<
         TriggerThread,
-        'runId' | 'cwd' | 'statusMessageId' | 'askedHere' | 'repliedSeq'
+        | 'runId'
+        | 'cwd'
+        | 'askedHere'
+        | 'repliedSeq'
+        | 'state'
+        | 'progressMessageId'
+        | 'progressFrom'
+        | 'stoppedBy'
+        | 'readTo'
       >
     >,
   ): Promise<boolean> {
@@ -112,6 +120,34 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
           { ...fields, state, updatedAt: new Date() },
         )) === 1
     );
+  }
+
+  /** The messages whose mark can still change. */
+  markable(threadId: string): Promise<TriggerMessage[]> {
+    return this.em.fork().find(
+      TriggerMessage,
+      {
+        threadId,
+        state: { $ne: 'stale' },
+        $or: [{ mark: null }, { mark: 'seen' }],
+      },
+      { orderBy: { sentAt: 'asc', id: 'asc' }, disableIdentityMap: true },
+    );
+  }
+
+  async setMark(id: string, mark: TriggerMessage['mark']): Promise<void> {
+    await this.em.fork().nativeUpdate(TriggerMessage, { id }, { mark });
+  }
+
+  /** Drop what waits in a conversation: its owner stopped it. */
+  async dropWaiting(threadId: string): Promise<number> {
+    return this.em
+      .fork()
+      .nativeUpdate(
+        TriggerMessage,
+        { threadId, state: 'queued' },
+        { state: 'skipped', updatedAt: new Date() },
+      );
   }
 
   /** What its start is handed out with, once. */

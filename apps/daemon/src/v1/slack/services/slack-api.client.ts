@@ -5,6 +5,13 @@ import { SLACK_API_URL, type SlackChannel } from '../slack.types';
 
 const TIMEOUT_MS = 10_000;
 const CHANNEL_PAGES = 10;
+const REPLY_PAGES = 10;
+
+/** Refusals of a reaction that stands, or is gone, already. */
+const AS_ASKED: ReadonlySet<string> = new Set([
+  'already_reacted',
+  'no_reaction',
+]);
 
 /** Refusals that end the connection: the tokens themselves are no good any more. */
 export const TOKEN_GONE: ReadonlySet<string> = new Set([
@@ -74,6 +81,32 @@ const ChannelsSchema = z.object({
   ),
   response_metadata: z.object({ next_cursor: z.string() }).partial().optional(),
 });
+
+const RepliesSchema = z.object({
+  messages: z.array(
+    z.object({
+      ts: z.string(),
+      subtype: z.string().optional(),
+      user: z.string().optional(),
+      bot_id: z.string().optional(),
+      username: z.string().optional(),
+      user_profile: z
+        .object({ display_name: z.string(), real_name: z.string() })
+        .partial()
+        .optional(),
+      bot_profile: z.object({ name: z.string() }).partial().optional(),
+      text: z.string().default(''),
+      attachments: z
+        .array(z.object({ fallback: z.string().optional() }))
+        .optional(),
+      files: z.array(z.unknown()).optional(),
+    }),
+  ),
+  response_metadata: z.object({ next_cursor: z.string() }).partial().optional(),
+});
+export type SlackReply = z.infer<typeof RepliesSchema>['messages'][number];
+
+export type SlackSessionStatus = 'processing' | 'suspended' | 'active';
 
 export interface SlackIdentity {
   teamId: string;
@@ -169,6 +202,78 @@ export class SlackApiClient {
       text: message.text,
       blocks: JSON.stringify(message.blocks),
     });
+  }
+
+  async remove(botToken: string, channel: string, ts: string): Promise<void> {
+    await this.call('chat.delete', botToken, { channel, ts });
+  }
+
+  async setStatus(
+    botToken: string,
+    session: { channel: string; threadTs: string; status: SlackSessionStatus },
+  ): Promise<void> {
+    await this.call('agents.sessions.setStatus', botToken, {
+      channel_id: session.channel,
+      thread_ts: session.threadTs,
+      status: session.status,
+    });
+  }
+
+  async react(
+    botToken: string,
+    reaction: { channel: string; ts: string; name: string; on: boolean },
+  ): Promise<void> {
+    const { channel, ts, name, on } = reaction;
+    try {
+      await this.call(on ? 'reactions.add' : 'reactions.remove', botToken, {
+        channel,
+        timestamp: ts,
+        name,
+      });
+    } catch (error) {
+      if (!(error instanceof SlackApiError) || !AS_ASKED.has(error.code)) {
+        throw error;
+      }
+    }
+  }
+
+  /** The messages of a thread written between two others, oldest first; its first message comes only when `after` is null. */
+  async replies(
+    botToken: string,
+    thread: {
+      channel: string;
+      threadTs: string;
+      after: string | null;
+      before: string;
+    },
+  ): Promise<SlackReply[]> {
+    const { channel, threadTs, after, before } = thread;
+    const found: SlackReply[] = [];
+    let cursor = '';
+    for (let page = 0; page < REPLY_PAGES; page++) {
+      const { body } = await this.call('conversations.replies', botToken, {
+        channel,
+        ts: threadTs,
+        latest: before,
+        limit: '200',
+        ...(after === null ? {} : { oldest: after }),
+        ...(cursor === '' ? {} : { cursor }),
+      });
+      const answer = read(RepliesSchema, body);
+      found.push(...answer.messages);
+      cursor = answer.response_metadata?.next_cursor ?? '';
+      if (cursor === '') {
+        break;
+      }
+    }
+    // Slack gives the thread's first message with every page, whatever was asked for.
+    return [...new Map(found.map((reply) => [reply.ts, reply])).values()]
+      .filter(
+        ({ ts }) =>
+          Number(ts) < Number(before) &&
+          (after === null || Number(ts) > Number(after)),
+      )
+      .sort((a, b) => Number(a.ts) - Number(b.ts));
   }
 
   private async call(

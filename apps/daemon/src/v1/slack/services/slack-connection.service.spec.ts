@@ -379,20 +379,22 @@ describe('who may write', () => {
 });
 
 describe('starting a chat', () => {
-  it('starts one chat in the trigger’s project from the owner’s words, and says so in the same thread', async () => {
+  it('starts one chat in the trigger’s project from the owner’s words, and says nothing before its answer', async () => {
     const built = await ready();
     const { runId, ts } = await chatFromSlack(built);
     expect(built.startProjectRun).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         target: { teamSlug: TEAM },
         projectId: project.id,
-        prompt: 'fix the login',
+        prompt: expect.stringMatching(/\n\nfix the login$/) as string,
+        storedPrompt: 'fix the login',
         worktree: expect.stringMatching(/^sched-msg-/) as string,
       }),
     );
     expect(await orm.em.fork().count(Run, { id: runId })).toBe(1);
     expect(await built.chats.due()).toEqual([]);
-    expect((await said('Working on it in Shop')).threadTs).toBe(ts);
+    await quiet();
+    expect(shownIn(ts)).toEqual([]);
   });
 
   it('starts one chat however often Slack sends the event', async () => {
@@ -465,11 +467,14 @@ describe('starting a chat', () => {
 
   it('says why a start failed', async () => {
     const built = await ready();
-    slack.write(OWNER, 'fix the login');
+    const { ts } = slack.write(OWNER, 'fix the login');
     const { startId } = await dueStart(built);
     await built.chats.startFailed(startId, 'the disk is full');
     await said('Could not start: the disk is full');
     expect(await built.chats.due()).toEqual([]);
+    await vi.waitFor(() => {
+      expect(slack.statuses.get(ts)?.at(-1)).toBe('active');
+    });
   });
 
   it('lets a start’s worktree go only once no chat stands in it', async () => {
@@ -808,10 +813,6 @@ describe('what is told in Slack', () => {
     expect(shownIn(ts).join()).not.toContain('private');
   });
 
-  /** What stands in a thread after Geniro's own words that the work began. */
-  const toldIn = (threadTs: string): string[] =>
-    shownIn(threadTs).filter((shown) => !/^(Got it|Working on it)/.test(shown));
-
   /** The rows of a team's work as they come, each announced long before the team is through. */
   async function works(
     built: Daemon,
@@ -849,50 +850,21 @@ describe('what is told in Slack', () => {
     'The build is broken, The tests pass, end, end',
     'The build is broken, tool, tool, The tests pass, tool, end',
   ])(
-    'tells all a team said when a second message came anywhere in its work: %s',
+    'tells a turn by its last message alone, wherever in the work a second message came: %s',
     async (work) => {
       const built = await ready();
       const steps = work.split(', ');
-      const words = steps.filter((step) => step !== 'tool' && step !== 'end');
       for (let at = 0; at < steps.length; at += 1) {
         const chat = await chatFromSlack(built);
         await works(built, chat, steps.toSpliced(at, 0, 'write'));
         await vi.waitFor(() => {
-          expect(toldIn(chat.ts), `written before step ${at}`).toEqual([
-            words.join('\n\n'),
+          expect(shownIn(chat.ts), `written before step ${at}`).toEqual([
+            'The tests pass',
           ]);
         });
       }
     },
   );
-
-  it.each([
-    [
-      'a short answer given while it works, before the next message came',
-      'Looking, tool, The export worked, tool, write, read, The logs are clean, end',
-      ['The export worked', 'The logs are clean'],
-    ],
-    [
-      'a short answer to a message it has just read',
-      'Looking, tool, write, read, The export worked, tool, All done, end',
-      ['The export worked', 'All done'],
-    ],
-    [
-      'the answers to several messages that came together',
-      'Looking, tool, write, write, write, read, read, read, Login done, tool, Logout done, tool, Search done, end',
-      ['Login done', 'Logout done', 'Search done'],
-    ],
-  ])('loses no answer: %s', async (_which, work, answers) => {
-    const built = await ready();
-    const chat = await chatFromSlack(built);
-    await works(built, chat, work.split(', '));
-    await said(answers.at(-1)!);
-    const told = toldIn(chat.ts).join('\n\n');
-    expect(answers.filter((each) => !told.includes(each))).toEqual([]);
-    expect(answers.map((each) => told.indexOf(each))).toEqual(
-      answers.map((each) => told.indexOf(each)).toSorted((a, b) => a - b),
-    );
-  });
 
   it('tells only the last words of a team that was written to once, its question answered there or not', async () => {
     const built = await ready();
@@ -919,24 +891,44 @@ describe('what is told in Slack', () => {
     ['error', 'stopped with an error'],
     ['turn_cancelled', 'Stopped in Geniro'],
   ] as const)(
-    'tells what a team written to twice had said before its %s',
+    'says what happened and how to go on after an %s, and none of the notes before it',
     async (kind, words) => {
       const built = await ready();
       const { runId, ts } = await chatFromSlack(built);
-      slack.write(OWNER, 'and the logout', { threadTs: ts });
-      await vi.waitFor(async () => {
-        expect(await messagesOf(runId)).toHaveLength(2);
-      });
-      await row(runId, 'message', { text: 'Login done' }, 'assistant');
+      await row(runId, 'message', { text: 'Looking' }, 'assistant');
       await row(runId, kind, {});
       await finish(built, runId);
       await said(words);
-      expect(toldIn(ts)).toEqual([
-        'Login done',
-        expect.stringContaining(words) as string,
+      expect(shownIn(ts)).toEqual([
+        expect.stringMatching(new RegExp(`${words}.*Write here to`)) as string,
       ]);
     },
   );
+
+  it('says which message the agent finished without having read', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    slack.write(OWNER, 'and the logout', { threadTs: ts });
+    const given = await vi.waitFor(async () => {
+      const [, second] = await messagesOf(runId);
+      return JSON.parse(second!.payload) as { deliveryId: string };
+    });
+    await row(runId, 'system', { unsentMessages: [given.deliveryId] });
+    await answer(built, runId, 'Login done');
+    await said('Login done');
+    expect((await said('before it read this')).shown).toContain(
+      'and the logout',
+    );
+    slack.write(OWNER, 'thanks', { threadTs: ts });
+    await vi.waitFor(async () => {
+      expect(await messagesOf(runId)).toHaveLength(3);
+    });
+    await answer(built, runId, 'You are welcome');
+    await said('You are welcome');
+    expect(
+      shownIn(ts).filter((shown) => shown.includes('logout')),
+    ).toHaveLength(1);
+  });
 
   it('goes on where it was when Slack asks to wait between two messages of one telling', async () => {
     const built = await ready();
@@ -957,44 +949,31 @@ describe('what is told in Slack', () => {
     await said(second);
     announce(built, chat.runId);
     await quiet();
-    expect(toldIn(chat.ts)).toEqual([first, second]);
+    expect(shownIn(chat.ts)).toEqual([first, second]);
   });
 
-  it('writes on in another message what one has no room for, a single text included', async () => {
+  it('writes on in another message what one has no room for, and cuts nothing', async () => {
     const built = await ready();
     const chat = await chatFromSlack(built);
     const lines = Array.from(
       { length: 700 },
       (_, at) => `line ${at} ${'c'.repeat(40)}`,
-    );
-    const [first, second] = ['a'.repeat(8_000), 'b'.repeat(8_000)] as const;
+    ).join('\n');
     const endless = `${'d'.repeat(11_500)}\n\n\n${'e'.repeat(12_000)} the very end`;
     await works(built, chat, [
-      'write',
-      first,
+      'Looking',
       'tool',
-      second,
-      lines.join('\n'),
-      endless,
-      'All done',
+      `${lines}\n${endless}`,
       'end',
     ]);
-    await said('All done');
-    const told = toldIn(chat.ts);
-    expect(told.slice(0, 2)).toEqual([first, second]);
-    expect(told.join('\n')).toContain(lines.join('\n'));
+    await said('the very end');
+    const told = shownIn(chat.ts);
+    expect(told.join('\n')).toContain(lines);
     expect(told.join('').replaceAll('\n', '')).toContain(
       endless.replaceAll('\n', ''),
     );
     expect(told.every((each) => each.trim() !== '')).toBe(true);
-    expect(told.join()).not.toContain('The rest of the answer is in Geniro');
-  });
-
-  it('says so when the one answer of a team is too long for a message', async () => {
-    const built = await ready();
-    const chat = await chatFromSlack(built);
-    await works(built, chat, ['d'.repeat(12_000), 'end']);
-    await said('The rest of the answer is in Geniro');
+    expect(told.join()).not.toContain('Looking');
   });
 
   it('shows no part of a secret that stands where a text is cut', async () => {
@@ -1003,13 +982,11 @@ describe('what is told in Slack', () => {
     const secret = 'Zq7Wm2Kx9Rt4Vb6Np8Lc';
     registerSecret(secret, 'deploy key');
     await works(built, chat, [
-      'write',
-      `${'d'.repeat(11_490)}${secret}${'e'.repeat(2_000)}`,
-      'All done',
+      `${'d'.repeat(11_490)}${secret}${'e'.repeat(2_000)} the end`,
       'end',
     ]);
-    await said('All done');
-    const told = toldIn(chat.ts).join('');
+    await said('the end');
+    const told = shownIn(chat.ts).join('');
     expect(told).toContain('deploy key redacted');
     expect(told).not.toContain(secret.slice(0, 5));
     expect(told).not.toContain(secret.slice(-5));
@@ -1428,6 +1405,7 @@ describe('when Slack takes no messages', () => {
     const port = new SlackPort(
       new SlackApiClient(baseUrl),
       'T1',
+      'UBOT',
       BOT_TOKEN,
       vi.fn(),
     );

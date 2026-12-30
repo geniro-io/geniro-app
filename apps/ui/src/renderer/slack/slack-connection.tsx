@@ -186,7 +186,7 @@ function OwnerRow({
             ? 'The code ran out before anybody sent it. Get another one.'
             : owner === null
               ? 'Nobody can start an agent yet. Get a code and send it to the bot.'
-              : 'Only you can start and answer agents. Everyone else is ignored.'
+              : 'Only you can start, answer and stop agents. In a channel they read what others write in the thread, as background.'
       }>
       {code !== null ? (
         <>

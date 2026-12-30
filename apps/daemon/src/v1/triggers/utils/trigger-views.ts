@@ -102,6 +102,14 @@ export function maskedView(view: TriggerView): TriggerView {
           })),
         })),
       };
+    case 'progress':
+      return {
+        ...view,
+        steps: view.steps.map((step) => ({
+          ...step,
+          title: redactSecrets(step.title),
+        })),
+      };
     default:
       return { ...view, text: redactSecrets(view.text) };
   }

@@ -771,6 +771,8 @@ export interface ProjectRunStart extends Pick<
   runId?: string;
   title: string;
   prompt: string;
+  /** What the user's row keeps when it must not hold `prompt` itself. */
+  storedPrompt?: string;
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
   startedBy: TaskRunStarter;

@@ -71,15 +71,26 @@ export interface InboundMessage extends TriggerThreadRef {
   source: TriggerSource;
   sender: TriggerSender;
   direct: boolean;
+  /** Written to the bot: a direct message or one that names it. Any other counts only in a conversation it already has. */
+  addressed: boolean;
+  /** The source's id of the event, the same each time it sends it. */
   externalId: string;
+  /** The source's id of the message itself, by which it is marked and its thread is read. */
+  messageId: string;
   text: string;
   /** Files came with it, which are not passed on. */
   hasFiles: boolean;
   sentAt: Date;
 }
 
+/** The source's own Stop, pressed in a conversation. */
+export interface InboundStop extends TriggerThreadRef {
+  source: TriggerSource;
+  sender: TriggerSender;
+}
+
 export type PressAction =
-  | { kind: 'allow' | 'deny' | 'run' | 'skip' }
+  | { kind: 'allow' | 'deny' | 'run' | 'skip' | 'stop' }
   | { kind: 'answer'; picks: readonly (readonly number[])[] };
 
 export interface InboundPress {
@@ -88,8 +99,31 @@ export interface InboundPress {
   placeId: string;
   /** The message the pressed button stands in. */
   messageId: string;
+  /** The conversation itself for `stop`. */
   cardId: string;
   action: PressAction;
+}
+
+/** What a conversation's chat does now, as its source shows it. */
+export type TriggerState = 'working' | 'waiting' | 'idle';
+
+/** On the user's own message: `seen` once Geniro has it, `read` once the agent at work has it. */
+export type TriggerMark = 'seen' | 'read';
+
+export interface ProgressStep {
+  title: string;
+  state: 'open' | 'current' | 'done';
+}
+
+/** A message of the thread that was not written to the chat. Every word of it is somebody else's text. */
+export interface ThreadRemark {
+  messageId: string;
+  /** The source's own id of who wrote it, which nobody can choose. */
+  authorId: string;
+  /** What they call themselves, when the source says it. */
+  authorName: string | null;
+  text: string;
+  files: number;
 }
 
 /** What the source draws; every id in it is one a press brings back. */
@@ -98,7 +132,16 @@ export type TriggerView =
   | { kind: 'answer'; text: string }
   | { kind: 'question'; cardId: string; questions: readonly CardQuestion[] }
   | { kind: 'permission'; cardId: string; toolName: string; request: string }
-  | { kind: 'stale'; cardId: string; text: string };
+  | { kind: 'stale'; cardId: string; text: string }
+  /** `by`: who pressed Stop. */
+  | { kind: 'stopped'; by: string; text: string }
+  /** `state` and `stopId` stand only where the source has no state and no Stop of its own. */
+  | {
+      kind: 'progress';
+      steps: readonly ProgressStep[];
+      state: Exclude<TriggerState, 'idle'> | null;
+      stopId: string | null;
+    };
 
 export class TriggerPostError extends Error {
   constructor(
@@ -136,6 +179,20 @@ export interface TriggerPort {
     messageId: string,
     view: TriggerView,
   ): Promise<void>;
+  remove(thread: TriggerThreadRef, messageId: string): Promise<void>;
+  /** The source's own sign that the chat works, with its own Stop. A refusal means it has none here. */
+  setState(thread: TriggerThreadRef, state: TriggerState): Promise<void>;
+  mark(
+    thread: TriggerThreadRef,
+    messageId: string,
+    mark: TriggerMark,
+    on: boolean,
+  ): Promise<void>;
+  /** What others, and the owner beside the chat, wrote in the thread before `before`, oldest first; none of the bot's own. */
+  remarks(
+    thread: TriggerThreadRef,
+    between: { after: string | null; before: string },
+  ): Promise<ThreadRemark[]>;
 }
 
 /** TWIN PARSER: `onTriggersChanged` in `apps/ui/src/renderer/daemon-client.ts`; it carries nothing. */

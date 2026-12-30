@@ -220,7 +220,7 @@ describe('S1: what waits its turn when Slack is cut off', () => {
 describe('S1: words on their way out', () => {
   it('tells the owner before nothing of what starts once somebody else is the owner', async () => {
     const built = await ready();
-    slack.write(OWNER, 'fix the login');
+    const { ts } = slack.write(OWNER, 'fix the login');
     const { startId } = await dueStart(built);
     const linking = held(built.runs, 'getById');
     const started = built.chats.start(startId, START);
@@ -231,9 +231,10 @@ describe('S1: words on their way out', () => {
       expect((await built.connection.status()).owner?.userId).toBe(STRANGER);
     });
     linking.release();
-    await started;
+    const { runId } = await started;
+    await answer(built, runId, 'Login done');
     await quiet();
-    expect(JSON.stringify(slack.messages)).not.toContain('Working on it');
+    expect(shownIn(ts)).toEqual([]);
   });
 
   it('tries nothing again over the connection of another app', async () => {
@@ -246,6 +247,10 @@ describe('S1: words on their way out', () => {
         throw new TriggerPostError('busy', true, 10);
       }),
       update: vi.fn(),
+      remove: vi.fn(),
+      setState: vi.fn(),
+      mark: vi.fn(),
+      remarks: vi.fn(),
     } as const;
     const next = {
       ...busy,
@@ -436,7 +441,6 @@ describe('S4: one conversation starts one chat', () => {
     await keeping.reached();
     linking.release();
     const { runId } = await started;
-    await said('Working on it');
     keeping.release();
     await vi.waitFor(() => {
       expect(built.sendMessage).toHaveBeenCalledWith(
@@ -481,7 +485,7 @@ describe('S4: one conversation starts one chat', () => {
     let made: string | null = null;
     built.startProjectRun.mockImplementation(async (input) => {
       made = (await seedRun({ id: input.runId, status: 'failed' })).id;
-      await row(made, 'message', { text: input.prompt }, 'user');
+      await row(made, 'message', { text: input.storedPrompt }, 'user');
       await row(made, 'error', { message: 'stopped', interrupted: true });
       return never;
     });
@@ -732,6 +736,7 @@ describe('S8: Geniro stops between an answer and its record', () => {
   it('tells every one of more turns than it reads at once, in order', async () => {
     const built = await ready();
     const { runId, ts } = await chatFromSlack(built);
+    await quiet();
     built.close();
     const em = orm.em.fork();
     const count = 230;
@@ -764,7 +769,7 @@ describe('S8: Geniro stops between an answer and its record', () => {
     await em.nativeUpdate(Run, { id: runId }, { status: 'failed' });
     await restarted(built);
     await said('out of money');
-    expect(shownIn(ts).slice(1)).toEqual([
+    expect(shownIn(ts)).toEqual([
       ...Array.from({ length: count }, (_, index) => `n${index}`),
       expect.stringContaining('out of money'),
     ]);
@@ -838,6 +843,7 @@ describe('N4: two calls Slack holds back at once', () => {
     const port = new SlackPort(
       { post: call, update: call } as unknown as SlackApiClient,
       'T1',
+      'UBOT',
       'xoxb-any',
       () => {},
     );

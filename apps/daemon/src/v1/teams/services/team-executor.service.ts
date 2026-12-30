@@ -685,6 +685,8 @@ export interface StartTeamRunInput {
   cwd: string;
   /** The user's task — seeds every member's prompt. */
   prompt: string;
+  /** What the user's row keeps when it must not hold `prompt` itself. */
+  storedPrompt?: string;
   /** Pictures pasted with the task, for the agents the trigger feeds. */
   images?: SendMessageImage[];
   /**
@@ -894,6 +896,8 @@ interface RunContext {
   cwd: string;
   /** The user's task — seeds every member's prompt. */
   seedPrompt: string;
+  /** {@link StartTeamRunInput.storedPrompt}, when this pass writes the seed row. */
+  storedSeed?: string;
   /** The member this pass starts and a message goes to: the run's lead as the pass begins. */
   lead: string | null;
   /** The run's snapshotted global instructions; every member composes it. */
@@ -3154,6 +3158,7 @@ export class TeamExecutorService
       {
         cwd,
         seedPrompt: input.prompt,
+        storedSeed: input.storedPrompt,
         lead,
         customInstructions: run.customInstructions,
         replyLanguage: run.replyLanguage,
@@ -14956,7 +14961,10 @@ export class TeamExecutorService
           null,
           'message',
           'user',
-          messagePayload({ text: seedPrompt }, run.seedAttachments),
+          messagePayload(
+            { text: seedPrompt, storedText: run.storedSeed },
+            run.seedAttachments,
+          ),
           run.seedMessageId,
         );
       });

@@ -14,6 +14,7 @@ import { ThreadAnswerService } from '../../agents/services/thread-answer.service
 import { cardIdsOf } from '../../agents/utils/answered-cards';
 import { storedCardQuestions } from '../../agents/utils/card-questions';
 import {
+  asArray,
   asRecord,
   asString,
   parseJsonColumn,
@@ -26,6 +27,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TriggerThreadDao } from '../dao/trigger-thread.dao';
 import { TriggerCard } from '../entity/trigger-card.entity';
+import type { TriggerMessage } from '../entity/trigger-message.entity';
 import type { TriggerThread } from '../entity/trigger-thread.entity';
 import {
   type TriggerPort,
@@ -34,6 +36,7 @@ import {
   type TriggerView,
   type WrittenMessage,
 } from '../triggers.types';
+import { everyRow } from '../utils/own-rows';
 import {
   aboutView,
   answerInGeniro,
@@ -45,9 +48,11 @@ import { TriggerPorts } from './trigger-ports.registry';
 import { TriggersService } from './triggers.service';
 
 const TURN_ENDS = ['turn_complete', 'turn_cancelled', 'error'] as const;
-/** How many rows of a kind one statement reads; a longer stretch is read in several. */
-const PAGE = 200;
 const FAILURE_MAX_CHARS = 500;
+const QUOTE_MAX_CHARS = 300;
+export const GO_ON = 'Write here to go on with the same chat.';
+const TRY_AGAIN =
+  'Write here to try again, or open the chat in Geniro to see what happened.';
 export const NO_LONGER_NEEDED = 'No longer waits for an answer.';
 /** Also said when it cannot be told where the user answered. */
 const NOT_SHOWN: TriggerView = {
@@ -94,6 +99,8 @@ interface EndedTurn {
  * the rows, per turn: one the user wrote to in Geniro as well, or whose question
  * they answered there, is theirs alone. What was written here is what this
  * module kept, never what a row says of itself.
+ * A turn is told by its last message alone; what the agent wrote before it
+ * stays in the chat, and each message handed on says so ({@link triggerPrompt}).
  * A message whose answer was lost on the way is written again, so it can stand
  * there twice; none is dropped for that.
  */
@@ -204,6 +211,14 @@ export class TriggerRepliesService {
       await this.saidBetween(thread, runId, thread.repliedSeq),
       thread.askedHere,
     );
+  }
+
+  /** Whether somebody at the source waits for the turn that runs or ran last. */
+  async isAwaited(thread: TriggerThread, runId: string): Promise<boolean> {
+    const said = await this.saidBetween(thread, runId, thread.repliedSeq);
+    return said.length === 0
+      ? thread.askedHere
+      : said.some(({ awaited }) => awaited);
   }
 
   /** The questions a card of the run asks, as they were stored. */
@@ -379,26 +394,36 @@ export class TriggerRepliesService {
       }
       const said = await this.saidBetween(thread, runId, from, end.seq);
       here = askedHere(said, here);
-      const closing = here
-        ? await this.endingView(run, {
-            end,
-            from,
-            newest,
-            asked: said.length > 0,
-          })
-        : said.some(({ awaited }) => awaited)
-          ? NOT_SHOWN
-          : null;
-      const several = said.filter(({ message }) => message).length > 1;
-      const views =
-        here && several
-          ? [
-              ...(await this.allSaid(thread, runId, from, end.seq)),
-              ...(closing?.kind === 'note' ? [closing] : []),
-            ]
+      const stoppedHere =
+        end.kind === 'turn_cancelled' &&
+        ((await this.dao.read(thread.id))?.stoppedBy ?? null) !== null;
+      const closing = stoppedHere
+        ? null
+        : here
+          ? await this.endingView(run, {
+              end,
+              from,
+              newest,
+              asked: said.length > 0,
+            })
+          : said.some(({ awaited }) => awaited)
+            ? NOT_SHOWN
+            : null;
+      const unread =
+        here && end.kind !== 'turn_cancelled'
+          ? await this.unreadSince(thread, runId, from)
+          : [];
+      const views: TriggerView[] = [
+        ...(closing?.kind === 'answer'
+          ? this.partsIn(thread.source, closing.text)
           : closing === null
             ? []
-            : [closing];
+            : [closing]),
+        ...unread.map(({ text }): TriggerView => ({
+          kind: 'note',
+          text: `The agent finished before it read this. Write it again if it still counts: “${redactSecrets(text).slice(0, QUOTE_MAX_CHARS)}”`,
+        })),
+      ];
       for (const [index, view] of views.entries()) {
         const post = (): Promise<WrittenMessage | null> =>
           this.tell(thread.id, view);
@@ -411,10 +436,41 @@ export class TriggerRepliesService {
           return false;
         }
       }
+      for (const { id } of unread) {
+        await this.dao.move(id, 'delivered', 'failed', { reason: 'not read' });
+      }
       from = end.seq;
       await this.dao.change(thread.id, { repliedSeq: from, askedHere: here });
     }
     return true;
+  }
+
+  /** The messages of this thread the agent's turn gave back unread, each told once. */
+  private async unreadSince(
+    { id }: TriggerThread,
+    runId: string,
+    after: number,
+  ): Promise<TriggerMessage[]> {
+    const returned = new Set(
+      (await this.everyRow([{ runId, kind: 'system' }], after)).flatMap(
+        ({ payload }) =>
+          asArray(asRecord(parseJsonColumn(payload))?.unsentMessages),
+      ),
+    );
+    if (returned.size === 0) {
+      return [];
+    }
+    const unread: TriggerMessage[] = [];
+    for (const message of await this.dao.messagesIn('delivered', id)) {
+      const row = await this.items.userMessageByClientId(runId, message.id);
+      if (
+        row !== null &&
+        returned.has(asRecord(parseJsonColumn(row.payload))?.deliveryId)
+      ) {
+        unread.push(message);
+      }
+    }
+    return unread;
   }
 
   /** What the user said to the chat between two rows, answers to its questions included. */
@@ -490,40 +546,15 @@ export class TriggerRepliesService {
       .map(({ requestId }) => requestId);
   }
 
-  /**
-   * Everything the agent said between two rows, in order, in as many messages
-   * as it needs, masked before it is cut into them. A team closes its pass
-   * once, however many messages it took meanwhile, and nothing in the rows says
-   * which words answer which, so none is left out.
-   */
-  private async allSaid(
-    { source }: TriggerThread,
-    runId: string,
-    after: number,
-    before: number,
-  ): Promise<TriggerView[]> {
+  /** One text in as many messages as it needs, masked before it is cut into them. */
+  private partsIn(source: TriggerSource, text: string): TriggerView[] {
     const port = this.ports.of(source);
-    const fits = (part: string): boolean =>
-      port === null || port.fits({ kind: 'answer', text: part });
-    const messages: string[] = [];
-    let text = '';
-    for (const row of await this.everyRow(
-      [{ runId, kind: 'message', role: 'assistant', before }],
-      after,
-    )) {
-      const words = redactSecrets(wordsIn(row));
-      const longer = [text, words].filter((each) => each !== '').join('\n\n');
-      if (words === '' || fits(longer)) {
-        text = longer;
-        continue;
-      }
-      const parts = partsOf(words, fits);
-      messages.push(text, ...parts.slice(0, -1));
-      text = parts.at(-1)!;
-    }
-    return [...messages, text]
-      .filter((each) => each.trim() !== '')
-      .map((each) => ({ kind: 'answer', text: each }));
+    return partsOf(
+      redactSecrets(text),
+      (part) => port === null || port.fits({ kind: 'answer', text: part }),
+    )
+      .filter((part) => part.trim() !== '')
+      .map((part) => ({ kind: 'answer', text: part }));
   }
 
   /** The last thing the agent said between two rows. */
@@ -548,24 +579,11 @@ export class TriggerRepliesService {
     return row === undefined ? undefined : wordsIn(row) || undefined;
   }
 
-  /** Every row of these windows after `after`, in order. */
-  private async everyRow(
+  private everyRow(
     windows: readonly OwnFlowWindow[],
     after: number,
   ): Promise<OwnFlowRow[]> {
-    const rows: OwnFlowRow[] = [];
-    for (const window of windows) {
-      for (let from: number | null = after; from !== null;) {
-        const page: OwnFlowRow[] = await this.items.ownFlowRows(
-          [{ ...window, after: from, oldest: PAGE }],
-          this.em.fork(),
-        );
-        rows.push(...page);
-        from =
-          page.length < PAGE ? null : Math.max(...page.map(({ seq }) => seq));
-      }
-    }
-    return rows.sort((a, b) => a.seq - b.seq);
+    return everyRow(this.items, this.em.fork(), windows, after);
   }
 
   /** Null when there is nothing to tell: a turn nobody wrote to that said nothing. */
@@ -577,7 +595,7 @@ export class TriggerRepliesService {
       return HELD;
     }
     if (end.kind === 'turn_cancelled' || (newest && status === 'cancelled')) {
-      return { kind: 'note', text: 'Stopped in Geniro.' };
+      return { kind: 'note', text: `Stopped in Geniro. ${GO_ON}` };
     }
     if (end.kind === 'error' || (newest && status === 'failed')) {
       const failure = asRecord(parseJsonColumn(end.payload));
@@ -589,8 +607,8 @@ export class TriggerRepliesService {
         kind: 'note',
         text:
           typeof why === 'string' && why.trim() !== ''
-            ? `The agent stopped with an error: ${redactSecrets(why).slice(0, FAILURE_MAX_CHARS)}`
-            : 'The agent stopped with an error. Open the chat in Geniro to see it.',
+            ? `The agent stopped with an error: ${redactSecrets(why).slice(0, FAILURE_MAX_CHARS)}\n${TRY_AGAIN}`
+            : `The agent stopped with an error. ${TRY_AGAIN}`,
       };
     }
     const last = await this.lastWordsBetween(runId, from, end.seq);

@@ -157,7 +157,7 @@ export function TriggerEditor({
               ? `Channels could not be read: ${channels.error}`
               : channels.data === null
                 ? 'Reading the channels…'
-                : 'Only channels the bot was added to are here. In a channel, mention the bot each time.'}
+                : 'Only channels the bot was added to are here. Mention the bot to start; the agent reads the whole thread, others’ messages too.'}
           </p>
         </Field>
         <Field label="Project">

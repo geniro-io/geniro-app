@@ -109,6 +109,7 @@ interface NewRunSpec {
   cwd: string;
   title: string;
   prompt: string;
+  storedPrompt?: string;
   settings: Pick<
     StartTaskRun,
     | 'customInstructions'
@@ -534,6 +535,7 @@ export class TaskRunsService implements OnModuleInit {
       cwd,
       title: input.title,
       prompt: input.prompt,
+      storedPrompt: input.storedPrompt,
       settings: input,
       groupId: await this.groupFor(project, project.folder, target),
       taskInstructions: () => undefined,
@@ -556,7 +558,9 @@ export class TaskRunsService implements OnModuleInit {
     }
     if (target.kind === 'agent') {
       try {
-        await this.chats.sendMessage(run.id, input.prompt);
+        await this.chats.sendMessage(run.id, input.prompt, [], {
+          storedText: input.storedPrompt,
+        });
       } catch (error) {
         await this.discardRun(run.id, target.kind);
         throw error;
@@ -655,6 +659,7 @@ export class TaskRunsService implements OnModuleInit {
       return this.executor.startRunBySlug(target.teamSlug, {
         ...common,
         prompt: spec.prompt,
+        storedPrompt: spec.storedPrompt,
         taskInstructions: spec.taskInstructions('team'),
         membersInAuto: 'taskId' in spec.owner,
       });
@@ -663,6 +668,7 @@ export class TaskRunsService implements OnModuleInit {
       return this.executor.startAgentRun(target.agentId, {
         ...common,
         prompt: spec.prompt,
+        storedPrompt: spec.storedPrompt,
         taskInstructions: spec.taskInstructions('team'),
         membersInAuto: 'taskId' in spec.owner,
         startedUnattended:
@@ -672,7 +678,7 @@ export class TaskRunsService implements OnModuleInit {
     return this.chats.createChat({
       ...common,
       agentKind: target.agentKind,
-      firstMessage: spec.prompt,
+      firstMessage: spec.storedPrompt ?? spec.prompt,
       model: target.model ?? undefined,
       effort: target.effort ?? undefined,
       contextWindow: target.contextWindow ?? undefined,

@@ -51,6 +51,7 @@ import { TriggerChatsService } from '../../triggers/services/trigger-chats.servi
 import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import { TriggerGate } from '../../triggers/services/trigger-gate';
 import { TriggerPorts } from '../../triggers/services/trigger-ports.registry';
+import { TriggerPresenceService } from '../../triggers/services/trigger-presence.service';
 import { TriggerRepliesService } from '../../triggers/services/trigger-replies.service';
 import { TriggerSendersService } from '../../triggers/services/trigger-senders.service';
 import { TriggersService } from '../../triggers/services/triggers.service';
@@ -167,10 +168,24 @@ export function daemon(profileId = PROFILE) {
     triggers,
     gate,
   );
+  const presence = new TriggerPresenceService(
+    em,
+    threads,
+    ports,
+    runs,
+    items,
+    approvals,
+    replies,
+  );
 
   const startProjectRun = vi.fn(async (input: ProjectRunStart) => {
     const run = await seedRun({ id: input.runId });
-    await row(run.id, 'message', { text: input.prompt }, 'user');
+    await row(
+      run.id,
+      'message',
+      { text: input.storedPrompt ?? input.prompt },
+      'user',
+    );
     return { runId: run.id };
   });
   const take = async (
@@ -178,15 +193,30 @@ export function daemon(profileId = PROFILE) {
     text: string,
     clientMessageId: string | undefined,
   ): Promise<void> => {
+    const joins = (await runs.getById(runId, em.fork()))?.status === 'running';
     await orm.em.fork().nativeUpdate(Run, { id: runId }, { status: 'running' });
-    await row(runId, 'message', { text, clientMessageId }, 'user');
+    await row(
+      runId,
+      'message',
+      {
+        text,
+        clientMessageId,
+        ...(joins ? { deliveryId: `d-${clientMessageId}` } : {}),
+      },
+      'user',
+    );
   };
   /** What reached the team. */
   const sendMessage = vi.fn(
     async (
       runId: string,
       text: string,
-      extras: { clientMessageId?: string; ownTurn?: boolean } = {},
+      extras: {
+        clientMessageId?: string;
+        ownTurn?: boolean;
+        /** What the agent is given for it. */
+        prompt?: string;
+      } = {},
     ) => {
       const kept = await items.userMessageByClientId(
         runId,
@@ -202,6 +232,12 @@ export function daemon(profileId = PROFILE) {
       await take(runId, text, extras.clientMessageId);
     },
   );
+  const cancel = vi.fn(async (runId: string) => {
+    await row(runId, 'turn_cancelled', {});
+    await em.fork().nativeUpdate(Run, { id: runId }, { status: 'cancelled' });
+    bus.publishRunStatus({ runId, status: 'cancelled' } as never);
+    return { cancelled: true };
+  });
   const resolveWith = (
     runId: string,
     requestId: string,
@@ -222,14 +258,17 @@ export function daemon(profileId = PROFILE) {
     ports,
     gate,
     replies,
+    presence,
     projects,
     runs,
     items,
     { startProjectRun } as unknown as TaskRunsService,
     { noteInfo: async () => undefined } as unknown as ChatService,
     {
-      sendMessage: (runId: string, text: string, ...rest: unknown[]) =>
-        sendMessage(runId, text, {
+      cancel,
+      sendMessage: (runId: string, prompt: string, ...rest: unknown[]) =>
+        sendMessage(runId, rest[3] as string, {
+          prompt,
           clientMessageId: rest[1] as string,
           ownTurn: rest[9] as boolean | undefined,
         }),
@@ -270,6 +309,7 @@ export function daemon(profileId = PROFILE) {
     owners,
     startProjectRun,
     sendMessage,
+    cancel,
     ports,
     threads,
     runs,
@@ -279,6 +319,7 @@ export function daemon(profileId = PROFILE) {
     close: () => {
       connection.onModuleDestroy();
       chats.onModuleDestroy();
+      presence.onModuleDestroy();
     },
   };
   daemons.push(built);
@@ -352,7 +393,9 @@ export async function chatFromSlack(built: Daemon) {
   const { ts } = slack.write(OWNER, 'fix the login');
   const start = await dueStart(built);
   const { runId } = await built.chats.start(start.startId, START);
-  await said('Working on it in Shop');
+  await vi.waitFor(() => {
+    expect(slack.statuses.get(ts)?.at(-1)).toBe('processing');
+  });
   return { runId, ts, startId: start.startId };
 }
 

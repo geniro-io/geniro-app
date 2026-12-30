@@ -1010,3 +1010,10 @@ The card drafts listed 42 unclear or contradictory points. Twelve were put to th
 - Shared pieces go token -> primitive (`components/ui/`) -> shared component (`components/`) -> screen; every shared component has a story.
 - The phone layout is the same renderer below `sm`, served over the LAN gateway (plain http, no secure-context APIs).
 - User-facing changes update the feature's page under `docs/features/` and add a changelog fragment.
+
+### Follow-up 2026-12-30 — a task opens as a page (user decision)
+
+The owner asked for a task to open as its own page, as in Linear, and saw a popup because an older choice made it so. It replaces "The popup stays" of 2026-12-26 in part:
+
+- **The popup stays, as a switch.** **Open in a popup** is a switch in **Display**, over **Task instructions…**, drawn like the filter's **What needs me**; it left the task's ⋯ menu. It is off for everyone, the choice kept before it moved included, and a phone has neither the switch nor the popup.
+- **A task has an address**, `#/tasks/<project>/<task>` (and `#/initiatives/<project>/<initiative>`): a reload keeps it open, a link to it opens it, and an address of a card that is gone says "This task no longer exists" with the way back.

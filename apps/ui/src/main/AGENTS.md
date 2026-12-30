@@ -5,7 +5,7 @@ The Electron main process (`apps/ui/src/main/`): IPC, git and worktrees, daemon 
 ## IPC and windows
 
 - The renderer is the untrusted side: every IPC argument is validated against its zod schema (`ipc-schemas.ts`) before main acts on it.
-- Every channel declares a `RemotePolicy` in `ipc-registry.ts`: `ALLOW_REMOTELY`, `allowRemotelyRedacted`, `allowRemotelyExceptFields` or `denyRemotely`. Use allow only for a handler that never reads its event: the remote bridge hands it a Proxy that throws on any read. A channel that takes a folder is never plain `ALLOW_REMOTELY`: its `refuseRemoteArgs` asks whose folder it is (`network-constraints.md` → _LAN gateway_).
+- Every channel declares a `RemotePolicy` in `ipc-registry.ts`: `ALLOW_REMOTELY`, `allowRemotelyRedacted`, `allowRemotelyExceptFields` or `denyRemotely`. Use allow only for a handler that never reads its event: the remote bridge hands it a Proxy that throws on any read. A channel that takes a folder and is not denied asks whose folder it is, in `refuseRemoteArgs` or in its handler (`network-constraints.md` → _LAN gateway_).
 - `shared/contracts.ts` holds Electron-internal contracts, never a daemon wire type. The one exception is `ShareDestination`, a twin of the daemon's `ShareDestinationSchema`.
 - `main/agents/` holds one descriptor per CLI, and no other main file names a CLI; the daemon's twin is that CLI's `AdapterConfig`.
 - Every show, restore and focus of a window goes through `headless.ts`. `toggleDevTools` and `closeWindow` act on `event.sender` only. `navigation-policy.ts` keeps the top frame on the renderer document (`URL.origin` is `null` for every `file:` URL).

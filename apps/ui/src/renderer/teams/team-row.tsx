@@ -233,17 +233,19 @@ export const TeamRow = memo(function TeamRow({
       {...row}
       className="group/row min-h-[40px] min-w-0 justify-center rounded-control p-0 is-hover:bg-accent/55"
       contentClassName={cn(
-        'grid grid-cols-[minmax(240px,3fr)_minmax(0,8fr)_minmax(128px,auto)_28px] items-center gap-x-[16px] pr-[6px] text-[13px]',
+        'grid grid-cols-[minmax(240px,5fr)_minmax(0,16fr)_28px] items-center gap-x-[16px] pr-[6px] text-[13px]',
         indented ? 'pl-[34px]' : 'pl-[12px]',
       )}>
       <span className="flex min-w-0 items-center gap-[10px]">{title}</span>
-      <span
-        data-slot="team-row-words"
-        title={words.text}
-        className={cn('min-w-0 truncate', wordsClass)}>
-        {words.text}
+      <span className="flex min-w-0 items-center gap-[16px]">
+        <span
+          data-slot="team-row-words"
+          title={words.text}
+          className={cn('min-w-0 flex-1 truncate', wordsClass)}>
+          {words.text}
+        </span>
+        {setup}
       </span>
-      <span className="flex justify-end">{setup}</span>
       <span className="flex opacity-0 transition-opacity duration-fast ease-standard group-focus-within/row:opacity-100 group-hover/row:opacity-100">
         <TeamDeleteMenu
           label={`Actions for ${entry.name}`}

@@ -207,7 +207,8 @@ export const TaskRow = memo(function TaskRow({
       }
       onDragEnd={onDragEnd}
       className={cn(
-        'flex h-[40px] w-full min-w-0 cursor-pointer items-center gap-[10px] px-[16px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55',
+        'flex h-[40px] w-full min-w-0 cursor-pointer items-center gap-[10px] rounded-control pr-[12px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55',
+        by === 'none' ? 'pl-[12px]' : 'pl-[34px]',
         selected && 'bg-accent',
         dragging && 'opacity-40',
       )}>

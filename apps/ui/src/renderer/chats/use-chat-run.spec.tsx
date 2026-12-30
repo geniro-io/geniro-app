@@ -1156,7 +1156,7 @@ describe('useChatRun', () => {
       });
 
       expect(harness.drain).toHaveBeenCalledTimes(1);
-      expect(harness.drain).toHaveBeenCalledWith('r1');
+      expect(harness.drain).toHaveBeenCalledWith('r1', true);
     });
   });
 
@@ -2776,7 +2776,7 @@ describe('useChatRun', () => {
 
     await open(harness, 'r1');
 
-    expect(harness.drain).toHaveBeenCalledWith('r1');
+    expect(harness.drain).toHaveBeenCalledWith('r1', true);
   });
 
   it('keeps the queue of a run still mid-reply on opening it, whatever background work is out', async () => {
@@ -3074,7 +3074,7 @@ describe('useChatRun', () => {
     });
 
     expect(harness.state().streaming).toBe(false);
-    expect(harness.drain).toHaveBeenCalledWith('r1');
+    expect(harness.drain).toHaveBeenCalledWith('r1', true);
   });
 
   it('shows a turn this window did NOT send as working the moment it starts', async () => {
@@ -6202,7 +6202,7 @@ describe('a window that grows while it is open', () => {
       expect(seqs(harness)).toEqual([5, 6]);
       expect(harness.state().streaming).toBe(false);
       expect(harness.drain).toHaveBeenCalledTimes(1);
-      expect(harness.drain).toHaveBeenCalledWith('r1');
+      expect(harness.drain).toHaveBeenCalledWith('r1', true);
     });
 
     it('refreshes every whole-run reading when rows were skipped', async () => {
@@ -7574,7 +7574,7 @@ describe('opening a chat with its page read ahead of the room join', () => {
 
     expect(harness.state().streaming).toBe(false);
     expect(harness.drain).toHaveBeenCalledTimes(1);
-    expect(harness.drain).toHaveBeenCalledWith('r1');
+    expect(harness.drain).toHaveBeenCalledWith('r1', true);
   });
 
   it('releases the queue when the page ends the turn its listed row still runs', async () => {

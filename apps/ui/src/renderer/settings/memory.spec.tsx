@@ -2622,7 +2622,7 @@ describe('Memory duplicates and contradictions', () => {
     });
     api.checkMemoryReviewPairs.mockRejectedValueOnce(
       new Error(
-        'daemon POST /v1/memories/review/check failed (503): the CLI did not answer',
+        'daemon POST /v1/memories/review/check failed (503): {"message":"the CLI did not answer"}',
       ),
     );
     await openChecks(api);

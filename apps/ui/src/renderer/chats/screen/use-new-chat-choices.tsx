@@ -78,9 +78,11 @@ export function useNewChatChoices({
   const [target, setTarget] = useState<string>(CLI_KINDS[0]!);
   // The team library is editable on the Teams page while this tab stays
   // mounted (hidden), so it is read every time the tab becomes visible.
-  const { teams, loaded: teamsLoaded } = useTeamLibrary(teamApi, {
-    enabled: active,
-  });
+  const {
+    teams,
+    fullNames: fullTeamNames,
+    loaded: teamsLoaded,
+  } = useTeamLibrary(teamApi, { enabled: active });
   // The "continue a session" picker. Its agent is its OWN — someone looking for
   // an old cursor thread should not have to change what the composer is
   // pointed at first, and picking one sets the composer from the session
@@ -258,6 +260,7 @@ export function useNewChatChoices({
     savedAgentId,
     teamsLoaded,
     teams,
+    fullTeamNames,
     savedAgent,
     setTarget,
     setAgentPicks,

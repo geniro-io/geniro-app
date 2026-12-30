@@ -1141,6 +1141,16 @@ export class RunWaterfallDto extends createZodDto(RunWaterfallWireSchema) {}
 
 /** What a run has running right now — see `RunProcessesWireSchema`. */
 export class RunProcessesDto extends createZodDto(RunProcessesWireSchema) {}
+export class ReadRunProcessesQueryDto extends createZodDto(
+  z.object({
+    fresh: z
+      .stringbool()
+      .optional()
+      .describe(
+        'true reads the process table anew, with where each process runs; without it a reading a few seconds old may be served',
+      ),
+  }),
+) {}
 
 export class StopDetachedProcessesDto extends createZodDto(
   StopDetachedProcessesSchema,

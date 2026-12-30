@@ -147,6 +147,18 @@ describe('processName', () => {
     ).toBe('node');
   });
 
+  it.each(['node -pe', 'node --eval=', 'perl -ne', 'perl -e'])(
+    'names `%s` after the interpreter, never after a word of its code',
+    (command) => {
+      expect(
+        processName({ args: `${command}send hunter2 now`, comm: null }),
+      ).toBe(command.split(' ')[0]);
+      expect(
+        processName({ args: `${command} send hunter2 now`, comm: null }),
+      ).toBe(command.split(' ')[0]);
+    },
+  );
+
   it('a shell is a shell', () => {
     expect(
       processName({ args: '/bin/zsh -c sleep 300', comm: '/bin/zsh' }),

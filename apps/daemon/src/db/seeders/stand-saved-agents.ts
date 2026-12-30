@@ -32,6 +32,13 @@ import {
 const PROJECTS = [
   { key: 'acme-web', name: 'acme-web', taskKey: 'WEB', team: 'dev-team-web' },
   { key: 'acme-api', name: 'acme-api', taskKey: 'API', team: 'dev-team-api' },
+  { key: 'acme-ios', name: 'acme-ios', taskKey: 'IOS', team: 'dev-team-ios' },
+  {
+    key: 'acme-docs',
+    name: 'Handbook of the acme platform team',
+    taskKey: 'DOC',
+    team: 'dev-team-docs',
+  },
 ] as const;
 
 const auto: ApprovalMode = 'auto';
@@ -210,9 +217,16 @@ function ownTeams(api: string): Record<string, OwnTeamDefinition> {
 }
 
 function basedTeams(
-  web: string,
-  api: string,
+  [web, api, ios, docs]: readonly string[],
+  accountIn: (name: string) => string,
 ): Record<string, BasedTeamDefinition> {
+  const ownAccount = {
+    settings: { configDir: accountIn('client') },
+    pool: [
+      { agent: AgentKind.Claude, configDir: accountIn('reserve') },
+      { agent: AgentKind.Codex, model: 'gpt-5.5' },
+    ],
+  };
   return {
     'dev-team-web': {
       name: 'Dev Team · acme-web',
@@ -227,6 +241,45 @@ function basedTeams(
           },
         },
       },
+    },
+    'dev-team-ios': {
+      name: 'Dev Team · acme-ios',
+      project: ios,
+      basedOn: 'dev-team',
+      changes: {
+        members: {
+          ada: ownAccount,
+          linus: ownAccount,
+          grace: ownAccount,
+          margaret: {
+            settings: {
+              agent: AgentKind.Claude,
+              model: 'claude-sonnet-5-6',
+              effort: 'low',
+            },
+          },
+        },
+        blocksOff: ['delivery'],
+        instructionBlocks: [
+          'Build on a simulator first',
+          'Screenshots of every size the App Store asks for',
+          'Localised strings',
+          'Release notes for testers',
+          'Accessibility labels',
+          'Crash reports',
+        ].map((title, at) => ({
+          id: `ios-${at + 1}`,
+          title,
+          text: `${title}: follow the checklist in the repository.`,
+          audience: at % 2 === 0 ? ('everyone' as const) : ['ada', 'linus'],
+        })),
+      },
+    },
+    'dev-team-docs': {
+      name: 'Night editors',
+      project: docs,
+      basedOn: 'dev-team',
+      changes: {},
     },
     'dev-team-api': {
       name: 'Dev Team · acme-api',
@@ -280,7 +333,7 @@ const CARDS: readonly BoardCard[] = [
 ];
 
 /**
- * Agents, teams made of them and two projects each running on a team of its
+ * Agents, teams made of them and four projects each running on a team of its
  * own based on the shared one, with cards and run configurations that name them.
  */
 export function writeSavedAgents(
@@ -288,7 +341,7 @@ export function writeSavedAgents(
   _cwd: string,
   userDataDir: string,
 ): void {
-  const [web, api] = PROJECTS.map(({ key, name, taskKey, team }) =>
+  const projects = PROJECTS.map(({ key, name, taskKey, team }) =>
     writeBoardProject(
       em,
       {
@@ -303,6 +356,7 @@ export function writeSavedAgents(
       new Date(),
     ),
   );
+  const [web, api] = projects;
   for (const card of CARDS) {
     writeBoardCard(em, web!, card, new Date());
   }
@@ -315,12 +369,20 @@ export function writeSavedAgents(
       serializeAgentYaml(agent),
     );
   }
+  for (const account of ['client', 'reserve']) {
+    mkdirSync(join(userDataDir, 'accounts', account), { recursive: true });
+  }
   const teams = join(userDataDir, 'teams');
   mkdirSync(teams, { recursive: true });
   for (const [slug, team] of Object.entries(ownTeams(api!.id))) {
     writeFileSync(join(teams, `${slug}.team.yaml`), serializeOwnTeam(team));
   }
-  for (const [slug, team] of Object.entries(basedTeams(web!.id, api!.id))) {
+  for (const [slug, team] of Object.entries(
+    basedTeams(
+      projects.map(({ id }) => id),
+      (name) => join(userDataDir, 'accounts', name),
+    ),
+  )) {
     writeFileSync(join(teams, `${slug}.team.yaml`), serializeBasedTeam(team));
   }
 

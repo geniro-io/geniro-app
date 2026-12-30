@@ -56,6 +56,9 @@ export const LOST_ANSWER_RESENDS = 2;
  */
 export type SendAnswer = 'no-turn' | void;
 
+/** The daemon's refusal of a message whose id it took with other words. */
+export const FIRST_WORDING_SENT = 'CLIENT_MESSAGE_ID_CONFLICT';
+
 /** How a Send now that took the head over from a sleeping drain ended. */
 type SteerEnd = 'sent' | 'no-turn' | 'held' | 'failed';
 
@@ -80,15 +83,26 @@ function busyRetryDelay(
   );
 }
 
-/** Send, and send again under the same id while the daemon's answer is lost. */
+/**
+ * Send, and send again under the same id while the daemon's answer is lost.
+ * `taken` answers for the daemon once the thread itself shows the message.
+ */
 export async function sendSurvivingLostAnswers<T>(
   send: (resends: number) => Promise<T>,
+  taken: () => { answer: T } | null = () => null,
 ): Promise<T> {
   for (let resends = 0; ; resends += 1) {
     try {
       return await send(resends);
     } catch (err) {
-      if (!daemonAnswerLost(err) || resends >= LOST_ANSWER_RESENDS) {
+      if (!daemonAnswerLost(err)) {
+        throw err;
+      }
+      const known = taken();
+      if (known !== null) {
+        return known.answer;
+      }
+      if (resends >= LOST_ANSWER_RESENDS) {
         throw err;
       }
     }
@@ -120,6 +134,8 @@ export interface MessageQueueHandlers {
   ) => Promise<SendAnswer>;
   /** The run's status as the daemon says it now, null when it cannot. */
   statusOnDaemon?: (runId: string) => Promise<RunDto['status'] | null>;
+  /** The words the open thread holds under this id, or null when it has no such message. */
+  threadText?: (clientMessageId: string) => string | null;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
   /** Takes back the words of a resend refused for good, which no row of the thread holds. */
@@ -360,6 +376,45 @@ export function useMessageQueue({
     setQueues(without);
   }, []);
 
+  /**
+   * The daemon has this row's message as `sentText`: the row leaves the queue.
+   * One rewritten since stays as a message of its own, for the user to send.
+   */
+  const settleSent = useLatestCallback(
+    (
+      runId: string,
+      id: string,
+      sentText: string | null,
+      lostImages?: number,
+    ): void => {
+      const fresh = { id: randomId(), clientMessageId: randomId() };
+      const settle = (
+        prev: Record<string, QueuedMessage[]>,
+      ): Record<string, QueuedMessage[]> => ({
+        ...prev,
+        [runId]: (prev[runId] ?? []).flatMap((queued) => {
+          if (queued.id !== id) {
+            return [queued];
+          }
+          return queued.text === sentText
+            ? []
+            : [
+                {
+                  ...fresh,
+                  text: queued.text,
+                  images: queued.images,
+                  lostImages: lostImages ?? queued.lostImages,
+                  firstSent: true as const,
+                },
+              ];
+        }),
+      });
+      queuesRef.current = settle(queuesRef.current);
+      setQueues(settle);
+    },
+    [],
+  );
+
   /** A resend refused for good leaves the queue; true when `err` was that. */
   const dropRefused = useLatestCallback(
     (runId: string, message: QueuedMessage, err: unknown): boolean => {
@@ -387,7 +442,7 @@ export function useMessageQueue({
         ...prev,
         [runId]: [...(prev[runId] ?? []), sent],
       }));
-      takeOut(runId, sent.id);
+      settleSent(runId, sent.id, sent.text);
       await handlersRef.current.whenShown(runId);
       flushSync(() => {
         setArriving(withoutMessage(runId, sent.id));
@@ -565,6 +620,22 @@ export function useMessageQueue({
   /** Runs whose turn end was heard while a message of theirs was being sent. */
   const endedMidSendRef = useRef<Set<string>>(new Set());
 
+  const threadText = useLatestCallback(
+    (message: QueuedMessage): string | null =>
+      handlersRef.current.threadText?.(message.clientMessageId ?? message.id) ??
+      null,
+    [],
+  );
+
+  /** The message the queue sends next: never one the open thread already shows, whose row only waits for its editor. */
+  const nextOf = useLatestCallback(
+    (runId: string): QueuedMessage | undefined =>
+      queuesRef.current[runId]?.find(
+        (queued) => goesByItself(queued) && threadText(queued) === null,
+      ),
+    [threadText],
+  );
+
   /**
    * After a send whose turn end may be behind it: a repeat of a message the
    * daemon had already run, or an end heard before the send was answered. No
@@ -573,9 +644,7 @@ export function useMessageQueue({
    */
   const goOnIfSettled = useLatestCallback(
     async (runId: string): Promise<void> => {
-      const nextId = (): string | undefined =>
-        queuesRef.current[runId]?.find(goesByItself)?.id;
-      const next = nextId();
+      const next = nextOf(runId)?.id;
       if (next === undefined) {
         return;
       }
@@ -585,23 +654,61 @@ export function useMessageQueue({
         status !== null &&
         status !== 'running' &&
         (settleReleasesQueue(status) || owedAfterStop(runId)) &&
-        nextId() === next
+        nextOf(runId)?.id === next
       ) {
         void drain(runId);
       }
     },
-    [owedAfterStop],
+    [owedAfterStop, nextOf],
   );
 
-  /** Send this run's next queued message after a settled turn. One message per
-   *  settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}. */
+  /** The row whose words are being rewritten in the strip right now. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  /**
+   * Rows whose message the open thread already shows leave the queue: the
+   * daemon took them and every answer that said so was lost. Whether any did.
+   * One being rewritten stays until its editor closes.
+   */
+  const leaveShown = useLatestCallback(
+    (runId: string): boolean => {
+      const shown = (queuesRef.current[runId] ?? []).filter(
+        (queued) =>
+          queued.id !== editingId &&
+          !flightRef.current.has(queued.id) &&
+          threadText(queued) !== null,
+      );
+      for (const queued of shown) {
+        settleSent(runId, queued.id, threadText(queued));
+        clearSteerOutcome(queued.id);
+      }
+      if (shown.length > 0) {
+        void goOnIfSettled(runId);
+      }
+      return shown.length > 0;
+    },
+    [threadText, settleSent, clearSteerOutcome, goOnIfSettled, editingId],
+  );
+
+  /**
+   * Send this run's next queued message after a settled turn. One message per
+   * settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}.
+   * `afterReplay`: a queued message the read rows show may have a turn running.
+   */
   const drain = useLatestCallback(
-    async (runId: string): Promise<void> => {
+    async (runId: string, afterReplay = false): Promise<void> => {
       retireRefusals(
         (queuesRef.current[runId] ?? []).map((queued) => queued.id),
       );
-      const next = (queuesRef.current[runId] ?? []).find(goesByItself);
+      const next = nextOf(runId);
       if (next === undefined) {
+        return;
+      }
+      if (
+        afterReplay &&
+        queuesRef.current[runId]?.some((queued) => threadText(queued) !== null)
+      ) {
+        void goOnIfSettled(runId);
         return;
       }
       if (drainingRef.current.has(runId) || flightRef.current.has(next.id)) {
@@ -643,6 +750,11 @@ export function useMessageQueue({
           if (current === undefined) {
             return;
           }
+          if (threadText(current) !== null) {
+            sent = true;
+            repeated = true;
+            return;
+          }
           const signInChanges = signInChangesRef.current;
           try {
             sendingRef.current = { ...sendingRef.current, [runId]: current.id };
@@ -652,19 +764,26 @@ export function useMessageQueue({
             let taken = false;
             try {
               repeated = current.answerLost === true;
-              const answer = await sendSurvivingLostAnswers((again) => {
-                repeated ||= again > 0;
-                return handlersRef.current.send(
-                  runId,
-                  current.text,
-                  current.images,
-                  current.clientMessageId ?? current.id,
-                  { waitForAnswer: true },
-                  current.pressTrace,
-                  current.resends,
-                  repeated,
-                );
-              });
+              const answer = await sendSurvivingLostAnswers(
+                (again) => {
+                  repeated ||= again > 0;
+                  return handlersRef.current.send(
+                    runId,
+                    current.text,
+                    current.images,
+                    current.clientMessageId ?? current.id,
+                    { waitForAnswer: true },
+                    current.pressTrace,
+                    current.resends,
+                    repeated,
+                  );
+                },
+                () => {
+                  const holds = threadText(current) === current.text;
+                  repeated ||= holds;
+                  return holds ? { answer: undefined } : null;
+                },
+              );
               sent = true;
               taken = true;
               drainsOn = answer === 'no-turn';
@@ -677,6 +796,13 @@ export function useMessageQueue({
             void handOver(runId, current);
             return;
           } catch (err) {
+            if (daemonErrorCode(err) === FIRST_WORDING_SENT) {
+              settleSent(runId, current.id, null);
+              handlersRef.current.onHeldForAnswer(runId);
+              sent = true;
+              repeated = true;
+              return;
+            }
             // Sent now it would retire the card the user has yet to answer. The
             // answer's own turn fires this drain again when it ends.
             if (daemonErrorCode(err) === 'RUN_AWAITS_ANSWER') {
@@ -772,6 +898,8 @@ export function useMessageQueue({
       handOver,
       markAnswerLost,
       goOnIfSettled,
+      nextOf,
+      threadText,
     ],
   );
 
@@ -799,13 +927,18 @@ export function useMessageQueue({
     }
   }, [drain]);
 
-  /** Rewrite a queued message before it goes out. Text only — an attachment
-   *  cannot be re-pasted into a one-line field. */
+  /**
+   * Rewrite a queued message before it goes out. Text only — an attachment
+   * cannot be re-pasted into a one-line field. One the daemon may have taken
+   * already keeps its id, so the daemon takes the new words only if it never
+   * took the first ones.
+   */
   const edit = useLatestCallback((id: string, text: string): void => {
     const runId = handlersRef.current.activeRunId();
     if (!runId) {
       return;
     }
+    const fresh = randomId();
     setQueues((prev) => ({
       ...prev,
       [runId]: (prev[runId] ?? []).map((message) =>
@@ -813,8 +946,10 @@ export function useMessageQueue({
           ? {
               ...message,
               text,
-              clientMessageId: randomId(),
-              answerLost: false,
+              ...(message.answerLost === true ||
+              flightRef.current.has(message.id)
+                ? {}
+                : { clientMessageId: fresh }),
             }
           : message,
       ),
@@ -898,15 +1033,15 @@ export function useMessageQueue({
     });
   }, []);
 
-  /** The user sent this row without the pictures it lost: from here on it is an ordinary message. */
-  const sendWithoutLost = useLatestCallback(
+  /** The user sent this row as it stands, without the pictures it lost or after its first wording: from here on it is an ordinary message. */
+  const sendAsItStands = useLatestCallback(
     (runId: string, id: string): void => {
       const settle = (
         prev: Record<string, QueuedMessage[]>,
       ): Record<string, QueuedMessage[]> => ({
         ...prev,
         [runId]: (prev[runId] ?? []).map((queued) => {
-          const { lostImages: _lost, ...rest } = queued;
+          const { lostImages: _lost, firstSent: _first, ...rest } = queued;
           return queued.id === id ? rest : queued;
         }),
       });
@@ -940,18 +1075,15 @@ export function useMessageQueue({
       ) {
         return;
       }
-      const { lostImages, ...message } = pressed;
-      if (lostImages !== undefined) {
-        sendWithoutLost(runId, id);
+      const { lostImages: _lost, firstSent: _first, ...message } = pressed;
+      if (!goesByItself(pressed)) {
+        sendAsItStands(runId, id);
       }
       // The drain may already be sending this exact message — the head stays in
       // the queue while in flight — so a press would POST it twice. Asleep
       // between rechecks, the drain hands the head over instead.
       const handover: { end?: (end: SteerEnd) => void } = {};
-      if (
-        drainingRef.current.has(runId) &&
-        queue.find(goesByItself)?.id === id
-      ) {
+      if (drainingRef.current.has(runId) && sendingRef.current[runId] === id) {
         const sleep = drainSleepsRef.current.get(runId);
         if (sleep?.id !== id || sleep.takenOver !== null) {
           setSteerOutcome(id, { state: 'sending' });
@@ -973,19 +1105,26 @@ export function useMessageQueue({
         let taken = false;
         try {
           repeated = message.answerLost === true;
-          const answer = await sendSurvivingLostAnswers((again) => {
-            repeated ||= again > 0;
-            return handlersRef.current.send(
-              runId,
-              message.text,
-              message.images,
-              message.clientMessageId ?? message.id,
-              { backgroundWork },
-              message.pressTrace,
-              message.resends,
-              repeated,
-            );
-          });
+          const answer = await sendSurvivingLostAnswers(
+            (again) => {
+              repeated ||= again > 0;
+              return handlersRef.current.send(
+                runId,
+                message.text,
+                message.images,
+                message.clientMessageId ?? message.id,
+                { backgroundWork },
+                message.pressTrace,
+                message.resends,
+                repeated,
+              );
+            },
+            () => {
+              const holds = threadText(message) === message.text;
+              repeated ||= holds;
+              return holds ? { answer: undefined } : null;
+            },
+          );
           taken = true;
           end = answer === 'no-turn' ? answer : 'sent';
         } finally {
@@ -1000,6 +1139,14 @@ export function useMessageQueue({
           void drain(runId);
         }
       } catch (err) {
+        if (daemonErrorCode(err) === FIRST_WORDING_SENT) {
+          settleSent(runId, id, null, pressed.lostImages);
+          clearSteerOutcome(id);
+          handlersRef.current.onHeldForAnswer(runId);
+          end = 'sent';
+          repeated = true;
+          return;
+        }
         if (daemonAnswerLost(err)) {
           markAnswerLost(runId, id);
         }
@@ -1128,6 +1275,9 @@ export function useMessageQueue({
     enqueue,
     drain,
     cardClosed,
+    leaveShown,
+    editingId,
+    setEditingId,
     edit,
     remove,
     forgetRun,

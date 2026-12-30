@@ -13,15 +13,24 @@ export interface SentDraft {
 export interface SendAttempt extends SentDraft {
   id: string;
   pressedAt: string;
+  /** It was changed after a press that may have been taken, and goes out again under that press's id. */
+  rewritten?: true;
 }
 
 /**
  * The id each box's unconfirmed send goes out under. The same content sent
  * again from that box keeps its id and its first press, so what the daemon took
- * before its answer was lost is answered again, never run twice.
+ * before its answer was lost is answered again, never run twice. A Retry
+ * (`again`) keeps the id over changed content too, so the daemon can say that
+ * it took the first version.
  */
 export interface SendAttempts {
-  next(box: string, draft: SentDraft, terms?: unknown): SendAttempt;
+  next(
+    box: string,
+    draft: SentDraft,
+    terms?: unknown,
+    again?: boolean,
+  ): SendAttempt;
   /** The box's unconfirmed send, or null. */
   of(box: string): SendAttempt | null;
   /** Whether an earlier press under this id went out, so the daemon may have run it already. */
@@ -68,20 +77,28 @@ export function createSendAttempts(store?: AttemptStore): SendAttempts {
     store?.write(box, null);
   };
   return {
-    next(box, draft, terms = null) {
+    next(box, draft, terms = null, again = false) {
       const content = JSON.stringify([draft.text, draft.sentKeys, terms]);
       const last = held.get(box);
       const attempt =
         last?.content === content
           ? { ...last, ...draft, presses: last.presses + 1 }
-          : {
-              ...draft,
-              content,
-              unanswered: false,
-              presses: 1,
-              id: randomId(),
-              pressedAt: new Date().toISOString(),
-            };
+          : again && last !== undefined
+            ? {
+                ...last,
+                ...draft,
+                content,
+                presses: last.presses + 1,
+                rewritten: true as const,
+              }
+            : {
+                ...draft,
+                content,
+                unanswered: false,
+                presses: 1,
+                id: randomId(),
+                pressedAt: new Date().toISOString(),
+              };
       put(box, attempt);
       return attempt;
     },
@@ -173,6 +190,15 @@ export function textHeldUnder(
   }
   const text = (row.payload as SentPayload)?.text;
   return typeof text === 'string' ? text : '';
+}
+
+/** Whether the transcript holds, under a changed message's id, the version that went out before the change. */
+export function holdsFirstVersion(
+  items: readonly ChatItem[],
+  { id, text, rewritten }: SendAttempt,
+): boolean {
+  const held = textHeldUnder(items, id);
+  return rewritten === true && held !== null && held !== text;
 }
 
 /** How often a send still unanswered looks whether the daemon has its message. */

@@ -24915,6 +24915,135 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(box(container).value).toBe('');
   });
 
+  const TAKEN_FIRST = new Error(
+    'daemon POST /v1/chats/r1/messages failed (409): {"statusCode":409,"code":"CLIENT_MESSAGE_ID_CONFLICT","message":"this message id was already used for different text"}',
+  );
+
+  const sentTexts = (): string[] =>
+    api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (request as { sendMessageDto: { text: string } }).sendMessageDto.text,
+    );
+
+  it.each([
+    [
+      'the daemon still holds it back from the thread',
+      async () => api.sendChatMessage.mockRejectedValueOnce(TAKEN_FIRST),
+      2,
+    ],
+    [
+      'the daemon shows it under its id',
+      async () =>
+        api.listRunItems.mockResolvedValue([
+          {
+            ...msg(2, 'user', 'first wording'),
+            payload: {
+              text: 'first wording',
+              clientMessageId: messageIds()[0],
+            },
+          },
+        ]),
+      1,
+    ],
+  ])(
+    'never sends changed words on Retry when the first ones were delivered and %s: only Send makes them a second message',
+    async (_how, delivered, posts) => {
+      const container = await openIdleThread();
+      await act(async () =>
+        idle.emitRunStatus({
+          runId: 'r1',
+          status: 'completed',
+          activity: null,
+        }),
+      );
+      const send = hold<ChatItem>(api.sendChatMessage);
+      await write(container, 'first wording');
+      await press(container, 'Send');
+      await act(async () => send.fail(lost()));
+      await delivered();
+
+      await write(container, 'second wording');
+      await act(async () => retry(container)!.click());
+
+      expect(new Set(messageIds()).size).toBe(1);
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(posts);
+      expect(box(container).value).toBe('second wording');
+      expect(container.textContent).toContain(
+        'Your first version was already delivered, so this one was not sent.',
+      );
+      expect(retry(container)).toBeNull();
+
+      api.sendChatMessage.mockResolvedValueOnce(
+        msg(4, 'user', 'second wording'),
+      );
+      await press(container, 'Send');
+      expect(messageIds().at(-1)).not.toBe(messageIds()[0]);
+      expect(sentTexts().at(-1)).toBe('second wording');
+      expect(box(container).value).toBe('');
+      expect(container.textContent).not.toContain('Your first version');
+    },
+  );
+
+  it('sends only the changed words on Retry when the first ones never arrived', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'first wording');
+    await press(container, 'Send');
+    await act(async () => send.fail(lost()));
+
+    await write(container, 'second wording');
+    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', 'second wording'));
+    await act(async () => retry(container)!.click());
+
+    expect(sentTexts()).toEqual(['first wording', 'second wording']);
+    expect(messageIds()[1]).toBe(messageIds()[0]);
+    expect(box(container).value).toBe('');
+  });
+
+  it('keeps changed words in the box with Retry when it cannot tell whether the first ones arrived', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'first wording');
+    await press(container, 'Send');
+    await act(async () => send.fail(lost()));
+
+    await write(container, 'second wording');
+    api.listRunItems.mockRejectedValueOnce(lost());
+    await act(async () => retry(container)!.click());
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(box(container).value).toBe('second wording');
+    expect(container.textContent).toContain('still in the box');
+    expect(retry(container)).not.toBeNull();
+  });
+
+  it('holds changed words back in the queue when Retry finds the agent at work on the first ones', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const first = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'first wording');
+    await press(container, 'Send');
+    await act(async () => first.fail(lost()));
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+      emitItem(msg(3, 'assistant', 'on it'));
+    });
+
+    await write(container, 'second wording');
+    await act(async () => retry(container)!.click());
+    expect(queueText(container)).toContain('second wording');
+
+    api.sendChatMessage.mockRejectedValueOnce(TAKEN_FIRST);
+    await act(async () => emitItem(terminal(4)));
+    expect(messageIds()).toEqual([messageIds()[0], messageIds()[0]]);
+    expect(queueText(container)).toContain('second wording');
+    expect(queueText(container)).toContain(
+      'Your first version was already delivered.',
+    );
+  });
+
   it('does not read as working when a Retry is answered with a message the daemon already ran, and sends the next message straight in', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
     const { client, emitItem } = makeClient();
@@ -25759,6 +25888,51 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(runIds).toHaveLength(2);
     expect(runIds[1]).toBe(runIds[0]);
     expect(box(container).value).toBe('');
+  });
+
+  it('starts no second team on a Retry with changed words when the first ones started one, until Send', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await pickMenuRow(container, targetTrigger(container), 'Review team');
+    const startedIds = (): string[] =>
+      teamApi.startTeamRun.mock.calls.map(
+        ([request]) =>
+          (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
+      );
+    const started = (id: string): ChatRun => ({
+      ...run1,
+      id,
+      agentKind: null,
+      teamId: 'review-team',
+    });
+    teamApi.startTeamRun.mockRejectedValueOnce(lost());
+    await write(container, 'build it');
+    await press(container, 'Start run');
+
+    teamApi.listTeamRuns.mockResolvedValue([started(startedIds()[0]!)]);
+    await write(container, 'build it in blue');
+    await act(async () => retry(container)!.click());
+
+    expect(teamApi.startTeamRun).toHaveBeenCalledTimes(1);
+    expect(box(container).value).toBe('build it in blue');
+    expect(container.textContent).toContain(
+      'Your first version was already delivered, so this one was not sent.',
+    );
+    expect(retry(container)).toBeNull();
+
+    teamApi.startTeamRun.mockResolvedValueOnce(started('w9'));
+    await press(container, 'Start run');
+    expect(startedIds()).toHaveLength(2);
+    expect(startedIds()[1]).not.toBe(startedIds()[0]);
   });
 
   describe('while the thread cannot draw it yet', () => {

@@ -29,6 +29,9 @@ export const SEND_TIMED_OUT: Record<UnsentPlace, string> = {
     "Geniro didn't answer in time, so your answer may have arrived. Press it again; it won't count twice.",
 };
 
+export const FIRST_DELIVERED =
+  'Your first version was already delivered, so this one was not sent. Send it if you want it as a second message.';
+
 /** A failed send in plain words: the daemon's own sentence, or what a lost connection means. */
 export function sendFailureOf(
   err: unknown,

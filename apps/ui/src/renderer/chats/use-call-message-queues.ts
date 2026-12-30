@@ -11,7 +11,7 @@ import {
   writeStoredQueueState,
 } from './queued-message-store';
 import type { QueuedStripMessage } from './queued-strip';
-import { sendFailureOf } from './send-failure';
+import { FIRST_DELIVERED, sendFailureOf } from './send-failure';
 import { FIRST_WORDING_SENT } from './use-message-queue';
 
 /** Which call a message is addressed to. */
@@ -106,9 +106,6 @@ const keyOf = ({ runId, blockId }: CallTarget): string =>
   JSON.stringify([runId, blockId]);
 
 const runOf = (key: string): string => (JSON.parse(key) as string[])[0]!;
-
-const FIRST_DELIVERED =
-  'Your first version was already delivered, so this one was not sent. Send it if you want it as a second message.';
 
 const NOT_CONFIRMED =
   'Not confirmed as sent before the page reloaded — press Retry to send it.';

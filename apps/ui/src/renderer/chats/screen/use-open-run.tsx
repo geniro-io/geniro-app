@@ -22,7 +22,12 @@ import { useContextReadings } from '../context-reading';
 import type { ParkedFacts } from '../follow-up-delivery';
 import { readRowsAfter } from '../read-rows-after';
 import { sameWindow } from '../run-list-pages';
-import { transcriptHolds, unstampedCopyOf } from '../send-attempts';
+import {
+  holdsFirstVersion,
+  transcriptHolds,
+  unstampedCopyOf,
+} from '../send-attempts';
+import { FIRST_DELIVERED } from '../send-failure';
 import { systemChatSubjectOf } from '../system-chat';
 import {
   type CallTarget,
@@ -267,6 +272,27 @@ export function useOpenRun({
     });
   }, []);
 
+  /**
+   * The daemon took a box's message before it was changed: the new version stays
+   * in the box, and only a press on Send makes it a second message. A box that
+   * is not on screen keeps the id, so its next press is told the same.
+   */
+  const firstDelivered = useLatestCallback((box: string, id: string): void => {
+    if (sendAttempts.of(box)?.id !== id || activeRunIdRef.current !== box) {
+      return;
+    }
+    sentAfterRef.current.delete(id);
+    sendAttempts.settle(box);
+    setSendFailure({
+      box,
+      message: FIRST_DELIVERED,
+      detail: null,
+      retry: false,
+    });
+    setError(FIRST_DELIVERED);
+    releaseHeldRows();
+  }, []);
+
   // A send that ends without the daemon's word (refused, lost) or a queue row
   // that leaves draws the row it held back before the next paint.
   useLayoutEffect(() => {
@@ -277,14 +303,13 @@ export function useOpenRun({
   const confirmedByTranscript = useLatestCallback(
     async (box: string): Promise<boolean> => {
       const attempt = sendAttempts.of(box);
-      if (
-        attempt === null ||
-        !transcriptHolds(
-          [...itemsRef.current, ...heldRowsRef.current],
-          attempt.id,
-        )
-      ) {
+      const rows = [...itemsRef.current, ...heldRowsRef.current];
+      if (attempt === null || !transcriptHolds(rows, attempt.id)) {
         return false;
+      }
+      if (holdsFirstVersion(rows, attempt)) {
+        firstDelivered(box, attempt.id);
+        return true;
       }
       await later.current.whenDrawn(box);
       confirmSend(box, attempt.id);
@@ -650,6 +675,7 @@ export function useOpenRun({
     sawTerminalRef,
     confirmSend,
     confirmedByTranscript,
+    firstDelivered,
     answerLost,
     releaseHeldRows,
     streamingRef,

@@ -507,7 +507,7 @@ export function useUnsentMessages({
           };
         }
         if (failure !== null) {
-          setSendFailure({ box, ...failure, retry: true });
+          setSendFailure({ box, ...failure });
         }
         if (strip !== null) {
           later.current.setError(strip);

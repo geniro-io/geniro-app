@@ -268,7 +268,9 @@ export function useThreadComposer({
         size="sm"
         data-slot="composer-retry"
         className={STRIP_RETRY_CLASS}
-        onClick={() => void (activeRunId === null ? send() : sendFollowUp())}>
+        onClick={() =>
+          void (activeRunId === null ? send(true) : sendFollowUp(false, true))
+        }>
         Retry
       </Button>
     ) : null;

@@ -464,6 +464,19 @@ describe('the app’s page while a chat’s field is typed in', () => {
     },
   );
 
+  it('takes a swipe itself under the keyboard, so iOS scrolls the messages and never its document', () => {
+    typeIn(openPage(), '[data-slot="composer-field"]');
+
+    const classes = page().className.split(' ');
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'max-sm:overflow-y-auto',
+        'max-sm:overscroll-none',
+        'max-sm:after:h-[calc(100%+1px)]',
+      ]),
+    );
+  });
+
   it.each(['[aria-label="Search"]', '[aria-label="In a dialog"]'])(
     'stays as it is for a field of another page or of a dialog: %s',
     (selector) => {

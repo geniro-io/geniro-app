@@ -1766,6 +1766,25 @@ describe('Every place on one page', () => {
     expect(tileOf('stripe').textContent).toContain('Off');
   });
 
+  it('keeps a switched server where it was when the mouse leaves the list', async () => {
+    api.setMcpRegistryServerEnabled.mockResolvedValue(STRIPE);
+    show([LINEAR, STRIPE]);
+    await renderPage();
+    await press(cardOf('stripe').querySelector('[role="switch"]'));
+    show([LINEAR, { ...STRIPE, status: 'disabled' }]);
+    await emit({ scope: 'global', reason: 'changed' });
+    await act(async () => {
+      groupOf('Changed just now')!.dispatchEvent(
+        new PointerEvent('pointerout', {
+          bubbles: true,
+          pointerType: 'mouse',
+        }),
+      );
+    });
+
+    expect(namesIn('Changed just now')).toEqual(['stripe']);
+  });
+
   it('leaves a fixed server where it was pressed, for one project too, until another list is asked for', async () => {
     const fixed = { ...STRIPE, status: 'ready' as const, secretsMissing: [] };
     show([LINEAR, STRIPE]);

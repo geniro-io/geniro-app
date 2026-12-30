@@ -22,6 +22,7 @@ import { cn } from '../components/ui/utils';
 import { useHomeSignal } from '../components/use-home-signal';
 import { type KeptScroll, useKeptScroll } from '../components/use-kept-scroll';
 import { useMcpDismissed } from '../components/use-mcp-dismissed';
+import { useHeldPlaces } from '../components/use-held-places';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -60,7 +61,6 @@ import {
   projectViewOf,
 } from './mcp-groups';
 import { ConnectionsHeaderActions } from './mcp-header';
-import { useHeldPlaces } from './use-held-places';
 import type { McpOverviewProject, McpOverviewStore } from './use-mcp-overview';
 import { WorksIn } from './works-in';
 
@@ -218,7 +218,8 @@ export function Mcp({
     needingYouIn(current, all),
     `${place ?? ''}\n${needle}`,
   );
-  const onTop = (server: McpRegistryServer): boolean => held.onTop(server.id);
+  const onTop = (server: McpRegistryServer): boolean =>
+    held.placeOf(server.id) ?? false;
   const fixed = (server: McpRegistryServer): boolean =>
     server.status === 'ready' && onTop(server);
   const groups = groupsOf(all.filter(matches), projects, onTop);

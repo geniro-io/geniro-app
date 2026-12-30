@@ -60,6 +60,7 @@ export function McpDialogButton({
   onAddPluginServer,
   configActions,
   header,
+  listKey,
   className,
 }: {
   /** Names the dialog, so several openable ones stay tellable apart. */
@@ -133,6 +134,8 @@ export function McpDialogButton({
    * which decides whose servers the listing below is.
    */
   header?: React.ReactNode;
+  /** Whose servers the listing is, where the window switches between several. */
+  listKey?: string;
   className?: string;
 }): React.JSX.Element {
   const count = memberServers(listing, registry)?.length ?? 0;
@@ -230,6 +233,7 @@ export function McpDialogButton({
         className="max-w-lg">
         {header}
         <McpSection
+          listKey={listKey}
           listing={listing}
           loading={loading}
           hint={hint}

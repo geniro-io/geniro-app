@@ -37,6 +37,7 @@ import { McpServerRow } from './mcp-server-row';
 import { McpSignInPanel } from './mcp-sign-in-panel';
 import { McpTurnOnDialog } from './mcp-turn-on-dialog';
 import { type QuickFilter, QuickFilters } from './quick-filters';
+import { useHeldPlaces } from './use-held-places';
 import { SearchField, useSearchQuery } from './search-panel';
 import { SettingsList } from './settings-panel';
 import { Button } from './ui/button';
@@ -472,6 +473,7 @@ function RowAction({
 /** One server's row in a member window: the shared row, whose press opens its details under it. */
 function RowShell({
   slot,
+  rowKey,
   name,
   source,
   off,
@@ -484,6 +486,8 @@ function RowShell({
   details,
 }: {
   slot: 'mcp-row' | 'mcp-geniro-row';
+  /** What the list holds its place by. */
+  rowKey?: string;
   name: string;
   /** Where it comes from, after its state. */
   source: string | null;
@@ -507,7 +511,10 @@ function RowShell({
       tone={tone}
       word={word}
       stateTitle={stateTitle}
-      data={{ 'data-bucket': bucket }}
+      data={{
+        'data-bucket': bucket,
+        ...(rowKey === undefined ? {} : { 'data-server-id': rowKey }),
+      }}
       open={{
         title: open ? 'Hide details' : 'Show details',
         onPress: () => setOpen((value) => !value),
@@ -550,6 +557,7 @@ function McpRow(props: RowProps): React.JSX.Element {
   return (
     <RowShell
       slot="mcp-row"
+      rowKey={cliKeyOf(server.name)}
       name={server.name}
       source={source}
       off={state.bucket === 'off'}
@@ -625,38 +633,47 @@ function McpRow(props: RowProps): React.JSX.Element {
   );
 }
 
+const cliKeyOf = (name: string): string => 'cli:' + name;
+const geniroKeyOf = (id: string): string => 'geniro:' + id;
+
 /** A named group of rows; drawn only when it holds any. */
 function RowGroup({
-  title,
+  name,
+  title = name,
   count,
   help,
-  children,
+  rows,
 }: {
-  title: string;
-  count: number;
+  name: string;
+  /** What heads it, when not its name. */
+  title?: string;
+  /** How many of the servers shown are in this state now, wherever they stand. */
+  count?: number;
   help?: string;
-  children: React.ReactNode;
+  rows: React.ReactNode[];
 }): React.JSX.Element | null {
-  if (count === 0) {
+  if (rows.length === 0) {
     return null;
   }
   return (
     <section
       className="flex flex-col gap-[8px]"
       data-slot="mcp-group"
-      data-group={title}>
+      data-group={name}>
       <span className="flex items-center gap-[6px] pt-[8px] text-[13px] leading-[20px] font-semibold">
         {title}
-        <span className="text-[12px] font-normal tabular-nums text-hint max-sm:text-[13px]">
-          {count}
-        </span>
+        {count === undefined ? null : (
+          <span className="text-[12px] font-normal tabular-nums text-hint max-sm:text-[13px]">
+            {count}
+          </span>
+        )}
         {help === undefined ? null : (
           <HelpHint subject={title} reach="words">
             {help}
           </HelpHint>
         )}
       </span>
-      <SettingsList className="overflow-hidden">{children}</SettingsList>
+      <SettingsList className="overflow-hidden">{rows}</SettingsList>
     </section>
   );
 }
@@ -793,6 +810,7 @@ function GeniroRow({
     <>
       <RowShell
         slot="mcp-geniro-row"
+        rowKey={geniroKeyOf(server.id)}
         name={server.name}
         source={geniroSource(server)}
         off={state.bucket === 'off'}
@@ -1118,10 +1136,13 @@ export function McpSection({
   loginPanel,
   onAddPluginServer,
   onRefresh,
+  listKey = '',
   className,
 }: {
   listing: AgentMcpListing | undefined;
   loading: boolean;
+  /** Whose list this is, where one window shows several: rows held in one are filed anew in another. */
+  listKey?: string;
   /** What this particular listing covers, when it is not simply "a folder". */
   hint?: string;
   /** A member window's Geniro servers; absent on a surface with no member. */
@@ -1191,15 +1212,33 @@ export function McpSection({
   const total = views.length + geniroViews.length + loneGateway.length;
   const searchable = total >= SEARCH_FROM;
   const needle = query.trim().toLowerCase();
-  const passes = (name: string, bucket: Bucket): boolean =>
-    (!searchable || filter === 'all' || bucket === filter) &&
+  // A row switched or pressed here keeps its group until the list is drawn afresh.
+  const held = useHeldPlaces<Bucket>(
+    new Map([
+      ...views.map(
+        (view) => [cliKeyOf(view.server.name), view.state.bucket] as const,
+      ),
+      ...geniroViews.map(
+        (view) => [geniroKeyOf(view.server.id), view.state.bucket] as const,
+      ),
+    ]),
+    [listKey, filter, needle].join('\n'),
+  );
+  const passes = (name: string, place: Bucket): boolean =>
+    (!searchable || filter === 'all' || place === filter) &&
     (!searchable || needle === '' || name.toLowerCase().includes(needle));
-  const shown = views.filter((view) =>
-    passes(view.server.name, view.state.bucket),
-  );
-  const shownGeniro = geniroViews.filter((view) =>
-    passes(view.server.name, view.state.bucket),
-  );
+  const shown = views
+    .map((view) => ({
+      ...view,
+      place: held.placeOf(cliKeyOf(view.server.name)) ?? view.state.bucket,
+    }))
+    .filter((view) => passes(view.server.name, view.place));
+  const shownGeniro = geniroViews
+    .map((view) => ({
+      ...view,
+      place: held.placeOf(geniroKeyOf(view.server.id)) ?? view.state.bucket,
+    }))
+    .filter((view) => passes(view.server.name, view.place));
   const tools =
     views
       .filter(
@@ -1261,14 +1300,26 @@ export function McpSection({
   const rowsIn = (bucket: Bucket): React.JSX.Element[] =>
     [
       ...shown
-        .filter((view) => view.state.bucket === bucket)
+        .filter((view) => view.place === bucket)
         .map((view) => ({ server: view.server, draw: () => row(view) })),
       ...shownGeniro
-        .filter((view) => view.state.bucket === bucket)
+        .filter((view) => view.place === bucket)
         .map((view) => ({ server: view.server, draw: () => geniroRow(view) })),
     ]
       .sort(byName)
       .map((entry) => entry.draw());
+  const countNow = (bucket: Bucket): number =>
+    [...shown, ...shownGeniro].filter((view) => view.state.bucket === bucket)
+      .length;
+  const onTop = [...shown, ...shownGeniro].filter(
+    (view) => view.place === 'needs',
+  );
+  const waiting = onTop.some((view) => view.state.bucket === 'needs');
+  const needsTitle = waiting
+    ? 'Needs you'
+    : onTop.every((view) => view.state.bucket === 'working')
+      ? 'Fixed just now'
+      : 'Changed just now';
   const filters: readonly QuickFilter<Filter>[] = [
     { id: 'all', label: 'All', count: total },
     {
@@ -1286,6 +1337,7 @@ export function McpSection({
   return (
     <div
       data-slot="mcp-section"
+      onClickCapture={held.list.onClickCapture}
       className={cn(
         'flex flex-col gap-[4px] border-t border-border px-[10px] py-[6px]',
         className,
@@ -1336,23 +1388,32 @@ export function McpSection({
         </span>
       ) : null}
       <RowGroup
-        title="Needs you"
-        count={needsRows.length}
-        help="These don’t answer, or wait for a sign-in or an approval. A press on a name shows why.">
-        {needsRows}
-      </RowGroup>
-      <RowGroup title="On" count={workingRows.length + loneGateway.length}>
-        {workingRows}
-        {loneGateway.map((server) => (
-          <GatewayRow key={'gateway:' + server.name} server={server} />
-        ))}
-      </RowGroup>
+        name="Needs you"
+        title={needsTitle}
+        count={waiting ? countNow('needs') : undefined}
+        help={
+          waiting
+            ? 'These don’t answer, or wait for a sign-in or an approval. A press on a name shows why.'
+            : undefined
+        }
+        rows={needsRows}
+      />
       <RowGroup
-        title="Off"
-        count={offRows.length}
-        help="Off for this agent, in the agent app or in Geniro, or replaced by Geniro’s own in Geniro’s chats.">
-        {offRows}
-      </RowGroup>
+        name="On"
+        count={countNow('working') + loneGateway.length}
+        rows={[
+          ...workingRows,
+          ...loneGateway.map((server) => (
+            <GatewayRow key={'gateway:' + server.name} server={server} />
+          )),
+        ]}
+      />
+      <RowGroup
+        name="Off"
+        count={countNow('off')}
+        help="Off for this agent, in the agent app or in Geniro, or replaced by Geniro’s own in Geniro’s chats."
+        rows={offRows}
+      />
       {registry?.warning ? (
         <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
           {registry.warning}

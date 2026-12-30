@@ -2304,6 +2304,7 @@ export function AgentConnections({
           />
         ) : undefined
       }
+      listKey={String(slot)}
       listing={mcpByScope.get(mcpScopeKey(scope))}
       registry={mcpRegistryFor?.(scope)}
       loading={mcpLoading}

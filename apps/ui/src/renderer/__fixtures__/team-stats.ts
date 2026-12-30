@@ -384,7 +384,8 @@ export const APPLIED: TeamImprovementsApplied[] = [
       }),
     },
     enough: true,
-    otherVersions: 4,
+    open: true,
+    versions: 5,
   },
   {
     day: '2026-11-21',
@@ -422,7 +423,8 @@ export const APPLIED: TeamImprovementsApplied[] = [
       }),
     },
     enough: true,
-    otherVersions: 5,
+    open: false,
+    versions: 6,
   },
   {
     day: '2026-11-20',
@@ -440,7 +442,8 @@ export const APPLIED: TeamImprovementsApplied[] = [
       ...measuresOf({ sentBack: [0, 3], reopened: [1, 9], cost: [12, 3] }),
     },
     enough: false,
-    otherVersions: 0,
+    open: false,
+    versions: 1,
   },
 ];
 

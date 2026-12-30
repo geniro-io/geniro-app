@@ -51,6 +51,7 @@ import { PluginEventBus } from '../../plugins/services/plugin-events.bus';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ScheduleEventBus } from '../../schedules/services/schedule-events.bus';
 import { ShareEventBus } from '../../shares/services/share-events.bus';
+import { TeamAnalysisEventBus } from '../../stats/services/team-analysis-events.bus';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
 import { SuggestedReplyWriterService } from '../../suggested-replies/services/suggested-reply-writer.service';
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
@@ -201,6 +202,7 @@ export class NotificationsGateway
   private lessonsSubscription?: Subscription;
   private backgroundJobsSubscription?: Subscription;
   private systemAnalysesSubscription?: Subscription;
+  private teamAnalysesSubscription?: Subscription;
   private knowledgeSubscription?: Subscription;
   private pluginsSubscription?: Subscription;
   private mcpRegistrySubscription?: Subscription;
@@ -260,6 +262,7 @@ export class NotificationsGateway
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
     @Optional() private readonly agentLibrary?: AgentLibraryEventBus,
     @Optional() private readonly suggestedReplies?: SuggestedReplyWriterService,
+    @Optional() private readonly teamAnalyses?: TeamAnalysisEventBus,
   ) {}
 
   afterInit(server: Server): void {
@@ -536,6 +539,21 @@ export class NotificationsGateway
           this.logger.error(
             `system analysis event bus errored: ${String(err)}`,
           ),
+      });
+    // No payload: a client re-reads what waits on the team it shows.
+    //
+    // TWIN PARSER: `onTeamAnalysesChanged` in
+    // apps/ui/src/renderer/daemon-client.ts listens for this event name.
+    this.teamAnalysesSubscription = this.teamAnalyses
+      ?.allChanges()
+      .subscribe(() => {
+        try {
+          server.emit('team_analyses_changed', {});
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast team_analyses_changed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
       });
     // A knowledge write goes to EVERY client, as a memory write does; the
     // event names the document and its place, never its text.
@@ -841,6 +859,7 @@ export class NotificationsGateway
     this.lessonsSubscription?.unsubscribe();
     this.backgroundJobsSubscription?.unsubscribe();
     this.systemAnalysesSubscription?.unsubscribe();
+    this.teamAnalysesSubscription?.unsubscribe();
     this.knowledgeSubscription?.unsubscribe();
     this.pluginsSubscription?.unsubscribe();
     this.mcpRegistrySubscription?.unsubscribe();

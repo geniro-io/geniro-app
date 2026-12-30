@@ -59,6 +59,8 @@ export interface TeamImprovementsInput {
   polledKinds: readonly string[];
   /** One row per pull request, its newest. */
   outcomes: readonly RunOutcomeLedgerRow[];
+  /** One row per pull request that was ever accepted, the newest that says so. */
+  accepted: readonly RunOutcomeLedgerRow[];
   stages: readonly StageLedgerRow[];
   goals: readonly GoalLedgerRow[];
   /** What was ever suggested about the team, or about the one it is based on. */
@@ -96,7 +98,7 @@ export function foldTeamImprovements(
 
   const ends = stageEnds(input.stages);
   const accepted = acceptedChats(
-    input.outcomes,
+    input.accepted,
     totalsByRun(input.usage, input.polledKinds),
   );
   const startedAt = new Map(
@@ -126,8 +128,7 @@ export function foldTeamImprovements(
       .map(([, chat]) => chat),
   });
 
-  const { analysis, suggestions } = suggestedBy(input);
-  const since = analysis.at === null ? null : new Date(analysis.at);
+  const { analysis, suggestions, lastFiledAt: since } = suggestedBy(input);
   const chatsSince = new Set(
     threads
       .filter(
@@ -151,7 +152,7 @@ export function foldTeamImprovements(
     analysis,
     suggestions,
     since: {
-      at: analysis.at,
+      at: since?.toISOString() ?? null,
       chats: chatsSince.size,
       sentBack: foldOutcomes(factsOfChats(chatsSince).outcomes).sentBackOnce,
     },
@@ -254,9 +255,9 @@ function acceptedChats(
   totals: ReadonlyMap<string, ChatTotalsWire>,
 ): Map<string, AcceptedChat> {
   const chats = new Map<string, AcceptedChat>();
-  for (const { runId, acceptance } of outcomes) {
+  for (const { runId } of outcomes) {
     const spend = totals.get(runId);
-    if (acceptance !== 'accepted' || !spend || spend.costUsd === null) {
+    if (!spend || spend.costUsd === null) {
       continue;
     }
     chats.set(runId, {
@@ -271,49 +272,71 @@ function acceptedChats(
 const cardKeyOf = (row: TeamRecommendationRow): string =>
   JSON.stringify([row.chatRunId, row.cardSeq]);
 
-/** Where the team's newest analysis stands and what on its card still waits for an answer. */
-export function suggestedBy({
-  recommendations,
-  analyses,
-}: Pick<TeamImprovementsInput, 'recommendations' | 'analyses'>): Pick<
-  TeamImprovementsWire,
-  'analysis' | 'suggestions'
-> {
-  const filed = recommendations.filter((row) => row.chatKind === 'analysis');
-  const newestItem = filed.reduce<TeamRecommendationRow | null>(
+/** The items of the card filed last among these; none without a card. */
+function lastCardOf(
+  filed: readonly TeamRecommendationRow[],
+): TeamRecommendationRow[] {
+  const last = filed.reduce<TeamRecommendationRow | null>(
     (newest, row) =>
       newest === null || row.filedAt.getTime() >= newest.filedAt.getTime()
         ? row
         : newest,
     null,
   );
-  const card =
-    newestItem === null
-      ? []
-      : filed.filter((row) => cardKeyOf(row) === cardKeyOf(newestItem));
+  return last === null
+    ? []
+    : filed.filter((row) => cardKeyOf(row) === cardKeyOf(last));
+}
+
+/**
+ * Where the team's newest analysis stands and what on its card still waits for
+ * an answer. An earlier analysis continued since files a later card and takes
+ * nothing from the newest one's; a newer one deleted since still ends the card
+ * before it.
+ */
+export function suggestedBy({
+  recommendations,
+  analyses,
+}: Pick<TeamImprovementsInput, 'recommendations' | 'analyses'>): Pick<
+  TeamImprovementsWire,
+  'analysis' | 'suggestions'
+> & {
+  /** When any analysis, a deleted one too, last filed a card. */
+  lastFiledAt: Date | null;
+} {
+  const filed = recommendations.filter((row) => row.chatKind === 'analysis');
+  const lastFiledAt = lastCardOf(filed)[0]?.filedAt ?? null;
   const newest = analyses[0] ?? null;
-  const ownCard = newest !== null && newestItem?.chatRunId === newest.runId;
+  const card = lastCardOf(
+    filed.filter((row) => row.chatRunId === newest?.runId),
+  );
+  const cardAt = card[0]?.filedAt ?? null;
+  const live = new Set(analyses.map((chat) => chat.runId));
+  const followed = filed.some(
+    (row) =>
+      cardAt !== null &&
+      !live.has(row.chatRunId) &&
+      row.filedAt.getTime() > cardAt.getTime(),
+  );
   const cardApplied = card.some((row) => row.selectedAt !== null);
   const waiting = card.filter(
-    (row) => recommendationStatusOf(row, ownCard, cardApplied) === 'open',
+    (row) => recommendationStatusOf(row, !followed, cardApplied) === 'open',
   );
   const running =
-    newest !== null &&
-    !isTerminalRunStatus(newest.status) &&
-    !(ownCard && cardApplied);
+    newest !== null && !isTerminalRunStatus(newest.status) && !cardApplied;
   return {
     analysis: {
       state: running
         ? 'running'
         : waiting.length > 0
           ? 'waiting'
-          : newestItem === null
+          : lastFiledAt === null
             ? 'none'
             : 'idle',
       runId: newest?.runId ?? null,
       archivedAt: newest?.archivedAt?.toISOString() ?? null,
       chats: newest?.chats ?? 0,
-      at: newestItem?.filedAt.toISOString() ?? null,
+      at: cardAt?.toISOString() ?? null,
     },
     suggestions: running
       ? []
@@ -323,6 +346,7 @@ export function suggestedBy({
           target: row.target,
           expected: row.expectedOutcome,
         })),
+    lastFiledAt,
   };
 }
 
@@ -380,7 +404,19 @@ function appliedDays(
   }
   const days = [...byDay.values()].filter(({ last }) => Number.isFinite(last));
 
-  const chatOf = new Map(analyses.map((chat) => [chat.runId, chat]));
+  /** The chats these came from, the last started first, those deleted since after them. */
+  const chatsOf = (items: readonly TeamRecommendationRow[]) => {
+    const from = new Set(items.map((item) => item.chatRunId));
+    const live = analyses.filter((chat) => from.delete(chat.runId));
+    return [
+      ...live.map(({ runId, archivedAt }) => ({
+        runId,
+        gone: false,
+        archivedAt: archivedAt?.toISOString() ?? null,
+      })),
+      ...[...from].map((runId) => ({ runId, gone: true, archivedAt: null })),
+    ];
+  };
   const chatsIn = (from: number, to: number): ThreadLedgerRow[] => {
     const holds = withinPeriod({ from: new Date(from), to: new Date(to) });
     return threads.filter((thread) => holds(thread.occurredAt));
@@ -401,13 +437,11 @@ function appliedDays(
         ),
         first,
       );
-      const after = chatsIn(
-        last,
-        Math.min(
-          days[index + 1]?.first ?? now.getTime(),
-          daysFrom(last, WINDOW_DAYS),
-        ),
+      const until = Math.min(
+        days[index + 1]?.first ?? Number.POSITIVE_INFINITY,
+        daysFrom(last, WINDOW_DAYS),
       );
+      const after = chatsIn(last, Math.min(until, now.getTime()));
       const suggestions = items.filter((item) => !isTask(item));
       const applied = suggestions.filter(isApplied);
       const versions = new Set(
@@ -415,13 +449,7 @@ function appliedDays(
       );
       return {
         day,
-        chats: [...new Set(items.map((item) => item.chatRunId))]
-          .reverse()
-          .map((runId) => ({
-            runId,
-            gone: !chatOf.has(runId),
-            archivedAt: chatOf.get(runId)?.archivedAt?.toISOString() ?? null,
-          })),
+        chats: chatsOf(applied),
         applied: applied.length,
         offered: suggestions.length,
         tasks: items.filter((item) => isTask(item) && isApplied(item)).length,
@@ -429,7 +457,8 @@ function appliedDays(
         before: windowOf(before),
         after: windowOf(after),
         enough: before.length >= FEW && after.length >= FEW,
-        otherVersions: Math.max(versions.size - 1, 0),
+        open: until > now.getTime(),
+        versions: versions.size,
       };
     })
     .reverse();

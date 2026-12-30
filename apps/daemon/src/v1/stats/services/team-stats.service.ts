@@ -80,6 +80,8 @@ interface TeamLedger extends Pick<
   threads: ThreadLedgerRow[];
   usage: UsageRunRow[];
   wallTurns: ReadonlyMap<string, number>;
+  /** Of the pull requests ever accepted, the newest row that says so. */
+  accepted: TeamImprovementsInput['accepted'];
   /** Of a team's rows, those of a based team's own share when that is asked for. */
   ofThese: <T extends { runId: string }>(rows: T[]) => T[];
 }
@@ -176,6 +178,9 @@ export class TeamStatsService {
       stages,
       calls,
       outcomes: newestOutcomes(outcomes),
+      accepted: newestOutcomes(
+        outcomes.filter(({ acceptance }) => acceptance === 'accepted'),
+      ),
       usage: await this.usageDao.rowsByRuns(runIds, em),
       wallTurns: await this.wallTurns.turnsOfRuns(runIds, em),
       polledKinds: [...adapters.keys()].filter((kind) =>

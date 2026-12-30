@@ -69,6 +69,7 @@ import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { MemberCommit } from '../../v1/stats/entity/member-commit.entity';
 import { TeamRecommendation } from '../../v1/stats/entity/team-recommendation.entity';
+import { TeamVersion } from '../../v1/stats/entity/team-version.entity';
 import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
@@ -973,7 +974,10 @@ describe('StandScenariosSeeder', () => {
   });
 
   describe('team-analysis-runs', () => {
-    const OWN = { chatRunId: { $like: `${PREFIX}team-improvements-%` } };
+    const OWN = {
+      slug: 'stand-analysis-team',
+      chatRunId: { $like: `${PREFIX}team-improvements-%` },
+    };
 
     it('gives the analysis team a history, a card that waits and one chat missing, and replaces only that', async () => {
       const cardsOf = async () =>
@@ -1002,12 +1006,27 @@ describe('StandScenariosSeeder', () => {
           risk: 'low',
         }),
       ]);
+      await db.em.fork().insertMany(TeamVersion, [
+        Object.assign(new TeamVersion(), {
+          slug: 'stand-analysis-team',
+          version: 'edited-by-hand',
+          graph: '{}',
+          firstSeenAt: new Date(0),
+        }),
+      ]);
+      const versions = () =>
+        db.em.fork().count(TeamVersion, { slug: 'stand-analysis-team' });
       await seed(['team-analysis-runs']);
       const first = await cardsOf();
+      const seeded = await versions();
       await seed(['team-analysis-runs']);
 
       expect(await cardsOf()).toEqual(first);
+      expect(await versions()).toBe(seeded);
       const em = db.em.fork();
+      expect(await em.count(TeamVersion, { version: 'edited-by-hand' })).toBe(
+        1,
+      );
       expect(
         await em.count(TeamRecommendation, { chatRunId: 'a-real-analysis' }),
       ).toBe(1);

@@ -1916,7 +1916,7 @@ export const TeamImprovementsAppliedSchema = z
     day: PeriodDaySchema,
     chats: z
       .array(ChatRefSchema)
-      .describe('the analyses they came from, newest first'),
+      .describe('the analyses they came from, newest first, deleted ones last'),
     applied: z.number(),
     offered: z.number().describe('suggestions on the same cards'),
     tasks: z.number().describe('filed as tasks beside those'),
@@ -1928,9 +1928,10 @@ export const TeamImprovementsAppliedSchema = z
       'chats started until the next day, 30 days at most',
     ),
     enough: z.boolean().describe('false when either side has too few chats'),
-    otherVersions: z
+    open: z.boolean().describe('chats started now still count after it'),
+    versions: z
       .number()
-      .describe('further versions of the team the chats after it ran'),
+      .describe('recorded versions of the team the chats after it ran'),
   })
   .meta({ id: 'TeamImprovementsApplied' });
 export type TeamImprovementsAppliedWire = z.infer<
@@ -1962,7 +1963,7 @@ export const TeamImprovementsWireSchema = z.object({
     runId: z.string().nullable().describe('the newest one that still exists'),
     archivedAt: z.string().nullable(),
     chats: z.number().describe('chats it was started on'),
-    at: z.string().nullable().describe('when a card was last filed'),
+    at: z.string().nullable().describe('when it filed its card'),
   }),
   suggestions: z.array(
     z.object({

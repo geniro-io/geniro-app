@@ -6,11 +6,7 @@ import { LoadingState } from '../components/load-state';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
-import {
-  OTHERS_SERIES,
-  SINGLE_SERIES,
-  type TooltipRow,
-} from '../stats/charts/chart-theme';
+import { SINGLE_SERIES, type TooltipRow } from '../stats/charts/chart-theme';
 import {
   Bar,
   Column,
@@ -50,8 +46,8 @@ function shareTicks(max: number): number[] {
 interface WeekColumn extends PlotDay {
   reading: MeasureReading;
   over: boolean;
-  /** How many suggestions were applied in it. */
-  applied: number;
+  /** The days of it suggestions were applied on, oldest first. */
+  applied: { on: string; count: number }[];
 }
 
 /** The week each day of the period is in: its column is the last one that began by then. */
@@ -59,11 +55,14 @@ function columnsOf(
   { weeks, applied }: Pick<TeamImprovementsDto, 'weeks' | 'applied'>,
   metric: ImprovementMetric,
 ): WeekColumn[] {
-  const countOf = new Map<string, number>();
-  for (const day of applied) {
-    const week = weeks.findLast((entry) => entry.week <= day.day)?.week;
+  const daysOf = new Map<string, WeekColumn['applied']>();
+  for (const { day, applied: count } of [...applied].reverse()) {
+    const week = weeks.findLast((entry) => entry.week <= day)?.week;
     if (week !== undefined) {
-      countOf.set(week, (countOf.get(week) ?? 0) + day.applied);
+      daysOf.set(week, [
+        ...(daysOf.get(week) ?? []),
+        { on: formatDayLabel(day), count },
+      ]);
     }
   }
   return weeks.map((week: ImprovementWeek) => ({
@@ -71,22 +70,21 @@ function columnsOf(
     label: formatDayLabel(week.week),
     reading: readingOf(week, metric),
     over: week.over,
-    applied: countOf.get(week.week) ?? 0,
+    applied: daysOf.get(week.week) ?? [],
   }));
 }
 
 function marksOf(columns: readonly WeekColumn[]): PlotMark[] {
   return columns
-    .filter((column) => column.applied > 0)
-    .map(({ date, applied }) => ({
-      date,
-      label: `${applied} applied`,
-      short: String(applied),
-    }));
+    .filter((column) => column.applied.length > 0)
+    .map(({ date, applied }) => {
+      const count = applied.reduce((sum, day) => sum + day.count, 0);
+      return { date, label: `${count} applied`, short: String(count) };
+    });
 }
 
-/** What the paler columns of this chart are, or null when it has none. */
-function paleWords(
+/** What the hollow columns of this chart are, or null when it has none. */
+function hollowWords(
   columns: readonly WeekColumn[],
   counted: string,
 ): string | null {
@@ -101,7 +99,7 @@ function paleWords(
       : null;
 }
 
-/** The picked measure week by week, with the days suggestions were applied on marked over it. */
+/** The picked measure week by week, with a line after each week suggestions were applied in. */
 export function ImprovementsChart({
   improvements,
   metric,
@@ -112,7 +110,7 @@ export function ImprovementsChart({
 }): React.JSX.Element {
   const [asTable, setAsTable] = useState(false);
   const phone = useNarrowViewport();
-  const { title: name, narrow, counted } = IMPROVEMENT_WORDS[metric];
+  const { title: name, narrow, counted, taken } = IMPROVEMENT_WORDS[metric];
   const title = `${phone ? narrow : name}, by week`;
   if (improvements === null) {
     return (
@@ -139,20 +137,24 @@ export function ImprovementsChart({
         ? valueTicks(Math.max(...values), 'auto')
         : shareTicks(Math.max(...values) * scale);
   const marks = marksOf(columns);
-  const pale = paleWords(columns, counted);
+  const hollow = hollowWords(columns, counted);
   return (
     <FigureBlock
       title={title}
       control={
-        <>
-          {pale === null || asTable ? null : (
-            <PaleKey words={pale} className="max-sm:hidden" />
-          )}
-          <TableButton
-            pressed={asTable}
-            onToggle={() => setAsTable(!asTable)}
-          />
-        </>
+        ticks === null ? (
+          <ControlRoom />
+        ) : (
+          <>
+            {hollow === null || asTable ? null : (
+              <HollowKey words={hollow} className="max-sm:hidden" />
+            )}
+            <TableButton
+              pressed={asTable}
+              onToggle={() => setAsTable(!asTable)}
+            />
+          </>
+        )
       }
       className={BLOCK}>
       {ticks === null ? (
@@ -166,24 +168,28 @@ export function ImprovementsChart({
               header: money ? 'Cost' : 'Share',
               cell: ({ reading }) => reading.text ?? NOT_MEASURED,
             },
-            money
-              ? {
-                  header: 'Accepted',
-                  cell: ({ reading }) => formatCount(reading.count),
-                }
-              : { header: 'Taken over', cell: ({ reading }) => reading.of },
+            {
+              header: taken,
+              cell: ({ reading }) => reading.taken,
+            },
             {
               header: 'Applied',
-              cell: ({ applied }) => (applied === 0 ? '' : String(applied)),
+              cell: ({ applied }) =>
+                applied.map(({ on, count }) => `${count} on ${on}`).join(', '),
+              wrap: true,
             },
           ]}
           ariaLabel={title}
-          {...(phone ? { template: 'minmax(48px,1fr) 52px 78px 52px' } : {})}
+          template={
+            phone
+              ? 'minmax(48px,1fr) 52px 72px 82px'
+              : 'minmax(0,1fr) 80px 96px 180px'
+          }
         />
       ) : (
         <>
-          {pale === null ? null : (
-            <PaleKey words={pale} className="mb-[8px] sm:hidden" />
+          {hollow === null ? null : (
+            <HollowKey words={hollow} className="mb-[8px] sm:hidden" />
           )}
           <Plot
             label={title}
@@ -196,20 +202,23 @@ export function ImprovementsChart({
               columns={columns}
               top={ticks[ticks.length - 1]! / scale}
               counted={counted}
+              taken={taken}
             />
           </Plot>
         </>
       )}
-      <p className="m-0 mt-[12px] type-description text-muted-foreground max-sm:text-[13px]">
-        {marks.length === 0
-          ? 'No suggestion was applied in this period.'
-          : `${asTable ? 'Applied is how many suggestions were applied that week.' : 'A dashed line is a day when suggestions were applied.'} Tasks and models change too, so what follows ${asTable ? 'it' : 'a line'} is not proof that they helped.`}
-      </p>
+      {ticks === null ? null : (
+        <p className="m-0 mt-[12px] type-description text-muted-foreground max-sm:text-[13px]">
+          {marks.length === 0
+            ? 'No suggestion was applied in this period.'
+            : `${asTable ? 'Applied is how many suggestions were applied, and on which day.' : 'A dashed line follows a week when suggestions were applied.'} Tasks and models change too, so what follows ${asTable ? 'it' : 'a line'} is not proof that they helped.`}
+        </p>
+      )}
     </FigureBlock>
   );
 }
 
-function PaleKey({
+function HollowKey({
   words,
   className,
 }: {
@@ -218,15 +227,15 @@ function PaleKey({
 }): React.JSX.Element {
   return (
     <span
-      data-slot="pale-key"
+      data-slot="hollow-key"
       className={cn(
         'flex items-center gap-[6px] text-[12px] text-muted-foreground max-sm:text-[13px]',
         className,
       )}>
       <span
         aria-hidden="true"
-        style={{ backgroundColor: OTHERS_SERIES }}
-        className="block size-[10px] shrink-0 rounded-[2px]"
+        style={{ borderColor: SINGLE_SERIES.bar }}
+        className="block size-[10px] shrink-0 rounded-[2px] border-[1.5px]"
       />
       {words}
     </span>
@@ -236,19 +245,21 @@ function PaleKey({
 function tipRowsOf(
   { reading, over, applied }: WeekColumn,
   counted: string,
+  taken: string,
 ): TooltipRow[] {
-  const { count, few, of } = reading;
+  const { count, few } = reading;
   return [
     ...(count === 0
       ? [{ label: `None ${counted}`, value: '' }]
-      : [{ label: 'Taken over', value: of }]),
+      : [{ label: taken, value: reading.taken }]),
     ...(few && count > 0
       ? [{ label: `Under ${FEW_IN_A_WEEK} ${counted}`, value: '' }]
       : []),
     ...(over ? [] : [{ label: 'The week is not over', value: '' }]),
-    ...(applied === 0
-      ? []
-      : [{ label: 'Applied', value: plural(applied, 'suggestion') }]),
+    ...applied.map(({ on, count: made }) => ({
+      label: `Applied ${on}`,
+      value: plural(made, 'suggestion'),
+    })),
   ];
 }
 
@@ -256,17 +267,19 @@ function WeekColumns({
   columns,
   top,
   counted,
+  taken,
 }: {
   columns: readonly WeekColumn[];
   top: number;
   counted: string;
+  taken: string;
 }): React.JSX.Element {
   return (
-    <DayColumns days={columns}>
+    <DayColumns days={columns} pressNearest>
       {(column, index) => {
         const { reading, over } = column;
         const title = `Week of ${column.label} · ${reading.text ?? NOT_MEASURED}`;
-        const rows = tipRowsOf(column, counted);
+        const rows = tipRowsOf(column, counted, taken);
         const solid = over && !reading.few;
         return (
           <Column
@@ -287,8 +300,9 @@ function WeekColumns({
             {reading.value === null ? null : (
               <Bar
                 height={(reading.value / top) * 100}
-                color={solid ? SINGLE_SERIES.bar : OTHERS_SERIES}
+                color={SINGLE_SERIES.bar}
                 hovered={SINGLE_SERIES.hovered}
+                hollow={!solid}
                 className="rounded-t-[4px]"
               />
             )}

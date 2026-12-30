@@ -123,10 +123,58 @@ describe('TeamImprovements', () => {
     ].map((column) => column.getAttribute('aria-label') ?? '');
     expect(labels).toHaveLength(IMPROVEMENTS.weeks.length);
     expect(labels.filter((label) => label.includes('Applied'))).toEqual([
-      expect.stringMatching(/^Week of Nov 16 .*Applied 5 suggestions/),
-      expect.stringMatching(/^Week of Dec 7 .*Applied 6 suggestions/),
+      expect.stringMatching(
+        /^Week of Nov 16 .*Applied Nov 20 1 suggestion, Applied Nov 21 4 suggestions$/,
+      ),
+      expect.stringMatching(/^Week of Dec 7 .*Applied Dec 12 6 suggestions$/),
     ]);
     expect(labels.at(-1)).toContain('The week is not over');
+  });
+
+  it('names what each figure counts, in the chart and in its table', () => {
+    render();
+    const chart = container.querySelector('[data-slot="figure-block"]')!;
+    const firstWeek = (): string =>
+      chart
+        .querySelector('[data-slot="daily-column"]')!
+        .getAttribute('aria-label')!;
+    expect(firstWeek()).toContain('Sent back 3 of 12');
+    press(tile('Cost of an accepted pull request'));
+    expect(firstWeek()).toContain('Accepted 11');
+
+    press(chart.querySelector<HTMLElement>('[aria-label="Show as a table"]')!);
+    const rows = [...chart.querySelectorAll('tr')].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    );
+    expect(rows[0]).toEqual(['Week of', 'Cost', 'Accepted', 'Applied']);
+    expect(rows).toContainEqual(['Dec 7', '$3.90', '12', '6 on Dec 12']);
+  });
+
+  it('offers no table and explains no line under a figure no week of which was measured', () => {
+    render();
+    press(tile('Goals proven'));
+    const chart = container.querySelector('[data-slot="figure-block"]')!;
+
+    expect(chart.textContent).toContain('Nothing measured in this period.');
+    expect(chart.textContent).not.toContain('dashed line');
+    expect(chart.querySelector('[aria-label="Show as a table"]')).toBeNull();
+  });
+
+  it('reads the nearest week on a press between two columns', () => {
+    render();
+    const columns = [
+      ...container.querySelectorAll<HTMLElement>('[data-slot="daily-column"]'),
+    ];
+    columns.forEach((column, index) => {
+      column.getBoundingClientRect = () => new DOMRect(index * 40, 0, 24, 100);
+    });
+    act(() =>
+      columns[0]!.parentElement!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, clientX: 2 * 40 + 30 }),
+      ),
+    );
+
+    expect(document.activeElement).toBe(columns[2]);
   });
 
   it('opens the chat of the analysis from a suggestion and from Review, and starts none by itself', () => {
@@ -149,6 +197,10 @@ describe('TeamImprovements', () => {
       applied: [],
     });
     expect(container.textContent).toContain('No chats with this team yet');
+    expect(group('Suggested').textContent).toContain('Core Team');
+    expect(group('Applied, before and after').textContent).toContain(
+      'Core Team',
+    );
     expect(tile('Pull requests sent back')).toBeUndefined();
     press(button(group('Suggested'), 'Review in chat'));
     expect(onOpenAnalysis).toHaveBeenCalledTimes(1);
@@ -194,7 +246,7 @@ describe('TeamImprovements', () => {
 
     expect(newest!.textContent).toContain('47');
     expect(older!.textContent).toContain('4 suggestions · 2 became tasks');
-    expect(few!.textContent).toContain('Too few chats yet: 4 of 10');
+    expect(few!.textContent).toContain('Too few chats after it: 4 of 10');
     expect(few!.textContent).not.toMatch(/%|\$/);
     expect(few!.querySelector('button')).toBeNull();
 
@@ -203,6 +255,19 @@ describe('TeamImprovements', () => {
       id: 'analysis-1',
       archivedAt: '2026-11-25T10:00:00.000Z',
     });
+  });
+
+  it('says more chats may come only of the side that still takes them', () => {
+    const row = IMPROVEMENTS.applied[2]!;
+    const wordsFor = (over: Partial<typeof row>): string => {
+      render({ applied: [{ ...row, ...over }] });
+      return appliedRows()[0]!.textContent;
+    };
+
+    expect(wordsFor({ open: true })).toContain('Too few chats yet: 4 of 10');
+    expect(
+      wordsFor({ open: true, before: { ...row.before, chats: 6 } }),
+    ).toContain('Too few chats before it: 6 of 10');
   });
 
   it('never judges what followed', () => {
@@ -224,8 +289,9 @@ describe('TeamImprovements', () => {
 
     expect(applied.querySelector('table')).toBeNull();
     const rows = [...applied.querySelectorAll('li')];
-    expect(rows[0]!.textContent).toMatch(/Sent back14%13%· 4 other changes/);
-    expect(rows[2]!.textContent).toContain('Too few chats yet: 4 of 10');
+    expect(rows[0]!.textContent).toMatch(/Sent back14%13%· 5 versions after/);
+    expect(rows[2]!.textContent).toContain('Too few chats after it: 4 of 10');
+    expect(container.textContent).toContain('Accepted PR cost');
     expect(rows[2]!.querySelector('button')).toBeNull();
     press(button(group('Suggested'), 'Review in chat'));
     expect(onOpenAnalysis).toHaveBeenCalledTimes(1);

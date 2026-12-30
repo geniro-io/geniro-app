@@ -21,6 +21,19 @@ export interface TeamReading<Figures> {
   readAt: number;
 }
 
+/** What a team's analyses suggest changes without a recorded turn: on another device a card is kept, or its chat deleted. */
+function onAnalysesChanged(
+  client: DaemonClient,
+  changed: () => void,
+): () => void {
+  const offChanged = client.onTeamAnalysesChanged(changed);
+  const offDeleted = client.onRunDeleted(changed);
+  return () => {
+    offChanged();
+    offDeleted();
+  };
+}
+
 /**
  * One period's figures of a team, read only while `slug` is set and kept
  * current after each recorded turn while the screen is on view (`active`). The
@@ -38,7 +51,7 @@ function useTeamPeriodRead<Figures>(
   options: {
     client?: DaemonClient | null | undefined;
     active: boolean;
-    freshOnShow?: boolean;
+    alsoOn?: typeof onAnalysesChanged;
   },
 ): LiveDaemonRead<TeamReading<Figures>> {
   const days = STATS_PERIODS.find((entry) => entry.id === period)?.days;
@@ -60,7 +73,7 @@ function useTeamPeriodRead<Figures>(
     {
       client: options.client ?? null,
       active: options.active,
-      freshOnShow: options.freshOnShow ?? false,
+      alsoOn: options.alsoOn ?? null,
       keepOnKeyChange: true,
     },
   );
@@ -85,7 +98,7 @@ export function useTeamResults(
   );
 }
 
-/** What the Improvements page draws. A card kept as a report or an analysis started in Chats records no turn, so it is read again on coming back. */
+/** What the Improvements page draws. */
 export function useTeamImprovements(
   apis: DaemonApis | null,
   slug: string | null,
@@ -98,7 +111,7 @@ export function useTeamImprovements(
     slug,
     period,
     (source, asked) => source.stats.readTeamImprovements(asked),
-    { client, active, freshOnShow: true },
+    { client, active, alsoOn: onAnalysesChanged },
   );
 }
 
@@ -133,6 +146,6 @@ export function useTeamFigures(
     apis,
     slug,
     (source) => source.stats.readTeamFigures({ slug: slug ?? '' }),
-    { client, active, freshOnShow: true },
+    { client, active, alsoOn: onAnalysesChanged },
   );
 }

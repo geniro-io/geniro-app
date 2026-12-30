@@ -21,6 +21,8 @@ interface MeasureWords {
   short: string;
   /** What a share is of, or what a price is divided by. */
   counted: string;
+  /** The label over {@link MeasureReading.taken}. */
+  taken: string;
   /** Its chart's title on a phone, where the full one leaves no room for the table button. */
   narrow: string;
   /** Why it is not measured when there is nothing to count. */
@@ -35,6 +37,7 @@ export const IMPROVEMENT_WORDS: Record<ImprovementMetric, MeasureWords> = {
     short: 'PRs sent back',
     narrow: 'Pull requests sent back',
     counted: 'decided',
+    taken: 'Sent back',
     nothing: 'No pull request decided yet',
     nothingShort: 'None decided yet',
   },
@@ -43,14 +46,16 @@ export const IMPROVEMENT_WORDS: Record<ImprovementMetric, MeasureWords> = {
     short: 'Stages reopened',
     narrow: 'Stages reopened',
     counted: 'finished',
+    taken: 'Reopened',
     nothing: 'No stage finished yet',
     nothingShort: 'None finished yet',
   },
   cost: {
     title: 'Cost of an accepted pull request',
-    short: 'Cost per PR',
+    short: 'Accepted PR cost',
     narrow: 'Cost of an accepted PR',
     counted: 'accepted',
+    taken: 'Accepted',
     nothing: 'No accepted pull request yet',
     nothingShort: 'None accepted yet',
   },
@@ -59,6 +64,7 @@ export const IMPROVEMENT_WORDS: Record<ImprovementMetric, MeasureWords> = {
     short: 'Goals proven',
     narrow: 'Goals proven',
     counted: 'checked',
+    taken: 'Proven',
     nothing: 'No goal had a check yet',
     nothingShort: 'No goal had a check',
   },
@@ -76,8 +82,10 @@ export interface MeasureReading {
   few: boolean;
   /** Its value in words, too few or not; null with nothing to count. */
   text: string | null;
-  /** What it was taken over, in words: "27 of 154". */
+  /** What it was taken over, in words: "27 of 154", "17 accepted". */
   of: string;
+  /** The same under a label that names what is counted: "27 of 154", "17". */
+  taken: string;
 }
 
 export function readingOf(
@@ -90,12 +98,14 @@ export function readingOf(
 }
 
 function shareReading(share: ImprovementShare): MeasureReading {
+  const of = `${formatCount(share.part)} of ${formatCount(share.whole)}`;
   return {
     value: share.value,
     count: share.whole,
     few: share.few,
     text: share.value === null ? null : formatPercent(share.value * 100),
-    of: `${formatCount(share.part)} of ${formatCount(share.whole)}`,
+    of,
+    taken: of,
   };
 }
 
@@ -109,6 +119,7 @@ function costReading(cost: ImprovementCost): MeasureReading {
         ? null
         : markEstimate(formatUsd(cost.value), cost.estimated ? cost.usd : null),
     of: `${formatCount(cost.accepted)} accepted`,
+    taken: formatCount(cost.accepted),
   };
 }
 

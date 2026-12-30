@@ -175,7 +175,11 @@ function analysis(
   return { runId, status, archivedAt: null, chats: 20 };
 }
 
-function fold(input: Partial<TeamImprovementsInput>) {
+/** Takes the outcomes as the ledger holds them, a row for each chat. */
+function fold({
+  outcomes = [],
+  ...input
+}: Partial<Omit<TeamImprovementsInput, 'accepted'>>) {
   return foldTeamImprovements({
     slug: 'atlas',
     base: null,
@@ -184,7 +188,10 @@ function fold(input: Partial<TeamImprovementsInput>) {
     threads: [],
     usage: [],
     polledKinds: [],
-    outcomes: [],
+    outcomes: newestOutcomes(outcomes),
+    accepted: newestOutcomes(
+      outcomes.filter(({ acceptance }) => acceptance === 'accepted'),
+    ),
     stages: [],
     goals: [],
     recommendations: [],
@@ -250,11 +257,32 @@ describe('foldTeamImprovements', () => {
           spend('first', daysAgo(3), 100),
           spend('second', daysAgo(2), 8),
         ],
-        outcomes: newestOutcomes([first, again]),
+        outcomes: [first, again],
       });
 
       expect(now.sentBack).toMatchObject({ part: 1, whole: 1 });
       expect(now.cost).toMatchObject({ usd: 8, accepted: 1 });
+    });
+
+    it('keeps the price of a pull request another chat later says needed no acceptance', () => {
+      const accepted = Array.from({ length: 10 }, () =>
+        outcome('built', daysAgo(3), 'accepted'),
+      );
+      const { now } = fold({
+        threads: [chat('built', daysAgo(4)), chat('looked', daysAgo(1))],
+        usage: [spend('built', daysAgo(4), 30), spend('looked', daysAgo(1), 5)],
+        outcomes: [
+          ...accepted,
+          {
+            ...outcome('looked', daysAgo(1), 'not_needed'),
+            prNumber: accepted[0]!.prNumber,
+            prUrl: accepted[0]!.prUrl,
+          },
+        ],
+      });
+
+      expect(now.cost).toMatchObject({ usd: 30, accepted: 10, value: 3 });
+      expect(now.sentBack.whole).toBe(9);
     });
 
     it('counts a reopened stage against the week it was completed in, once however often it was reopened', () => {
@@ -405,6 +433,33 @@ describe('foldTeamImprovements', () => {
       }
     });
 
+    it('still waits on the newest analysis’s card after an earlier one was continued and filed another', () => {
+      const continuedAt = daysAgo(1);
+      const {
+        analysis: state,
+        suggestions,
+        since,
+      } = fold({
+        threads: [chat('after', daysAgo(2))],
+        recommendations: [
+          suggestion('older', daysAgo(20)),
+          suggestion('newest', filedAt, { title: 'Test the empty state' }),
+          suggestion('older', continuedAt, { cardSeq: 9 }),
+        ],
+        analyses: [analysis('newest'), analysis('older')],
+      });
+
+      expect(state).toMatchObject({
+        state: 'waiting',
+        runId: 'newest',
+        at: filedAt.toISOString(),
+      });
+      expect(suggestions.map(({ title }) => title)).toEqual([
+        'Test the empty state',
+      ]);
+      expect(since).toMatchObject({ at: continuedAt.toISOString(), chats: 0 });
+    });
+
     it('puts the old card out as soon as a new analysis starts, and leaves it out when that one files nothing', () => {
       const recommendations = [suggestion('older', filedAt)];
       const started = fold({
@@ -505,12 +560,59 @@ describe('foldTeamImprovements', () => {
           { runId: 'second', gone: true },
         ],
         enough: true,
-        otherVersions: 1,
+        open: true,
+        versions: 2,
       });
       expect([day!.before.chats, day!.after.chats]).toEqual([11, 11]);
       expect(day!.before.sentBack).toMatchObject({ part: 1, whole: 1 });
       expect(day!.after.sentBack).toMatchObject({ part: 0, whole: 11 });
       expect(days[1]!.before.chats).toBe(0);
+    });
+
+    it('opens the last started analysis whose suggestion was applied that day, not one that only filed tasks', () => {
+      const { applied: days } = fold({
+        recommendations: [
+          applied('newer', daysAgo(6, 10), 'Open the screen'),
+          applied('older', daysAgo(6, 16), 'Shorter notes'),
+          applied('deleted', daysAgo(6, 17), 'One question card'),
+          {
+            ...applied('task-only', daysAgo(6, 18), 'Fix it'),
+            target: 'external',
+          },
+        ],
+        analyses: [analysis('task-only'), analysis('newer'), analysis('older')],
+      });
+
+      expect(days[0]).toMatchObject({
+        titles: ['Open the screen', 'Shorter notes', 'One question card'],
+        tasks: 1,
+        chats: [
+          { runId: 'newer', gone: false },
+          { runId: 'older', gone: false },
+          { runId: 'deleted', gone: true },
+        ],
+      });
+    });
+
+    it('takes no more chats after a day once the next one or 30 days passed', () => {
+      const openOf = (...days: number[]) =>
+        fold({
+          recommendations: days.map((ago) =>
+            applied(`on-${ago}`, daysAgo(ago), 'Shorter notes'),
+          ),
+        }).applied.map(({ open }) => open);
+
+      expect(openOf(45, 6, 5)).toEqual([true, false, false]);
+      expect(openOf(31)).toEqual([false]);
+    });
+
+    it('counts the one version its later chats ran, whoever made it', () => {
+      const { applied: days } = fold({
+        threads: chats('after', 10, daysAgo(4), 'edited-by-hand'),
+        recommendations: [applied('one', daysAgo(6), 'Shorter notes')],
+      });
+
+      expect(days[0]!.versions).toBe(1);
     });
 
     it('makes no day of a press that only filed tasks, nor cuts another day’s chats by it', () => {

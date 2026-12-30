@@ -3,7 +3,15 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import {
@@ -30,6 +38,7 @@ import {
   filedRecommendationsOf,
 } from '../utils/recommendation-ledger';
 import { RecommendationLedgerService } from './recommendation-ledger.service';
+import { TeamAnalysisEventBus } from './team-analysis-events.bus';
 
 const LIBRARY: Team = teamOf([member('dev')], { name: 'Dev Team' });
 
@@ -153,6 +162,7 @@ describe('RecommendationLedgerService (in-memory sqlite)', () => {
   let chats: Map<string, ChatRun>;
   let stored: Map<string, StoredRow[]>;
   let service: RecommendationLedgerService;
+  let teamAnalyses: TeamAnalysisEventBus;
 
   beforeAll(async () => {
     orm = await MikroORM.init(
@@ -204,11 +214,14 @@ describe('RecommendationLedgerService (in-memory sqlite)', () => {
       chat('chat-analysis', { analysisSourceRunId: 'plain-chat' }),
     ]);
     stored = new Map();
+    teamAnalyses = new TeamAnalysisEventBus();
     service = new RecommendationLedgerService(
       orm.em,
       bus,
       {
         getById: (id: string) => Promise.resolve(chats.get(id) ?? null),
+        isTeamAnalysis: (id: string) =>
+          Promise.resolve(Boolean(chats.get(id)?.analysisTeamSlug)),
         teamLedgerChats: () =>
           Promise.resolve(
             [...chats.values()].filter(
@@ -235,6 +248,7 @@ describe('RecommendationLedgerService (in-memory sqlite)', () => {
       {
         get: () => Promise.resolve({ slug: 'dev-team', team: LIBRARY }),
       } as unknown as TeamStoreService,
+      teamAnalyses,
     );
   });
 
@@ -319,6 +333,40 @@ describe('RecommendationLedgerService (in-memory sqlite)', () => {
         costSavedUsd: null,
         expectedOutcome: null,
       });
+    });
+
+    it('says a team’s analysis changed once its card is kept as a report, and when one starts or ends, never for another chat', async () => {
+      const waitingAtChange: Promise<number>[] = [];
+      teamAnalyses.allChanges().subscribe(() => {
+        waitingAtChange.push(
+          dao
+            .rowsOf('dev-team', orm.em.fork())
+            .then(
+              (rows) =>
+                rows.filter(
+                  (row) =>
+                    row.chatRunId === 'analysis-1' && row.outcome === null,
+                ).length,
+            ),
+        );
+      });
+      publish('analysis-1', 5, 'recommendations', card(['W-1']));
+      await service.settled();
+      publish('analysis-1', 6, 'recommendation_outcome', {
+        cardSeq: 5,
+        outcomes: [{ id: 'W-1', status: 'skipped', note: 'Kept as report' }],
+      });
+      publish('builder-1', 5, 'recommendations', card(['W-2']));
+      await service.settled();
+      expect(await Promise.all(waitingAtChange)).toEqual([1, 0]);
+
+      const createdAt = '2026-10-20T10:00:00.000Z';
+      for (const runId of ['analysis-1', 'plain-chat']) {
+        bus.publishRunCreated({ runId, createdAt });
+        bus.publishRunStatus({ runId, status: 'running' });
+        bus.publishRunStatus({ runId, status: 'failed' });
+      }
+      await vi.waitFor(() => expect(waitingAtChange).toHaveLength(4));
     });
 
     it('files a card kept as a report as skipped, with nothing selected', async () => {

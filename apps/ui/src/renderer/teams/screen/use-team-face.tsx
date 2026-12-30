@@ -546,7 +546,8 @@ export function useTeamFace({
                   icon={<TrendingUp />}
                   label="Improvements"
                   value={
-                    figures === null || figures.waitingSuggestions === 0
+                    // A daemon from before this count leaves it out.
+                    !figures?.waitingSuggestions
                       ? undefined
                       : plural(figures.waitingSuggestions, 'suggestion')
                   }

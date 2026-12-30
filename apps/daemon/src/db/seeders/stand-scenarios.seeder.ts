@@ -112,7 +112,10 @@ import {
   writeFinishedThread,
   writeFlaggedThread,
 } from './stand-seed-helpers';
-import { writeTeamImprovements } from './stand-team-improvements';
+import {
+  improvementTeams,
+  writeTeamImprovements,
+} from './stand-team-improvements';
 import {
   RESULTS_TEAM,
   RESULTS_TEAM_ID,
@@ -378,6 +381,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
           fixtureId(analysisRunId(n)),
         ),
       });
+      for (const { slug, team } of improvementTeams(ANALYSIS_TEAM)) {
+        await saveLibraryTeam(context.teamsDir, slug, team);
+      }
     }
     if (context.scenarios.includes('team-results')) {
       await writeTeamResults(em);

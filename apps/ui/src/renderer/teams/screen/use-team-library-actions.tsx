@@ -189,7 +189,6 @@ export function useTeamLibraryActions({
       return;
     }
     openClaimedRef.current = openRequest;
-    const { slug, section } = openRequest;
     void (async () => {
       await withCleanup(
         async () => {
@@ -197,10 +196,10 @@ export function useTeamLibraryActions({
           // it, the request waits on the leave dialog's answer.
           returningRef.current = false;
           if (started && !(await leaveToLibrary())) {
-            openAfterLeaveRef.current = slug;
+            openAfterLeaveRef.current = openRequest;
             return;
           }
-          await openRequested(slug, section);
+          await openRequested(openRequest);
         },
         () => {
           onOpenRequestHandled?.();
@@ -296,12 +295,11 @@ export function useTeamLibraryActions({
   const goToTeam = useLatestCallback(
     async (slug: string, at: TeamSection | null = null): Promise<void> => {
       if (!(await flushTeam())) {
-        openAfterLeaveRef.current = slug;
+        openAfterLeaveRef.current = { slug, section: at };
         setLeavePrompt(true);
         return;
       }
-      setSection(at);
-      await openTeam(slug);
+      await openTeam(slug, at);
     },
     [flushTeam, openTeam],
   );

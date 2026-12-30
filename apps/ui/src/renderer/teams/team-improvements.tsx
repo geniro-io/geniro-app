@@ -274,7 +274,7 @@ function PhoneButtons({
 
 function sinceWords({ since }: TeamImprovementsDto): string {
   if (since.at === null) {
-    return `No analysis yet. ${plural(since.chats, 'chat')} to read.`;
+    return `No analysis yet. ${plural(since.chats, 'recorded chat')}.`;
   }
   const sentBack =
     since.chats === 0
@@ -315,13 +315,10 @@ function Suggested({
     analysis.runId === null
       ? null
       : { id: analysis.runId, archivedAt: analysis.archivedAt };
-  const help =
-    base === null ? undefined : (
-      <p>
-        This team follows {base.name}, so analyses and what they suggest are{' '}
-        {base.name}’s.
-      </p>
-    );
+  const whose =
+    base === null
+      ? undefined
+      : `From the analyses of ${base.name}, which this team follows.`;
   if (analysis.state === 'waiting' && chat !== null) {
     const buttons = (
       <>
@@ -343,7 +340,7 @@ function Suggested({
     return (
       <SettingsGroup
         title="Suggested"
-        help={help}
+        description={whose}
         count={
           <span className="flex items-center gap-[8px]">
             <CountBadge count={suggestions.length} />
@@ -416,7 +413,7 @@ function Suggested({
       </Button>
     );
   return (
-    <SettingsGroup title="Suggested" help={help}>
+    <SettingsGroup title="Suggested" description={whose}>
       <div className="rounded-card bg-card shadow-panel-sm">
         <div
           data-slot="suggested-none"
@@ -477,10 +474,16 @@ function chatOf({ chats }: TeamImprovementsApplied): AnalysisChat | null {
     : { id: chat.runId, archivedAt: chat.archivedAt };
 }
 
-function tooFew({ before, after }: TeamImprovementsApplied): string {
-  return after.chats < FEW
-    ? `Too few chats yet: ${after.chats} of ${FEW}`
-    : `Too few chats before it: ${before.chats} of ${FEW}`;
+/** Only a side that still takes chats may yet have enough of them. */
+function tooFew({ before, after, open }: TeamImprovementsApplied): string {
+  return before.chats < FEW
+    ? `Too few chats before it: ${before.chats} of ${FEW}`
+    : `Too few chats ${open ? 'yet' : 'after it'}: ${after.chats} of ${FEW}`;
+}
+
+/** None is recorded for chats from before versions were kept. */
+function versionsText({ versions }: TeamImprovementsApplied): string {
+  return versions === 0 ? NOT_MEASURED : formatCount(versions);
 }
 
 function windowText(
@@ -610,15 +613,15 @@ function Applied({
       ? []
       : [
           {
-            header: 'Other changes',
+            header: 'Versions after',
             align: 'end' as const,
-            cell: ({ otherVersions }: TeamImprovementsApplied) => (
-              <span className="text-muted-foreground">
-                {formatCount(otherVersions)}
-              </span>
+            cell: (row: TeamImprovementsApplied) => (
+              <span className="text-muted-foreground">{versionsText(row)}</span>
             ),
-            title: ({ otherVersions }: TeamImprovementsApplied) =>
-              `The chats after it ran on ${plural(otherVersions, 'further version')} of the team.`,
+            title: ({ versions }: TeamImprovementsApplied) =>
+              versions === 0
+                ? undefined
+                : `The chats after it ran on ${plural(versions, 'version')} of the team.`,
           },
         ]),
     {
@@ -632,6 +635,11 @@ function Applied({
   return (
     <SettingsGroup
       title="Applied, before and after"
+      description={
+        improvements.base === null
+          ? undefined
+          : `Applied to ${improvements.base.name}, which this team follows. The figures are this team’s own.`
+      }
       help={
         <>
           <p>
@@ -640,16 +648,9 @@ function Applied({
             covers 30 days at most, whatever period is picked above.
           </p>
           <p>
-            A dash: fewer than {FEW} of what the figure is taken over. Other
-            changes: how many further versions of the team the chats after it
-            ran on.
+            A dash: fewer than {FEW} of what the figure is taken over. Versions
+            after: how many versions of the team the chats after it ran on.
           </p>
-          {improvements.base === null ? null : (
-            <p>
-              Suggestions are applied to {improvements.base.name}, which this
-              team follows. The figures are this team’s own.
-            </p>
-          )}
         </>
       }>
       {rows.length === 0 ? (
@@ -719,7 +720,9 @@ function PhoneAppliedRow({
             before={windowText(row.before, 'sentBack')}
             after={windowText(row.after, 'sentBack')}
           />
-          {`· ${plural(row.otherVersions, 'other change')}`}
+          {row.versions === 0
+            ? null
+            : `· ${plural(row.versions, 'version')} after`}
         </span>
       ) : (
         <span className="text-[14px] text-muted-foreground">{tooFew(row)}</span>

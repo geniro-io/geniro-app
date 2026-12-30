@@ -48,6 +48,7 @@ import type {
   Team,
   TeamAnalysisSummary,
   TeamChanges,
+  TeamFiguresDto,
   TeamFileDto,
   TeamImprovementsDto,
   TeamStatsDto,
@@ -405,6 +406,7 @@ function fakeClient(): DaemonClient {
       };
     },
     onRunDeleted: () => () => {},
+    onTeamAnalysesChanged: () => () => {},
     onLiveText: () => () => {},
     onDisconnect: () => () => {},
     onReconnect: () => () => {},
@@ -418,24 +420,39 @@ function fakeClient(): DaemonClient {
   } as unknown as DaemonClient;
 }
 
-/** A live client whose recorded turns the test fires by hand. */
-function liveClient(): { live: DaemonClient; recordTurn: () => void } {
-  const recorded: (() => void)[] = [];
+/** A live client whose announces the test fires by hand. */
+function liveClient(): {
+  live: DaemonClient;
+  recordTurn: () => void;
+  changeAnalyses: () => void;
+  deleteRun: () => void;
+} {
+  const channel = () => {
+    const listeners: (() => void)[] = [];
+    return {
+      on: (listener: () => void) => {
+        listeners.push(listener);
+        return () => {
+          listeners.splice(listeners.indexOf(listener), 1);
+        };
+      },
+      fire: () => act(() => listeners.forEach((listener) => listener())),
+    };
+  };
+  const usage = channel();
+  const analyses = channel();
+  const deleted = channel();
   const live = {
     ...fakeClient(),
-    onUsageRecorded: (listener: () => void) => {
-      recorded.push(listener);
-      return () => {
-        recorded.splice(recorded.indexOf(listener), 1);
-      };
-    },
+    onUsageRecorded: usage.on,
+    onTeamAnalysesChanged: analyses.on,
+    onRunDeleted: deleted.on,
   } as unknown as DaemonClient;
   return {
     live,
-    recordTurn: () =>
-      act(() => {
-        recorded.forEach((listener) => listener());
-      }),
+    recordTurn: usage.fire,
+    changeAnalyses: analyses.fire,
+    deleteRun: deleted.fire,
   };
 }
 
@@ -4605,7 +4622,7 @@ describe('Teams — a team another screen asked to open', () => {
     const onHandled = vi.fn();
 
     await paint(true, undefined, undefined, {
-      request: { slug: 'review-pair' },
+      request: { slug: 'review-pair', section: 'improvements' },
       onHandled,
     });
 
@@ -4618,6 +4635,10 @@ describe('Teams — a team another screen asked to open', () => {
 
     expect(getTeam).toHaveBeenCalledWith({ slug: 'review-pair' });
     expect(onHandled).toHaveBeenCalledTimes(1);
+    expect(
+      container.querySelector<HTMLElement>('[data-slot="team-page-scroll"]')
+        ?.dataset.section,
+    ).toBe('improvements');
   });
 
   it('keeps a requested team open when a restore of the previous one answers afterwards', async () => {
@@ -5765,6 +5786,8 @@ describe('Teams — Improvements', () => {
       .textContent.replace('Improvements', '');
 
   it('counts waiting suggestions on the team’s page from the light read alone, and says nothing at none', async () => {
+    const { live, changeAnalyses } = liveClient();
+    client = live;
     await openBuilder();
     expect(rowValue()).toBe('');
 
@@ -5775,11 +5798,21 @@ describe('Teams — Improvements', () => {
       workedMs: 60_000,
       waitingSuggestions: 3,
     }));
-    await paint(false);
-    await paint(true);
+    changeAnalyses();
+    await wait(LIVE_REFRESH_DEBOUNCE_MS + 50);
 
     expect(rowValue()).toBe('3 suggestions');
     expect(readTeamImprovements).not.toHaveBeenCalled();
+  });
+
+  it('says nothing beside the row over an older daemon that does not count suggestions', async () => {
+    readTeamFigures.mockImplementation(
+      async ({ slug }) =>
+        ({ slug, runs: 7, costUsd: 3, workedMs: 60_000 }) as TeamFiguresDto,
+    );
+    await openBuilder();
+
+    expect(rowValue()).toBe('');
   });
 
   it('opens on 90 days from Improve from past chats, and nothing on it starts an analysis', async () => {
@@ -5814,25 +5847,33 @@ describe('Teams — Improvements', () => {
     expect(analyzeTeam).not.toHaveBeenCalled();
   });
 
-  it('is read again on coming back, since keeping a card as a report records no turn', async () => {
-    readTeamImprovements.mockImplementation(async ({ slug }) => ({
-      ...IMPROVEMENTS,
-      slug,
-    }));
-    await openBuilder();
-    await openSection('improvements');
-    expect(container.textContent).toContain('Review in chat');
+  it.each([
+    ['its card is kept as a report', 'changeAnalyses'],
+    ['its chat is deleted', 'deleteRun'],
+  ] as const)(
+    'drops what no longer waits once %s on another device, with no turn recorded',
+    async (_what, announce) => {
+      const announces = liveClient();
+      client = announces.live;
+      readTeamImprovements.mockImplementation(async ({ slug }) => ({
+        ...IMPROVEMENTS,
+        slug,
+      }));
+      await openBuilder();
+      await openSection('improvements');
+      expect(container.textContent).toContain('Review in chat');
 
-    await paint(false);
-    readTeamImprovements.mockImplementation(async ({ slug }) => ({
-      ...NOTHING_SUGGESTED,
-      slug,
-    }));
-    await paint(true);
+      readTeamImprovements.mockImplementation(async ({ slug }) => ({
+        ...NOTHING_SUGGESTED,
+        slug,
+      }));
+      announces[announce]();
+      await wait(LIVE_REFRESH_DEBOUNCE_MS + 50);
 
-    expect(container.textContent).not.toContain('Review in chat');
-    expect(container.textContent).toContain('Analyze past chats…');
-  });
+      expect(container.textContent).not.toContain('Review in chat');
+      expect(container.textContent).toContain('Analyze past chats…');
+    },
+  );
 
   it('opens the page of the team a based one follows', async () => {
     basedDisk(WITH_QA);
@@ -5849,6 +5890,46 @@ describe('Teams — Improvements', () => {
       days: 90,
     });
     expect(document.body.textContent).not.toContain('Analyze team');
+  });
+
+  it('opens that page after unsaved edits are given up, and stays put when they are kept', async () => {
+    basedDisk(WITH_QA);
+    saveTeamChanges.mockRejectedValue(new Error('disk full'));
+    await openBuilder();
+    listTeams.mockImplementation(async () => [
+      summary('dev-team', 'Dev Team'),
+      summary('core', 'Core Team'),
+    ]);
+    await edit();
+
+    await press('Improve Core Team from past chats');
+    await press('Cancel');
+    expect(shownSection()).toBeUndefined();
+
+    await press('Improve Core Team from past chats');
+    await press('Discard changes');
+
+    expect(shownSection()).toBe('improvements');
+    expect(readTeamImprovements).toHaveBeenCalledExactlyOnceWith({
+      slug: 'core',
+      days: 90,
+    });
+  });
+
+  it('stays on the team’s own page while the one it follows does not open', async () => {
+    const { read } = basedDisk(WITH_QA);
+    await openBuilder();
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => {
+      if (slug === 'core') {
+        throw new Error('The daemon did not answer in time');
+      }
+      return read();
+    });
+    await press('Improve Core Team from past chats');
+
+    expect(shownSection()).toBeUndefined();
+    expect(readTeamImprovements).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('did not answer in time');
   });
 
   it('opens at once for a request that names it, over another section of an open team', async () => {

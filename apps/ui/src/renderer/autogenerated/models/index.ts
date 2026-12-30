@@ -32723,7 +32723,7 @@ export interface TeamImprovementsApplied {
      */
     day: string;
     /**
-     * the analyses they came from, newest first
+     * the analyses they came from, newest first, deleted ones last
      * @type {Array<TeamImprovementsAppliedChatsInner>}
      * @memberof TeamImprovementsApplied
      */
@@ -32771,11 +32771,17 @@ export interface TeamImprovementsApplied {
      */
     enough: boolean;
     /**
-     * further versions of the team the chats after it ran
+     * chats started now still count after it
+     * @type {boolean}
+     * @memberof TeamImprovementsApplied
+     */
+    open: boolean;
+    /**
+     * recorded versions of the team the chats after it ran
      * @type {number}
      * @memberof TeamImprovementsApplied
      */
-    otherVersions: number;
+    versions: number;
 }
 /**
  * 

@@ -601,10 +601,10 @@ export function OpenTeamPage({
           }}
           onConfirm={() => {
             backToLibrary();
-            const slug = openAfterLeaveRef.current;
+            const asked = openAfterLeaveRef.current;
             openAfterLeaveRef.current = null;
-            if (slug !== null) {
-              void openRequested(slug);
+            if (asked !== null) {
+              void openRequested(asked);
             }
           }}>
           <p>

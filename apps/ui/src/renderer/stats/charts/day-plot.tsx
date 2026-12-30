@@ -51,6 +51,7 @@ const MARK_ROOM = 22;
 const COLUMN_WIDTH = 24;
 /** The least a label takes, with the space after it. */
 const MARK_LABEL = { label: 88, short: 30 } as const;
+const MARK_DIGIT = 8;
 
 /** The gaps between a long period's days would alone be wider than the plot and push every column out of it. */
 function columnGap(count: number): string {
@@ -85,13 +86,29 @@ function placedLabels(
   return placed;
 }
 
-const fitsAll = (at: readonly number[], last: number, pitch: number): boolean =>
-  placedLabels(at, last, pitch, 'label').size === at.length;
+/** Short labels alone over their lines, for marks too close even for those beside them. */
+function stackedLabels(
+  at: readonly { index: number; short: string }[],
+  pitch: number,
+): Map<number, 'over'> {
+  const placed = new Map<number, 'over'>();
+  let free = Number.NEGATIVE_INFINITY;
+  for (const { index, short } of at) {
+    const half = (short.length * MARK_DIGIT) / 2;
+    const line = index * pitch;
+    if (line - half >= free) {
+      placed.set(index, 'over');
+      free = line + half;
+    }
+  }
+  return placed;
+}
 
 /**
  * A plot's marks, laid in the same grid as its columns. The labels are all in
- * full, or all short where two marks stand too close for that. The tips and the
- * table name every mark, one without a label too.
+ * full, all short, or all a bare count over the line, whichever is the longest
+ * every mark has room for. The tips and the table name every mark, one without
+ * a label too.
  */
 function PlotMarks({
   days,
@@ -107,8 +124,22 @@ function PlotMarks({
   const at = days.flatMap((day, index) =>
     markOf.has(day.date) ? [index] : [],
   );
-  const words = width === 0 || fitsAll(at, last, pitch) ? 'label' : 'short';
-  const placed = placedLabels(at, last, pitch, words);
+  const words =
+    width === 0
+      ? 'label'
+      : (['label', 'short'] as const).find(
+          (each) => placedLabels(at, last, pitch, each).size === at.length,
+        );
+  const placed: ReadonlyMap<number, 'after' | 'before' | 'over'> =
+    words === undefined
+      ? stackedLabels(
+          at.map((index) => ({
+            index,
+            short: markOf.get(days[index]!.date)!.short,
+          })),
+          pitch,
+        )
+      : placedLabels(at, last, pitch, words);
   const offset = Math.min(5, Math.max(1, (pitch - COLUMN_WIDTH) / 2));
   return (
     <div
@@ -122,6 +153,7 @@ function PlotMarks({
       )}>
       {days.map((day, index) => {
         const mark = markOf.get(day.date);
+        const side = placed.get(index);
         return (
           <span
             key={day.date}
@@ -130,17 +162,24 @@ function PlotMarks({
               <span
                 data-slot="plot-mark"
                 style={{ right: -offset }}
-                className="absolute inset-y-0 border-l border-dashed border-muted-foreground/70">
-                {!placed.has(index) ? null : (
+                className={cn(
+                  'absolute bottom-0 border-l border-dashed border-muted-foreground/70',
+                  side === 'over' ? 'top-[17px]' : 'top-0',
+                )}>
+                {side === undefined ? null : (
                   <span
                     className={cn(
-                      'absolute top-0 flex items-center gap-[4px] text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground tabular-nums max-sm:text-[13px]',
-                      placed.get(index) === 'before'
-                        ? 'right-[6px]'
-                        : 'left-[6px]',
+                      'absolute flex items-center gap-[4px] text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground tabular-nums max-sm:text-[13px]',
+                      side === 'over'
+                        ? 'bottom-full left-0 -translate-x-1/2'
+                        : 'top-0',
+                      side === 'before' && 'right-[6px]',
+                      side === 'after' && 'left-[6px]',
                     )}>
-                    <Check aria-hidden="true" className="size-[12px]" />
-                    {mark[words]}
+                    {side === 'over' ? null : (
+                      <Check aria-hidden="true" className="size-[12px]" />
+                    )}
+                    {mark[words ?? 'short']}
                   </span>
                 )}
               </span>
@@ -195,17 +234,34 @@ const NEXT_COLUMN: Record<string, (from: number, last: number) => number> = {
   End: (_, last) => last,
 };
 
+function nearestColumn(plot: HTMLElement, x: number): HTMLElement | undefined {
+  const from = (column: Element): number => {
+    const { left, width } = column.getBoundingClientRect();
+    return Math.abs(left + width / 2 - x);
+  };
+  return [...plot.querySelectorAll<HTMLElement>('[data-day]')].reduce<
+    HTMLElement | undefined
+  >(
+    (nearest, column) =>
+      nearest === undefined || from(column) < from(nearest) ? column : nearest,
+    undefined,
+  );
+}
+
 /**
  * The columns of a plot, one per day. Tab stops once, at the last day or the
  * one last read; the arrows, Home and End go from day to day, each showing its tip.
+ * With `pressNearest` a press between the columns reads the nearest one.
  */
 export function DayColumns<Day extends PlotDay>({
   days,
   className,
+  pressNearest = false,
   children,
 }: {
   days: readonly Day[];
   className?: string;
+  pressNearest?: boolean;
   /** Draws one {@link Column}. */
   children: (day: Day, index: number) => React.ReactNode;
 }): React.JSX.Element {
@@ -225,6 +281,14 @@ export function DayColumns<Day extends PlotDay>({
           event.target.closest<HTMLElement>('[data-day]')?.dataset.day ?? null,
         )
       }
+      {...(pressNearest
+        ? {
+            onClick: (event: React.MouseEvent<HTMLElement>) =>
+              nearestColumn(event.currentTarget, event.clientX)?.focus({
+                preventScroll: true,
+              }),
+          }
+        : {})}
       onKeyDown={(event) => {
         const next = NEXT_COLUMN[event.key];
         if (
@@ -322,12 +386,15 @@ export function Bar({
   height,
   color,
   hovered,
+  hollow = false,
   className,
 }: {
   height: number;
   color: string;
   /** The colour the bar takes while its column is hovered. */
   hovered?: string;
+  /** Its outline alone, for a figure not to be read like the others. */
+  hollow?: boolean;
   className?: string;
 }): React.JSX.Element {
   return (
@@ -341,10 +408,16 @@ export function Bar({
         } as React.CSSProperties
       }
       className={cn(
-        'bg-[var(--bar)] transition-colors duration-fast ease-standard',
+        'transition-colors duration-fast ease-standard',
         height > 0 && 'min-h-[2px]',
-        hovered !== undefined &&
-          'group-hover/col:bg-[var(--bar-hovered)] group-focus/col:bg-[var(--bar-hovered)]',
+        hollow
+          ? 'border-[1.5px] border-b-0 border-[var(--bar)] bg-card'
+          : 'bg-[var(--bar)]',
+        hovered === undefined
+          ? null
+          : hollow
+            ? 'group-hover/col:border-[var(--bar-hovered)] group-focus/col:border-[var(--bar-hovered)]'
+            : 'group-hover/col:bg-[var(--bar-hovered)] group-focus/col:bg-[var(--bar-hovered)]',
         className,
       )}
     />
@@ -585,6 +658,8 @@ export function TableButton({
 export interface DayColumn<Day> {
   header: string;
   cell: (day: Day) => string;
+  /** The text goes on to the next line instead of being cut. */
+  wrap?: boolean;
 }
 
 /** The chart's own days as a table, newest first. */
@@ -611,6 +686,7 @@ export function DayTable<Day extends PlotDay>({
       header: column.header,
       align: 'end',
       cell: column.cell,
+      ...(column.wrap ? { wrap: true } : {}),
     })),
   ];
   return (

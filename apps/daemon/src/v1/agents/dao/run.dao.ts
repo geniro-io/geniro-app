@@ -587,6 +587,15 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  async isTeamAnalysis(id: string, txEm?: EntityManager): Promise<boolean> {
+    return (
+      (await this.getRepo(txEm).count({
+        id,
+        analysisTeamSlug: { $ne: null },
+      })) > 0
+    );
+  }
+
   /** What a list of a team's analyses needs of each, newest first, archived ones included. */
   async teamAnalysisFacts(
     slug: string,

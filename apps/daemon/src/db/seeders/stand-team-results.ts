@@ -175,10 +175,14 @@ export async function insertRows(em: EntityManager, rows: Rows): Promise<void> {
   }
 }
 
-/** Takes away what an earlier seed left in the ledgers under this prefix, and nothing else. */
+/** Takes away what an earlier seed left in the ledgers under this prefix and the versions it writes, and nothing else. */
 export async function clearTeamHistory(
   em: EntityManager,
-  { slug, runPrefix }: Pick<TeamHistorySeed, 'slug' | 'runPrefix'>,
+  {
+    slug,
+    runPrefix,
+    versions,
+  }: Pick<TeamHistorySeed, 'slug' | 'runPrefix' | 'versions'>,
 ): Promise<void> {
   const ownRuns = { runId: { $like: `${runPrefix}%` } };
   const keptByRun: EntityName<{ runId: string }>[] = [
@@ -191,7 +195,10 @@ export async function clearTeamHistory(
   for (const entity of keptByRun) {
     await em.nativeDelete(entity, ownRuns);
   }
-  await em.nativeDelete(TeamVersion, { slug });
+  await em.nativeDelete(TeamVersion, {
+    slug,
+    version: { $in: versions.map(({ team }) => teamVersionOf(team)) },
+  });
 }
 
 /**

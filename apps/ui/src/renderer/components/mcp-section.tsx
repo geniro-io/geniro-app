@@ -379,7 +379,7 @@ interface RowProps {
   onOpenConnections?: () => void;
 }
 
-/** The row's switch, its lock, or nothing on a read-only surface. */
+/** The row's switch, its lock, the way to the page that changes it for every agent, or nothing on a read-only surface. */
 function RowSwitch({
   server,
   loading,
@@ -387,15 +387,22 @@ function RowSwitch({
   copy,
   onSetCopy,
   offForAll,
+  onOpenConnections,
 }: Pick<
   RowProps,
-  'server' | 'loading' | 'onSetEnabled' | 'copy' | 'onSetCopy' | 'offForAll'
+  | 'server'
+  | 'loading'
+  | 'onSetEnabled'
+  | 'copy'
+  | 'onSetCopy'
+  | 'offForAll'
+  | 'onOpenConnections'
 >): React.JSX.Element | null {
   if (onSetEnabled === undefined) {
     return null;
   }
   if (offForAll) {
-    return (
+    return onOpenConnections === undefined ? (
       <Switch
         aria-label={'Load ' + server.name}
         checked={false}
@@ -403,6 +410,16 @@ function RowSwitch({
         disabled
         title="Off for every agent; change it in Connections"
       />
+    ) : (
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        aria-label={'Change ' + server.name + ' in Connections'}
+        title="Off for every agent; change it in Connections"
+        onClick={onOpenConnections}>
+        Change
+      </Button>
     );
   }
   if (copy !== undefined) {
@@ -447,7 +464,7 @@ function RowSwitch({
   );
 }
 
-/** The one action a row offers inline: sign in, approve, or go where it is off for every agent. */
+/** The one action a row offers inline: sign in, or approve. */
 function RowAction({
   server,
   loading,
@@ -456,7 +473,6 @@ function RowAction({
   onSignIn,
   copyState,
   offForAll,
-  onOpenConnections,
 }: Pick<
   RowProps,
   | 'server'
@@ -466,22 +482,8 @@ function RowAction({
   | 'onSignIn'
   | 'copyState'
   | 'offForAll'
-  | 'onOpenConnections'
 >): React.JSX.Element | null {
-  if (offForAll) {
-    return onOpenConnections === undefined ? null : (
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        aria-label={'Change ' + server.name + ' in Connections'}
-        title="Off for every agent; change it in Connections"
-        onClick={onOpenConnections}>
-        Change
-      </Button>
-    );
-  }
-  if (copyState !== null && copyState !== 'until') {
+  if (offForAll || (copyState !== null && copyState !== 'until')) {
     return null;
   }
   if (onSignIn !== undefined && server.status === 'needs_auth') {

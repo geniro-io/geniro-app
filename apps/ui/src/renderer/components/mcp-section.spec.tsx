@@ -142,7 +142,6 @@ describe('McpSection — off for every agent', () => {
     copies: ReadonlyMap<string, CliCopy> = new Map(),
   ) => {
     const onSetEnabled = vi.fn();
-    const onSetCopy = vi.fn();
     const onOpenConnections = vi.fn();
     const el = render({
       listing: listing(
@@ -156,13 +155,13 @@ describe('McpSection — off for every agent', () => {
       onOpenConnections,
       registry: registryWith(copies, {
         accountConnections: { agent: 'claude', ...accountConnections },
-        onSetCopy,
+        onSetCopy: vi.fn(),
       }),
     });
-    return { el, onSetEnabled, onSetCopy, onOpenConnections };
+    return { el, onSetEnabled, onOpenConnections };
   };
-  const switchOf = (el: HTMLElement, name: string): HTMLButtonElement =>
-    rowOf(el, name).querySelector('[role="switch"]')!;
+  const switchOf = (el: HTMLElement, name: string): HTMLButtonElement | null =>
+    rowOf(el, name).querySelector('[role="switch"]');
 
   it('changes nothing for every agent from one agent’s window, and leads to the page that does', () => {
     const { el, onSetEnabled, onOpenConnections } = windowOf({
@@ -173,8 +172,8 @@ describe('McpSection — off for every agent', () => {
     expect(row.dataset.bucket).toBe('off');
     expect(row.textContent).toContain('Off for every agent');
     expect(buttonNamed(row, 'Sign in')).toBeUndefined();
-    expect(switchOf(el, 'claude.ai Gmail').disabled).toBe(true);
-    expect(switchOf(el, 'claude.ai Slack').getAttribute('aria-checked')).toBe(
+    expect(switchOf(el, 'claude.ai Gmail')).toBeNull();
+    expect(switchOf(el, 'claude.ai Slack')?.getAttribute('aria-checked')).toBe(
       'true',
     );
 
@@ -184,12 +183,12 @@ describe('McpSection — off for every agent', () => {
     expect(onSetEnabled).not.toHaveBeenCalled();
   });
 
-  it('locks every one while the whole account is off, and leaves the agent app’s own servers alone', () => {
+  it('offers a switch for none while the whole account is off, and leaves the agent app’s own servers alone', () => {
     const { el } = windowOf({ names: [], allPrefix: 'claude.ai ' });
 
-    expect(switchOf(el, 'claude.ai Gmail').disabled).toBe(true);
-    expect(switchOf(el, 'claude.ai Slack').disabled).toBe(true);
-    expect(switchOf(el, 'codegraph').disabled).toBe(false);
+    expect(switchOf(el, 'claude.ai Gmail')).toBeNull();
+    expect(switchOf(el, 'claude.ai Slack')).toBeNull();
+    expect(switchOf(el, 'codegraph')?.disabled).toBe(false);
     expect(buttonNamed(rowOf(el, 'codegraph'), 'Change')).toBeUndefined();
     expect(countOf(el, 'Off')).toBe('2');
   });
@@ -197,7 +196,7 @@ describe('McpSection — off for every agent', () => {
   it.each([true, false])(
     'says it over a Geniro copy too, whose switch would not bring it back (copy on: %s)',
     (on) => {
-      const { el, onSetCopy } = windowOf(
+      const { el } = windowOf(
         { names: ['claude.ai Slack'], allPrefix: null },
         new Map([
           ['claude.ai Slack', copyOf('claude.ai Slack', on, 'connector')],
@@ -208,8 +207,7 @@ describe('McpSection — off for every agent', () => {
       expect(row.textContent).toContain('Off for every agent');
       expect(row.textContent).not.toContain('twice');
       expect(row.textContent).not.toContain('Geniro’s copy runs');
-      press(switchOf(el, 'claude.ai Slack'));
-      expect(onSetCopy).not.toHaveBeenCalled();
+      expect(switchOf(el, 'claude.ai Slack')).toBeNull();
     },
   );
 });

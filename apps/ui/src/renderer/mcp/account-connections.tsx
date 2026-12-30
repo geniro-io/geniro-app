@@ -275,27 +275,25 @@ function AccountFoot({
   if (pending && total === 0) {
     return <LoadingRows account={account} />;
   }
-  // While every one is off the agent app is asked without them, so it names none.
-  if (allOff) {
-    return total > 0 ? null : (
-      <p className={NOTE_CLASS}>Every one is off, and any you connect later</p>
-    );
-  }
   return (
     <div className={cn(NOTE_CLASS, 'flex items-center gap-[12px]')}>
-      {unavailableReason !== null ? (
+      {unavailableReason !== null && !allOff ? (
         <ErrorText className="min-w-0 text-[12.5px] max-sm:text-[13.5px]">
           {`Couldn’t read them: ${unavailableReason}`}
         </ErrorText>
       ) : (
-        <span className="min-w-0">{footWords(account, total, read)}</span>
+        <span className="min-w-0">
+          {footWords({ account, total, read, allOff })}
+        </span>
       )}
+      {/* While every one is off the agent app is asked without them, so it names none. */}
       <Button
         type="button"
         variant="secondary"
         size="sm"
         className="shrink-0"
         busy={pending}
+        disabled={allOff}
         onClick={ask}>
         {unavailableReason !== null
           ? 'Try again'
@@ -307,7 +305,22 @@ function AccountFoot({
   );
 }
 
-function footWords(account: string, total: number, read: boolean): string {
+function footWords({
+  account,
+  total,
+  read,
+  allOff,
+}: {
+  account: string;
+  total: number;
+  read: boolean;
+  allOff: boolean;
+}): string {
+  if (allOff) {
+    return total === 0
+      ? 'Every one is off, and any you connect later'
+      : 'Turn them on to look for new ones';
+  }
   if (!read) {
     return total === 0
       ? 'Geniro hasn’t read them yet'

@@ -2016,6 +2016,7 @@ describe('Connections of the accounts agents run on', () => {
     expect(isOn(ALL)).toBe('false');
     expect(isOn(GMAIL)).toBe('false');
     expect(switchNamed(GMAIL).disabled).toBe(true);
+    expect(buttonIn(accountGroup(), 'Read again')?.disabled).toBe(true);
     expect(api.setMcpRegistryServerEnabled).not.toHaveBeenCalled();
   });
 

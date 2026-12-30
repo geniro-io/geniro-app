@@ -45,6 +45,7 @@ import type * as daemonApiModule from '../daemon-api';
 import { DaemonClient } from '../daemon-client';
 import { PROJECT_MEANING } from '../projects/project-meaning';
 import { aProject, aTask } from './__tests__/fixtures';
+import type { TaskAddress } from './Tasks';
 import { descriptionDrafts } from './use-description-editor';
 import { titleDrafts } from './use-title-editor';
 
@@ -308,6 +309,7 @@ interface BoardOptions {
   projectRequest?: { projectId: string; taskId?: string };
   onProjectRequestHandled?: () => void;
   onOpenProjectPage?: (projectId: string) => void;
+  onAddressChange?: (address: TaskAddress | null) => void;
   cameFrom?: CameFrom;
   /** The project chosen for the section before the page opened. */
   chosen?: string;

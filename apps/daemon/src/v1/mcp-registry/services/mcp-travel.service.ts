@@ -5,7 +5,7 @@ import { isExecutableOnPath } from '../../agents/utils/executable-on-path';
 import { markOf } from '../../machines/utils/given-rows';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type { McpSecretBundle, McpServerFile } from '../mcp-registry.types';
-import { mcpServerFileText } from '../utils/mcp-server-file';
+import { mcpServerFileText, secretNamesOf } from '../utils/mcp-server-file';
 import {
   packed,
   switchedOff,
@@ -179,9 +179,11 @@ export class McpTravel {
       const id = mcpServerId(project, name);
       let bundle: McpSecretBundle | null;
       try {
-        bundle = used
-          ? await this.withFreshToken(id, value)
-          : await this.secrets.read(id);
+        bundle = !holdsSecrets(value)
+          ? null
+          : used
+            ? await this.withFreshToken(id, value)
+            : await this.secrets.read(id);
       } catch (error) {
         this.logger.warn(`the keys of ${name} were not read: ${String(error)}`);
         out.unsure.push({ project, name });
@@ -250,6 +252,12 @@ export class McpTravel {
     }
     return this.cliServers.names;
   }
+}
+
+/** A list without keys is read without waking the Keychain. */
+function holdsSecrets(server: McpServerFile): boolean {
+  const { env, headers } = secretNamesOf(server);
+  return server.auth === 'oauth' || env.length + headers.length > 0;
 }
 
 function withMark(server: Omit<TravellingServer, 'mark'>): TravellingServer {

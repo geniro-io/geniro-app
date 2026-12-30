@@ -85,6 +85,7 @@ async function ask(
 
 const boot = (name: 'mac' | 'server'): Promise<BootedDaemon> =>
   bootDaemon(join(root, name), {
+    ...(name === 'server' ? { GENIRO_WINDOWLESS: 'true' } : {}),
     GENIRO_CLI_PATHS: JSON.stringify({
       claude: name === 'server' ? join(root, 'claude') : '/usr/bin/false',
       codex: '/usr/bin/false',
@@ -228,6 +229,8 @@ beforeAllDaemon(async () => {
     'lost',
     'unattended',
     'copies',
+    'shared',
+    'other',
   ]) {
     mkdirSync(join(root, folder));
   }
@@ -1062,6 +1065,79 @@ describe('a chat of this Mac on the user’s server', () => {
     expect((await ask(mac, 'DELETE', `/v1/chats/${runId}`)).status).toBe(200);
     expect(rowsOf('server', 'runs', runId)).toEqual([]);
     expect(rowsOf('mac', 'items', runId)).toEqual([]);
+  });
+
+  it('works there with the memory, the knowledge and the MCP servers of this Mac, and what the agent saves is here', async () => {
+    const projectId = await projectAt('shared');
+    const elsewhere = await projectAt('other');
+    const note = async (title: string, project: string | null) => {
+      const { status, body } = await ask(mac, 'POST', '/v1/memories', {
+        type: 'project',
+        scope: project === null ? 'global' : 'project',
+        projectId: project,
+        title,
+        body: `${title}, always.`,
+      });
+      expect(status, JSON.stringify(body)).toBe(201);
+    };
+    await note('Tag releases after CI', null);
+    await note('Prices are in cents', projectId);
+    await note('The board is drawn by hand', elsewhere);
+    const added = await ask(mac, 'POST', '/v1/mcp-registry/servers', {
+      name: 'prices',
+      projectId,
+      kind: 'command',
+      command: 'node',
+      args: ['prices.cjs'],
+      auth: 'none',
+    });
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+
+    const runId = randomUUID();
+    const started = await ask(mac, 'POST', '/v1/chats', {
+      runId,
+      agentKind: 'claude',
+      cwd: join(root, 'shared'),
+      approvalMode: 'ask',
+      location: LOCATION,
+      projectId,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const [there] = rowsOf<{ memory_index: string }>('server', 'runs', runId);
+    expect(there!.memory_index).toContain('Tag releases after CI');
+    expect(there!.memory_index).toContain('Prices are in cents');
+    expect(there!.memory_index).not.toContain('drawn by hand');
+
+    const said = async (message: string): Promise<string> => {
+      const before = itemsOf('server', runId).length;
+      expect((await say(runId, message)).status).toBe(201);
+      return vi.waitFor(() => {
+        const rows = itemsOf('server', runId).slice(before);
+        const answer = rows.find(({ payload }) =>
+          payload.includes('Tool said: '),
+        );
+        expect(answer).toBeDefined();
+        return answer!.payload;
+      });
+    };
+    expect(await said('TOOL read_mcp_servers {}')).toContain('prices');
+    expect(
+      await said(
+        `TOOL memory_save ${JSON.stringify({ type: 'project', scope: 'project', title: 'Refunds round down', body: 'To the cent.' })}`,
+      ),
+    ).not.toContain('REFUSED');
+
+    await vi.waitFor(async () => {
+      const { body } = await ask(
+        mac,
+        'GET',
+        `/v1/memories?projectId=${projectId}`,
+      );
+      const entries = JSON.stringify(body);
+      expect(entries).toContain('Refunds round down');
+    });
+    const own = await ask(server, 'GET', '/v1/memories');
+    expect(JSON.stringify(own.body)).not.toContain('Prices are in cents');
   });
 
   it('makes no chat when its code cannot get there, and says why', async () => {

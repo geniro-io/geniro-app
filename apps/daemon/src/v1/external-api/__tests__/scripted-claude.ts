@@ -3,7 +3,8 @@ import { chmodSync, writeFileSync } from 'node:fs';
 /**
  * A claude that does what its prompt says, one word first: `ASK` puts a
  * question, `RUN <command>` asks to run it, `WORK <file>` works until that file
- * is there, `FAIL` fails, anything else is answered. Each prompt it is handed
+ * is there, `FAIL` fails, `TOOL <name> <arguments>` calls a tool of Geniro's
+ * and answers what it said, anything else is answered. Each prompt it is handed
  * goes to `log`, one JSON string a line.
  */
 export function writeScriptedClaude(path: string, log: string): void {
@@ -18,7 +19,7 @@ export function writeScriptedClaude(path: string, log: string): void {
 
 const scriptOf = (
   log: string,
-): string => `const { appendFileSync, existsSync } = require('node:fs');
+): string => `const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
 const argv = process.argv.slice(2);
@@ -52,6 +53,16 @@ const work = (text) => {
       clearInterval(wait);
       end('Finished ' + rest);
     }, 20);
+  } else if (word === 'TOOL') {
+    const [, name, given] = /^(\\S+)\\s*([^]*)$/.exec(rest);
+    const config = flag('--mcp-config');
+    const { mcpServers } = JSON.parse(config.startsWith('{') ? config : readFileSync(config, 'utf8'));
+    const { url, headers } = Object.values(mcpServers)[0];
+    fetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: JSON.parse(given || '{}') } }),
+    }).then((answer) => answer.text()).then((said) => end('Tool said: ' + said), (why) => end(String(why), true));
   } else if (word === 'FAIL') {
     end('It broke', true);
   } else {

@@ -27,6 +27,7 @@ export function identity(
     callerEscalatesQuestions: false,
     lightModel: null,
     answersOneOff: false,
+    oneOffParameters: [],
   };
 }
 

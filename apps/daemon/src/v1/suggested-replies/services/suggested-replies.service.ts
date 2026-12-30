@@ -6,8 +6,10 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatMetricsService } from '../../agents/services/chat-metrics.service';
+import { EffortsService } from '../../agents/services/efforts.service';
 import { ThreadExcerptService } from '../../agents/services/thread-excerpt.service';
 import { publishAskSpend } from '../../agents/utils/ask-spend';
+import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
 import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import { localDateKey } from '../../stats/utils/usage-fold';
 import {
@@ -40,6 +42,8 @@ import {
 } from './suggested-reply-writer.service';
 
 const THREADS_HELD = 200;
+/** A thinking answer outlasts the ordinary ask. TWINS: the gateway's `suggestedReplyMs` and the renderer's `SUGGESTED_REPLY_TIMEOUT_MS` outlive it. */
+const EFFORT_ASK_TIMEOUT_MS = 60_000;
 const ASKS_AT_ONCE = 2;
 export const ASKS_PER_DAY = 300;
 /** From this much of the account's allowance on, what is left is for the user's own work. */
@@ -90,6 +94,7 @@ export class SuggestedRepliesService implements OnModuleInit {
     private readonly days: SuggestedReplyDayDao,
     private readonly usage: UsageEventDao,
     private readonly bus: AgentEventBus,
+    private readonly efforts: EffortsService,
   ) {}
 
   onModuleInit(): void {
@@ -279,14 +284,29 @@ export class SuggestedRepliesService implements OnModuleInit {
     if (excerpt === null) {
       return { none: 'no_answer_yet' };
     }
+    const effort =
+      writer.effort !== null &&
+      this.efforts.accepts(
+        writer.agent,
+        writer.effort,
+        writer.model,
+        writer.configDir,
+      )
+        ? writer.effort
+        : null;
     const { text, usage, failure } = await this.adapters
       .for(writer.agent)
-      .askPlain({
-        system: SUGGESTED_REPLY_SYSTEM_PROMPT,
-        prompt: suggestedReplyPrompt(excerpt.text),
-        model: writer.model,
-        configDir: writer.configDir,
-      });
+      .askPlain(
+        {
+          system: SUGGESTED_REPLY_SYSTEM_PROMPT,
+          prompt: suggestedReplyPrompt(excerpt.text),
+          model: writer.model,
+          effort,
+          modelParameters: sanitizeModelParameters(writer.modelParameters),
+          configDir: writer.configDir,
+        },
+        effort === null ? {} : { timeoutMs: EFFORT_ASK_TIMEOUT_MS },
+      );
     publishAskSpend(
       this.bus,
       {

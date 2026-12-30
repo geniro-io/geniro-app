@@ -457,6 +457,8 @@ export const suggestedRepliesSchema = z.strictObject({
     .pick({ agent: true, model: true, configDir: true })
     .extend({
       modelName: z.string().min(1).max(200).nullable().default(null),
+      effort: lessonChoiceSchema.shape.effort.default(null),
+      modelParameters: lessonChoiceSchema.shape.modelParameters.default({}),
     })
     .nullable(),
 });

@@ -51,6 +51,19 @@ export function triageRequestSettings(choice: MemoryTriageConfig) {
   };
 }
 
+const NO_PARAMETERS: readonly string[] = [];
+
+/** The parameters a one-off question passes to `agentKind`'s CLI; none until the daemon said. */
+export function oneOffParametersOf(
+  capabilities: CapabilitiesDto | null,
+  agentKind: AgentKind,
+): readonly string[] {
+  return (
+    capabilities?.agents.find(({ agent }) => agent === agentKind)
+      ?.oneOffParameters ?? NO_PARAMETERS
+  );
+}
+
 /** The choice to run with: the one made, unless its agent cannot sort. */
 export function triageChoiceFor(
   agents: readonly AgentKind[],
@@ -72,7 +85,8 @@ export function MemoryTriageSettings({
   recentConfigDirs,
   configProfiles,
   agentLabel = 'Agent that sorts',
-  modelOnly = false,
+  namedModelOnly = false,
+  offersContextWindow = true,
   modelName = null,
 }: {
   agents: readonly AgentKind[];
@@ -84,8 +98,9 @@ export function MemoryTriageSettings({
   recentConfigDirs: Partial<Record<CliKind, readonly string[]>>;
   configProfiles: readonly ConfigProfile[];
   agentLabel?: string;
-  /** See `ChoiceModelSettings`. */
-  modelOnly?: boolean;
+  /** See `ChoiceModelSettings`; the profile is then named on the chip too. */
+  namedModelOnly?: boolean;
+  offersContextWindow?: boolean;
   /** See `ModelSettingsSelect`. */
   modelName?: string | null;
 }): React.JSX.Element {
@@ -130,9 +145,11 @@ export function MemoryTriageSettings({
         capabilitiesLoading={capabilitiesLoading}
         recentConfigDirs={recentConfigDirs}
         configProfiles={configProfiles}
-        modelOnly={modelOnly}
+        namedModelOnly={namedModelOnly}
+        offersContextWindow={offersContextWindow}
+        parameterIds={oneOffParametersOf(capabilities, agentKind)}
         modelName={modelName}
-        showProfile={modelOnly}
+        showProfile={namedModelOnly}
       />
     </div>
   );

@@ -34,17 +34,20 @@ const openRoot = mountRoots();
 
 const CAPABILITIES = {
   agents: [
-    ['claude', 'Claude', 'haiku', true],
-    ['codex', 'Codex', 'gpt-6-luna', true],
-    ['cursor-agent', 'Cursor', null, false],
-  ].map(([agent, name, lightModel, answersOneOff]) => ({
-    agent,
-    displayName: name,
-    shortName: name,
-    lightModel,
-    answersOneOff,
-  })),
-  configDirs: [],
+    ['claude', 'Claude', 'haiku', true, ['fastMode']],
+    ['codex', 'Codex', 'gpt-6-luna', true, ['service_tier']],
+    ['cursor-agent', 'Cursor', null, false, []],
+  ].map(
+    ([agent, name, lightModel, answersOneOff, oneOffParameters]) => ({
+      agent,
+      displayName: name,
+      shortName: name,
+      lightModel,
+      answersOneOff,
+      oneOffParameters,
+    }),
+  ),
+  configDirs: [{ agent: 'claude', unavailableReason: null }],
 } as unknown as CapabilitiesDto;
 
 const DETECTIONS = [
@@ -71,9 +74,57 @@ const HAIKU: SuggestedRepliesSettings = {
     agent: 'claude',
     model: 'haiku',
     modelName: 'Haiku 5.5',
+    effort: null,
+    modelParameters: {},
     configDir: null,
   },
 };
+
+const ONE_OFF_AXES = [
+  {
+    id: 'fastMode',
+    label: 'Fast mode',
+    values: [
+      { id: 'on', label: 'On' },
+      { id: 'off', label: 'Off' },
+    ],
+    current: null,
+  },
+  {
+    id: 'codeMode',
+    label: 'Code mode',
+    values: [
+      { id: 'on', label: 'On' },
+      { id: 'off', label: 'Off' },
+    ],
+    current: 'off',
+  },
+];
+
+const tunable = (): DaemonApis['agents'] =>
+  withVocabulary({
+    listAgentModels: () =>
+      Promise.resolve([{ id: 'haiku', label: 'Haiku 5.5', source: 'cli' }]),
+    listAgentEfforts: () =>
+      Promise.resolve({
+        efforts: [{ id: 'high', label: 'high' }],
+        unavailableReason: null,
+        exact: true,
+      }),
+    listAgentContextWindows: () =>
+      Promise.resolve({
+        windows: [{ id: '1m', label: '1M' }],
+        unavailableReason: null,
+        unavailableKind: null,
+        exact: true,
+      }),
+    listAgentModelParameters: () =>
+      Promise.resolve({
+        parameters: ONE_OFF_AXES,
+        unavailableReason: null,
+        exact: true,
+      }),
+  }) as unknown as DaemonApis['agents'];
 
 const listing = (
   models: Record<string, [id: string, label: string][]>,
@@ -216,8 +267,10 @@ describe('SuggestedRepliesSettingsGroup', () => {
     agent: 'claude',
     model: 'claude-parcel-1',
     modelName: 'Parcel Audit',
+    effort: null,
+    modelParameters: {},
     configDir: null,
-  } as const;
+  } satisfies SuggestedRepliesSettings['chosen'];
 
   it('calls a model the list dropped by the name it was picked under, in the warning and the picker alike', async () => {
     const container = await open(
@@ -250,6 +303,66 @@ describe('SuggestedRepliesSettingsGroup', () => {
     press(settingRow('Model'));
     await act(async () => press(valueRow('Parcel Audit')));
     expect(writes).toEqual([{ suggestedReplies: { chosen: PARCEL } }]);
+  });
+
+  it('offers the chosen model every run setting a one-off ask obeys, and no other', async () => {
+    await open(HAIKU, status({}), false, tunable());
+    openModelChip();
+
+    expect(settingRow('Effort')).toBeDefined();
+    expect(settingRow('Fast mode')).toBeDefined();
+    expect(settingRow('Account')).toBeDefined();
+    expect(() => settingRow('Code mode')).toThrow();
+    expect(() => settingRow('Context window')).toThrow();
+    press(settingRow('Model'));
+    expect(() => valueRow('Default model')).toThrow();
+  });
+
+  it('saves the effort picked for the chosen model beside the rest of its choice', async () => {
+    await open(HAIKU, status({}), false, tunable());
+    openModelChip();
+    press(settingRow('Effort'));
+    await act(async () => press(valueRow('High')));
+
+    expect(writes).toEqual([
+      { suggestedReplies: { chosen: { ...HAIKU.chosen!, effort: 'high' } } },
+    ]);
+  });
+
+  it('saves a parameter picked for the chosen model', async () => {
+    await open(HAIKU, status({}), false, tunable());
+    openModelChip();
+    press(settingRow('Fast mode'));
+    await act(async () => press(valueRow('On')));
+
+    expect(writes).toEqual([
+      {
+        suggestedReplies: {
+          chosen: { ...HAIKU.chosen!, modelParameters: { fastMode: 'on' } },
+        },
+      },
+    ]);
+  });
+
+  it('says on a paired phone how the chosen model runs', async () => {
+    const container = await open(
+      {
+        ...HAIKU,
+        chosen: {
+          ...HAIKU.chosen!,
+          effort: 'high',
+          modelParameters: { fastMode: 'on' },
+          configDir: '/Users/x/.claude-work',
+        },
+      },
+      status({}),
+      true,
+      tunable(),
+    );
+
+    expect(writerRow(container).textContent).toContain(
+      'One model for every chat, Haiku 5.5, High, Fast mode, .claude-work',
+    );
   });
 
   it('names the light models as their agents’ lists do', async () => {

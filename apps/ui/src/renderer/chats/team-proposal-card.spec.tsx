@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { openFold, verdictOf } from '../__tests__/receipt';
 import {
   type AvatarCropUploader,
@@ -445,6 +446,20 @@ describe('TeamProposalCard', () => {
     expect(
       el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
     ).toBe('');
+  });
+
+  it('shows its whole title on a phone, where one line would cut the team’s name', () => {
+    stubPhoneViewport();
+    try {
+      const el = render(card({ input: OVERLAY_VIEW_PROPOSAL }));
+      const header = el.querySelector(
+        '[data-slot="transcript-card-header"] [data-slot="row-text"]',
+      )!;
+      expect(header.classList).toContain('whitespace-normal');
+      expect(el.querySelector('[data-slot="team-proposal-count"]')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('counts only what the pick would write', () => {
@@ -915,6 +930,7 @@ describe('TeamProposalCard', () => {
           onOpenProject,
         }),
       );
+      expect(el.textContent?.match(/Billing/g)).toHaveLength(1);
       openFold(el);
       expect(verdictOf(el).dataset.outcome).toBe('yes');
       expect(verdictOf(el).textContent).toContain(

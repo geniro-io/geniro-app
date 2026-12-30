@@ -20,6 +20,7 @@ import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import { CallsPauseCard } from './calls-pause-card';
@@ -512,13 +513,17 @@ function LibraryTeamCard({
         ? 'Not saved'
         : null;
   const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
+  const phone = useNarrowViewport();
   const what =
     proposal.mode === 'create'
       ? `new team ${team.name}`
       : changes.list.length > 0
         ? changes.list.map((change) => chipText(change, true)).join(', ')
-        : [overlay?.projectName, project?.projectName]
-            .filter((name): name is string => name !== undefined)
+        : [...new Set([overlay?.projectName, project?.projectName])]
+            .filter(
+              (name): name is string =>
+                name !== undefined && verdictDetail?.includes(name) !== true,
+            )
             .join(', ');
 
   return (
@@ -546,19 +551,22 @@ function LibraryTeamCard({
             ? `${requester ?? 'Agent'} proposes a new team`
             : `${requester ?? 'Agent'} proposes a change to ${proposal.replacesName}`
         }
+        wraps
         meta={
-          <span data-slot="team-proposal-count" className="max-sm:hidden">
-            {proposal.mode === 'create'
-              ? [
-                  plural(team.members.length, 'member', 'members'),
-                  ...(stageCount > 0
-                    ? [plural(stageCount, 'stage', 'stages')]
-                    : []),
-                ].join(' · ')
-              : changeCount === 0
-                ? null
-                : plural(changeCount, 'change', 'changes')}
-          </span>
+          phone ? null : (
+            <span data-slot="team-proposal-count">
+              {proposal.mode === 'create'
+                ? [
+                    plural(team.members.length, 'member', 'members'),
+                    ...(stageCount > 0
+                      ? [plural(stageCount, 'stage', 'stages')]
+                      : []),
+                  ].join(' · ')
+                : changeCount === 0
+                  ? null
+                  : plural(changeCount, 'change', 'changes')}
+            </span>
+          )
         }
       />
       {settledFold.collapsed ? null : (
@@ -1082,6 +1090,7 @@ function RunTeamCard({
   const outcomeLine = runOutcomeLine(outcome);
   const verb = verdict ? 'You approved' : 'You declined';
   const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
+  const phone = useNarrowViewport();
   const what =
     proposal.mode === 'run-start'
       ? `a team of ${plural(proposal.members.length, 'agent', 'agents')}`
@@ -1127,13 +1136,16 @@ function RunTeamCard({
             {`${requester ?? 'Agent'} ${proposal.mode === 'run-start' ? 'proposes running a team here' : 'proposes changing the running team'}`}
           </span>
         }
+        wraps
         meta={
-          <span data-slot="team-proposal-count" className="max-sm:hidden">
-            {proposal.mode === 'run-start'
-              ? plural(proposal.members.length, 'agent', 'agents') +
-                ' beside this chat'
-              : plural(proposal.changes.length, 'change', 'changes')}
-          </span>
+          phone ? null : (
+            <span data-slot="team-proposal-count">
+              {proposal.mode === 'run-start'
+                ? plural(proposal.members.length, 'agent', 'agents') +
+                  ' beside this chat'
+                : plural(proposal.changes.length, 'change', 'changes')}
+            </span>
+          )
         }
       />
       {settledFold.collapsed ? null : (

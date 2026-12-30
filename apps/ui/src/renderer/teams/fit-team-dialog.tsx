@@ -95,7 +95,7 @@ export function FitTeamDialog({
         }}>
         <p className="m-0 text-[13px] leading-[19px] break-words text-muted-foreground max-sm:text-[15px] max-sm:leading-[21px]">
           {teamName} is ready. An agent can read your code and propose how its
-          tests are run and which rules to follow. Nothing changes until you
+          tests are run and which rules to follow. The team changes only if you
           approve.
         </p>
         <Field

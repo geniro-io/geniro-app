@@ -401,6 +401,38 @@ export const OVERLAY_ONLY_PROPOSAL: unknown = {
   'overlay': BILLING_OVERLAY,
 };
 
+/** The Billing file's diff of the change below, `more` lines of the reviewer's after it. */
+function statedDiff(more: readonly string[]): string {
+  const reviewer = [
+    ' members:',
+    '   reviewer:',
+    '+    extraInstructions: Check that every schema change comes with a migration in `db/migrations/`.',
+    ...more,
+  ];
+  const block = [
+    '+instructionBlocks:',
+    '+  - id: repository',
+    '+    title: How this repository works',
+    '+    text: |-',
+    '+      Checks, run from the root:',
+    '+      - Tests: `pnpm test`; one file: `pnpm test src/invoices.spec.ts`',
+    '+      - Types and lint: `pnpm check-types && pnpm lint`',
+    '+      Types and lint after every change, all tests before a report.',
+    '+',
+    '+      Rules: read `AGENTS.md` and `CONTRIBUTING.md` before changing a file.',
+    '+    audience: everyone',
+  ];
+  const lines = [...reviewer, ...block];
+  const side = (sign: string): number =>
+    lines.filter((line) => !line.startsWith(sign)).length;
+  return [
+    '--- a/review-pair-billing.team.yaml',
+    '+++ b/review-pair-billing.team.yaml',
+    `@@ -1,${side('+')} +1,${side('-')} @@`,
+    ...lines,
+  ].join('\n');
+}
+
 /** The same card with the change stated: a new block, and what one agent is told. */
 export const OVERLAY_VIEW_PROPOSAL: unknown = {
   ...(OVERLAY_ONLY_PROPOSAL as object),
@@ -417,7 +449,7 @@ export const OVERLAY_VIEW_PROPOSAL: unknown = {
             'id': 'project:p-billing:repository',
             'title': 'How this repository works',
             'text':
-              'Checks, run from the root:\n- Tests: `pnpm test`; one file: `pnpm test src/invoices.spec.ts`\n- Types and lint: `pnpm check-types && pnpm lint`\nIn Build, run them all and fix what fails. In Ship, name each command and its result.\n\nRules: read `AGENTS.md` and `CONTRIBUTING.md` before changing a file.',
+              'Checks, run from the root:\n- Tests: `pnpm test`; one file: `pnpm test src/invoices.spec.ts`\n- Types and lint: `pnpm check-types && pnpm lint`\nTypes and lint after every change, all tests before a report.\n\nRules: read `AGENTS.md` and `CONTRIBUTING.md` before changing a file.',
             'audience': 'everyone',
           },
         ],
@@ -440,8 +472,8 @@ export const OVERLAY_VIEW_PROPOSAL: unknown = {
         ],
         'addedBlocks': ['project:p-billing:repository'],
       },
-      'restText': '',
     },
+    'diffText': statedDiff([]),
   },
 };
 
@@ -449,15 +481,17 @@ const STATED_OVERLAY = (
   OVERLAY_VIEW_PROPOSAL as { overlay: { view: object } & object }
 ).overlay;
 
-/** The same, beside a CLI default no change states. */
+/** The same, beside a backup's compaction share no change states. */
 export const OVERLAY_PARTLY_STATED_PROPOSAL: unknown = {
   ...(OVERLAY_VIEW_PROPOSAL as object),
   'overlay': {
     ...STATED_OVERLAY,
-    'view': {
-      ...STATED_OVERLAY.view,
-      'restText': '@@ -1 +1,3 @@\n+allMembers:\n+  claude:\n+    effort: high',
-    },
+    'diffText': statedDiff([
+      '     pool:',
+      '       - agent: codex',
+      '-        autoCompactPercent: 75',
+      '+        autoCompactPercent: 90',
+    ]),
   },
 };
 

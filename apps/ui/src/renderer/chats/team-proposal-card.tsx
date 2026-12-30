@@ -13,7 +13,9 @@ import {
   TranscriptCardFooter,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Label } from '../components/ui/label';
+import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
@@ -21,7 +23,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { plural } from '../plural';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import { CallsPauseCard } from './calls-pause-card';
-import { UnifiedDiff } from './diff-view';
+import { UnifiedDiff, unifiedDiffCounts } from './diff-view';
 import { MarkdownContent } from './markdown-content';
 import { QueuedMessagesContext } from './queued-messages-context';
 import {
@@ -36,6 +38,7 @@ import { chipText, TeamChangeChips } from './team-change-chips';
 import {
   changeLineCounts,
   entryText,
+  LineCounts,
   TeamChangeList,
   useChangeFolds,
 } from './team-change-list';
@@ -127,17 +130,50 @@ function ProposalSection({
   );
 }
 
+/** The change as its file takes it, whole: the summary over it may leave a field or an order out. */
+function ExactFileChanges({
+  diffText,
+  memoryKey,
+}: {
+  diffText: string;
+  memoryKey: string | undefined;
+}): React.JSX.Element {
+  const [open, setOpen] = useThreadFlag(memoryKey, false);
+  return (
+    <div
+      data-slot="team-proposal-file"
+      className="flex min-w-0 flex-col gap-[6px] rounded-lg bg-background px-[10px] py-[8px]">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="block w-full min-w-0 cursor-pointer rounded-md text-left transition-colors focus-outline is-hover:bg-accent is-active:opacity-72">
+        <Row gap={2} className="min-h-[24px] max-sm:min-h-[44px]">
+          <FoldChevron open={open} className="size-[14px] text-hint" />
+          <RowText className="font-medium">Exact file changes</RowText>
+          <span className="ml-auto flex shrink-0 items-center pl-[8px]">
+            <LineCounts counts={unifiedDiffCounts(diffText)} />
+          </span>
+        </Row>
+      </button>
+      {open ? <UnifiedDiff diff={diffText} /> : null}
+    </div>
+  );
+}
+
 /**
- * What a card changes of a project's own team, drawn as a change of the shared
- * one is. What cannot be told that way stands under it as the file's own lines:
- * the card is the user's consent, so it leaves nothing out.
+ * What a card changes of a project's own team: summed up as a change of the
+ * shared one is, over the file's own diff. The card is the user's consent, so
+ * together they leave nothing out.
  */
 function OverlayChanges({
   view,
+  diffText,
   changes,
   memoryKey,
 }: {
   view: ProposalOverlayView;
+  diffText: string;
   changes: PhrasedChanges;
   memoryKey: string | undefined;
 }): React.JSX.Element {
@@ -156,35 +192,27 @@ function OverlayChanges({
   const { jump, flashKey } = useJumpToChange(rootRef, unfold);
   return (
     <div ref={rootRef} className="flex min-w-0 flex-col gap-[12px]">
-      {changes.list.length === 0 ? null : (
-        <>
-          <TeamChangeChips
-            changes={changes.list}
-            onJump={jump}
-            detailed
-            lineCounts={(change) =>
-              changeLineCounts(change, entryText(change, view.team, changes))
-            }
-          />
-          <TeamChangeList
-            changes={changes}
-            team={view.team}
-            profiles={view.profiles}
-            folds={folds}
-            flashKey={flashKey}
-          />
-        </>
-      )}
-      {view.restText === '' ? null : (
-        <div
-          data-slot="team-proposal-rest"
-          className="flex min-w-0 flex-col gap-[6px]">
-          <h4 className="m-0 text-[12.5px] font-medium text-foreground">
-            {changes.list.length === 0 ? 'What changes' : 'Also written'}
-          </h4>
-          <UnifiedDiff diff={view.restText} />
-        </div>
-      )}
+      <TeamChangeChips
+        changes={changes.list}
+        onJump={jump}
+        detailed
+        lineCounts={(change) =>
+          changeLineCounts(change, entryText(change, view.team, changes))
+        }
+      />
+      <TeamChangeList
+        changes={changes}
+        team={view.team}
+        profiles={view.profiles}
+        folds={folds}
+        flashKey={flashKey}
+      />
+      <ExactFileChanges
+        diffText={diffText}
+        memoryKey={
+          memoryKey === undefined ? undefined : `overlay-file:${memoryKey}`
+        }
+      />
     </div>
   );
 }
@@ -404,11 +432,13 @@ function LibraryTeamCard({
           ),
     [overlayView, identities],
   );
-  // A difference shown as a file's lines is no number of changes.
+  const summedUp = overlayView !== null && overlayChanges.list.length > 0;
+  // A difference shown as a file's lines alone is no number of changes.
   const changeCount =
-    overlay !== null && overlayView?.restText !== ''
+    overlay !== null && !summedUp
       ? 0
-      : changes.list.length + overlayChanges.list.length;
+      : (diff?.identical === true ? 0 : changes.list.length) +
+        overlayChanges.list.length;
   const scanText = useMemo(() => proposalScanText(proposal), [proposal]);
   const gate = useHazardGate(scanText);
   const changeFolds = useChangeFolds(memoryKey);
@@ -614,18 +644,17 @@ function LibraryTeamCard({
               {overlay === null ? null : (
                 <ProposalSection
                   title={
-                    diff?.identical === true &&
-                    project === null &&
-                    overlayView !== null
+                    diff?.identical === true && project === null && summedUp
                       ? null
                       : basedName(proposal, overlay)
                   }
                   slot="team-proposal-overlay">
-                  {overlayView === null ? (
+                  {!summedUp ? (
                     <UnifiedDiff diff={overlay.diffText} />
                   ) : (
                     <OverlayChanges
                       view={overlayView}
+                      diffText={overlay.diffText}
                       changes={overlayChanges}
                       memoryKey={memoryKey}
                     />

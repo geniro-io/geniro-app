@@ -222,7 +222,7 @@ export const PhoneChange: Story = {
   decorators: [(story) => <div className="w-[390px]">{story()}</div>],
 };
 
-/** A project team's change, one part of it only as the file's own lines. */
+/** A project team's change, one part of it only in the file's exact diff. */
 export const PhoneOverlayPartlyStated: Story = {
   args: { input: OVERLAY_PARTLY_STATED_PROPOSAL },
   decorators: [(story) => <div className="w-[358px]">{story()}</div>],

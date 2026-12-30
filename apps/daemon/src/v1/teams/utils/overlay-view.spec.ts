@@ -8,7 +8,8 @@ import {
   TeamOverlayMemberSchema,
 } from '../teams.types';
 import { type OverlayView, overlayView } from './overlay-view';
-import { blockScopeOf, resolveBasedTeam } from './team-resolve';
+import { overlayDiffText } from './team-overlay';
+import { resolveBasedTeam } from './team-resolve';
 
 const CHILD = { slug: 'team-acme', name: 'Team · acme', projectId: 'p1' };
 
@@ -33,12 +34,10 @@ const teamFor = (changes: TeamChanges): Team =>
   ).team;
 
 function viewOf(before: TeamChanges, after: TeamChanges): OverlayView | null {
-  return overlayView({
-    slug: CHILD.slug,
-    scope: blockScopeOf(CHILD.slug, CHILD.projectId),
-    before: { changes: before, team: teamFor(before) },
-    after: { changes: after, team: teamFor(after) },
-  });
+  return overlayView(
+    { changes: before, team: teamFor(before) },
+    { changes: after, team: teamFor(after) },
+  );
 }
 
 const REPOSITORY = {
@@ -49,7 +48,7 @@ const REPOSITORY = {
 };
 
 describe('overlayView', () => {
-  it('states a new block and what one agent is told in addition, with nothing left as text', () => {
+  it('states a new block and what one agent is told in addition', () => {
     const view = viewOf(
       {},
       {
@@ -71,7 +70,6 @@ describe('overlayView', () => {
         ],
       },
     ]);
-    expect(view?.restText).toBe('');
   });
 
   it('quotes a long text whole, so an approval never writes words the card cut', () => {
@@ -137,76 +135,113 @@ describe('overlayView', () => {
     ],
   };
   for (const [what, [before, after, list]] of Object.entries(STATED)) {
-    it(`states ${what} as a change, not as text`, () => {
+    it(`states ${what} as a change`, () => {
       const view = viewOf(before, after);
       expect(view?.diff[list as keyof OverlayView['diff']]).toHaveLength(1);
-      expect(view?.restText).toBe('');
     });
   }
 
-  const LEFT_AS_TEXT: Record<string, [TeamChanges, string]> = {
+  it('is absent when the runs get the same team', () => {
+    expect(
+      viewOf({}, { members: { lead: { settings: { model: 'opus' } } } }),
+    ).toBeNull();
+  });
+});
+
+describe('the diff an approval of a based team’s change shows whole', () => {
+  const WRITTEN: Record<string, [TeamChanges, TeamChanges, string[]]> = {
     'a default for every agent of one app': [
+      {},
       { allMembers: { claude: { effort: 'high' } } },
-      '+    effort: high',
+      ['+    effort: high'],
     ],
     'a setting that reads the same as below': [
+      {},
       { members: { lead: { settings: { model: 'opus' } } } },
-      '+      model: opus',
+      ['+      model: opus'],
     ],
     'an allow list of every server where none stood': [
+      {},
       { members: { lead: { mcpAllowed: null } } },
-      '+    mcpAllowed: null',
+      ['+    mcpAllowed: null'],
+    ],
+    'servers of its own switched off': [
+      {},
+      { members: { lead: { mcpRegistryDisabled: ['tracker'] } } },
+      ['tracker'],
+    ],
+    'a backup’s compaction share': [
+      {
+        members: {
+          reviewer: { pool: [{ agent: 'codex', autoCompactPercent: 75 }] },
+        },
+      },
+      {
+        members: {
+          reviewer: { pool: [{ agent: 'codex', autoCompactPercent: 90 }] },
+        },
+      },
+      ['-        autoCompactPercent: 75', '+        autoCompactPercent: 90'],
+    ],
+    'another agent behind an added place': [
+      { add: [{ id: 'docs', uses: 'writer' }] },
+      { add: [{ id: 'docs', uses: 'editor' }] },
+      ['-    uses: writer', '+    uses: editor'],
     ],
     'an agent the team does not have': [
+      {},
       { members: { ghost: { extraInstructions: 'Haunt.' } } },
-      'Haunt.',
-    ],
-    'what an added agent is told': [
-      {
-        add: [{ id: 'docs', uses: 'writer' }],
-        members: { docs: { extraInstructions: 'Write docs.' } },
-      },
-      'Write docs.',
+      ['Haunt.'],
     ],
     'a text of a block that is off': [
+      {},
       {
         blocksOff: ['house'],
         blockTexts: {
           house: { title: 'House', text: 'Unread.', audience: 'everyone' },
         },
       },
-      'Unread.',
+      ['Unread.'],
     ],
-    'a block addressed to nobody in the team': [
-      { instructionBlocks: [{ ...REPOSITORY, audience: ['ghost'] }] },
-      'ghost',
+    'a leaving agent, another lead and a block to nobody': [
+      {},
+      {
+        without: ['reviewer'],
+        lead: 'lead',
+        instructionBlocks: [{ ...REPOSITORY, audience: ['ghost'] }],
+      },
+      ['+  - reviewer', '+lead: lead', 'ghost'],
     ],
   };
-  for (const [what, [after, line]] of Object.entries(LEFT_AS_TEXT)) {
-    it(`keeps ${what} on the card as text`, () => {
-      expect(viewOf({}, after)?.restText).toContain(line);
+  for (const [what, [before, after, lines]] of Object.entries(WRITTEN)) {
+    it(`holds ${what}`, () => {
+      const text = overlayDiffText(CHILD.slug, before, after);
+      for (const line of lines) {
+        expect(text).toContain(line);
+      }
     });
   }
 
-  it('keeps a kind of difference it does not know on the card as text', () => {
-    const after = { brandNew: 'surprise' } as TeamChanges;
-    const team = teamFor({});
+  it('tells a block put first from the same block put last', () => {
+    const held = { ...REPOSITORY, id: 'held', title: 'Held', text: 'Stay.' };
+    const placed = (instructionBlocks: TeamChanges['instructionBlocks']) =>
+      overlayDiffText(
+        CHILD.slug,
+        { instructionBlocks: [held] },
+        { instructionBlocks },
+      );
 
-    const view = overlayView({
-      slug: CHILD.slug,
-      scope: 'project:p1',
-      before: { changes: {}, team },
-      after: { changes: after, team },
-    });
+    expect(placed([REPOSITORY, held])).not.toBe(placed([held, REPOSITORY]));
+  });
 
-    expect(view?.restText).toContain('+brandNew: surprise');
+  it('holds a kind of difference nothing here knows', () => {
+    expect(
+      overlayDiffText(CHILD.slug, {}, { brandNew: 'surprise' } as TeamChanges),
+    ).toContain('+brandNew: surprise');
   });
 
   it('has a case here for every kind of difference a based team can hold', () => {
-    const cases = [
-      ...Object.values(STATED).flatMap(([before, after]) => [before, after]),
-      ...Object.values(LEFT_AS_TEXT).map(([after]) => after),
-    ];
+    const cases = [...Object.values(WRITTEN).map(([, after]) => after)];
     const keys = new Set(cases.flatMap((changes) => Object.keys(changes)));
     const memberKeys = new Set(
       cases.flatMap((changes) =>
@@ -217,7 +252,7 @@ describe('overlayView', () => {
     expect([...keys].sort()).toEqual(
       Object.keys(TeamChangesSchema.shape).sort(),
     );
-    expect([...memberKeys, 'forAgent', 'mcpRegistryDisabled'].sort()).toEqual(
+    expect([...memberKeys, 'mcpDisabled', 'forAgent'].sort()).toEqual(
       Object.keys(TeamOverlayMemberSchema.shape).sort(),
     );
   });

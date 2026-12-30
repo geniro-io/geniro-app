@@ -412,22 +412,56 @@ describe('TeamProposalCard', () => {
     expect(
       el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
     ).toBe('2 changes');
-    expect(el.querySelector('[data-slot="unified-diff"]')).toBeNull();
   });
 
-  it('shows what cannot be stated as the file’s own lines, beside what can', () => {
+  it('keeps the file’s whole diff one press under the summary, a line the summary leaves out included', () => {
     const el = render(card({ input: OVERLAY_PARTLY_STATED_PROPOSAL }));
-    expect(changeRow(el, 'member:reviewer')).not.toBeNull();
+    const exact = el.querySelector('[data-slot="team-proposal-file"]')!;
     expect(
-      el.querySelector('[data-slot="team-proposal-rest"]')?.textContent,
-    ).toContain('+    effort: high');
+      el.querySelector('[data-slot="team-change-list"]')?.textContent,
+    ).not.toContain('autoCompactPercent');
+    expect(exact.textContent).toBe('Exact file changes+13−1');
+
+    click(exact.querySelector('button')!);
+
+    expect(exact.textContent).toContain('+        autoCompactPercent: 90');
+  });
+
+  it('opens on the file’s diff when the summary has nothing to say', () => {
+    const { diff } = OVERLAY_ONLY_PROPOSAL as { diff: object };
+    const el = render(card({ input: withView({ diff }) }));
+    expect(
+      el.querySelector('[data-slot="unified-diff"]')?.textContent,
+    ).toContain('+    title: How this repository works');
+    expect(
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('');
+  });
+
+  it('counts only what the pick would write', () => {
+    const { overlay } = OVERLAY_VIEW_PROPOSAL as OverlayCard;
+    const el = render(
+      card({
+        input: { ...(RECORDED_REPLACE_PROPOSAL as object), onlyHere: overlay },
+      }),
+    );
+    const count = (): string | null | undefined =>
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent;
+    const shared = count();
+    expect(shared).not.toBe('2 changes');
+    const pick = el.querySelector<HTMLElement>('[role="switch"]')!;
+
+    click(pick);
+    expect(count()).toBe('2 changes');
+    click(pick);
+    expect(count()).toBe(shared);
   });
 
   it('falls back to the whole file diff when the stated change does not read', () => {
     const el = render(card({ input: withView({ diff: 'gone' }) }));
     expect(
       el.querySelector('[data-slot="unified-diff"]')?.textContent,
-    ).toContain('+    model: opus');
+    ).toContain('+    title: How this repository works');
   });
 
   it('holds Approve over a control character a stated change decodes', () => {

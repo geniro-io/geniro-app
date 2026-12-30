@@ -1321,7 +1321,6 @@ describe('TeamProposalService', () => {
                   },
                 ],
               },
-              restText: '',
             },
           },
         },

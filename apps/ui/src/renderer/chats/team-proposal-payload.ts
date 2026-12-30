@@ -67,13 +67,11 @@ export interface ProposalDiff {
   changedStages: ProposalDiffEntry[];
 }
 
-/** What a change of a based team does to the team its runs get, as a card draws it. */
+/** What a change of a based team does to the team its runs get: a summary, drawn over the file's whole `diffText`. */
 export interface ProposalOverlayView {
   /** The based team after the change; its members' own texts and those of the blocks it keeps are left out. */
   team: Team;
   diff: ProposalDiff;
-  /** Unified diff of what `diff` does not state; empty when it states it all. */
-  restText: string;
   profiles: ProfileNames;
 }
 
@@ -87,7 +85,7 @@ export interface ProposalOverlay {
   baseHash: string | null;
   /** Unified diff of its YAML, before then after. */
   diffText: string;
-  /** Absent on a card raised before it was sent, and where the daemon could not state the change: `diffText` is drawn. */
+  /** Absent on a card raised before it was sent, and where the daemon could not sum the change up: `diffText` stands alone. */
   view?: ProposalOverlayView;
   /** The based team's slug; absent where the project has none yet. */
   child?: string;
@@ -614,17 +612,9 @@ function readOverlayView(value: unknown): ProposalOverlayView | null {
   const raw = record(value);
   const team = readTeam(raw?.team);
   const diff = readDiff(raw?.diff);
-  return raw === null ||
-    team === null ||
-    diff === null ||
-    !isString(raw.restText)
+  return raw === null || team === null || diff === null
     ? null
-    : {
-        team,
-        diff,
-        restText: raw.restText,
-        profiles: readProfiles(raw.profiles),
-      };
+    : { team, diff, profiles: readProfiles(raw.profiles) };
 }
 
 function readOverlay(value: unknown): ProposalOverlay | null {

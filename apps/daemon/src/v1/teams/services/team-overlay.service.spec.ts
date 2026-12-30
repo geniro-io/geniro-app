@@ -392,6 +392,48 @@ describe('TeamOverlayService', () => {
     expect(await writtenFor(made.overlay.child)).toBe('codex');
   });
 
+  it('shows on the card the team the approval makes, settings of another CLI woken by the change included', async () => {
+    const lead = (autoCompactPercent: number): TeamChanges => ({
+      members: {
+        lead: { settings: { model: 'opus', autoCompactPercent } },
+      },
+    });
+    await based('dev-web', 'p1', lead(75), 'Dev web');
+    projects.get('p1')!.teamSlug = 'dev-web';
+    const { team, ...saved } = await store.get('dev');
+    const onCodex: Team = {
+      ...team,
+      members: team.members.map((one) =>
+        one.id === 'lead' ? { ...one, agent: 'codex' } : one,
+      ),
+    };
+    await store.save('dev', onCodex, saved.hash);
+    expect(
+      (await service.effectiveBySlug('dev', 'p1')).team.members[0]!.model,
+    ).toBeUndefined();
+
+    const readFrom = (await store.get('dev-web')).changes!.members!.lead!;
+    const prepared = await service.prepareChange('dev', onCodex, 'p1', {
+      members: { lead: { ...readFrom, ...lead(90).members!.lead } },
+    });
+    if (!prepared.ok) {
+      throw new Error(prepared.message);
+    }
+    expect(
+      prepared.view!.diff.changedMembers[0]!.fields.map(({ field }) => field),
+    ).toContain('model');
+    await service.writeOverlay(
+      'dev',
+      'p1',
+      prepared.overlay,
+      prepared.current!.hash,
+    );
+
+    expect((await service.effectiveBySlug('dev', 'p1')).team).toEqual(
+      prepared.effective,
+    );
+  });
+
   it('refuses a based team whose old differences were never read', async () => {
     await based('dev-web', 'p1');
     await writeFile(

@@ -20,7 +20,12 @@ function daemon(held: Partial<ProjectDto>[] = []) {
     agentId: null,
     ...project,
   })) as ProjectDto[];
-  const chats: { id: string; projectId: string; agentKind: string }[] = [];
+  const chats: {
+    id: string;
+    projectId: string;
+    agentKind: string;
+    approval: string;
+  }[] = [];
   const messages = new Map<string, { runId: string; text: string }>();
   const failing = new Set<string>();
   const failOnce = (what: string): void => {
@@ -60,13 +65,14 @@ function daemon(held: Partial<ProjectDto>[] = []) {
         startProjectChatDto,
       }: {
         projectId: string;
-        startProjectChatDto: { agentKind: string };
+        startProjectChatDto: { agentKind: string; approval: string };
       }) => {
         failOnce('chat');
         const chat = {
           id: `chat-${chats.length}`,
           projectId,
           agentKind: startProjectChatDto.agentKind,
+          approval: startProjectChatDto.approval,
         };
         chats.push(chat);
         return chat;
@@ -115,10 +121,33 @@ describe('startFitting', () => {
         teamSlug: TEAM.slug,
       }),
     ]);
-    expect(chats).toEqual([
+    expect(chats).toMatchObject([
       { id: runId, projectId: projects[0]!.id, agentKind: 'codex' },
     ]);
     expect([...messages.values()]).toEqual([{ runId, text: FIT_TEAM_BRIEF }]);
+  });
+
+  it('has the reading ask before a write or a command, whatever mode these chats keep', async () => {
+    await window.geniro.updateSettings({ lastChangeChatApproval: 'auto' });
+    const { apis, chats } = daemon();
+
+    await startFitting(apis, TEAM, newAttempt('/code/acme-api'));
+
+    expect(chats.map(({ approval }) => approval)).toEqual(['ask']);
+  });
+
+  it('never says nobody was asked once the request may have gone out', async () => {
+    const { apis, messages, fail } = daemon();
+    fail.add('message');
+
+    const failure = await startFitting(
+      apis,
+      TEAM,
+      newAttempt('/code/acme-api'),
+    ).catch((err: unknown) => String(err));
+
+    expect(messages.size).toBe(1);
+    expect(failure).not.toContain('nobody was asked');
   });
 
   it('makes no second project, chat or message when a press follows a failure', async () => {

@@ -972,7 +972,6 @@ export class TeamProposalService {
           ),
         },
         diff: view.diff,
-        restText: this.namingProfiles(view.restText),
         ...this.profilesShownOf(view.now, view.was),
       },
     };

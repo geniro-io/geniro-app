@@ -1031,8 +1031,8 @@ export class TeamStoreService {
   }
 
   /**
-   * What a team based on `base` runs with `changes`, where `base` may be a
-   * version of that team nothing has saved yet; throws as a save would.
+   * What a team based on `base` runs once `changes` are saved, where `base`
+   * may be a version of that team nothing has saved yet; throws as a save would.
    */
   previewChanges(
     files: TeamFiles,
@@ -1047,7 +1047,7 @@ export class TeamStoreService {
       resolveBasedTeam(
         child,
         { team: base.team, uses: this.ownTeamOf(files, base.slug).uses },
-        changes,
+        this.asSaved(files, child.slug, base.team, changes),
         this.agentReader(files),
       ).team,
     );
@@ -1377,6 +1377,41 @@ export class TeamStoreService {
     }
   }
 
+  /** `changes` as the file of `slug` will hold them: each member's settings noted against the CLI it runs. */
+  private asSaved(
+    files: TeamFiles,
+    slug: string,
+    base: Team,
+    changes: TeamChanges,
+  ): TeamChanges {
+    if (changes.members === undefined) {
+      return changes;
+    }
+    const before = this.changesHere(files, slug);
+    const cliOf = new Map(
+      base.members.map((member) => [member.id, member.agent]),
+    );
+    for (const ref of changes.add ?? []) {
+      if (!cliOf.has(ref.id)) {
+        cliOf.set(ref.id, this.agentReader(files)(ref.uses).agent);
+      }
+    }
+    return {
+      ...changes,
+      members: Object.fromEntries(
+        Object.entries(changes.members).map(([id, change]) => {
+          const cli = cliOf.get(id);
+          return [
+            id,
+            cli === undefined
+              ? change
+              : withForAgent(change, before.members?.[id], cli),
+          ];
+        }),
+      ),
+    };
+  }
+
   private landBased(
     files: TeamFiles,
     slug: string,
@@ -1390,32 +1425,9 @@ export class TeamStoreService {
       () => before.instructionBlocks ?? [],
     );
     const base = baseToCome ?? this.ownTeamOf(files, definition.basedOn).team;
-    const cliOf = new Map(
-      base.members.map((member) => [member.id, member.agent]),
-    );
-    for (const ref of definition.changes.add ?? []) {
-      if (!cliOf.has(ref.id)) {
-        cliOf.set(ref.id, this.agentReader(files)(ref.uses).agent);
-      }
-    }
     const next: BasedTeamDefinition = {
       ...definition,
-      changes: {
-        ...definition.changes,
-        members: Object.fromEntries(
-          Object.entries(definition.changes.members ?? {}).map(
-            ([id, change]) => {
-              const cli = cliOf.get(id);
-              return [
-                id,
-                cli === undefined
-                  ? change
-                  : withForAgent(change, before.members?.[id], cli),
-              ];
-            },
-          ),
-        ),
-      },
+      changes: this.asSaved(files, slug, base, definition.changes),
     };
     this.checkBased(files, slug, next);
     return this.land(slug, [

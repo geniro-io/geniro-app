@@ -331,7 +331,7 @@ export class TeamOverlayService
       current,
       effective,
       diffText: overlayDiffText(child.slug, current?.overlay ?? {}, next),
-      view: viewOf(child, current?.overlay ?? {}, next, effectiveOf),
+      view: viewOf(current?.overlay ?? {}, next, effectiveOf),
       child:
         place.child === null
           ? null
@@ -1034,29 +1034,21 @@ function ownChange(
     overlay,
     baseHash: current.hash,
     diffText: overlayDiffText(child.id, current.overlay, overlay),
-    view: viewOf(
-      { slug: child.id, projectId: child.projectId },
-      current.overlay,
-      overlay,
-      effectiveOf,
-    ),
+    view: viewOf(current.overlay, overlay, effectiveOf),
   };
 }
 
 /** Null when the team cannot be put together on one side: the card then shows the difference as text. */
 function viewOf(
-  child: { slug: string; projectId: string | null },
   before: TeamChanges,
   after: TeamChanges,
   effectiveOf: (changes: TeamChanges) => Team,
 ): OverlayView | null {
   try {
-    return overlayView({
-      slug: child.slug,
-      scope: blockScopeOf(child.slug, child.projectId),
-      before: { changes: before, team: effectiveOf(before) },
-      after: { changes: after, team: effectiveOf(after) },
-    });
+    return overlayView(
+      { changes: before, team: effectiveOf(before) },
+      { changes: after, team: effectiveOf(after) },
+    );
   } catch {
     return null;
   }

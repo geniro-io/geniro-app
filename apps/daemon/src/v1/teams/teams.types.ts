@@ -1146,9 +1146,8 @@ export const TeamProposalOverlaySchema = z.object({
   /** Unified diff of what the based team changes, before → after. */
   diffText: z.string(),
   /**
-   * The same change as the card draws it: what the based team's runs get, and
-   * as a unified diff whatever that does not state. Absent = the card shows
-   * `diffText`.
+   * The same change summed up by what the based team's runs get. The card
+   * draws `diffText` beside it, or alone where this is absent.
    */
   view: z
     .object({
@@ -1157,7 +1156,6 @@ export const TeamProposalOverlaySchema = z.object({
       diff: z.custom<TeamDiff>(
         (value) => typeof value === 'object' && value !== null,
       ),
-      restText: z.string(),
       profiles: ProposalProfilesSchema,
     })
     .optional(),

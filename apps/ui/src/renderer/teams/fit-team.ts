@@ -19,7 +19,7 @@ First read what the folder says: its rule files (AGENTS.md, CLAUDE.md, CONTRIBUT
 
 Then propose one change on one card, with \`overlay\`. I want this in the team's own texts even where the repository says it too, so that every agent knows it before it opens a file:
 
-- One instruction block for everyone, with the id \`repository\` and the title "How this repository works". It gives the exact command of every check the repository has (all tests, one test file, types, lint, build), as the files write it, and the folder to run it from. It says that in Build these run and what fails is fixed, and that in Ship the report names each command and its result. It states the main rules in one line each, and names the rule files to read before changing a file. Name a long file, never copy it.
+- One instruction block for everyone, with the id \`repository\` and the title "How this repository works". It gives the exact command of every check the repository has (all tests, one test file, types, lint, build), as the files write it, and the folder to run it from. Beside each command it says when it applies, as far as the files say so. It never orders all of them run: which ones a change needs is for the stage and the task. It states the main rules in one line each, and names the rule files to read before changing a file. Name a long file, never copy it.
 - \`extraInstructions\` for one agent, only for a rule that concerns that agent alone.
 
 Write only what the files say, never a command that is merely usual for this kind of code. Keep what this project's version of the team already changes. Leave the stages, the shared team and the project's own instructions as they are.
@@ -134,7 +134,8 @@ async function projectFor(
 
 /**
  * Makes the folder a project of the team, opens that project's chat and sends
- * it the brief; answers the chat's id. `attempt` keeps what is already made,
+ * it the brief; answers the chat's id. The reading asks before every write and
+ * command, whatever mode these chats keep. `attempt` keeps what is already made,
  * so a press after a failure repeats none of it. Rejects with the words to show.
  */
 export async function startFitting(
@@ -164,8 +165,16 @@ export async function startFitting(
             startProjectChatDto,
           }),
         team.agent,
+        'ask',
       )
     ).id;
+  } catch (err) {
+    throw new Error(
+      `${project.name} works with this team now, but nobody was asked to read it. ${describeDaemonError(err)}`,
+      { cause: err },
+    );
+  }
+  try {
     await apis.chats.sendChatMessage({
       runId: attempt.runId,
       sendMessageDto: {
@@ -175,7 +184,7 @@ export async function startFitting(
     });
   } catch (err) {
     throw new Error(
-      `${project.name} works with this team now, but nobody was asked to read it. ${describeDaemonError(err)}`,
+      `${project.name} works with this team now, but the agent may not have got the request. Press Read the code again: it is never sent twice. ${describeDaemonError(err)}`,
       { cause: err },
     );
   }

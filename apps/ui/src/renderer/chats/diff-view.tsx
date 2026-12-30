@@ -439,6 +439,18 @@ function unifiedLineClasses(lines: readonly string[]): string[] {
   });
 }
 
+/** How many lines a unified diff adds and removes. */
+export function unifiedDiffCounts(diff: string): {
+  added: number;
+  removed: number;
+} {
+  const classes = unifiedLineClasses(diff.split('\n'));
+  return {
+    added: classes.filter((one) => one === ADDED_CLASS).length,
+    removed: classes.filter((one) => one === REMOVED_CLASS).length,
+  };
+}
+
 /** How a line outside any hunk is drawn — decided by its first character. */
 function unifiedLineClass(line: string): string {
   // Order matters: `+++` and `---` are FILE HEADERS and start with the same

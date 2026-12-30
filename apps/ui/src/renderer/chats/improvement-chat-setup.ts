@@ -90,18 +90,19 @@ export function changeChatSetupOf(
  * on the last setup used in these chats, unless `pickedAgent` names another
  * CLI, whose models and profiles the setup does not describe. Nothing here
  * could fix a refusal, so a stale setup (an effort or a profile gone) starts
- * on defaults.
+ * on defaults. `approval` stands over the mode kept for these chats.
  */
 export async function startChangeChat(
   start: (dto: StartProjectChatDto) => Promise<RunDto>,
   pickedAgent?: CliKind,
+  approval?: ChatApprovalMode,
 ): Promise<RunDto> {
   const settings = await window.geniro.getSettings();
   const remembered = settings.lastAnalysisConfig;
   const agentKind = pickedAgent ?? remembered?.agent ?? CLI_KINDS[0]!;
   const bare: StartProjectChatDto = {
     agentKind,
-    approval: changeChatApprovalOf(settings),
+    approval: approval ?? changeChatApprovalOf(settings),
     ...(await currentRunSettings()),
   };
   const setup =

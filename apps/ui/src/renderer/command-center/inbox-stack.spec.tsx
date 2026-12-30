@@ -54,10 +54,19 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function draw(store: InboxStore, filter = 'all'): HTMLElement {
+function draw(
+  store: InboxStore,
+  { filter = 'all', hidden = false, onOpenManager = vi.fn() } = {},
+): HTMLElement {
   return render(
     <ul>
-      <InboxStack store={store} filter={filter} hidden={false} />
+      <InboxStack
+        store={store}
+        filter={filter}
+        hidden={hidden}
+        managerActive={false}
+        onOpenManager={onOpenManager}
+      />
     </ul>,
   );
 }
@@ -116,7 +125,7 @@ describe('InboxStack', () => {
           ...WAITS,
           counts: { needsYou: 2, questions: 1, decisions: 1, later: 3 },
         }),
-        filter,
+        { filter },
       );
       const card = slot(el, 'inbox-stack-card')!.textContent;
 
@@ -141,13 +150,14 @@ describe('InboxStack', () => {
   });
 
   it('holds a placeholder while it first loads only where cards stood last time', () => {
-    const loading = (): HTMLElement => draw(inboxStoreOf({ loaded: false }));
+    const placeholder = (): HTMLElement | null =>
+      draw(inboxStoreOf({ loaded: false })).querySelector<HTMLElement>(
+        '[aria-label="Loading what needs you"]',
+      );
 
-    expect(loading().querySelector('[role="status"]')).toBeNull();
+    expect(placeholder()).toBeNull();
     draw(inboxStoreOf(WAITS));
-    expect(
-      loading().querySelector('[role="status"]')?.getAttribute('aria-label'),
-    ).toBe('Loading what needs you');
+    expect(placeholder()).not.toBeNull();
   });
 
   it('says it did not load, with Retry, never as an empty Inbox', async () => {
@@ -164,7 +174,7 @@ describe('InboxStack', () => {
     );
     await press(el.querySelector<HTMLElement>('[role="alert"] button'));
     expect(retry).toHaveBeenCalledTimes(1);
-    expect(el.textContent).not.toContain('All clear');
+    expect(el.textContent).not.toContain('Nothing needs you');
   });
 
   it('says it did not load over the cards it does know, so a missing question is not taken for none', () => {
@@ -185,25 +195,46 @@ describe('InboxStack', () => {
     expect(slot(el, 'inbox-stack-count')).toBeNull();
   });
 
-  it('says All clear for a few seconds once the last card is dealt with, then gives its place back', async () => {
+  it('opens the manager from its head and the card from the card, each press its own', async () => {
+    const store = inboxStoreOf(WAITS);
+    const onOpenManager = vi.fn();
+    const el = draw(store, { onOpenManager });
+
+    await press(slot(el, 'manager-row')!.querySelector('button'));
+    expect(onOpenManager).toHaveBeenCalledTimes(1);
+    expect(store.opening.get()).toBeNull();
+
+    await press(slot(el, 'inbox-stack-open'));
+    expect(onOpenManager).toHaveBeenCalledTimes(1);
+    expect(store.opening.get()).toEqual({ key: QUESTION.key, option: null });
+  });
+
+  it('leaves the manager alone once the last card is dealt with, but only after the window it was dealt with in closed', async () => {
     vi.useFakeTimers();
     const store = inboxStoreOf(WAITS);
     const el = draw(store);
+    const pass = async (change: () => void): Promise<void> => {
+      await act(async () => {
+        change();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+    };
 
-    await act(async () => {
-      store.view.set(inboxViewOf());
-      await vi.advanceTimersByTimeAsync(200);
-    });
-    expect(el.textContent).toContain('All clear');
+    await pass(() => store.opening.set({ key: QUESTION.key, option: null }));
+    await pass(() => store.view.set(inboxViewOf()));
+    expect(slot(el, 'inbox-stack-card')).not.toBeNull();
+    expect(slot(el, 'inbox-stack-count')).toBeNull();
 
-    // The place is given back a turn after the words' time is up.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3_000);
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
-    });
-    expect(el.textContent).not.toContain('All clear');
+    await pass(() => store.opening.set(null));
+    expect(slot(el, 'inbox-stack-card')).toBeNull();
+    expect(slot(el, 'manager-row')).not.toBeNull();
+  });
+
+  it('keeps the manager in the list while the cards are switched off', () => {
+    const el = draw(inboxStoreOf(WAITS), { hidden: true });
+
+    expect(slot(el, 'inbox-stack-card')).toBeNull();
+    expect(slot(el, 'manager-row')).not.toBeNull();
   });
 });
 

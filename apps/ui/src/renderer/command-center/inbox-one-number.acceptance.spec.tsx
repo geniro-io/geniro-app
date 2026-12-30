@@ -365,7 +365,13 @@ describe('one number of what needs the user', () => {
           />
           <ChatsCount store={store} />
           <ul>
-            <InboxStack store={store} filter="all" hidden={false} />
+            <InboxStack
+              store={store}
+              filter="all"
+              hidden={false}
+              managerActive={false}
+              onOpenManager={() => undefined}
+            />
           </ul>
           <InboxHost
             apis={daemon.apis}

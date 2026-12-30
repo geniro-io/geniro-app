@@ -135,6 +135,8 @@ const PARTS: [
       })}
       filter="all"
       hidden={false}
+      managerActive={false}
+      onOpenManager={() => undefined}
     />,
   ],
   [

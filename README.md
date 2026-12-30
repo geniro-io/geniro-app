@@ -80,7 +80,7 @@ Each card gets its own worktree and branch, unless you switch that off, and runs
 Everything that waits on you is a stack of cards at the top of your chats, with one number for the whole app.
 Below it stands the manager: one agent that starts, steers and answers your threads in plain words. [Manager and Needs you in detail](docs/features/command-center.md).
 
-<img src="docs/screenshots/command-center.png" alt="The Chats page: Needs you as a stack of cards above the Manager row, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
+<img src="docs/screenshots/command-center.png" alt="The Chats page: the Manager row at the head of the Needs you card, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
 
 ### Cost and run analysis
 

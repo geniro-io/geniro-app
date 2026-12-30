@@ -106,7 +106,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     title: 'Manager and Needs you',
     oneLiner: 'One manager for all your chats.',
     description:
-      'Talk to the Manager at the top of your chats in plain words; it starts, steers and archives chats. Needs you above it stacks what waits on you, one card at a time.',
+      'Talk to the Manager at the top of your chats in plain words; it starts, steers and archives chats. Needs you under it stacks what waits on you, one card at a time.',
     example:
       '“Ask billing and docs to rebase on main” — one sentence, two chats.',
     where: [{ view: 'chats' }],

@@ -198,11 +198,7 @@ function DisplayPanel({
         <PanelGroup label="Display properties">
           <div className="flex flex-wrap gap-[6px] px-[9px] pb-[8px] max-sm:px-[12px]">
             {(Object.keys(PROPERTIES) as CardProperty[])
-              .filter(
-                (property) =>
-                  (board || property !== 'created') &&
-                  !(listOnly && property === 'epic'),
-              )
+              .filter((property) => !(listOnly && property === 'epic'))
               .map((property) => {
                 const on = !display.hidden.includes(property);
                 return (

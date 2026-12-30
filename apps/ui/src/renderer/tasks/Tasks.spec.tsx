@@ -605,7 +605,24 @@ describe('a project’s board', () => {
     expect(el.textContent).toContain('the database is busy');
   });
 
-  it('shows a project’s open tasks when another screen asks for them, whatever stood open', async () => {
+  it('lists every task by default, put-off and finished ones too', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ id: 'open' }),
+      card({ id: 'put-off', status: TaskStatus.Backlog }),
+      card({ id: 'finished', status: TaskStatus.Done }),
+    ]);
+    const el = await board();
+
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['open', 'put-off']);
+    expect(groupNames(el)).toEqual([
+      'To do, 1 task',
+      'Later, 1 task',
+      'Done, 1 task',
+    ]);
+  });
+
+  it('shows all of a project’s tasks when another screen asks for them, whatever stood open', async () => {
     mocks.listProjects.mockResolvedValue([project, other]);
     boards({
       p1: [card(), epicCard(EpicPhase.Draft)],
@@ -623,8 +640,8 @@ describe('a project’s board', () => {
 
     expect(buttonNamed('Plan it', el)).toBeUndefined();
     expect(projectShown(el)).toBe('Project: Other');
-    expect(shown(el)).toBe('Filter: Active');
-    expect(listed(el)).toEqual(['o1']);
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['o1', 'o2']);
   });
 
   it('starts a stopped autopilot again', async () => {
@@ -1007,7 +1024,7 @@ describe('the tasks of every project', () => {
     );
   });
 
-  it('are the open ones again once the project of a saved filter is left', async () => {
+  it('are all shown again once the project of a saved filter is left', async () => {
     mocks.listTaskViews.mockImplementation(
       async ({ projectId }: { projectId: string }) =>
         projectId === 'p2'
@@ -1028,8 +1045,8 @@ describe('the tasks of every project', () => {
 
     await chooseProject(el, 'All projects');
 
-    expect(shown(el)).toBe('Filter: Active');
-    expect(listed(el)).toEqual(['o-urgent', 'new', 'old', 'o-low']);
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['o-urgent', 'new', 'old', 'o-low', 'o-later']);
   });
 
   it('change only their status when dragged or moved, never their place in a project', async () => {
@@ -1051,7 +1068,7 @@ describe('the tasks of every project', () => {
     const el = await board({ chosen: 'deleted' });
 
     expect(projectShown(el)).toBe('Project: All projects');
-    expect(listed(el)).toHaveLength(4);
+    expect(listed(el)).toHaveLength(5);
   });
 
   it('are the only project’s own where there is one', async () => {
@@ -1803,6 +1820,46 @@ describe('how the tasks are displayed', () => {
     expect(cardNode(el).textContent).toContain('ui');
   });
 
+  it('dates every row by the day its task was created, until Created is put away', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ createdAt: '2025-01-05T12:00:00.000Z' }),
+    ]);
+    const el = await board();
+    const date = (): string | null | undefined =>
+      cardNode(el).querySelector('[data-slot="row-created"]')?.textContent;
+    const name = (): string | null => cardNode(el).getAttribute('aria-label');
+    expect(date()).toBe('Jan 5, 2025');
+    expect(name()).toContain('created Jan 5, 2025');
+
+    await openDisplay(el);
+    await pressButton('Created');
+
+    expect(date()).toBeUndefined();
+    expect(name()).not.toContain('created');
+  });
+
+  it('says the due date a row shows, overdue too, until Due date is put away', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ dueDate: '2025-03-01' })]);
+    const el = await board();
+    const name = (): string | null => cardNode(el).getAttribute('aria-label');
+    expect(name()).toContain('— due Mar 1, 2025, overdue —');
+
+    await openDisplay(el);
+    await pressButton('Due date');
+
+    expect(name()).not.toContain('— due');
+  });
+
+  it('puts a calendar on the due date of a row, and none on its creation date', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ dueDate: '2025-03-01' })]);
+    const row = cardNode(await board());
+
+    expect(
+      row.querySelector('[title^="Due "] svg.lucide-calendar-days'),
+    ).not.toBeNull();
+    expect(row.querySelector('[data-slot="row-created"] svg')).toBeNull();
+  });
+
   it('starts a task in the group of its type', async () => {
     mocks.reconcileTasks.mockResolvedValue([card({ type: TaskType.Bug })]);
     const el = await board();
@@ -1909,7 +1966,7 @@ describe('a saved filter of one project', () => {
       await chooseProject(el, 'Other');
 
       expect(listed(el)).toEqual(['theirs']);
-      expect(shown(el)).toBe('Filter: Active');
+      expect(shown(el)).toBe('Filter: All tasks');
     },
   );
 
@@ -2508,6 +2565,30 @@ describe('on a phone', () => {
     const filled = await board();
     await openPage(filled, 'initiatives');
     expect(offers(filled)).toBe(1);
+  });
+
+  it('holds no line under the title with every property put away, until Reset', async () => {
+    boards({ p1: [card({ createdAt: '2025-01-05T12:00:00.000Z' })] });
+    const el = await board();
+    const under = (): Element => cardNode(el).lastElementChild!;
+
+    await openDisplay(el);
+    for (const property of ['ID', 'Priority', 'Due date', 'Created']) {
+      await pressButton(property);
+    }
+    expect(under().childElementCount).toBe(0);
+
+    await pressButton('Reset');
+    expect(under().textContent).toContain('Jan 5, 2025');
+  });
+
+  it('gives a crowded row another line rather than cutting the project name', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({ p1: [card()], p2: [card({ id: 'far', projectId: 'p2' })] });
+    const pill = (await board()).querySelector('[data-slot="project-pill"]');
+
+    expect(pill?.parentElement?.classList).toContain('flex-wrap');
+    expect(pill?.className).not.toMatch(/shrink-\[/);
   });
 
   it('reaches the other projects, the views and the filter', async () => {

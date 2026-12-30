@@ -233,6 +233,8 @@ describe('SuggestedRepliesSettingsGroup', () => {
             agent: 'claude',
             model: null,
             modelName: null,
+            effort: null,
+            modelParameters: {},
             configDir: null,
           },
         },
@@ -309,7 +311,7 @@ describe('SuggestedRepliesSettingsGroup', () => {
     await open(HAIKU, status({}), false, tunable());
     openModelChip();
 
-    expect(settingRow('Effort')).toBeDefined();
+    expect(settingRow('Thinking')).toBeDefined();
     expect(settingRow('Fast mode')).toBeDefined();
     expect(settingRow('Account')).toBeDefined();
     expect(() => settingRow('Code mode')).toThrow();
@@ -321,7 +323,7 @@ describe('SuggestedRepliesSettingsGroup', () => {
   it('saves the effort picked for the chosen model beside the rest of its choice', async () => {
     await open(HAIKU, status({}), false, tunable());
     openModelChip();
-    press(settingRow('Effort'));
+    press(settingRow('Thinking'));
     await act(async () => press(valueRow('High')));
 
     expect(writes).toEqual([

@@ -93,7 +93,7 @@ describe('MemoryTriageSettings', () => {
     });
     openModelChip();
 
-    expect(settingRow('Effort')).toBeDefined();
+    expect(settingRow('Thinking')).toBeDefined();
     expect(settingRow('Context window')).toBeDefined();
     expect(settingRow('Fast mode')).toBeDefined();
     expect(() => settingRow('Code mode')).toThrow();

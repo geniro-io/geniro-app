@@ -3,6 +3,7 @@ description: Projects and tasks — a run's project, project chats, the task boa
 paths:
   - "apps/daemon/src/v1/projects/**"
   - "apps/daemon/src/v1/tasks/**"
+  - "apps/daemon/src/v1/task-trackers/**"
   - "apps/daemon/src/v1/teams/**/project-chat*"
   - "apps/daemon/src/v1/teams/**/task-board*"
   - "apps/daemon/src/v1/agents/**/host-board*"
@@ -48,6 +49,17 @@ paths:
 - A delete is announced `task_changed` with `reason: 'deleted'`, and the board prunes the card's worktree off it, keeping a dirty tree and the branch. While a thread works in that worktree the announce carries no reason, and comes again with it once the work ends; `finishedAmong` answers for a deleted card by the same question.
 - A reported merge moves only a card still `in_review`, only for a URL its run captured.
 - Instructions of a type and of a label are rows of one table (`label_instructions.kind`), and nothing replaces anything: the type's result, then its instructions, then each label's in the card's own order, every project's before this one's. The narrower comes later and wins, and the card's own text wins over all, which the text itself tells the agent. They go into `Run.taskInstructions`, separate from `customInstructions` (forget must not purge them), re-resolved on resume.
+
+## Linked cards
+
+A card taken from Linear or Jira (`v1/task-trackers`, user decision 2026-12-30) is a card of the board, linked to one issue (`Task.trackerKind`, `trackerIssueId`, `trackerUrl`, `trackerState`; `sourceRef` holds the key it shows).
+
+- **The tracker owns the title and the description, Geniro everything else.** While a card is linked both are refused to a person and to an agent alike (`TASK_TEXT_FROM_TRACKER`); they change only by Refresh, through `TasksService.applyTracker`, their one writer. Type, priority and due date are read once, when the card is made. Unlink keeps the text and gives it back to the user.
+- The daemon reads a tracker only in a route a press reached (`network-constraints.md`, item 10). Opening a board, a card or a run says how old the text is and asks for nothing.
+- **Take makes a card in the column nothing starts by itself** (`quietColumn`) and starts nothing. One issue has one card a project: a second take, from another device at the same moment too, answers the first card, since the check and the write share the project's line. An unlinked card whose `sourceRef` names the issue, by key or by link, counts as that issue's (`namesSameIssue`, by which an agent's `create_task` is refused too: `TASK_SOURCE_REF_TAKEN`); it is never linked by itself, because its text is somebody's own.
+- **Refresh moves nothing**: no column, place, type, priority or label, whatever the issue's status. A reading older than the stored `readAt` is not written. An issue is `missing` only when every connection that can be asked says so, the one it was last read through among them, and a missing one keeps its last text.
+- `source` of a linked card stays `geniro` and `TASK_SOURCES` never grows for a tracker: an older build on the same database refuses a value it does not know and would open no board, while a column it does not know it leaves unread.
+- **An issue's text is somebody else's words**: `trackerInstructions` tells the agent so in `Run.taskInstructions`, beside what it may write in the tracker (the issue's status and a pull request link, with the tracker's own tools and the chat's approvals). Geniro writes nothing there and checks nothing of it: an instruction, not a lock.
 
 ## Epics
 

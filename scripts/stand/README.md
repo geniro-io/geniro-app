@@ -36,6 +36,12 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 - Read the pairing code with `cdp.mjs <stand launch id> eval "window.geniro.getRemoteAccess().then(a => a.pairingCode)"`, then start every `cdp.mjs` call with the `drive` that `phone.mjs` printed.
 - A Chrome started by hand or from a script needs the two Keychain flags (root `AGENTS.md` → _A local stand_); `BROWSER_KEYCHAIN_FLAGS` in `lib.mjs` is their one list.
 
+## Linear and Jira
+
+- `node scripts/stand/fake-tracker.mjs start` serves both on loopback, sign-in included, and prints `{"port","pid","env"}`; `--many` gives more issues than one list holds. Boot the stand with that `env` in `GENIRO_STAND_TRACKERS`, seed `linked-tasks`, and Connect opens the fake sign-in. A stand without it knows no tracker address but the real ones: press Connect on none.
+- Its other commands change what it answers: a renamed, deleted or silent issue tracker, sign-ins ended, and `log`, every tool call so far.
+- `Connect` and Sign in open the Mac's browser: replace `window.open` first (`cdp.mjs <launch id> eval`) and load the address with `curl -L`.
+
 ## Seeds
 
 `boot.mjs --seed <list>`, or without a stand:
@@ -67,6 +73,7 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 | `team-results`                                                                   | one team with four months of chats, for its Results page: every period, removed agents and a removed stage                       |
 | `epics`                                                                          | the board of one project: every type, an epic in every phase you act on, a thread of every state, a stopped and an empty project |
 | `saved-agents`                                                                   | saved agents, teams made of them and four projects, each on a team of its own based on the shared one                            |
+| `linked-tasks`                                                                   | cards linked to issues of Linear: fresh, old, not found, a long key, done, in an epic; cards an agent filed; an empty project   |
 | `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |
 
 - `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review, one that writes to the manager (open the Manager, then Check now), and a card that waits with the tools of its agent step. Their commands really run; no schedule fires on a stand.

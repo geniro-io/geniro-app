@@ -161,32 +161,49 @@ export const TeamRow = memo(function TeamRow({
         className={cn(
           'flex shrink-0 items-center text-muted-foreground',
           faces ? 'w-[62px]' : 'w-[15px] justify-center',
+          phone && 'h-[22px]',
         )}>
         <RowGlyph plan={plan} projectGone={projectGone} color={color} />
       </span>
       <span
-        title={name}
-        className={cn(
-          'min-w-0 truncate',
-          kind === 'project' && aside !== null && 'max-w-[55%] shrink-0',
-        )}
-        data-slot="team-row-name">
-        {name}
-      </span>
-      {aside === null ? null : (
+        className={
+          phone
+            ? 'flex min-w-0 flex-1 flex-wrap items-center gap-x-[10px]'
+            : 'contents'
+        }>
         <span
-          title={aside}
+          title={name}
           className={cn(
-            'flex items-center gap-[6px] text-muted-foreground',
-            kind === 'team' ? 'min-w-[40px] shrink-[9999]' : 'min-w-0',
-          )}>
-          {kind === 'team' ? <ProjectDot color={color} /> : null}
-          <span className="min-w-0 truncate">{aside}</span>
+            'min-w-0',
+            phone ? 'wrap-anywhere' : 'truncate',
+            !phone &&
+              kind === 'project' &&
+              aside !== null &&
+              'max-w-[55%] shrink-0',
+          )}
+          data-slot="team-row-name">
+          {name}
         </span>
-      )}
-      {sample ? (
-        <Tag data-slot="practice-sample">{PRACTICE_SAMPLE_TAG}</Tag>
-      ) : null}
+        {aside === null ? null : (
+          <span
+            title={aside}
+            className={cn(
+              'flex items-center gap-[6px] text-muted-foreground',
+              !phone && kind === 'team'
+                ? 'min-w-[40px] shrink-[9999]'
+                : 'min-w-0',
+            )}>
+            {kind === 'team' ? <ProjectDot color={color} /> : null}
+            <span
+              className={cn('min-w-0', phone ? 'wrap-anywhere' : 'truncate')}>
+              {aside}
+            </span>
+          </span>
+        )}
+        {sample ? (
+          <Tag data-slot="practice-sample">{PRACTICE_SAMPLE_TAG}</Tag>
+        ) : null}
+      </span>
     </>
   );
   const setup =
@@ -207,8 +224,8 @@ export const TeamRow = memo(function TeamRow({
       <NavListItem
         {...row}
         className="min-h-[60px] min-w-0 justify-center rounded-none px-[16px] py-[9px] is-hover:bg-accent/55">
-        <span className="flex min-h-[22px] min-w-0 items-center gap-[10px] text-[15px]">
-          <span className="flex min-w-0 flex-1 items-center gap-[10px]">
+        <span className="flex min-h-[22px] min-w-0 items-start gap-[10px] text-[15px] leading-[22px]">
+          <span className="flex min-w-0 flex-1 items-start gap-[10px]">
             {title}
           </span>
           <span className="shrink-0 text-[13px] empty:hidden">{setup}</span>

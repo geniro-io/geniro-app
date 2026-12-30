@@ -517,6 +517,7 @@ function ReviewScreen({
   texts,
   truncated,
   unreadFolders,
+  outOfDate = false,
   unavailableReason: reason,
   movedOffStart = false,
   upstreamBase = null,
@@ -544,6 +545,8 @@ function ReviewScreen({
   truncated: boolean;
   /** The folders the newest read has no answer about; null when that is all of them. */
   unreadFolders: readonly string[] | null;
+  /** `plan` is an earlier reading: the newest one was not whole. */
+  outOfDate?: boolean;
   unavailableReason: string | null;
   movedOffStart?: boolean;
   upstreamBase?: GitChanges['upstreamBase'];
@@ -807,6 +810,14 @@ function ReviewScreen({
     const place = placeOfComment(comment);
     return groups.find((group) => placesOf(group).includes(place));
   };
+  /** Whether the newest read gave no answer about where a listed file is, so what is shown of it is from before. */
+  const unreadNow = (file: ReviewFile): boolean => {
+    if (file.host === null) {
+      return unreadFolders === null || unreadFolders.includes(file.folder);
+    }
+    const group = groups.find((one) => one.key === file.group);
+    return group !== undefined && hostFailure(group) !== null;
+  };
   /** Whether the list a comment is missing from was read whole. */
   const listRead = (comment: ReviewComment): boolean => {
     const group = groupOfComment(comment);
@@ -816,6 +827,7 @@ function ReviewScreen({
     const folder = group === undefined ? comment.folder : folderOfGroup(group);
     return (
       !truncated &&
+      !outOfDate &&
       unreadFolders !== null &&
       !unreadFolders.includes(folder) &&
       (group === undefined || reason === null || group.files.length > 0)
@@ -855,7 +867,10 @@ function ReviewScreen({
         if (file === undefined) {
           return listRead(draft) ? 'outdated' : 'unchecked';
         }
-        const diff = await texts.textOf(file);
+        if (unreadNow(file)) {
+          return 'unchecked';
+        }
+        const diff = await texts.textOf(file, outOfDate);
         if (diff === undefined) {
           return 'unchecked';
         }
@@ -1194,6 +1209,7 @@ function ReviewScreen({
             : folderName(file.folder)
         }
         comments={commentsByFile.get(file.key) ?? NO_COMMENTS}
+        filesUnread={unreadNow(file)}
         review={review}
         commentable={!archived}
         readFileLines={file.host === null ? readFileLines : undefined}
@@ -1810,6 +1826,7 @@ const FeedFile = memo(function FeedFile({
   Parameters<typeof ReviewFileCard>[0],
   | 'place'
   | 'comments'
+  | 'filesUnread'
   | 'review'
   | 'commentable'
   | 'readFileLines'

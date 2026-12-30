@@ -838,6 +838,78 @@ describe('ChangesReviewDialog — thousands of files', () => {
     },
   );
 
+  describe('a draft on a file of the last whole list, already read, while the newest read failed', () => {
+    const inForm = (label: string): HTMLElement =>
+      [
+        ...document.querySelectorAll<HTMLElement>('#finish-review button'),
+      ].find((button) => button.textContent === label)!;
+    const given = async ({
+      files,
+    }: ChangeTextRequest): Promise<ChangeText[]> =>
+      files.map(({ path, status }) => ({ path, status, diff: TS_BODY }));
+    const read = async (): Promise<{
+      send: ReturnType<typeof vi.fn>;
+      shown: ScreenInput;
+    }> => {
+      getChangeTexts.mockImplementation(given);
+      const send = vi.fn(async () => undefined);
+      const shown = screen({
+        changes: [listed(0)],
+        review: review({
+          comments: [comment({ path: listed(0).path, status: 'draft' })],
+          send,
+        }),
+      });
+      await mount(shown);
+      expect(text()).toContain('const b = 3;');
+      expect(text()).not.toContain('Its files were not read');
+      return { send, shown };
+    };
+
+    it.each([
+      { said: 'its folder', unreadFolders: [FOLDER] },
+      { said: 'any folder', unreadFolders: null },
+    ])(
+      'is marked and asked about when git gave no answer about $said',
+      async ({ unreadFolders }) => {
+        const { send, shown } = await read();
+        await update({ ...shown, unreadFolders, outOfDate: true });
+        expect(text()).toContain('Its files were not read');
+
+        await press(must('Send review · 1'));
+        await press(inForm('Send review'));
+        expect(send).not.toHaveBeenCalled();
+        expect(text()).toContain('could not be checked');
+
+        await update(shown);
+        expect(text()).not.toContain('Its files were not read');
+        await press(inForm('Check again'));
+        expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+      },
+    );
+
+    it('is checked against git anew when only another folder failed', async () => {
+      const { send, shown } = await read();
+      await update({
+        ...shown,
+        unreadFolders: ['/repo/other'],
+        outOfDate: true,
+      });
+      expect(text()).not.toContain('Its files were not read');
+
+      getChangeTexts.mockImplementation(async ({ files }) =>
+        files.map(({ path, status }) => ({ path, status, unread: 'changed' })),
+      );
+      await press(must('Send review · 1'));
+      await press(inForm('Send review'));
+      expect(send).not.toHaveBeenCalled();
+
+      getChangeTexts.mockImplementation(given);
+      await press(inForm('Check again'));
+      expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+    });
+  });
+
   it('keeps every Viewed mark of a long review, and the thread’s other folds, after folding everything', async () => {
     writeThreadFlag(THREAD, 'agents', true);
     const changes = many

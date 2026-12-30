@@ -38,7 +38,10 @@ export interface ChatChanges {
   truncated: boolean;
   /** Which folders git gave no answer about and what stands here is without; null for none. */
   incomplete: string | null;
-  /** The folders the newest read has no answer about; null when that is all of them. */
+  /**
+   * The folders the newest read has no answer about, also while the last whole
+   * reading stands in its place; null when that is all of them.
+   */
   unreadFolders: readonly string[] | null;
   /** Why there is no answer at all about the thread's own folder. */
   unavailableReason: string | null;
@@ -77,6 +80,15 @@ function unansweredOf(folders: readonly ThreadFolderChanges[]): string | null {
     : `Git gave no answer about ${names.join(', ')}.`;
 }
 
+function unreadOf(folders: readonly ThreadFolderChanges[]): string[] {
+  return folders.flatMap(({ folder, result }) =>
+    result.failed === true ||
+    (result.unavailableReason !== null && result.changes.length === 0)
+      ? [folder]
+      : [],
+  );
+}
+
 /**
  * What the run's folder holds now that it did not at the chat's starting commit.
  *
@@ -113,6 +125,9 @@ export function useChatChanges(
   const pullRequestsKey = JSON.stringify(pullRequests);
   const [held, setHeld] = useState<Held | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unreadFolders, setUnreadFolders] = useState<readonly string[] | null>(
+    null,
+  );
   const [loading, setLoading] = useState(false);
   const readKey = `${runId}\0${pullRequestsKey}`;
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -159,8 +174,12 @@ export function useChatChanges(
       const mine = (generation.current += 1);
       unread.current = true;
       setLoading(true);
-      const land = (failure: string | null): void => {
+      const land = (
+        failure: string | null,
+        answers: readonly ThreadFolderChanges[] | null,
+      ): void => {
         setError(failure);
+        setUnreadFolders(answers === null ? null : unreadOf(answers));
         setLoading(false);
         setSettledKey(readKey);
       };
@@ -169,7 +188,7 @@ export function useChatChanges(
         folders = await window.geniro.getThreadChanges({ runId, pullRequests });
       } catch (err) {
         if (generation.current === mine) {
-          land(describeMainError(err));
+          land(describeMainError(err), null);
         }
         return;
       }
@@ -184,7 +203,7 @@ export function useChatChanges(
         before !== null &&
         before.incomplete === null
       ) {
-        land(unanswered);
+        land(unanswered, folders);
         return;
       }
       const text = JSON.stringify(folders);
@@ -192,7 +211,7 @@ export function useChatChanges(
         heldRef.current = { runId, folders, incomplete: unanswered, text };
         setHeld(heldRef.current);
       }
-      land(null);
+      land(null, folders);
     },
     [runId, cwd, startSha, pullRequestsKey],
   );
@@ -211,6 +230,7 @@ export function useChatChanges(
     heldRef.current = null;
     setHeld(null);
     setError(null);
+    setUnreadFolders(null);
     setSettledKey(null);
     lastReadAt.current = 0;
   }, [runId, cwd, startSha]);
@@ -235,18 +255,6 @@ export function useChatChanges(
     ];
   }, [cwd, startSha, read]);
   const primary = read?.folders[0]?.result;
-  const unreadFolders = useMemo(
-    () =>
-      read === null || error !== null
-        ? null
-        : read.folders.flatMap(({ folder, result }) =>
-            result.failed === true ||
-            (result.unavailableReason !== null && result.changes.length === 0)
-              ? [folder]
-              : [],
-          ),
-    [read, error],
-  );
 
   return {
     folders,

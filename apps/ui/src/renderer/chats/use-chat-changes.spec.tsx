@@ -347,6 +347,12 @@ describe('a reading of folders and pull requests together', () => {
       note: null,
     });
     expect(thread.now().changes.unreadFolders).toEqual([]);
+
+    // Again, now that a whole reading stands: it is kept, and the folder is still named.
+    disk = [disk[0]!, [WORKTREE, UNANSWERED]];
+    await act(() => thread.now().changes.refresh(true));
+    expect(thread.now().reading?.summary?.files).toBe(2);
+    expect(thread.now().changes.unreadFolders).toEqual([WORKTREE]);
   });
 
   it('invents no figure when the first read fails, and keeps the last one when a later read does', async () => {

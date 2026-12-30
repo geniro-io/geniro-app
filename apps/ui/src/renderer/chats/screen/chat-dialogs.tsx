@@ -536,6 +536,7 @@ export function ChatDialogs({
           reading={changesReading}
           truncated={chatChanges.truncated}
           unreadFolders={chatChanges.unreadFolders}
+          outOfDate={chatChanges.error !== null}
           unavailableReason={chatChanges.unavailableReason}
           movedOffStart={chatChanges.movedOffStart}
           upstreamBase={chatChanges.upstreamBase}

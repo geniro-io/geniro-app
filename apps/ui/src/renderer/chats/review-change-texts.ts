@@ -88,14 +88,26 @@ export class ChangeTexts {
     return this.ask(file, held);
   }
 
-  /** The listed version itself, for a check that draws nothing; undefined when it could not be read. */
-  async textOf(file: TextedFile): Promise<string | null | undefined> {
+  /**
+   * The listed version itself, for a check that draws nothing; undefined when it
+   * could not be read. `anew` asks git again for one already here: the list it
+   * is of is not the newest.
+   */
+  async textOf(
+    file: TextedFile,
+    anew = false,
+  ): Promise<string | null | undefined> {
     if (!isUnread(file)) {
       return file.change.diff ?? null;
     }
-    await this.want(file);
-    const { text } = this.entry(file);
-    return text?.hash === file.change.hash ? text?.diff : undefined;
+    const held = this.entries.get(file.key);
+    await (anew || held?.error !== undefined
+      ? this.ask(file, held)
+      : this.want(file));
+    const { text, error } = this.entry(file);
+    return text?.hash === file.change.hash && error === undefined
+      ? text?.diff
+      : undefined;
   }
 
   again(file: TextedFile): void {

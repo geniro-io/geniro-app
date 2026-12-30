@@ -322,6 +322,7 @@ export function ReviewFileCard({
   pullRequest = null,
   change,
   comments,
+  filesUnread = false,
   review,
   readFileLines,
   host = null,
@@ -343,6 +344,8 @@ export function ReviewFileCard({
   pullRequest?: string | null;
   change: GitChange;
   comments: readonly ReviewComment[];
+  /** The newest read of the file's folder gave no answer, so its comments cannot be checked now. */
+  filesUnread?: boolean;
   review: ReviewController;
   readFileLines?: ReadFileLines;
   host?: 'GitHub' | 'GitLab' | null;
@@ -540,6 +543,7 @@ export function ReviewFileCard({
           stale={stale}
           unread={unread}
           comments={comments}
+          filesUnread={filesUnread}
           review={review}
           readFileLines={readFileLines}
           host={host}
@@ -611,6 +615,7 @@ function FileBody({
   stale,
   unread,
   comments,
+  filesUnread,
   review,
   readFileLines,
   host,
@@ -630,6 +635,7 @@ function FileBody({
   stale: boolean;
   unread: { error: string; retry: () => void } | null;
   comments: readonly ReviewComment[];
+  filesUnread: boolean;
   review: ReviewController;
   readFileLines?: ReadFileLines;
   host: 'GitHub' | 'GitLab' | null;
@@ -1105,6 +1111,7 @@ function FileBody({
       comment={comment}
       outdated={outdated}
       outsideDiff={outsideDiff}
+      filesUnread={filesUnread && comment.side !== 'file'}
       apart={apart}
       readOnly={!commentable}
       onEdit={(body) => review.edit(comment.id, body)}

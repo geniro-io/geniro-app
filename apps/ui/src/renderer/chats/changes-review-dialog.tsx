@@ -1597,7 +1597,7 @@ function ReviewScreen({
                   {repeats === null ? null : (
                     <p
                       data-slot="review-may-repeat"
-                      className="type-meta text-muted-foreground max-sm:px-[16px] max-sm:pt-[12px]">
+                      className="type-meta text-muted-foreground max-sm:-mb-[12px] max-sm:px-[16px] max-sm:pt-[12px]">
                       {repeats}
                     </p>
                   )}

@@ -1066,6 +1066,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const [loadingHistory, setLoadingHistory] = useState(false);
   /** Set while the rows on screen may not be the thread's newest ones. */
   const [catchUp, setCatchUp] = useState<TailCatchUp | null>(null);
+  const [replayDrain, setReplayDrain] = useState<{ runId: string } | null>(
+    null,
+  );
   const [loadingOlder, setLoadingOlder] = useState(false);
   /**
    * The open run once its room's join has settled, answered or not — what the
@@ -1710,7 +1713,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         if (byRow?.runId === runId) {
           byRow.released = true;
         }
-        drainQueueRef.current(runId);
+        setReplayDrain({ runId });
       }
       if (reopened) {
         failedOpenRef.current = null;
@@ -1740,6 +1743,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       );
     },
   });
+
+  // The queue skips the rows the thread shows, so it goes on once the read ones are shown.
+  useEffect(() => {
+    if (replayDrain !== null) {
+      drainQueueRef.current(replayDrain.runId);
+    }
+  }, [replayDrain, drainQueueRef]);
 
   const { callConversations, forgetCallPages } = useCallPages({
     runIdRef: activeRunIdRef,

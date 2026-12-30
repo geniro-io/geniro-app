@@ -25291,14 +25291,16 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
   });
 
   it.each([
-    ['is saved, and the turn ends after that', 'Save', false],
-    ['is saved, and the turn ended before that', 'Save', true],
-    ['is called off, and the turn ended before that', 'Cancel', true],
+    ['is saved, and the turn ends after that', 'Save', 'after'],
+    ['is saved, and the turn ended before that', 'Save', 'before'],
+    ['is called off, and the turn ended before that', 'Cancel', 'before'],
+    ['is saved, and a reconnect read both back at once', 'Save', 'offline'],
   ])(
     'keeps an open editor of a queued message whose first wording turns up late: it %s',
-    async (_how, closes, endsFirst) => {
+    async (_how, closes, turnEnds) => {
       api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
-      const { client, emitItem, emitRunStatus } = makeClient();
+      const { client, emitItem, emitRunStatus, fireDisconnect, fireReconnect } =
+        makeClient();
       const container = await mount(client);
       await clickRun(container, 'My chat');
       await act(async () => {
@@ -25326,15 +25328,20 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
         field()!.dispatchEvent(new Event('input', { bubbles: true }));
       });
       api.sendChatMessage.mockResolvedValue(msg(6, 'user', 'the next thing'));
-      await act(async () =>
-        emitItem({
-          ...msg(4, 'user', 'first wording'),
-          payload: { text: 'first wording', clientMessageId: firstId },
-        }),
-      );
+      const taken = {
+        ...msg(4, 'user', 'first wording'),
+        payload: { text: 'first wording', clientMessageId: firstId },
+      };
       const endTurn = (): Promise<void> =>
         act(async () => emitItem(terminal(5)));
-      if (endsFirst) {
+      if (turnEnds === 'offline') {
+        api.listRunItems.mockResolvedValue([taken, terminal(5)]);
+        await act(async () => fireDisconnect());
+        await act(async () => fireReconnect());
+      } else {
+        await act(async () => emitItem(taken));
+      }
+      if (turnEnds === 'before') {
         await endTurn();
       }
 
@@ -25344,7 +25351,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
           .find((candidate) => candidate.textContent === closes)!
           .click(),
       );
-      if (!endsFirst) {
+      if (turnEnds === 'after') {
         await endTurn();
       }
 

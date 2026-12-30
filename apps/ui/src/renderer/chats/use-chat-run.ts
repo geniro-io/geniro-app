@@ -477,7 +477,7 @@ export interface ChatRunScope {
    * Ref indirection: the stable `addItem` fires the drain on a turn's terminal
    * item, but the drain itself needs the current chatApi closure.
    */
-  drainQueueRef: RefObject<(runId: string) => void>;
+  drainQueueRef: RefObject<(runId: string, afterReplay?: boolean) => void>;
   /**
    * Told when a "not sent" row arrives LIVE — the turn just ended before taking
    * messages the user sent into it — with the delivery ids it names. Never for a
@@ -1747,7 +1747,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   // The queue skips the rows the thread shows, so it goes on once the read ones are shown.
   useEffect(() => {
     if (replayDrain !== null) {
-      drainQueueRef.current(replayDrain.runId);
+      drainQueueRef.current(replayDrain.runId, true);
     }
   }, [replayDrain, drainQueueRef]);
 

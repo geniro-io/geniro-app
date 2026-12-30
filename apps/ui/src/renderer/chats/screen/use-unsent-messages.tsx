@@ -97,7 +97,9 @@ export function useUnsentMessages({
   } = messageQueue;
   // Ref indirection: the stable addItem callback fires the drain on a turn's
   // terminal item, before the turn start the drain sends through exists.
-  const drainQueueRef = useRef<(runId: string) => void>(() => {});
+  const drainQueueRef = useRef<(runId: string, afterReplay?: boolean) => void>(
+    () => {},
+  );
   // Set once the transcript rows exist, below; `useChatRun` calls it on a
   // live "not sent" row.
   const onLiveUnsentRef = useRef<

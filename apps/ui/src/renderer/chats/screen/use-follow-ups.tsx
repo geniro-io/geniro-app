@@ -171,7 +171,8 @@ export function useFollowUps({
         }
       },
     };
-    drainQueueRef.current = (runId) => void messageQueue.drain(runId);
+    drainQueueRef.current = (runId, afterReplay) =>
+      void messageQueue.drain(runId, afterReplay);
   });
 
   const queued = activeRunId === null ? undefined : queues[activeRunId];

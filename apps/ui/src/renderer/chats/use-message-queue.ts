@@ -690,15 +690,25 @@ export function useMessageQueue({
     [threadText, settleSent, clearSteerOutcome, goOnIfSettled, editingId],
   );
 
-  /** Send this run's next queued message after a settled turn. One message per
-   *  settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}. */
+  /**
+   * Send this run's next queued message after a settled turn. One message per
+   * settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}.
+   * `afterReplay`: a queued message the read rows show may have a turn running.
+   */
   const drain = useLatestCallback(
-    async (runId: string): Promise<void> => {
+    async (runId: string, afterReplay = false): Promise<void> => {
       retireRefusals(
         (queuesRef.current[runId] ?? []).map((queued) => queued.id),
       );
       const next = nextOf(runId);
       if (next === undefined) {
+        return;
+      }
+      if (
+        afterReplay &&
+        queuesRef.current[runId]?.some((queued) => threadText(queued) !== null)
+      ) {
+        void goOnIfSettled(runId);
         return;
       }
       if (drainingRef.current.has(runId) || flightRef.current.has(next.id)) {

@@ -25290,6 +25290,73 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(button(container, 'Sending…')).toBeNull();
   });
 
+  /** Two queued messages, the first sent at the turn's end with every answer lost. */
+  async function queueWithLostHead(): Promise<
+    ReturnType<typeof makeClient> & {
+      container: HTMLElement;
+      taken: ChatItem;
+      sentSince: () => { id: string; text: string }[];
+    }
+  > {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const made = makeClient();
+    const container = await mount(made.client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      made.emitRunStatus({
+        runId: 'r1',
+        status: 'running',
+        activity: 'thinking',
+      });
+      made.emitItem(msg(2, 'assistant', 'on it'));
+    });
+    for (const text of ['first wording', 'the next thing']) {
+      await write(container, text);
+      await enter(container);
+    }
+    api.sendChatMessage.mockRejectedValue(lost());
+    await act(async () => made.emitItem(terminal(3)));
+    await act(async () =>
+      made.emitRunStatus({ runId: 'r1', status: 'completed' }),
+    );
+    const tries = messageIds();
+    expect(new Set(tries).size).toBe(1);
+    api.sendChatMessage.mockResolvedValue(msg(6, 'user', 'the next thing'));
+    return {
+      ...made,
+      container,
+      taken: {
+        ...msg(4, 'user', 'first wording'),
+        payload: { text: 'first wording', clientMessageId: tries[0] },
+      },
+      sentSince: () =>
+        api.sendChatMessage.mock.calls.slice(tries.length).map(([request]) => {
+          const { clientMessageId, text } = (
+            request as {
+              sendMessageDto: { clientMessageId: string; text: string };
+            }
+          ).sendMessageDto;
+          return { id: clientMessageId, text };
+        }),
+    };
+  }
+
+  const queueEditor = (container: HTMLElement): HTMLTextAreaElement | null =>
+    container.querySelector('[data-slot="queued-rows"] textarea');
+
+  async function rewriteFirstQueued(container: HTMLElement): Promise<void> {
+    await press(container, 'Edit queued message 1');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(queueEditor(container), 'second wording');
+      queueEditor(container)!.dispatchEvent(
+        new Event('input', { bubbles: true }),
+      );
+    });
+  }
+
   it.each([
     ['is saved, and the turn ends after that', 'Save', 'after'],
     ['is saved, and the turn ended before that', 'Save', 'before'],
@@ -25298,43 +25365,19 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
   ])(
     'keeps an open editor of a queued message whose first wording turns up late: it %s',
     async (_how, closes, turnEnds) => {
-      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
-      const { client, emitItem, emitRunStatus, fireDisconnect, fireReconnect } =
-        makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await act(async () => {
-        emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
-        emitItem(msg(2, 'assistant', 'on it'));
-      });
-      for (const text of ['first wording', 'the next thing']) {
-        await write(container, text);
-        await enter(container);
-      }
-      api.sendChatMessage.mockRejectedValue(lost());
-      await act(async () => emitItem(terminal(3)));
-      const firstId = messageIds()[0]!;
-      const tries = messageIds().length;
-      expect(new Set(messageIds())).toEqual(new Set([firstId]));
-
-      await press(container, 'Edit queued message 1');
-      const field = (): HTMLTextAreaElement | null =>
-        container.querySelector('[data-slot="queued-rows"] textarea');
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLTextAreaElement.prototype,
-          'value',
-        )!.set!.call(field(), 'second wording');
-        field()!.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      api.sendChatMessage.mockResolvedValue(msg(6, 'user', 'the next thing'));
-      const taken = {
-        ...msg(4, 'user', 'first wording'),
-        payload: { text: 'first wording', clientMessageId: firstId },
-      };
+      const {
+        container,
+        taken,
+        sentSince,
+        emitItem,
+        fireDisconnect,
+        fireReconnect,
+      } = await queueWithLostHead();
+      await rewriteFirstQueued(container);
       const endTurn = (): Promise<void> =>
         act(async () => emitItem(terminal(5)));
       if (turnEnds === 'offline') {
+        api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
         api.listRunItems.mockResolvedValue([taken, terminal(5)]);
         await act(async () => fireDisconnect());
         await act(async () => fireReconnect());
@@ -25345,7 +25388,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
         await endTurn();
       }
 
-      expect(field()?.value).toBe('second wording');
+      expect(queueEditor(container)?.value).toBe('second wording');
       await act(async () =>
         [...container.querySelectorAll('button')]
           .find((candidate) => candidate.textContent === closes)!
@@ -25363,12 +25406,38 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       } else {
         expect(container.querySelector('[data-slot="queued-rows"]')).toBeNull();
       }
-      const after = messageIds().slice(tries);
-      expect(after).toHaveLength(1);
-      expect(after[0]).not.toBe(firstId);
-      expect(api.sendChatMessage.mock.lastCall![0]).toMatchObject({
-        sendMessageDto: { text: 'the next thing' },
-      });
+      expect(sentSince().map(({ text }) => text)).toEqual(['the next thing']);
+    },
+  );
+
+  it.each([
+    ['is being rewritten', true],
+    ['is not being rewritten', false],
+  ])(
+    'holds the next message while the turn of the one a reconnect confirmed still runs: that one %s',
+    async (_how, rewritten) => {
+      const {
+        container,
+        taken,
+        sentSince,
+        emitItem,
+        fireDisconnect,
+        fireReconnect,
+      } = await queueWithLostHead();
+      if (rewritten) {
+        await rewriteFirstQueued(container);
+      }
+      const running = [{ ...run1, status: 'running' as const }];
+      api.listChats.mockImplementation(({ runId }: { runId?: string }) =>
+        runId === undefined ? new Promise(() => {}) : Promise.resolve(running),
+      );
+      api.listRunItems.mockResolvedValue([taken, msg(5, 'assistant', 'busy')]);
+      await act(async () => fireDisconnect());
+      await act(async () => fireReconnect());
+      expect(sentSince()).toEqual([]);
+
+      await act(async () => emitItem(terminal(6)));
+      expect(sentSince().map(({ text }) => text)).toEqual(['the next thing']);
     },
   );
 

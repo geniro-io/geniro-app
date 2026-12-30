@@ -167,6 +167,8 @@ export interface GatewayOptions {
   publicHost?: () => string | null;
   /** What the event streams of paired devices are told; defaults to a fresh one. */
   events?: RemoteEvents;
+  /** Whether this Mac's clock reads 12 hours. */
+  twelveHourClock?: () => boolean;
   /** Told of a request the gateway could not finish, and of a use it could not write down. */
   onError?: (message: string, error: unknown) => void;
 }
@@ -209,6 +211,7 @@ export class RemoteGateway {
       deviceRegistry: options.deviceRegistry,
       ipcRegistry: options.ipcRegistry,
       events: this.events,
+      twelveHourClock: options.twelveHourClock ?? (() => false),
       disconnectDevice: (deviceId) => this.disconnectDevice(deviceId),
     });
   }

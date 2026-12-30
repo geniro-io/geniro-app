@@ -8,6 +8,7 @@ import {
   type RemotePairedState,
   type RemoteSessionState,
 } from '../../shared/remote';
+import { setTwelveHourClock } from '../clock';
 
 /**
  * Is this browser allowed in?
@@ -164,6 +165,9 @@ export async function submitPairing(
       const state = (await response
         .json()
         .catch(() => null)) as Partial<RemotePairedState> | null;
+      if (state?.twelveHourClock !== undefined) {
+        setTwelveHourClock(state.twelveHourClock);
+      }
       return { ok: true, similar: state?.similar ?? [] };
     }
     const body = (await response

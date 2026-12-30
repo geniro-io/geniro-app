@@ -72,6 +72,8 @@ export interface RemoteRoutesDeps {
   deviceRegistry: DeviceRegistry;
   ipcRegistry: IpcRegistry;
   events: RemoteEvents;
+  /** Whether this Mac's clock reads 12 hours. */
+  twelveHourClock: () => boolean;
   /** Ends everything a device holds open. */
   disconnectDevice: (deviceId: string) => void;
 }
@@ -280,6 +282,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       paired: true,
       deviceId: device.id,
       similar,
+      twelveHourClock: deps.twelveHourClock(),
     };
     return { status: 200, body: state, setCookie: buildSessionCookie(token) };
   }
@@ -322,6 +325,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
                     .list()
                     .filter(({ id }) => question.offered.includes(id))
                 : [],
+            twelveHourClock: deps.twelveHourClock(),
           };
           return { status: 200, body: state };
         }

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   REMOTE_CSRF_HEADER,
   REMOTE_ROUTE_PAIR,
   REMOTE_ROUTE_SESSION,
 } from '../../shared/remote';
+import { clockOf, setTwelveHourClock } from '../clock';
 import {
   answerSameDevice,
   isRemoteRuntime,
@@ -141,6 +142,20 @@ describe('submitPairing', () => {
       (init.headers as Record<string, string>)[REMOTE_CSRF_HEADER],
     ).toBeDefined();
     expect(init.body).toBe(JSON.stringify({ code: '123456' }));
+  });
+
+  it('reads times by the Mac’s clock from then on', async () => {
+    onTestFinished(() => setTwelveHourClock(false));
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse(200, { similar: [], twelveHourClock: true }),
+        ),
+    );
+    await submitPairing({ key: 'scanned' });
+    expect(clockOf(new Date(2026, 0, 1, 18, 21))).toBe('6:21 PM');
   });
 
   it('surfaces the server’s own refusal wording for an incorrect code, never inventing one', async () => {

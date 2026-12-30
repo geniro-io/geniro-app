@@ -183,6 +183,8 @@ export interface RemoteSessionState {
 export interface RemotePairedState extends RemoteSessionState {
   /** Devices of the same kind this one may turn out to be, the last used first; empty when there is nothing to ask. */
   similar: RemoteDevice[];
+  /** Whether the Mac's clock reads 12 hours, so the times shown beside those devices read as they do on the Mac. */
+  twelveHourClock: boolean;
 }
 
 /**

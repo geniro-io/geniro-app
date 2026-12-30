@@ -97,7 +97,11 @@ class Mac {
       tunnel,
       readSettings: () => ({ remoteAccessEnabled: true }),
       staticRoot: mkdtempSync(join(tmpdir(), 'geniro-phone-sign-in-static-')),
-      gatewayOverrides: { preferredPort: 0, allowedHostNames: ['test-mac'] },
+      gatewayOverrides: {
+        preferredPort: 0,
+        allowedHostNames: ['test-mac'],
+        twelveHourClock: () => true,
+      },
     });
     await this.access.sync();
     cleanups.push(() => this.access.stop());

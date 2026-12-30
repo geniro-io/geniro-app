@@ -52,6 +52,7 @@ function makeDeps(): RemoteRoutesDeps & { registryDir: string } {
     deviceRegistry,
     ipcRegistry,
     events,
+    twelveHourClock: () => true,
     disconnectDevice: vi.fn(),
     registryDir,
   };
@@ -131,6 +132,7 @@ describe('createRemoteRoutes: pair', () => {
     expect(result.setCookie).toContain('SameSite=Strict');
     // Deliberately NOT Secure — see the comment at `buildSessionCookie`.
     expect(result.setCookie).not.toContain('Secure');
+    expect(result.body).toMatchObject({ twelveHourClock: true });
     const devices = deps.deviceRegistry.list();
     expect(devices).toHaveLength(1);
     expect(devices[0]?.label).toBe('iPhone Safari');

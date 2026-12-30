@@ -14,6 +14,7 @@ import {
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
 import { readSettings } from '../settings';
+import { currentTwelveHourClock } from '../system-clock';
 import { reportMainLog } from '../window-diagnostics';
 import { DeviceRegistry } from './device-registry';
 import { type GatewayOptions, RemoteGateway } from './gateway';
@@ -48,7 +49,10 @@ export interface RemoteAccessOptions {
    * straight through to `RemoteGateway` when no `gateway` double is given.
    */
   gatewayOverrides?: Partial<
-    Pick<GatewayOptions, 'preferredPort' | 'allowedHostNames'>
+    Pick<
+      GatewayOptions,
+      'preferredPort' | 'allowedHostNames' | 'twelveHourClock'
+    >
   >;
   /**
    * Injected so `regenerateCode`/`revokeDevice` and a caller-supplied
@@ -128,6 +132,7 @@ export class RemoteAccess {
             : null;
         },
         events: this.events,
+        twelveHourClock: currentTwelveHourClock,
         onError: (message, error) => {
           void reportMainLog(options.daemonHandle(), 'warn', message, {
             error: error instanceof Error ? error.message : String(error),

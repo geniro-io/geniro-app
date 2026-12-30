@@ -348,7 +348,7 @@ export function ContradictionOptions({
             className="flex min-w-0 flex-col gap-0.5">
             <label
               className={cn(
-                'relative flex min-w-0 items-start gap-2 rounded-md px-1 py-0.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+                'relative flex min-w-0 items-start gap-2 rounded-md px-1 py-0.5 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
                 !locked && 'cursor-pointer is-hover:bg-accent',
               )}>
               <input
@@ -544,9 +544,9 @@ export function InstructionReview({
       {scope === null ? null : (
         <p className="m-0 text-[11px] text-muted-foreground tabular-nums">
           {[
-            plural(scope.fields, 'field', 'fields', formatCount),
+            plural(scope.fields, 'field', 'fields'),
             `${formatCount(scope.chars)} characters`,
-            plural(scope.members, 'member', 'members', formatCount),
+            plural(scope.members, 'member', 'members'),
           ].join(' · ')}
         </p>
       )}

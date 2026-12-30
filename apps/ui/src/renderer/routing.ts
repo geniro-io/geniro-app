@@ -17,8 +17,8 @@ export type Route =
   | { view: 'chats'; runId: string | null; list?: true }
   | { view: 'agents'; agentId: string | null }
   | { view: 'teams'; slug: string | null }
-  | { view: 'tasks'; projectId: string | null }
-  | { view: 'initiatives' }
+  | { view: 'tasks'; projectId: string | null; taskId?: string }
+  | { view: 'initiatives'; projectId?: string; taskId?: string }
   | { view: 'scheduled'; scheduleId: string | null }
   | { view: 'projects'; projectId: string | null; section?: ProjectSection }
   | { view: 'knowledge'; documentId: string | null }
@@ -80,7 +80,13 @@ export function parseRoute(hash: string): Route | null {
       case LEGACY_TEAMS_VIEW:
         return { view: 'teams', slug: id };
       case 'tasks':
-        return { view: 'tasks', projectId: id };
+        return rawSection === undefined || rawSection === ''
+          ? { view: 'tasks', projectId: id }
+          : taskRoute('tasks', id, rawSection);
+      case 'initiatives':
+        return rawSection === undefined || rawSection === ''
+          ? null
+          : taskRoute('initiatives', id, rawSection);
       case 'scheduled':
         return { view: 'scheduled', scheduleId: id };
       case 'projects':
@@ -162,6 +168,16 @@ function projectRoute(
     : { view: 'projects', projectId, section };
 }
 
+/** The page of the board on one card, named by its project and its own id. */
+function taskRoute(
+  view: 'tasks' | 'initiatives',
+  projectId: string,
+  rawTaskId: string,
+): Route | null {
+  const taskId = decodeId(rawTaskId);
+  return taskId === null ? null : { view, projectId, taskId };
+}
+
 function sectionNamed(name: string): SettingsSection | null {
   if (name === LEGACY_SEARCH_SECTION) {
     return 'knowledge';
@@ -185,6 +201,8 @@ function idOf(route: Route): string | null {
     case 'projects':
     case 'mcp':
       return route.projectId;
+    case 'initiatives':
+      return route.projectId ?? null;
     case 'scheduled':
       return route.scheduleId;
     case 'knowledge':
@@ -192,7 +210,6 @@ function idOf(route: Route): string | null {
     case 'settings':
       return route.section;
     case 'command-center':
-    case 'initiatives':
       return null;
   }
 }
@@ -206,9 +223,13 @@ export function formatRoute(route: Route): string {
   if (id === null) {
     return `#/${route.view}`;
   }
-  const section =
-    route.view === 'projects' && route.section !== undefined
-      ? `/${route.section}`
-      : '';
-  return `#/${route.view}/${encodeURIComponent(id)}${section}`;
+  const tail =
+    route.view === 'projects'
+      ? route.section
+      : route.view === 'tasks' || route.view === 'initiatives'
+        ? route.taskId
+        : undefined;
+  return `#/${route.view}/${encodeURIComponent(id)}${
+    tail === undefined ? '' : `/${encodeURIComponent(tail)}`
+  }`;
 }

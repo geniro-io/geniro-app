@@ -108,7 +108,7 @@ export function RunStatusGlyph({
 }): React.JSX.Element {
   const label = silent ? NO_ANSWER : RUN_STATUS_META[status].label;
   return (
-    <span role="img" aria-label={label} title={label}>
+    <span role="img" aria-label={label} title={label} className="flex">
       <RunStatusIcon status={status} silent={silent} className="size-[12px]" />
     </span>
   );

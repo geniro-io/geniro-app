@@ -1,3 +1,4 @@
+import type { ThreadOutcomeKind } from '../../agents/chat.types';
 import { outcomeKindFromGoals } from '../../agents/utils/run-goals';
 import type {
   CallLedgerRow,
@@ -22,6 +23,32 @@ export interface ThreadMetricsInput {
   calls: readonly CallLedgerRow[];
 }
 
+/** How each run ended: the outcome recorded for it, else the one its goals give. A run with neither is absent. */
+export function outcomeKindsOf(
+  runIds: readonly string[],
+  goals: readonly GoalLedgerRow[],
+  threadOutcomes: readonly ThreadOutcomeLedgerRow[],
+): Map<string, ThreadOutcomeKind> {
+  const goalsByRun = new Map<string, GoalLedgerRow[]>();
+  for (const goal of goals) {
+    const list = goalsByRun.get(goal.runId) ?? [];
+    list.push(goal);
+    goalsByRun.set(goal.runId, list);
+  }
+  const recorded = new Map(
+    threadOutcomes.map((outcome) => [outcome.runId, outcome.kind]),
+  );
+  const kinds = new Map<string, ThreadOutcomeKind>();
+  for (const runId of runIds) {
+    const kind =
+      recorded.get(runId) ?? outcomeKindFromGoals(goalsByRun.get(runId) ?? []);
+    if (kind !== null) {
+      kinds.set(runId, kind);
+    }
+  }
+  return kinds;
+}
+
 /**
  * The thread metrics of a set of runs, folded over every ledger row they left —
  * a deleted run's included. A figure no measured run could carry is null, never 0.
@@ -41,21 +68,11 @@ export function foldThreadMetrics(
   ).size;
   const goals = input.goals.filter((goal) => runIds.has(goal.runId));
 
-  const goalsByRun = new Map<string, GoalLedgerRow[]>();
-  for (const goal of goals) {
-    const list = goalsByRun.get(goal.runId) ?? [];
-    list.push(goal);
-    goalsByRun.set(goal.runId, list);
-  }
   const counted = goals.filter((goal) => goal.status !== 'dropped');
   const achieved = goals.filter((goal) => goal.status === 'achieved').length;
 
-  const recorded = new Map<string, ThreadOutcomeLedgerRow>();
-  for (const outcome of input.threadOutcomes) {
-    if (runIds.has(outcome.runId)) {
-      recorded.set(outcome.runId, outcome);
-    }
-  }
+  const recorded = new Set(input.threadOutcomes.map((row) => row.runId));
+  const kinds = outcomeKindsOf([...runIds], goals, input.threadOutcomes);
   const outcomes = {
     success: 0,
     partial: 0,
@@ -64,13 +81,7 @@ export function foldThreadMetrics(
     recorded: 0,
     derived: 0,
   };
-  for (const runId of runIds) {
-    const kind =
-      recorded.get(runId)?.kind ??
-      outcomeKindFromGoals(goalsByRun.get(runId) ?? []);
-    if (kind === null) {
-      continue;
-    }
+  for (const [runId, kind] of kinds) {
     outcomes[kind] += 1;
     if (recorded.has(runId)) {
       outcomes.recorded += 1;
@@ -97,6 +108,38 @@ export function foldThreadMetrics(
     ...toolFigures(input.toolCalls.filter((row) => runIds.has(row.runId))),
     stages: stageFigures(stages),
     calls: callFigures(input.calls.filter((row) => runIds.has(row.runId))),
+  };
+}
+
+/**
+ * A period's thread metrics: `runs` are the threads STARTED in it, whose goals
+ * and outcomes count, while every tool call, stage change and agent call given
+ * HAPPENED in it, whenever its thread started.
+ */
+export function foldPeriodMetrics(
+  input: ThreadMetricsInput,
+): ThreadMetricsWire {
+  const { toolCalls, stages, calls } = input;
+  const started = foldThreadMetrics({
+    ...input,
+    toolCalls: [],
+    stages: [],
+    calls: [],
+  });
+  const happened = foldThreadMetrics({
+    runs: [
+      ...new Set([...toolCalls, ...stages, ...calls].map((row) => row.runId)),
+    ].map((runId) => ({ runId })),
+    goals: [],
+    threadOutcomes: [],
+    toolCalls,
+    stages,
+    calls,
+  });
+  return {
+    ...happened,
+    goals: started.goals,
+    outcomes: started.outcomes,
   };
 }
 

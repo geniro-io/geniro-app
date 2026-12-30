@@ -1249,11 +1249,6 @@ describe('registerIpc remote-access channels', () => {
         mkdirSync(join(work, name));
         writeFileSync(join(work, name, '.env'), 'KEY=synthetic');
       }
-      // The phone may write this list itself, so it must open nothing.
-      mocks.readSettings.mockReturnValue({
-        ...mocks.settings,
-        recentFolders: [join(work, 'private')],
-      });
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: string) =>
@@ -1282,7 +1277,7 @@ describe('registerIpc remote-access channels', () => {
     it('are named to a paired phone only where Geniro works', async () => {
       await expect(
         asked(IPC.getMachineFiles, join(work, 'private')),
-      ).rejects.toThrow('no project and no chat in that folder');
+      ).rejects.toThrow('does not work in that folder');
       expect(await asked(IPC.getMachineFiles, join(work, 'shop'))).toEqual({
         files: ['.env'],
         allowed: null,
@@ -1295,7 +1290,7 @@ describe('registerIpc remote-access channels', () => {
     it('take a paired phone’s answer for a folder Geniro works in, or for a project answered before', async () => {
       await expect(
         asked(IPC.allowMachineFiles, join(work, 'private'), true),
-      ).rejects.toThrow('no project and no chat in that folder');
+      ).rejects.toThrow('does not work in that folder');
       expect(mocks.updateSettings).not.toHaveBeenCalled();
 
       await asked(IPC.allowMachineFiles, join(work, 'shop'), true);
@@ -1310,6 +1305,30 @@ describe('registerIpc remote-access channels', () => {
       await asked(IPC.allowMachineFiles, '/gone/since', false);
       expect(mocks.updateSettings).toHaveBeenLastCalledWith({
         machineFiles: { '/gone/since': false },
+      });
+    });
+
+    it('are named in a folder picked on the Mac, which a phone cannot add to by itself', async () => {
+      for (const patch of [
+        { recentFolders: [join(work, 'shop'), join(work, 'private')] },
+        { projectFolder: join(work, 'private') },
+      ]) {
+        await expect(asked(IPC.updateSettings, patch)).rejects.toThrow(
+          'does not work in that folder',
+        );
+      }
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+      const known = { projectFolder: join(work, 'shop') };
+      await asked(IPC.updateSettings, known);
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith(known);
+
+      mocks.readSettings.mockReturnValue({
+        ...mocks.settings,
+        recentFolders: [join(work, 'private')],
+      });
+      expect(await asked(IPC.getMachineFiles, join(work, 'private'))).toEqual({
+        files: ['.env'],
+        allowed: null,
       });
     });
 

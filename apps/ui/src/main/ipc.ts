@@ -330,6 +330,8 @@ type SettingsWriteFields = Pick<
   | 'updateChannel'
   | 'remoteAccessEnabled'
   | 'theme'
+  | 'projectFolder'
+  | 'recentFolders'
 > & { practice?: { sample?: { folder: string | null } } };
 
 /** Voice input as the renderer reaches it: the model, and what macOS says about the microphone. */
@@ -720,6 +722,25 @@ export function registerIpc({
       }
     }
   };
+  const runningDaemon = async () =>
+    supervisor.getHandle() ?? (await supervisor.start());
+  /** A folder picked on this computer, or one the daemon has a project or a chat in. */
+  const assertGuestMayName = async (folder: string): Promise<void> => {
+    if (!isGuestAsking()) {
+      return;
+    }
+    const { projectFolder, recentFolders } = readSettings();
+    if (folder === projectFolder || recentFolders.includes(folder)) {
+      return;
+    }
+    const inUse = await readFoldersInUse(await runningDaemon());
+    if (inUse === null) {
+      throw new Error(SERVICE_UNREACHABLE);
+    }
+    if (!inUse.includes(folder)) {
+      throw new Error('Geniro does not work in that folder');
+    }
+  };
   const settingsWrite =
     <P extends SettingsWriteFields>(
       schema: z.ZodType<P>,
@@ -727,6 +748,13 @@ export function registerIpc({
     ): IpcChannelHandler =>
     async (_event, patch: unknown) => {
       const parsed = schema.parse(patch);
+      // Else a phone would write itself a way into any folder.
+      for (const folder of [
+        parsed.projectFolder ?? [],
+        parsed.recentFolders ?? [],
+      ].flat()) {
+        await assertGuestMayName(folder);
+      }
       assertNewCliPathsRun(parsed.cliPaths ?? {});
       const practiceFolder = parsed.practice?.sample?.folder;
       if (
@@ -1580,21 +1608,6 @@ export function registerIpc({
         isGuestAsking(),
       ),
   );
-  const runningDaemon = async () =>
-    supervisor.getHandle() ?? (await supervisor.start());
-  // A phone may write the recent folders of the settings: only the daemon's word counts.
-  const assertGuestMayName = async (folder: string): Promise<void> => {
-    if (!isGuestAsking()) {
-      return;
-    }
-    const inUse = await readFoldersInUse(await runningDaemon());
-    if (inUse === null) {
-      throw new Error(SERVICE_UNREACHABLE);
-    }
-    if (!inUse.includes(folder)) {
-      throw new Error('Geniro has no project and no chat in that folder');
-    }
-  };
   handle(IPC.getMachineFiles, ALLOW_REMOTELY, async (_event, dir: unknown) => {
     const named = gitDirSchema.parse(dir);
     await assertGuestMayName(named);

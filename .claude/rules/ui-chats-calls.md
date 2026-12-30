@@ -53,7 +53,7 @@ paths:
 - ONE reading, `AgentStanding` (`chats/agent-standing.ts`), in the words a thread says of itself, on every surface that shows an agent: call rows, the inspector, Called agents, the conversation dialog (user decision 2026-12-14). Never a second vocabulary.
 - `callStanding` reads the callee's own rows first, else the daemon's (`withDaemonCallActivity`). It reads the callee's own thread, never a sub-agent's. A card over several conversations shows the one that says most.
 - A call that returned with a command still running reads `1 command running`; a failed or stopped one stays so. A callee that works again after its call reads working again on the conversation's newest call card only.
-- A working call offers Stop call in its message box, where a thread's own Stop stands, asked first (user decision 2026-12-18). A stalled call's strip has Resume and Stop call, neither asked first.
+- A working call offers Stop call in its message box, where a thread's own Stop stands, asked first (user decision 2026-12-18). A stalled call's strip has Resume, pressed at once, and the same Stop call, asked first too (`StopCallButton`).
 
 ## Surfaces (user decisions)
 

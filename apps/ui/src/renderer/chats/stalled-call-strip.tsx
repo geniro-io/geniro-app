@@ -7,6 +7,7 @@ import { cn } from '../components/ui/utils';
 import { useSecondNow } from '../components/use-second-tick';
 import { waitedFor } from './agent-standing';
 import { CallMessageChannelContext } from './call-message-box';
+import { StopCallButton } from './stop-call-button';
 import type { CallStall } from './transcript-groups';
 import { parsedAt } from './turn-duration';
 
@@ -23,12 +24,14 @@ export function StalledCallStrip({
   callId,
   calleeMemberId,
   callee,
+  caller,
   stall,
   className,
 }: {
   callId: string;
   calleeMemberId: string | null;
   callee: string;
+  caller: string | null;
   stall: CallStall;
   className?: string;
 }): React.JSX.Element {
@@ -39,21 +42,26 @@ export function StalledCallStrip({
   const silentFor = waitedFor(parsedAt(stall.since), now);
   const inWhat = stall.doing === null ? '' : `, while ${stall.doing}`;
   const words = `No output${silentFor === null ? '' : ` for ${silentFor}`}${inWhat}`;
-  const press = (choice: 'resume' | 'stop'): void => {
+  const settle = async (choice: 'resume' | 'stop'): Promise<void> => {
     if (channel === null || calleeMemberId === null) {
       return;
     }
     setPressed(choice);
     setError(null);
-    channel
-      .settleStall(
+    try {
+      await channel.settleStall(
         { runId: channel.runId, memberId: calleeMemberId, callId },
         choice,
-      )
-      .catch((reason: unknown) => {
-        setPressed(null);
-        setError(reason instanceof Error ? reason.message : String(reason));
-      });
+      );
+    } catch (reason: unknown) {
+      setPressed(null);
+      throw reason;
+    }
+  };
+  const resume = (): void => {
+    settle('resume').catch((reason: unknown) =>
+      setError(reason instanceof Error ? reason.message : String(reason)),
+    );
   };
   return (
     <div
@@ -77,19 +85,20 @@ export function StalledCallStrip({
               title={`Close ${callee}’s silent process and go on with this call in the same conversation, checking first what is already done`}
               busy={pressed === 'resume'}
               disabled={pressed !== null}
-              onClick={() => press('resume')}
+              onClick={resume}
               className={STRIP_BUTTON_CLASS}>
               Resume
             </Button>
-            <Button
+            <StopCallButton
+              callee={callee}
+              caller={caller}
               variant="destructive"
-              title={`Stop this call. ${callee} is stopped and the agent that called it is told`}
-              busy={pressed === 'stop'}
+              size="default"
               disabled={pressed !== null}
-              onClick={() => press('stop')}
+              onStop={() => settle('stop')}
               className={STRIP_BUTTON_CLASS}>
               Stop call
-            </Button>
+            </StopCallButton>
           </>
         )}
       </div>

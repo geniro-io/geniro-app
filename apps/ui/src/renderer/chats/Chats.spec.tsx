@@ -10311,6 +10311,14 @@ describe('Chats team runs', () => {
       await act(async () => {
         button?.click();
       });
+      if (label === 'Stop call') {
+        expect(asked).not.toHaveBeenCalled();
+        await act(async () => {
+          [...document.querySelectorAll('[role="dialog"] button')]
+            .find((el): el is HTMLButtonElement => el.textContent === label)!
+            .click();
+        });
+      }
       expect(asked.mock.calls).toEqual([
         [{ runId: 'w1', memberId: 'helper', callId: 'call-5' }],
       ]);

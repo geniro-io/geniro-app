@@ -387,25 +387,35 @@ function ConversationBody({
       {block === undefined && ownWork === null ? null : (
         <div
           data-slot="call-conversation-footer"
-          className="flex shrink-0 flex-col gap-2 border-t border-border/60 px-5 py-3">
+          className="flex min-h-0 flex-col border-t border-border/60">
           {stall === null || block === undefined ? null : (
             <StalledCallStrip
               callId={block.callId}
               calleeMemberId={block.calleeMemberId}
               callee={row.callee}
+              caller={row.caller}
               stall={stall}
-              className="px-0 pb-0"
+              className="shrink-0 px-5 pt-3 pb-0"
             />
           )}
-          {block === undefined ? (
-            workBar
-          ) : (
-            <CallConversationFooter
-              block={block}
-              nodes={nodes}
-              work={workBar}
-            />
-          )}
+          {/* Reversed, it rests on its end: a short window hides what stands over the field, never the field. */}
+          <div className="flex min-h-0 flex-col-reverse overflow-y-auto">
+            <div
+              className={cn(
+                'flex shrink-0 flex-col gap-2 px-5 py-3',
+                stall !== null && 'pt-2',
+              )}>
+              {block === undefined ? (
+                workBar
+              ) : (
+                <CallConversationFooter
+                  block={block}
+                  nodes={nodes}
+                  work={workBar}
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

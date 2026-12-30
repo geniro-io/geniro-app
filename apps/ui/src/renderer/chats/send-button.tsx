@@ -59,6 +59,7 @@ export function SendButton({
       data-sends=""
       className={cn(
         press,
+        PHONE_TOUCH_REACH_CLASS,
         'text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100',
         held &&
           'aria-disabled:bg-accent aria-disabled:text-hint aria-disabled:opacity-100',

@@ -1196,6 +1196,7 @@ const CallRow = memo(function CallRow({
               callId={block.callId}
               calleeMemberId={block.calleeMemberId}
               callee={callee}
+              caller={caller}
               stall={stall}
             />
           )}

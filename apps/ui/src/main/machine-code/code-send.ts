@@ -12,7 +12,7 @@ import { basename, join } from 'node:path';
 
 import { MACHINE_IPC } from '../../shared/contracts';
 import { READ_CONFIG } from '../git-safe-config';
-import { neverSentOf } from '../key-files';
+import { isKeyFolder } from '../key-files';
 import { repositoryKeyOf, withoutLogin } from '../repository-source';
 import { serverBaseOf } from '../worktree-base';
 import { askGit } from './code-git';
@@ -22,6 +22,7 @@ import {
   type CodeFolder,
   codeFolderOf,
   CodeStore,
+  keyRefusalOf,
   projectRootOf,
 } from './code-store';
 import {
@@ -94,6 +95,11 @@ export async function sendChat(
       }
       return null;
     });
+    if (from !== null && isKeyFolder(from.root)) {
+      throw new Error(
+        `${from.root} holds Geniro’s own data or your keys, so no chat takes it to another computer. Start it in another folder`,
+      );
+    }
     const sent: ChatPlaceInput['sent'] = [];
     let shallow: string[] = [];
     let left: string[] = [];
@@ -219,7 +225,7 @@ async function packFor(
     file,
     { head, ...(work === null ? {} : { work }) },
     await store.knows(have),
-    neverSentOf(from.root),
+    keyRefusalOf(from.root),
   );
   if (isMore && (await stat(file)).size > MAX_CODE_BYTES) {
     throw new Error(TOO_MUCH_CODE);

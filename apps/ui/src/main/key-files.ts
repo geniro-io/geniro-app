@@ -82,11 +82,7 @@ export function neverSentOf(root: string): (path: string) => boolean {
     ...KEPT_IN_CONFIG,
   ].map(spelled);
   const real = realOf(root);
-  const places = [
-    ...knownKeyFiles(),
-    ...KEPT_AT_HOME.map((name) => join(homedir(), name)),
-    ...(dataFolder === null ? [] : [dataFolder]),
-  ]
+  const places = [...keyPlaces(), ...(dataFolder === null ? [] : [dataFolder])]
     .map((place) => relative(real, realOf(place)))
     .filter((place) => place !== '' && !place.startsWith('..'))
     .map(spelled);
@@ -97,6 +93,24 @@ export function neverSentOf(root: string): (path: string) => boolean {
       places.some((place) => asked === place || asked.startsWith(`${place}/`))
     );
   };
+}
+
+/** Tells a folder that is Geniro's own data, or a folder of keys, or lies in one: nothing of it goes anywhere. */
+export function isKeyFolder(root: string): boolean {
+  const real = realOf(root);
+  return (
+    (dataFolder !== null && spelled(realOf(dataFolder)) === spelled(real)) ||
+    keyPlaces().some((place) =>
+      `${spelled(real)}/`.startsWith(`${spelled(realOf(place))}/`),
+    )
+  );
+}
+
+function keyPlaces(): string[] {
+  return [
+    ...knownKeyFiles(),
+    ...KEPT_AT_HOME.map((name) => join(homedir(), name)),
+  ];
 }
 
 /** One name for every spelling a Mac opens the same file by. */

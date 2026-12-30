@@ -3,7 +3,8 @@ import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { READ_CONFIG } from '../git-safe-config';
-import { askGit, OWN_NAME, runGit } from './code-git';
+import { neverSentOf } from '../key-files';
+import { askGit, OWN_NAME, runGit, splitZ } from './code-git';
 
 /** The user's folder as git sees it. */
 export interface CodeFolder {
@@ -72,6 +73,15 @@ export function projectRootOf({ root, repository }: CodeFolder): string {
   return repository !== null && basename(repository.commonDir) === '.git'
     ? dirname(repository.commonDir)
     : root;
+}
+
+/** Why commits that hold a path go to no other computer, or null where they may. */
+export function keyRefusalOf(root: string): (path: string) => string | null {
+  const isNeverSent = neverSentOf(root);
+  return (path) =>
+    isNeverSent(path)
+      ? `${path} is a file with a sign-in or a key, and the commits here hold it. Geniro does not send such files to another computer. Take it out of git’s history first`
+      : null;
 }
 
 /**
@@ -171,13 +181,13 @@ export class CodeStore {
   /**
    * One file with everything `refs` (a name each, under refs/geniro/) need
    * beside `have`; false when the other side has it all. A bundle takes whole
-   * commits along, so one with a file that stays on this computer is refused.
+   * commits along, so none is made where `refusal` has words for a path they hold.
    */
   async bundle(
     file: string,
     refs: Readonly<Record<string, string>>,
     have: readonly string[],
-    isNeverSent: (path: string) => boolean,
+    refusal: (path: string) => string | null,
   ): Promise<boolean> {
     const names: string[] = [];
     for (const [name, commit] of Object.entries(refs)) {
@@ -187,26 +197,37 @@ export class CodeStore {
     const input = [...names, ...have.map((commit) => `^${commit}`), ''].join(
       '\n',
     );
-    const missing = await this.git(['rev-list', '--count', '--stdin'], {
-      input,
-    });
-    if (missing.trim() === '0') {
+    const missing = await this.git(['rev-list', '--stdin'], { input });
+    if (missing.trim() === '') {
       return false;
     }
-    const held = await this.git(['rev-list', '--objects', '--stdin'], {
-      input,
-    });
-    const found = held
-      .split('\n')
-      .map((line) => line.slice(line.indexOf(' ') + 1))
-      .find(isNeverSent);
-    if (found !== undefined) {
-      throw new Error(
-        `${found} is a file with a sign-in or a key, and the commits here hold it. Geniro does not send such files to another computer. Take it out of git’s history first`,
-      );
+    for (const path of new Set(splitZ(await this.pathsIn(missing)))) {
+      const why = refusal(path);
+      if (why !== null) {
+        throw new Error(why);
+      }
     }
     await this.git(['bundle', 'create', '-q', file, '--stdin'], { input });
     return true;
+  }
+
+  /** Every path the commits put a file at. An object is one however many names it has, so objects are not asked. */
+  private pathsIn(commits: string): Promise<string> {
+    return this.git(
+      [
+        'diff-tree',
+        '--stdin',
+        '--root',
+        '-r',
+        '-c',
+        '--no-commit-id',
+        '--no-renames',
+        '--diff-filter=d',
+        '--name-only',
+        '-z',
+      ],
+      { input: commits },
+    );
   }
 }
 

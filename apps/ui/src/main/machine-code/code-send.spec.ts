@@ -20,6 +20,7 @@ vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
 }));
 
+import { hideDataFolder } from '../key-files';
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
 import { codeFolderOf } from './code-store';
 import { placeSchema } from './code-wire';
@@ -450,6 +451,38 @@ describe(
       two.publish();
       expect((await two.send()).left).toEqual([]);
     });
+
+    it('knows a sign-in in the commits by its own name, though a file of the same text stands before it', async () => {
+      two.clone();
+      two.write('a.json', '{"same":1}');
+      two.write('z/.codex/auth.json', '{"same":1}');
+      two.commit('by mistake');
+
+      await expect(two.send()).rejects.toThrow('z/.codex/auth.json is a file');
+      expect(two.sent).toBe(0);
+    });
+
+    it.each(['the folder of its own data', 'a folder of keys', 'one in it'])(
+      'does not start in %s',
+      async (what) => {
+        two.write('.ssh/work/config', 'Host shelf', two.home);
+        two.write('geniro.db', 'every chat', two.data);
+        hideDataFolder(two.data);
+        const folder = {
+          'the folder of its own data': two.data,
+          'a folder of keys': join(two.home, '.ssh'),
+          'one in it': join(two.home, '.ssh', 'work'),
+        }[what]!;
+        try {
+          await expect(two.send({ folder })).rejects.toThrow(
+            'so no chat takes it to another computer',
+          );
+        } finally {
+          hideDataFolder(join(two.root, 'nowhere'));
+        }
+        expect(two.sent).toBe(0);
+      },
+    );
 
     it('tells the server an address without the key in it', async () => {
       two.clone();

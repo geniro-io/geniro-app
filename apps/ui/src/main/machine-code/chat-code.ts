@@ -2,11 +2,15 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { neverSentOf } from '../key-files';
 import { chatSettingsFiles, chatWorktreePath } from '../worktree-service';
 import { askGit, runGit } from './code-git';
 import { snapshotOf } from './code-snapshot';
-import { codeFolderOf, CodeStore, takeBundle } from './code-store';
+import {
+  codeFolderOf,
+  CodeStore,
+  keyRefusalOf,
+  takeBundle,
+} from './code-store';
 import {
   type Packed,
   packSchema,
@@ -136,11 +140,11 @@ export async function packChat(input: unknown): Promise<Packed> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const store = await CodeStore.open(join(dir, 'store.git'), folder);
   try {
-    const { head, work, nested, local } = await snapshotOf(
-      folder,
-      store,
-      chatSettingsFiles(runId),
-    );
+    const settings = new Set(chatSettingsFiles(runId));
+    const keyRefusal = keyRefusalOf(folder.root);
+    const { head, work, nested, local } = await snapshotOf(folder, store, [
+      ...settings,
+    ]);
     const ref = `refs/geniro/chats/${runId}/`;
     const start =
       (await askGit(['rev-parse', '--verify', '-q', `${ref}work`], {
@@ -158,7 +162,10 @@ export async function packChat(input: unknown): Promise<Packed> {
       file,
       { tip, start },
       await store.knows(have),
-      neverSentOf(folder.root),
+      (path) =>
+        settings.has(path)
+          ? `The agent committed ${path}, which holds settings and keys you let go along with this chat alone. Nothing was brought. Ask it to take that file out of its commits, then bring the work again`
+          : keyRefusal(path),
     );
     return {
       head,

@@ -568,6 +568,27 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
     expect(git(two.mac, 'rev-parse', ref)).toBe(first);
   });
 
+  it('does not come with a settings file the agent committed, and comes once it is out', async () => {
+    two.clone();
+    two.write('.env', 'KEY=1');
+    writeFileSync(join(two.mac, '.git', 'info', 'exclude'), '.env\n');
+    two.mayTake = true;
+    const { cwd, place } = await two.send();
+    two.write('made.txt', 'made', cwd);
+    git(cwd, 'add', '-f', '.env', 'made.txt');
+    git(cwd, 'commit', '-q', '-m', 'all of it');
+
+    await expect(two.bring(place)).rejects.toThrow('The agent committed .env');
+    expect(git(two.mac, 'branch', '--list', 'geniro/*')).toBe('');
+    expect(existsSync(join(two.mac, 'made.txt'))).toBe(false);
+
+    git(cwd, 'rm', '-q', '--cached', '.env');
+    git(cwd, 'commit', '-q', '--amend', '--no-edit');
+    await two.bring(place);
+    expect(read(two.mac, 'made.txt')).toBe('made');
+    expect(git(two.mac, 'log', '--all', '--format=%s', '--', '.env')).toBe('');
+  });
+
   it('offers again what was left, until the folder can take it', async () => {
     two.clone();
     const { cwd, place } = await two.send();

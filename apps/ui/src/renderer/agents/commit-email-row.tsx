@@ -40,7 +40,10 @@ export function CommitEmailRow({
       htmlFor={FIELD_ID}
       hint={
         <HelpHint subject={LABEL} reach="past">
-          <p>Its commits carry this address, not the generated one.</p>
+          <p>
+            Its commits carry this address. While it is empty, they carry{' '}
+            <span className="wrap-anywhere text-foreground">{below}</span>
+          </p>
           <p>
             A picture may show: on github.com for a GitHub App’s noreply
             address, in GitKraken or GitLab for a Gravatar.

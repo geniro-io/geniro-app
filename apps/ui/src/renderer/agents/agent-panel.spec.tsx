@@ -207,6 +207,23 @@ describe('an agent’s panel', () => {
     );
   });
 
+  it('has its reset in place, off, before the first difference is typed, so the foot of the panel never grows under the field', async () => {
+    const { leave } = await open({
+      first: { ...wire('h1'), basedOn: 'grace', changes: {} },
+      base: GRACE,
+      view: null,
+    });
+    const reset = (): HTMLButtonElement =>
+      document.querySelector<HTMLButtonElement>(
+        '[data-slot="side-sheet-footer"] button',
+      )!;
+    expect(reset().disabled).toBe(true);
+
+    await typeIn(commitEmail(), 'not an address');
+    await leave();
+    expect(reset().disabled).toBe(false);
+  });
+
   it('keeps the email of the agent it follows apart from its own, and goes back to it once emptied', async () => {
     const { save, leave } = await open({
       first: {

@@ -806,8 +806,11 @@ export function MemberSheet({
 
   const below = inTeam?.below ?? base?.name;
   const onReset = inTeam === null ? base?.onReset : inTeam.onReset;
+  // An agent that follows another always has the row: one that came with its first
+  // difference would take its height from under the field being typed in.
   const footer =
-    onReset === null || onReset === undefined || view !== null ? undefined : (
+    view !== null ||
+    (inTeam === null ? base === null : !onReset) ? undefined : (
       <ConfirmActionButton
         data-slot="member-reset-to-base"
         variant="ghost"
@@ -820,7 +823,8 @@ export function MemberSheet({
         }
         confirmLabel="Reset"
         busyLabel="Resetting…"
-        onConfirm={onReset}>
+        disabled={!onReset}
+        onConfirm={() => onReset?.()}>
         <RotateCcw aria-hidden="true" />
         Back to {below}’s settings
       </ConfirmActionButton>

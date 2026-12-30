@@ -85,6 +85,7 @@ const heroTileVariants = cva(
         true: 'bg-accent',
         false: 'bg-card',
       },
+      qualified: { true: 'min-h-[116px] max-sm:min-h-[122px]', false: '' },
       interactive: {
         true: 'cursor-pointer focus-outline transition-colors duration-fast ease-standard',
         false: '',
@@ -93,7 +94,7 @@ const heroTileVariants = cva(
     compoundVariants: [
       { selected: false, interactive: true, class: 'is-hover:bg-accent/50' },
     ],
-    defaultVariants: { selected: false, interactive: false },
+    defaultVariants: { selected: false, qualified: false, interactive: false },
   },
 );
 
@@ -119,6 +120,7 @@ export function KpiTile({
   sub = null,
   reason = null,
   footer,
+  qualifier,
   selected = false,
   onSelect,
   loading = false,
@@ -140,6 +142,8 @@ export function KpiTile({
   reason?: string | null;
   /** The hero's line under the figure in place of the sub-figure, such as a bar. */
   footer?: React.ReactNode;
+  /** What the hero's figure is limited to, under it and before the sub-figure; the tile is a line taller, while loading too. */
+  qualifier?: string | undefined;
   /** The hero tile that is picked. */
   selected?: boolean;
   /** Makes the hero a button; absent, it is a plain tile. */
@@ -162,14 +166,24 @@ export function KpiTile({
         {caption}
       </span>
     );
+    const qualifierView =
+      qualifier === undefined ? null : (
+        <span
+          data-slot="kpi-qualifier"
+          className="type-meta mt-[2px] truncate text-muted-foreground max-sm:text-[13px]">
+          {qualifier}
+        </span>
+      );
+    const qualified = qualifier !== undefined;
     if (loading) {
       return (
         <div
           data-slot="kpi-tile"
           data-state="loading"
-          className={heroTileVariants()}>
+          className={heroTileVariants({ qualified })}>
           {captionView}
           <Skeleton className="mt-[9px] h-[26px] w-[110px] max-w-full rounded-[4px]" />
+          {qualifierView}
           <Skeleton className="mt-[8px] h-[9px] w-[84px] max-w-full" />
         </div>
       );
@@ -186,6 +200,7 @@ export function KpiTile({
           title={value ?? undefined}>
           {value ?? '—'}
         </span>
+        {qualifierView}
         {unmeasured && reason !== null ? (
           <span
             data-slot="kpi-reason"
@@ -211,7 +226,7 @@ export function KpiTile({
         <div
           data-slot="kpi-tile"
           title={title}
-          className={heroTileVariants({ selected })}>
+          className={heroTileVariants({ selected, qualified })}>
           {body}
         </div>
       ) : (
@@ -221,7 +236,11 @@ export function KpiTile({
           title={title}
           aria-pressed={selected}
           onClick={onSelect}
-          className={heroTileVariants({ selected, interactive: true })}>
+          className={heroTileVariants({
+            selected,
+            qualified,
+            interactive: true,
+          })}>
           {body}
         </button>
       );

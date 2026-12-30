@@ -3666,7 +3666,9 @@ describe('App — a task’s own address', () => {
       await flush();
       expect(onScreen()).toBe('Task: Delta #/tasks/p1/t4');
 
-      expect(await back()).toBe(INITIATIVE);
+      await back();
+      // The Back that pops the closed menu's entry goes one step further by itself.
+      await waitUntil(() => onScreen() === INITIATIVE);
     });
 
     it('leaves the initiative it opened on Initiatives after a chain of links', async () => {
@@ -3681,9 +3683,9 @@ describe('App — a task’s own address', () => {
               : 'other');
         return `${page} ${location.hash}`;
       };
-      const goBack = async (): Promise<string> => {
+      const goBackTo = async (page: string): Promise<void> => {
         await back();
-        return onPage();
+        await waitUntil(() => onPage() === page);
       };
       const chain = async (): Promise<void> => {
         await pressShown('[data-board-row][aria-label^="Guest payments"]');
@@ -3691,9 +3693,9 @@ describe('App — a task’s own address', () => {
         await link('#/initiatives/p1/t4');
         expect(onPage()).toBe('Task: Delta #/initiatives/p1/t4');
 
-        expect(await goBack()).toBe('Task: Alpha #/initiatives/p1/t1');
-        expect(await goBack()).toBe('initiative #/initiatives/p1/e1');
-        expect(await goBack()).toBe('list #/initiatives');
+        await goBackTo('Task: Alpha #/initiatives/p1/t1');
+        await goBackTo('initiative #/initiatives/p1/e1');
+        await goBackTo('list #/initiatives');
       };
       await start('#/tasks');
       await pressShown('[data-section-tab="initiatives"]');

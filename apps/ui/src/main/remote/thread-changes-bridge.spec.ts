@@ -17,6 +17,7 @@ import {
   type ChangeText,
   type CommitList,
   type GitChange,
+  type GitInfo,
   IPC,
   type Settings,
   type ThreadFolderChanges,
@@ -43,6 +44,7 @@ vi.mock('electron', () => ({
 }));
 
 import { registerIpc } from '../ipc';
+import type { IpcRegistry } from '../ipc-registry';
 import { DeviceRegistry } from './device-registry';
 import { Pairing } from './pairing';
 import { RemoteEvents } from './remote-events';
@@ -56,6 +58,9 @@ let repo = '';
 let other = '';
 let trees = '';
 let start = '';
+/** The folder the thread works in, its own repository unless a test says. */
+let cwd = '';
+let registry: IpcRegistry;
 let named: string[] = [];
 let projects: string[] = [];
 let daemon: Server;
@@ -91,11 +96,11 @@ function startDaemon(): Promise<Server> {
       !deleted &&
         url.pathname === '/v1/chats' &&
         (url.searchParams.get('runId') === RUN ||
-          url.searchParams.get('cwd') === repo)
+          url.searchParams.get('cwd') === cwd)
         ? [
             {
               id: RUN,
-              cwd: repo,
+              cwd,
               startSha: start,
               createdAt: '2020-01-01T00:00:00.000Z',
             },
@@ -114,6 +119,7 @@ beforeEach(async () => {
   other = realpathSync(makeRepoDir());
   trees = realpathSync(makeRepoDir());
   start = initGitRepo(repo);
+  cwd = repo;
   named = [];
   projects = [];
   down = false;
@@ -130,10 +136,11 @@ beforeEach(async () => {
   const deviceRegistry = new DeviceRegistry({
     filePath: join(userData.path, 'remote-devices.json'),
   });
+  registry = registerIpc(supervisor, {} as never, {} as never, {} as never);
   const routes = createRemoteRoutes({
     pairing,
     deviceRegistry,
-    ipcRegistry: registerIpc(supervisor, {} as never, {} as never, {} as never),
+    ipcRegistry: registry,
     events: new RemoteEvents(),
     twelveHourClock: () => false,
     disconnectDevice: () => undefined,
@@ -488,13 +495,26 @@ describe('what a paired phone may read of the Mac’s folders', () => {
       return bridge(channel, other);
     };
 
-    it('reads the folder of a thread, of a project and of a recent choice', async () => {
+    it('reads the folder of a thread', async () => {
       expect(await bridge(channel, repo)).toHaveProperty('value');
+    });
+
+    it.each([
+      ['recent choices', () => ({ recentFolders: [other] })],
+      ['default folder', () => ({ projectFolder: other })],
+    ])(
+      'refuses a folder the device itself wrote into the %s',
+      async (_what, patch) => {
+        valueOf(await bridge(IPC.updateSettings, patch()));
+
+        expect(await foreign()).toHaveProperty('refusal');
+      },
+    );
+
+    it('refuses the folder of a project, which the device may set too', async () => {
       projects = [other];
-      expect(await foreign()).toHaveProperty('value');
-      projects = [];
-      writeSettings({ recentFolders: [other] });
-      expect(await bridge(channel, other)).toHaveProperty('value');
+
+      expect(await foreign()).toHaveProperty('refusal');
     });
 
     it('refuses any other folder, however it is written', async () => {
@@ -509,6 +529,41 @@ describe('what a paired phone may read of the Mac’s folders', () => {
 
       expect(await foreign()).toHaveProperty('error');
     });
+  });
+
+  it('names the folder’s own branch alone, and the whole repository to the Mac', async () => {
+    const elsewhere = join(trees, 'someone');
+    runGit(repo, ['worktree', 'add', '-q', '-b', 'private-work', elsewhere]);
+    runGit(repo, ['branch', 'private-idea']);
+
+    const told = valueOf(await bridge(IPC.getGitInfo, repo)) as GitInfo;
+    expect(told).toEqual({
+      isRepo: true,
+      branch: told.branch,
+      branches: [told.branch],
+      dirty: false,
+      worktrees: [],
+      worktreeOf: null,
+    });
+    expect(told.branch).not.toBeNull();
+
+    expect(
+      await registry.get(IPC.getGitInfo)!.handler({} as never, repo),
+    ).toMatchObject({
+      branches: expect.arrayContaining(['private-work', 'private-idea']),
+      worktrees: [{ branch: 'private-work', path: elsewhere }],
+    });
+  });
+
+  it('names the checkout a thread’s worktree was cut from without its path', async () => {
+    const tree = join(trees, 'card');
+    runGit(repo, ['worktree', 'add', '-q', '--detach', tree]);
+    cwd = tree;
+
+    const answer = await bridge(IPC.getGitInfo, tree);
+
+    expect(valueOf(answer)).toMatchObject({ worktreeOf: basename(repo) });
+    expect(JSON.stringify(answer)).not.toContain(repo);
   });
 
   it.each([IPC.getChangesBase, IPC.listWorktrees, IPC.readFileLines])(

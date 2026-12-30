@@ -76,6 +76,12 @@ async function settle(): Promise<void> {
   await act(async () => undefined);
 }
 
+/** Past the turn in which the list takes the card's place. */
+const moved = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
+
 const slot = (el: ParentNode, name: string): HTMLElement | null =>
   el.querySelector<HTMLElement>(`[data-slot="${name}"]`);
 
@@ -149,15 +155,21 @@ describe('InboxStack', () => {
     expect(el.querySelector('[data-slot="count-badge"]')).toBeNull();
   });
 
-  it('holds a placeholder while it first loads only where cards stood last time', () => {
-    const placeholder = (): HTMLElement | null =>
-      draw(inboxStoreOf({ loaded: false })).querySelector<HTMLElement>(
-        '[aria-label="Loading what needs you"]',
-      );
+  it('never looks like an empty Inbox before it was read, and holds the room its cards took last time', () => {
+    const loading = (): HTMLElement => draw(inboxStoreOf({ loaded: false }));
+    const placeholder = (el: HTMLElement): Element | null =>
+      el.querySelector('[aria-label="Loading what needs you"]');
+    const roomForMore = (el: HTMLElement): boolean =>
+      slot(el, 'inbox-stack-deck')!.classList.contains('pb-[14px]');
 
-    expect(placeholder()).toBeNull();
+    const first = loading();
+    expect(placeholder(first)).not.toBeNull();
+    expect(roomForMore(first)).toBe(false);
+
     draw(inboxStoreOf(WAITS));
-    expect(placeholder()).not.toBeNull();
+    const again = loading();
+    expect(placeholder(again)).not.toBeNull();
+    expect(roomForMore(again)).toBe(true);
   });
 
   it('says it did not load, with Retry, never as an empty Inbox', async () => {
@@ -228,6 +240,51 @@ describe('InboxStack', () => {
     await pass(() => store.opening.set(null));
     expect(slot(el, 'inbox-stack-card')).toBeNull();
     expect(slot(el, 'manager-row')).not.toBeNull();
+  });
+
+  it('hands the keyboard to the manager when the card that held it is answered on another device', async () => {
+    const store = inboxStoreOf(WAITS);
+    const el = draw(store);
+    slot(el, 'inbox-stack-open')!.focus();
+
+    await act(async () => {
+      store.view.set(inboxViewOf());
+      await moved();
+    });
+
+    expect(slot(el, 'inbox-stack-card')).toBeNull();
+    expect(document.activeElement).toBe(
+      slot(el, 'manager-row')!.querySelector('button'),
+    );
+  });
+
+  it('leaves the keyboard where the user moved it before the last card went', async () => {
+    const store = inboxStoreOf(WAITS);
+    const el = draw(store);
+    const field = document.createElement('input');
+    document.body.append(field);
+    const leaves = async (): Promise<void> => {
+      await act(async () => {
+        store.view.set(inboxViewOf());
+        await moved();
+      });
+      expect(slot(el, 'inbox-stack-card')).toBeNull();
+    };
+
+    slot(el, 'inbox-stack-open')!.focus();
+    field.focus();
+    await leaves();
+    expect(document.activeElement).toBe(field);
+
+    await act(async () => {
+      store.view.set(inboxViewOf(WAITS));
+      await moved();
+    });
+    slot(el, 'inbox-stack-open')!.focus();
+    await act(async () => slot(el, 'inbox-stack-open')!.blur());
+    await leaves();
+    expect(document.activeElement).toBe(document.body);
+    field.remove();
   });
 
   it('keeps the manager in the list while the cards are switched off', () => {

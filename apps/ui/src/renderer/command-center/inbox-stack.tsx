@@ -21,12 +21,12 @@ import {
 import { type InboxStore, type InboxView, needsYouOf } from './inbox-store';
 import type { InboxStackView } from './inbox-words';
 import { ManagerRow } from './manager-row';
-import { useCardMotion } from './stack-card-motion';
+import { useCardMotion, useFocusAfterCard } from './stack-card-motion';
 import { DECIDE_LATER } from './still-working';
 import { type AttentionKind, attentionSplitText } from './use-attention-cards';
 import { useStackMotion } from './use-stack-motion';
 
-/** How many cards this device last saw, for the placeholder of the first read. */
+/** How many cards this device last saw, for the height of the first read's placeholder. */
 const LAST_SEEN_KEY = 'chats.inboxLastSeen';
 
 export const INBOX_CARDS_HIDDEN_KEY = 'chats.inboxCardsHidden';
@@ -375,9 +375,7 @@ function wantedShape(
     return { kind: 'failed' };
   }
   if (!view.loaded) {
-    return lastSeen === null || lastSeen === 'none'
-      ? { kind: 'none' }
-      : { kind: 'loading', many: lastSeen === 'many' };
+    return { kind: 'loading', many: lastSeen === 'many' };
   }
   return { kind: 'none' };
 }
@@ -522,6 +520,7 @@ export function InboxStack({
     drawn: shape,
     filter,
   });
+  const keepFocus = useFocusAfterCard(root, shape);
   const many = behind.length > 0 || (shape?.kind === 'loading' && shape.many);
   const open = (option: string | null): void =>
     store.opening.set({
@@ -567,7 +566,11 @@ export function InboxStack({
               }
             />
             {shape === null ? null : (
-              <li data-slot="inbox-stack-body" className="mx-[6px] list-none">
+              <li
+                data-slot="inbox-stack-body"
+                className="mx-[6px] list-none"
+                onFocus={keepFocus.onFocus}
+                onBlur={keepFocus.onBlur}>
                 {LINE}
                 <CardBody shape={shape} store={store} onOpen={open} />
               </li>

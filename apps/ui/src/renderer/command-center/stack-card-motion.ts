@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { FADE_EASE, playFrames } from '../components/play-frames';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { prefersReducedMotion } from '../components/use-prefers-reduced-motion';
 
 /** The rows under the block and the block's own foot move together. */
@@ -130,6 +131,49 @@ function playNext(deck: HTMLElement, before: CardPicture): void {
     easing: FADE_EASE,
     fill: 'backwards',
   });
+}
+
+/**
+ * Keeps the keyboard's place when what held it leaves with its card, dealt with
+ * here or on another device: the next card takes it, else the manager's row.
+ * Focus the user has meanwhile moved elsewhere stays there. Answers the card's
+ * own focus handlers.
+ */
+export function useFocusAfterCard(
+  root: React.RefObject<HTMLElement | null>,
+  /** What the card is drawn from. */
+  drawn: unknown,
+): {
+  onFocus: (event: React.FocusEvent) => void;
+  onBlur: (event: React.FocusEvent) => void;
+} {
+  const heldRef = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const held = heldRef.current;
+    if (held === null || held.isConnected) {
+      return;
+    }
+    heldRef.current = null;
+    if (focusOnNothing(document.activeElement)) {
+      (
+        part(root.current, 'inbox-stack-open') ??
+        part(root.current, 'manager-row')?.querySelector('button')
+      )?.focus({ preventScroll: true });
+    }
+  }, [root, drawn]);
+  return {
+    onFocus: (event) => {
+      heldRef.current = event.target;
+    },
+    // An element that leaves the page may blur first, and is still held then.
+    onBlur: ({ target }) => {
+      queueMicrotask(() => {
+        if (target.isConnected && heldRef.current === target) {
+          heldRef.current = null;
+        }
+      });
+    },
+  };
 }
 
 /** The block as it was drawn before the change now on screen. */

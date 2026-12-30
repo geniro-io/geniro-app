@@ -212,6 +212,7 @@ export interface ChatsApiListChatsRequest {
     beforeActivityAt?: string;
     beforeId?: string;
     runId?: string;
+    cwd?: string;
     includeSystem?: ListChatsIncludeSystemEnum;
     activeSince?: string;
     activeUntil?: string;
@@ -1666,6 +1667,10 @@ export class ChatsApi extends runtime.BaseAPI {
 
         if (requestParameters['runId'] != null) {
             queryParameters['runId'] = requestParameters['runId'];
+        }
+
+        if (requestParameters['cwd'] != null) {
+            queryParameters['cwd'] = requestParameters['cwd'];
         }
 
         if (requestParameters['includeSystem'] != null) {

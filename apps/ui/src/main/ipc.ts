@@ -157,7 +157,7 @@ import { afterRemoteAnswer } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
 import { isExecutable } from './resolve-binary';
 import { revealPath } from './reveal-path';
-import { readFoldersInUse } from './run-folders';
+import { isFolderInUse, readFoldersInUse } from './run-folders';
 import { saveArtifact } from './save-artifact';
 import { saveChatExport } from './save-chat-export';
 import { saveKnowledgeExport } from './save-knowledge-export';
@@ -306,6 +306,9 @@ export interface VoiceInputDeps {
   askMicrophoneAccess: () => Promise<MicrophoneAccess>;
   openMicrophoneSettings: () => Promise<void>;
 }
+
+const FOLDER_NOT_KNOWN =
+  'reads a folder no thread, project or recent choice on this Mac uses';
 
 /** Resolved, as git names worktrees by their real path. */
 const tasksRoot = (): Promise<string> =>
@@ -950,10 +953,29 @@ export function registerIpc(
     () => voice().openMicrophoneSettings(),
   );
 
-  handle(IPC.getGitInfo, ALLOW_REMOTELY, (_event, dir: unknown) =>
+  // Asked before a thread exists, so by folder alone: one the new-chat picker offers.
+  const knownFolderPolicy: RemotePolicy = {
+    remote: 'allow',
+    refuseRemoteArgs: async ([dir]) => {
+      if (typeof dir !== 'string') {
+        return FOLDER_NOT_KNOWN;
+      }
+      const { projectFolder, recentFolders } = readSettings();
+      if (dir === projectFolder || recentFolders.includes(dir)) {
+        return null;
+      }
+      const daemon = supervisor.getHandle();
+      const inUse = daemon === null ? null : await isFolderInUse(daemon, dir);
+      if (inUse === null) {
+        throw new Error(SERVICE_UNREACHABLE);
+      }
+      return inUse ? null : FOLDER_NOT_KNOWN;
+    },
+  };
+  handle(IPC.getGitInfo, knownFolderPolicy, (_event, dir: unknown) =>
     readGitInfo(gitDirSchema.parse(dir)),
   );
-  handle(IPC.getGitStamp, ALLOW_REMOTELY, (_event, dir: unknown) =>
+  handle(IPC.getGitStamp, knownFolderPolicy, (_event, dir: unknown) =>
     readGitStamp(gitDirSchema.parse(dir)),
   );
   // A paired phone names the thread; which folders that is, main finds itself.
@@ -961,6 +983,15 @@ export function registerIpc(
     () => supervisor.getHandle(),
     tasksRoot,
   );
+  const threadFolderPolicy: RemotePolicy = {
+    remote: 'allow',
+    refuseRemoteArgs: async ([dir, , runId]) =>
+      typeof dir === 'string' &&
+      typeof runId === 'string' &&
+      (await threadChanges.holds(runId, dir))
+        ? null
+        : 'reads a folder that is not one of the thread’s own',
+  };
   handle(IPC.getThreadChanges, ALLOW_REMOTELY, (_event, request: unknown) =>
     threadChanges.changes(threadChangesRequestSchema.parse(request)),
   );
@@ -1017,11 +1048,9 @@ export function registerIpc(
   handle(IPC.getPullRequestChanges, ALLOW_REMOTELY, (_event, refs: unknown) =>
     readPullRequestChanges(pullRequestChangesRefsSchema.parse(refs)),
   );
-  // Read-only and through the read-side safe config: a paired phone draws the
-  // commits list from the same answer.
   handle(
     IPC.listCommits,
-    ALLOW_REMOTELY,
+    threadFolderPolicy,
     (_event, dir: unknown, baseSha: unknown) =>
       readCommits(gitDirSchema.parse(dir), commitShaSchema.parse(baseSha)),
   );

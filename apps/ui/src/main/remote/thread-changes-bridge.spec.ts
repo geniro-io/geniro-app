@@ -9,19 +9,20 @@ import {
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type ChangeText,
+  type CommitList,
   type GitChange,
   IPC,
+  type Settings,
   type ThreadFolderChanges,
 } from '../../shared/contracts';
 import {
   REMOTE_CSRF_HEADER,
-  REMOTE_SESSION_COOKIE,
   type RemoteBridgeResponse,
 } from '../../shared/remote';
 import {
@@ -56,6 +57,7 @@ let other = '';
 let trees = '';
 let start = '';
 let named: string[] = [];
+let projects: string[] = [];
 let daemon: Server;
 let down = false;
 let deleted = false;
@@ -81,10 +83,15 @@ function startDaemon(): Promise<Server> {
       });
       return;
     }
+    if (url.pathname === '/v1/projects') {
+      answer(projects.map((folder) => ({ folder })));
+      return;
+    }
     answer(
       !deleted &&
         url.pathname === '/v1/chats' &&
-        url.searchParams.get('runId') === RUN
+        (url.searchParams.get('runId') === RUN ||
+          url.searchParams.get('cwd') === repo)
         ? [
             {
               id: RUN,
@@ -108,6 +115,7 @@ beforeEach(async () => {
   trees = realpathSync(makeRepoDir());
   start = initGitRepo(repo);
   named = [];
+  projects = [];
   down = false;
   deleted = false;
   daemon = await startDaemon();
@@ -127,10 +135,14 @@ beforeEach(async () => {
     deviceRegistry,
     ipcRegistry: registerIpc(supervisor, {} as never, {} as never, {} as never),
     events: new RemoteEvents(),
+    twelveHourClock: () => false,
+    disconnectDevice: () => undefined,
   });
+  const address = { host: '192.168.1.20', home: true };
   const request = {
     headers: { [REMOTE_CSRF_HEADER]: '1' },
-    cookies: {},
+    signedIn: null,
+    address,
     remoteAddress: '192.168.1.50',
     userAgent: 'iPhone Safari',
   };
@@ -143,7 +155,7 @@ beforeEach(async () => {
     (
       await routes.bridge({
         ...request,
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: { device: deviceRegistry.signedIn(token, address)!, token },
         body: { channel, args },
       })
     ).body as RemoteBridgeResponse;
@@ -155,6 +167,9 @@ afterEach(() => {
     removeRepoDir(dir);
   }
 });
+
+const writeSettings = (settings: Partial<Settings>): void =>
+  writeFileSync(join(userData.path, 'settings.json'), JSON.stringify(settings));
 
 const valueOf = (response: RemoteBridgeResponse): unknown => {
   expect(response).toHaveProperty('value');
@@ -411,6 +426,89 @@ describe('what a paired phone may read of the Mac’s folders', () => {
     expect(
       await bridge(IPC.getThreadChanges, { runId: RUN, pullRequests: [] }),
     ).toHaveProperty('error');
+  });
+
+  describe('the commits of a folder', () => {
+    const commitIn = (dir: string, subject: string): void => {
+      writeFileSync(join(dir, 'README.md'), subject);
+      runGit(dir, ['commit', '-qam', subject]);
+    };
+    const subjectsOf = (response: RemoteBridgeResponse): string[] =>
+      (valueOf(response) as CommitList).commits.map(({ subject }) => subject);
+
+    it('lists those of the thread’s folder and of a worktree its tool calls name', async () => {
+      const mine = join(trees, 'mine');
+      runGit(repo, ['worktree', 'add', '-q', '--detach', mine]);
+      commitIn(repo, 'in the folder');
+      commitIn(mine, 'in the worktree');
+      named = [mine];
+
+      expect(
+        subjectsOf(await bridge(IPC.listCommits, repo, start, RUN)),
+      ).toEqual(['in the folder']);
+      expect(
+        subjectsOf(await bridge(IPC.listCommits, mine, start, RUN)),
+      ).toEqual(['in the worktree']);
+    });
+
+    it('refuses a folder that is not the thread’s, one of a project or a recent choice included', async () => {
+      const base = initGitRepo(other);
+      commitIn(other, 'secret of another project');
+      const someone = join(trees, 'someone');
+      runGit(repo, ['worktree', 'add', '-q', '--detach', someone]);
+      commitIn(someone, 'secret of another thread');
+      projects = [other];
+      writeSettings({ recentFolders: [other] });
+
+      for (const args of [
+        [other, base, RUN],
+        [someone, start, RUN],
+        [`${repo}/../${basename(other)}`, base, RUN],
+        [other, base],
+        [repo, start],
+      ]) {
+        const answer = await bridge(IPC.listCommits, ...args);
+        expect(answer).toHaveProperty('refusal');
+        expect(JSON.stringify(answer)).not.toContain('secret');
+      }
+    });
+
+    it('fails for a thread that is gone', async () => {
+      deleted = true;
+
+      expect(await bridge(IPC.listCommits, repo, start, RUN)).toHaveProperty(
+        'error',
+      );
+    });
+  });
+
+  describe.each([IPC.getGitInfo, IPC.getGitStamp])('%s', (channel) => {
+    const foreign = async (): Promise<RemoteBridgeResponse> => {
+      initGitRepo(other);
+      return bridge(channel, other);
+    };
+
+    it('reads the folder of a thread, of a project and of a recent choice', async () => {
+      expect(await bridge(channel, repo)).toHaveProperty('value');
+      projects = [other];
+      expect(await foreign()).toHaveProperty('value');
+      projects = [];
+      writeSettings({ recentFolders: [other] });
+      expect(await bridge(channel, other)).toHaveProperty('value');
+    });
+
+    it('refuses any other folder, however it is written', async () => {
+      expect(await foreign()).toHaveProperty('refusal');
+      expect(
+        await bridge(channel, `${repo}/../${basename(other)}`),
+      ).toHaveProperty('refusal');
+    });
+
+    it('fails rather than answers while the daemon cannot say whose folder it is', async () => {
+      down = true;
+
+      expect(await foreign()).toHaveProperty('error');
+    });
   });
 
   it.each([IPC.getChangesBase, IPC.listWorktrees, IPC.readFileLines])(

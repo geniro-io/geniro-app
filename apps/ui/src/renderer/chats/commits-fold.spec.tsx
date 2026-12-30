@@ -13,6 +13,7 @@ import type {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonApis } from '../daemon-api';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { AgentsApiContext } from './agents-api-context';
 import { CommitsFold } from './commits-fold';
 import {
@@ -108,6 +109,7 @@ const BY_SOMEONE = commit({
 
 const FOLDER_SOURCE: CommitSource = {
   kind: 'folder',
+  runId: 'run-1',
   folder: FOLDER,
   baseSha: BASE,
 };
@@ -213,7 +215,7 @@ describe('CommitsFold — a folder', () => {
   it('reads the folder past its base, states the count and stays closed until pressed', async () => {
     await mount();
 
-    expect(listCommits).toHaveBeenCalledExactlyOnceWith(FOLDER, BASE);
+    expect(listCommits).toHaveBeenCalledExactlyOnceWith(FOLDER, BASE, 'run-1');
     expect(toggle().textContent).toBe('Commits (3)');
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     expect(rows()).toHaveLength(0);
@@ -309,6 +311,22 @@ describe('CommitsFold — the member filter', () => {
 });
 
 describe('CommitsFold — states', () => {
+  it('says a folder the chat no longer holds is not read on a paired device', async () => {
+    listCommits.mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: 'geniro:listCommits',
+        reason: 'no',
+      }),
+    );
+    await mount();
+    await open();
+
+    expect(document.body.textContent).toContain(
+      'This folder is no longer one of the chat’s.',
+    );
+  });
+
   it('says why the commits could not be read and reads again on Retry', async () => {
     listCommits.mockResolvedValueOnce(
       list([], { unavailableReason: 'git could not read this folder.' }),

@@ -672,6 +672,8 @@ export const listChatsQuerySchema = z
      * client takes in a row it was never handed.
      */
     runId: z.string().min(1).max(200).optional(),
+    /** Only the runs whose folder is exactly this one. */
+    cwd: z.string().min(1).max(4096).optional(),
     /**
      * `true` lists the system chats too — analyses, team builder chats and
      * project chats, for the Chats screen's System section. Absent or `false`

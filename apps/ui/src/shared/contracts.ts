@@ -3265,10 +3265,15 @@ export interface GeniroApi {
   ): Promise<PullRequestChanges[]>;
   /**
    * The commits a folder holds past `baseSha` (the base its changes are
-   * measured against), newest first, at most {@link COMMITS_MAX}. Read-only;
-   * never rejects.
+   * measured against), newest first, at most {@link COMMITS_MAX}. Read-only.
+   * A paired device must name the thread the folder is of, and is refused any
+   * other folder; the Mac's own window need not and never rejects.
    */
-  listCommits(dir: string, baseSha: string): Promise<CommitList>;
+  listCommits(
+    dir: string,
+    baseSha: string,
+    runId?: string,
+  ): Promise<CommitList>;
   /** A hosted pull request's commits, one entry per ref, in order; never rejects. */
   getPullRequestCommits(
     refs: readonly PullRequestRef[],

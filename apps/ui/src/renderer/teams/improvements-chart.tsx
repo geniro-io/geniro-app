@@ -83,12 +83,12 @@ function marksOf(columns: readonly WeekColumn[]): PlotMark[] {
     });
 }
 
-/** What the hollow columns of this chart are, or null when it has none. */
+/** What the columns seen as hollow are, or null when none is: a column at zero is a line. */
 function hollowWords(
   columns: readonly WeekColumn[],
   counted: string,
 ): string | null {
-  const drawn = columns.filter(({ reading }) => reading.value !== null);
+  const drawn = columns.filter(({ reading }) => (reading.value ?? 0) > 0);
   const running = drawn.some(({ over }) => !over);
   const few = drawn.some(({ over, reading }) => over && reading.few);
   const fewWords = `nder ${FEW_IN_A_WEEK} ${counted}`;

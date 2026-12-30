@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type {
-  ChangesPullRequest,
-  GitChange,
-  GitChanges,
-} from '../../shared/contracts';
+import type { ChangesPullRequest, GitChanges } from '../../shared/contracts';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
-import { type ChangesSummary, summarizeAcrossFolders } from './changes-tree';
 import type { FolderReading } from './use-changes-source';
+
+const NO_CHANGES: FolderReading['changes'] = [];
 
 /**
  * How long an automatic re-read is skipped for.
@@ -24,60 +21,40 @@ import type { FolderReading } from './use-changes-source';
  */
 const CHANGES_FRESHNESS_MS = 15_000;
 
-/** What changed in one of the thread's work folders other than its own. */
-export interface WorkFolderChanges {
-  folder: string;
-  changes: GitChange[];
-  /** What this folder is measured against, which the run folder's may not be. */
-  upstreamBase: GitChanges['upstreamBase'];
-  baseSha: string | null;
-  pullRequest: GitChanges['pullRequest'];
-}
-
 export interface ChatChanges {
-  /** The run folder's own changes. */
-  changes: GitChange[];
   /**
-   * The other folders the thread's agents worked in that hold changes — a
-   * worktree one of them made — each read against the same start. Apart from
-   * `changes` because paths are repository-relative and collide across them.
+   * Every folder of the thread that was read: its own first, then the ones its
+   * agents worked in that hold changes. Apart rather than one list, because
+   * paths are repository-relative and collide across them.
    */
-  elsewhere: WorkFolderChanges[];
-  /** More files changed than one read returns — the list is real but short. */
+  folders: readonly FolderReading[];
+  /** Some file or folder is missing: more files than one read lists, or a folder never read. */
   truncated: boolean;
-  /** Why there is no answer at all, from the reader itself. */
+  /** Why there is no answer at all about the thread's own folder. */
   unavailableReason: string | null;
   /**
-   * The checkout moved off the chat's starting commit, so `changes` is what is
-   * uncommitted now rather than what changed since that commit.
+   * The checkout moved off the chat's starting commit, so its changes are what
+   * is uncommitted now rather than what changed since that commit.
    */
   movedOffStart: boolean;
-  /**
-   * What `changes` is measured against instead of the start, when the checkout
-   * shares newer history with the remote than the start — null otherwise.
-   */
+  /** What the thread's own folder is measured against instead of the start, or null. */
   upstreamBase: GitChanges['upstreamBase'];
-  /** The commit `changes` is measured against, for reading a removed line's file. */
-  baseSha: string | null;
-  /** The thread's open pull request the run folder is checked out on. */
-  pullRequest: GitChanges['pullRequest'];
-  /** Every folder read, the run folder first, as the review screen groups them. */
-  folders: readonly FolderReading[];
   /** An IPC failure, which is a different thing from git having no answer. */
   error: string | null;
   loading: boolean;
+  /** The folders and pull requests named now have been read, all of them. */
   settled: boolean;
-  /**
-   * The totals over `changes` and `elsewhere` together, or null until the
-   * FIRST read of this folder lands.
-   *
-   * Null and `{files: 0}` are different states and the difference is visible:
-   * null is "not read yet", zero is "read, and nothing has changed". A chip that
-   * drew `0 files` for the first is claiming a measurement nobody took.
-   */
-  summary: ChangesSummary | null;
   /** Read again. `force` ignores {@link CHANGES_FRESHNESS_MS}. */
   refresh: (force?: boolean) => void;
+}
+
+interface Held {
+  /** The thread's folder and start the reading is of. */
+  of: string;
+  folders: { folder: string; result: GitChanges }[];
+  short: boolean;
+  /** The folders as text, to tell a reading that says the same. */
+  text: string;
 }
 
 /**
@@ -99,8 +76,12 @@ export interface ChatChanges {
  * `workFolders` are the other folders the thread's agents worked in
  * (`useRunWorkFolders`), read in the same pass against the same start, since
  * an agent that commits in a worktree of its own leaves `cwd` untouched.
- * `pullRequests` are the thread's open ones; their answer lands after the first
- * read, so a change of them reads again.
+ * `pullRequests` are the thread's; their answer lands after the first read, so a
+ * change of them reads again.
+ *
+ * A reading lands whole or not at all: a folder git could not read this time
+ * keeps what it said before, and a reading that says the same changes nothing on
+ * screen.
  */
 export function useChatChanges(
   cwd: string | null,
@@ -111,21 +92,13 @@ export function useChatChanges(
   // Callers rebuild the array every render; the key is what stays stable.
   const foldersKey = workFolders.join('\0');
   const pullRequestsKey = JSON.stringify(pullRequests);
-  const [changes, setChanges] = useState<GitChange[]>([]);
-  const [elsewhere, setElsewhere] = useState<WorkFolderChanges[]>([]);
-  const [truncated, setTruncated] = useState(false);
-  const [unavailableReason, setReason] = useState<string | null>(null);
-  const [movedOffStart, setMovedOffStart] = useState(false);
-  const [upstreamBase, setUpstreamBase] =
-    useState<GitChanges['upstreamBase']>(null);
-  const [baseSha, setBaseSha] = useState<string | null>(null);
-  const [pullRequest, setPullRequest] =
-    useState<GitChanges['pullRequest']>(null);
+  const of = `${cwd}\0${startSha}`;
+  const [held, setHeld] = useState<Held | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [read, setRead] = useState(false);
-  const readKey = `${cwd}\0${startSha}\0${foldersKey}`;
+  const readKey = `${of}\0${foldersKey}\0${pullRequestsKey}`;
   const [settledKey, setSettledKey] = useState<string | null>(null);
+  const heldRef = useRef(held);
 
   // Bumped on every request; a reply carrying an older one is dropped. Last to
   // RESOLVE is not last to be asked for — a slow read of the previous thread
@@ -167,59 +140,49 @@ export function useChatChanges(
       lastReadAt.current = now;
       const mine = (generation.current += 1);
       unread.current = true;
-      let folderLost = false;
+      let lost = false;
       setLoading(true);
       setError(null);
-      const folders = foldersKey === '' ? [] : foldersKey.split('\0');
-      void Promise.all([
-        window.geniro.getChangesSince(cwd, startSha, false, pullRequests),
-        Promise.all(
-          folders.map((folder) =>
-            window.geniro
-              .getChangesSince(folder, startSha, true, pullRequests)
-              .then(
-                (result) =>
-                  // A worktree removed since it was listed, or one git cannot
-                  // read (an empty list with a reason), simply has nothing to
-                  // add — the run folder's own reading is the one whose failure
-                  // the dialog explains.
-                  result.changes.length > 0
-                    ? {
-                        entry: {
-                          folder,
-                          changes: result.changes,
-                          upstreamBase: result.upstreamBase,
-                          baseSha: result.baseSha,
-                          pullRequest: result.pullRequest,
-                        },
-                        truncated: result.truncated,
-                      }
-                    : null,
-                () => {
-                  folderLost = true;
-                  return null;
-                },
-              ),
-          ),
+      const others = foldersKey === '' ? [] : foldersKey.split('\0');
+      const all = [cwd, ...others];
+      void Promise.all(
+        all.map((folder, at) =>
+          window.geniro
+            .getChangesSince(folder, startSha, at > 0, pullRequests, all)
+            .catch((err: unknown) => {
+              if (at === 0) {
+                throw err;
+              }
+              return null;
+            }),
         ),
-      ])
-        .then(([result, others]) => {
+      )
+        .then((results) => {
           if (generation.current !== mine) {
             return;
           }
-          unread.current = folderLost;
-          const held = others.filter((other) => other !== null);
-          setChanges(result.changes);
-          setElsewhere(held.map((other) => other.entry));
-          setTruncated(
-            result.truncated || held.some((other) => other.truncated),
-          );
-          setReason(result.unavailableReason);
-          setMovedOffStart(result.movedOffStart);
-          setUpstreamBase(result.upstreamBase);
-          setBaseSha(result.baseSha);
-          setPullRequest(result.pullRequest);
-          setRead(true);
+          const before =
+            heldRef.current?.of === of ? heldRef.current.folders : [];
+          let short = false;
+          const folders = results.flatMap((result, at) => {
+            const folder = all[at]!;
+            if (result !== null && result.failed !== true) {
+              return [{ folder, result }];
+            }
+            lost = true;
+            const kept = before.find((one) => one.folder === folder);
+            if (kept !== undefined) {
+              return [kept];
+            }
+            short ||= at > 0;
+            return result === null ? [] : [{ folder, result }];
+          });
+          unread.current = lost;
+          const text = JSON.stringify([short, folders]);
+          if (heldRef.current?.of !== of || heldRef.current.text !== text) {
+            heldRef.current = { of, folders, short, text };
+            setHeld(heldRef.current);
+          }
         })
         .catch((err: unknown) => {
           if (generation.current === mine) {
@@ -247,16 +210,9 @@ export function useChatChanges(
     generation.current += 1;
     unread.current = false;
     dropOwedRead();
-    setChanges([]);
-    setElsewhere([]);
-    setTruncated(false);
-    setReason(null);
-    setMovedOffStart(false);
-    setUpstreamBase(null);
-    setBaseSha(null);
-    setPullRequest(null);
+    heldRef.current = null;
+    setHeld(null);
     setError(null);
-    setRead(false);
     setSettledKey(null);
     lastReadAt.current = 0;
   }, [cwd, startSha]);
@@ -273,61 +229,52 @@ export function useChatChanges(
   // Only folders the caller still names: two threads in one folder share the
   // reset key above, and the previous one's worktree must not stand under the
   // next until its own read lands.
-  const shown = useMemo(() => {
-    const current = new Set(foldersKey === '' ? [] : foldersKey.split('\0'));
-    return elsewhere.filter((held) => current.has(held.folder));
-  }, [elsewhere, foldersKey]);
-
-  const summary = useMemo(
-    () =>
-      read
-        ? summarizeAcrossFolders([
-            ...changes,
-            ...shown.flatMap((folder) => folder.changes),
-          ])
-        : null,
-    [read, changes, shown],
-  );
-
-  const folders = useMemo<FolderReading[]>(
-    () =>
-      cwd === null || startSha === null
-        ? []
-        : [
-            {
-              folder: cwd,
-              primary: true,
-              changes,
-              upstreamBase,
-              baseSha,
-              pullRequest,
-            },
-            ...shown.map((held) => ({
-              folder: held.folder,
-              primary: false,
-              changes: held.changes,
-              upstreamBase: held.upstreamBase,
-              baseSha: held.baseSha,
-              pullRequest: held.pullRequest,
-            })),
-          ],
-    [cwd, startSha, changes, upstreamBase, baseSha, pullRequest, shown],
-  );
+  const folders = useMemo<FolderReading[]>(() => {
+    if (cwd === null || startSha === null) {
+      return [];
+    }
+    const named = new Set(foldersKey === '' ? [] : foldersKey.split('\0'));
+    const own = held?.of === of ? held.folders : [];
+    return [
+      readingOf(cwd, true, own.find(({ folder }) => folder === cwd)?.result),
+      ...own.flatMap(({ folder, result }) =>
+        named.has(folder) && result.changes.length > 0
+          ? [readingOf(folder, false, result)]
+          : [],
+      ),
+    ];
+  }, [cwd, startSha, foldersKey, held, of]);
+  const primary =
+    held?.of === of
+      ? held.folders.find(({ folder }) => folder === cwd)?.result
+      : undefined;
 
   return {
-    changes,
-    elsewhere: shown,
-    truncated,
-    unavailableReason,
-    movedOffStart,
-    upstreamBase,
-    baseSha,
-    pullRequest,
     folders,
+    truncated:
+      held?.of === of &&
+      (held.short || held.folders.some(({ result }) => result.truncated)),
+    unavailableReason: primary?.unavailableReason ?? null,
+    movedOffStart: primary?.movedOffStart ?? false,
+    upstreamBase: primary?.upstreamBase ?? null,
     error,
     loading,
     settled: settledKey === readKey,
-    summary,
     refresh,
+  };
+}
+
+function readingOf(
+  folder: string,
+  primary: boolean,
+  result: GitChanges | undefined,
+): FolderReading {
+  return {
+    folder,
+    primary,
+    changes: result?.changes ?? NO_CHANGES,
+    upstreamBase: result?.upstreamBase ?? null,
+    baseSha: result?.baseSha ?? null,
+    pullRequest: result?.pullRequest ?? null,
   };
 }

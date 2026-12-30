@@ -1,6 +1,8 @@
 /** One record of `git worktree list --porcelain`. */
 export interface WorktreeEntry {
   path: string;
+  /** The commit it stands at, or null for a bare entry. */
+  head: string | null;
   /** The full ref (`refs/heads/x`), or null for a detached or bare entry. */
   branch: string | null;
   /** git still lists it, but its directory is gone. */
@@ -24,12 +26,15 @@ export function parseWorktreeList(
     if (field.startsWith('worktree ')) {
       current = {
         path: field.slice('worktree '.length),
+        head: null,
         branch: null,
         prunable: false,
       };
       entries.push(current);
     } else if (current === null) {
       continue;
+    } else if (field.startsWith('HEAD ')) {
+      current.head = field.slice('HEAD '.length);
     } else if (field.startsWith('branch ')) {
       current.branch = field.slice('branch '.length);
     } else if (field === 'prunable' || field.startsWith('prunable ')) {

@@ -30,6 +30,7 @@ function chipReading(
     partial: false,
     note: null,
     parts: [],
+    settled: null,
     pullRequests: 0,
     folders: 1,
     noun: 'pull request',

@@ -9,6 +9,11 @@ import type {
   GitChanges,
 } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
+import {
+  changesPlanOf,
+  type ChangesReading,
+  changesReadingOf,
+} from './use-changes-source';
 import { type ChatChanges, useChatChanges } from './use-chat-changes';
 
 const RUN_FOLDER = '/repo';
@@ -33,6 +38,20 @@ const reading = (changes: GitChange[]): GitChanges => ({
   baseSha: START_SHA,
   pullRequest: null,
 });
+
+/** What the thread's folders come to, as the chip counts them. */
+function counted({ folders }: ChatChanges): ChangesReading['summary'] {
+  const plan = changesPlanOf({ folders, pullRequests: [], byKey: new Map() });
+  return changesReadingOf({
+    plan,
+    hasFolder: true,
+    folderSettled: true,
+    truncated: false,
+  })!.summary;
+}
+
+const foldersRead = ({ folders }: ChatChanges): string[] =>
+  folders.map(({ folder }) => folder);
 
 let root: Root | null = null;
 
@@ -89,13 +108,14 @@ describe('useChatChanges', () => {
 
     const current = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
 
-    expect(current().summary).toEqual({ files: 5, added: 15, removed: 20 });
+    expect(counted(current())).toEqual({ files: 5, added: 15, removed: 20 });
     // Read as a work folder: measured from where its history meets the start.
     expect(getChangesSince).toHaveBeenCalledWith(
       AGENT_WORKTREE,
       START_SHA,
       true,
       [],
+      [RUN_FOLDER, AGENT_WORKTREE],
     );
   });
 
@@ -132,22 +152,18 @@ describe('useChatChanges', () => {
     await act(async () => {
       root?.render(<Probe prs={[]} />);
     });
-    expect(latest!.summary).toEqual({ files: 2, added: 10, removed: 9 });
+    expect(counted(latest!)).toEqual({ files: 2, added: 10, removed: 9 });
 
     await act(async () => {
       root?.render(<Probe prs={[pullRequest]} />);
     });
 
-    expect(getChangesSince).toHaveBeenCalledWith(RUN_FOLDER, START_SHA, false, [
-      pullRequest,
+    const all = [RUN_FOLDER, AGENT_WORKTREE];
+    expect(getChangesSince.mock.calls.slice(-2)).toEqual([
+      [RUN_FOLDER, START_SHA, false, [pullRequest], all],
+      [AGENT_WORKTREE, START_SHA, true, [pullRequest], all],
     ]);
-    expect(getChangesSince).toHaveBeenCalledWith(
-      AGENT_WORKTREE,
-      START_SHA,
-      true,
-      [pullRequest],
-    );
-    expect(latest!.summary).toEqual({ files: 1, added: 1, removed: 0 });
+    expect(counted(latest!)).toEqual({ files: 1, added: 1, removed: 0 });
   });
 
   it('does not read again for a fresh array holding the same pull requests', async () => {
@@ -236,18 +252,17 @@ describe('useChatChanges', () => {
 
     const current = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
 
-    expect(current().summary).toEqual({ files: 2, added: 3, removed: 3 });
+    expect(counted(current())).toEqual({ files: 2, added: 3, removed: 3 });
     // Kept apart, since a repository-relative path means a different file in
     // each folder.
-    expect(current().changes.map((c) => c.path)).toEqual(['DESIGN.md']);
-    expect(current().elsewhere).toEqual([
-      {
-        folder: AGENT_WORKTREE,
-        changes: [change('apps/web/card-padding.ts', 2, 2)],
-        upstreamBase: null,
-        baseSha: START_SHA,
-        pullRequest: null,
-      },
+    expect(
+      current().folders.map(({ folder, changes }) => [
+        folder,
+        changes.map(({ path }) => path),
+      ]),
+    ).toEqual([
+      [RUN_FOLDER, ['DESIGN.md']],
+      [AGENT_WORKTREE, ['apps/web/card-padding.ts']],
     ]);
   });
 
@@ -269,11 +284,10 @@ describe('useChatChanges', () => {
       releaseWorktree,
     ]);
 
-    expect(current().summary).toEqual({ files: 3, added: 16, removed: 6 });
-    expect(current().elsewhere).toHaveLength(2);
+    expect(counted(current())).toEqual({ files: 3, added: 16, removed: 6 });
   });
 
-  it('counts one path changed differently in two worktrees as one file with both changes’ lines', async () => {
+  it('counts one path changed differently in two worktrees as the two changes it is', async () => {
     const releaseWorktree = '/repo/.claude/worktrees/release';
     vi.stubGlobal('geniro', {
       getChangesSince: async (dir: string): Promise<GitChanges> =>
@@ -289,7 +303,7 @@ describe('useChatChanges', () => {
       releaseWorktree,
     ]);
 
-    expect(current().summary).toEqual({ files: 1, added: 17, removed: 6 });
+    expect(counted(current())).toEqual({ files: 2, added: 17, removed: 6 });
   });
 
   it.each([
@@ -310,8 +324,8 @@ describe('useChatChanges', () => {
 
       const current = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
 
-      expect(current().elsewhere).toEqual([]);
-      expect(current().summary).toEqual({
+      expect(foldersRead(current())).toEqual([RUN_FOLDER]);
+      expect(counted(current())).toEqual({
         files: 0,
         added: null,
         removed: null,
@@ -349,9 +363,60 @@ describe('useChatChanges', () => {
 
     const current = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
 
-    expect(current().summary).toEqual({ files: 1, added: 1, removed: 1 });
-    expect(current().elsewhere).toEqual([]);
+    expect(counted(current())).toEqual({ files: 1, added: 1, removed: 1 });
+    expect(foldersRead(current())).toEqual([RUN_FOLDER]);
     expect(current().error).toBeNull();
+  });
+
+  it('keeps what a folder said before when git gives no answer about it this time', async () => {
+    const unanswered: GitChanges = {
+      ...reading([]),
+      unavailableReason: 'git could not read this folder’s changes.',
+      failed: true,
+    };
+    let worktree = reading([change('apps/web/card-padding.ts', 40, 2)]);
+    const getChangesSince = vi.fn(async (dir: string): Promise<GitChanges> =>
+      dir === AGENT_WORKTREE ? worktree : reading([change('DESIGN.md', 1, 1)]),
+    );
+    vi.stubGlobal('geniro', { getChangesSince });
+    const latest = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
+    const whole = { files: 2, added: 41, removed: 3 };
+    expect(counted(latest())).toEqual(whole);
+
+    worktree = unanswered;
+    await act(async () => latest().refresh(true));
+    expect(counted(latest())).toEqual(whole);
+    expect(latest().truncated).toBe(false);
+
+    worktree = reading([]);
+    await act(async () => latest().refresh(true));
+    expect(counted(latest())).toEqual({ files: 1, added: 1, removed: 1 });
+  });
+
+  it('says figures are short when a folder never answered at all', async () => {
+    vi.stubGlobal('geniro', {
+      getChangesSince: async (dir: string): Promise<GitChanges> =>
+        dir === AGENT_WORKTREE
+          ? { ...reading([]), unavailableReason: 'busy', failed: true }
+          : reading([change('DESIGN.md', 1, 1)]),
+    });
+
+    const current = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
+
+    expect(current().truncated).toBe(true);
+  });
+
+  it('changes nothing on screen when a reading says the same', async () => {
+    vi.stubGlobal('geniro', {
+      getChangesSince: async (): Promise<GitChanges> =>
+        reading([change('DESIGN.md', 1, 1)]),
+    });
+    const latest = await readHook(RUN_FOLDER, START_SHA);
+    const before = latest().folders;
+
+    await act(async () => latest().refresh(true));
+
+    expect(latest().folders).toBe(before);
   });
 
   it('keeps the chip’s figures while a work folder found later is read', async () => {
@@ -379,13 +444,13 @@ describe('useChatChanges', () => {
     await act(async () => {
       root?.render(<Probe folders={[AGENT_WORKTREE]} />);
     });
-    expect(latest!.summary).toEqual({ files: 1, added: 1, removed: 1 });
+    expect(counted(latest!)).toEqual({ files: 1, added: 1, removed: 1 });
 
     await act(async () => {
       releaseWorktree(reading([change('apps/web/card-padding.ts', 2, 2)]));
       await Promise.resolve();
     });
-    expect(latest!.summary).toEqual({ files: 2, added: 3, removed: 3 });
+    expect(counted(latest!)).toEqual({ files: 2, added: 3, removed: 3 });
   });
 
   it('reads once more when the floor ends after a turn that came inside it', async () => {
@@ -408,7 +473,7 @@ describe('useChatChanges', () => {
         await vi.advanceTimersByTimeAsync(3_600_000);
       });
       expect(getChangesSince).toHaveBeenCalledTimes(2);
-      expect(latest().summary?.files).toBe(2);
+      expect(counted(latest())?.files).toBe(2);
     } finally {
       vi.useRealTimers();
     }

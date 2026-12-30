@@ -15,8 +15,13 @@ const RECORDS = [
 ];
 
 const PARSED = [
-  { path: '/repo', branch: 'refs/heads/main', prunable: false },
-  { path: '/repo/wt', branch: null, prunable: true },
+  {
+    path: '/repo',
+    head: '1'.repeat(40),
+    branch: 'refs/heads/main',
+    prunable: false,
+  },
+  { path: '/repo/wt', head: '2'.repeat(40), branch: null, prunable: true },
 ];
 
 describe('parseWorktreeList', () => {

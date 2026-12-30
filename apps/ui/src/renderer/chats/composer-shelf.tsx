@@ -433,12 +433,16 @@ const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
 
 /** How big the chat's changes are: their lines, or the files alone where not every line is counted. */
 export function ChangesFigures({
-  reading: { summary, partial },
+  reading: { summary, partial, settled },
 }: {
   reading: ChangesReading;
 }): React.JSX.Element | null {
-  if (summary === null) {
-    return null;
+  if (summary === null || (summary.files === 0 && settled !== null)) {
+    return settled === null ? null : (
+      <span className="shrink-0 text-muted-foreground tabular-nums">
+        {settled}
+      </span>
+    );
   }
   const { files, added, removed } = summary;
   return partial || linesPhrase(added, removed) === null ? (
@@ -489,7 +493,9 @@ export function FolderChangesChip({
   const note = reading?.note ?? null;
   if (
     reading === null ||
-    (note === null && (figures === null || figures.files === 0))
+    (note === null &&
+      reading.settled === null &&
+      (figures === null || figures.files === 0))
   ) {
     return null;
   }
@@ -531,6 +537,9 @@ function changesSentence(
   reading: ChangesReading,
 ): string {
   const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
+  if (reading.settled !== null && (figures === null || figures.files === 0)) {
+    return 'Nothing changed outside this chat’s pull requests that are over';
+  }
   if (figures === null) {
     return `The changes of this chat’s ${requests} are not counted`;
   }

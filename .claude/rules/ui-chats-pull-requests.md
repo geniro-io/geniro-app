@@ -48,11 +48,14 @@ paths:
 
 - "Changed since this chat started" uses `upstreamBaseSince` and excludes what a pull brought in; the header names the ref and claims no cause. A folder on one of the thread's open pull requests is measured from that pull request's base.
 - A worktree is the thread's only if main lists it as a linked worktree made after the thread started, it is neither the main checkout nor a geniro task worktree, AND the run's own tool calls name it (`use-run-work-folders.ts`).
-- One read runs ONE `git diff --raw -p`, and at most `FOLDER_READS_AT_ONCE` folders are read at once in the app. A read past its cap draws `N+`.
-- Roots and figures come from `use-changes-source.ts` (`changesPlanOf`, `changesReadingOf`), the one selector the chip, the phone row and the review screen read. A pull request checked out in one of the thread's folders is read from that folder; every other one from its host, only while the review screen is open.
+- A commit is counted in one of the thread's folders. A folder that is not the one a pull request is read from is measured from the newest commit it shares with the default branch, the thread's pull requests (merged ones too) and the folders before it (`sharedBaseSince`), so a copy adds only its own work; an identical uncommitted change is dropped by `changesPlanOf`.
+- One read runs ONE `git diff --raw -p`, taken in as it arrives and kept as figures and a hash (`git-patch.ts`), and at most `FOLDER_READS_AT_ONCE` folders are read at once in the app. The list never carries text: `getChangeTexts` reads the files being drawn. A read past its cap draws `N+`.
+- The figures change only when a whole reading lands. A folder git gave no answer about (`failed`) keeps its last reading, and `changesReadingOf` is null until every folder and pull request answered.
+- Roots and figures come from `use-changes-source.ts` (`changesPlanOf`, `changesReadingOf`), the one selector the chip, the phone row and the review screen read; the screen's header shows the chip's own reading. A settled pull request (`isSettledPullRequest`) is in `plan.settled`, never counted, and shown only on the press at the foot of the list. A pull request checked out in one of the thread's folders is read from that folder; every other one from its host, only while the review screen is open.
 
 ## The review screen (`changes-review-dialog.tsx`)
 
+- It draws what is near the view: a card and a tree row keep their room (`components/when-near.tsx`) until the scroll brings them close, and only an open card asks for its text (`review-change-texts.ts`). Nothing there may cost a storage read or a walk of the list per file.
 - Read-only toward the tree: it never stages, reverts or writes to git, and nothing is ever posted to the host.
 - Code, revealed lines and quotes show every invisible or bidi character as a `<U+XXXX>` mark, so the reviewer reads what the file holds; anchoring compares without them (`withoutHiddenText`, twin of the daemon's `hidden-text.ts`).
 - "Show N more lines" reads the worktree file: desktop only.

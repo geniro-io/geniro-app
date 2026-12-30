@@ -47,8 +47,10 @@ import type { DaemonSupervisor } from './daemon-supervisor';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
 import {
+  readChangesBase,
   readChangesSince,
   readChangesTotals,
+  readChangeTexts,
   readLinkedWorktrees,
 } from './git-changes';
 import { readCommits } from './git-commits';
@@ -83,7 +85,9 @@ import {
   browserTabIdSchema,
   browserTabLabelSchema,
   cardPressSchema,
+  changesFoldersSchema,
   changesPullRequestsSchema,
+  changeTextRequestSchema,
   chatExportSaveSchema,
   cliKindSchema,
   commitShaSchema,
@@ -964,13 +968,25 @@ export function registerIpc(
       sha: unknown,
       workFolder: unknown,
       pullRequests: unknown,
+      folders: unknown,
     ) =>
       readChangesSince(
         gitDirSchema.parse(dir),
         commitShaSchema.parse(sha),
         workFolderFlagSchema.parse(workFolder) === true,
         changesPullRequestsSchema.parse(pullRequests),
+        changesFoldersSchema.parse(folders),
       ),
+  );
+  // What `getChangesSince` lists, a paired phone's too: git answers for no other file.
+  handle(IPC.getChangeTexts, ALLOW_REMOTELY, (_event, request: unknown) =>
+    readChangeTexts(changeTextRequestSchema.parse(request)),
+  );
+  handle(
+    IPC.getChangesBase,
+    ALLOW_REMOTELY,
+    (_event, dir: unknown, sha: unknown) =>
+      readChangesBase(gitDirSchema.parse(dir), commitShaSchema.parse(sha)),
   );
   handle(
     IPC.readFileLines,

@@ -93,9 +93,9 @@ describe('changesPullRequestsSchema', () => {
   });
 
   it('caps how many pull requests one read weighs', () => {
-    const parsed = changesPullRequestsSchema.parse(Array(100).fill(row));
+    const parsed = changesPullRequestsSchema.parse(Array(501).fill(row));
 
-    expect(parsed).toHaveLength(32);
+    expect(parsed).toHaveLength(500);
   });
 });
 

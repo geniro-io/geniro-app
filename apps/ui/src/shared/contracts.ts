@@ -2010,23 +2010,26 @@ export interface GitChange {
    */
   oldPath: string | null;
   /**
-   * The unified diff for this file, or null when there is none to show — an
-   * untracked file past the per-read body budget, or a diff git could not
-   * produce. Null is "no body", never "no change".
+   * The unified diff for this file, or null when there is none to show: too
+   * much for one read, or the host sent none. Absent on a folder's file, whose
+   * text is read when it is drawn ({@link GeniroApi.getChangeTexts}).
    */
-  diff: string | null;
+  diff?: string | null;
   /**
-   * Lines this file's diff adds and removes, counted from the RAW body before
-   * it was capped for display.
+   * Lines this file's diff adds and removes, counted over the whole of it
+   * before it was capped for display.
    *
-   * Both are null together, and null means NOT MEASURED rather than zero —
-   * there was no body to count (an untracked file past the budget), or the body
-   * is binary and has no lines to speak of. A renderer must draw nothing for a
+   * Both are null together, and null means NOT MEASURED rather than zero: an
+   * untracked file past the budget, or a binary one, which has no lines to
+   * speak of. A renderer must draw nothing for a
    * null rather than a `+0 −0`, which would assert a file changed by nothing.
    */
   added: number | null;
   removed: number | null;
-  stamp?: string;
+  /** Tells this text of the file from another; absent where `diff` is given. */
+  hash?: string;
+  /** How many lines the diff has, for the room it takes before it is read. */
+  lines?: number;
 }
 
 /**
@@ -2041,6 +2044,8 @@ export interface GitChanges {
   /** More files changed than one read returns — the list is real but short. */
   truncated: boolean;
   unavailableReason: string | null;
+  /** git gave no answer this time (a timeout, a lock): an earlier reading still stands. */
+  failed?: true;
   /**
    * The checkout no longer descends from the chat's starting commit — a branch
    * switched, a pull request checked out — so `changes` is measured against
@@ -2052,8 +2057,9 @@ export interface GitChanges {
    * What `changes` is measured against INSTEAD of the start, when the checkout
    * shares newer history with the remote than the start — upstream work pulled
    * in, or the chat's own commits merged: the newest commit HEAD shares with
-   * the folder's pull request's base branch, else the default remote branch, so
-   * everything already there is left out. Null when the start itself is the
+   * the folder's pull request's base branch, else the default remote branch, or
+   * with work the thread counts elsewhere (a pull request of its own, a folder
+   * read before this one), so everything already there is left out. Null when the start itself is the
    * base — nothing newer shared, no remote to ask, or `movedOffStart`.
    */
   upstreamBase: GitUpstreamBase | null;
@@ -2155,7 +2161,23 @@ export interface ChangesPullRequest {
   /** Absent when gh did not report it; the branch name then decides alone. */
   headRefOid?: string;
   baseRefName: string;
+  /** Absent for an open one. A folder is read for an open one only; what any of them holds is not counted again. */
+  state?: PullRequestState;
 }
+
+/** Which files of a folder's list to read the text of; `base` is the list's {@link GitChanges.baseSha}. */
+export interface ChangeTextRequest {
+  dir: string;
+  base: string;
+  files: readonly Pick<GitChange, 'path' | 'oldPath' | 'status'>[];
+}
+
+/** The most files one {@link GeniroApi.getChangeTexts} call reads. */
+export const CHANGE_TEXTS_MAX = 40;
+
+export type ChangeText = Pick<GitChange, 'path' | 'status'> & {
+  diff: string | null;
+};
 
 /**
  * The lines a {@link GitChanges} listing adds and removes, summed over its files.
@@ -2977,14 +2999,21 @@ export interface GeniroApi {
    *
    * `workFolder` marks a worktree one of the thread's agents made, measured
    * from where its history meets `sha` when it does not descend from it.
-   * `pullRequests` are the thread's open ones; the one `dir` is on sets the base.
+   * `pullRequests` are the thread's; the open one `dir` is on sets the base.
+   * `folders` are all of the thread's, its own first: a commit several of them
+   * hold is counted in one. The files come without their text.
    */
   getChangesSince(
     dir: string,
     sha: string,
     workFolder?: boolean,
     pullRequests?: readonly ChangesPullRequest[],
+    folders?: readonly string[],
   ): Promise<GitChanges>;
+  /** The text of the files being drawn, at most {@link CHANGE_TEXTS_MAX} a call. */
+  getChangeTexts(request: ChangeTextRequest): Promise<ChangeText[]>;
+  /** The commit a thread's work folder starts from, without reading its changes. */
+  getChangesBase(dir: string, sha: string): Promise<string | null>;
   /**
    * Lines `from`..`to` of one changed file: the working copy, or the file at
    * a commit. Read-only, and desktop only — a paired device sees the diff
@@ -3563,6 +3592,8 @@ export const IPC = {
   getGitStamp: 'geniro:getGitStamp',
   getGitHead: 'geniro:getGitHead',
   getChangesSince: 'geniro:getChangesSince',
+  getChangeTexts: 'geniro:getChangeTexts',
+  getChangesBase: 'geniro:getChangesBase',
   readFileLines: 'geniro:readFileLines',
   listWorktrees: 'geniro:listWorktrees',
   getChangesTotals: 'geniro:getChangesTotals',

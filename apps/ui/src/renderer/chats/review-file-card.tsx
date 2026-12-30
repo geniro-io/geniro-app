@@ -19,6 +19,7 @@ import {
 import { hashText } from '../../shared/hash-text';
 import { useCopiedNote } from '../components/copied-note';
 import { DiffFigures } from '../components/diff-figures';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { MiddleCutText } from '../components/middle-cut-text';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { Button } from '../components/ui/button';
@@ -288,6 +289,19 @@ export function ViewedButton({
   );
 }
 
+const HEADING_PX = 46;
+const LINE_PX = 20;
+
+/** Roughly how tall a file's card stands, for the room it keeps until it is drawn. */
+export function cardHeightOf(change: GitChange, open: boolean): number {
+  const lines = change.lines ?? change.diff?.split('\n').length ?? 0;
+  return HEADING_PX + (open ? bodyHeightOf(lines) : 0);
+}
+
+function bodyHeightOf(lines: number): number {
+  return Math.max(2, Math.min(lines, DIFF_ROW_LIMIT)) * LINE_PX;
+}
+
 export interface ReviewFileCardHandle {
   /** Opens the field for a comment on the whole file. */
   commentOnFile: () => void;
@@ -314,6 +328,7 @@ export function ReviewFileCard({
   changedSinceViewed,
   onViewedChange,
   page = false,
+  unread = null,
   ref,
 }: {
   folder: string;
@@ -335,6 +350,8 @@ export function ReviewFileCard({
   onViewedChange: (viewed: boolean) => void;
   /** The file is a phone's page, whose own header and foot carry its name and controls. */
   page?: boolean;
+  /** Why the file's text could not be read, with the way to ask again; its card then has no `diff`. */
+  unread?: { error: string; retry: () => void } | null;
   ref?: Ref<ReviewFileCardHandle>;
 }): React.JSX.Element {
   const meta = STATUS_META[change.status];
@@ -490,7 +507,25 @@ export function ReviewFileCard({
           </span>
         </header>
       )}
-      {open || page ? (
+      {(open || page) && change.diff === undefined ? (
+        <div
+          data-slot="review-text-pending"
+          className="px-3 py-3"
+          style={{ minHeight: bodyHeightOf(change.lines ?? 0) }}>
+          {unread === null ? (
+            <LoadingState className="h-auto justify-start p-0">
+              Reading the file…
+            </LoadingState>
+          ) : (
+            <LoadFailed
+              layout="inline"
+              what={change.path}
+              message={unread.error}
+              onRetry={unread.retry}
+            />
+          )}
+        </div>
+      ) : open || page ? (
         <FileBody
           folder={folder}
           change={change}
@@ -556,7 +591,10 @@ function FileBody({
   setAnchor: (anchor: { side: Side; line: number } | null) => void;
   add: (input: FileCommentInput) => Promise<void>;
 }): React.JSX.Element {
-  const parsed = useMemo(() => parseFileDiff(change.diff), [change.diff]);
+  const parsed = useMemo(
+    () => parseFileDiff(change.diff ?? null),
+    [change.diff],
+  );
   const language = languageForPath(change.path);
   const lit = useMemo(
     () => parsed.hunks.map((hunk) => highlightedHunk(hunk, language)),
@@ -1082,7 +1120,7 @@ function FileBody({
         title="Add a comment — Shift-click another line to cover a range"
         className={cn(
           PHONE_TOUCH_REACH_CLASS,
-          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] max-sm:-left-[8px] max-sm:size-[28px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
+          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] max-sm:-left-[8px] max-sm:size-[28px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
           shown && 'opacity-100',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -1374,9 +1412,7 @@ function bodyMessage(
     if (host !== null) {
       return `${host} sends no diff for this file — it is binary or too large.`;
     }
-    return change.status === 'untracked'
-      ? 'Its contents are not shown — only the first new files of a change are read.'
-      : 'No diff for this file — it is either too large for one read or git could not produce one.';
+    return 'No diff for this file — it is either too large for one read or git could not produce one.';
   }
   if (parsed.binary) {
     return 'Binary file — there are no lines to show.';

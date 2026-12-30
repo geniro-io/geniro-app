@@ -185,8 +185,13 @@ export function ChatDialogs({
   const { loadShellOutput } = loaders;
   const { archiveDialog, confirmDelete, resumeSession } = lifecycle;
   const { chatAgentName, runState } = requestCards;
-  const { activeMerge, chatChanges, changesPlan, readChangesNow } =
-    threadChanges;
+  const {
+    activeMerge,
+    chatChanges,
+    changesPlan,
+    changesReading,
+    readChangesNow,
+  } = threadChanges;
   const {
     captureCurrentRunConfig,
     applyRunConfigToComposer,
@@ -499,7 +504,6 @@ export function ChatDialogs({
           threadName={rosterReview.group.name}
           chatTitle={rosterReview.group.name}
           startSha={null}
-          baseSha={null}
           review={rosterReviewComments}
           plan={rosterReviewPlan}
           truncated={false}
@@ -517,7 +521,6 @@ export function ChatDialogs({
           threadId={activeRun.id}
           chatTitle={openThreadLabel(activeRun)}
           startSha={activeRun.startSha}
-          baseSha={chatChanges.baseSha}
           review={review}
           readFileLines={
             isRemoteRuntime()
@@ -529,6 +532,7 @@ export function ChatDialogs({
             activeRun.archivedAt !== null && activeRun.archivedAt !== undefined
           }
           plan={changesPlan}
+          reading={changesReading}
           truncated={chatChanges.truncated}
           unavailableReason={chatChanges.unavailableReason}
           movedOffStart={chatChanges.movedOffStart}

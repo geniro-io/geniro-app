@@ -417,6 +417,14 @@ export function createPreloadStub(
         pullRequest: null,
       });
     },
+    getChangeTexts: () => {
+      note('getChangeTexts');
+      return Promise.resolve([]);
+    },
+    getChangesBase: () => {
+      note('getChangesBase');
+      return Promise.resolve(null);
+    },
     readFileLines: () => {
       note('readFileLines');
       return Promise.resolve({

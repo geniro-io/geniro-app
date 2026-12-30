@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type {
   ChatsApi,
@@ -235,18 +235,37 @@ export function useReviewComments({
     }
   }, [runId]);
 
-  return {
-    comments: read.value,
-    error: error ?? sendError,
-    readError: read.error,
-    retryRead: read.retry,
-    add,
-    edit,
-    remove,
-    setStatus,
-    send: sendAll,
-    sending,
-    note: send.note,
-    cancelWaiting,
-  };
+  const { value: comments, error: readError, retry: retryRead } = read;
+  const shownError = error ?? sendError;
+  const { note } = send;
+  return useMemo(
+    () => ({
+      comments,
+      error: shownError,
+      readError,
+      retryRead,
+      add,
+      edit,
+      remove,
+      setStatus,
+      send: sendAll,
+      sending,
+      note,
+      cancelWaiting,
+    }),
+    [
+      comments,
+      shownError,
+      readError,
+      retryRead,
+      add,
+      edit,
+      remove,
+      setStatus,
+      sendAll,
+      sending,
+      note,
+      cancelWaiting,
+    ],
+  );
 }

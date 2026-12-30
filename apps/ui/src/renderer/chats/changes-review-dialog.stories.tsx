@@ -198,7 +198,6 @@ const meta = {
     open: true,
     folder: FOLDER,
     startSha: 'a'.repeat(40),
-    baseSha: 'b'.repeat(40),
     threadId: 'run-1',
     plan: FOLDER_PLAN,
     truncated: false,

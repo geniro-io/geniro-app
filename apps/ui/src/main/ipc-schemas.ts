@@ -11,6 +11,7 @@ import {
 import {
   BROWSER_TAB_NAME_MAX,
   BROWSER_TAB_NAME_PATTERN,
+  CHANGE_TEXTS_MAX,
   CLI_KINDS,
   type CliKind,
   hasControlCharacters,
@@ -1005,10 +1006,11 @@ const changesPullRequestSchema = z.object({
   headRefName: branchNameSchema,
   headRefOid: commitShaSchema.optional(),
   baseRefName: branchNameSchema,
+  state: z.enum(['open', 'merged', 'closed']).optional(),
 });
 
-/** Each pull request can cost a few git processes on every read of a folder. */
-const MAX_CHANGES_PULL_REQUESTS = 32;
+/** Every pull request of a long thread, merged ones included. */
+const MAX_CHANGES_PULL_REQUESTS = 500;
 
 /**
  * `getChangesSince`'s optional fourth argument. Row by row, because a list that
@@ -1026,6 +1028,34 @@ export const changesPullRequestsSchema = z
       })
       .slice(0, MAX_CHANGES_PULL_REQUESTS),
   );
+
+/** `getChangesSince`'s optional fifth argument: the thread's folders, its own first. */
+export const changesFoldersSchema = z
+  .array(gitDirSchema)
+  .max(1_000)
+  .optional()
+  .transform((folders = []) => folders);
+
+export const changeTextRequestSchema = z.object({
+  dir: gitDirSchema,
+  base: commitShaSchema,
+  files: z
+    .array(
+      z.object({
+        path: z.string().min(1).max(4096),
+        oldPath: z.string().min(1).max(4096).nullable(),
+        status: z.enum([
+          'added',
+          'modified',
+          'deleted',
+          'renamed',
+          'copied',
+          'untracked',
+        ]),
+      }),
+    )
+    .max(CHANGE_TEXTS_MAX),
+});
 
 /**
  * A file the renderer asks to be revealed in Finder.

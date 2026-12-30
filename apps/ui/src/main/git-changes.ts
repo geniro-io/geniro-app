@@ -1,25 +1,36 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { constants as fsConstants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import type {
   ChangesBaseUnreachable,
   ChangesPullRequest,
   ChangesTotals,
+  ChangeText,
+  ChangeTextRequest,
   GitChange,
   GitChanges,
   GitUpstreamBase,
 } from '../shared/contracts';
 import { GITHUB_HOST } from '../shared/pull-request-ref';
+import { textHash } from '../shared/text-hash';
 import { createLimit, mapLimited } from './concurrency-limit';
+import {
+  boundedDiff,
+  type ChangeEntry,
+  type DiffFigures,
+  parseChangeList,
+  parseRawDiff,
+  PatchFigures,
+} from './git-patch';
 import {
   gitReadEnv,
   IGNORE_SUBMODULE_WORKTREES,
   readSafeConfig,
 } from './git-safe-config';
-import { readWorktreeEntries } from './worktree-list';
+import { readWorktreeEntries, type WorktreeEntry } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,68 +45,20 @@ const execFileAsync = promisify(execFile);
  */
 const DIFF_TIMEOUT_MS = 20_000;
 
-/**
- * How much one INVOCATION of git may return — a child-process `maxBuffer`, not
- * a budget for the payload.
- *
- * The distinction decides how this fails. The tracked half is ONE call for the
- * whole diff; when it overflows, the files are read again in parts, so only one
- * too large by itself goes without its diff ({@link bodiesInParts}). The
- * untracked half is one call per file, so each gets its own budget. What bounds what a reader actually receives is
- * {@link MAX_DIFF_LINES}, applied per body.
- */
+/** How much one command that is not a whole patch may return. */
 const DIFF_MAX_BYTES = 8 * 1024 * 1024;
 
-/** Beyond this the list stops being something a person reads. */
+/** How many files a host's pull request lists. */
 export const MAX_CHANGES = 500;
 
-/**
- * How many NEW files get their contents shown. Each costs its own git call, and
- * a tree with hundreds of untracked files is a build output directory rather
- * than work somebody wants to read.
- */
-const MAX_UNTRACKED_BODIES = 25;
+/** How many files a folder lists: past it the figures are a floor. */
+export const MAX_FOLDER_CHANGES = 5_000;
 
 /**
- * How many lines of ONE file's diff are carried.
- *
- * The renderer draws a DOM node per line, synchronously, when a row is
- * expanded — so an uncapped body is an unbounded element count on one click.
- * Nothing else along the path bounds it: `MAX_CHANGES` counts FILES,
- * `DIFF_MAX_BYTES` is a per-invocation `maxBuffer` rather than a payload budget,
- * and neither the IPC layer nor the dialog truncates.
- *
- * The untracked arm is what makes the cap necessary rather than tidy: those
- * bodies are `--no-index` against the empty device, so each is the WHOLE file
- * rendered as additions and its size tracks the file rather than the change. A
- * generated bundle or a checked-in fixture sitting untracked in the tree is an
- * ordinary thing to meet here.
- *
- * 2,000 lines is well past any diff a person reads in a dialog and comfortably
- * over the largest single-file change in this repository's history (6,952 lines
- * was a full lockfile rewrite), so what it truncates is the case nobody was
- * going to read anyway.
+ * How many NEW files are told apart by their contents, each at the cost of its
+ * own git call; the rest by their size and time.
  */
-const MAX_DIFF_LINES = 2_000;
-
-/** One body, cut to {@link MAX_DIFF_LINES} and SAYING so where it was cut. */
-export function boundedDiff(diff: string | null): string | null {
-  if (diff === null) {
-    return null;
-  }
-  const lines = diff.split('\n');
-  if (lines.length <= MAX_DIFF_LINES) {
-    return diff;
-  }
-  // The notice goes IN the body rather than on a field of its own: it belongs
-  // at the point of the cut, where a reader meets it, and the alternative is a
-  // wire field every consumer has to remember to render.
-  return [
-    ...lines.slice(0, MAX_DIFF_LINES),
-    '',
-    `… ${lines.length - MAX_DIFF_LINES} more lines — open the file to read the rest.`,
-  ].join('\n');
-}
+const MAX_UNTRACKED_HASHED = 25;
 
 /**
  * Config this view adds to `git-safe-config.ts`'s {@link readSafeConfig} —
@@ -254,7 +217,8 @@ export async function openRepository(
  * worked there. A worktree an agent nests INSIDE a task worktree is that
  * agent's, and stays. A tool that owns its worktrees records them at creation;
  * one an agent made with a plain `git worktree add` leaves no record, so being
- * made during the thread is what stands in for it.
+ * made during the thread is what stands in for it. They come oldest first, so
+ * the folder a branch was made in is the one its commits are counted in.
  */
 export async function readLinkedWorktrees(
   dir: string,
@@ -281,8 +245,16 @@ export async function readLinkedWorktrees(
   if (createdAfterMs === undefined) {
     return listed;
   }
-  const made = await Promise.all(listed.map(worktreeMadeAt));
-  return listed.filter((_, at) => (made[at] ?? -1) >= createdAfterMs);
+  const made = await Promise.all(
+    listed.map(async (path) => ({
+      path,
+      at: (await worktreeMadeAt(path)) ?? -1,
+    })),
+  );
+  return made
+    .filter(({ at }) => at >= createdAfterMs)
+    .sort((a, b) => a.at - b.at)
+    .map(({ path }) => path);
 }
 
 /** What narrows {@link readLinkedWorktrees} to one thread's candidates. */
@@ -354,155 +326,6 @@ function statusOf(letter: string): GitChange['status'] {
     default:
       return 'modified';
   }
-}
-
-/**
- * What `git diff -z --raw` lists for one changed file: its status letter, where it is now and,
- * for a rename or a copy, where it came from. `-z` leaves the paths unquoted, so a tab, a
- * quote or a newline in a name is one more character of it.
- */
-interface ChangeEntry {
-  letter: string;
-  path: string;
-  oldPath: string | null;
-}
-
-/**
- * The entries of `git diff -z --raw` (`:<modes> <shas> <status>\0<path>\0`) or
- * `-z --name-status` (`<status>\0<path>\0`); a rename or a copy carries two paths, the
- * source first.
- */
-function parseChangeList(list: string): ChangeEntry[] {
-  const fields = list.split('\0');
-  const entries: ChangeEntry[] = [];
-  for (let at = 0; at < fields.length;) {
-    const head = fields[at++]!;
-    if (head === '') {
-      continue;
-    }
-    const letter = head.slice(head.lastIndexOf(' ') + 1);
-    const moved = letter.startsWith('R') || letter.startsWith('C');
-    const oldPath = moved ? (fields[at++] ?? '') : null;
-    const path = fields[at++] ?? '';
-    if (path !== '') {
-      entries.push({ letter, path, oldPath });
-    }
-  }
-  return entries;
-}
-
-const NAMED_ESCAPES = 'abtnvfr';
-
-/** One character as git escapes it inside a quoted name, or null when it prints as it is. */
-function escapedName(char: string): string | null {
-  if (char === '"' || char === '\\') {
-    return `\\${char}`;
-  }
-  const code = char.charCodeAt(0);
-  if (code >= 7 && code <= 13) {
-    return `\\${NAMED_ESCAPES[code - 7]}`;
-  }
-  if (code < 0x20 || code === 0x7f) {
-    return `\\${code.toString(8).padStart(3, '0')}`;
-  }
-  return null;
-}
-
-/**
- * A path as git prints it in a patch header with `core.quotePath` off: between double quotes,
- * with a backslash escape for each quote, backslash and control character, when it holds one.
- */
-function quotedName(name: string): string {
-  let escaped = '';
-  let quote = false;
-  for (const char of name) {
-    const escape = escapedName(char);
-    escaped += escape ?? char;
-    quote ||= escape !== null;
-  }
-  return quote ? `"${escaped}"` : escaped;
-}
-
-/** The header line git prints before an entry's diff, built from its real paths. */
-function patchHeaderOf(entry: ChangeEntry): string {
-  return `diff --git ${quotedName(`a/${entry.oldPath ?? entry.path}`)} ${quotedName(`b/${entry.path}`)}`;
-}
-
-/**
- * Split one unified diff into its per-file bodies, keyed by each body's own header line.
- *
- * The whole diff is taken in ONE call and cut up here rather than asked for a
- * file at a time: a branch's worth of work is hundreds of files, and that many
- * subprocesses is the difference between a view that opens and one that hangs.
- *
- * A body starts at a line that begins `diff --git ` and nowhere else: every line of a
- * hunk starts with a space, `+`, `-` or a backslash. The path is NOT read back from that
- * line, since a quoted name and an unquoted one holding a space cannot be told apart
- * there; the entry's own header is built instead ({@link patchHeaderOf}) and looked up.
- */
-function splitPatch(patch: string): Map<string, string> {
-  const bodies = new Map<string, string>();
-  const marker = '\ndiff --git ';
-  const text = `\n${patch}`;
-  let start = text.indexOf(marker);
-  while (start !== -1) {
-    const next = text.indexOf(marker, start + 1);
-    const body = text.slice(start + 1, next === -1 ? undefined : next);
-    const eol = body.indexOf('\n');
-    bodies.set(eol === -1 ? body : body.slice(0, eol), body);
-    start = next;
-  }
-  return bodies;
-}
-
-/**
- * How many lines one file's diff adds and removes.
- *
- * Counted from the BODY rather than asked of `git diff --numstat`, and that is a
- * choice with two reasons rather than a shortcut. The body is already in hand
- * for every file — `parseRawDiff` pairs it with its entry — so this
- * costs no fourth subprocess. And numstat renders a RENAME as
- * `old.txt => new.txt` (or the `dir/{a => b}.txt` brace form), which would have
- * to be parsed back into the single path `--name-status` reports before the two
- * lists could be joined at all; counting sidesteps a match that has a wrong
- * answer available.
- *
- * It must be given the RAW body, never {@link boundedDiff}'s: that one truncates
- * at {@link MAX_DIFF_LINES}, so a capped file would report the count of the part
- * that survived and quietly under-state a large change — the figure a reader
- * most wants to be true.
- *
- * A missing body answers null, which is "not measured" rather than zero. So does a BINARY
- * one: git writes `Binary files a/x and b/x differ` (or a `GIT binary patch`) and no hunk,
- * and counting that as `+0 −0` would be a confident figure about a file that certainly
- * changed. A body with no hunk and no such line is a change of mode, a rename or an empty
- * file, which adds and removes no lines, so it counts as zero.
- *
- * Only the lines AFTER the first hunk header are content. The lines before it are the file
- * header (`---`, `+++`, mode and rename lines), and a prefix test over the whole body would
- * drop a removed `-- comment` (it reads `--- comment`) and an added `++n`.
- */
-export function countDiffLines(diff: string | null): {
-  added: number | null;
-  removed: number | null;
-} {
-  if (diff === null || /^(Binary files |GIT binary patch$)/m.test(diff)) {
-    return { added: null, removed: null };
-  }
-  const firstHunk = diff.search(/^@@/m);
-  if (firstHunk === -1) {
-    return { added: 0, removed: 0 };
-  }
-  let added = 0;
-  let removed = 0;
-  for (const line of diff.slice(firstHunk).split('\n')) {
-    if (line.startsWith('+')) {
-      added += 1;
-    } else if (line.startsWith('-')) {
-      removed += 1;
-    }
-  }
-  return { added, removed };
 }
 
 /** The full sha of the commit `ref` names, or null when it names none. */
@@ -592,6 +415,7 @@ async function detachedHeadIsOnPullRequest(
   dir: string,
   { headRefName, headRefOid, baseRefName }: ChangesPullRequest,
   config: readonly string[],
+  at = 'HEAD',
 ): Promise<boolean> {
   const ancestry = (older: string, newer: string): Promise<number | null> =>
     gitExitCode(dir, ['merge-base', '--is-ancestor', older, newer], config);
@@ -600,20 +424,17 @@ async function detachedHeadIsOnPullRequest(
     ...(headRefOid === undefined ? [] : [headRefOid]),
   ];
   for (const tip of tips) {
-    if (
-      (await ancestry('HEAD', tip)) === 0 ||
-      (await ancestry(tip, 'HEAD')) === 0
-    ) {
+    if ((await ancestry(at, tip)) === 0 || (await ancestry(tip, at)) === 0) {
       const base = `refs/remotes/origin/${baseRefName}`;
-      return (await ancestry('HEAD', base)) === EXIT_NO;
+      return (await ancestry(at, base)) === EXIT_NO;
     }
   }
   return false;
 }
 
 /**
- * The pull request a folder is on, among those of its own repository: the one
- * whose head branch it has checked out, else one whose head commit it sits at.
+ * The open pull request a folder is on, among those of its own repository: the
+ * one whose head branch it has checked out, else one whose head commit it sits at.
  *
  * A DETACHED folder also counts at a commit behind or past that head, since a
  * review worktree stays behind when the branch moves on and takes commits of its
@@ -625,13 +446,10 @@ async function folderPullRequest(
   pullRequests: readonly ChangesPullRequest[],
   config: readonly string[],
 ): Promise<ChangesPullRequest | null> {
-  if (pullRequests.length === 0) {
+  const own = pullRequests.filter(({ state }) => (state ?? 'open') === 'open');
+  if (own.length === 0) {
     return null;
   }
-  const origin = await originRepository(dir, config);
-  const own = pullRequests.filter(
-    ({ repository }) => repository.toLowerCase() === origin,
-  );
   const reading = await git(
     dir,
     ['rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD'],
@@ -650,6 +468,233 @@ async function folderPullRequest(
     }
   }
   return null;
+}
+
+/** One of the thread's folders, as `git worktree list` names where it stands. */
+interface ThreadFolder {
+  path: string;
+  head: string | null;
+  branch: string | null;
+}
+
+async function threadFolders(
+  dir: string,
+  paths: readonly string[],
+  config: readonly string[],
+): Promise<ThreadFolder[]> {
+  if (paths.length < 2) {
+    return [];
+  }
+  const entries =
+    (await readWorktreeEntries((args) => git(dir, args, config))) ?? [];
+  const entryAt = (path: string): WorktreeEntry | undefined =>
+    entries.find((entry) => entry.path === path);
+  return Promise.all(
+    paths.map(async (path) => {
+      // The thread's own folder may lie inside its checkout or behind a link.
+      const entry =
+        entryAt(path) ??
+        entryAt(
+          (await git(path, ['rev-parse', '--show-toplevel'], config))?.replace(
+            /\n$/,
+            '',
+          ) ?? '',
+        );
+      return { path, head: entry?.head ?? null, branch: entry?.branch ?? null };
+    }),
+  );
+}
+
+/**
+ * Whether `dir` is the folder its pull request is read from: the one with its
+ * branch checked out, else the first of the thread's folders standing on it.
+ * Every other one is a copy, such as a reviewer's.
+ */
+async function holdsPullRequest(
+  dir: string,
+  pullRequest: ChangesPullRequest,
+  folders: readonly ThreadFolder[],
+  config: readonly string[],
+): Promise<boolean> {
+  const branch = `refs/heads/${pullRequest.headRefName}`;
+  const at = folders.findIndex(({ path }) => path === dir);
+  if (folders.some((folder) => folder.branch === branch)) {
+    return folders[at]?.branch === branch;
+  }
+  for (const earlier of folders.slice(0, Math.max(at, 0))) {
+    if (
+      earlier.head !== null &&
+      (earlier.head === pullRequest.headRefOid ||
+        (earlier.branch === null &&
+          (await detachedHeadIsOnPullRequest(
+            dir,
+            pullRequest,
+            config,
+            earlier.head,
+          ))))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const OTHER_WORK = 'this chat’s other work';
+
+/** Commits counted somewhere else in the thread, and what they are called there. */
+interface CountedCommit {
+  sha: string;
+  ref: string;
+}
+
+/**
+ * The heads whose commits a folder does not count again: every pull request of
+ * the thread, merged ones too, the folders pull requests are read from, and the
+ * folders read before it. The thread's own folder is passed over once it left
+ * the start, since only what is uncommitted there is counted.
+ */
+async function countedElsewhere(
+  dir: string,
+  sha: string,
+  pullRequests: readonly ChangesPullRequest[],
+  folders: readonly ThreadFolder[],
+  config: readonly string[],
+): Promise<CountedCommit[]> {
+  const heads = pullRequests.flatMap(({ headRefOid, headRefName }) =>
+    headRefOid === undefined ? [] : [{ sha: headRefOid, ref: headRefName }],
+  );
+  const remotes = new Map(
+    pullRequests.map(({ headRefName }) => [
+      `refs/remotes/origin/${headRefName}`,
+      headRefName,
+    ]),
+  );
+  const [known, fetched] = await Promise.all([
+    heads.length === 0
+      ? null
+      : git(
+          dir,
+          [
+            'rev-list',
+            '--no-walk',
+            '--ignore-missing',
+            ...heads.map((head) => head.sha),
+          ],
+          config,
+        ),
+    remotes.size === 0
+      ? null
+      : git(
+          dir,
+          [
+            'for-each-ref',
+            '--format=%(objectname) %(refname)',
+            ...remotes.keys(),
+          ],
+          config,
+        ),
+  ]);
+  const present = new Set(known?.split('\n') ?? []);
+  const counted = heads.filter((head) => present.has(head.sha));
+  for (const line of fetched?.split('\n') ?? []) {
+    const ref = remotes.get(line.slice(line.indexOf(' ') + 1));
+    if (ref !== undefined) {
+      counted.push({ sha: line.slice(0, line.indexOf(' ')), ref });
+    }
+  }
+  const at = folders.findIndex(({ path }) => path === dir);
+  const open = new Set(
+    pullRequests
+      .filter(({ state }) => (state ?? 'open') === 'open')
+      .map(({ headRefName }) => `refs/heads/${headRefName}`),
+  );
+  for (const [index, folder] of folders.entries()) {
+    if (
+      folder.head === null ||
+      index === at ||
+      (index > at && !open.has(folder.branch ?? ''))
+    ) {
+      continue;
+    }
+    const left =
+      index === 0 &&
+      (await gitExitCode(
+        dir,
+        ['merge-base', '--is-ancestor', sha, folder.head],
+        config,
+      )) !== 0;
+    if (!left) {
+      counted.push({ sha: folder.head, ref: basename(folder.path) });
+    }
+  }
+  return counted;
+}
+
+/**
+ * The newest commit HEAD shares with the default remote branch or with work
+ * counted elsewhere, when it lies past `start`: a commit is counted once in the
+ * thread, however many folders have it. A merge can leave several such commits;
+ * the default branch's is taken then, since the rest reached it squashed.
+ */
+async function sharedBaseSince(
+  dir: string,
+  start: string,
+  counted: readonly CountedCommit[],
+  config: readonly string[],
+): Promise<GitUpstreamBase | null> {
+  const remote = await defaultRemoteBranch(dir, config);
+  const shared = await git(
+    dir,
+    [
+      'merge-base',
+      '--all',
+      'HEAD',
+      start,
+      ...(remote === null ? [] : [remote]),
+      ...new Set(counted.map(({ sha }) => sha)),
+    ],
+    config,
+  );
+  const bases = shared?.split('\n').filter((line) => line !== '') ?? [];
+  if (bases.includes(start)) {
+    return null;
+  }
+  const holds = async (older: string, newer: string): Promise<boolean> =>
+    (await gitExitCode(
+      dir,
+      ['merge-base', '--is-ancestor', older, newer],
+      config,
+    )) === 0;
+  const past: string[] = [];
+  for (const base of bases) {
+    if (!(await holds(start, base))) {
+      continue;
+    }
+    if (remote !== null && (await holds(base, remote))) {
+      return { sha: base, ref: await shortRef(dir, remote, config) };
+    }
+    past.push(base);
+  }
+  const [base] = past;
+  if (base === undefined) {
+    return null;
+  }
+  return {
+    sha: base,
+    ref: counted.find(({ sha }) => sha === base)?.ref ?? OTHER_WORK,
+  };
+}
+
+/** `origin/HEAD` as the branch it points at, which is the word a reader knows. */
+async function shortRef(
+  dir: string,
+  remote: string,
+  config: readonly string[],
+): Promise<string> {
+  const name = (
+    await git(dir, ['rev-parse', '--abbrev-ref', remote], config)
+  )?.trim();
+  return name || remote.replace(/^refs\/remotes\//, '');
 }
 
 /** The remote ref of the base branch of a folder's pull request, when fetched. */
@@ -731,15 +776,7 @@ async function baseSharedWith(
   if (!pastStart) {
     return null;
   }
-  // `origin/HEAD` names the branch it points at (`origin/master`), which is the
-  // word a reader recognises; a ref that will not abbreviate keeps its own.
-  const name = (
-    await git(dir, ['rev-parse', '--abbrev-ref', remote], config)
-  )?.trim();
-  return {
-    sha: shared,
-    ref: name || remote.replace(/^refs\/remotes\//, ''),
-  };
+  return { sha: shared, ref: await shortRef(dir, remote, config) };
 }
 
 /**
@@ -764,86 +801,164 @@ async function baseSharedWith(
  * and a file it never added (a log, a build output) is not, so none is listed.
  * When it does not descend from `sha` (cut from `origin/main` while the chat sat
  * on unpushed commits) it is measured from where the two histories meet, not
- * reduced to what is uncommitted. `pullRequests` are the thread's open ones; see
- * `upstreamBaseSince`.
+ * reduced to what is uncommitted. `pullRequests` are the thread's; see
+ * `upstreamBaseSince`. `folders` are all of the thread's folders, its own first,
+ * so that a commit several of them hold is counted in one ({@link countedElsewhere}).
  *
- * At most {@link FOLDER_READS_AT_ONCE} folders are read at once, whoever asks:
- * a thread with a dozen work folders asks for all of them together, and each
- * read walks its whole tree.
+ * The files come without their text, which {@link readChangeTexts} gives for the
+ * ones drawn. At most {@link FOLDER_READS_AT_ONCE} folders are read at once,
+ * whoever asks: a thread with a dozen work folders asks for all of them
+ * together, and each read walks its whole tree.
  */
 export function readChangesSince(
   dir: string,
   sha: string,
   workFolder = false,
   pullRequests: readonly ChangesPullRequest[] = [],
+  folders: readonly string[] = [],
 ): Promise<GitChanges> {
-  return folderReads(() => readChanges(dir, sha, workFolder, pullRequests));
+  return folderReads(() =>
+    readChanges(dir, sha, workFolder, pullRequests, folders),
+  );
 }
 
 const FOLDER_READS_AT_ONCE = 2;
 const folderReads = createLimit(FOLDER_READS_AT_ONCE);
 
-async function readChanges(
+const GIT_FAILED = 'git could not read this folder’s changes.';
+
+/** What a folder's changes are measured against. */
+interface FolderBase {
+  base: string;
+  upstreamBase: GitUpstreamBase | null;
+  movedOffStart: boolean;
+  /** The open pull request the folder is read for. */
+  pullRequest: ChangesPullRequest | null;
+}
+
+async function folderBase(
   dir: string,
   sha: string,
   workFolder: boolean,
   pullRequests: readonly ChangesPullRequest[],
-): Promise<GitChanges> {
-  const unreadable = (unavailableReason: string): GitChanges => ({
-    changes: [],
-    truncated: false,
-    unavailableReason,
-    movedOffStart: false,
-    upstreamBase: null,
-    baseSha: null,
-    pullRequest: null,
-  });
-  const repository = await openRepository(dir);
-  if (repository === 'unsafe') {
-    return unreadable('git could not read this folder’s changes.');
-  }
-  if (repository === 'not-repo') {
-    return unreadable('Not a git repository.');
-  }
-  const { config } = repository;
+  folders: readonly string[],
+  config: readonly string[],
+): Promise<FolderBase | { unavailableReason: string; failed?: true }> {
   // Asked BEFORE the diff, because the sentence differs and the difference
   // matters: a commit git cannot resolve is a rewritten history (a rebase, a
   // reset, a re-cloned checkout), where an empty diff would read as "nothing has
   // changed" about a tree that may have changed entirely.
   const relation = await baseRelation(dir, sha, config);
   if (relation === null) {
-    return unreadable('git could not read this folder’s changes.');
+    return { unavailableReason: GIT_FAILED, failed: true };
   }
   if (relation === 'missing') {
-    return unreadable(
-      'The commit this chat started at is no longer in this checkout — its history was rewritten or the folder was replaced.',
-    );
+    return {
+      unavailableReason:
+        'The commit this chat started at is no longer in this checkout — its history was rewritten or the folder was replaced.',
+    };
   }
-  // Whether the checkout still DESCENDS from that commit. When it does not — a
-  // branch switched, a pull request checked out for review — diffing the tree
-  // against the start commit lists every file that differs between two
-  // branches, none of which this chat touched: REPORTED as "500 files that were
-  // not changed at all" on a review chat that had checked out the PR it was
-  // reviewing. Measured against HEAD instead, the list is what is uncommitted
-  // NOW, and `movedOffStart` lets the view say why.
-  const descends = relation === 'descends';
-  const forkPoint =
-    !descends && workFolder
-      ? (await git(dir, ['merge-base', sha, 'HEAD'], config))?.trim() || null
-      : null;
-  // A checkout that PULLED still descends — see `upstreamBaseSince`. A work
-  // folder cut from a freshly fetched remote branch is past its fork point the
-  // same way, so what upstream gained since is left out of it too.
-  const onPullRequest =
-    descends || forkPoint !== null
-      ? await folderPullRequest(dir, pullRequests, config)
-      : null;
-  const upstreamBase = descends
-    ? await upstreamBaseSince(dir, sha, config, onPullRequest)
-    : forkPoint !== null
-      ? await upstreamBaseSince(dir, forkPoint, config, onPullRequest)
-      : null;
-  const base = upstreamBase?.sha ?? (descends ? sha : (forkPoint ?? 'HEAD'));
+  // A checkout that no longer DESCENDS from the start — a branch switched, a
+  // pull request checked out for review — would list every file the two
+  // branches differ in, none of which this chat touched. Measured against HEAD
+  // instead, the list is what is uncommitted now, and `movedOffStart` says why.
+  const start =
+    relation === 'descends'
+      ? sha
+      : workFolder
+        ? (await git(dir, ['merge-base', sha, 'HEAD'], config))?.trim() || null
+        : null;
+  if (start === null) {
+    return {
+      base: 'HEAD',
+      upstreamBase: null,
+      movedOffStart: true,
+      pullRequest: null,
+    };
+  }
+  const origin =
+    pullRequests.length === 0 ? null : await originRepository(dir, config);
+  const own = pullRequests.filter(
+    ({ repository }) => repository.toLowerCase() === origin,
+  );
+  const [on, held] = await Promise.all([
+    folderPullRequest(dir, own, config),
+    threadFolders(dir, folders, config),
+  ]);
+  const pullRequest =
+    on !== null && (await holdsPullRequest(dir, on, held, config)) ? on : null;
+  const upstreamBase =
+    pullRequest === null
+      ? await sharedBaseSince(
+          dir,
+          start,
+          await countedElsewhere(dir, sha, own, held, config),
+          config,
+        )
+      : await upstreamBaseSince(dir, start, config, pullRequest);
+  return {
+    base: upstreamBase?.sha ?? start,
+    upstreamBase,
+    movedOffStart: false,
+    pullRequest,
+  };
+}
+
+/** The commit a folder's own work starts from, for listing its commits; null when it cannot be told. */
+export async function readChangesBase(
+  dir: string,
+  sha: string,
+): Promise<string | null> {
+  const repository = await openRepository(dir);
+  if (typeof repository === 'string') {
+    return null;
+  }
+  const { config } = repository;
+  const measured = await folderBase(dir, sha, true, [], [], config);
+  return 'base' in measured ? commitOf(dir, measured.base, config) : null;
+}
+
+async function readChanges(
+  dir: string,
+  sha: string,
+  workFolder: boolean,
+  pullRequests: readonly ChangesPullRequest[],
+  folders: readonly string[],
+): Promise<GitChanges> {
+  const unreadable = (
+    why: Pick<GitChanges, 'unavailableReason' | 'failed'>,
+  ): GitChanges => ({
+    changes: [],
+    truncated: false,
+    movedOffStart: false,
+    upstreamBase: null,
+    baseSha: null,
+    pullRequest: null,
+    ...why,
+  });
+  const repository = await openRepository(dir);
+  if (repository === 'unsafe') {
+    return unreadable({
+      unavailableReason: GIT_FAILED,
+      ...((await exists(dir)) ? { failed: true } : {}),
+    });
+  }
+  if (repository === 'not-repo') {
+    return unreadable({ unavailableReason: 'Not a git repository.' });
+  }
+  const { config } = repository;
+  const measured = await folderBase(
+    dir,
+    sha,
+    workFolder,
+    pullRequests,
+    folders,
+    config,
+  );
+  if ('unavailableReason' in measured) {
+    return unreadable(measured);
+  }
+  const { base, upstreamBase, movedOffStart, pullRequest } = measured;
 
   // Both halves must speak the SAME path language over the SAME scope, and by
   // default they do not: `diff` reports repo-root-relative paths for the whole
@@ -860,106 +975,222 @@ async function readChanges(
     commitOf(dir, base, config),
   ]);
   if (tracked === null || untracked === null) {
-    return {
-      changes: [],
-      truncated: false,
-      unavailableReason: 'git could not read this folder’s changes.',
-      movedOffStart: false,
-      upstreamBase: null,
-      baseSha: null,
-      pullRequest: null,
-    };
+    return unreadable({ unavailableReason: GIT_FAILED, failed: true });
   }
 
-  const changes: GitChange[] = [];
-  for (const { letter, path, oldPath, body } of tracked) {
-    changes.push({
+  const listed: (Omit<GitChange, 'hash'> & { hash: string | null })[] =
+    tracked.map(({ letter, path, oldPath, figures }) => ({
       path,
       status: statusOf(letter),
       oldPath,
-      diff: boundedDiff(body),
-      // From the RAW body, ahead of the cap — see `countDiffLines`.
-      ...countDiffLines(body),
-    });
-  }
+      added: figures?.added ?? null,
+      removed: figures?.removed ?? null,
+      hash: figures?.hash ?? null,
+      lines: figures?.lines ?? 0,
+    }));
 
   // Every path is repo-root-relative now, so the bodies must be read FROM the
   // repo root — `dir` may be a subdirectory of it.
   const { root } = repository;
-  // In PARALLEL: each is an independent process spawn, and serialised they add a
-  // fixed stall to every open of this view — the same reason the three reads
-  // above share one `Promise.all`, and the one `splitPatch` gives for taking the
-  // tracked diff in a single call.
-  const [bodyList, lineCounts] = await Promise.all([
+  const [texts, lineCounts] = await Promise.all([
     Promise.all(
       untracked
-        .slice(0, MAX_UNTRACKED_BODIES)
-        .map((path): Promise<string | null> =>
-          // `--no-index` against the empty device is the read-only way to
-          // render a new file as an addition; `git add -N` would do it by
-          // writing to the user's index, which this view may not do.
-          // Under the same config: a new file matching a `.gitattributes`
-          // filter line runs that filter here too — measured.
-          git(
-            root,
-            ['diff', ...SAFE_DIFF, '--no-index', '--', '/dev/null', path],
-            config,
-            true,
-          ),
-        ),
+        .slice(0, MAX_UNTRACKED_HASHED)
+        .map((path) => untrackedText(root, path, config)),
     ),
     countUntrackedLines(root, untracked, UNTRACKED_COUNT_LIMITS),
   ]);
   for (const [index, path] of untracked.entries()) {
     const added = lineCounts[index] ?? null;
-    changes.push({
+    const text = texts[index] ?? null;
+    listed.push({
       path,
       status: 'untracked',
       oldPath: null,
-      diff: boundedDiff(bodyList[index] ?? null),
       added,
       removed: added === null ? null : 0,
+      hash: text === null ? null : textHash(text),
+      lines: added ?? 0,
     });
   }
 
-  changes.sort((a, b) => a.path.localeCompare(b.path));
+  listed.sort((a, b) => a.path.localeCompare(b.path));
   return {
     changes: await mapLimited(
-      changes.slice(0, MAX_CHANGES),
+      listed.slice(0, MAX_FOLDER_CHANGES),
       UNTRACKED_READ_CONCURRENCY,
-      (change) => withFileStamp(root, change),
+      async ({ hash, ...change }): Promise<GitChange> => ({
+        ...change,
+        hash: hash ?? textHash(await fileStamp(join(root, change.path))),
+      }),
     ),
-    truncated: changes.length > MAX_CHANGES,
+    truncated: listed.length > MAX_FOLDER_CHANGES,
     unavailableReason: null,
-    movedOffStart: !descends && forkPoint === null,
+    movedOffStart,
     upstreamBase,
     baseSha,
     pullRequest:
-      onPullRequest === null
+      pullRequest === null
         ? null
         : {
-            repository: onPullRequest.repository,
-            headRefName: onPullRequest.headRefName,
+            repository: pullRequest.repository,
+            headRefName: pullRequest.headRefName,
           },
   };
 }
 
-async function withFileStamp(
-  root: string,
-  change: GitChange,
-): Promise<GitChange> {
-  if (change.diff !== null) {
-    return change;
-  }
+async function exists(path: string): Promise<boolean> {
+  return lstat(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** What tells a file whose text was not read apart from itself changed: its size and time. */
+async function fileStamp(path: string): Promise<string> {
   try {
-    const { size, mtimeMs } = await lstat(join(root, change.path));
-    return { ...change, stamp: `${size}:${mtimeMs}` };
+    const { size, mtimeMs } = await lstat(path);
+    return `${size}:${mtimeMs}`;
   } catch {
-    return change;
+    return '';
   }
 }
 
-const TRACKED_DIFF = ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES];
+/**
+ * A new file as an addition. `--no-index` against the empty device renders it
+ * without `git add -N`, which would write to the user's index.
+ */
+async function untrackedText(
+  root: string,
+  path: string,
+  config: readonly string[],
+): Promise<string | null> {
+  return boundedDiff(
+    await git(
+      root,
+      ['diff', ...SAFE_DIFF, '--no-index', '--', '/dev/null', path],
+      config,
+      true,
+    ),
+  );
+}
+
+/**
+ * The text of some of a folder's listed files, for the ones being drawn. A new
+ * file is read only while git lists it as untracked and not ignored: the path
+ * comes from the window, a paired phone's included, and names nothing else.
+ */
+export async function readChangeTexts({
+  dir,
+  base,
+  files,
+}: ChangeTextRequest): Promise<ChangeText[]> {
+  const repository = await openRepository(dir);
+  if (typeof repository === 'string') {
+    throw new Error(GIT_FAILED);
+  }
+  const { config, root } = repository;
+  const wanted = files.filter(({ status }) => status !== 'untracked');
+  const fresh = files.flatMap(({ status, path }) =>
+    status === 'untracked' ? [path] : [],
+  );
+  const [tracked, listed] = await Promise.all([
+    wanted.length === 0
+      ? new Map<string, string>()
+      : trackedTexts(dir, base, config, wanted),
+    fresh.length === 0 ? '' : listUntrackedAmong(dir, fresh, config),
+  ]);
+  const untracked = new Set(listed.split('\0'));
+  return Promise.all(
+    files.map(async ({ status, path }) => ({
+      path,
+      status,
+      diff:
+        status !== 'untracked'
+          ? boundedDiff(tracked.get(path) ?? null)
+          : untracked.has(path)
+            ? await untrackedText(root, path, config)
+            : '',
+    })),
+  );
+}
+
+async function listUntrackedAmong(
+  dir: string,
+  paths: readonly string[],
+  config: readonly string[],
+): Promise<string> {
+  const listed = await git(
+    dir,
+    [
+      'ls-files',
+      '-z',
+      '--others',
+      '--exclude-standard',
+      '--full-name',
+      '--',
+      ...paths.map(literalPath),
+    ],
+    config,
+  );
+  if (listed === null) {
+    throw new Error(GIT_FAILED);
+  }
+  return listed;
+}
+
+const literalPath = (path: string): string => `:(top,literal)${path}`;
+
+/** Texts by path; a file whose text alone is too much for one call, or that git refuses, is missing. */
+async function trackedTexts(
+  dir: string,
+  base: string,
+  config: readonly string[],
+  files: ChangeTextRequest['files'],
+): Promise<Map<string, string>> {
+  const paths = files.flatMap(({ path, oldPath }) =>
+    oldPath === null ? [path] : [path, oldPath],
+  );
+  try {
+    const { stdout } = await execFileAsync(
+      'git',
+      [...config, ...patchArgs(base), '--', ...paths.map(literalPath)],
+      {
+        cwd: dir,
+        env: gitReadEnv(),
+        timeout: DIFF_TIMEOUT_MS,
+        maxBuffer: DIFF_MAX_BYTES,
+      },
+    );
+    const read = new Map(
+      parseRawDiff(stdout).flatMap(({ path, body }) =>
+        body === null ? [] : [[path, body] as const],
+      ),
+    );
+    return new Map(files.map(({ path }) => [path, read.get(path) ?? '']));
+  } catch (error) {
+    if (timedOut(error)) {
+      throw new Error(GIT_FAILED, { cause: error });
+    }
+  }
+  if (files.length === 1) {
+    return new Map();
+  }
+  const middle = Math.ceil(files.length / 2);
+  return new Map([
+    ...(await trackedTexts(dir, base, config, files.slice(0, middle))),
+    ...(await trackedTexts(dir, base, config, files.slice(middle))),
+  ]);
+}
+
+function timedOut(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    'killed' in error &&
+    error.killed === true &&
+    !('code' in error && error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+  );
+}
 
 /**
  * The prefixes the headers are matched against ({@link patchHeaderOf}), asked for rather than
@@ -968,162 +1199,55 @@ const TRACKED_DIFF = ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES];
  */
 const PATCH_PREFIXES = ['--src-prefix=a/', '--dst-prefix=b/'];
 
-type TrackedChange = ChangeEntry & { body: string | null };
+const TRACKED_DIFF = ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES];
 
-/** Whether a git call failed because its output passed {@link DIFF_MAX_BYTES}. */
-function overflowed(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
-  );
-}
+const patchArgs = (base: string): string[] => [
+  ...TRACKED_DIFF,
+  '-z',
+  '--raw',
+  '-p',
+  ...PATCH_PREFIXES,
+  base,
+];
 
-/** The raw list and the patch of `base` against the tree, whole or of `only` some files. */
-async function trackedPatch(
-  dir: string,
-  base: string,
-  config: readonly string[],
-  only: readonly ChangeEntry[] = [],
-  timeout = DIFF_TIMEOUT_MS,
-): Promise<string | 'too-large' | null> {
-  const paths = only.flatMap(({ path, oldPath }) => [
-    `:(top,literal)${path}`,
-    ...(oldPath === null ? [] : [`:(top,literal)${oldPath}`]),
-  ]);
-  try {
-    const { stdout } = await execFileAsync(
-      'git',
-      [
-        ...config,
-        ...TRACKED_DIFF,
-        '-z',
-        '--raw',
-        '-p',
-        ...PATCH_PREFIXES,
-        base,
-        ...(paths.length === 0 ? [] : ['--', ...paths]),
-      ],
-      { cwd: dir, env: gitReadEnv(), timeout, maxBuffer: DIFF_MAX_BYTES },
-    );
-    return stdout;
-  } catch (error) {
-    return overflowed(error) ? 'too-large' : null;
-  }
-}
-
-/** How long finding the files too large to read may take, over every call it makes. */
-const SPLIT_BUDGET_MS = 20_000;
+type TrackedChange = ChangeEntry & { figures: DiffFigures | null };
 
 /**
- * The bodies of `entries` when all of them together are too much for one call:
- * halves are read apart until the file that overflows stands alone and goes
- * without its body. Halving finds a file whose size is in one long line, which a
- * count of lines would not.
- */
-async function bodiesInParts(
-  dir: string,
-  base: string,
-  config: readonly string[],
-  entries: readonly ChangeEntry[],
-  deadline: number,
-): Promise<TrackedChange[]> {
-  const without = (): TrackedChange[] =>
-    entries.map((entry) => ({ ...entry, body: null }));
-  const left = deadline - Date.now();
-  if (entries.length === 0 || left <= 0) {
-    return without();
-  }
-  const patch = await trackedPatch(dir, base, config, entries, left);
-  if (patch === null || (patch === 'too-large' && entries.length === 1)) {
-    return without();
-  }
-  if (patch !== 'too-large') {
-    const read = new Map(
-      parseRawDiff(patch).map((change) => [change.path, change.body]),
-    );
-    return entries.map((entry) => ({
-      ...entry,
-      body: read.get(entry.path) ?? null,
-    }));
-  }
-  const middle = Math.ceil(entries.length / 2);
-  return [
-    ...(await bodiesInParts(
-      dir,
-      base,
-      config,
-      entries.slice(0, middle),
-      deadline,
-    )),
-    ...(await bodiesInParts(
-      dir,
-      base,
-      config,
-      entries.slice(middle),
-      deadline,
-    )),
-  ];
-}
-
-/**
- * The tracked half of a folder's changes against `base`, from ONE `git diff`:
- * it walks the whole tree, so asking once for the names and again for the
- * bodies read the folder twice.
- *
- * When that call fails the names are asked for alone, and null means even that
- * failed. When it failed for being too large, the files that fit are then read
- * in parts ({@link bodiesInParts}); only the files the list shows are, since
- * the rest are cut from it anyway.
+ * The files `base` and the tree differ in, from one `git diff` read as it
+ * arrives. A diff git cannot produce, such as over a text a partial clone never
+ * downloaded, leaves the names alone; null when it did not answer in time or has
+ * no names either.
  */
 async function readTrackedChanges(
   dir: string,
   base: string,
   config: readonly string[],
 ): Promise<TrackedChange[] | null> {
-  const whole = await trackedPatch(dir, base, config);
-  if (whole !== null && whole !== 'too-large') {
-    return parseRawDiff(whole);
+  const figures = new PatchFigures();
+  const ended = await new Promise<'read' | 'refused' | 'cut-off'>((resolve) => {
+    const child = spawn('git', [...config, ...patchArgs(base)], {
+      cwd: dir,
+      env: gitReadEnv(),
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: DIFF_TIMEOUT_MS,
+    });
+    child.stdout.on('data', (chunk: Buffer) => figures.push(chunk));
+    child.once('error', () => resolve('cut-off'));
+    child.once('close', (code) =>
+      resolve(code === 0 ? 'read' : code === null ? 'cut-off' : 'refused'),
+    );
+  });
+  if (ended !== 'refused') {
+    return ended === 'read' ? figures.end() : null;
   }
   const names = await git(
     dir,
     [...TRACKED_DIFF, '-z', '--name-status', base],
     config,
   );
-  if (names === null) {
-    return null;
-  }
-  const entries = parseChangeList(names);
-  if (whole === null) {
-    return entries.map((entry) => ({ ...entry, body: null }));
-  }
-  entries.sort((a, b) => a.path.localeCompare(b.path));
-  return [
-    ...(await bodiesInParts(
-      dir,
-      base,
-      config,
-      entries.slice(0, MAX_CHANGES),
-      Date.now() + SPLIT_BUDGET_MS,
-    )),
-    ...entries.slice(MAX_CHANGES).map((entry) => ({ ...entry, body: null })),
-  ];
-}
-
-/**
- * `-z --raw -p` prints one record per file, a second NUL, then the patch (its lines still end
- * in newlines and its headers still quote a name that needs it). Each entry takes the body
- * whose header is its own; one with none, or whose header differs from the one built for it,
- * has no body, which reads as "not measured" and never as another file's lines.
- */
-function parseRawDiff(output: string): TrackedChange[] {
-  const boundary = output.indexOf('\0\0');
-  const bodies = splitPatch(boundary === -1 ? '' : output.slice(boundary + 2));
-  const list = boundary === -1 ? output : output.slice(0, boundary);
-  return parseChangeList(list).map((entry) => ({
-    ...entry,
-    body: bodies.get(patchHeaderOf(entry)) ?? null,
-  }));
+  return names === null
+    ? null
+    : parseChangeList(names).map((entry) => ({ ...entry, figures: null }));
 }
 
 /**

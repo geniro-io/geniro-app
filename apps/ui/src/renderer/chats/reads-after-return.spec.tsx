@@ -127,8 +127,8 @@ const READS: Record<string, () => boolean> = {
       .folders.length === 1,
   'the repository of its worktree': () => useWorktreeOrigin('/tree') !== null,
   'its changes': () => {
-    const { summary, error } = useChatChanges('/repo', 'abc');
-    return summary !== null && error === null;
+    const { settled, error } = useChatChanges('/repo', 'abc');
+    return settled && error === null;
   },
   'its pull requests': () =>
     useThreadPullRequests(RUNS).byKey.get('acme/app#7')?.pullRequest?.title ===

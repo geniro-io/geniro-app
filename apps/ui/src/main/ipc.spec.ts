@@ -1401,14 +1401,22 @@ describe('registerIpc getChangesSince', () => {
       baseRefName: 'feature/stack',
     };
 
-    await handler(IPC.getChangesSince)({}, '/repo', sha, true, [
-      { ...pullRequest, baseRefName: '--upload-pack=x' },
-      pullRequest,
-    ]);
+    await handler(IPC.getChangesSince)(
+      {},
+      '/repo',
+      sha,
+      true,
+      [{ ...pullRequest, baseRefName: '--upload-pack=x' }, pullRequest],
+      ['/repo', '/repo-work'],
+    );
 
-    expect(mocks.readChangesSince).toHaveBeenCalledWith('/repo', sha, true, [
-      pullRequest,
-    ]);
+    expect(mocks.readChangesSince).toHaveBeenCalledWith(
+      '/repo',
+      sha,
+      true,
+      [pullRequest],
+      ['/repo', '/repo-work'],
+    );
   });
 });
 

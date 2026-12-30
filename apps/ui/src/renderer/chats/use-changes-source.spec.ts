@@ -41,7 +41,7 @@ function info(
   return {
     number,
     title: `PR ${number}`,
-    state: 'merged',
+    state: 'open',
     isDraft: false,
     headRefName: `feat/${number}`,
     isCrossRepository: false,
@@ -119,7 +119,7 @@ describe('changesPlanOf', () => {
         ],
         pullRequests: [one, second],
         byKey: answers([
-          [one, { pullRequest: info(1, { state: 'open' }) }],
+          [one, { pullRequest: info(1) }],
           [second, { pullRequest: info(2) }],
         ]),
       }),
@@ -196,7 +196,7 @@ describe('changesPlanOf', () => {
             pullRequest: { repository: 'acme/web', headRefName: 'feat/1' },
           }),
         ],
-        byKey: answers([[one, { pullRequest: info(1, { state: 'open' }) }]]),
+        byKey: answers([[one, { pullRequest: info(1) }]]),
       }),
     );
 
@@ -227,7 +227,103 @@ describe('changesPlanOf', () => {
   });
 });
 
+describe('the pull requests that are over', () => {
+  const [open, merged, closed] = [row(1), row(2), row(3)];
+  const over = {
+    pullRequests: [open, merged, closed],
+    byKey: answers([
+      [open, { pullRequest: info(1) }],
+      [merged, { pullRequest: info(2, { state: 'merged' }) }],
+      [closed, { pullRequest: info(3, { state: 'closed' }) }],
+    ]),
+  };
+
+  it('stand apart, read from their host, and are not counted', () => {
+    const plan = changesPlanOf(input(over));
+
+    expect(plan.roots.map(({ key }) => key)).toEqual([
+      'pull-request:acme/web#1',
+    ]);
+    expect(plan.settled.map(({ result }) => result.ref.number)).toEqual([3, 2]);
+    expect(reading(over)).toMatchObject({
+      summary: { files: 12, added: 259, removed: 103 },
+      settled: 'Merged & closed · 2',
+      pullRequests: 1,
+      partial: false,
+    });
+  });
+
+  it('never push an open one past the cap', () => {
+    const rows = Array.from({ length: MAX_PULL_REQUEST_CHANGES + 5 }, (_, at) =>
+      row(at + 10),
+    );
+    const plan = changesPlanOf(
+      input({
+        pullRequests: [open, ...rows],
+        byKey: answers([
+          [open, { pullRequest: info(1) }],
+          ...rows.map(
+            (one): [DisplayedPullRequest, Partial<PullRequestRefResult>] => [
+              one,
+              { pullRequest: info(one.number, { state: 'merged' }) },
+            ],
+          ),
+        ]),
+      }),
+    );
+
+    expect(plan.roots).toHaveLength(1);
+    expect(plan.omitted).toBe(0);
+    expect(plan.settled).toHaveLength(rows.length);
+  });
+
+  it('leave a thread with nothing else a reading that names them', () => {
+    expect(
+      reading({
+        pullRequests: [merged],
+        byKey: answers([
+          [merged, { pullRequest: info(2, { state: 'merged' }) }],
+        ]),
+      }),
+    ).toMatchObject({ summary: null, note: null, settled: 'Merged · 1' });
+  });
+});
+
 describe('changesReadingOf', () => {
+  it('waits for every pull request’s host rather than counting the ones that answered', () => {
+    const second = row(2);
+    const whole = {
+      pullRequests: [one, second],
+      byKey: answers([
+        [one, { pullRequest: info(1) }],
+        [second, { pullRequest: info(2) }],
+      ]),
+    };
+
+    expect(
+      reading({ ...whole, byKey: answers([[one, { pullRequest: info(1) }]]) }),
+    ).toBeNull();
+    expect(reading(whole)?.summary?.files).toBe(24);
+  });
+
+  it('counts the same uncommitted change in two folders once, and its other changes apart', () => {
+    const same = { ...change('src/a.ts', 3), hash: 'x' };
+    const result = reading({
+      pullRequests: [],
+      byKey: new Map(),
+      folders: [
+        folder({ changes: [same] }),
+        folder({
+          folder: '/work/copy',
+          primary: false,
+          changes: [{ ...same }, { ...change('src/a.ts', 4), hash: 'y' }],
+        }),
+      ],
+    });
+
+    expect(result?.summary).toEqual({ files: 2, added: 7, removed: 0 });
+  });
+
   it('adds up every root the screen shows and splits the figures by root', () => {
     const second = row(2);
     const result = reading({
@@ -239,7 +335,7 @@ describe('changesReadingOf', () => {
       ],
       pullRequests: [one, second],
       byKey: answers([
-        [one, { pullRequest: info(1, { state: 'open' }) }],
+        [one, { pullRequest: info(1) }],
         [second, { pullRequest: info(2) }],
       ]),
     });

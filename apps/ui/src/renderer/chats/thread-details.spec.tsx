@@ -68,6 +68,7 @@ const CHANGED: ChangesReading = {
   partial: false,
   note: null,
   parts: [],
+  settled: null,
   pullRequests: 0,
   folders: 1,
   noun: 'file',

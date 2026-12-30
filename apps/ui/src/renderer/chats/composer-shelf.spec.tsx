@@ -93,6 +93,7 @@ function local(
     partial: false,
     note: null,
     parts: [],
+    settled: null,
     pullRequests: 0,
     folders: 1,
     noun: 'pull request',
@@ -210,6 +211,22 @@ describe('FolderChangesChip', () => {
   });
   const chipOf = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="folder-changes-chip"]')!;
+
+  it('names the merged pull requests where they are all there is, so they stay one press away', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          reading={local(
+            { files: 0, added: 0, removed: 0 },
+            { settled: 'Merged · 3' },
+          )}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.textContent).toBe('ChangesMerged · 3');
+  });
 
   it('says a cut read is a floor in its name', () => {
     const chip = chipOf(

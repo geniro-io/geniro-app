@@ -24,7 +24,7 @@ const SIDEBAR_TEST =
   "import { expect, it } from 'vitest';\n\nimport { clampWidth } from './sidebar';\n\nit('keeps the sidebar between 200 and 400 pixels', () => {\n  expect(clampWidth(120)).toBe(200);\n  expect(clampWidth(999)).toBe(400);\n});\n";
 const NOTES = 'Check the clamp at both ends before the review.\n';
 
-function git(dir: string, args: readonly string[]): string {
+export function git(dir: string, args: readonly string[]): string {
   return execFileSync('git', [...IDENTITY, ...args], {
     cwd: dir,
     encoding: 'utf8',

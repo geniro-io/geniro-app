@@ -57,11 +57,7 @@ async function commitFoldersOf(
   try {
     const named = await namedWorkFolders(chats, run.id, run.cwd, startedAtMs);
     const bases = await Promise.all(
-      named.map(
-        async (folder) =>
-          (await window.geniro.getChangesSince(folder, run.startSha, true))
-            .baseSha,
-      ),
+      named.map((folder) => window.geniro.getChangesBase(folder, run.startSha)),
     );
     return [
       own,

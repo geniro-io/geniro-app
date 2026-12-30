@@ -144,12 +144,15 @@ describe('installRemoteBridge', () => {
     ];
 
     installRemoteBridge();
-    await window.geniro.getChangesSince('/repo', sha, true, pullRequests);
+    await window.geniro.getChangesSince('/repo', sha, true, pullRequests, [
+      '/repo',
+      '/repo-work',
+    ]);
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({
       channel: IPC.getChangesSince,
-      args: ['/repo', sha, true, pullRequests],
+      args: ['/repo', sha, true, pullRequests, ['/repo', '/repo-work']],
     });
   });
 

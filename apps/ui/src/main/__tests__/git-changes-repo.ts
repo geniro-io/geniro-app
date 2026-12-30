@@ -3,7 +3,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import {
+  CHANGE_TEXTS_MAX,
+  type GitChange,
+  type GitChanges,
+} from '../../shared/contracts';
 import { shellQuote } from '../../shared/shell-quote';
+import { readChangesSince, readChangeTexts } from '../git-changes';
 
 export function makeRepoDir(): string {
   return mkdtempSync(join(tmpdir(), 'geniro-changes-'));
@@ -133,3 +139,25 @@ export async function withGitShim<T>(
     },
   );
 }
+
+/** A folder's changes with every file's text, as the review screen has them once each was drawn. */
+export async function readWithTexts(
+  ...args: Parameters<typeof readChangesSince>
+): Promise<Omit<GitChanges, 'changes'> & { changes: TextedChange[] }> {
+  const read = await readChangesSince(...args);
+  const changes: TextedChange[] = [];
+  for (let at = 0; at < read.changes.length; at += CHANGE_TEXTS_MAX) {
+    const files = read.changes.slice(at, at + CHANGE_TEXTS_MAX);
+    const texts = await readChangeTexts({
+      dir: args[0],
+      base: read.baseSha!,
+      files,
+    });
+    changes.push(
+      ...files.map((file, index) => ({ ...file, diff: texts[index]!.diff })),
+    );
+  }
+  return { ...read, changes };
+}
+
+type TextedChange = GitChange & { diff: string | null };

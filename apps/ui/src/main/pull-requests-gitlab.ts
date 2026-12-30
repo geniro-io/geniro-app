@@ -7,7 +7,7 @@ import type {
   PullRequestLanding,
 } from '../shared/contracts';
 import type { PullRequestRef } from '../shared/pull-request-ref';
-import { boundedDiff, countDiffLines } from './git-changes';
+import { boundedDiff, countDiffLines } from './git-patch';
 import {
   collectCommits,
   COMMITS_PER_PAGE,

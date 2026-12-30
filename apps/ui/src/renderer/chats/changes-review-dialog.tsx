@@ -5,7 +5,14 @@ import {
   ExternalLink,
   GitPullRequest,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type {
   FileLines,
@@ -20,6 +27,7 @@ import {
   pullRequestLabel,
   pullRequestRefOf,
 } from '../../shared/pull-request-ref';
+import { textHash } from '../../shared/text-hash';
 import { useCopiedNote } from '../components/copied-note';
 import { DiffFigures } from '../components/diff-figures';
 import { EmptyState } from '../components/empty-state';
@@ -43,8 +51,9 @@ import type { MenuItem } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { textHash } from '../text-hash';
+import { NearPane, useNear } from '../components/when-near';
 import {
   buildChangesTree,
   type ChangeTreeNode,
@@ -57,12 +66,19 @@ import { foldOnPress } from './fold-press';
 import { PullRequestAccessNote } from './pull-request-access';
 import { PullRequestStateIcon, pullRequestStateWord } from './pull-request-row';
 import {
+  ChangeTexts,
+  ChangeTextsContext,
+  type TextedFile,
+  useChangeText,
+} from './review-change-texts';
+import {
   ReviewCommentThread,
   reviewFieldKeys,
   reviewLineLabel,
 } from './review-comment-thread';
 import { commentsPhrase } from './review-comments-mark';
 import {
+  cardHeightOf,
   changeWords,
   pathParts,
   ReviewFileCard,
@@ -82,9 +98,12 @@ import {
   returnToReadingPlace,
 } from './review-reading-place';
 import { TreeLine, TreeMarkSlot } from './review-tree-row';
+import { SettledPullRequestsToggle } from './settled-pull-requests';
 import { useThreadFlags } from './thread-ui-memory';
 import {
   type ChangesPlan,
+  type ChangesReading,
+  changesReadingOf,
   type ChangesRoot,
   hostNameOf,
   planNounOf,
@@ -109,10 +128,7 @@ const FOLD_FLAG = 'changes-fold:';
 /** Whether a file's card is open, where the reader chose it. */
 const FILE_OPEN_FLAG = 'changes-file-open:';
 
-interface ReviewFile {
-  key: string;
-  folder: string;
-  change: GitChange;
+interface ReviewFile extends TextedFile {
   bodyKey: string;
   anyKey: string;
   host: HostName | null;
@@ -127,22 +143,30 @@ interface ReviewGroup {
   files: ReviewFile[];
   host: HostName | null;
   answer: PullRequestChanges | undefined;
+  /** Its pull request is over: folded, and read from its host, until it is opened. */
+  settled: boolean;
 }
 
 function reviewFile(
   group: string,
   folder: string,
   change: GitChange,
-  besideTracked: boolean,
-  pullRequest: string | null = null,
-  host: HostName | null = null,
+  {
+    base = null,
+    besideTracked = false,
+    pullRequest = null,
+    host = null,
+  }: Partial<Pick<ReviewFile, 'base' | 'pullRequest' | 'host'>> & {
+    besideTracked?: boolean;
+  },
 ): ReviewFile {
   const id = `${folder}\0${change.path}`;
   return {
     key: besideTracked ? `${id}\0untracked` : id,
     folder,
+    base,
     change,
-    bodyKey: `review-viewed:${id}\0${textHash(change.diff ?? change.stamp ?? '')}`,
+    bodyKey: `review-viewed:${id}\0${change.hash ?? textHash(change.diff ?? '')}`,
     anyKey: `review-viewed-any:${id}`,
     host,
     group,
@@ -151,10 +175,11 @@ function reviewFile(
 }
 
 function groupsOf(
-  plan: ChangesPlan,
+  roots: readonly ChangesRoot[],
+  settled: readonly ChangesRoot[],
   answers: ReadonlyMap<string, PullRequestChanges>,
 ): ReviewGroup[] {
-  return plan.roots.map((root) => {
+  return roots.map((root) => {
     if (root.kind === 'folder' || root.local !== null) {
       const reading = root.kind === 'folder' ? root.reading : root.local!;
       const tracked = new Set(
@@ -167,19 +192,20 @@ function groupsOf(
         root,
         files: inTreeOrder(
           reading.changes.map((change) =>
-            reviewFile(
-              root.key,
-              reading.folder,
-              change,
-              change.status === 'untracked' && tracked.has(change.path),
-              root.kind === 'pull-request'
-                ? pullRequestKey(root.result.ref)
-                : null,
-            ),
+            reviewFile(root.key, reading.folder, change, {
+              base: reading.baseSha ?? null,
+              besideTracked:
+                change.status === 'untracked' && tracked.has(change.path),
+              pullRequest:
+                root.kind === 'pull-request'
+                  ? pullRequestKey(root.result.ref)
+                  : null,
+            }),
           ),
         ),
         host: null,
         answer: undefined,
+        settled: false,
       };
     }
     const key = pullRequestKey(root.result.ref);
@@ -191,11 +217,12 @@ function groupsOf(
       root,
       files: inTreeOrder(
         (answer?.changes ?? []).map((change) =>
-          reviewFile(root.key, folder, change, false, key, host),
+          reviewFile(root.key, folder, change, { pullRequest: key, host }),
         ),
       ),
       host,
       answer,
+      settled: settled.includes(root),
     };
   });
 }
@@ -206,16 +233,29 @@ export interface FileMarks {
   sent: number;
 }
 
-function sumMarks(
+const NO_MARKS: FileMarks = { viewed: false, drafts: 0, sent: 0 };
+
+/** The marks of every folder over the files in it, by path, the group's own under the empty one. */
+function marksByFolder(
   files: readonly ReviewFile[],
   marksOf: (file: ReviewFile) => FileMarks,
-): FileMarks {
-  const each = files.map(marksOf);
-  return {
-    viewed: each.length > 0 && each.every((marks) => marks.viewed),
-    drafts: each.reduce((sum, marks) => sum + marks.drafts, 0),
-    sent: each.reduce((sum, marks) => sum + marks.sent, 0),
-  };
+): Map<string, FileMarks> {
+  const byFolder = new Map<string, FileMarks>();
+  for (const file of files) {
+    const own = marksOf(file);
+    const { path } = file.change;
+    for (let end = path.length; end > 0;) {
+      end = Math.max(path.lastIndexOf('/', end - 1), 0);
+      const folder = path.slice(0, end);
+      const held = byFolder.get(folder);
+      byFolder.set(folder, {
+        viewed: own.viewed && (held?.viewed ?? true),
+        drafts: own.drafts + (held?.drafts ?? 0),
+        sent: own.sent + (held?.sent ?? 0),
+      });
+    }
+  }
+  return byFolder;
 }
 
 /** A Viewed file's tick in its kind's hue: green for a file added, red for one deleted, quiet for any other change. */
@@ -267,20 +307,24 @@ const USER_SCROLL_INTENTS = [
 /** The file at the top of the reading pane: the last one whose card starts at or above its top edge. */
 export function activeKeyOf(pane: HTMLElement): string | null {
   const line = pane.getBoundingClientRect().top + SPY_LINE_PX;
-  let active: string | null = null;
-  for (const element of pane.querySelectorAll<HTMLElement>(
-    '[data-review-key]',
-  )) {
-    if (active !== null && element.getBoundingClientRect().top > line) {
-      break;
+  const elements = pane.querySelectorAll<HTMLElement>('[data-review-key]');
+  let low = 0;
+  let high = elements.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (elements[middle]!.getBoundingClientRect().top > line) {
+      high = middle;
+    } else {
+      low = middle + 1;
     }
-    active = element.getAttribute('data-review-key');
   }
-  return active;
+  return (
+    elements[Math.max(low - 1, 0)]?.getAttribute('data-review-key') ?? null
+  );
 }
 
-function hostRefsOf(plan: ChangesPlan): PullRequestRef[] {
-  return plan.roots.flatMap((root) =>
+function hostRefsOf(roots: readonly ChangesRoot[]): PullRequestRef[] {
+  return roots.flatMap((root) =>
     root.kind === 'pull-request' && root.local === null
       ? [root.result.ref]
       : [],
@@ -368,12 +412,13 @@ function pullRequestsLine(
 /** What the title says of the comparison: a lone pull request, or a base other than the commit the chat started at. */
 function titleScope(
   plan: ChangesPlan,
+  roots: readonly ChangesRoot[],
   movedOffStart: boolean,
   upstreamBase: GitChanges['upstreamBase'],
 ): string | null {
-  const [only] = plan.roots;
+  const [only] = roots;
   if (plan.hasPullRequests) {
-    if (plan.roots.length !== 1 || only?.kind !== 'pull-request') {
+    if (roots.length !== 1 || only?.kind !== 'pull-request') {
       return null;
     }
     const { ref, pullRequest } = only.result;
@@ -431,21 +476,26 @@ function baseLine({
  * on lines, ranges and whole files that go to the thread's agent as one review.
  * Read-only toward the tree: nothing here stages, reverts or touches git.
  */
-export function ChangesReviewDialog(
-  props: Parameters<typeof ReviewScreen>[0],
+export const ChangesReviewDialog = memo(function ChangesReviewDialog(
+  props: Omit<Parameters<typeof ReviewScreen>[0], 'texts'>,
 ): React.JSX.Element {
+  const [texts] = useState(() => new ChangeTexts());
   return (
     <ReviewThreadContext.Provider value={props.threadId}>
-      <ReviewScreen {...props} />
+      <ChangeTextsContext.Provider value={texts}>
+        <ReviewScreen {...props} texts={texts} />
+      </ChangeTextsContext.Provider>
     </ReviewThreadContext.Provider>
   );
-}
+});
 
 function ReviewScreen({
   open,
   folder,
   startSha,
   plan,
+  reading = null,
+  texts,
   truncated,
   unavailableReason: reason,
   movedOffStart = false,
@@ -466,9 +516,11 @@ function ReviewScreen({
   /** The thread's own folder, where its line and file comments are made. */
   folder: string;
   startSha: string | null;
-  baseSha: string | null;
   threadId: string;
   plan: ChangesPlan;
+  /** The figures of the thread's changes chip, which the header repeats; counted from `plan` when absent. */
+  reading?: ChangesReading | null;
+  texts: ChangeTexts;
   truncated: boolean;
   unavailableReason: string | null;
   movedOffStart?: boolean;
@@ -519,11 +571,33 @@ function ReviewScreen({
     return () => window.removeEventListener('focus', onFocus);
   }, [open, onRefresh]);
 
-  const hostRefs = useMemo(() => hostRefsOf(plan), [plan]);
-  const fromHost = usePullRequestChanges(hostRefs);
-
   const narrow = useNarrowViewport();
   const flags = useThreadFlags(threadId);
+  const focusedPullRequest =
+    focusComment === null
+      ? null
+      : (review.comments.find((one) => one.number === focusComment)
+          ?.pullRequest ?? null);
+  const [settledPressed, setSettledPressed] = useState<boolean | null>(null);
+  const settledShown =
+    settledPressed ??
+    plan.settled.some(
+      ({ result }) => pullRequestKey(result.ref) === focusedPullRequest,
+    );
+  const roots = useMemo(
+    () => (settledShown ? [...plan.roots, ...plan.settled] : plan.roots),
+    [plan, settledShown],
+  );
+  const fromHost = usePullRequestChanges(
+    hostRefsOf(
+      roots.filter(
+        (root) =>
+          roots.length === 1 ||
+          plan.roots.includes(root) ||
+          flags.get(`${FOLD_FLAG}${root.key}`) === false,
+      ),
+    ),
+  );
   const filter = useOwnLiveValue('');
   const [current, setCurrent] = useState<string | null>(
     () => readReviewMemory(threadId).current,
@@ -545,6 +619,17 @@ function ReviewScreen({
   const { copy, note: copiedNote } = useCopiedNote();
   const [scrollTo, setScrollTo] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const [feedPane, setFeedPane] = useState<HTMLDivElement | null>(null);
+  const feedRef = useLatestCallback(
+    (pane: HTMLDivElement | null): void => {
+      if (!narrow) {
+        scroller.current = pane;
+      }
+      setFeedPane(pane);
+    },
+    [narrow],
+  );
+  const [treePane, setTreePane] = useState<HTMLDivElement | null>(null);
   const [bodyRef, body] = useElementSize();
   const navMax =
     body.width === 0
@@ -564,8 +649,8 @@ function ReviewScreen({
   const pinned = useRef<string | null>(null);
 
   const groups = useMemo(
-    () => groupsOf(plan, fromHost.byKey),
-    [plan, fromHost.byKey],
+    () => groupsOf(roots, plan.settled, fromHost.byKey),
+    [roots, plan.settled, fromHost.byKey],
   );
   const files = useMemo(() => groups.flatMap((group) => group.files), [groups]);
   const framed = groups.length > 1;
@@ -584,16 +669,26 @@ function ReviewScreen({
 
   const viewedOf = (file: ReviewFile): boolean =>
     flags.get(file.bodyKey) === true;
-  const setViewed = (file: ReviewFile, viewed: boolean): void => {
-    flags.set(file.bodyKey, viewed ? true : null);
-    flags.set(file.anyKey, viewed ? true : null);
-    flags.set(`${FILE_OPEN_FLAG}${file.key}`, null);
-  };
+  const setViewed = useLatestCallback(
+    (file: ReviewFile, viewed: boolean): void =>
+      flags.setAll([
+        [file.bodyKey, viewed ? true : null],
+        [file.anyKey, viewed ? true : null],
+        [`${FILE_OPEN_FLAG}${file.key}`, null],
+      ]),
+    [],
+  );
+  const setFileOpen = useLatestCallback(
+    (file: ReviewFile, opened: boolean): void =>
+      flags.set(`${FILE_OPEN_FLAG}${file.key}`, opened),
+    [],
+  );
 
   const groupOpen = (group: ReviewGroup): boolean => {
     const folded = flags.get(`${FOLD_FLAG}${group.key}`);
     return folded === null
-      ? !(group.files.length > 0 && group.files.every(viewedOf))
+      ? !group.settled &&
+          !(group.files.length > 0 && group.files.every(viewedOf))
       : !folded;
   };
   const dirOpen = (group: string, path: string): boolean =>
@@ -601,18 +696,20 @@ function ReviewScreen({
   const setFold = (id: string, opened: boolean): void =>
     flags.set(`${FOLD_FLAG}${id}`, !opened);
   const setEveryFold = (opened: boolean): void => {
+    const ids: string[] = [];
     for (const group of groups) {
-      setFold(group.key, opened);
+      ids.push(group.key);
       const walk = (nodes: readonly ChangeTreeNode[]): void => {
         for (const node of nodes) {
           if (node.type === 'dir') {
-            setFold(`${group.key}\0${node.path}`, opened);
+            ids.push(`${group.key}\0${node.path}`);
             walk(node.children);
           }
         }
       };
       walk(buildChangesTree(group.files.map((file) => file.change)));
     }
+    flags.setAll(ids.map((id) => [`${FOLD_FLAG}${id}`, !opened]));
   };
 
   const startsOpen = useMemo(() => {
@@ -622,7 +719,7 @@ function ReviewScreen({
       if (rows <= OPEN_ROW_BUDGET) {
         opened.add(file.key);
       }
-      rows += file.change.diff?.split('\n').length ?? 0;
+      rows += file.change.lines ?? file.change.diff?.split('\n').length ?? 0;
     }
     return opened;
   }, [files]);
@@ -645,10 +742,19 @@ function ReviewScreen({
       }),
     );
   }, [review.comments, groups]);
+  const fileByComment = useMemo(
+    () =>
+      new Map(
+        files
+          .toReversed()
+          .flatMap((file) =>
+            (commentsByFile.get(file.key) ?? []).map((one) => [one.id, file]),
+          ),
+      ),
+    [files, commentsByFile],
+  );
   const fileOfComment = (comment: ReviewComment): ReviewFile | undefined =>
-    files.find((file) =>
-      commentsByFile.get(file.key)?.some((one) => one.id === comment.id),
-    );
+    fileByComment.get(comment.id);
   const groupOfComment = (comment: ReviewComment): ReviewGroup | undefined => {
     const place = placeOfComment(comment);
     return groups.find((group) => placesOf(group).includes(place));
@@ -662,7 +768,17 @@ function ReviewScreen({
         ? !truncated && (reason === null || group.files.length > 0)
         : !unreadGroup(group);
   };
+  const hiddenPlaces = new Set(
+    settledShown
+      ? []
+      : plan.settled.map(
+          ({ result }) => `${PULL_REQUEST_PLACE}${pullRequestKey(result.ref)}`,
+        ),
+  );
   const unlisted = review.comments.filter((comment) => {
+    if (hiddenPlaces.has(placeOfComment(comment))) {
+      return false;
+    }
     const group = groupOfComment(comment);
     const waiting =
       group !== undefined && group.host !== null && group.answer === undefined;
@@ -679,13 +795,18 @@ function ReviewScreen({
           return false;
         }
         const file = fileOfComment(draft);
-        return file === undefined
-          ? listRead(draft)
-          : isOutdated(
-              draft,
-              file,
-              file.host === null ? readFileLines : undefined,
-            );
+        if (file === undefined) {
+          return listRead(draft);
+        }
+        const diff = await texts.textOf(file);
+        return (
+          diff !== undefined &&
+          (await isOutdated(
+            draft,
+            { ...file, change: { ...file.change, diff } },
+            file.host === null ? readFileLines : undefined,
+          ))
+        );
       }),
     );
     return nextReview.filter((_, index) => checked[index]).map(({ id }) => id);
@@ -705,6 +826,27 @@ function ReviewScreen({
     };
   };
 
+  // The file the screen opens on is read and drawn at once, wherever it stands.
+  const focusedComment =
+    focusComment === null
+      ? undefined
+      : review.comments.find((one) => one.number === focusComment);
+  const opensOn =
+    focusedComment === undefined
+      ? resumePlace === null
+        ? null
+        : (files.find((file) => file.key === resumePlace.key) ?? null)
+      : (fileOfComment(focusedComment) ?? null);
+  const opensOnOpen =
+    opensOn !== null &&
+    (flags.get(`${FILE_OPEN_FLAG}${opensOn.key}`) ??
+      (!viewedOf(opensOn) && startsOpen.has(opensOn.key)));
+  const opensOnText = useChangeText(opensOn, open && opensOnOpen);
+  const opensOnPending =
+    opensOnOpen &&
+    opensOnText?.error === null &&
+    opensOnText.change.diff === undefined;
+
   const focused = useRef<number | null>(null);
   const unfoldedFor = useRef<number | null>(null);
   const [, setUnfoldedTick] = useState(0);
@@ -720,8 +862,8 @@ function ReviewScreen({
       drawn.scrollIntoView({ block: 'center' });
       return;
     }
-    const comment = review.comments.find((one) => one.number === focusComment);
-    const file = comment === undefined ? undefined : fileOfComment(comment);
+    const file =
+      focusedComment === undefined ? undefined : fileOfComment(focusedComment);
     if (file === undefined || unfoldedFor.current === focusComment) {
       return;
     }
@@ -816,6 +958,9 @@ function ReviewScreen({
     ) {
       return;
     }
+    if (resumePlace?.key === wanted && opensOnPending) {
+      return;
+    }
     resumed.current = true;
     if (
       resumePlace?.key === wanted &&
@@ -830,7 +975,16 @@ function ReviewScreen({
       pinned.current = wanted;
       setScrollTo(wanted);
     }
-  }, [open, narrow, filePage, current, resume, resumePlace, files]);
+  }, [
+    open,
+    narrow,
+    filePage,
+    current,
+    resume,
+    resumePlace,
+    files,
+    opensOnPending,
+  ]);
 
   useEffect(() => {
     const pane = scroller.current;
@@ -864,19 +1018,24 @@ function ReviewScreen({
     if (scrollTo === null) {
       return;
     }
-    [
-      ...(scroller.current?.querySelectorAll(
-        '[data-review-key],[data-group]',
-      ) ?? []),
-    ]
-      .find(
-        (element) =>
-          element.getAttribute('data-review-key') === scrollTo ||
-          element.getAttribute('data-group') === scrollTo,
-      )
-      ?.scrollIntoView({ block: 'start' });
+    const find = (
+      pane: HTMLElement | null,
+      attributes: readonly string[],
+    ): Element | undefined =>
+      [
+        ...(pane?.querySelectorAll(
+          attributes.map((name) => `[${name}]`).join(),
+        ) ?? []),
+      ].find((element) =>
+        attributes.some((name) => element.getAttribute(name) === scrollTo),
+      );
+    find(scroller.current ?? feedPane, [
+      'data-review-key',
+      'data-group',
+    ])?.scrollIntoView({ block: 'start' });
+    find(treePane, ['data-tree-id'])?.scrollIntoView({ block: 'nearest' });
     setScrollTo(null);
-  }, [scrollTo]);
+  }, [scrollTo, feedPane, treePane]);
 
   const selected =
     files.find((file) => file.key === current) ?? files[0] ?? null;
@@ -935,34 +1094,37 @@ function ReviewScreen({
         : null,
     );
 
-  const card = (file: ReviewFile, page = false): React.JSX.Element => {
+  const card = (
+    file: ReviewFile,
+    { page = false, atOnce = false } = {},
+  ): React.JSX.Element => {
     const viewed = viewedOf(file);
     return (
-      <ReviewFileCard
+      <FeedFile
         key={file.key}
-        folder={file.folder}
+        file={file}
         place={
           file.host !== null || file.folder === folder
             ? null
             : folderName(file.folder)
         }
-        pullRequest={file.pullRequest}
-        change={file.change}
         comments={commentsByFile.get(file.key) ?? NO_COMMENTS}
         review={review}
         commentable={!archived}
         readFileLines={file.host === null ? readFileLines : undefined}
-        host={file.host}
         open={
           flags.get(`${FILE_OPEN_FLAG}${file.key}`) ??
           (!viewed && startsOpen.has(file.key))
         }
-        onToggleOpen={(next) => flags.set(`${FILE_OPEN_FLAG}${file.key}`, next)}
         viewed={viewed}
         changedSinceViewed={!viewed && flags.get(file.anyKey) === true}
-        onViewedChange={(next) => setViewed(file, next)}
+        atOnce={
+          page || atOnce || file.key === current || file.key === opensOn?.key
+        }
         page={page}
-        ref={page ? pageCard : undefined}
+        onOpenChange={setFileOpen}
+        onViewedChange={setViewed}
+        cardRef={page ? pageCard : undefined}
       />
     );
   };
@@ -987,14 +1149,14 @@ function ReviewScreen({
     setScrollTo(key);
   };
 
-  const measured = files.every(
-    (file) => file.change.added !== null && file.change.removed !== null,
-  );
-  const added = files.reduce((sum, file) => sum + (file.change.added ?? 0), 0);
-  const removed = files.reduce(
-    (sum, file) => sum + (file.change.removed ?? 0),
-    0,
-  );
+  const counted =
+    reading ??
+    changesReadingOf({
+      plan,
+      hasFolder: false,
+      folderSettled: true,
+      truncated,
+    });
   const pullRequestCount = plan.roots.filter(
     (root) => root.kind === 'pull-request',
   ).length;
@@ -1008,8 +1170,6 @@ function ReviewScreen({
     fromHost.refresh();
     setCommitsReadTick((tick) => tick + 1);
   };
-  const floor =
-    truncated || plan.omitted > 0 || groups.some((group) => unreadGroup(group));
   const waitingToSend = review.sending === 'waiting';
   const waitingLine = (
     <>
@@ -1043,8 +1203,8 @@ function ReviewScreen({
   const finishShown =
     finishing && !archived && drafts.length > 0 && review.sending === 'idle';
   const lonePullRequest =
-    !framed && plan.roots[0]?.kind === 'pull-request'
-      ? plan.roots[0].result.ref
+    roots.length === 1 && roots[0]?.kind === 'pull-request'
+      ? roots[0].result.ref
       : null;
   const foldable =
     framed ||
@@ -1097,21 +1257,23 @@ function ReviewScreen({
     }
   };
   const figures =
-    (plan.hasPullRequests && files.length === 0) || nothingToCompare ? null : (
+    counted === null || counted.summary === null || nothingToCompare ? null : (
       <span
         data-slot="review-figures"
         className="shrink-0 text-[12.5px] font-normal text-muted-foreground tabular-nums max-sm:text-[13px]">
-        {`${files.length}${floor ? '+' : ''} ${files.length === 1 ? 'file' : 'files'}`}
-        {measured ? (
+        {`${counted.summary.files}${counted.partial ? '+' : ''} ${counted.summary.files === 1 ? 'file' : 'files'}`}
+        {counted.partial ||
+        counted.summary.added === null ||
+        counted.summary.removed === null ? null : (
           <>
             {' · '}
-            <span className="text-success">{`+${added}`}</span>{' '}
-            <span className="text-destructive">{`−${removed}`}</span>
+            <span className="text-success">{`+${counted.summary.added}`}</span>{' '}
+            <span className="text-destructive">{`−${counted.summary.removed}`}</span>
           </>
-        ) : null}
+        )}
       </span>
     );
-  const scope = titleScope(plan, movedOffStart, upstreamBase);
+  const scope = titleScope(plan, roots, movedOffStart, upstreamBase);
   const scopeText =
     scope === null ? null : (
       <span
@@ -1175,6 +1337,26 @@ function ReviewScreen({
       onRetry={fromHost.refresh}
     />
   );
+
+  const toggleSettled = (): void => {
+    setSettledPressed(!settledShown);
+    if (!settledShown) {
+      jumpToGroup(plan.settled[0]!.key);
+    }
+  };
+  const settledToggle =
+    plan.settled.length === 0 ? null : (
+      <div
+        data-slot="review-settled"
+        className="flex shrink-0 border-t border-border px-3 py-[4px] max-sm:px-[8px]">
+        <SettledPullRequestsToggle
+          settled={plan.settled.map(({ result }) => result)}
+          open={settledShown}
+          onToggle={toggleSettled}
+          className="h-[30px] w-full justify-start gap-[7px] rounded-md px-[5px] text-[12.5px] font-normal hover:text-foreground max-sm:h-touch"
+        />
+      </div>
+    );
 
   return (
     <Dialog
@@ -1242,22 +1424,27 @@ function ReviewScreen({
               data-slot="review-files-pane"
               style={{ width: navWidth }}
               className="relative flex shrink-0 flex-col border-r border-border">
-              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
-                <ChangedFilesNav
-                  filter={filter}
-                  groups={groups}
-                  openComments={openComments}
-                  resolved={resolved}
-                  marksOf={marksOf}
-                  viewedOf={viewedOf}
-                  selected={selected?.key ?? null}
-                  groupOpen={groupOpen}
-                  dirOpen={dirOpen}
-                  onFold={setFold}
-                  jumpTo={jumpTo}
-                  onGroup={jumpToGroup}
-                />
+              <div
+                ref={setTreePane}
+                className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+                <NearPane pane={treePane}>
+                  <ChangedFilesNav
+                    filter={filter}
+                    groups={groups}
+                    openComments={openComments}
+                    resolved={resolved}
+                    marksOf={marksOf}
+                    viewedOf={viewedOf}
+                    selected={selected?.key ?? null}
+                    groupOpen={groupOpen}
+                    dirOpen={dirOpen}
+                    onFold={setFold}
+                    jumpTo={jumpTo}
+                    onGroup={jumpToGroup}
+                  />
+                </NearPane>
               </div>
+              {settledToggle}
               <PanelResizeHandle
                 edge="right"
                 label="Resize the file list"
@@ -1271,102 +1458,120 @@ function ReviewScreen({
             </div>
           )}
           <div
-            ref={narrow ? undefined : scroller}
+            ref={feedRef}
             data-slot={narrow ? 'review-files-page' : 'review-feed'}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto sm:p-4">
-            <SearchResultList
-              className={cn(
-                'overflow-clip',
-                (framed || narrow || plan.hasPullRequests) &&
-                  'rounded-none border-0',
-              )}
-              loading={!plan.hasPullRequests && loading && files.length === 0}
-              loadingLabel="Reading the folder…"
-              unavailableReason={
-                plan.hasPullRequests || plan.roots.length > 1 ? null : reason
-              }
-              partialReason={
-                truncated
-                  ? 'More files changed than this view lists — showing the first of them by path.'
-                  : null
-              }
-              isEmpty={
-                !plan.hasPullRequests &&
-                files.length === 0 &&
-                unlisted.length === 0
-              }
-              empty={
-                <EmptyState>
-                  {nothingToCompare
-                    ? 'Geniro cannot tell what changed in this folder. Look at it in your own git.'
-                    : 'Nothing has changed in this folder since the chat started.'}
-                </EmptyState>
-              }>
-              <div className="flex flex-col gap-3">
-                {!plan.hasPullRequests && reason && plan.roots.length > 1 ? (
-                  <EmptyState>{reason}</EmptyState>
-                ) : null}
-                {narrow ? (
-                  <PhoneFiles
-                    filter={filter}
-                    groups={groups}
-                    framed={framed}
-                    pullRequests={plan.hasPullRequests}
-                    findable={files.length >= PHONE_FIND_FROM}
-                    marksOf={marksOf}
-                    groupOpen={groupOpen}
-                    onFold={setFold}
-                    jumpTo={jumpTo}
-                    note={(group) => (
-                      <>
-                        {groupNote(group)}
-                        {goneBlock(group)}
-                      </>
-                    )}
-                  />
-                ) : (
-                  groups.map((group) => {
-                    const opened = groupOpen(group);
-                    const note = groupNote(group);
-                    const cards = group.files.map((file) => (
-                      <div key={file.key} data-review-key={file.key}>
-                        {card(file)}
-                      </div>
-                    ));
-                    if (!framed) {
+            <NearPane pane={feedPane}>
+              <SearchResultList
+                className={cn(
+                  'overflow-clip',
+                  (framed || narrow || plan.hasPullRequests) &&
+                    'rounded-none border-0',
+                )}
+                loading={
+                  files.length === 0 &&
+                  (plan.pending > 0 || (loading && groups.length === 0))
+                }
+                loadingLabel={
+                  plan.pending > 0
+                    ? 'Reading the pull requests…'
+                    : 'Reading the folder…'
+                }
+                unavailableReason={
+                  plan.hasPullRequests || plan.roots.length > 1 ? null : reason
+                }
+                partialReason={
+                  truncated
+                    ? 'More files changed than this view lists — showing the first of them by path.'
+                    : null
+                }
+                isEmpty={
+                  files.length === 0 &&
+                  unlisted.length === 0 &&
+                  groups.every(({ root }) => root.kind === 'folder')
+                }
+                empty={
+                  <EmptyState>
+                    {plan.settled.length > 0
+                      ? 'Nothing changed outside the pull requests that are over.'
+                      : nothingToCompare
+                        ? 'Geniro cannot tell what changed in this folder. Look at it in your own git.'
+                        : 'Nothing has changed in this folder since the chat started.'}
+                  </EmptyState>
+                }>
+                <div className="flex flex-col gap-3">
+                  {!plan.hasPullRequests && reason && plan.roots.length > 1 ? (
+                    <EmptyState>{reason}</EmptyState>
+                  ) : null}
+                  {narrow ? (
+                    <PhoneFiles
+                      filter={filter}
+                      groups={groups}
+                      framed={framed}
+                      pullRequests={plan.hasPullRequests}
+                      findable={files.length >= PHONE_FIND_FROM}
+                      marksOf={marksOf}
+                      groupOpen={groupOpen}
+                      onFold={setFold}
+                      jumpTo={jumpTo}
+                      note={(group) => (
+                        <>
+                          {groupNote(group)}
+                          {goneBlock(group)}
+                        </>
+                      )}
+                    />
+                  ) : (
+                    groups.map((group) => {
+                      const opened = groupOpen(group);
+                      const note = groupNote(group);
+                      const cards =
+                        framed && !opened
+                          ? null
+                          : group.files.map((file, index) =>
+                              card(file, { atOnce: index < DRAWN_AT_ONCE }),
+                            );
+                      if (!framed) {
+                        return (
+                          <section
+                            key={group.key}
+                            data-slot="review-group"
+                            data-group={group.key}
+                            className="flex flex-col gap-3">
+                            {note}
+                            {cards}
+                            {goneBlock(group)}
+                          </section>
+                        );
+                      }
                       return (
-                        <section
+                        <GroupFrame
                           key={group.key}
-                          data-slot="review-group"
-                          data-group={group.key}
-                          className="flex flex-col gap-3">
+                          group={group}
+                          open={opened}
+                          pullRequests={plan.hasPullRequests}
+                          onToggle={() => setFold(group.key, !opened)}>
                           {note}
                           {cards}
                           {goneBlock(group)}
-                        </section>
+                        </GroupFrame>
                       );
-                    }
-                    return (
-                      <GroupFrame
-                        key={group.key}
-                        group={group}
-                        open={opened}
-                        pullRequests={plan.hasPullRequests}
-                        onToggle={() => setFold(group.key, !opened)}>
-                        {note}
-                        {cards}
-                        {goneBlock(group)}
-                      </GroupFrame>
-                    );
-                  })
-                )}
-                <div className="flex flex-col gap-3 empty:hidden max-sm:px-[12px] max-sm:pb-[12px]">
-                  {unlistedBlock(looseUnlisted, null)}
+                    })
+                  )}
+                  <div className="flex flex-col gap-3 empty:hidden max-sm:px-[12px] max-sm:pb-[12px]">
+                    {plan.pending > 0 ? (
+                      <LoadingState className="h-auto justify-start p-0">
+                        Reading the pull requests…
+                      </LoadingState>
+                    ) : null}
+                    {unlistedBlock(looseUnlisted, null)}
+                  </div>
                 </div>
-              </div>
-            </SearchResultList>
+              </SearchResultList>
+            </NearPane>
           </div>
         </div>
+        {narrow ? settledToggle : null}
         <FailedReadsLine
           className="pr-[max(12px,env(safe-area-inset-right))] pb-[max(4px,env(safe-area-inset-bottom))] pl-[max(20px,env(safe-area-inset-left))]"
           reads={failedRead('the comments', {
@@ -1432,7 +1637,7 @@ function ReviewScreen({
               ref={scroller}
               data-slot="review-feed"
               className="min-h-0 flex-1 overflow-y-auto">
-              <div data-review-key={pageFile.key}>{card(pageFile, true)}</div>
+              {card(pageFile, { page: true })}
             </div>
             <div
               data-slot="review-file-foot"
@@ -1493,6 +1698,63 @@ function ReviewScreen({
     </Dialog>
   );
 }
+
+/** Cards of each group drawn with the screen itself, ahead of what the scroll brings near. */
+const DRAWN_AT_ONCE = 4;
+
+/** One file of the feed: room for its card until it comes near the view, then the card, its text read once it is open. */
+const FeedFile = memo(function FeedFile({
+  file,
+  open,
+  page,
+  atOnce,
+  onOpenChange,
+  onViewedChange,
+  cardRef,
+  ...card
+}: {
+  file: ReviewFile;
+  open: boolean;
+  page: boolean;
+  atOnce: boolean;
+  onOpenChange: (file: ReviewFile, open: boolean) => void;
+  onViewedChange: (file: ReviewFile, viewed: boolean) => void;
+  cardRef?: React.Ref<ReviewFileCardHandle>;
+} & Pick<
+  Parameters<typeof ReviewFileCard>[0],
+  | 'place'
+  | 'comments'
+  | 'review'
+  | 'commentable'
+  | 'readFileLines'
+  | 'viewed'
+  | 'changedSinceViewed'
+>): React.JSX.Element {
+  const { ref, near } = useNear(atOnce);
+  const { change, error, retry } = useChangeText(file, near && (open || page));
+  return (
+    <div
+      ref={ref}
+      data-review-key={file.key}
+      style={near ? undefined : { height: cardHeightOf(file.change, open) }}>
+      {near ? (
+        <ReviewFileCard
+          {...card}
+          folder={file.folder}
+          pullRequest={file.pullRequest}
+          host={file.host}
+          change={change}
+          unread={error === null ? null : { error, retry }}
+          open={open}
+          onToggleOpen={(next) => onOpenChange(file, next)}
+          onViewedChange={(next) => onViewedChange(file, next)}
+          page={page}
+          ref={cardRef}
+        />
+      ) : null}
+    </div>
+  );
+});
 
 /** Where a changed file lies and what happened to it, on a phone's one line. */
 function FilePlace({ change }: { change: GitChange }): React.JSX.Element {
@@ -1573,7 +1835,9 @@ function PhoneFiles({
             {framed ? (
               <GroupHeading
                 group={group}
-                open={group.files.length === 0 ? null : opened}
+                open={
+                  group.files.length === 0 && !group.settled ? null : opened
+                }
                 pullRequests={pullRequests}
                 divided={false}
                 onToggle={() => onFold(group.key, !opened)}
@@ -1589,9 +1853,11 @@ function PhoneFiles({
                   />
                 ))
               : null}
-            <div className="flex flex-col gap-[8px] px-[16px] pb-[12px] empty:hidden">
-              {note(group)}
-            </div>
+            {opened || !group.settled ? (
+              <div className="flex flex-col gap-[8px] px-[16px] pb-[12px] empty:hidden">
+                {note(group)}
+              </div>
+            ) : null}
           </section>
         );
       })}
@@ -1608,7 +1874,11 @@ function PhoneFileRow({
   marks: FileMarks;
   onOpen: () => void;
 }): React.JSX.Element {
+  const { ref, near } = useNear();
   const { name, folder } = pathParts(file.change.path);
+  if (!near) {
+    return <div ref={ref} className="h-[60px]" />;
+  }
   const comments =
     marks.drafts + marks.sent === 0 ? null : commentsPhrase(marks);
   return (
@@ -1848,7 +2118,7 @@ function GroupFrame({
   onToggle: () => void;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const foldable = group.files.length > 0;
+  const foldable = group.files.length > 0 || group.settled;
   const shown = open || !foldable;
   return (
     <section
@@ -2172,8 +2442,29 @@ function FilteredTree({
   const needle = useLiveValueFact(filter, (value) =>
     value.trim().toLowerCase(),
   );
-  const byKey = new Map(
-    groups.flatMap((group) => group.files.map((file) => [file.key, file])),
+  const byKey = useMemo(
+    () =>
+      new Map(
+        groups.flatMap((group) => group.files.map((file) => [file.key, file])),
+      ),
+    [groups],
+  );
+  const selectedFile = selected === null ? undefined : byKey.get(selected);
+  const trees = useMemo(
+    () =>
+      groups.map((group) => {
+        const shown = group.files.filter(
+          (file) =>
+            needle === '' || file.change.path.toLowerCase().includes(needle),
+        );
+        return {
+          group,
+          shown,
+          fileOf: new Map(shown.map((file) => [file.change, file])),
+          nodes: buildChangesTree(shown.map((file) => file.change)),
+        };
+      }),
+    [groups, needle],
   );
   const entries: {
     row: Omit<TreeListRow, 'content'>;
@@ -2184,22 +2475,17 @@ function FilteredTree({
     (group) => group.root.kind === 'pull-request',
   );
   const named = groups.length > 1;
-  for (const group of groups) {
-    const shown = group.files.filter(
-      (file) =>
-        needle === '' || file.change.path.toLowerCase().includes(needle),
-    );
+  for (const { group, shown, fileOf, nodes: tree } of trees) {
     if (needle !== '' && shown.length === 0) {
       continue;
     }
     const opened = needle !== '' || groupOpen(group);
     const depth = named ? 1 : 0;
     const holdsSelected = (path: string | null): boolean =>
-      shown.some(
-        (file) =>
-          file.key === selected &&
-          (path === null || file.change.path.startsWith(`${path}/`)),
-      );
+      selectedFile !== undefined &&
+      fileOf.get(selectedFile.change) === selectedFile &&
+      (path === null || selectedFile.change.path.startsWith(`${path}/`));
+    const marks = marksByFolder(group.files, marksOf);
     if (named) {
       const figures = rootFiguresOf(group.root).summary;
       entries.push({
@@ -2207,12 +2493,12 @@ function FilteredTree({
           id: group.key,
           depth: 0,
           parentId: null,
-          open: group.files.length === 0 ? null : opened,
+          open: group.files.length === 0 && !group.settled ? null : opened,
           heading: true,
           selected: !opened && holdsSelected(null),
           title: groupSource(group, anyPullRequest),
         },
-        marks: sumMarks(group.files, marksOf),
+        marks: marks.get('') ?? NO_MARKS,
         draw: (slot) => (
           <>
             {slot}
@@ -2247,12 +2533,7 @@ function FilteredTree({
               selected: !dirOpened && holdsSelected(node.path),
               title: node.path,
             },
-            marks: sumMarks(
-              group.files.filter((file) =>
-                file.change.path.startsWith(`${node.path}/`),
-              ),
-              marksOf,
-            ),
+            marks: marks.get(node.path) ?? NO_MARKS,
             draw: (slot) => (
               <>
                 {slot}
@@ -2281,7 +2562,7 @@ function FilteredTree({
           }
           continue;
         }
-        const file = shown.find((one) => one.change === node.change);
+        const file = fileOf.get(node.change);
         if (file === undefined) {
           continue;
         }
@@ -2321,11 +2602,7 @@ function FilteredTree({
         });
       }
     };
-    walk(
-      buildChangesTree(shown.map((file) => file.change)),
-      depth,
-      named ? group.key : null,
-    );
+    walk(tree, depth, named ? group.key : null);
   }
   const rows: TreeListRow[] = entries.map((entry) => ({
     ...entry.row,

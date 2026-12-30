@@ -30,13 +30,13 @@ export function usePullRequestChanges(
   const readAt = useRef(0);
   const key = refs.map((ref) => ref.url).join('\n');
 
-  const read = useLatestCallback((): void => {
+  const readOf = useLatestCallback((asked: readonly PullRequestRef[]): void => {
     const mine = (issued.current += 1);
     const keys = new Set(refs.map(pullRequestKey));
     setByKey((was) => new Map([...was].filter(([at]) => keys.has(at))));
     setFailed(new Map());
-    setReading(keys);
-    if (refs.length === 0) {
+    setReading(new Set(asked.map(pullRequestKey)));
+    if (asked.length === 0) {
       return;
     }
     const settle = (ref: PullRequestRef): void => {
@@ -69,7 +69,7 @@ export function usePullRequestChanges(
         }
       }
     };
-    const queue = [...refs];
+    const queue = [...asked];
     const worker = async (): Promise<void> => {
       for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
         await readOne(next);
@@ -78,14 +78,16 @@ export function usePullRequestChanges(
         readAt.current = Date.now();
       }
     };
-    for (let at = 0; at < Math.min(READS_AT_ONCE, refs.length); at += 1) {
+    for (let at = 0; at < Math.min(READS_AT_ONCE, asked.length); at += 1) {
       void worker();
     }
-  }, [key]);
+  }, []);
+  const read = useLatestCallback((): void => readOf(refs), [key]);
 
+  // A pull request added to the list is read alone: the rest are held already.
   useEffect(() => {
-    read();
-  }, [read]);
+    readOf(refs.filter((ref) => !byKey.has(pullRequestKey(ref))));
+  }, [key]);
   useWhenBack(() => failed.size > 0 || reading.size > 0, read);
 
   useEffect(() => {

@@ -554,6 +554,7 @@ const MADE = {
       partial: false,
       note: null,
       parts: [],
+      settled: null,
       pullRequests: 1,
       folders: 1,
       noun: 'file',

@@ -4,6 +4,8 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  ChangeText,
+  ChangeTextRequest,
   CommitEntry,
   CommitList,
   FileLines,
@@ -27,6 +29,7 @@ import { ThreadUiMemoryContext, writeThreadFlag } from './thread-ui-memory';
 import {
   type ChangesPlan,
   changesPlanOf,
+  type PullRequestRoot,
   pullRequestRootKey,
 } from './use-changes-source';
 import type { ReviewComment, ReviewController } from './use-review-comments';
@@ -60,6 +63,7 @@ interface HeldFolder {
 }
 
 type ScreenInput = Omit<DialogProps, 'plan'> & {
+  baseSha?: string | null;
   changes?: GitChange[];
   elsewhere?: HeldFolder[];
   host?: {
@@ -83,7 +87,7 @@ function infoTitled(ref: PullRequestRef, title: string): PullRequestInfo {
     updatedAt: '2026-11-24T10:00:00.000Z',
     added: null,
     removed: null,
-    changedFiles: null,
+    changedFiles: 2,
   };
 }
 
@@ -108,9 +112,10 @@ function propsOf({
             ref,
             pullRequest: title === null ? null : infoTitled(ref, title),
           },
-          answered: true,
           local: null,
         })),
+        settled: [],
+        pending: 0,
         omitted: host.omitted,
         hasPullRequests: true,
       },
@@ -511,6 +516,239 @@ describe('ChangesReviewDialog — the screen', () => {
   });
 });
 
+describe('ChangesReviewDialog — thousands of files', () => {
+  const COUNT = 3_000;
+  const listed = (at: number): GitChange => ({
+    path: `src/part-${at % 40}/file-${String(at).padStart(4, '0')}.ts`,
+    status: 'modified',
+    oldPath: null,
+    added: 2,
+    removed: 1,
+    hash: `h${at}`,
+    lines: 10,
+  });
+  const many = Array.from({ length: COUNT }, (_, at) => listed(at));
+  const getChangeTexts = vi.fn(
+    async ({ files }: ChangeTextRequest): Promise<ChangeText[]> =>
+      files.map(({ path, status }) => ({
+        path,
+        status,
+        diff: TS_BODY.replaceAll('src/a.ts', path),
+      })),
+  );
+  let watched: Map<Element, IntersectionObserverCallback>;
+
+  beforeEach(() => {
+    watched = new Map();
+    getChangeTexts.mockClear();
+    window.geniro = createPreloadStub({ listCommits, getChangeTexts });
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly seen: IntersectionObserverCallback) {}
+        observe(element: Element): void {
+          watched.set(element, this.seen);
+        }
+        unobserve(element: Element): void {
+          watched.delete(element);
+        }
+        disconnect(): void {
+          watched.clear();
+        }
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const cards = (): number =>
+    document.querySelectorAll('[data-slot="review-file-card"]').length;
+  const asked = (): number =>
+    getChangeTexts.mock.calls.reduce(
+      (sum, [{ files }]) => sum + files.length,
+      0,
+    );
+  const comesNear = async (element: Element): Promise<void> => {
+    await act(async () =>
+      watched.get(element)!(
+        [
+          { isIntersecting: true, target: element },
+        ] as unknown as IntersectionObserverEntry[],
+        {} as IntersectionObserver,
+      ),
+    );
+  };
+
+  it('draws and reads only what is near the view, and keeps room for the rest', async () => {
+    await mount(screen({ changes: many }));
+
+    expect(document.querySelectorAll('[data-review-key]')).toHaveLength(COUNT);
+    expect(cards()).toBeLessThan(10);
+    expect(asked()).toBeLessThan(10);
+
+    const last = [
+      ...document.querySelectorAll<HTMLElement>('[data-review-key]'),
+    ].at(-1)!;
+    expect(last.style.height).not.toBe('');
+    const drawn = cards();
+    await comesNear(last);
+
+    expect(cards()).toBe(drawn + 1);
+    expect(last.style.height).toBe('');
+  });
+
+  it('reads what it remembers of the thread a few times, however many files there are', async () => {
+    writeThreadFlag(THREAD, 'review-viewed:none', true);
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    try {
+      await mount(screen({ changes: many }));
+
+      expect(getItem.mock.calls.length).toBeLessThan(COUNT / 10);
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
+  it('shows the lines of an open file once they are read, and asks again after a failure', async () => {
+    getChangeTexts.mockRejectedValueOnce(new Error('git is busy'));
+    await mount(screen({ changes: [listed(0)] }));
+    expect(text()).toContain('git is busy');
+
+    await press(must('Retry'));
+
+    expect(text()).toContain('const extra = 4;');
+    expect(getChangeTexts).toHaveBeenLastCalledWith({
+      dir: FOLDER,
+      base: BASE,
+      files: [{ path: listed(0).path, oldPath: null, status: 'modified' }],
+    });
+  });
+
+  it('keeps the lines on screen while a changed file is read again', async () => {
+    await mount(screen({ changes: [listed(0)] }));
+    let answer: (texts: ChangeText[]) => void = () => undefined;
+    getChangeTexts.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+
+    await update(screen({ changes: [{ ...listed(0), hash: 'later' }] }));
+    expect(text()).toContain('const extra = 4;');
+    await act(async () =>
+      answer([
+        {
+          path: listed(0).path,
+          status: 'modified',
+          diff: TS_BODY.replace('const extra = 4;', 'const extra = 40;'),
+        },
+      ]),
+    );
+
+    expect(text()).toContain('const extra = 40;');
+  });
+});
+
+describe('ChangesReviewDialog — the pull requests that are over', () => {
+  const refOf = (number: number): PullRequestRef => ({
+    owner: 'acme',
+    repo: 'web',
+    number,
+    url: `https://github.com/acme/web/pull/${number}`,
+  });
+  const over = (number: number): PullRequestRoot => ({
+    kind: 'pull-request',
+    key: pullRequestRootKey(refOf(number)),
+    result: {
+      ref: refOf(number),
+      pullRequest: infoTitled(refOf(number), `Over ${number}`),
+    },
+    local: null,
+  });
+  const getPullRequestChanges = vi.fn(
+    async (refs: readonly PullRequestRef[]): Promise<PullRequestChanges[]> =>
+      refs.map((ref) => ({
+        ref,
+        changes: [change({ path: `src/over-${ref.number}.ts`, diff: TS_BODY })],
+        truncated: false,
+        unavailableReason: null,
+      })),
+  );
+  const plan = (roots: ChangesPlan['roots']): ChangesPlan => ({
+    roots,
+    settled: [over(8), over(7)],
+    pending: 0,
+    omitted: 0,
+    hasPullRequests: true,
+  });
+  const own = propsOf(screen({ changes: [FILE_A] })).plan.roots;
+
+  beforeEach(() => {
+    getPullRequestChanges.mockClear();
+    window.geniro = createPreloadStub({ listCommits, getPullRequestChanges });
+  });
+
+  it.each([false, true])(
+    'stay behind one line, unread and uncounted, until it is pressed (phone: %s)',
+    async (narrow) => {
+      stubViewport(narrow);
+      await mount(screen({ plan: plan(own) }));
+      const figures = (): string | null | undefined =>
+        document.querySelector('[data-slot="review-figures"]')?.textContent;
+      const before = figures();
+      expect(before).toContain('1 file');
+      expect(text()).not.toContain('Over 8');
+
+      await press(must('Merged · 2'));
+
+      expect(text()).toContain('Over 8');
+      expect(text()).toContain('Over 7');
+      expect(figures()).toBe(before);
+      expect(getPullRequestChanges).not.toHaveBeenCalled();
+
+      await press(
+        document.querySelector<HTMLElement>(
+          `[data-group="${over(8).key}"] [aria-expanded="false"]`,
+        )!,
+      );
+
+      expect(getPullRequestChanges.mock.calls).toEqual([[[refOf(8)]]]);
+      expect(text()).toContain('over-8.ts');
+
+      await press(must('Merged · 2'));
+      expect(text()).not.toContain('Over 8');
+    },
+  );
+
+  it('are named when nothing else changed', async () => {
+    await mount(screen({ plan: plan([]) }));
+
+    expect(text()).toContain(
+      'Nothing changed outside the pull requests that are over.',
+    );
+    expect(control('Merged · 2')).not.toBeNull();
+  });
+
+  it('open by themselves for a comment made on one, and never call it gone while they are shut', async () => {
+    const made = comment({
+      number: 4,
+      pullRequest: 'acme/web#8',
+      path: 'src/over-8.ts',
+    });
+    const props = screen({
+      plan: plan(own),
+      review: review({ comments: [made] }),
+    });
+    await mount(props);
+    expect(text()).not.toContain('No longer');
+
+    await unmount();
+    await mount({ ...props, focusComment: 4 });
+
+    expect(text()).toContain('Over 8');
+  });
+});
+
 describe('ChangesReviewDialog — pull requests read from their host', () => {
   const HOST = {
     pullRequests: [
@@ -609,7 +847,7 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
       'They are read from GitHub. Comments stay in Geniro and go to this chat’s agent.',
     );
     expect(dialog).toContain('GitLab could not be read');
-    expect(dialog).toContain('2+ files');
+    expect(dialog).toContain('4+ files');
     expect(dialog).toContain('3 older ones are not shown.');
     expect(dialog).not.toContain('git could not read');
     expect(
@@ -1067,12 +1305,12 @@ describe('ChangesReviewDialog — small wrongs of a review', () => {
   });
 
   it('unticks a file with no diff to draw once it changed', async () => {
-    const huge = change({ path: 'bundle.js', stamp: '10:1' });
+    const huge = change({ path: 'bundle.js', hash: '10:1' });
     await mount(screen({ changes: [huge] }));
     await press(must('Mark as viewed bundle.js'));
     expect(control('Viewed bundle.js')).not.toBeNull();
 
-    await update(screen({ changes: [{ ...huge, stamp: '12:2' }] }));
+    await update(screen({ changes: [{ ...huge, hash: '12:2' }] }));
 
     expect(control('Mark as viewed bundle.js')).not.toBeNull();
     expect(text()).toContain('Changed since you viewed it');
@@ -1311,7 +1549,7 @@ describe('ChangesReviewDialog — the thread’s other work folders', () => {
   const WORKTREE = '/repo/.claude/worktrees/cw-1256-padding';
   const elsewhereFile = change({
     path: 'src/a.ts',
-    diff: TS_BODY,
+    diff: TS_BODY.replace('extra = 4', 'extra = 5'),
     added: 2,
     removed: 1,
   });
@@ -1592,7 +1830,6 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
         kind: 'pull-request',
         key: pullRequestRootKey(REF),
         result: { ref: REF, pullRequest: infoTitled(REF, 'Tree work') },
-        answered: true,
         local: {
           folder: FOLDER,
           primary: true,
@@ -1602,6 +1839,8 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
         },
       },
     ],
+    settled: [],
+    pending: 0,
     omitted: 0,
     hasPullRequests: true,
   });
@@ -1746,7 +1985,6 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
                 kind: 'pull-request',
                 key: pullRequestRootKey(other),
                 result: { ref: other, pullRequest: infoTitled(other, 'Other') },
-                answered: true,
                 local: {
                   folder: '/work/other',
                   primary: false,
@@ -1854,7 +2092,7 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
 
     expect(item('guide.md')?.getAttribute('aria-selected')).toBe('true');
     expect(item('a.ts')?.getAttribute('aria-selected')).toBe('false');
-    expect(scrolled.mock.contexts.at(-1)).toBe(
+    expect(scrolled.mock.contexts).toContain(
       [...document.querySelectorAll('[data-review-key]')].find((element) =>
         element.textContent?.includes('guide.md'),
       ),
@@ -2007,9 +2245,10 @@ describe('ChangesReviewDialog — QA round five', () => {
       kind: 'pull-request' as const,
       key: pullRequestRootKey(ref),
       result: { ref, pullRequest: infoTitled(ref, 'Host') },
-      answered: true,
       local: null,
     })),
+    settled: [],
+    pending: 0,
     omitted: 0,
     hasPullRequests: true,
   };
@@ -2111,7 +2350,6 @@ describe('ChangesReviewDialog — QA round six', () => {
         kind: 'pull-request',
         key: pullRequestRootKey(REF),
         result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
-        answered: true,
         local: {
           folder: FOLDER,
           primary: true,
@@ -2121,6 +2359,8 @@ describe('ChangesReviewDialog — QA round six', () => {
         },
       },
     ],
+    settled: [],
+    pending: 0,
     omitted: 0,
     hasPullRequests: true,
   });
@@ -2228,7 +2468,6 @@ describe('ChangesReviewDialog — a comment’s actions above the keyboard', () 
               kind: 'pull-request',
               key: pullRequestRootKey(REF),
               result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
-              answered: true,
               local: {
                 folder: FOLDER,
                 primary: true,
@@ -2238,6 +2477,8 @@ describe('ChangesReviewDialog — a comment’s actions above the keyboard', () 
               },
             },
           ],
+          settled: [],
+          pending: 0,
           omitted: 0,
           hasPullRequests: true,
         },
@@ -2371,7 +2612,9 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
 
     await reopen(screen());
 
-    expect(scrolled.at(-1)).toContain('src/b.ts');
+    expect(scrolled.filter((key) => key !== '')).toEqual([
+      expect.stringContaining('src/b.ts'),
+    ]);
   });
 
   it('brings back a comment being written, on the same lines', async () => {
@@ -2848,7 +3091,6 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
         kind: 'pull-request',
         key: pullRequestRootKey(ref),
         result: { ref, pullRequest: infoTitled(ref, 'Local') },
-        answered: true,
         local: {
           folder: FOLDER,
           primary: true,
@@ -2861,6 +3103,8 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
         },
       },
     ],
+    settled: [],
+    pending: 0,
     omitted: 0,
     hasPullRequests: true,
   });

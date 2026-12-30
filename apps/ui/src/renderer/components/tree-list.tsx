@@ -3,6 +3,7 @@ import * as React from 'react';
 import { FoldChevron } from './ui/fold-chevron';
 import { Row } from './ui/row';
 import { cn } from './ui/utils';
+import { useNear } from './when-near';
 
 export interface TreeListRow {
   id: string;
@@ -159,20 +160,31 @@ export function TreeList({
             row.heading === true &&
               'mt-[4px] min-h-[32px] font-medium first:mt-0',
           )}>
-          <Row gap={1.5} className="w-full">
-            {row.open === null ? (
-              <span
-                aria-hidden={row.lead === undefined ? true : undefined}
-                className="flex size-[14px] shrink-0 items-center justify-center">
-                {row.lead}
-              </span>
-            ) : (
-              <FoldChevron open={row.open} className="size-[14px] text-hint" />
-            )}
-            {row.content}
-          </Row>
+          <TreeRowBody row={row} />
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The inside of a row, drawn as it comes near the view: its height is the row's own either way. */
+function TreeRowBody({ row }: { row: TreeListRow }): React.JSX.Element {
+  const { ref, near } = useNear();
+  if (!near) {
+    return <span ref={ref} className="h-[18px] w-full" />;
+  }
+  return (
+    <Row gap={1.5} className="w-full">
+      {row.open === null ? (
+        <span
+          aria-hidden={row.lead === undefined ? true : undefined}
+          className="flex size-[14px] shrink-0 items-center justify-center">
+          {row.lead}
+        </span>
+      ) : (
+        <FoldChevron open={row.open} className="size-[14px] text-hint" />
+      )}
+      {row.content}
+    </Row>
   );
 }

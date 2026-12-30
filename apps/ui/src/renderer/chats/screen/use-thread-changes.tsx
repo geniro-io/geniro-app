@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type { PullRequestInfo } from '../../../shared/contracts';
 import { useLatestCallback } from '../../components/use-latest-callback';
@@ -6,7 +6,11 @@ import { useMarkedAnswers } from '../answer-mark';
 import { runOutcomesOf } from '../run-outcome';
 import { useStoppedBills } from '../stopped-bill';
 import { isSystemChat } from '../system-chat';
-import { changesPlanOf, changesReadingOf } from '../use-changes-source';
+import {
+  changesPlanOf,
+  type ChangesReading,
+  changesReadingOf,
+} from '../use-changes-source';
 import { useChatChanges } from '../use-chat-changes';
 import { usePullRequestFollows } from '../use-pull-request-follows';
 import { usePullRequestMerge } from '../use-pull-request-merge';
@@ -166,7 +170,7 @@ export function useThreadChanges({
     [chatChanges.folders, activeRun?.pullRequests, resolvedThreadPullRequests],
   );
   const hasFolder = Boolean(activeRun?.cwd && activeRun.startSha);
-  const changesReading = useMemo(
+  const countedChanges = useMemo(
     () =>
       changesReadingOf({
         plan: changesPlan,
@@ -182,6 +186,21 @@ export function useThreadChanges({
       workFolders.settled,
     ],
   );
+  // A reading is shown whole: while a newer one is counted, or a merge is on its
+  // way to the folders, the last whole one of this thread stands.
+  const [shownReading, setShownReading] = useState<{
+    runId: string | null;
+    reading: ChangesReading | null;
+  }>({ runId: null, reading: null });
+  if (
+    shownReading.runId !== activeRunId ||
+    (countedChanges !== null && shownReading.reading !== countedChanges)
+  ) {
+    setShownReading({ runId: activeRunId, reading: countedChanges });
+  }
+  const changesReading =
+    countedChanges ??
+    (shownReading.runId === activeRunId ? shownReading.reading : null);
   // What the DIALOG asks for when it opens: past the freshness floor, because
   // the reader is looking at it now — which is exactly the distinction the floor
   // exists to draw against the ambient turn-settle refresh below.

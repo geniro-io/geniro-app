@@ -351,14 +351,15 @@ export function threadPullRequestsOf(
 }
 
 /**
- * What a read of the thread's changes needs of its pull requests: the open ones
- * not from a fork, whose head branch is no ref of this clone.
+ * What a read of the thread's changes needs of its pull requests, merged ones
+ * included: their commits are not counted again. Not one from a fork, whose head
+ * branch is no ref of this clone.
  */
 export function changesPullRequestsOf(
   results: readonly PullRequestRefResult[],
 ): ChangesPullRequest[] {
   return results.flatMap(({ ref, pullRequest }) =>
-    pullRequest?.state === 'open' &&
+    pullRequest !== null &&
     !pullRequest.isCrossRepository &&
     pullRequest.baseRefName !== undefined
       ? [
@@ -370,6 +371,7 @@ export function changesPullRequestsOf(
             headRefName: pullRequest.headRefName,
             headRefOid: pullRequest.headRefOid,
             baseRefName: pullRequest.baseRefName,
+            state: pullRequest.state,
           },
         ]
       : [],

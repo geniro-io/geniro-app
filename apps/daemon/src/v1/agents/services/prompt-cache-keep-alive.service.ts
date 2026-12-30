@@ -260,7 +260,10 @@ export class PromptCacheKeepAliveService
    */
   private loadsWhatIsOff({ target }: Warming): boolean {
     return (
-      this.accounts?.leavesOut(target.adapter.getConfig().kind, target.input) === false
+      this.accounts?.leavesOut(
+        target.adapter.getConfig().kind,
+        target.input,
+      ) === false
     );
   }
 

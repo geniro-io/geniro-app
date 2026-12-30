@@ -262,7 +262,13 @@ function mergeKnown(
 
 /** A server of which nothing but the name is known. */
 function unreadServer(name: string): AgentMcpServer {
-  return { name, target: null, transport: null, status: 'unknown', detail: null };
+  return {
+    name,
+    target: null,
+    transport: null,
+    status: 'unknown',
+    detail: null,
+  };
 }
 
 /** Where a listing says one server is reached. */
@@ -1169,35 +1175,36 @@ export class AgentMcpService {
     // no such command (or a probe that could not be read) falls back to
     // `unknown`, which the panel draws as a listed server with its health
     // unstated — never a green dot nothing verified.
-    const probed = enabled && !this.isOffEverywhere(agent, server)
-      ? // `Promise.resolve().then(…)` rather than a bare call, the same guard
-        // `readServers` puts in front of the listing: an adapter that throws
-        // SYNCHRONOUSLY would otherwise walk straight past the `.catch` below,
-        // and here that would fail the request over a write that already landed.
-        await Promise.resolve()
-          .then(() =>
-            adapter.readMcpServerHealth(
-              { cwd: projectDir, server, configDir: profile },
-              {
-                onSpawn: (child, spawnInfo) =>
-                  this.processes.register(
-                    `mcp:health:${randomUUID()}`,
-                    childProcessHandle(child, spawnInfo),
-                  ),
-              },
-            ),
-          )
-          // An adapter must not throw here, but this runs AFTER a write that
-          // already landed: failing the request now would report a toggle that
-          // did take as one that did not, which is the one wrong answer this
-          // route must never give.
-          .catch((err: unknown) => {
-            this.logger.warn(
-              `probing ${server} for ${agent} failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-            return null;
-          })
-      : null;
+    const probed =
+      enabled && !this.isOffEverywhere(agent, server)
+        ? // `Promise.resolve().then(…)` rather than a bare call, the same guard
+          // `readServers` puts in front of the listing: an adapter that throws
+          // SYNCHRONOUSLY would otherwise walk straight past the `.catch` below,
+          // and here that would fail the request over a write that already landed.
+          await Promise.resolve()
+            .then(() =>
+              adapter.readMcpServerHealth(
+                { cwd: projectDir, server, configDir: profile },
+                {
+                  onSpawn: (child, spawnInfo) =>
+                    this.processes.register(
+                      `mcp:health:${randomUUID()}`,
+                      childProcessHandle(child, spawnInfo),
+                    ),
+                },
+              ),
+            )
+            // An adapter must not throw here, but this runs AFTER a write that
+            // already landed: failing the request now would report a toggle that
+            // did take as one that did not, which is the one wrong answer this
+            // route must never give.
+            .catch((err: unknown) => {
+              this.logger.warn(
+                `probing ${server} for ${agent} failed: ${err instanceof Error ? err.message : String(err)}`,
+              );
+              return null;
+            })
+        : null;
     this.patchCachedStatus(agent, projectDir, profile, server, enabled, probed);
     await this.forgetNeedsAuthOnceConnected(
       adapter,

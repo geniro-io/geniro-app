@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -247,11 +249,13 @@ describe('MCP servers on a machine', () => {
       kind: 'command',
       command: 'no-such-program-here',
     });
+    await linearWithKey('Bearer lin-key');
     await sync();
-    const { stayed } = await mac.mcpPart.answer(
+    const { stayed, holds } = await mac.mcpPart.answer(
       await server.mcpPart.read(home),
       MACHINE,
     );
+    expect(holds).toBe('1 server');
     expect(stayed).toEqual([
       'rare needs no-such-program-here, not on Dev server.',
     ]);
@@ -263,6 +267,60 @@ describe('MCP servers on a machine', () => {
     mac.mcp.keychain.answering = false;
     expect(await sync()).toBe(0);
     expect(await offered(await chatThere(server, home))).toEqual(['linear']);
+  });
+
+  it('keeps a definition there from everybody but its user', async () => {
+    await linearWithKey('Bearer lin-key');
+    await sync();
+    const list = join(server.mcp.store.root, 'projects', listOfMac(home));
+    const modeOf = (...path: string[]) =>
+      statSync(join(list, ...path)).mode & 0o777;
+    expect(modeOf()).toBe(0o700);
+    expect(modeOf('linear.mcp.yaml')).toBe(0o600);
+    expect(modeOf('.approved', 'linear.mcp.yaml')).toBe(0o600);
+  });
+
+  it('never leaves a new key beside an old address, nor an old one beside a new', async () => {
+    await linearWithKey('Bearer old-key');
+    await sync();
+    await mac.mcp.secrets.write('global/linear', {
+      secrets: { headers: { Authorization: 'Bearer new-key' } },
+    });
+    await mac.mcp.store.files(null).delete('linear');
+    await putServer(mac.mcp.store, null, 'linear', {
+      ...LINEAR,
+      url: 'https://elsewhere.linear.app/mcp',
+    });
+    const { give } = await look(mac.mcpPart, server.mcpPart, home);
+    const files = server.mcp.store.files(listOfMac(home));
+    const dying = vi.spyOn(files, 'write').mockRejectedValue(new Error('died'));
+    await expect(give()).rejects.toThrow('died');
+    dying.mockRestore();
+    const id = mcpServerId(listOfMac(home), 'linear');
+    await expect(server.mcp.secrets.read(id)).resolves.toBeNull();
+
+    await sync();
+    expect(await headersThere(listOfMac(home), 'linear')).toEqual({
+      Authorization: 'Bearer new-key',
+    });
+  });
+
+  it('takes a key away there though the removal broke off, once it is tried again', async () => {
+    await linearWithKey('Bearer lin-key');
+    await sync();
+    await mac.mcp.store.files(null).delete('linear');
+    const files = server.mcp.store.files(listOfMac(home));
+    const dying = vi
+      .spyOn(files, 'delete')
+      .mockRejectedValueOnce(new Error('died'));
+    await expect(sync()).rejects.toThrow('died');
+    dying.mockRestore();
+    const id = mcpServerId(listOfMac(home), 'linear');
+    await expect(server.mcp.secrets.read(id)).resolves.toBeNull();
+
+    await sync();
+    expect(await files.get('linear')).toBeNull();
+    expect((await server.mcpPart.read(home)).servers).toEqual([]);
   });
 
   it('gives a server again whose laying there broke off', async () => {

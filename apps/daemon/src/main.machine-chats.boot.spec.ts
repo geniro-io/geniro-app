@@ -1252,6 +1252,21 @@ describe('a chat of this Mac on the user’s server', () => {
     );
   });
 
+  it('says in the chat, and to its agent, what of this Mac had not come when it began', async () => {
+    gateway.failing = '/mcp-servers';
+    const runId = await start();
+    gateway.failing = null;
+
+    expect(itemsOf('mac', runId).map(({ payload }) => payload)).toContainEqual(
+      expect.stringMatching(/Not all of this had come.*MCP servers and keys\./),
+    );
+    const [there] = rowsOf<any>('server', 'runs', runId);
+    expect(there.project_instructions).toContain('MCP servers and keys');
+
+    const whole = await start();
+    expect(JSON.stringify(itemsOf('mac', whole))).not.toContain('had come');
+  });
+
   it('gives a card and a schedule a copy of their own, and a card that works in the checkout the folder as it stands', async () => {
     const projectId = await projectAt('copies');
     execFileSync('git', ['init', '-q', join(root, 'copies')]);

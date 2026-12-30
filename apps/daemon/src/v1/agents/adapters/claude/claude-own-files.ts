@@ -263,7 +263,7 @@ class ClaudeOwnPlugins extends OwnPlugins {
       // A folder's plugin runs without being installed, so it is told of first.
       if (source === null || !this.allows(marketplace)) {
         stayed.push(
-          `The plugin ${plugin} stayed: a server cannot get its marketplace (a folder on this Mac, or an address with a sign-in in it).`,
+          `The plugin ${plugin} stayed: a server cannot get its marketplace (a folder on this Mac, or an address with a sign-in or a query in it).`,
         );
       } else if (installed.includes(plugin)) {
         marketplaces.set(name, marketplace);
@@ -283,9 +283,9 @@ class ClaudeOwnPlugins extends OwnPlugins {
     if (!URL.canParse(source)) {
       return false;
     }
-    const { protocol, username, password } = new URL(source);
+    const { protocol, username, password, search, hash } = new URL(source);
     return (
-      password === '' &&
+      `${password}${search}${hash}` === '' &&
       (protocol === 'ssh:' || (protocol === 'https:' && username === ''))
     );
   }

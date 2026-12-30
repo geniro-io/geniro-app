@@ -183,7 +183,21 @@ describe('MachineSync', () => {
     }
     await pass(5_000);
     await vi.waitFor(() => expect(there.get('first')).toEqual(['one', 'two']));
-    expect(looks).toEqual(['first']);
+    expect(new Set(looks)).toEqual(new Set(['first']));
+  });
+
+  it('says that a machine is in step only once it was seen to have all', async () => {
+    connect();
+    await settled();
+    const taken = there.get('first')!;
+    there.set('first', Object.assign([...taken], { push: () => 0 }));
+    first.words.push('two');
+    await sync.again('dev');
+    expect(states()).toEqual(['working']);
+    there.set('first', taken);
+    await pass(2_000);
+    await settled();
+    expect(taken).toEqual(['one', 'two']);
   });
 
   it('goes on where it stopped when the machine is back', async () => {
@@ -208,10 +222,11 @@ describe('MachineSync', () => {
       chats: 1,
     });
 
-    const end = await sync.inStep(links.open('dev')!, {
+    const { end, lacking } = await sync.inStep(links.open('dev')!, {
       projectId: OTHER_PROJECT,
       teamSlug: 'crew',
     });
+    expect(lacking).toEqual([]);
     expect(first.seen.at(-1)).toMatchObject({
       projects: [{ id: PROJECT }, { id: OTHER_PROJECT }],
       teams: ['crew'],
@@ -248,11 +263,11 @@ describe('MachineSync', () => {
       teamSlug: null,
     });
     const started = vi.fn();
-    void start.then(started);
+    void start.then(({ lacking }) => started(lacking));
     await pass(19_000);
     expect(started).not.toHaveBeenCalled();
     await pass(1_000);
-    expect(started).toHaveBeenCalled();
+    expect(started).toHaveBeenCalledWith(['Words']);
   });
 
   it('says why one part is not in step, and keeps the others so', async () => {

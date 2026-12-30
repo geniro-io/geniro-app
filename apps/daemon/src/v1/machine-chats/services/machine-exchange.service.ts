@@ -92,6 +92,7 @@ export class MachineExchangeService {
     format,
     home,
     projectInstructions,
+    note,
     chat,
     team,
   }: MachineStart): Promise<CopyPage> {
@@ -108,6 +109,7 @@ export class MachineExchangeService {
         projectInstructions,
         home,
       });
+      await this.tell(id, note);
       return this.wholePage(id);
     }
     if (team === undefined) {
@@ -140,7 +142,14 @@ export class MachineExchangeService {
     if (openingNote !== undefined) {
       await this.chats.noteInfo(id, openingNote);
     }
+    await this.tell(id, note);
     return this.wholePage(id);
+  }
+
+  private async tell(runId: string, note: string | null): Promise<void> {
+    if (note !== null) {
+      await this.chats.noteInfo(runId, note);
+    }
   }
 
   /** What a copy lacks: rows first, everything beside them with the last of them. */

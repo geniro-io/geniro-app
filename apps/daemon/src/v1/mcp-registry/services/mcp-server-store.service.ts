@@ -71,6 +71,7 @@ export class McpServerStoreService {
       read: readMcpServerText,
       onChange: () => this.events?.publish({ scope, reason: 'changed' }),
       backupsGoWithFile: true,
+      isPrivate: true,
     });
     this.stores.set(scope, files);
     return files;

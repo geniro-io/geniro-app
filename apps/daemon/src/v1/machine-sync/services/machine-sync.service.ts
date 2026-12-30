@@ -10,6 +10,7 @@ import {
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import type {
+  SyncAnswer,
   SyncedMachine,
   SyncedPart,
 } from '../../machines/adapters/synced-part';
@@ -34,6 +35,8 @@ const LOOK_AGAIN_MS = 10 * 60_000;
 /** A chat does not wait longer for a machine that takes its time. */
 const START_WAITS_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 60_000;
+/** A look that gave something looks once more at what came of it. */
+const LOOKS_AT_MOST = 3;
 
 /** Whose places a chat about to start needs there; a row of it is not written yet. */
 export interface StartingPlace {
@@ -184,21 +187,32 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
   /**
    * Before a chat starts there: the machine has what this Mac has now, for the
    * places of that chat too. A machine that cannot be brought in step does not
-   * keep the chat from starting; the setup says what is wrong. The answer ends
-   * the start's own claim on the places.
+   * keep the chat from starting: `lacking` names what is not there in full, for
+   * the chat to say. `end` ends the start's own claim on the places.
    */
-  async inStep(link: OpenLink, place: StartingPlace): Promise<() => void> {
+  async inStep(
+    link: OpenLink,
+    place: StartingPlace,
+  ): Promise<{ lacking: string[]; end: () => void }> {
     const { starting } = this.machineOf(link.id);
     starting.add(place);
     let timer: NodeJS.Timeout | undefined;
+    let isOver = false;
     await Promise.race([
-      this.round(link),
+      this.round(link).then(() => {
+        isOver = true;
+      }),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, START_WAITS_MS);
       }),
     ]);
     clearTimeout(timer);
-    return () => starting.delete(place);
+    return {
+      lacking: this.linesOf(link.id).flatMap(({ title, state }) =>
+        isOver && state === 'done' ? [] : [title],
+      ),
+      end: () => starting.delete(place),
+    };
   }
 
   private linksChanged(): void {
@@ -309,29 +323,35 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     let next: number | null = null;
     const path = `/v1/machine-sync/homes/${home}/${part.id}`;
     try {
-      const there = part.thereSchema.parse(
-        await this.client.json(link, {
-          method: 'GET',
-          path,
-          guest: false,
-          timeoutMs: REQUEST_TIMEOUT_MS,
-        }),
-      );
-      const { gives, holds, stayed, again } = await part.answer(there, about);
-      next = again ?? null;
-      for (const given of gives) {
-        await this.client.json(link, {
-          method: 'PUT',
-          path,
-          body: { given },
-          guest: false,
-          timeoutMs: REQUEST_TIMEOUT_MS,
-        });
-      }
+      let answer: SyncAnswer<unknown>;
+      let looks = 0;
+      do {
+        const there = part.thereSchema.parse(
+          await this.client.json(link, {
+            method: 'GET',
+            path,
+            guest: false,
+            timeoutMs: REQUEST_TIMEOUT_MS,
+          }),
+        );
+        answer = await part.answer(there, about);
+        for (const given of answer.gives) {
+          await this.client.json(link, {
+            method: 'PUT',
+            path,
+            body: { given },
+            guest: false,
+            timeoutMs: REQUEST_TIMEOUT_MS,
+          });
+        }
+        looks += 1;
+      } while (answer.gives.length > 0 && looks < LOOKS_AT_MOST);
+      const isDone = answer.gives.length === 0;
+      next = answer.again ?? (isDone ? null : Date.now() + SOON_MS);
       states.set(part.id, {
-        state: 'done',
-        holds,
-        stayed: [...stayed],
+        state: isDone ? 'done' : 'working',
+        holds: answer.holds,
+        stayed: [...answer.stayed],
         problem: null,
       });
     } catch (error) {

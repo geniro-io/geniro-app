@@ -116,19 +116,27 @@ export class McpTravel {
     return () => listening.unsubscribe();
   }
 
-  /** On the machine: the server stands in that Mac's list, its keys before its file. */
+  /**
+   * On the machine: the server stands in that Mac's list. Its old keys go before
+   * a new address comes, so none is ever sent to the other's.
+   */
   async lay(
     geniroId: string,
     { project, file, env, headers, token }: TravellingServer,
   ): Promise<void> {
     const list = project ?? listOfMac(geniroId);
-    await this.secrets.write(mcpServerId(list, file.name), {
+    const id = mcpServerId(list, file.name);
+    const text = mcpServerFileText(file);
+    const files = this.store.files(list);
+    if ((await files.get(file.name))?.text !== text) {
+      await this.secrets.delete(id);
+      await files.write(file.name, text, { approve: true });
+    }
+    await this.secrets.write(id, {
       secrets: { env, headers },
       ...(token === null ? {} : { tokens: token }),
     });
-    await this.store
-      .files(list)
-      .write(file.name, mcpServerFileText(file), { approve: true });
+    this.events.publish({ scope: list, reason: 'changed' });
   }
 
   async remove(
@@ -137,8 +145,9 @@ export class McpTravel {
   ): Promise<void> {
     const list = project ?? listOfMac(geniroId);
     const id = mcpServerId(list, name);
-    await this.store.files(list).delete(name);
+    // The file last: while it stands, the next look sees that the removal is not over.
     await this.secrets.delete(id);
+    await this.store.files(list).delete(name);
     this.runtime.forget(id);
   }
 

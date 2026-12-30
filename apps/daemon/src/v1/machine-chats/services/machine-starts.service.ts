@@ -68,7 +68,7 @@ interface Start {
   freshCopy: boolean;
   mac: MacColumns;
   /** The start itself, once the machine said where the chat works. */
-  ask: (placed: PlacedChat) => Omit<MachineStart, 'home'>;
+  ask: (placed: PlacedChat) => Omit<MachineStart, 'home' | 'note'>;
   place: StartingPlace;
 }
 
@@ -420,7 +420,7 @@ export class MachineStartsService implements OnModuleInit {
     { link, worker, folder, freshCopy, mac, ask, place }: Start,
   ): Promise<void> {
     let reached: 'placing' | 'asking' | 'copying' = 'placing';
-    const [settled, code] = await Promise.all([
+    const [{ lacking, end }, code] = await Promise.all([
       this.sync.inStep(link, place),
       this.code.place(link, runId, { folder, freshCopy }).then(
         (placed) => ({ placed }),
@@ -433,8 +433,14 @@ export class MachineStartsService implements OnModuleInit {
       }
       const { placed } = code;
       const asked = ask(placed);
+      const note =
+        lacking.length === 0
+          ? null
+          : `Not all of this had come from the Mac to ${link.name} when the chat began: ${lacking.join(', ')}. The rest comes by itself. Settings → Machines says why.`;
       const start = {
         ...asked,
+        note,
+        projectInstructions: joined(asked.projectInstructions, note),
         ...(asked.team && {
           team: {
             ...asked.team,
@@ -487,7 +493,7 @@ export class MachineStartsService implements OnModuleInit {
       }
       throw error instanceof MachineRefusal ? asHttp(error) : error;
     } finally {
-      settled();
+      end();
     }
     await this.asked.forget(runId);
     this.sockets.sync();
@@ -565,7 +571,11 @@ function instructionsThere(
     settings.length === 0
       ? null
       : `These files hold settings and keys of the user, copied beside the code for this chat alone: ${named(settings)}. Never commit them or put what they hold into another file, even when git no longer ignores them.`;
-  const said = [instructions, stayed, beside].filter((part) => part !== null);
+  return joined(instructions, stayed, beside);
+}
+
+function joined(...parts: readonly (string | null)[]): string | null {
+  const said = parts.filter((part) => part !== null);
   return said.length === 0 ? null : said.join('\n\n');
 }
 

@@ -15,8 +15,6 @@ import { HomeStores } from '../services/home-stores.service';
 /** The fact that says which servers stand here from a Mac, and as what. */
 const GIVEN = 'mcp-servers';
 
-const LOOK_AFTER_MS = 1_000;
-
 const PlaceSchema = z.object({
   project: z.uuid().nullable(),
   name: z.string().max(100),
@@ -125,21 +123,23 @@ export class McpServersPart extends SyncedPart<There, Given> {
           standing.get(keyOf({ project, name: file.name }))?.mark !== mark,
       ),
     );
-    const on = servers.filter(({ file }) => file.enabled);
+    const lacks = new Set(
+      there.servers.flatMap((one) => (one.lacks === null ? [] : [keyOf(one)])),
+    );
+    const ready = servers.filter(
+      ({ project, file }) =>
+        file.enabled && !lacks.has(keyOf({ project, name: file.name })),
+    );
     const lacking = there.servers.flatMap(({ name: server, lacks }) =>
       lacks === null ? [] : [`${server} needs ${lacks}, not on ${name}.`],
     );
-    const gives = lots
-      .map((lot, at) => ({ servers: lot, gone: at === 0 ? gone : [] }))
-      .filter((lot) => lot.servers.length + lot.gone.length > 0);
     return {
-      gives,
-      holds: on.length === 0 ? null : counted(on.length, 'server'),
+      gives: lots
+        .map((lot, at) => ({ servers: lot, gone: at === 0 ? gone : [] }))
+        .filter((lot) => lot.servers.length + lot.gone.length > 0),
+      holds: ready.length === 0 ? null : counted(ready.length, 'server'),
       stayed: [...new Set([...stayed, ...lacking])],
-      // What was just given may lack its program there.
-      again: gives.some((lot) => lot.servers.length > 0)
-        ? Date.now() + LOOK_AFTER_MS
-        : again,
+      again,
     };
   }
 

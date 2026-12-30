@@ -89,6 +89,12 @@ export const MachineStartSchema = z.object({
     .string()
     .nullable()
     .describe('The project’s instructions where the chat was started'),
+  note: z
+    .string()
+    .nullable()
+    .describe(
+      'What the user reads as the chat begins: what of theirs is not there',
+    ),
   chat: createChatSchema.and(extrasSchema).optional(),
   team: runTeamSchema
     .and(extrasSchema)

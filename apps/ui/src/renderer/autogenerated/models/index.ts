@@ -15522,6 +15522,12 @@ export interface MachineStartDto {
     projectInstructions: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof MachineStartDto
+     */
+    note: string | null;
+    /**
+     * 
      * @type {MachineStartDtoChat}
      * @memberof MachineStartDto
      */

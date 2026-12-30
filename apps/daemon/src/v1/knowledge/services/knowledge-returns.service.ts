@@ -159,7 +159,7 @@ export class KnowledgeReturns {
       }
       return row.status === 'archived' ? 'beside' : 'taken';
     }
-    const now = markedDocument(mine).row;
+    const { row: now, mark } = markedDocument(mine);
     const untouched =
       base === null
         ? mine.sourceRunId === row.sourceRunId && mine.approvedAt === null
@@ -181,6 +181,11 @@ export class KnowledgeReturns {
     }
     if (newText) {
       await this.apply(mine, row, em);
+    }
+    if (mark === base && mine.searchOnly !== row.searchOnly) {
+      mine.searchOnly = row.searchOnly;
+      await em.flush();
+      this.knowledge.announce(mine, 'updated');
     }
     const stands = await this.place(mine, row, em);
     return stands && mine.status !== 'proposed' ? 'taken' : 'beside';

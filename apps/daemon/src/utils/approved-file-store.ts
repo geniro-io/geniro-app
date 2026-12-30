@@ -33,6 +33,8 @@ export interface StoredApprovedFile<V> {
 
 export interface ApprovedFileStoreOptions<V> {
   dir: string;
+  /** For the user alone: the files may carry a key. */
+  isPrivate?: boolean;
   suffix: string;
   key: RegExp;
   /** The refusal of a malformed key, ending in the key itself. */
@@ -139,9 +141,12 @@ export class ApprovedFileStore<V> {
       if (existing !== null) {
         await this.backUp(key, existing);
       }
-      await mkdir(this.options.dir, { recursive: true });
+      await mkdir(this.options.dir, {
+        recursive: true,
+        ...(this.options.isPrivate === true ? { mode: 0o700 } : {}),
+      });
       await options.before?.();
-      await atomicWrite(path, text);
+      await atomicWrite(path, text, this.rights());
       if (options.approve) {
         await this.writeApproved(key, text);
       }
@@ -193,7 +198,7 @@ export class ApprovedFileStore<V> {
       const text = change(existing);
       this.readOrThrow(text, key);
       await this.backUp(key, existing);
-      await atomicWrite(path, text);
+      await atomicWrite(path, text, this.rights());
       if (wasApproved) {
         await this.writeApproved(key, text);
       }
@@ -264,9 +269,13 @@ export class ApprovedFileStore<V> {
     }
   }
 
+  private rights(): { mode?: number } {
+    return this.options.isPrivate === true ? { mode: 0o600 } : {};
+  }
+
   private async writeApproved(key: string, text: string): Promise<void> {
     await mkdir(join(this.options.dir, APPROVED_COPY_DIR), { recursive: true });
-    await atomicWrite(this.approvedPathOf(key), text);
+    await atomicWrite(this.approvedPathOf(key), text, this.rights());
   }
 
   private notFound(key: string): NotFoundException {

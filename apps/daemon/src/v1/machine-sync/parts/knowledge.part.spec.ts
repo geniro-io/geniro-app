@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { KnowledgeDocument } from '../../knowledge/entity/knowledge-document.entity';
 import type { KnowledgeActor } from '../../knowledge/knowledge.types';
 import {
   chatThere,
@@ -222,6 +223,30 @@ describe('the knowledge of a Mac on a server', () => {
       status: 'active',
       body: 'The user’s own text.',
     });
+  });
+
+  it('takes along whether a document is listed in new chats, and keeps what the user chose here', async () => {
+    const [one, two] = [await guide('one'), await guide('two')];
+    await step();
+    const runId = await chatThere(server, home);
+    const heads = await there(runId).visibleHeads(HERE);
+    await there(runId).manage({
+      action: 'search_only',
+      documents: [{ id: heads.find(({ handle }) => handle === 'one')!.id }],
+    });
+    await change(runId, 'two', 'Then rest.');
+    await mac.knowledge.manage({
+      action: 'search_only',
+      documents: [{ id: two.id }],
+    });
+    await step();
+    expect(await mac.knowledge.get(one.id)).toMatchObject({ listed: false });
+    const kept = await mac.knowledge.get(two.id);
+    expect(kept).toMatchObject({ rev: 2 });
+    const row = await mac.em
+      .fork()
+      .findOneOrFail(KnowledgeDocument, { id: two.id });
+    expect(row.searchOnly).toBe(true);
   });
 
   it('brings a proposal rejected here back no more, though the answer that took it was lost', async () => {

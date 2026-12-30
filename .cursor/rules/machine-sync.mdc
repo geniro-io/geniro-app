@@ -14,7 +14,7 @@ A chat on a server works with what a chat on the Mac works with (user decision):
 - A `SyncedPart` is one kind of data, the same class on both ends: `read`, `take` and `erase` on the server, `answer` and `onChanged` on the Mac. `MachineSync` (the Mac) and `SyncIntake` (the server) know the order and name no part. A new kind is a new class in `PARTS` and changes nothing else.
 - The server says what it has, the Mac merges and answers with what to give. The Mac alone decides, so a lost answer is asked again and doubles nothing. The base of every merge is the mark of what the Mac last gave, kept on the server.
 - A look at the Mac's side is asked for by the part that changed; all parts are looked at when a machine connects, before a chat starts there and every ten minutes. A part whose state there ends by itself (a token, a plugin being installed) names when to look `again`.
-- What does not go or stands differently there is one line in `stayed`, with its reason. Nothing is left out in silence.
+- What does not go or stands differently there is one line in `stayed`, with its reason. Nothing is left out in silence. A look that gave something looks once more, so a line says what stands there, never what was sent; a chat that starts before all came says what is missing.
 
 ## Whose it is on the server
 
@@ -39,6 +39,6 @@ A chat on a server works with what a chat on the Mac works with (user decision):
 
 ## MCP servers
 
-- They stand in the registry there under a list of the Mac's own (`mac-<geniro id>`) and under the Mac's project ids, approved as they were on the Mac. Keys go into the server's secrets file. They are changed on the Mac only: the tools there refuse and say so.
+- They stand in the registry there under a list of the Mac's own (`mac-<geniro id>`) and under the Mac's project ids, approved as they were on the Mac. Keys go into the server's secrets file, and never stand beside another version of the server's address: the old ones go before a new definition comes, and with a removal before the definition goes. They are changed on the Mac only: the tools there refuse and say so.
 - Of a sign-in only the access token goes, never the refresh token or the client: a copy that renewed itself would end the Mac's. The Mac renews it ahead of time while the server has a chat, and gives the new one.
 - A server kept in a CLI's own config is named, never copied.

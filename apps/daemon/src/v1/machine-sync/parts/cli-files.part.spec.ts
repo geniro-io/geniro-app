@@ -290,6 +290,7 @@ describe('the CLI files a server gets', () => {
     expect(answer.gives).toEqual([]);
     expect(answer.stayed.join(' ')).toMatch(/Another Mac.*CLAUDE\.md/);
     expect(answer.stayed.join(' ')).toMatch(/language.*another Mac/);
+    expect(answer.holds).toBeNull();
 
     await server.part.erase(HOME);
     await sync(second, server, other);
@@ -633,6 +634,29 @@ describe('the CLI files a server gets', () => {
     await restarted.erase(HOME);
     await restarted.reconcileAll();
     expect(server.claude.calls).toContain('plugin uninstall good@market');
+  });
+
+  it.each([
+    'https://me:pw@host/x.git',
+    'https://host/x.git?token=secret',
+    'https://host/x.git#secret',
+  ])('sends no marketplace address that carries a key: %s', async (url) => {
+    const mac = computer();
+    mac.put(
+      '.claude/settings.json',
+      JSON.stringify({ enabledPlugins: { 'good@market': true } }),
+    );
+    mac.put(
+      '.claude/plugins/installed_plugins.json',
+      JSON.stringify({ plugins: { 'good@market': [{ scope: 'user' }] } }),
+    );
+    mac.put(
+      '.claude/plugins/known_marketplaces.json',
+      JSON.stringify({ market: { source: { source: 'git', url } } }),
+    );
+    const answer = await answerOf(mac, computer());
+    expect(answer.gives).toEqual([]);
+    expect(answer.stayed.join(' ')).toContain('good@market stayed');
   });
 
   it('gives a command no name it would read as an option', async () => {

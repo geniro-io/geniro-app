@@ -424,7 +424,7 @@ export class CliFilesPart
       const size =
         Object.keys(mine.values).length +
         Object.values(mine.lists).reduce((sum, list) => sum + list.length, 0);
-      count += size;
+      count += Math.max(size - (at?.held.length ?? 0), 0);
       const mark = markOf([mine.values, mine.lists]);
       if (at && at.mark !== mark && (at.mark !== null || size > 0)) {
         gives.push({

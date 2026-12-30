@@ -104,6 +104,8 @@ export class Gateway {
   facts: { status: number; body: unknown } | null = null;
   private left: number | null = null;
   private lost = 0;
+  /** A path whose requests are answered with a failure. */
+  failing: string | null = null;
   private held: { asked: () => void; released: Promise<void> } | null = null;
   private readonly sockets = new Set<Socket>();
   private port = 0;
@@ -140,6 +142,11 @@ export class Gateway {
             'content-type': 'application/json',
           });
           outgoing.end(JSON.stringify(this.facts.body));
+          return;
+        }
+        if (this.failing !== null && path.includes(this.failing)) {
+          outgoing.writeHead(500, { 'content-type': 'application/json' });
+          outgoing.end(JSON.stringify({ code: 'INTERNAL_SERVER_ERROR' }));
           return;
         }
         if (this.lost > 0 && path.endsWith('/copy')) {

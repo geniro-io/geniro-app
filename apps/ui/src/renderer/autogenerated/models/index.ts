@@ -4735,6 +4735,12 @@ export interface ChatSearchThread {
      */
     taskIdentifier: string | null;
     /**
+     * 
+     * @type {TriggerSource}
+     * @memberof ChatSearchThread
+     */
+    startedFrom: TriggerSource | null;
+    /**
      * Pull requests this run opened, as captured from the agent output, and those its CLI recorded it touching; oldest first
      * @type {Array<DisplayedPullRequest>}
      * @memberof ChatSearchThread
@@ -5681,6 +5687,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     scheduleId: string | null;
+    /**
+     * 
+     * @type {TriggerSource}
+     * @memberof CommandCenterCardRun
+     */
+    startedFrom: TriggerSource | null;
     /**
      * 
      * @type {RunProjectRef}
@@ -24173,6 +24185,12 @@ export interface RunDto {
     scheduleId: string | null;
     /**
      * 
+     * @type {TriggerSource}
+     * @memberof RunDto
+     */
+    startedFrom: TriggerSource | null;
+    /**
+     * 
      * @type {RunProjectRef}
      * @memberof RunDto
      */
@@ -34685,6 +34703,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     scheduleId: string | null;
+    /**
+     * 
+     * @type {TriggerSource}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    startedFrom: TriggerSource | null;
     /**
      * 
      * @type {RunProjectRef}

@@ -15,6 +15,7 @@ import {
 } from '../components/attention-chip';
 import { HoverPopover } from '../components/hover-popover';
 import { useLiveValue } from '../components/live-value';
+import { SourceMark } from '../components/source-mark';
 import { Button } from '../components/ui/button';
 import { Kbd } from '../components/ui/kbd';
 import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
@@ -69,6 +70,7 @@ function WaitRow({
             {wait.line}
           </span>
         </span>
+        {wait.startedFrom ? <SourceMark source={wait.startedFrom} /> : null}
         {age === null ? null : (
           <time
             dateTime={wait.at ?? undefined}

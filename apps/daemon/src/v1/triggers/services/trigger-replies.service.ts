@@ -112,6 +112,9 @@ interface EndedTurn {
 export class TriggerRepliesService {
   private readonly logger = new Logger(TriggerRepliesService.name);
 
+  /** What the agent posted itself of the turn that runs. A restart forgets it, and its last message may then say it again. */
+  private readonly postedEarly = new Map<string, Set<string>>();
+
   constructor(
     private readonly em: EntityManager,
     private readonly dao: TriggerThreadDao,
@@ -189,6 +192,8 @@ export class TriggerRepliesService {
         };
       }
     }
+    const posted = this.postedEarly.get(threadId) ?? new Set();
+    this.postedEarly.set(threadId, posted.add(oneLine(text)));
     return {
       status: 'sent',
       place,
@@ -219,7 +224,7 @@ export class TriggerRepliesService {
           cardIdsOf(asRecord(parseJsonColumn(payload))).length === 0,
       )
       .map((row) => {
-        const words = wordsIn(row).replace(/\s+/g, ' ');
+        const words = oneLine(wordsIn(row));
         return words.length > QUOTE_MAX_CHARS
           ? `${words.slice(0, QUOTE_MAX_CHARS - 1)}…`
           : words;
@@ -488,9 +493,12 @@ export class TriggerRepliesService {
         here && end.kind !== 'turn_cancelled'
           ? await this.unreadSince(thread, runId, from)
           : [];
+      const posted = this.postedEarly.get(thread.id);
       const views: TriggerView[] = [
         ...(closing?.kind === 'answer'
-          ? this.partsIn(thread.source, closing.text)
+          ? posted?.has(oneLine(closing.text))
+            ? []
+            : this.partsIn(thread.source, closing.text)
           : closing === null
             ? []
             : [closing]),
@@ -515,6 +523,7 @@ export class TriggerRepliesService {
         await this.dao.move(id, 'delivered', 'failed', { reason: 'not read' });
       }
       from = end.seq;
+      this.postedEarly.delete(thread.id);
       await this.dao.change(thread.id, { repliedSeq: from, askedHere: here });
     }
     return true;
@@ -717,6 +726,10 @@ export class TriggerRepliesService {
 /** Whether a turn the user wrote `said` to was asked for at the source alone. */
 function askedHere(said: readonly Said[], before: boolean): boolean {
   return said.length === 0 ? before : said.every(({ here }) => here);
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 function wordsIn({ payload }: Pick<OwnFlowRow, 'payload'>): string {

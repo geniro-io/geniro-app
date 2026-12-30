@@ -158,13 +158,18 @@ describe('ActivityButton', () => {
     const handlers = mount({
       store: inboxStoreOf({
         working: [
-          chat('a'),
+          chat('a', { startedFrom: 'slack' }),
           chat('b', { status: 'monitoring', text: 'Waiting on a monitor' }),
         ],
       }),
       jobs: NO_JOBS,
     });
 
+    expect(
+      chatRows().map(
+        (row) => row.querySelector('[data-slot="source-mark"]') !== null,
+      ),
+    ).toEqual([true, false]);
     expect(document.body.textContent).not.toContain('Nothing is running');
     expect(chatRows().map((row) => row.textContent)).toEqual([
       'Chat aWorking',

@@ -135,6 +135,24 @@ describe('an answer the agent posts before its turn ends', () => {
     expect(shownIn(ts)).toEqual(['E-7', 'The login check says L-3']);
   });
 
+  it('is not written a second time when the last message only repeats it, in that turn alone', async () => {
+    const { ts } = mention('run both checks');
+    const { runId } = await startIn(ts);
+    await built.outsideReplies.reply(runId, 'L-3\nE-7');
+    await answer(built, runId, 'L-3  \nE-7');
+    await vi.waitFor(() => {
+      expect(slack.statuses.get(ts)?.at(-1)).toBe('active');
+    });
+    expect(shownIn(ts)).toEqual(['L-3\nE-7']);
+
+    writeBeside(OWNER, 'again', ts);
+    await handedOn(1);
+    await answer(built, runId, 'L-3\nE-7');
+    await vi.waitFor(() => {
+      expect(shownIn(ts)).toEqual(['L-3\nE-7', 'L-3\nE-7']);
+    });
+  });
+
   it('is not posted from a turn the user wrote to in Geniro, nor from a chat of no thread', async () => {
     const { ts } = mention('run the login check');
     const { runId } = await startIn(ts);

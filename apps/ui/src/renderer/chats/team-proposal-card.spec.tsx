@@ -655,6 +655,24 @@ describe('TeamProposalCard', () => {
     }
   });
 
+  it('draws the team’s markdown description as a list, never its markers', () => {
+    const input = RECORDED_NEW_PROPOSAL as { team: Record<string, unknown> };
+    const el = render(
+      card({
+        input: {
+          ...input,
+          team: {
+            ...input.team,
+            description: 'Ships.\n\n- **Manager** coordinates.',
+          },
+        },
+      }),
+    );
+    const line = el.querySelector('[data-slot="team-line"]')!;
+    expect(line.querySelector('li strong')?.textContent).toBe('Manager');
+    expect(line.textContent).not.toContain('**');
+  });
+
   it('holds Approve over a control character JSON would have escaped', () => {
     const input = RECORDED_NEW_PROPOSAL as {
       team: { members: Record<string, unknown>[] };

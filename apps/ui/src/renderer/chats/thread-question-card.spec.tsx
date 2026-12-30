@@ -614,7 +614,7 @@ describe('a thread question relayed into the manager chat', () => {
       const known = vi.fn(() => ({
         url: STUB_PICTURE_DATA_URL,
         refusal: null,
-        framed: false,
+        size: { width: 1, height: 1 },
       }));
       act(() =>
         root.render(

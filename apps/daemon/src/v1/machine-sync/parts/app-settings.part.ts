@@ -5,11 +5,13 @@ import {
   type HomeAppSettings,
   HomeAppSettingsSchema,
 } from '../../app-settings/app-settings.types';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import {
   type SyncAnswer,
   SyncedPart,
 } from '../../machines/adapters/synced-part';
+import { markOf } from '../../machines/utils/given-rows';
 import { APP_SETTINGS } from '../services/home-store';
 import { HomeStores } from '../services/home-stores.service';
 
@@ -27,6 +29,7 @@ export class AppSettingsPart extends SyncedPart<There, HomeAppSettings> {
   constructor(
     private readonly homes: HomeStores,
     private readonly settings: AppSettingsSnapshotService,
+    private readonly tools: GeniroToolsModeService,
   ) {
     super();
   }
@@ -44,17 +47,31 @@ export class AppSettingsPart extends SyncedPart<There, HomeAppSettings> {
 
   answer({ settings }: There): Promise<SyncAnswer<HomeAppSettings>> {
     const own = this.settings.read()?.settings;
-    const isTheSame =
-      own === undefined ||
-      (settings !== null && settings.agentsAtOnce === own.agentsAtOnce);
+    const { picked } = this.tools;
+    const given =
+      own === undefined || picked === null
+        ? null
+        : { agentsAtOnce: own.agentsAtOnce, tools: picked };
     return Promise.resolve({
-      gives: isTheSame ? [] : [{ agentsAtOnce: own.agentsAtOnce }],
+      gives:
+        given === null ||
+        (settings !== null && markOf(settings) === markOf(given))
+          ? []
+          : [given],
       holds: null,
       stayed: [],
     });
   }
 
   onChanged(listener: () => void): () => void {
-    return this.settings.onValues(listener);
+    const stops = [
+      this.settings.onValues(listener),
+      this.tools.onChanged(listener),
+    ];
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
   }
 }

@@ -22,6 +22,7 @@ import {
   type PreparedScriptCall,
   type ScriptCallOutcome,
   type ScriptCapability,
+  type ScriptCapabilityCaller,
   ScriptCapabilityError,
   type ScriptCapabilityFunction,
 } from '../script-capability';
@@ -139,8 +140,8 @@ export class ShellCapability implements ScriptCapability {
     return SHELL_INSTRUCTIONS;
   }
 
-  offered(): boolean {
-    return this.mode.bridges.shell;
+  offered(caller?: ScriptCapabilityCaller): boolean {
+    return this.mode.bridgesOf(caller?.runId).shell;
   }
 
   private run(): ScriptCapabilityFunction {

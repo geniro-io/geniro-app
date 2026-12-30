@@ -9802,7 +9802,7 @@ export class TeamExecutorService
       // the inspector's size readout measures with. Blocks are joined there
       // because the order of several blocks is the team's, which no adapter
       // could recover; the rest are peers ranked by `turnInstructionParts`.
-      const geniroTools = this.geniroToolsMode?.mode ?? 'classic';
+      const geniroTools = this.geniroToolsMode?.modeOf(runId) ?? 'classic';
       const teamFields = memberInstructionFields(node, {
         blocks: blocksOf.get(node.id),
         callees: namedCallees(node.id),
@@ -10003,7 +10003,7 @@ export class TeamExecutorService
             ? undefined
             : this.commitAttribution?.envFor(commitIdentity, commitTeam, node),
         geniroTools,
-        codeModeBridges: this.geniroToolsMode?.bridges,
+        codeModeBridges: this.geniroToolsMode?.bridgesOf(runId),
         // This member's own CLI's slice, the user's current switches first (the
         // run's copy until Electron has pushed any); an option it does not carry
         // reads as that option's declared default, never as off.

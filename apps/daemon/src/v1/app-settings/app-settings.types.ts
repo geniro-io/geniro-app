@@ -3,7 +3,9 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 import {
+  CodeModeBridgesSchema,
   CustomInstructionsSchema,
+  GeniroToolsModeSchema,
   MAX_KEPT_SESSION_IDLE_MINUTES,
   MAX_KEPT_SESSION_LIMIT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
@@ -85,7 +87,14 @@ export const MAX_AGENTS_AT_ONCE = 64;
 const agentsAtOnce = z.number().int().min(1).max(MAX_AGENTS_AT_ONCE).nullable();
 
 /** The settings of a Mac that its chats on a machine go by. */
-export const HomeAppSettingsSchema = z.object({ agentsAtOnce });
+export const HomeAppSettingsSchema = z.object({
+  agentsAtOnce,
+  tools: z
+    .object({ mode: GeniroToolsModeSchema, bridges: CodeModeBridgesSchema })
+    .nullable()
+    .default(null)
+    .describe('How its agents reach Geniro’s own tools'),
+});
 export type HomeAppSettings = z.infer<typeof HomeAppSettingsSchema>;
 
 export const MAX_RUN_CONFIGS = 50;

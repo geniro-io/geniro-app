@@ -11,6 +11,7 @@ import {
   type PreparedScriptCall,
   type ScriptCallScope,
   type ScriptCapability,
+  type ScriptCapabilityCaller,
   ScriptCapabilityError,
   type ScriptCapabilityFunction,
 } from '../script-capability';
@@ -267,15 +268,21 @@ export class FilesCapability implements ScriptCapability {
 
   /** The functions the switches give a script started now. */
   get functions(): ReadonlyMap<string, ScriptCapabilityFunction> {
-    const { files, edits } = this.mode.bridges;
+    return this.functionsFor();
+  }
+
+  functionsFor(
+    caller?: ScriptCapabilityCaller,
+  ): ReadonlyMap<string, ScriptCapabilityFunction> {
+    const { files, edits } = this.mode.bridgesOf(caller?.runId);
     return new Map([
       ...(files ? this.reads : []),
       ...(edits === true ? this.changes : []),
     ]);
   }
 
-  instructions(): string {
-    const { files, edits } = this.mode.bridges;
+  instructions(caller?: ScriptCapabilityCaller): string {
+    const { files, edits } = this.mode.bridgesOf(caller?.runId);
     if (!files) {
       return `\`fs\` changes the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws; ${SCRATCHPAD_NOTE} ${EDITS_INSTRUCTIONS}`;
     }
@@ -284,8 +291,8 @@ export class FilesCapability implements ScriptCapability {
       : FILES_INSTRUCTIONS;
   }
 
-  offered(): boolean {
-    const { files, edits } = this.mode.bridges;
+  offered(caller?: ScriptCapabilityCaller): boolean {
+    const { files, edits } = this.mode.bridgesOf(caller?.runId);
     return files || edits === true;
   }
 

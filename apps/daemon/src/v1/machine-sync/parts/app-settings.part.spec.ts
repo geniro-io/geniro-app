@@ -13,6 +13,9 @@ import {
 const HOME = randomUUID();
 
 function limit(of: Geniro, agentsAtOnce: number | null): void {
+  if (of.tools.picked === null) {
+    of.tools.set('code');
+  }
   of.appSettings.replace({
     revision: randomUUID(),
     settings: { agentsAtOnce } as AppSettingsValues,
@@ -51,6 +54,27 @@ it('keeps the limit of a Mac through a restart of the server', async () => {
   await server.stores.load();
 
   expect(server.appSettings.agentsAtOnceOf(its)).toBe(3);
+});
+
+it('gives the agents of each Mac Geniro’s tools the way that Mac picked, as it is picked anew', async () => {
+  const [mac, server] = [await geniro(), await geniro()];
+  limit(server, null);
+  limit(mac, null);
+  mac.tools.set('code', { files: true, shell: false });
+  const its = await chatThere(server, HOME);
+  await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
+  expect(server.tools.modeOf(its)).toBe('code');
+  expect(server.tools.bridgesOf(its)).toEqual({ files: true, shell: false });
+  expect(server.tools.bridges).toMatchObject({ shell: true });
+
+  let news = 0;
+  mac.appSettingsPart.onChanged(() => (news += 1));
+  mac.tools.set('classic');
+  expect(news).toBe(1);
+  await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
+  expect(server.tools.modeOf(its)).toBe('classic');
+  expect(server.tools.bridgesOf(its)).toEqual({ files: false, shell: false });
+  expect(server.tools.modeOf(randomUUID())).toBe('code');
 });
 
 it('gives nothing before the app has said what is set', async () => {

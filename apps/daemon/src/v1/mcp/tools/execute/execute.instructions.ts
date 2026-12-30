@@ -8,6 +8,7 @@ import {
   answerLaneNote,
 } from '../../../agents/utils/answer-lane';
 import {
+  functionsOf,
   quotedList,
   type ScriptCapability,
   type ScriptCapabilityCaller,
@@ -72,7 +73,7 @@ export function executeInstructions(
   const describers = [
     'geniro',
     ...capabilities
-      .filter((capability) => !capability.functions.has('describe'))
+      .filter((capability) => !functionsOf(capability, caller).has('describe'))
       .map((capability) => capability.namespace),
   ];
   const describe =

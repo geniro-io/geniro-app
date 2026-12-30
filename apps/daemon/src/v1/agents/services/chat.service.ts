@@ -9503,7 +9503,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               hostEndpoint: hostEndpointPath(runId, SINGLE_AGENT_NODE, null),
               token: callToken,
               names: gateway.servers,
-              toolsHidden: (this.geniroToolsMode?.mode ?? 'classic') === 'code',
+              toolsHidden:
+                (this.geniroToolsMode?.modeOf(runId) ?? 'classic') === 'code',
               sameServers: gateway.sameServers,
             });
       const mcpDisabled = [
@@ -9514,7 +9515,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ];
       const sameServers = gatewaySameServerPrompt(
         mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],
-        (this.geniroToolsMode?.mode ?? 'classic') === 'code',
+        (this.geniroToolsMode?.modeOf(runId) ?? 'classic') === 'code',
       );
       if (sameServers !== null) {
         this.sessions.oweKeyNote(runId, sameServers);
@@ -9553,8 +9554,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           taskInstructions,
           teamInstructions,
           agentOptions,
-          geniroTools: this.geniroToolsMode?.mode ?? 'classic',
-          codeModeBridges: this.geniroToolsMode?.bridges,
+          geniroTools: this.geniroToolsMode?.modeOf(runId) ?? 'classic',
+          codeModeBridges: this.geniroToolsMode?.bridgesOf(runId),
           ...(lessonsLane === undefined ? {} : { lessonsLane }),
           resumeSessionId,
           // Only ever set alongside a resume id — `retry` refuses the pairing

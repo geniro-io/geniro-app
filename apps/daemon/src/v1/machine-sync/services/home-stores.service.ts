@@ -11,6 +11,8 @@ import {
 import { ConflictException } from '@packages/common';
 
 import { environment } from '../../../environments';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import type { HomeAppSettings } from '../../app-settings/app-settings.types';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { RunHomes } from '../../machines/services/run-homes.registry';
@@ -39,6 +41,7 @@ export class HomeStores implements OnModuleDestroy {
     private readonly memory: MemoryService,
     private readonly knowledge: KnowledgeService,
     private readonly appSettings: AppSettingsSnapshotService,
+    private readonly tools: GeniroToolsModeService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() folder?: string,
   ) {
@@ -66,12 +69,14 @@ export class HomeStores implements OnModuleDestroy {
       ofRun: (runId) => this.ofRun(runId)?.knowledge ?? null,
       isGone: (runId) => this.isGone(runId),
     });
-    this.appSettings.useHomes((runId) => {
+    const appOf = (runId: string): HomeAppSettings | null => {
       const home = this.homes.of(runId);
       return home === null
         ? null
         : (this.stores.get(home.geniroId)?.app ?? null);
-    });
+    };
+    this.appSettings.useHomes(appOf);
+    this.tools.useHomes((runId) => appOf(runId)?.tools ?? null);
   }
 
   async onModuleDestroy(): Promise<void> {

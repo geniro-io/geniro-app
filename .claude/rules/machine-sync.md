@@ -34,7 +34,7 @@ A chat on a server works with what a chat on the Mac works with (user decision):
 
 ## Settings of the app
 
-- A setting of the app a run follows while it works (`HomeAppSettings`: `agentsAtOnce`) is that of the Mac the run is of, never the server's own; the executor asks for it by the run. What a run takes once, at its start, goes with the start.
+- A setting of the app a run follows while it works (`HomeAppSettings`: `agentsAtOnce`, and code mode or the classic tools with the bridges of a script) is that of the Mac the run is of, never the server's own; it is asked for by the run (`agentsAtOnceOf`, `modeOf`, `bridgesOf`). What a run takes once, at its start, goes with the start.
 
 ## The CLIs' own files
 

@@ -12,6 +12,7 @@ import { tempDir } from '../../agents/__tests__/temp-dir';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeDocumentDao } from '../../knowledge/dao/knowledge-document.dao';
 import { KnowledgeRevisionDao } from '../../knowledge/dao/knowledge-revision.dao';
@@ -147,12 +148,14 @@ export async function geniro() {
   knowledge.setConfig({ enabled: true, agentWrites: 'direct' });
   const homes = new RunHomes(em);
   const appSettings = new AppSettingsSnapshotService();
+  const tools = new GeniroToolsModeService();
   const stores = new HomeStores(
     em,
     homes,
     memory,
     knowledge,
     appSettings,
+    tools,
     tempDir('homes-'),
   );
   await stores.load();
@@ -164,7 +167,8 @@ export async function geniro() {
     homes,
     stores,
     appSettings,
-    appSettingsPart: new AppSettingsPart(stores, appSettings),
+    tools,
+    appSettingsPart: new AppSettingsPart(stores, appSettings, tools),
     findings: new MemoryFindingsService(
       em,
       new MemoryDao(em),

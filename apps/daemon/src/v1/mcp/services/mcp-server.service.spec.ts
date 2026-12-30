@@ -23,6 +23,7 @@ import {
   type AnalysisTurn,
   type BrowserRunOutcome,
   CODE_MODE_DIRECT_TOOLS,
+  type CodeModeBridges,
   HISTORY_RESULT_PREFACE,
   HOST_ANALYZED_THREAD_TOOL,
   HOST_ANSWER_REVIEW_COMMENT_TOOL,
@@ -106,7 +107,7 @@ import { ComparisonBroker } from '../../agents/services/comparison.broker';
 import { FlagBroker } from '../../agents/services/flag.broker';
 import { GalleryBroker } from '../../agents/services/gallery.broker';
 import { GalleryImageService } from '../../agents/services/gallery-image.service';
-import type { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from '../../agents/services/global-chat-search.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { GoalsService } from '../../agents/services/goals.service';
@@ -9273,6 +9274,12 @@ describe('show_ui description', () => {
   });
 });
 
+function inCodeMode(bridges: CodeModeBridges): GeniroToolsModeService {
+  const modes = new GeniroToolsModeService();
+  modes.set('code', bridges);
+  return modes;
+}
+
 describe("execute's function index", () => {
   const ON_OFF = [false, true] as const;
   const HINTED_TOOLS = [
@@ -9342,10 +9349,7 @@ describe("execute's function index", () => {
       ),
     );
     for (const { bridges, servers, caller } of combos) {
-      const modes = {
-        mode: 'code',
-        bridges,
-      } as unknown as GeniroToolsModeService;
+      const modes = inCodeMode(bridges);
       const processes = new ProcessRegistry();
       const capabilities = [
         new FilesCapability(modes, processes),
@@ -9402,10 +9406,7 @@ describe("execute's function index", () => {
   });
 
   it('tells a conversation answering a call to report to its caller instead of marking an answer', async () => {
-    const modes = {
-      mode: 'code',
-      bridges: { files: false, shell: false, edits: false },
-    } as unknown as GeniroToolsModeService;
+    const modes = inCodeMode({ files: false, shell: false, edits: false });
     const hostTools = await everyHostTool();
     const execute = new ExecuteTool(
       { offeredCapabilities: () => [] } as unknown as CodeModeService,
@@ -9430,10 +9431,7 @@ describe("execute's function index", () => {
   });
 
   it('lists every run the same tools, word for word, execute and the call tools included', async () => {
-    const mode = {
-      mode: 'code',
-      bridges: { files: true, shell: true, edits: true },
-    } as unknown as GeniroToolsModeService;
+    const mode = inCodeMode({ files: true, shell: true, edits: true });
     const processes = new ProcessRegistry();
     const scripts = {
       offeredCapabilities: (context: {

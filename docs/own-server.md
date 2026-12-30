@@ -100,7 +100,7 @@ A chat you start there from the Mac works with what a chat on the Mac works with
 
 They lie on the server where that app keeps them, in `~/.claude` for example, so its own chats and your terminal there use them too. A file that stood there before is put aside and comes back when the Mac is removed. One changed on the server stays changed there until you change yours. Hooks, the `env` of a settings file, permission rules that name a folder of the Mac or hold a key, files whose name says they hold a secret, and plugins from a folder on the Mac do not go. Geniro does not read your texts for secrets: a key written inside `CLAUDE.md` or a skill goes with it. Where your own files there are links, into a repository of dotfiles for example, Geniro writes a setting through the link, as the app itself does.
 
-**How many agents work at once.** The number set in Settings on your Mac holds for its chats on the server too, and a change holds at once. A server never works more of them than it can.
+**How many agents work at once.** The number set in Settings on your Mac holds for its chats on the server too, and a change holds at once. A server never works more of them than it can. How agents reach Geniro's own tools, by scripts or one by one, is taken from your Mac too.
 
 **Two Macs on one user of a server are not kept apart.** Each has a memory and MCP servers of its own there, but the folders of the agent apps are one: where the Macs differ, the one that came first wins, and the other's window says so. Rules, permission rules and plugins of one work in the chats of the other. For two people use two servers.
 

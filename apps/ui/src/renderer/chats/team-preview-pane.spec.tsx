@@ -98,19 +98,6 @@ describe('TeamPreviewPane', () => {
     expect(description.textContent).not.toContain('**');
   });
 
-  it("states a member's role in its one line without markdown markers", () => {
-    const [first, ...others] = TEAM.members;
-    const el = render({
-      status: 'ready',
-      team: {
-        ...TEAM,
-        members: [{ ...first!, role: '**Scopes** the release' }, ...others],
-      },
-    });
-    expect(el.textContent).toContain('Scopes the release');
-    expect(el.textContent).not.toContain('**');
-  });
-
   it("draws a skeleton at the members' size while the team loads", () => {
     const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 4 });
     expect(

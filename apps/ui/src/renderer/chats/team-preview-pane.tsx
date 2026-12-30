@@ -6,7 +6,6 @@ import { MemberAvatar } from '../components/member-avatar';
 import { Row, RowText } from '../components/ui/row';
 import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
-import { plainPreview } from './brief-text';
 import { PANEL_HEADING_CLASS } from './composer-panel';
 import { MarkdownContent } from './markdown-content';
 import type { TargetTeam } from './target-select';
@@ -112,7 +111,7 @@ function MemberLine({ member }: { member: TeamMember }): React.JSX.Element {
         <RowText className="type-body font-medium">{member.name}</RowText>
         {member.role === undefined || member.role === '' ? null : (
           <RowText className="type-description text-muted-foreground">
-            {plainPreview(member.role)}
+            {member.role}
           </RowText>
         )}
       </span>

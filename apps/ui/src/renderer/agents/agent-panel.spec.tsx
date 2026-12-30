@@ -107,23 +107,6 @@ async function open(): Promise<{
 }
 
 describe('an agent’s panel', () => {
-  it('shows a markdown role in its header without the markers', async () => {
-    const { redraw } = await open();
-    const listed = wire('h9');
-    listed.agent.role =
-      '**Cuts releases.**\n\n- checks the `changelog`\n- tags the build';
-    await redraw(listed);
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('[aria-label="Back to Rosa"]')!
-        .click();
-    });
-
-    expect(document.body.textContent).toContain(
-      'Cuts releases. checks the changelog tags the build',
-    );
-  });
-
   it('keeps what was typed, and writes over its own save, while the list still holds the older file', async () => {
     const { save, leave, field, type } = await open();
 

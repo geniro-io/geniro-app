@@ -291,6 +291,7 @@ import {
 import { claudeToolCallMetric } from './utils/claude-mcp-tool-name.utils';
 import { readClaudeMemoryNotes } from './utils/claude-memory.utils';
 import { mapClaudeMessage } from './utils/claude-message.utils';
+import { ClaudeMidTurnAnswer } from './utils/claude-mid-turn-answer.utils';
 import { ClaudeModelMismatchNotice } from './utils/claude-model-mismatch.utils';
 import {
   type ClaudeModelResolutions,
@@ -3631,6 +3632,7 @@ export class ClaudeAdapter extends AgentAdapter {
       const driver = super.createTurnDriver(input);
       const modelMismatch = new ClaudeModelMismatchNotice(input.model);
       const questionLeadIn = new ClaudeQuestionLeadIn(this.turnCodeMode(input));
+      const midTurnAnswer = new ClaudeMidTurnAnswer();
       return {
         ...driver,
         onStdinReady: (io) => {
@@ -3642,9 +3644,13 @@ export class ClaudeAdapter extends AgentAdapter {
           delegateSettler.observe(obj);
           return modelMismatch.onMessage(
             obj,
-            questionLeadIn.observe(obj, mapMessage(obj)),
+            midTurnAnswer.observe(
+              obj,
+              questionLeadIn.observe(obj, mapMessage(obj)),
+            ),
           );
         },
+        onUserFollowUpTaken: () => midTurnAnswer.expect(),
         buildApprovalResponse: (id, allow, updatedInput, option, denyMessage) =>
           driver.buildApprovalResponse?.(
             id,

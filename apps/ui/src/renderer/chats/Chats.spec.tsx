@@ -19600,6 +19600,263 @@ describe('Chats queued messages', () => {
     expect(queueText(container)).toContain('waiting for you');
   });
 
+  describe('beside a card that waits', () => {
+    const question: ChatItem = {
+      ...approval('r1', 6, 'q-1'),
+      payload: {
+        id: 'q-1',
+        toolName: 'ask_user_question',
+        input: { questions: [] },
+        questions: [{ question: 'Which format?', options: [] }],
+      },
+    };
+    const plan: ChatItem = {
+      ...approval('r1', 6, 'q-1'),
+      payload: {
+        id: 'q-1',
+        toolName: 'propose_plan',
+        input: { title: 'Ship it', steps: ['Build'] },
+      },
+    };
+    const verdict = (allow: boolean): ChatItem => ({
+      ...terminal(7),
+      kind: 'approval_verdict',
+      payload: { id: 'q-1', allow },
+    });
+    const closed: ChatItem = {
+      ...terminal(7),
+      kind: 'unanswerable',
+      payload: { id: 'q-1', toolName: 'ask_user_question' },
+    };
+    const queueOf = (container: HTMLElement): Element | null =>
+      container.querySelector('[aria-label="Queued messages"]');
+    const cardOf = (container: HTMLElement): Element | null =>
+      container.querySelector('[data-slot="pinned-request"]');
+    const fieldOf = (container: HTMLElement): HTMLTextAreaElement =>
+      container.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Message the agent"]',
+      )!;
+    async function write(container: HTMLElement, text: string): Promise<void> {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(fieldOf(container), text);
+        fieldOf(container).dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    async function pressEnter(container: HTMLElement): Promise<void> {
+      await act(async () => {
+        fieldOf(container).dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+      });
+    }
+
+    /** The turn is over and its card stands, as an agent that cannot wait for a person leaves it. */
+    async function askedAndEnded(card: ChatItem) {
+      const running: ChatRun = { ...run1 };
+      api.listChats.mockResolvedValue([running]);
+      api.sendChatMessage.mockResolvedValue(msg(20, 'user', 'later'));
+      const made = makeClient();
+      const container = await mount(made.client);
+      await clickRun(container, 'My chat');
+      const settle = async (status: ChatRun['status']): Promise<void> => {
+        api.listChats.mockResolvedValue([{ ...run1, status }]);
+        await act(async () => {
+          made.emitRunStatus({ runId: 'r1', status });
+        });
+      };
+      await act(async () => {
+        made.emitItem(card);
+      });
+      await act(async () => {
+        made.emitItem({ ...terminal(5), id: 'i5' });
+      });
+      await settle('completed');
+      return { ...made, container, settle };
+    }
+
+    it('keeps an empty message box’s button as it is without a card, and offers Queue once something is typed', async () => {
+      const { container } = await askedAndEnded(question);
+      const more = (): Element | null =>
+        container.querySelector('button[aria-label="More ways to send"]');
+      expect(more()).toBeNull();
+      expect(
+        container
+          .querySelector('[data-slot="composer-actions"] button')
+          ?.getAttribute('aria-label'),
+      ).toBe('Queue');
+
+      await write(container, 'later');
+
+      expect(more()).not.toBeNull();
+    });
+
+    it('keeps the message box, its text and its focus as a question arrives', async () => {
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const field = fieldOf(container);
+      field.focus();
+      await write(container, 'half a thought');
+
+      await act(async () => {
+        emitItem(question);
+      });
+
+      expect(cardOf(container)).not.toBeNull();
+      expect(fieldOf(container)).toBe(field);
+      expect(field.value).toBe('half a thought');
+      expect(document.activeElement).toBe(field);
+    });
+
+    it.each([
+      ['a question', question, 'Write a message — it goes after your answer…'],
+      ['a plan', plan, 'Write a message — it goes after you allow it or not…'],
+    ])(
+      'queues what is sent under %s, turn over or not, and leaves the card open',
+      async (_, card, placeholder) => {
+        const { container } = await askedAndEnded(card);
+        expect(fieldOf(container).placeholder).toBe(placeholder);
+
+        await write(container, 'later');
+        await pressEnter(container);
+
+        expect(api.sendChatMessage).not.toHaveBeenCalled();
+        expect(queueOf(container)?.textContent).toContain('later');
+        expect(queueOf(container)?.textContent).toContain(
+          'kept — a card is waiting for you',
+        );
+        expect(cardOf(container)).not.toBeNull();
+      },
+    );
+
+    it.each([true, false])(
+      'sends it once, when the turn the answer started is over (answered: %s)',
+      async (allow) => {
+        const { container, emitItem, settle } = await askedAndEnded(question);
+        await write(container, 'later');
+        await pressEnter(container);
+
+        await act(async () => {
+          emitItem(verdict(allow));
+        });
+        await flushChats();
+        expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+        await settle('running');
+        await act(async () => {
+          emitItem({ ...terminal(9) });
+        });
+        await settle('completed');
+        await flushChats();
+
+        expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+        expect(
+          api.sendChatMessage.mock.calls[0]![0].sendMessageDto,
+        ).toMatchObject({ text: 'later', waitForAnswer: true });
+        expect(queueOf(container)).toBeNull();
+      },
+    );
+
+    it('sends it once when the card closed unanswered and no turn runs', async () => {
+      const { container, emitItem } = await askedAndEnded(question);
+      await write(container, 'later');
+      await pressEnter(container);
+
+      await act(async () => {
+        emitItem(closed);
+      });
+      await flushChats();
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(queueOf(container)).toBeNull();
+    });
+
+    it('sends it as soon as the card is answered while the turn is only held for background work', async () => {
+      api.sendChatMessage.mockResolvedValue(msg(20, 'user', 'later'));
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: null, holdingFor: 1 });
+      });
+      await act(async () => {
+        emitItem(approval('r1', 6, 'q-1'));
+      });
+      await write(container, 'later');
+      await pressEnter(container);
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+      await act(async () => {
+        emitItem(verdict(true));
+      });
+      await flushChats();
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(queueOf(container)).toBeNull();
+    });
+
+    it('queues before the opened chat’s cards are read, when its row says one waits', async () => {
+      api.listChats.mockResolvedValue([
+        { ...run1, status: 'completed', awaiting: 'question' },
+      ]);
+      api.readRunState.mockReturnValue(Promise.withResolvers<never>().promise);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await write(container, 'later');
+      await pressEnter(container);
+
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+      expect(queueOf(container)?.textContent).toContain('later');
+    });
+
+    it('keeps it after a Stop that closed the card', async () => {
+      const { container, emitItem, settle } = await askedAndEnded(question);
+      await write(container, 'later');
+      await pressEnter(container);
+      await settle('cancelled');
+
+      await act(async () => {
+        emitItem(closed);
+      });
+      await flushChats();
+
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+      expect(queueOf(container)?.textContent).toContain('later');
+    });
+
+    it('sends it past the card once on Send now', async () => {
+      const { container } = await askedAndEnded(question);
+      await write(container, 'later');
+      await pressEnter(container);
+
+      await clickButton(container, 'Send queued message 1 now');
+      await flushChats();
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(
+        api.sendChatMessage.mock.calls[0]![0].sendMessageDto,
+      ).toMatchObject({ text: 'later', backgroundWork: 'ask' });
+      expect(queueOf(container)).toBeNull();
+    });
+
+    it('sends at once beside a card that stands across turns', async () => {
+      const { container } = await askedAndEnded({
+        ...approval('r1', 6, 'q-1'),
+        payload: { id: 'q-1', toolName: 'propose_schedule', input: {} },
+      });
+      expect(cardOf(container)).not.toBeNull();
+      await write(container, 'later');
+      await pressEnter(container);
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(queueOf(container)).toBeNull();
+    });
+  });
+
   it('an older “send now” refusal does not unlock a row whose own send is still in flight', async () => {
     // Two rows steered in a row: the SECOND press is the current one, and the
     // first row's POST is still out. When that stale POST comes back refused,
@@ -27866,8 +28123,7 @@ describe('Chats — every card that waits on the user is pinned', () => {
     systemKind: 'thread_analysis',
     analysisSourceRunId: 'r1',
   };
-  const QUESTION_PLACEHOLDER =
-    'Answer the question above — or write to move on…';
+  const QUESTION_PLACEHOLDER = 'Write a message — it goes after your answer…';
 
   const dockOf = (container: HTMLElement): HTMLElement | null =>
     container.querySelector<HTMLElement>('[data-slot="pinned-request"]');
@@ -28213,7 +28469,7 @@ describe('Chats — every card that waits on the user is pinned', () => {
     expect(lessonsWaiting(container)).toContain('1 waiting for you');
   });
 
-  it('promises no moving on under a question the working agent is stopped on: a message queues', async () => {
+  it('says a message goes after the answer under a question the working agent is stopped on', async () => {
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
       questionRow('r1', 9, 'req-fix', 'Fix', 'Which fix?'),
@@ -28227,7 +28483,7 @@ describe('Chats — every card that waits on the user is pinned', () => {
       container
         .querySelector('textarea[aria-label="Message the agent"]')!
         .getAttribute('placeholder'),
-    ).toBe('Answer the question above — your message will queue…');
+    ).toBe('Write a message — it goes after your answer…');
   });
 
   it('gives the message box’s Send, and Stop once a turn runs, a 44px press on a phone', async () => {

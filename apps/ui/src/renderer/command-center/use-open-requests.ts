@@ -95,6 +95,14 @@ export function askKindOf(request: OpenRequest): 'question' | 'approval' {
   return firstQuestion(request.item.payload) === null ? 'approval' : 'question';
 }
 
+/** The name of the file a file change is about: its path would leave a list's row no room for it. */
+function changedFileOf(tool: string, input: unknown): string | null {
+  const path = (input as { file_path?: unknown } | null)?.file_path;
+  return (tool === 'Edit' || tool === 'Write') && typeof path === 'string'
+    ? (path.split('/').pop() ?? null)
+    : null;
+}
+
 /** What the thread's card says it waits on: the question it asks, or the call it wants to make. */
 export function askLineOf(request: OpenRequest): string {
   const question = firstQuestion(request.item.payload);
@@ -115,6 +123,10 @@ export function askLineOf(request: OpenRequest): string {
   const call = readAgentCallRequest(tool, input);
   if (call !== null) {
     return `Wants to call ${call.agent}${call.title === null ? '' : `: ${call.title}`}`;
+  }
+  const file = changedFileOf(tool, input);
+  if (file !== null) {
+    return `Wants to edit ${file}`;
   }
   const command = (input as { command?: unknown } | null)?.command;
   return typeof command === 'string' && command.trim() !== ''

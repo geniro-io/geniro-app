@@ -215,17 +215,16 @@ export function GoalCheckCard({
     <TranscriptCard
       needsYou={verdict === null && !expired}
       className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
-      {headline ?? (
-        <SettledCardHeader
-          fold={settledFold}
-          outcome={verdict === true}
-          summary={settledSummary(verb, summary)}
-          time={verdictTime}
-          icon={<ShieldAlert aria-hidden="true" />}
-          wrapTitleOnPhone
-          title={`${who} asks Geniro to check ${what}`}
-        />
-      )}
+      {headline}
+      <SettledCardHeader
+        fold={settledFold}
+        outcome={verdict === true}
+        summary={settledSummary(verb, summary)}
+        time={verdictTime}
+        icon={<ShieldAlert aria-hidden="true" />}
+        wraps
+        title={`${who} asks Geniro to check ${what}`}
+      />
       {settledFold.collapsed ? null : (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
           <HazardWarning hazards={gate.hazards} subject="these commands" />
@@ -454,17 +453,16 @@ export function GoalChangeCard({
     <TranscriptCard
       needsYou={verdict === null && !expired}
       className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
-      {headline ?? (
-        <SettledCardHeader
-          fold={settledFold}
-          outcome={verdict === true}
-          summary={settledSummary(verb, before.text)}
-          time={verdictTime}
-          icon={<Lock aria-hidden="true" />}
-          wrapTitleOnPhone
-          title={goalChangeTitle(who, card)}
-        />
-      )}
+      {headline}
+      <SettledCardHeader
+        fold={settledFold}
+        outcome={verdict === true}
+        summary={settledSummary(verb, before.text)}
+        time={verdictTime}
+        icon={<Lock aria-hidden="true" />}
+        wraps
+        title={goalChangeTitle(who, card)}
+      />
       {settledFold.collapsed ? null : (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
           <HazardWarning hazards={gate.hazards} subject="this change" />

@@ -39,8 +39,11 @@ import { HostToolResultLedger } from '../../services/host-tool-result.ledger';
 import { geniroUiPreamble } from '../../utils/agent-instructions';
 import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
 import { hostEndpointPath } from '../../utils/host-endpoint';
+import { isHostExecuteCall } from '../../utils/host-execute';
+import { HOST_MCP_SERVER_NAME } from '../../utils/host-question';
 import { isHostToolCall } from '../../utils/host-tool';
 import { gatewayEndpointPath } from '../../utils/mcp-gateway';
+import { OpenExecuteCalls } from '../../utils/open-execute-calls';
 import type { SpawnedProcess, SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild } from '../__tests__/fake-group-child';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
@@ -2373,25 +2376,6 @@ describe('CursorAcpAdapter permission round-trip', () => {
     expect(framesOn(child).find((frame) => frame.id === 8)?.result).toEqual({
       outcome: { outcome: 'selected', optionId: 'allow-always' },
     });
-  });
-});
-
-describe('CursorAcpAdapter — no mid-turn user message', () => {
-  it('refuses one rather than writing a frame the protocol has no place for', () => {
-    // ACP's `session/prompt` is ONE request per turn, and the protocol gives a
-    // client no way to add to a prompt already accepted. Reporting false is
-    // what keeps the caller's queue correct: the message waits for the next
-    // turn instead of being dropped as delivered. Claude's stdin answers true
-    // here, and the two must stay tellable apart by the ANSWER, not by the
-    // caller checking which CLI it is talking to.
-    const child = new FakeChild();
-    const spawn: SpawnFn = () => child as unknown as SpawnedProcess;
-    const handle = new CursorAcpAdapter({
-      vocabularyStore: freshVocabularyStore(),
-      spawn,
-    }).start({ ...BASE, prompt: 'go' }, () => {});
-
-    expect(handle.sendUserMessage({ text: 'and also this' })).toBe(false);
   });
 });
 
@@ -7202,6 +7186,180 @@ describe('CursorAcpAdapter — MCP tool calls', () => {
     ]);
   });
 
+  describe('a geniro script, announced before cursor names it', () => {
+    const SERVER = HOST_MCP_SERVER_NAME;
+    const frame = (id: string, fields: Record<string, unknown>): string =>
+      sessionUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: id,
+        ...fields,
+      });
+    const announced = (id: string): string =>
+      sessionUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: id,
+        title: 'MCP: tool',
+        kind: 'other',
+        status: 'pending',
+        rawInput: {},
+      });
+    const named = (
+      id: string,
+      server: string,
+      tool: string,
+      args: Record<string, unknown>,
+    ): string =>
+      frame(id, {
+        title: `${server}: ${tool}`,
+        rawInput: { providerIdentifier: server, toolName: tool, args },
+      });
+    /** As a raw frame capture of 2026.12.23-045d656 has it. */
+    const askedAbout = (id: string): string =>
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 's',
+          toolCall: {
+            toolCallId: id,
+            title: `${SERVER}-execute: execute`,
+            kind: 'other',
+            status: 'pending',
+          },
+          options: ONCE_OPTIONS,
+        },
+      });
+    const started = (id: string): string =>
+      frame(id, { status: 'in_progress' });
+    const settled = (id: string): string =>
+      frame(id, { status: 'completed', rawOutput: { success: true } });
+    const calls = (events: AgentEvent[]): unknown[] =>
+      events.flatMap((event) =>
+        event.type === 'tool_call' ? [[event.id, event.name]] : [],
+      );
+    /** The call each script is filed under, as the chat and the team track it. */
+    const openScripts = (events: AgentEvent[]): OpenExecuteCalls => {
+      const open = new OpenExecuteCalls();
+      for (const event of events) {
+        if (
+          event.type === 'tool_call' &&
+          isHostExecuteCall(SERVER, event.name)
+        ) {
+          open.open('run', event.id, event.input);
+        } else if (event.type === 'tool_result') {
+          open.close('run', event.id);
+        }
+      }
+      return open;
+    };
+
+    it('files each script of a parallel batch under its own call, whichever call starts first', () => {
+      const { child, events } = driveTurn();
+      for (const id of ['first', 'foreign', 'second']) {
+        child.stdout.emitData(announced(id));
+      }
+      child.stdout.emitData(named('second', SERVER, 'execute', { code: 'b' }));
+      child.stdout.emitData(started('second'));
+      child.stdout.emitData(
+        named('foreign', 'linear', 'execute', { code: 'c' }),
+      );
+      child.stdout.emitData(started('foreign'));
+      child.stdout.emitData(named('first', SERVER, 'execute', { code: 'a' }));
+      child.stdout.emitData(started('first'));
+
+      expect(calls(events)).toEqual([
+        ['second', `mcp__${SERVER}__execute`],
+        ['foreign', 'mcp__linear__execute'],
+        ['first', `mcp__${SERVER}__execute`],
+      ]);
+      const open = openScripts(events);
+      expect(open.claim('run', 'a')).toBe('first');
+      expect(open.claim('run', 'b')).toBe('second');
+      expect(open.claim('run', 'c')).toBeNull();
+    });
+
+    it.each(['auto', 'ask'] as const)(
+      'files a script under its call when cursor asks permission before naming it, in %s mode',
+      (approvalMode) => {
+        const { child, events } = driveTurn({ approvalMode });
+        child.stdout.emitData(announced('one'));
+        child.stdout.emitData(askedAbout('one'));
+        child.stdout.emitData(named('one', SERVER, 'execute', { code: 'a' }));
+        child.stdout.emitData(started('one'));
+
+        expect(calls(events)).toEqual([['one', `mcp__${SERVER}__execute`]]);
+        expect(openScripts(events).claim('run', 'a')).toBe('one');
+      },
+    );
+
+    it.each([
+      ['a Stop cursor confirms', 'turn_cancelled'],
+      ['a Stop that has to end the process', 'turn_cancelled'],
+      ['the end of the turn', 'turn_complete'],
+      ['the process ending on its own', 'error'],
+      ['the request failing', 'error'],
+    ])(
+      'keeps a call cursor had not named yet, with one result, after %s',
+      (ending, terminal) => {
+        vi.useFakeTimers();
+        try {
+          const { spawn, child } = fakeSpawn();
+          const events: AgentEvent[] = [];
+          const input = { ...BASE, approvalMode: 'ask' as const };
+          const handle = new CursorAcpAdapter({
+            vocabularyStore: freshVocabularyStore(),
+            spawn,
+          })
+            .startSession(input, { runScoped: true })
+            .startTurn(input, (event) => events.push(event));
+          handshake(child);
+          child.stdout.emitData(announced('settled'));
+          child.stdout.emitData(settled('settled'));
+          child.stdout.emitData(announced('cut'));
+          child.stdout.emitData(askedAbout('cut'));
+          const answer = (reply: Record<string, unknown>): void =>
+            child.stdout.emitData(
+              stdoutLine({ jsonrpc: '2.0', id: 3, ...reply }),
+            );
+          if (terminal === 'turn_cancelled') {
+            handle?.cancel();
+          }
+          if (ending === 'a Stop cursor confirms') {
+            answer({ result: { stopReason: 'cancelled' } });
+          } else if (ending === 'a Stop that has to end the process') {
+            vi.advanceTimersByTime(5_000);
+            child.emit('close', null, 'SIGTERM');
+          } else if (ending === 'the end of the turn') {
+            answer({ result: { stopReason: 'end_turn' } });
+          } else if (ending === 'the process ending on its own') {
+            child.emit('close', 1, null);
+          } else {
+            answer({ error: { code: -32603, message: 'stream closed' } });
+          }
+
+          expect(
+            events.flatMap((event) =>
+              event.type === 'tool_call' || event.type === 'tool_result'
+                ? [[event.type, event.id, event.name]]
+                : event.type === terminal
+                  ? [[event.type]]
+                  : [],
+            ),
+          ).toEqual([
+            ['tool_call', 'settled', 'MCP: tool'],
+            ['tool_result', 'settled', 'MCP: tool'],
+            ['tool_call', 'cut', 'MCP: tool'],
+            ['tool_result', 'cut', 'MCP: tool'],
+            [terminal],
+          ]);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+  });
+
   it('writes an MCP call made with no arguments with no input', () => {
     const { child, events } = driveTurn();
     child.stdout.emitData(
@@ -7269,6 +7427,89 @@ describe('CursorAcpAdapter — MCP tool calls', () => {
         }),
       ],
     );
+  });
+
+  describe('a permission request whose arguments are in its text, as cursor sends them', () => {
+    const TITLE = 'linear-create_issue: create_issue';
+    const args = { title: 'Caption timing', team: 'Design' };
+    const announced = (rawInput: unknown): string =>
+      sessionUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'one',
+        title: 'MCP: tool',
+        kind: 'other',
+        status: 'pending',
+        rawInput,
+      });
+    const asked = (words: string): string =>
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 's',
+          toolCall: {
+            toolCallId: 'one',
+            title: TITLE,
+            kind: 'other',
+            status: 'pending',
+            content: [
+              { type: 'content', content: { type: 'text', text: words } },
+            ],
+          },
+          options: ONCE_OPTIONS,
+        },
+      });
+    const fenced = (value: unknown): string =>
+      `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
+    const card = (events: AgentEvent[]) =>
+      events.find((event) => event.type === 'approval_request');
+
+    it('shows those arguments on the card, and still writes the call as cursor names it later', () => {
+      const { child, events } = driveTurn({ approvalMode: 'ask' });
+      child.stdout.emitData(announced({}));
+      child.stdout.emitData(asked(fenced(args)));
+      expect(card(events)).toEqual({
+        type: 'approval_request',
+        id: 'n:0',
+        toolName: TITLE,
+        input: args,
+        toolCallId: 'one',
+      });
+
+      child.stdout.emitData(wrapped('one', 'create_issue', args));
+      child.stdout.emitData(
+        sessionUpdate({
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'one',
+          status: 'in_progress',
+        }),
+      );
+      expect(events.filter((event) => event.type === 'tool_call')).toEqual([
+        {
+          type: 'tool_call',
+          id: 'one',
+          name: 'mcp__geniro-83139c58__create_issue',
+          input: args,
+          kind: 'other',
+        },
+      ]);
+    });
+
+    it('never shows arguments announced earlier, still being written, in place of what it asks about', () => {
+      const { child, events } = driveTurn({ approvalMode: 'ask' });
+      child.stdout.emitData(announced({ title: 'Cap' }));
+      child.stdout.emitData(asked(fenced(args)));
+      expect(card(events)).toMatchObject({ input: args });
+
+      const unread = driveTurn({ approvalMode: 'ask' });
+      unread.child.stdout.emitData(announced({ title: 'Cap' }));
+      unread.child.stdout.emitData(asked('something else'));
+      expect(card(unread.events)).toMatchObject({
+        input: null,
+        inputNote: expect.any(String),
+      });
+    });
   });
 
   it('asks about one of geniro’s own tools under a name its host-tool checks recognise', () => {

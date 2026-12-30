@@ -95,6 +95,16 @@ function renderCard(
 }
 
 describe('a thread question relayed into the manager chat', () => {
+  it('says why a relayed call shows no arguments, as its own chat does', () => {
+    renderCard({
+      ...RELAYED_PERMISSION,
+      toolName: 'linear-list_teams: list_teams',
+      input: null,
+      inputNote: 'This call has no arguments.',
+    });
+    expect(slotText('input-note')).toBe('This call has no arguments.');
+  });
+
   it('reads the relayed request off the row, and refuses one with no handle', () => {
     expect(readThreadQuestionRelay(RELAYED_QUESTION)).toEqual({
       threadRunId: 'thread-1',
@@ -365,6 +375,32 @@ describe('a thread question relayed into the manager chat', () => {
         .querySelector('[data-slot="thread-question-head"]')!
         .closest(noRoom),
     ).toBeNull();
+  });
+
+  it('docked, a relayed permission names the tool under the line naming its thread', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_PERMISSION,
+              toolName: 'Delete `src/a.ts`',
+              input: { path: 'src/a.ts' },
+            }}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </CardLayoutProvider>,
+      ),
+    );
+    expect(slotText('transcript-card-header')).toBe(
+      'Agent wants to run a toolDelete `src/a.ts`',
+    );
+    expect(
+      container.querySelectorAll('[data-slot="thread-question-head"]'),
+    ).toHaveLength(1);
   });
 
   it('docked on a phone, the line naming the thread folds its whole name beside the dock’s controls, one press to the thread', () => {

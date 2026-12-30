@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { OpenExecuteCalls } from './open-execute-calls';
 
@@ -41,6 +41,37 @@ describe('OpenExecuteCalls', () => {
     calls.open('run', 'toolu_a', {});
 
     expect(calls.claim('run', 'anything')).toBe('toolu_a');
+  });
+
+  it('gives scripts that ran before their calls were announced each its own call as it opens', async () => {
+    const calls = new OpenExecuteCalls();
+    const alpha = calls.claimWithin('run', 'alpha', 60_000);
+    const bravo = calls.claimWithin('run', 'bravo', 60_000);
+
+    calls.open('other', 'elsewhere', { code: 'alpha' });
+    calls.open('run', 'second', { code: 'bravo' });
+    calls.open('run', 'first', { code: 'alpha' });
+
+    expect(await Promise.all([alpha, bravo])).toEqual(['first', 'second']);
+    expect(calls.claim('run', 'alpha')).toBeNull();
+  });
+
+  it('waits no longer than it was told, and not at all for a caller that is gone', async () => {
+    vi.useFakeTimers();
+    try {
+      const calls = new OpenExecuteCalls();
+      const late = calls.claimWithin('run', 'code', 500);
+      vi.advanceTimersByTime(500);
+      expect(await late).toBeNull();
+      calls.open('run', 'toolu_a', { code: 'code' });
+      expect(calls.claim('run', 'code')).toBe('toolu_a');
+
+      const gone = calls.claimWithin('run', 'code', 500);
+      calls.forget((key) => key === 'run');
+      expect(await gone).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('forgets a call once its result arrived, and every call of a key it is told to', () => {

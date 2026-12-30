@@ -41,6 +41,7 @@ const snapshot: AppSettingsSnapshot = {
       agentTrailer: false,
     },
     keptSessionLimit: null,
+    agentsAtOnce: null,
   },
 };
 

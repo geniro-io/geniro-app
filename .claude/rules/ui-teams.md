@@ -24,7 +24,7 @@ paths:
 - The library stands last changed first, as read when it comes on view, and holds that order while it stays there (`library-order.ts`): a team written, broken or repaired elsewhere changes in its place and a new one goes last. A team's card keeps the room of a two-line description it does not have.
 - Every figure, mark and version diff is the daemon's; the heavy statistics read runs only while its page is on view.
 - Only the open team's page asks health with `probe=true`, which starts the user's stdio MCP servers; the library reads the cheap one. Only a red problem stops a run (`TEAM_NOT_READY`).
-- The page lists distinct problems, not member findings (`team-problems.ts`). A problem has one wording (`use-member-fixes.tsx`), the same on the card, in the list and in the panel.
+- The page lists distinct problems, not member findings (`team-problems.ts`). A problem has one wording (`use-member-fixes.tsx`), the same on the card, in the list and in the panel. The warning on a card opens the place that fixes the problem and never starts a sign-in, nor does opening Connections (owner, 2026-12-30): only a button that says Sign in does (`MemberFix.signsIn`).
 - On screen a member is an "agent" (owner, 2026-12-27); code, files and what agents read keep "member".
 - A member's face is `components/member-avatar.tsx`; pictures are read as `data:` URIs through `AvatarImageLoaderContext`, since the CSP allows no other source. Transcript identity reads the run's snapshot, never the library, and never shows the character.
 - Import and Export open the Mac's own dialogs: greyed on a paired phone (`ui-chats-composer.md`), and the daemon's two routes, which take a path on the Mac, are behind `DesktopOnlyGuard`.

@@ -8,6 +8,7 @@ import { FIELD_ROOM } from './use-keep-field-in-view';
 const PINNED_CARD_ROOM_PX = 200;
 
 const DRAFT_ROOM = '--draft-room';
+const END_SLACK_PX = 4;
 
 interface ChatColumn {
   column: HTMLElement;
@@ -19,8 +20,8 @@ interface ChatColumn {
   cards: HTMLElement;
 }
 
-const draftIn = (composer: HTMLElement): HTMLElement | null =>
-  composer.querySelector<HTMLElement>('[data-slot="composer-field"]');
+const draftIn = (composer: HTMLElement): HTMLTextAreaElement | null =>
+  composer.querySelector<HTMLTextAreaElement>('[data-slot="composer-field"]');
 
 function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
   const column = dock?.parentElement;
@@ -44,6 +45,13 @@ function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
     ? { column, transcript, composer, lines, panel, cards }
     : null;
 }
+
+// The end of what is being typed, where the caret is, which a card taking the draft's room must not cover.
+const holdsItsEnd = (draft: HTMLTextAreaElement): boolean =>
+  draft.scrollHeight - draft.scrollTop - draft.clientHeight < END_SLACK_PX &&
+  (draft.scrollTop > 0 ||
+    (document.activeElement === draft &&
+      draft.selectionEnd === draft.value.length));
 
 // Judged by a squeezed answer, the room given changes the squeeze and the two fields trade heights forever.
 function atOwnHeight<T>(cards: HTMLElement, measure: () => T): T {
@@ -99,7 +107,11 @@ function fitDraft(dock: HTMLElement | null, answering: boolean): void {
     column.clientHeight -
     (Number.parseFloat(getComputedStyle(transcript).minHeight) || 0) -
     (others - draft.offsetHeight);
+  const endHeld = holdsItsEnd(draft);
   draft.style.setProperty(DRAFT_ROOM, `${free - Math.min(kept, uncut)}px`);
+  if (endHeld) {
+    draft.scrollTop = draft.scrollHeight;
+  }
   if (region) {
     capRegion(region);
   }

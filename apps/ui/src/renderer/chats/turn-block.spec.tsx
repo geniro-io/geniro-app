@@ -14,6 +14,7 @@ import {
   type NewMessagesMarks,
   NO_NEW_MESSAGES,
 } from './new-messages-divider';
+import { NotSentMessagesContext, readDeliveryIds } from './not-sent-messages';
 import { RetryContext } from './retry-context';
 import { NestedThreadContext } from './subagent-context';
 import { CollapseToolStepsContext } from './tool-group';
@@ -473,6 +474,45 @@ describe('standalone transcript rows', () => {
     expect(container.textContent).not.toContain('You');
   });
 
+  it.each([
+    ['Sent until its agent has read it', { readReported: true }, false, 'Sent'],
+    ['Read once it has', { readReported: true }, true, 'Read'],
+    ['nothing when the daemon did not report reads', {}, false, null],
+  ])(
+    'says of a message sent into a running turn: %s',
+    (_what, reported, read, word) => {
+      const rows = [
+        item(
+          'message',
+          { text: 'is it on?', deliveryId: 'd-1', ...reported },
+          null,
+          'user',
+        ),
+        ...(read ? [item('message_read', { deliveryId: 'd-1' }, 'fox')] : []),
+      ];
+      const entries = groupTranscript(rows);
+      expect(entries).toHaveLength(1);
+      act(() => {
+        root.render(
+          <NotSentMessagesContext.Provider
+            value={{
+              unsent: new Map(),
+              resend: null,
+              read: readDeliveryIds(rows),
+            }}>
+            <TranscriptEntryView entry={entries[0]!} nodes={NODES} />
+          </NotSentMessagesContext.Provider>,
+        );
+      });
+
+      expect(
+        container
+          .querySelector('[data-slot="delivery-word"]')
+          ?.textContent?.replace(' · ', '') ?? null,
+      ).toBe(word);
+    },
+  );
+
   it.each([true, false])(
     'says a delegate’s words are a helper’s (soloAgent=%s)',
     (solo) => {
@@ -768,6 +808,77 @@ describe("a member's lone plain note", () => {
     expect(column?.textContent).toBe('A script call finished');
     expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
     expect(container.querySelector('[data-role="turn-block"]')).toBeNull();
+  });
+});
+
+describe("a member's memory row with nothing of its turn around it", () => {
+  const saved = (memberId: string): ChatItem[] => {
+    const id = `save-${memberId}`;
+    const name = 'mcp__geniro__memory_save';
+    return [
+      item(
+        'tool_call',
+        { id, name, input: { title: 'Check links' } },
+        memberId,
+      ),
+      item(
+        'tool_result',
+        {
+          id,
+          name,
+          result: 'Saved m12 (rev 1, this project, project).',
+          isError: false,
+        },
+        memberId,
+      ),
+    ];
+  };
+  const render = (rows: ChatItem[]): void => {
+    const entries = buildTurnBlocks(groupTranscript(rows));
+    act(() => {
+      root.render(
+        <>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              soloNodeId="writer"
+            />
+          ))}
+        </>,
+      );
+    });
+  };
+  const rowText = (): string | undefined =>
+    container.querySelector('[data-role="memory-tool"]')?.textContent;
+
+  it('is one line that names the member, with no avatar or card around it', () => {
+    render(saved('fox'));
+
+    expect(rowText()).toContain('Saved to memory · Fox — m12 · Check links');
+    expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="turn-block-header"]'),
+    ).toBeNull();
+  });
+
+  it("keeps the frame, and no second name, beside the member's own words", () => {
+    render([
+      item('message', { text: 'Fixed two links.' }, 'fox', 'assistant'),
+      ...saved('fox'),
+    ]);
+
+    expect(
+      container.querySelector('[data-slot="turn-block-header"]')?.textContent,
+    ).toContain('Fox');
+    expect(rowText()).toContain('Saved to memory — m12');
+  });
+
+  it("names nobody on the lead's own row", () => {
+    render(saved('writer'));
+
+    expect(rowText()).toContain('Saved to memory — m12');
   });
 });
 

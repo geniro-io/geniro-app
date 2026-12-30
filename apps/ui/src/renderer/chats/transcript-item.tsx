@@ -908,6 +908,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         </MessageBubble>
       );
     }
+    case 'message_read':
     case 'await_collected':
       // Pure plumbing (the broker's pickup bookkeeping) — the ✓ result
       // receipt right beside it says everything the user needs.

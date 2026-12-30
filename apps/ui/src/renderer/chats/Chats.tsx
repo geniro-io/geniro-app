@@ -533,7 +533,6 @@ export function Chats({
     vocabulary,
     teamSnapshot,
     threadActivity,
-    entries,
     callReveal,
     inspector,
     progress,
@@ -602,6 +601,7 @@ export function Chats({
     setOfferedPrompt: newChatSetups.setOfferedPrompt,
     git: vocabulary.git,
     suggestedReply: threadComposer.suggestedReply,
+    cardWaits: requestCards.cardWaits,
   });
   const {
     isHosted,

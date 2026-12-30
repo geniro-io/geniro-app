@@ -9,12 +9,18 @@ const IDLE = { archived: false, working: false, team: false };
 
 describe('questionWaitingPlaceholder', () => {
   it('keeps the short form on a phone', () => {
-    expect(questionWaitingPlaceholder(true)).toBe('Or write to move on…');
-    expect(questionWaitingPlaceholder(true, false, true)).toBe(
-      'Your message will queue…',
+    expect(questionWaitingPlaceholder(true)).toBe('Goes after your answer…');
+    expect(questionWaitingPlaceholder(true, true)).toBe(
+      'Goes after your answer…',
     );
-    expect(questionWaitingPlaceholder(true, true, true)).toBe(
-      'Your message will queue…',
+  });
+
+  it('says a message goes after the answer, or after the permission', () => {
+    expect(questionWaitingPlaceholder(false)).toBe(
+      'Write a message — it goes after your answer…',
+    );
+    expect(questionWaitingPlaceholder(false, true)).toBe(
+      'Write a message — it goes after you allow it or not…',
     );
   });
 });

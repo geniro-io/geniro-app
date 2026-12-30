@@ -1,11 +1,12 @@
 import { Flag } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import type { BlockStatus } from './block-shell';
 import { isGeniroFlagToolCall } from './geniro-tool';
+import { RowAuthorContext } from './row-author-context';
 import {
   recordOf,
   refusalReason,
@@ -229,6 +230,7 @@ export function FlagToolRow({
   const running = status === 'running';
   const refused = status === 'error';
   const [open, setOpen] = useState(false);
+  const author = useContext(RowAuthorContext);
   const replacedBySource =
     entry.source !== null &&
     entry.category !== null &&
@@ -257,6 +259,9 @@ export function FlagToolRow({
       ),
     },
   ];
+  if (author !== null) {
+    parts.push({ key: 'author', dot: true, node: <span>{author}</span> });
+  }
   if (entry.cost !== null) {
     parts.push({
       key: 'cost',

@@ -396,6 +396,11 @@ export interface CallBlockEntry {
    */
   result: string | null;
   /**
+   * That message is also the callee's answer to one the user sent it, so it
+   * stays in {@link entries} under the user's.
+   */
+  resultIsReply?: true;
+  /**
    * The error the LATEST call ended with, as its caller was handed it, code and
    * all; absent unless it failed or was stopped and a loaded row says why.
    */
@@ -472,7 +477,7 @@ export interface CallBlockEntry {
   quietSinceWake?: true;
   /**
    * The LATEST call is waiting for room under its run's active-turn cap
-   * (`Workflow.maxActiveTurns`): asked for, not started. Set only while the
+   * (`Settings.agentsAtOnce`): asked for, not started. Set only while the
    * call is still `pending` — its first status row ends it.
    *
    * TWIN PARSER: written by `GraphExecutorService`'s `launchCalleeTurn` as a
@@ -3418,7 +3423,9 @@ function inputTextOf(row: ChatItem): string {
 /**
  * The calls a permission request kept from running: refused by the user, or
  * still without an answer and a result. Matched on the arguments too, since an
- * agent may ask about several calls of one tool at once.
+ * agent may ask about several calls of one tool at once, unless the request
+ * names its call (`toolCallId`). TWIN PARSER: `event-to-item.ts` in
+ * apps/daemon/src/v1/agents/utils writes that key.
  */
 function heldBackCallsOf(
   items: readonly ChatItem[],
@@ -3440,10 +3447,15 @@ function heldBackCallsOf(
       }
     } else if (item.kind === 'approval_request') {
       const toolName = payloadString(item.payload, 'toolName');
+      const named = payloadString(item.payload, 'toolCallId');
       const call =
-        toolName === null
-          ? null
-          : callAskedAbout(unanswered, item, toolName, inputTextOf(item));
+        named !== null
+          ? unanswered.has(named)
+            ? named
+            : null
+          : toolName === null
+            ? null
+            : callAskedAbout(unanswered, item, toolName, inputTextOf(item));
       if (call !== null) {
         unanswered.delete(call);
         askedAbout.set(id, call);
@@ -3916,6 +3928,7 @@ export function groupTranscript(
       item.kind === 'subagent_info' ||
       item.kind === 'report_findings' ||
       item.kind === 'answer_mark' ||
+      item.kind === 'message_read' ||
       isHeldCountUpdate(item) ||
       isStallUpdate(item) ||
       isUndrawnMonitorNotice(item) ||
@@ -4775,6 +4788,14 @@ function sameCallInputs(a: CallBlockInputs, b: CallBlockInputs): boolean {
   );
 }
 
+/** Whether these are the callee's first words since the user wrote to it. */
+function answersUser(rows: readonly ChatItem[], index: number): boolean {
+  const before = rows
+    .slice(0, index)
+    .findLast((row) => row.kind === 'message' && subagentIdOf(row) === null);
+  return before?.role === 'user';
+}
+
 /**
  * TWIN PARSER: `CARD_READS` / `cardRowsFor` in
  * apps/daemon/src/v1/agents/services/chat-history.service.ts pick the rows a
@@ -4929,6 +4950,7 @@ function foldCallBlock(
   // of the flow so the block can frame it (request at the top, result at
   // the bottom). While running the tail message is just the latest stream.
   let result: string | null = null;
+  let resultIsReply = false;
   if (pullResult && status === 'completed') {
     if (endedByEnvelope) {
       result = callEnvelopeText(settle?.payload);
@@ -4946,7 +4968,8 @@ function foldCallBlock(
         subagentIdOf(inner[i]!) === null
       ) {
         result = payloadString(inner[i]!.payload, 'text');
-        if (result !== null) {
+        resultIsReply = result !== null && answersUser(inner, i);
+        if (result !== null && !resultIsReply) {
           inner.splice(i, 1);
         }
         break;
@@ -4996,6 +5019,7 @@ function foldCallBlock(
     ...(folder !== null ? { folder } : {}),
     status,
     result,
+    ...(resultIsReply ? { resultIsReply: true as const } : {}),
     ...(failure !== null ? { failure } : {}),
     stalled:
       stall === null

@@ -1301,6 +1301,18 @@ type AgentEventBody =
     }
   | {
       /**
+       * The agent has read a follow-up written into its running turn: the
+       * twin of `follow_up_dropped`. Said on evidence only: Claude's echo of
+       * the message, codex's `userMessage` item, an ACP agent's first output
+       * under the prompt that carries it.
+       */
+      type: 'follow_up_taken';
+      deliveryId: string;
+      /** See {@link FollowUpMessage.fromUser}. */
+      fromUser: boolean;
+    }
+  | {
+      /**
        * Follow-ups the driver accepted (`sendFollowUp` answered true, so the
        * owner already wrote their rows) that will now never reach the agent —
        * the turn they were addressed to ended first, typically by a Stop.
@@ -2091,6 +2103,10 @@ type AgentEventBody =
       id: string;
       toolName: string;
       input: unknown;
+      /** Why `input` holds no arguments, as the card tells the user. */
+      inputNote?: string;
+      /** The call it asks about, set where that call's own row says less than the request. */
+      toolCallId?: string;
       /**
        * The CLI flagged this request as a genuine USER QUESTION (claude sets
        * `requires_user_interaction` on AskUserQuestion), not a permission
@@ -2308,6 +2324,8 @@ export interface FollowUpMessage {
    * `MessageDeliveryFailure.deliveryId`, which names a broker failure record.
    */
   deliveryId?: string;
+  /** The user wrote it themselves, rather than Geniro or another agent. */
+  fromUser?: boolean;
   /**
    * The user confirmed giving up the sub-agents this message would cancel
    * ({@link TurnDriver.subagentsAFollowUpCancels}). Absent, a driver refuses
@@ -4512,6 +4530,8 @@ export interface TurnDriver {
    * always safe.
    */
   sendFollowUp?(message: FollowUpMessage): boolean;
+  /** The CLI has taken a message the user sent into this turn. */
+  onUserFollowUpTaken?(): void;
   /**
    * How many running background sub-agents a message delivered now would
    * cancel. Undefined = a message on this CLI cancels none.
@@ -5737,6 +5757,12 @@ export interface AdapterConfig {
      * not known for this CLI; code mode then uses claude's figure.
      */
     readonly toolOutputLimitChars: number | null;
+    /**
+     * How long after running an MCP call this CLI may still be announcing it,
+     * in milliseconds: a script's first row waits that long for the call it is
+     * filed under. Absent: a call is always announced before it runs.
+     */
+    readonly callAnnouncedWithinMs?: number;
   };
 
   // ── Signing the CLI itself in ───────────────────────────────────────────

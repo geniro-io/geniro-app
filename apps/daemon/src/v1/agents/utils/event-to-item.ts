@@ -181,6 +181,16 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
           ...(event.reason !== undefined ? { unsentReason: event.reason } : {}),
         },
       };
+    case 'follow_up_taken':
+      // TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts` pairs
+      // `deliveryId` with the user row that carries it.
+      return event.fromUser
+        ? {
+            kind: 'message_read',
+            role: null,
+            payload: { deliveryId: event.deliveryId },
+          }
+        : null;
     case 'user_message_consumed':
       // Turn plumbing too, and for the same reason: `runCliSession` reads it to
       // decide whether the turn is over and never forwards it. The message it
@@ -470,6 +480,16 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
           input: carriesBrowserCookies(event.toolName)
             ? maskBrowserCookies(event.input)
             : event.input,
+          // TWIN PARSER: the permission card reads `inputNote`
+          // (apps/ui/src/renderer/chats/approval-card.tsx).
+          ...(event.inputNote === undefined
+            ? {}
+            : { inputNote: event.inputNote }),
+          // TWIN PARSER: `heldBackCallsOf`
+          // (apps/ui/src/renderer/chats/transcript-groups.ts).
+          ...(event.toolCallId === undefined
+            ? {}
+            : { toolCallId: event.toolCallId }),
           // Persisted for transcript observability (correlates with the
           // daemon's flag-only drift warning); routing keys on the tool name,
           // never on this flag.
@@ -644,7 +664,8 @@ export function restatesRunAsWorking(event: AgentEvent): boolean {
     event.type === 'notice' ||
     // A record of a message that never reached the agent — a codex steer is
     // refused after its turn ended — not the agent doing anything.
-    event.type === 'follow_up_dropped'
+    event.type === 'follow_up_dropped' ||
+    event.type === 'follow_up_taken'
   );
 }
 

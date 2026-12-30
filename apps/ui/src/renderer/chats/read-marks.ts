@@ -124,7 +124,7 @@ function isToldCallFinished(item: ChatItem): boolean {
  * Housekeeping, never a message to the reader: a compaction's row or a step
  * taken on the way to its summary, a row that only records where a turn or a
  * member stands — a completed turn's end, a member's status that is no
- * failure — and the note that a call the lead started finished.
+ * failure, that an agent read the reader's message — and the note that a call the lead started finished.
  */
 function isHousekeeping(item: ChatItem): boolean {
   return (
@@ -132,6 +132,7 @@ function isHousekeeping(item: ChatItem): boolean {
     isToldCallFinished(item) ||
     writtenByCompaction(item.payload) ||
     item.kind === 'turn_complete' ||
+    item.kind === 'message_read' ||
     (item.kind === 'status' &&
       STANDING_STATUSES.has(payloadString(item.payload, 'status') ?? ''))
   );

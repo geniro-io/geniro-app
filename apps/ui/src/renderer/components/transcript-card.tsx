@@ -120,13 +120,13 @@ export function TranscriptCardHeader({
   chips,
   meta,
   aside,
-  wrapTitleOnPhone = false,
+  wraps = false,
   className,
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
-  /** For a title the user must read whole before answering: it wraps below `sm`. */
-  wrapTitleOnPhone?: boolean;
+  /** For a title the user must read whole before answering: it wraps, and a meta it leaves no room for goes under it. */
+  wraps?: boolean;
   /**
    * Labels drawn after the title on the same line (a thread's pull request,
    * board card and project). In the gallery the title keeps its width up to
@@ -143,17 +143,44 @@ export function TranscriptCardHeader({
   const titleAlone = [chips, meta, aside].every(
     (part) => part === undefined || part === null,
   );
-  const wrapsUnderControls =
-    wrapTitleOnPhone && titleAlone && layout === 'docked';
+  const wrapsUnderControls = wraps && titleAlone && layout === 'docked';
+  const words = (
+    <RowText
+      className={cn(
+        'font-medium',
+        wraps && 'leading-[22px] whitespace-normal wrap-anywhere',
+        wrapsUnderControls && [
+          'max-sm:flex-1 max-sm:before:h-[22px]',
+          TITLE_BESIDE_CONTROLS_CLASS,
+        ],
+        layout === 'docked' &&
+          'group-data-[needs-you]/card:text-attention max-sm:text-[15px]',
+        gallery && !wraps && 'max-sm:flex-1 max-sm:basis-0',
+        gallery && !wraps && !titleAlone && 'sm:max-w-1/2 sm:shrink-0',
+      )}>
+      {title}
+    </RowText>
+  );
+  const detail =
+    meta === undefined || meta === null ? null : (
+      <span
+        className={cn(
+          'min-w-0 text-[12px] text-hint',
+          wraps
+            ? 'flex min-h-[22px] max-w-full items-center wrap-anywhere'
+            : 'max-w-1/2 shrink-0 truncate',
+        )}>
+        {meta}
+      </span>
+    );
   const row = (
     <Row
       gap={2}
       data-slot="transcript-card-header"
       className={cn(
         'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
-        // The gallery's ✕ stands over the row's end.
-        gallery && 'pr-[44px] max-sm:flex-wrap max-sm:gap-y-1 max-sm:pr-[48px]',
-        wrapTitleOnPhone && 'max-sm:items-baseline max-sm:py-[7px]',
+        gallery && !wraps && 'max-sm:flex-wrap max-sm:gap-y-1',
+        wraps && 'items-start py-[7px] pr-[12px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
         DOCKED_HEAD_CLASS,
         wrapsUnderControls && WRAPPED_HEAD_CLASS,
@@ -164,26 +191,19 @@ export function TranscriptCardHeader({
           data-slot="card-kind-icon"
           className={cn(
             'flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]',
-            wrapTitleOnPhone && 'max-sm:h-[22px] max-sm:self-start',
+            wraps && 'h-[22px]',
           )}>
           {icon}
         </span>
       )}
-      <RowText
-        wrapOnPhone={wrapTitleOnPhone}
-        className={cn(
-          'font-medium',
-          wrapTitleOnPhone && 'max-sm:leading-[22px]',
-          wrapsUnderControls && [
-            'max-sm:flex-1 max-sm:before:h-[22px]',
-            TITLE_BESIDE_CONTROLS_CLASS,
-          ],
-          layout === 'docked' &&
-            'group-data-[needs-you]/card:text-attention max-sm:text-[15px]',
-          gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',
-        )}>
-        {title}
-      </RowText>
+      {wraps && detail !== null ? (
+        <div className="flex min-w-0 flex-1 flex-wrap gap-x-[8px]">
+          {words}
+          {detail}
+        </div>
+      ) : (
+        words
+      )}
       {chips === undefined || chips === null ? null : (
         <span
           data-slot="transcript-card-chips"
@@ -194,15 +214,14 @@ export function TranscriptCardHeader({
           {chips}
         </span>
       )}
-      {meta === undefined || meta === null ? null : (
-        <span className="max-w-1/2 min-w-0 shrink-0 truncate text-[12px] text-hint">
-          {meta}
-        </span>
-      )}
+      {wraps ? null : detail}
       {aside === undefined || aside === null ? null : (
         <Row
           gap={2}
-          className="ml-auto shrink-0 pl-[8px] text-[12px] whitespace-nowrap text-hint">
+          className={cn(
+            'ml-auto shrink-0 pl-[8px] text-[12px] whitespace-nowrap text-hint',
+            wraps && 'h-[22px]',
+          )}>
           {aside}
         </Row>
       )}

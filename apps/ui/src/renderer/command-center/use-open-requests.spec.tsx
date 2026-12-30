@@ -675,16 +675,26 @@ describe('askLineOf and askKindOf', () => {
     item: { payload } as never,
   });
 
-  it('names the command an approval holds, else the tool', () => {
+  it('names the command an approval holds, the file it would change, else the tool', () => {
     const bash = requestWith({
       toolName: 'Bash',
       input: { command: 'ls -la' },
     });
-    const edit = requestWith({ toolName: 'Edit', input: { file_path: 'a' } });
+    const edit = requestWith({
+      toolName: 'Edit',
+      input: { file_path: '/repo/src/caption-timing.ts' },
+    });
+    const write = requestWith({
+      toolName: 'Write',
+      input: { file_path: '/repo/src/new.ts', content: 'x' },
+    });
+    const read = requestWith({ toolName: 'Read', input: { file_path: 'a' } });
 
     expect(askKindOf(bash)).toBe('approval');
     expect(askLineOf(bash)).toBe('Wants to run: ls -la');
-    expect(askLineOf(edit)).toBe('Wants to use Edit');
+    expect(askLineOf(edit)).toBe('Wants to edit caption-timing.ts');
+    expect(askLineOf(write)).toBe('Wants to edit new.ts');
+    expect(askLineOf(read)).toBe('Wants to use Read');
   });
 
   it('names the agent a call is for, never the tool that makes it', () => {

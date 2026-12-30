@@ -2535,6 +2535,12 @@ export interface AppSettingsSnapshotDtoSettings {
     keptSessionLimit: number | null;
     /**
      * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    agentsAtOnce: number | null;
+    /**
+     * 
      * @type {AppSettingsSnapshotDtoSettingsSemanticSearch}
      * @memberof AppSettingsSnapshotDtoSettings
      */
@@ -7372,12 +7378,6 @@ export interface CreateTeamOfAgentsDtoOwnTeamDefinition {
      */
     description?: string;
     /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
-     */
-    maxActiveTurns?: number;
-    /**
      * 
      * @type {Array<InstructionBlock>}
      * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
@@ -11168,7 +11168,8 @@ export const ItemKind = {
     LessonOutcome: 'lesson_outcome',
     Milestone: 'milestone',
     AnswerMark: 'answer_mark',
-    UserFlag: 'user_flag'
+    UserFlag: 'user_flag',
+    MessageRead: 'message_read'
 } as const;
 export type ItemKind = typeof ItemKind[keyof typeof ItemKind];
 
@@ -26631,12 +26632,6 @@ export interface SaveTeamDefinitionDtoOwnTeamDefinition {
      */
     description?: string;
     /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
-     */
-    maxActiveTurns?: number;
-    /**
      * 
      * @type {Array<InstructionBlock>}
      * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
@@ -27803,6 +27798,7 @@ export type SendMessageDtoPressTraceDecisionEnum = typeof SendMessageDtoPressTra
  */
 export const SendMessageDtoPressTraceRuleEnum = {
     AgentWorking: 'agent-working',
+    BehindCard: 'behind-card',
     BehindQueue: 'behind-queue',
     RunBusy: 'run-busy'
 } as const;
@@ -32323,12 +32319,6 @@ export interface Team {
      * @memberof Team
      */
     description?: string;
-    /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof Team
-     */
-    maxActiveTurns?: number;
     /**
      * 
      * @type {Array<TeamMember>}

@@ -112,6 +112,7 @@ import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, loginBesideAccount, useCliLogin } from '../use-cli-login';
+import { AgentsAtOnceSelect } from './agents-at-once-select';
 import { AGENTS_SETTINGS, SCRIPT_RIGHTS_HELP } from './catalog/agents';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { GENERAL_SETTINGS } from './catalog/general';
@@ -718,6 +719,7 @@ export function Settings({
     DEFAULT_KEPT_SESSION_IDLE_MINUTES,
   );
   const [keptSessionLimit, setKeptSessionLimit] = useState<number | null>(null);
+  const [agentsAtOnce, setAgentsAtOnce] = useState<number | null>(null);
   const [keptSessionFigures, setKeptSessionFigures] =
     useState<KeptSessionConfigStateDto | null>(null);
   const [preventSleepWhileWorking, setPreventSleepWhileWorking] = useState(
@@ -937,6 +939,9 @@ export function Settings({
       }
       if (free('keptSessionLimit')) {
         setKeptSessionLimit(s.keptSessionLimit);
+      }
+      if (free('agentsAtOnce')) {
+        setAgentsAtOnce(s.agentsAtOnce);
       }
       if (free('resourceAlerts')) {
         setResourceAlerts((held) => keepIfSame(held, s.resourceAlerts));
@@ -1467,6 +1472,14 @@ export function Settings({
     [persist],
   );
 
+  const onAgentsAtOnceChange = useLatestCallback(
+    (limit: number | null): void => {
+      setAgentsAtOnce(limit);
+      void persist({ agentsAtOnce: limit });
+    },
+    [persist],
+  );
+
   const onKeptSessionIdleChange = useLatestCallback(
     (minutes: number): void => {
       setKeptSessionIdleMinutes(minutes);
@@ -1968,6 +1981,16 @@ export function Settings({
                               )}
                             </SettingsPanelRow>
                           )}
+                          <SettingsPanelRow
+                            {...settingRow(AGENTS_SETTINGS.agentsAtOnce)}>
+                            <AgentsAtOnceSelect
+                              value={agentsAtOnce}
+                              ceiling={
+                                capabilities?.maxActiveTurnsCeiling ?? null
+                              }
+                              onChange={onAgentsAtOnceChange}
+                            />
+                          </SettingsPanelRow>
                         </SettingsPanel>
                       </SettingsGroup>
                       <SettingsGroup

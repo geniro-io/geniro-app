@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { tempDir } from '../../__tests__/temp-dir';
 import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
-import type { AgentEvent, AgentTurnInput } from '../adapter.types';
+import type {
+  AgentEvent,
+  AgentTurnInput,
+  FollowUpMessage,
+} from '../adapter.types';
 import type {
   AcpConversationReading,
   AcpDelegateProtocol,
@@ -1185,12 +1189,7 @@ describe('AcpSession — a resume-only turn', () => {
     expect(h.sentAll('session/prompt')).toHaveLength(before);
   });
 
-  it('has no session to write a follow-up into before its load reply', () => {
-    // Not a guard of its own: a follow-up is a second `session/prompt`, and the
-    // existing null-session check already refuses one for the whole life of
-    // this turn — the id arrives with the load reply, which is also what
-    // settles it. Pinned so a later change that sets the id earlier has to come
-    // back here and decide deliberately.
+  it('takes no follow-up, having no prompt of its own to carry it', () => {
     const h = harness(reopening);
     h.feed(initializeReply(1, { loadSession: true }));
 
@@ -6093,6 +6092,264 @@ describe('AcpSession — a message delivered into the running turn', () => {
     });
   });
 
+  describe('when the CLI can say what its saved conversation holds', () => {
+    const holding = (userTexts: () => string[]): Partial<AcpDriverOptions> => ({
+      agentFailure: {
+        read: () => null,
+        resume: {
+          isTransient: () => false,
+          prompt: () => 'continue',
+          delaysMs: [0],
+          maxPerTurn: 1,
+          readConversation: (_sessionId, fromMessage) =>
+            fromMessage === Number.MAX_SAFE_INTEGER
+              ? { messages: 0, userTexts: [] }
+              : { messages: userTexts().length, userTexts: userTexts() },
+        },
+      },
+    });
+    const textOf = (frame: Record<string, unknown> | undefined): string =>
+      (frame?.params as { prompt: { type: string; text?: string }[] }).prompt
+        .map((block) => block.text ?? '')
+        .join('\n');
+
+    it('gives the task again when a message stopped it before the agent began', () => {
+      const h = running(holding(() => []));
+      h.driver.sendFollowUp({ text: 'how far are you?' });
+
+      h.feed(STOPPED);
+
+      const sent = textOf(prompts(h)[1]);
+      expect(sent).toContain(BASE_INPUT.prompt);
+      expect(sent.endsWith('how far are you?')).toBe(true);
+    });
+
+    it('gives a message again when the next one stopped it before the agent read it', () => {
+      const h = running(holding(() => [BASE_INPUT.prompt]));
+      h.driver.sendFollowUp({ text: 'use port 8080' });
+      h.feed(STOPPED);
+      h.driver.sendFollowUp({ text: 'and stay off main' });
+
+      h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+
+      expect(textOf(prompts(h)[2])).toBe('use port 8080\n\nand stay off main');
+    });
+
+    it('gives the task again with a message that rode in it, once', () => {
+      const h = harness(holding(() => []));
+      h.driver.sendFollowUp({ text: 'use port 8080' });
+      h.feed(initializeReply(1));
+      h.feed({ id: 2, result: { sessionId: 'sess-1' } });
+      h.driver.sendFollowUp({ text: 'and stay off main' });
+
+      h.feed(STOPPED);
+
+      expect(textOf(prompts(h)[1])).toBe(
+        [BASE_INPUT.prompt, 'use port 8080', 'and stay off main'].join('\n'),
+      );
+    });
+
+    const says = (h: Harness, text: string): AgentEvent[] =>
+      h.feed(chunk('agent_message_chunk', text));
+    const about = (events: AgentEvent[]): AgentEvent[] =>
+      events.filter(({ type }) => type.startsWith('follow_up_'));
+    const read = (deliveryId: string): AgentEvent => ({
+      type: 'follow_up_taken',
+      deliveryId,
+      fromUser: true,
+    });
+    /** The first message stopped by the second before the agent said a word. */
+    const twoQuick = (
+      first: Pick<FollowUpMessage, 'text' | 'images'>,
+      overrides: Partial<AcpDriverOptions>,
+      onceStarted?: () => void,
+    ): Harness => {
+      const h = running(overrides);
+      onceStarted?.();
+      h.driver.sendFollowUp({ ...first, deliveryId: 'a', fromUser: true });
+      h.feed(STOPPED);
+      h.driver.sendFollowUp({ text: 'B', deliveryId: 'b', fromUser: true });
+      h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+      return h;
+    };
+
+    it('gives a message again when only the task held the same words', () => {
+      const saved: string[] = [];
+      const options = holding(() => []);
+      const h = twoQuick(
+        { text: 'the thing' },
+        {
+          agentFailure: {
+            ...options.agentFailure!,
+            resume: {
+              ...options.agentFailure!.resume!,
+              readConversation: (_sessionId, from) => ({
+                messages: saved.length,
+                userTexts: saved.slice(from),
+              }),
+            },
+          },
+        },
+        () => saved.push(BASE_INPUT.prompt),
+      );
+
+      expect(textOf(prompts(h)[2])).toBe('the thing\n\nB');
+      expect(about(says(h, 'On it'))).toEqual([read('a'), read('b')]);
+    });
+
+    it('gives a message again when only its first words had come before the next one cut it off, never once the agent acted on it', () => {
+      const cutAfter = (updates: unknown[]): Harness => {
+        const h = running(holding(() => [BASE_INPUT.prompt]));
+        h.driver.sendFollowUp({
+          text: 'use port 8080',
+          deliveryId: 'a',
+          fromUser: true,
+        });
+        h.feed(STOPPED);
+        for (const sent of updates) {
+          h.feed(sent);
+        }
+        h.driver.sendFollowUp({ text: 'B', deliveryId: 'b', fromUser: true });
+        h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+        return h;
+      };
+      const words = chunk('agent_message_chunk', 'Auto routed to a model');
+
+      const spoke = cutAfter([words]);
+      expect(textOf(prompts(spoke)[2])).toBe('use port 8080\n\nB');
+      expect(about(says(spoke, 'Port 8080, and B'))).toEqual([read('b')]);
+
+      const acted = cutAfter([
+        words,
+        update({
+          sessionUpdate: 'tool_call',
+          toolCallId: 't-1',
+          name: 'shell',
+          status: 'in_progress',
+          rawInput: { command: 'serve --port 8080' },
+        }),
+      ]);
+      expect(textOf(prompts(acted)[2])).toBe('B');
+    });
+
+    it.each<[string, (h: Harness, promptId: number) => AgentEvent[]]>([
+      [
+        'was stopped',
+        (h, id) => h.feed({ id, result: { stopReason: 'cancelled' } }),
+      ],
+      [
+        'failed',
+        (h, id) => h.feed({ id, error: { code: -32603, message: 'Broken' } }),
+      ],
+      ['lost its process', (h) => h.driver.onProcessEnded()],
+    ])(
+      'reports a message the agent only began on dropped when the turn %s and the conversation lost it, sent again or not',
+      (_how, end) => {
+        let saved: string[] = [BASE_INPUT.prompt];
+        const begunOn = (): Harness => {
+          const h = running(holding(() => saved));
+          h.driver.sendFollowUp({
+            text: 'use port 8080',
+            deliveryId: 'a',
+            fromUser: true,
+          });
+          h.feed(STOPPED);
+          expect(about(says(h, 'Auto routed to a model'))).toEqual([read('a')]);
+          return h;
+        };
+        const lost = (...deliveryIds: string[]): AgentEvent => ({
+          type: 'follow_up_dropped',
+          deliveryIds,
+        });
+
+        const again = begunOn();
+        again.driver.sendFollowUp({
+          text: 'B',
+          deliveryId: 'b',
+          fromUser: true,
+        });
+        again.feed({ id: 4, result: { stopReason: 'cancelled' } });
+        expect(textOf(prompts(again)[2])).toBe('use port 8080\n\nB');
+        expect(about(end(again, 5))).toEqual([lost('a', 'b')]);
+
+        expect(about(end(begunOn(), 4))).toEqual([lost('a')]);
+
+        saved = [BASE_INPUT.prompt, 'use port 8080'];
+        expect(about(end(begunOn(), 4))).toEqual([]);
+      },
+    );
+
+    it.each([
+      [
+        'is a picture alone',
+        { text: '', images: [] },
+        holding(() => [BASE_INPUT.prompt]),
+      ],
+      [
+        'is for a CLI that saves nothing readable',
+        { text: 'use port 8080' },
+        {},
+      ],
+    ])(
+      'never calls a message read by the answer to the next one, nor repeats it, when it %s',
+      (_what, first, overrides) => {
+        const h = twoQuick(first, overrides);
+
+        expect(textOf(prompts(h)[2])).toBe('B');
+        expect(about(says(h, 'About B'))).toEqual([read('b')]);
+        const events = h.feed({ id: 5, result: { stopReason: 'end_turn' } });
+        expect(about(events)).toEqual([
+          { type: 'follow_up_dropped', deliveryIds: ['a'] },
+        ]);
+        dropBeforeTerminal(events);
+      },
+    );
+
+    it('gives a message again with the resume of the prompt that lost it', () => {
+      const options = holding(() => [BASE_INPUT.prompt]);
+      const h = running({
+        agentFailure: {
+          ...options.agentFailure!,
+          resume: { ...options.agentFailure!.resume!, isTransient: () => true },
+        },
+      });
+      h.driver.sendFollowUp({
+        text: 'use port 8080',
+        deliveryId: 'a',
+        fromUser: true,
+      });
+      h.feed(STOPPED);
+
+      h.feed({ id: 4, error: { code: -32603, message: 'connection lost' } });
+
+      expect(textOf(prompts(h)[2])).toBe('use port 8080\ncontinue');
+      expect(about(says(h, 'On it'))).toEqual([read('a')]);
+    });
+
+    it('sends the message alone when the conversation holds the task', () => {
+      const h = running(holding(() => [BASE_INPUT.prompt]));
+      h.driver.sendFollowUp({ text: 'how far are you?' });
+
+      h.feed(STOPPED);
+
+      expect(textOf(prompts(h)[1])).toBe('how far are you?');
+    });
+
+    it('sends the message alone beside a task the agent never confirmed it stopped', () => {
+      vi.useFakeTimers();
+      try {
+        const h = running(holding(() => []));
+        h.driver.sendFollowUp({ text: 'how far are you?' });
+
+        vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+
+        expect(textOf(prompts(h)[1])).toBe('how far are you?');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it('does NOT settle the turn on the prompt its message stopped', () => {
     // Emitting a terminal on the `cancelled` reply settles the run while the
     // message the user just pushed through is about to be answered — and
@@ -6254,6 +6511,183 @@ describe('AcpSession — a message delivered into the running turn', () => {
         isError: true,
       },
     ]);
+  });
+
+  it('says a message was read at the first output under the prompt that carries it, never before', () => {
+    const h = running();
+    const says = (text: string): AgentEvent[] =>
+      h.feed(
+        update({
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text },
+        }),
+      );
+    const reads = (events: AgentEvent[]): AgentEvent[] =>
+      events.filter((event) => event.type === 'follow_up_taken');
+    h.driver.sendFollowUp({
+      text: 'do X instead',
+      deliveryId: 'delivery-1',
+      fromUser: true,
+    });
+
+    expect(reads(says('still on the old work'))).toEqual([]);
+    expect(reads(h.feed(STOPPED))).toEqual([]);
+    expect(reads(says('Doing X.'))).toEqual([
+      { type: 'follow_up_taken', deliveryId: 'delivery-1', fromUser: true },
+    ]);
+    expect(reads(says(' More.'))).toEqual([]);
+  });
+
+  it('says nothing was read when the stopped prompt never confirmed, since its output may still be running', () => {
+    vi.useFakeTimers();
+    try {
+      const h = running();
+      h.driver.sendFollowUp({ text: 'do X instead', deliveryId: 'delivery-1' });
+      vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+      expect(prompts(h)).toHaveLength(2);
+
+      expect(
+        h
+          .feed(
+            update({
+              sessionUpdate: 'agent_message_chunk',
+              content: { type: 'text', text: 'whose words are these' },
+            }),
+          )
+          .map((event) => event.type),
+      ).not.toContain('follow_up_taken');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe('messages sent beside a prompt that never confirmed it stopped', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const about = (events: AgentEvent[]): AgentEvent[] =>
+      events.filter(({ type }) => type.startsWith('follow_up_'));
+    const interrupt = (h: Harness, deliveryId: string): void => {
+      h.driver.sendFollowUp({ text: deliveryId, deliveryId, fromUser: true });
+    };
+    const taken = (deliveryId: string): AgentEvent => ({
+      type: 'follow_up_taken',
+      deliveryId,
+      fromUser: true,
+    });
+    const dropped = (...deliveryIds: string[]): AgentEvent => ({
+      type: 'follow_up_dropped',
+      deliveryIds,
+    });
+    const someone = update({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'whose words are these' },
+    });
+    const FAILED = { code: -32603, message: 'Internal error' };
+
+    it('are reported dropped at any ending but an answer, though words of either prompt came first', () => {
+      const overlapping = (): Harness => {
+        const h = running();
+        interrupt(h, 'b');
+        vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+        expect(about(h.feed(someone))).toEqual([]);
+        return h;
+      };
+
+      const failure = overlapping().feed({ id: 4, error: FAILED });
+      expect(about(failure)).toEqual([dropped('b')]);
+      dropBeforeTerminal(failure);
+      expect(
+        about(
+          overlapping().feed({ id: 4, result: { stopReason: 'cancelled' } }),
+        ),
+      ).toEqual([dropped('b')]);
+      expect(about(overlapping().driver.onProcessEnded())).toEqual([
+        dropped('b'),
+      ]);
+      expect(
+        about(
+          overlapping().feed({ id: 4, result: { stopReason: 'end_turn' } }),
+        ),
+      ).toEqual([taken('b')]);
+    });
+
+    it('are read once their own prompt answers, late or not', () => {
+      const h = running();
+      interrupt(h, 'a');
+      h.feed(STOPPED);
+      interrupt(h, 'b');
+      vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+      h.feed(someone);
+
+      expect(
+        about(h.feed({ id: 4, result: { stopReason: 'end_turn' } })),
+      ).toEqual([taken('a')]);
+      expect(about(h.feed({ id: 5, error: FAILED }))).toEqual([dropped('b')]);
+    });
+
+    it('are not read by the answer to a later message when the conversation holds only another that quotes them', () => {
+      const h = running({
+        agentFailure: {
+          read: () => null,
+          resume: {
+            isTransient: () => false,
+            prompt: () => 'continue',
+            delaysMs: [0],
+            maxPerTurn: 1,
+            readConversation: () => ({
+              messages: 0,
+              userTexts: ['why port 8080?'],
+            }),
+          },
+        },
+      });
+      interrupt(h, 'port 8080');
+      vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+      interrupt(h, 'why port 8080?');
+      h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+      interrupt(h, 'c');
+      h.feed({ id: 5, result: { stopReason: 'cancelled' } });
+
+      expect(prompts(h)[3]?.params).toEqual({
+        sessionId: 'sess-1',
+        prompt: [{ type: 'text', text: 'c' }],
+      });
+      expect(
+        about(h.feed({ id: 6, result: { stopReason: 'end_turn' } })),
+      ).toEqual([taken('c'), dropped('port 8080', 'why port 8080?')]);
+    });
+
+    it('are never sent again, nor is the task, since that prompt may still run them', () => {
+      const h = running({
+        agentFailure: {
+          read: () => null,
+          resume: {
+            isTransient: () => false,
+            prompt: () => 'continue',
+            delaysMs: [0],
+            maxPerTurn: 1,
+            readConversation: () => ({ messages: 0, userTexts: [] }),
+          },
+        },
+      });
+      interrupt(h, 'a');
+      vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+      interrupt(h, 'b');
+      h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+
+      expect(prompts(h)[2]?.params).toEqual({
+        sessionId: 'sess-1',
+        prompt: [{ type: 'text', text: 'b' }],
+      });
+      expect(
+        about(h.feed({ id: 5, result: { stopReason: 'end_turn' } })),
+      ).toEqual([taken('b'), dropped('a')]);
+    });
   });
 
   it('ends the turn, and sends nothing, when Stop is pressed while the cancel is in flight', () => {
@@ -6426,11 +6860,19 @@ describe('AcpSession — a message delivered into the running turn', () => {
     ).toContain('error');
   });
 
-  it('refuses while the turn’s OWN prompt is still held back', () => {
-    // Nothing to interrupt yet — the opening prompt is waiting on a parameter
-    // frame it must not overtake — and a follow-up would race it. False leaves
-    // the message queued, which is safe and is what the chat route turns into
-    // the RUN_BUSY the composer already handles.
+  /** Answer every setting frame the prompt waits on. */
+  function answerSettings(h: Harness): AgentEvent[] {
+    const events: AgentEvent[] = [];
+    let answered: unknown;
+    while (h.sent.at(-1)?.id !== answered && prompts(h).length === 0) {
+      answered = h.sent.at(-1)?.id;
+      events.push(...h.feed({ id: answered, result: { configOptions: [] } }));
+    }
+    return events;
+  }
+
+  /** A turn whose prompt waits on a setting frame the agent has not answered. */
+  function heldBehindConfig(early: FollowUpMessage[] = []): Harness {
     const h = harness({
       promptAwaitsConfig: true,
       input: { ...BASE_INPUT, model: 'claude-opus-5' },
@@ -6439,6 +6881,9 @@ describe('AcpSession — a message delivered into the running turn', () => {
         parameters: [{ id: 'context', value: '1m' }],
       },
     });
+    for (const message of early) {
+      expect(h.driver.sendFollowUp(message)).toBe(true);
+    }
     h.feed(initializeReply(1));
     h.feed({
       id: 2,
@@ -6458,14 +6903,158 @@ describe('AcpSession — a message delivered into the running turn', () => {
       },
     });
     expect(prompts(h)).toHaveLength(0);
+    return h;
+  }
 
-    expect(h.driver.sendFollowUp({ text: 'me first' })).toBe(false);
+  it('sends what the user wrote before the turn’s own prompt went out in that prompt, once, and reports it read', () => {
+    const h = heldBehindConfig([
+      { text: 'before the session', deliveryId: 'delivery-1', fromUser: true },
+    ]);
+    expect(
+      h.driver.sendFollowUp({
+        text: 'before the prompt',
+        deliveryId: 'delivery-2',
+        fromUser: true,
+      }),
+    ).toBe(true);
+
+    const sent = answerSettings(h);
+
+    expect(prompts(h).map((frame) => frame.params)).toEqual([
+      {
+        sessionId: 'sess-1',
+        prompt: [
+          BASE_INPUT.prompt,
+          'before the session',
+          'before the prompt',
+        ].map((text) => ({ type: 'text', text })),
+      },
+    ]);
     expect(h.sentMethod('session/cancel')).toBeUndefined();
+    expect(sent.map((event) => event.type)).not.toContain('follow_up_taken');
+    expect(h.feed(chunk('agent_message_chunk', 'Here is why'))).toEqual(
+      expect.arrayContaining(
+        ['delivery-1', 'delivery-2'].map((deliveryId) => ({
+          type: 'follow_up_taken',
+          deliveryId,
+          fromUser: true,
+        })),
+      ),
+    );
+    h.feed({
+      id: prompts(h)[0]?.id,
+      result: { stopReason: 'end_turn' },
+    });
+    expect(prompts(h)).toHaveLength(1);
   });
 
-  it('refuses before there is a session at all', () => {
-    const h = harness();
-    expect(h.driver.sendFollowUp({ text: 'too early' })).toBe(false);
+  it.each([
+    ['the turn’s own prompt is a slash command', '/review', 'and check this'],
+    ['the message is one', BASE_INPUT.prompt, '/review'],
+  ])(
+    'refuses a message ahead of the turn’s own prompt when %s',
+    (_when, prompt, text) => {
+      const h = harness({ input: { ...BASE_INPUT, prompt } });
+      expect(h.driver.sendFollowUp({ text })).toBe(false);
+    },
+  );
+
+  it('reports a message written ahead of the prompt dropped when a Stop withdraws that prompt', () => {
+    const h = heldBehindConfig([
+      { text: 'too early', deliveryId: 'delivery-1' },
+    ]);
+
+    expect(h.driver.withdrawHeldPrompt()).toBe(true);
+
+    expect(h.emitted).toContainEqual({
+      type: 'follow_up_dropped',
+      deliveryIds: ['delivery-1'],
+    });
+    answerSettings(h);
+    expect(prompts(h)).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      'is refused',
+      { id: 2, error: { code: -32603, message: 'Internal error' } },
+    ],
+    ['has no id', { id: 2, result: {} }],
+  ])(
+    'reports a message written ahead of the prompt dropped when the session %s',
+    (_how, reply) => {
+      const h = harness();
+      h.driver.sendFollowUp({ text: 'too early', deliveryId: 'delivery-1' });
+      h.feed(initializeReply(1));
+
+      const events = h.feed(reply);
+
+      expect(events).toContainEqual({
+        type: 'follow_up_dropped',
+        deliveryIds: ['delivery-1'],
+      });
+      dropBeforeTerminal(events);
+    },
+  );
+
+  describe('a message whose prompt went out and drew no word from the agent', () => {
+    const message: FollowUpMessage = {
+      text: 'use port 8080',
+      deliveryId: 'delivery-1',
+      fromUser: true,
+    };
+    const DROPPED = { type: 'follow_up_dropped', deliveryIds: ['delivery-1'] };
+
+    it.each<[string, () => { h: Harness; promptId: number }]>([
+      [
+        'with the turn’s own prompt',
+        () => {
+          const h = harness();
+          h.driver.sendFollowUp(message);
+          h.feed(initializeReply(1));
+          h.feed({ id: 2, result: { sessionId: 'sess-1' } });
+          return { h, promptId: 3 };
+        },
+      ],
+      [
+        'as a prompt of its own',
+        () => {
+          const h = running();
+          h.driver.sendFollowUp(message);
+          h.feed(STOPPED);
+          return { h, promptId: 4 };
+        },
+      ],
+    ])(
+      'sent %s is reported dropped at any ending but an answer',
+      (_how, open) => {
+        const stopped = open();
+        stopped.h.driver.buildInterruptPayload();
+        const cancelled = stopped.h.feed({
+          id: stopped.promptId,
+          result: { stopReason: 'cancelled' },
+        });
+        expect(cancelled).toContainEqual(DROPPED);
+        dropBeforeTerminal(cancelled);
+
+        const failed = open();
+        const failure = failed.h.feed({
+          id: failed.promptId,
+          error: { code: -32603, message: 'Internal error' },
+        });
+        expect(failure).toContainEqual(DROPPED);
+        dropBeforeTerminal(failure);
+
+        expect(open().h.driver.onProcessEnded()).toEqual([DROPPED]);
+
+        const answered = open();
+        const types = answered.h
+          .feed({ id: answered.promptId, result: { stopReason: 'end_turn' } })
+          .map((event) => event.type);
+        expect(types).toContain('follow_up_taken');
+        expect(types).not.toContain('follow_up_dropped');
+      },
+    );
   });
 
   it('hands back the message waiting behind an unconfirmed cancel when the process ends under the turn', () => {

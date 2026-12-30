@@ -43,6 +43,17 @@ describe('mapEventToItem', () => {
     ).toBe(false);
   });
 
+  it('records only a message of the user as read, and never as the run working again', () => {
+    const taken = { type: 'follow_up_taken', deliveryId: 'd-1' } as const;
+    expect(mapEventToItem({ ...taken, fromUser: true })).toEqual({
+      kind: 'message_read',
+      role: null,
+      payload: { deliveryId: 'd-1' },
+    });
+    expect(mapEventToItem({ ...taken, fromUser: false })).toBeNull();
+    expect(restatesRunAsWorking({ ...taken, fromUser: true })).toBe(false);
+  });
+
   it('writes dropped follow-ups as a not-sent row naming their delivery ids', () => {
     expect(
       mapEventToItem({ type: 'follow_up_dropped', deliveryIds: ['d-1'] }),
@@ -477,6 +488,22 @@ describe('mapEventToItem', () => {
     // A plain permission must not fake the question discriminator — the key is
     // absent, not merely undefined.
     expect('requiresUserInteraction' in mapped!.payload).toBe(false);
+  });
+
+  it('keeps on the card’s row which call it asks about and why it shows no arguments', () => {
+    expect(
+      mapEventToItem({
+        type: 'approval_request',
+        id: 'req-n',
+        toolName: 'linear-list_teams: list_teams',
+        input: null,
+        inputNote: 'This call has no arguments.',
+        toolCallId: 't-1',
+      })?.payload,
+    ).toMatchObject({
+      inputNote: 'This call has no arguments.',
+      toolCallId: 't-1',
+    });
   });
 
   it('persists the remembering options the card draws, without the adapter-private reply', () => {

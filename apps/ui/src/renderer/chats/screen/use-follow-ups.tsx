@@ -88,6 +88,9 @@ export function useFollowUps({
     refuseUnknownCommand,
   } = newTurn;
 
+  const cardWaitsIn = (runId: string): boolean =>
+    runId === activeRunIdRef.current && later.current.cardWaits;
+
   // What the queue sends through, and what it reports. A failure is shown only
   // in the chat it happened in — a banner for a thread left meanwhile would
   // name a failure over a transcript that has nothing to do with it. A Send-now
@@ -134,6 +137,7 @@ export function useFollowUps({
         const decision = followUpDelivery({
           ...parkedFactsOf(runId, streamingRef.current),
           queued: true,
+          cardWaits: cardWaitsIn(runId),
         });
         return decision.action === 'queue' && !decision.kickDrain;
       },
@@ -194,6 +198,7 @@ export function useFollowUps({
       const decision = followUpDelivery({
         ...parkedFactsOf(runId, streaming),
         queued: hasQueuedMessages(runId),
+        cardWaits: cardWaitsIn(runId),
         takenByDaemon:
           !now &&
           sendAttempts.repeated(runId, message.clientMessageId) &&
@@ -536,6 +541,7 @@ export function useFollowUps({
           activeRunIdRef.current === runId && streamingRef.current,
         ),
         queued: true,
+        cardWaits: cardWaitsIn(runId),
       });
       if (decision.action !== 'queue' || decision.kickDrain) {
         drainQueueRef.current(runId);

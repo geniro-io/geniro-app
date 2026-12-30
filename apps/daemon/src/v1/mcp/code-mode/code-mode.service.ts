@@ -251,6 +251,8 @@ interface ScriptCall {
   serverName: string;
   rowPrefix: string;
   parentCallId: string | null;
+  /** Settles once it is known which call this script runs under, if any: no row is written before it. */
+  parentKnown: Promise<void> | null;
   /** The agent's one line on what the script is for, put on every card its calls raise. */
   purpose: string | null;
   /** Trips the inner calls: the agent cancelled `execute`, or its request went away, before it answered. */
@@ -726,6 +728,7 @@ export class CodeModeService {
       serverName: HOST_MCP_SERVER_NAME,
       rowPrefix: parentCallId ?? randomUUID(),
       parentCallId,
+      parentKnown: null,
       purpose,
       innerStop,
       pending: new Map(),
@@ -757,6 +760,14 @@ export class CodeModeService {
       deadlinePassed: false,
       answerBy: null,
     };
+    if (parentCallId === null) {
+      script.parentKnown = sink
+        .awaitExecuteCall(context.caller, code)
+        .then((id) => {
+          script.parentCallId = id;
+          script.rowPrefix = id ?? script.rowPrefix;
+        });
+    }
     const answer = await context.whileCancellable(async (cancelled) => {
       const stop = script.stopScript;
       const stopAll = (): void => {
@@ -803,7 +814,7 @@ export class CodeModeService {
               turn === null ||
               sink.turnOf(context.caller) === turn ||
               // Not a call of the turn itself: a sub-agent works on after it.
-              (parentCallId === null &&
+              (script.parentCallId === null &&
                 sink.openExecuteCall(context.caller, code) === null)
             ) {
               return null;
@@ -968,11 +979,8 @@ export class CodeModeService {
     }
     const index = ++script.calls;
     const args = isRecord(input) ? input : {};
-    const rowId = scriptRowId(script.rowPrefix, index);
     const mcpName = hostToolCallNames(script.serverName, name)[0] ?? name;
     const shown = carriesBrowserCookies(name) ? maskBrowserCookies(args) : args;
-    const tag =
-      script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     const caller = script.context.caller;
     const label = callLabel(name, shown);
     const tracked: TrackedCall = {
@@ -982,6 +990,12 @@ export class CodeModeService {
       settled: null,
     };
     script.started.set(index, tracked);
+    if (script.parentKnown !== null) {
+      await script.parentKnown;
+    }
+    const rowId = scriptRowId(script.rowPrefix, index);
+    const tag =
+      script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     await script.sink.persist(caller, 'tool_call', null, {
       id: rowId,
       name: mcpName,
@@ -1129,9 +1143,6 @@ export class CodeModeService {
         error: { kind: 'tool', message: this.failureText(script, label, err) },
       };
     }
-    const rowId = scriptRowId(script.rowPrefix, index);
-    const tag =
-      script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     const caller = script.context.caller;
     const tracked: TrackedCall | null =
       prepared.action !== undefined && prepared.action.class !== 'read'
@@ -1146,6 +1157,12 @@ export class CodeModeService {
     if (tracked !== null) {
       script.started.set(index, tracked);
     }
+    if (script.parentKnown !== null) {
+      await script.parentKnown;
+    }
+    const rowId = scriptRowId(script.rowPrefix, index);
+    const tag =
+      script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     await script.sink.persist(caller, 'tool_call', null, {
       id: rowId,
       name: prepared.row.name,

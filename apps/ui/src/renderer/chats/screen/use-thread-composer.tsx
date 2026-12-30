@@ -213,7 +213,7 @@ export function useThreadComposer({
     composerButton?.label === 'Queue' &&
     !sendPending &&
     !attachBusy &&
-    (!streaming || hasContent);
+    hasContent;
   const fieldEmpty = useComposerTextFact(composerText, (text) => text === '');
   const dictating = useLiveValueFact(
     dictation.state,

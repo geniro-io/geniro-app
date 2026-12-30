@@ -96,6 +96,77 @@ describe('a schedule card in the gallery', () => {
   });
 });
 
+describe('a permission in the gallery', () => {
+  it.each([
+    {
+      title: 'a tool',
+      payload: { toolName: 'Delete `src/a.ts`', input: { path: 'src/a.ts' } },
+      asks: 'Agent wants to run a toolDelete `src/a.ts`',
+    },
+    {
+      title: 'a command',
+      payload: { toolName: 'Bash', input: { command: 'rm -rf dist' } },
+      asks: 'Agent wants to run a command',
+    },
+    {
+      title: 'a call of another server',
+      payload: { toolName: 'mcp__linear__create_issue', input: { team: 'A' } },
+      asks: 'Agent wants to call linear · create_issue',
+    },
+    {
+      title: 'a message to another chat',
+      payload: {
+        toolName: 'message_thread',
+        input: { thread: 't', message: 'Stop' },
+        threadTitle: 'Pelican',
+        threadText: 'Stop',
+      },
+      asks: 'Agent wants to send a message to Pelican',
+    },
+    {
+      title: 'a goal’s command',
+      payload: {
+        toolName: 'goal_check',
+        input: {
+          commands: [
+            {
+              goalId: 'g1',
+              goalText: 'One charge per order',
+              command: 'pnpm e2e',
+              folder: '/repo',
+              timeoutMinutes: 10,
+            },
+          ],
+        },
+      },
+      asks: 'Agent asks Geniro to check a goal with a command',
+    },
+  ])('says what is asked for: $title', ({ payload, asks }) => {
+    const container = mountCard(
+      <CardLayoutProvider value="gallery">
+        <AttentionCardBody
+          card={{
+            key: 'request:t:p-1',
+            at: null,
+            kind: 'approval',
+            request: openRequest('t', 'p-1', payload, { title: 'Clean up' }),
+          }}
+          onAnswer={() => undefined}
+          onCloseItem={() => undefined}
+        />
+      </CardLayoutProvider>,
+    );
+
+    const card = container.querySelector('[data-slot="transcript-card"]')!;
+    expect(
+      card.querySelector('[data-slot="inbox-card-title"]')?.textContent,
+    ).toBe('Clean up');
+    expect(
+      card.querySelector('[data-slot="transcript-card-header"]')?.textContent,
+    ).toBe(asks);
+  });
+});
+
 describe('AttentionCardBody in the gallery', () => {
   it('heads a question with its chat and one line about it, offers Open chat, and has no fold control', () => {
     const onOpen = vi.fn();

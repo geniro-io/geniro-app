@@ -22,11 +22,14 @@ export function RequestCard({
   request,
   onAnswer,
   headline,
+  requester = null,
 }: {
   request: OpenRequest;
   onAnswer: AnswerRequest;
-  /** The gallery's title row, drawn in place of the card's own header. */
+  /** The gallery's title row: a question takes it in place of its own header, any other card above it. */
   headline?: React.ReactNode;
+  /** Who asks, as the card names it; absent, "Agent". */
+  requester?: string | null;
 }): React.JSX.Element {
   const reader = useContext(ThreadContextReaderContext);
   const thread = useContext(ThreadReplyContext);
@@ -38,8 +41,10 @@ export function RequestCard({
   const card = (
     <ApprovalCard
       headline={headline}
+      requester={requester}
       toolName={payloadString(request.item.payload, 'toolName') ?? 'tool'}
       input={payload?.input ?? null}
+      inputNote={payloadString(request.item.payload, 'inputNote')}
       questions={payload?.questions}
       options={payload?.options}
       requestId={request.requestId}

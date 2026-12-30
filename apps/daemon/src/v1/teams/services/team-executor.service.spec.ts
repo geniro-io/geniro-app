@@ -214,6 +214,11 @@ import {
   WALL_CLOCK_ROW_KINDS,
   type WallClockRow,
 } from '../../agents/utils/wall-worked';
+import type {
+  AppSettingsSnapshot,
+  AppSettingsValues,
+} from '../../app-settings/app-settings.types';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
@@ -1681,6 +1686,8 @@ function setup(
   opts: {
     /** How members mark their commits, when a test reads a turn's env. */
     commitAttribution?: CommitAttributionService;
+    /** The settings the app pushed, when a test limits or watches them. */
+    appSettings?: AppSettingsSnapshotService;
     hostCallWaits?: HostCallWaits;
     goalChecks?: GoalCheckService;
     answerOutbox?: AnswerOutbox;
@@ -2358,6 +2365,9 @@ function setup(
     opts.hostCallWaits,
     opts.answerOutbox,
     opts.goalChecks,
+    undefined,
+    undefined,
+    opts.appSettings,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -2421,6 +2431,20 @@ const DELEGATE_FIGURES: DelegateFigures = {
   costUsd: null,
   estimatedCostUsd: 0.02,
 };
+
+function settingsSnapshot(agentsAtOnce: number | null): AppSettingsSnapshot {
+  return {
+    revision: `limit-${agentsAtOnce}`,
+    settings: { agentsAtOnce } as AppSettingsValues,
+  };
+}
+
+/** The settings the app pushed, with this many called agents working at once. */
+function settingsWith(agentsAtOnce: number | null): AppSettingsSnapshotService {
+  const settings = new AppSettingsSnapshotService();
+  settings.replace(settingsSnapshot(agentsAtOnce));
+  return settings;
+}
 
 const LINEAR: Team = teamOf([member('a'), member('b', { name: 'Reviewer' })], {
   name: 'linear',
@@ -7996,6 +8020,7 @@ describe('TeamExecutorService — follow-up messages', () => {
       text: 'one more thing',
       images: [],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     expect(claude.starts).toHaveLength(1);
     expect(userTexts(itemDao, run.id)).toEqual(['go', 'one more thing']);
@@ -9050,6 +9075,7 @@ describe('TeamExecutorService — a message sent while the lead is starting', ()
       text: 'while starting',
       images: [],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     expect(userTexts(itemDao, run.id)).toEqual(['go', 'while starting']);
     completeTurn(claude.starts[0]!, 'done');
@@ -9546,6 +9572,7 @@ describe('TeamExecutorService — agent calls', () => {
       text: 'also check the flag control',
       images: [],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     expect(await envelope).toMatchObject({
       status: 'pending',
@@ -9561,7 +9588,7 @@ describe('TeamExecutorService — agent calls', () => {
   });
 
   it('a message the caller’s CLI already took does not cut its next wait short', async () => {
-    const { service, claude, callBroker } = setup();
+    const { service, claude, callBroker, itemDao } = setup();
     const run = await service.startRun({
       slug: 'c',
       team: CALL_WF,
@@ -9573,8 +9600,28 @@ describe('TeamExecutorService — agent calls', () => {
     await service.sendMessage(run.id, 'noted');
     await drain();
     // …until the CLI reports it has taken the message.
-    claude.starts[0]!.emit({ type: 'user_message_consumed', text: 'noted' });
+    const [{ deliveryId }] = claude.starts[0]!.sendUserMessage.mock.calls[0]!;
+    claude.starts[0]!.emit({
+      type: 'follow_up_taken',
+      deliveryId: deliveryId!,
+      fromUser: true,
+    });
     await drain();
+    // The mark names the user's row, whose id is not the one the lead was told under.
+    const sent = itemDao.items.find((row) => row.payload.includes('noted'));
+    expect(
+      itemDao.items
+        .filter((row) => row.kind === 'message_read')
+        .map((row) => [row.memberId, JSON.parse(row.payload) as unknown]),
+    ).toEqual([
+      [
+        null,
+        {
+          deliveryId: (JSON.parse(sent!.payload) as { deliveryId: string })
+            .deliveryId,
+        },
+      ],
+    ]);
 
     await callBroker.callAgent(run.id, 'orch', {
       title: 'why',
@@ -10536,6 +10583,7 @@ describe('TeamExecutorService — agent calls', () => {
       text: 'use v2',
       images: [],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     // Past the caller: the trigger's agent is not told.
     expect(caller.sendUserMessage).not.toHaveBeenCalled();
@@ -10656,6 +10704,7 @@ describe('TeamExecutorService — agent calls', () => {
         },
       ],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     const row = itemDao.items.find(
       (item) =>
@@ -10667,6 +10716,7 @@ describe('TeamExecutorService — agent calls', () => {
       nodeId: 'helper',
       callId: 'call-1',
       deliveryId: expect.any(String),
+      readReported: true,
     });
   });
 
@@ -12242,9 +12292,13 @@ describe('TeamExecutorService — agent calls', () => {
     const MEMORY_BLOCK =
       '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';
 
-    async function callingHelper(memoryFails = false, team: Team = CALL_WF) {
+    async function callingHelper(
+      memoryFails = false,
+      agentsAtOnce: number | null = null,
+    ) {
       const briefs: string[] = [];
       const harness = setup(4870, {
+        appSettings: settingsWith(agentsAtOnce),
         memory: {
           runSnapshot: async () => ({
             nativeMemoryOff: false,
@@ -12264,7 +12318,7 @@ describe('TeamExecutorService — agent calls', () => {
       const { service, teamNotes } = harness;
       const run = await service.startRun({
         slug: 'c',
-        team,
+        team: CALL_WF,
         cwd: dir,
         prompt: 'go',
       });
@@ -12343,10 +12397,7 @@ describe('TeamExecutorService — agent calls', () => {
 
     /** `callingHelper` with at most `cap` callee turns at once, and its async call. */
     async function callingCapped(cap: number) {
-      const harness = await callingHelper(false, {
-        ...CALL_WF,
-        maxActiveTurns: cap,
-      });
+      const harness = await callingHelper(false, cap);
       const call = async (message: string) => {
         const answer = await harness.callBroker.callAgent(
           harness.run.id,
@@ -13854,16 +13905,18 @@ describe('TeamExecutorService — agent calls', () => {
   it.each([
     [2, 2],
     [10, 4],
+    [null, 4],
   ])(
-    'runs a fan-out at the team’s maxActiveTurns (%i), lowered to the machine ceiling — %i at once',
-    async (maxActiveTurns, running) => {
-      const { service, claude, callBroker } = setup();
+    'works a fan-out at the limit set in Settings (%s), lowered to the machine ceiling — %i at once',
+    async (agentsAtOnce, running) => {
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(agentsAtOnce),
+      });
       const ids = [1, 2, 3, 4, 5];
       const run = await service.startRun({
         slug: 'fanout',
         team: teamOf([member('orch'), ...ids.map((i) => member(`h${i}`))], {
           name: 'fanout',
-          maxActiveTurns,
         }),
         cwd: dir,
         prompt: 'go',
@@ -13884,13 +13937,61 @@ describe('TeamExecutorService — agent calls', () => {
     },
   );
 
+  it('starts the waiting calls once the limit is raised, and stops nobody when it is lowered', async () => {
+    const appSettings = settingsWith(1);
+    const { service, claude, callBroker } = setup(4870, { appSettings });
+    const ids = [1, 2, 3, 4];
+    const run = await service.startRun({
+      slug: 'fanout',
+      team: teamOf([member('orch'), ...ids.map((i) => member(`h${i}`))], {
+        name: 'fanout',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    for (const i of ids) {
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'why',
+        agent: `h${i}`,
+        message: `call ${i}`,
+        mode: 'async',
+      });
+    }
+    await drain();
+    const callees = () => claude.starts.slice(1);
+    expect(callees()).toHaveLength(1);
+
+    appSettings.replace(settingsSnapshot(3));
+    await drain();
+    expect(callees()).toHaveLength(3);
+
+    appSettings.replace(settingsSnapshot(1));
+    await drain();
+    expect(callees().map((turn) => turn.cancelled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    completeTurn(callees()[0]!, 'done');
+    await drain();
+    expect(callees()).toHaveLength(3);
+
+    appSettings.adopt('card', { agentsAtOnce: null });
+    await drain();
+    expect(callees()).toHaveLength(4);
+    await service.cancel(run.id);
+    await drain();
+  });
+
   it('takes a queued call out of the queue on the run’s Stop, even while no slot frees', async () => {
-    const { service, claude, callBroker } = setup();
+    const { service, claude, callBroker } = setup(4870, {
+      appSettings: settingsWith(1),
+    });
     const run = await service.startRun({
       slug: 'fanout',
       team: teamOf([member('orch'), member('h1'), member('h2')], {
         name: 'fanout',
-        maxActiveTurns: 1,
       }),
       cwd: dir,
       prompt: 'go',
@@ -15340,11 +15441,13 @@ describe('TeamExecutorService — agent calls', () => {
     });
 
     it('queues the cap’s next fresh callee turn at depth 2, and starts it once a turn waits or ends', async () => {
-      const { service, claude, callBroker, itemDao } = setup();
+      const { service, claude, callBroker, itemDao } = setup(4870, {
+        appSettings: settingsWith(2),
+      });
       const queuedNotes = vi.spyOn(callBroker, 'noteCalleeQueued');
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 2 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });
@@ -15418,10 +15521,12 @@ describe('TeamExecutorService — agent calls', () => {
     });
 
     it('stops counting a callee parked on its own question: a fresh call takes its slot', async () => {
-      const { service, claude, callBroker } = setup();
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(2),
+      });
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 2 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });
@@ -15478,10 +15583,12 @@ describe('TeamExecutorService — agent calls', () => {
       // One slot: the Engineer's. Its sync call must not keep the Researcher
       // from starting, and once the Researcher parks a question the Engineer
       // must come back to answer it rather than wait for a slot.
-      const { service, claude, callBroker } = setup();
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(1),
+      });
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 1 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });
@@ -20926,6 +21033,36 @@ describe('TeamExecutorService — code-mode sinks', () => {
     await drain();
   });
 
+  it.each([
+    ['cursor-agent', 'tu-late'],
+    ['claude', null],
+  ] as const)(
+    'ties a script of a %s member that ran before its call was announced to %s',
+    async (agent, parent) => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'late',
+        team: teamOf([member('a', { agent })], { name: 'late' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const turn = (agent === 'claude' ? ctx.claude : ctx.cursor).starts[0]!;
+      const late = ctx.codeModeSinks
+        .sinkFor(run.id, 'a')!
+        .awaitExecuteCall('a', 'return 1;');
+      turn.emit({
+        type: 'tool_call',
+        id: 'tu-late',
+        name: `mcp__${HOST_MCP_SERVER_NAME}__execute`,
+        input: { code: 'return 1;' },
+      });
+      expect(await late).toBe(parent);
+      completeTurn(turn, 'done');
+      await drain();
+    },
+  );
+
   it("writes the member's sink rows through the run's writer, each carrying the member's node id", async () => {
     const ctx = setup();
     const run = await ctx.service.startRun({
@@ -22492,6 +22629,108 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
     completeTurn(claude.starts[0]!, 'done');
     await drain();
+  });
+
+  describe('a script a callee runs by itself after its call settled', () => {
+    const execute = `mcp__${HOST_MCP_SERVER_NAME}__execute`;
+    const lateCallee = async () => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const call = ctx.callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'start the build',
+      });
+      await drain();
+      const callee = ctx.claude.starts[1]!;
+      callee.emit({ type: 'session', sessionId: 'sess-callee' });
+      completeTurn(callee, 'started it');
+      await call;
+      await drain();
+      const saveFromScript = async (
+        id: string,
+      ): Promise<Record<string, unknown>> => {
+        const caller = callerKey('callee', 'call-1');
+        const code = `return '${id}';`;
+        callee.emitOffTurn({
+          type: 'tool_call',
+          id,
+          name: execute,
+          input: { code },
+        });
+        await drain();
+        const sink = ctx.codeModeSinks.sinkFor(run.id, 'callee')!;
+        const parentCallId = sink.openExecuteCall(caller, code);
+        const seq = await sink.persist(caller, 'tool_call', null, {
+          id: `${id}#1`,
+          name: `mcp__${HOST_MCP_SERVER_NAME}__memory_save`,
+          input: { title: 'A fact' },
+          ...(parentCallId === null ? {} : { parentCallId }),
+        });
+        const row = ctx.itemDao.items.find((item) => item.seq === seq)!;
+        return JSON.parse(row.payload) as Record<string, unknown>;
+      };
+      const settle = async (): Promise<void> => {
+        for (const turn of ctx.claude.starts) {
+          if (!turn.settled) {
+            completeTurn(turn, 'done');
+          }
+        }
+        await drain();
+      };
+      return { ...ctx, run, saveFromScript, settle };
+    };
+
+    it("keeps what it saved in that call's card, under its script", async () => {
+      const { itemDao, saveFromScript, settle } = await lateCallee();
+      const results = () =>
+        itemDao.items.filter((item) => item.kind === 'call_result').length;
+      const settled = results();
+
+      expect(await saveFromScript('late-script')).toMatchObject({
+        callId: 'call-1',
+        parentCallId: 'late-script',
+      });
+      expect(results()).toBe(settled);
+      await settle();
+    });
+
+    it("keeps it in that call's card once a later message started a new pass", async () => {
+      const { service, run, saveFromScript, settle } = await lateCallee();
+      await settle();
+      await service.sendMessage(run.id, 'anything else?');
+      await drain();
+
+      expect(await saveFromScript('late-script')).toMatchObject({
+        callId: 'call-1',
+        parentCallId: 'late-script',
+      });
+      await settle();
+    });
+
+    it("files it under the conversation's new call once one is answered there", async () => {
+      const { callBroker, run, saveFromScript, settle } = await lateCallee();
+      await callBroker.callAgent(run.id, 'a', {
+        title: 'more',
+        agent: 'callee',
+        message: 'fold it in',
+        thread: 'call-1',
+        mode: 'async',
+      });
+      await drain();
+
+      expect(await saveFromScript('next-script')).toMatchObject({
+        callId: 'call-2',
+        parentCallId: 'next-script',
+      });
+      await settle();
+    });
   });
 
   it("keeps a callee's half sentence in its call's card when the call's turn dies", async () => {
@@ -28518,6 +28757,7 @@ describe('TeamExecutorService — Ollama launch validation', () => {
           text: 'second follow-up',
           images: [],
           deliveryId: expect.any(String),
+          fromUser: true,
         },
       );
       expect(

@@ -37,6 +37,7 @@ import {
   type AcpImageBlock,
   type AcpMcpServerHttp,
   type AcpMcpToolCall,
+  type AcpPermissionDetails,
   type AcpPermissionOption,
   type AcpPermissionOptionKind,
   type AcpStopReason,
@@ -622,6 +623,23 @@ export interface AcpSessionOptions {
    */
   mcpToolCall?: (call: AcpToolCall) => AcpMcpToolCall | null;
   /**
+   * Whether this agent announced a call without saying which tool it is. Such a
+   * call is not written until it is named, whatever the agent asks or starts
+   * meanwhile, since the rows of the script it runs are filed by its name.
+   * Absent: a call is always announced under its own name.
+   */
+  unnamedToolCall?: (call: AcpToolCall) => boolean;
+  /**
+   * What a permission request without `rawInput` asks to run, given its call
+   * (with what was announced for it filled in) and its `content`, for an agent
+   * that puts the arguments elsewhere in the request. It changes the card alone.
+   * Null or absent: the card shows what was announced for the call.
+   */
+  permissionDetails?: (
+    call: AcpToolCall,
+    content: unknown,
+  ) => AcpPermissionDetails | null;
+  /**
    * The result to write for a call {@link mcpToolCall} named, given the output
    * the agent reported for it. Absent: the reported output.
    */
@@ -1143,6 +1161,13 @@ export const CUT_OFF_TOOL_RESULT =
   'Cut off — the request this step ran under failed before its result came back.';
 
 /**
+ * The result of a call the turn ended on before the agent said which tool it is
+ * (`AcpSessionOptions.unnamedToolCall`).
+ */
+export const UNNAMED_TOOL_RESULT =
+  'Cut off — the turn ended before the agent said which tool this step runs.';
+
+/**
  * The result a tool call carries when geniro did not grant its permission (a
  * Deny, a policy refusal, or a request answered `cancelled`) and the agent sent
  * no body of its own for it — the step never ran.
@@ -1215,6 +1240,21 @@ function announceTurnModel(
   if (model) {
     events.push({ type: 'turn_model', model });
   }
+}
+
+/** A message sent to the agent, tied to the prompt whose fate decides its own. */
+interface SentFollowUp {
+  readonly message: FollowUpMessage;
+  /** The request it is in, or the later one whose conversation is known to hold it. */
+  readonly promptId: JsonRpcId | null;
+  /** It went as part of the turn's own prompt and is saved or lost with it. */
+  readonly inBrief: boolean;
+  /** {@link AcpTurnDriver.conversationAtFollowUp} as it went out. */
+  readonly savedFrom: number | null;
+  /** The agent has begun on it, though only words: a cut-off prompt can still lose it. */
+  readonly taken: boolean;
+  /** Its owner has heard it was read, which is said once however often it goes out. */
+  readonly told: boolean;
 }
 
 const PROMPT_PROBE_CHARS = 400;
@@ -1316,6 +1356,17 @@ export class AcpTurnDriver {
    * window joins the first rather than interrupting a prompt not yet sent.
    */
   private readonly queuedFollowUps: FollowUpMessage[] = [];
+  /** Messages the turn's own prompt carried: part of it wherever it is composed again. */
+  private openingFollowUps: readonly FollowUpMessage[] = [];
+  /** Messages that went out and that the agent has neither acted on nor answered to the end. */
+  private unreadFollowUps: SentFollowUp[] = [];
+  /** How many messages the saved conversation held when the newest of them went out. */
+  private conversationAtFollowUp: number | null = null;
+  /**
+   * The stopped prompt never confirmed, so its output cannot be told from the
+   * next prompt's and proves nothing about what was read.
+   */
+  private promptsOverlap = false;
   /** The {@link INTERRUPT_ACK_DEADLINE_MS} bound on that confirmation. */
   private interruptTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -1564,8 +1615,10 @@ export class AcpTurnDriver {
    * input (see {@link refineToolCall}). A held call is written when the agent
    * starts it (`in_progress`), settles it, asks permission for it, sends any
    * other request, says anything, or ends the turn — so nothing it announced
-   * is ever lost, only written a moment later. A call that opens WITH its
-   * arguments is written at once, as before.
+   * is ever lost, only written a moment later. One the agent has not named yet
+   * (`AcpSessionOptions.unnamedToolCall`) is written only by its own start, its
+   * own result or the end of the turn. A call that opens WITH its arguments is
+   * written at once, as before.
    */
   private readonly heldToolCalls = new Map<string, AcpToolCall>();
   /** One notice per turn for unimplemented agent→client requests. */
@@ -1725,6 +1778,7 @@ export class AcpTurnDriver {
       const refusal = this.session.options.folderRefusal?.(message) ?? null;
       if (refusal !== null) {
         return [
+          ...this.undelivered(),
           {
             type: 'error',
             message: refusal.message,
@@ -1893,7 +1947,10 @@ export class AcpTurnDriver {
       }
       return this.onPromptFailed(message);
     }
-    return [{ type: 'error', message: `acp ${kind} failed: ${message}` }];
+    return [
+      ...this.undelivered(),
+      { type: 'error', message: `acp ${kind} failed: ${message}` },
+    ];
   }
 
   /**
@@ -1915,6 +1972,7 @@ export class AcpTurnDriver {
     }
     return [
       ...events,
+      ...this.undelivered(),
       { type: 'error', message: `acp prompt failed: ${message}` },
     ];
   }
@@ -2087,6 +2145,7 @@ export class AcpTurnDriver {
 
     if (this.session.sessionId === null) {
       return [
+        ...this.undelivered(),
         {
           type: 'error',
           message: 'acp session failed: the agent returned no session id',
@@ -2247,8 +2306,8 @@ export class AcpTurnDriver {
     if (this.session.sessionId === null) {
       return;
     }
-    this.conversationAtPrompt =
-      this.readSavedConversation(Number.MAX_SAFE_INTEGER)?.messages ?? null;
+    this.conversationAtPrompt = this.savedMessageCount();
+    this.conversationAtFollowUp = this.conversationAtPrompt;
     if (this.checkpointAtPrompt === undefined) {
       // A read that fails here falls back to the one this turn opened with.
       this.checkpointAtPrompt =
@@ -2256,7 +2315,12 @@ export class AcpTurnDriver {
         this.contextReading?.checkpoint ??
         null;
     }
-    const waiting = this.compaction === null ? [] : this.takeCarriedPrompt();
+    const compacting = this.compaction !== null;
+    const waiting = this.queuedFollowUps.splice(0);
+    if (compacting) {
+      this.carryPrompt(waiting);
+    }
+    this.openingFollowUps = compacting ? [] : waiting;
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
       {
@@ -2270,6 +2334,15 @@ export class AcpTurnDriver {
       this.latestPromptId = id;
       this.promptOutstanding = true;
       this.options.input.onPromptSent?.();
+      this.unreadFollowUps = this.unreadFollowUps.map((sent) => ({
+        ...sent,
+        promptId: id,
+        inBrief: true,
+      }));
+      if (!compacting) {
+        this.noteDelivered(waiting);
+      }
+      this.trackUnread(waiting, true);
       // Recorded on the WRITE, not on composing it: a prompt that never left is
       // a prompt the agent has not been told the instructions by, and marking
       // them delivered there would withhold them from the retry.
@@ -2278,7 +2351,7 @@ export class AcpTurnDriver {
       }
       this.finishCompaction(events);
     } else {
-      events.unshift(...this.dropped(waiting));
+      events.unshift(...this.undelivered(waiting));
     }
   }
 
@@ -2316,18 +2389,15 @@ export class AcpTurnDriver {
    * owner can mark that row unsent.
    */
   sendFollowUp(message: FollowUpMessage): boolean {
-    // No session yet, or a prompt still held behind a parameter frame: in both
-    // the turn's OWN prompt has not gone out, so there is nothing to interrupt
-    // and a follow-up would race it. False leaves the message queued, which is
-    // the safe answer.
-    //
-    // A resume-only turn needs no clause of its own here: it runs on a process
-    // spawned for it, so its session id is null until the load reply, and that
-    // reply settles the turn. `ChatService.retry` is what keeps that true, by
-    // closing a kept session before it starts one.
+    // No session yet, or a prompt still held behind a parameter frame: the
+    // turn's OWN prompt has not gone out, so the message goes out in it.
     const sessionId = this.session.sessionId;
     if (sessionId === null || this.promptHeld) {
-      return false;
+      if (!this.joinsOpeningPrompt(message)) {
+        return false;
+      }
+      this.queuedFollowUps.push(message);
+      return true;
     }
     // A cancel already in flight: the prompt it stops has not answered yet,
     // and a second interrupt now would stop a prompt this turn has not even
@@ -2343,8 +2413,9 @@ export class AcpTurnDriver {
       const sent = this.sendFollowUpPrompt([message], events);
       if (sent) {
         this.noteDelivered([message]);
+        this.trackUnread([message], false);
       }
-      for (const event of events) {
+      for (const event of [...(sent ? [] : this.undelivered()), ...events]) {
         this.session.emit(event);
       }
       return sent;
@@ -2540,7 +2611,7 @@ export class AcpTurnDriver {
       events,
     );
     if (id === null) {
-      return [...this.dropped(this.queuedFollowUps.splice(0)), ...events];
+      return [...this.undelivered(), ...events];
     }
     this.latestPromptId = id;
     this.promptOutstanding = true;
@@ -2647,17 +2718,17 @@ export class AcpTurnDriver {
       this.sendFollowUpPrompt([{ text: CARRY_ON_PROMPT }, ...waiting], sent)
     ) {
       this.noteDelivered(waiting);
+      this.trackUnread(waiting, false);
       return [...events, ...sent];
     }
-    return [...events, ...this.dropped(waiting), ...sent];
+    return [...events, ...this.undelivered(waiting), ...sent];
   }
 
   /**
    * Make the turn's prompt the one that goes on after a compaction, with the
-   * messages that waited for it — answered back so a failed send reports them.
+   * messages that waited for it.
    */
-  private takeCarriedPrompt(): FollowUpMessage[] {
-    const waiting = this.queuedFollowUps.splice(0);
+  private carryPrompt(waiting: readonly FollowUpMessage[]): void {
     this.promptText = compactionContinuationPrompt({
       summary: this.compaction?.summary.join('') ?? '',
       task: this.options.input.prompt,
@@ -2666,7 +2737,22 @@ export class AcpTurnDriver {
     });
     this.noteDelivered(waiting);
     this.imageBlocks.push(...this.deliveredImages.splice(0));
-    return waiting;
+  }
+
+  /**
+   * Whether a message can ride in the prompt this turn has yet to send. Not
+   * beside a slash command, which reads the words after it as its arguments,
+   * and not as one, which is read only at the start of a prompt.
+   */
+  private joinsOpeningPrompt(message: FollowUpMessage): boolean {
+    return (
+      this.options.input.resumeOnly !== true &&
+      !this.stopRequested &&
+      !this.withdrawn &&
+      ![this.promptText, message.text].some((text) =>
+        text.trimStart().startsWith('/'),
+      )
+    );
   }
 
   /** What a later compaction restates: the new session holds none of it. */
@@ -2675,6 +2761,139 @@ export class AcpTurnDriver {
       this.deliveredMessages.push(message.text);
       this.deliveredImages.push(...buildAcpImageBlocks(message.images));
     }
+  }
+
+  /** Watch for the agent to take what the latest prompt carries. */
+  private trackUnread(
+    messages: readonly FollowUpMessage[],
+    inBrief: boolean,
+  ): void {
+    this.unreadFollowUps.push(
+      ...messages.map((message) => ({
+        message,
+        promptId: this.latestPromptId,
+        inBrief,
+        savedFrom: this.conversationAtFollowUp,
+        taken: false,
+        told: false,
+      })),
+    );
+  }
+
+  /** The agent produced something: it has read what the latest prompt carries. */
+  private takenFollowUps(): AgentEvent[] {
+    if (this.promptsOverlap) {
+      // Whose output this is cannot be told, so nothing is said to be read. A
+      // host's message is let go: reported dropped, it would be sent again.
+      this.unreadFollowUps = this.unreadFollowUps.filter(
+        (sent) => sent.message.fromUser === true,
+      );
+      return [];
+    }
+    return this.promptTaken(this.latestPromptId);
+  }
+
+  private promptTaken(promptId: JsonRpcId | null): AgentEvent[] {
+    const taken = this.unreadFollowUps.filter(
+      (sent) => !sent.taken && sent.promptId === promptId,
+    );
+    this.unreadFollowUps = this.unreadFollowUps.map((sent) =>
+      taken.includes(sent) ? { ...sent, taken: true, told: true } : sent,
+    );
+    return taken.flatMap(({ told, message: { deliveryId, fromUser } }) =>
+      told || deliveryId === undefined
+        ? []
+        : [
+            {
+              type: 'follow_up_taken' as const,
+              deliveryId,
+              fromUser: fromUser === true,
+            },
+          ],
+    );
+  }
+
+  /** A prompt answered to the end: what it carried is read, and never sent again. */
+  private promptAnswered(promptId: JsonRpcId): AgentEvent[] {
+    const read = this.promptTaken(promptId);
+    this.unreadFollowUps = this.unreadFollowUps.filter(
+      (sent) => sent.promptId !== promptId,
+    );
+    return read;
+  }
+
+  /** The agent acted on what it took: never sent again. */
+  private forgetTaken(): void {
+    this.unreadFollowUps = this.unreadFollowUps.filter((sent) => !sent.taken);
+  }
+
+  /**
+   * What the prompts before the next one left unread, by what the saved
+   * conversation shows: `lost` goes out again, `held` is in what the agent
+   * reads next. The rest cannot be told, so it is neither repeated nor called
+   * read, and is reported undelivered when the turn ends. Beside a prompt that
+   * never confirmed it stopped, no saved text proves anything: a message may
+   * not be saved yet, and a later one may quote it.
+   */
+  private sortUnread(resendBrief: boolean): {
+    lost: SentFollowUp[];
+    held: SentFollowUp[];
+  } {
+    const lost: SentFollowUp[] = [];
+    const held: SentFollowUp[] = [];
+    for (const sent of this.promptOutstanding ? [] : this.unreadFollowUps) {
+      const saved =
+        (sent.inBrief && resendBrief) ||
+        (this.promptsOverlap ? null : this.followUpSaved(sent));
+      if (saved !== null) {
+        (saved ? held : lost).push(sent);
+      }
+    }
+    return { lost, held };
+  }
+
+  private followUpSaved(sent: SentFollowUp): boolean | null {
+    return sent.inBrief
+      ? this.promptSaved(this.promptText)
+      : this.promptSaved(sent.message.text, sent.savedFrom);
+  }
+
+  /** The latest prompt went out carrying `lost` again, in a conversation that holds `held`. */
+  private moveUnread(
+    {
+      lost,
+      held,
+    }: {
+      lost: readonly SentFollowUp[];
+      held: readonly SentFollowUp[];
+    },
+    resendBrief: boolean,
+  ): void {
+    this.unreadFollowUps = this.unreadFollowUps.flatMap((sent) => {
+      if (lost.includes(sent)) {
+        return [
+          {
+            ...sent,
+            promptId: this.latestPromptId,
+            inBrief: false,
+            savedFrom: this.conversationAtFollowUp,
+            taken: false,
+          },
+        ];
+      }
+      if (held.includes(sent)) {
+        return [
+          {
+            ...sent,
+            promptId: this.latestPromptId,
+            taken: sent.taken && !(sent.inBrief && resendBrief),
+          },
+        ];
+      }
+      // A dropped message of the host's is sent again by itself, which only a
+      // user may decide for one that may have been acted on.
+      return sent.message.fromUser === true ? [sent] : [];
+    });
   }
 
   /**
@@ -2697,6 +2916,7 @@ export class AcpTurnDriver {
         return;
       }
       this.interruptedPromptId = null;
+      this.promptsOverlap = true;
       this.session.options.logger?.warn(
         `acp: prompt ${String(interrupted)} did not answer its session/cancel within ${INTERRUPT_ACK_DEADLINE_MS}ms — going on without its answer`,
       );
@@ -2724,7 +2944,7 @@ export class AcpTurnDriver {
    */
   onProcessEnded(): AgentEvent[] {
     this.clearInterrupt();
-    return this.dropped(this.queuedFollowUps.splice(0));
+    return [...this.closeUnnamedToolCalls(), ...this.undelivered()];
   }
 
   /** `TurnDriver.onQuiet`: the text block only, as a held call is still being written. */
@@ -2800,6 +3020,22 @@ export class AcpTurnDriver {
     return events;
   }
 
+  /**
+   * Write the calls the agent had still not named when the turn ended, each
+   * with a result: nothing it sends after this can name or answer them.
+   */
+  private closeUnnamedToolCalls(): AgentEvent[] {
+    const unnamed = this.session.options.unnamedToolCall;
+    return [...this.heldToolCalls].flatMap(([id, toolCall]) => {
+      if (unnamed?.(toolCall) !== true) {
+        return [];
+      }
+      const written = this.releaseHeldToolCalls(id);
+      this.openToolCalls.delete(id);
+      return [...written, ...this.cutOffToolCall(id, UNNAMED_TOOL_RESULT)];
+    });
+  }
+
   /** Close the calls the stopped prompt left open. */
   private closeInterruptedToolCalls(): AgentEvent[] {
     const events: AgentEvent[] = [];
@@ -2820,10 +3056,62 @@ export class AcpTurnDriver {
   private sendFollowUpPrompt(
     messages: readonly FollowUpMessage[],
     events: AgentEvent[],
+    interrupted = false,
   ): boolean {
     const sessionId = this.session.sessionId;
     if (messages.length === 0 || sessionId === null) {
       return false;
+    }
+    // Cursor forgets a prompt cut off before the agent's first step.
+    const cutOff =
+      !this.promptOutstanding &&
+      !this.promptsOverlap &&
+      (interrupted || this.scheduledResume !== null);
+    const resendBrief = cutOff && this.promptSaved(this.promptText) === false;
+    const unread = this.sortUnread(resendBrief);
+    this.conversationAtFollowUp = this.savedMessageCount();
+    const blocks: AcpContentBlock[] = [
+      ...(resendBrief ? this.briefAgain(events) : []),
+      ...this.followUpBlocks(
+        [...unread.lost.map((sent) => sent.message), ...messages],
+        events,
+      ),
+    ];
+    const id = this.session.sendRequest(
+      ACP_AGENT_METHODS.sessionPrompt,
+      { sessionId, prompt: blocks },
+      'prompt',
+      events,
+    );
+    if (id === null) {
+      return false;
+    }
+    if (resendBrief && this.promptInstructions !== null) {
+      this.session.deliveredInstructions = this.promptInstructions;
+    }
+    this.latestPromptId = id;
+    this.promptOutstanding = true;
+    this.moveUnread(unread, resendBrief);
+    // A message pushed through during a resume PAUSE carries the turn on by
+    // itself, so the scheduled "continue where you left off" is called off —
+    // fired later, it would stop the user's own prompt, or start one nobody
+    // asked for once that one has ended the turn.
+    this.cancelScheduledResume();
+    // Likewise a hold for background delegates: the message carries the turn
+    // on, and the prompt it starts decides afresh whether to wait for them.
+    if (this.awaitingDelegates) {
+      this.endHold();
+    }
+    events.push(...this.flushPending());
+    return true;
+  }
+
+  private followUpBlocks(
+    messages: readonly FollowUpMessage[],
+    events: AgentEvent[],
+  ): AcpContentBlock[] {
+    if (messages.length === 0) {
+      return [];
     }
     const images = messages.flatMap((message) =>
       buildAcpImageBlocks(message.images),
@@ -2839,36 +3127,13 @@ export class AcpTurnDriver {
         message: `agent does not accept image prompts — ${images.length} attached image${images.length === 1 ? ' was' : 's were'} not sent with this message`,
       });
     }
-    const blocks: AcpContentBlock[] = [
+    return [
       ...(withImages ? images : []),
       {
         type: 'text',
         text: messages.map((message) => message.text).join('\n\n'),
       },
     ];
-    const id = this.session.sendRequest(
-      ACP_AGENT_METHODS.sessionPrompt,
-      { sessionId, prompt: blocks },
-      'prompt',
-      events,
-    );
-    if (id === null) {
-      return false;
-    }
-    this.latestPromptId = id;
-    this.promptOutstanding = true;
-    // A message pushed through during a resume PAUSE carries the turn on by
-    // itself, so the scheduled "continue where you left off" is called off —
-    // fired later, it would stop the user's own prompt, or start one nobody
-    // asked for once that one has ended the turn.
-    this.cancelScheduledResume();
-    // Likewise a hold for background delegates: the message carries the turn
-    // on, and the prompt it starts decides afresh whether to wait for them.
-    if (this.awaitingDelegates) {
-      this.endHold();
-    }
-    events.push(...this.flushPending());
-    return true;
   }
 
   /**
@@ -2879,11 +3144,30 @@ export class AcpTurnDriver {
   private sendQueuedFollowUps(): AgentEvent[] {
     const waiting = this.queuedFollowUps.splice(0);
     const events: AgentEvent[] = [];
-    if (this.sendFollowUpPrompt(waiting, events)) {
+    if (this.sendFollowUpPrompt(waiting, events, true)) {
       this.noteDelivered(waiting);
+      this.trackUnread(waiting, false);
       return events;
     }
-    return [...this.dropped(waiting), ...events];
+    return [...this.undelivered(waiting), ...events];
+  }
+
+  /**
+   * What the ending turn owes a word on, said ahead of its terminal: messages
+   * that went out with nothing to show the agent took them, those it only
+   * began on and its conversation lost, those still waiting, and those whose
+   * send just failed.
+   */
+  private undelivered(failed: readonly FollowUpMessage[] = []): AgentEvent[] {
+    const unread = this.unreadFollowUps
+      .filter((sent) => !sent.taken || this.followUpSaved(sent) === false)
+      .map((sent) => sent.message);
+    this.unreadFollowUps = [];
+    return this.dropped([
+      ...unread,
+      ...this.queuedFollowUps.splice(0),
+      ...failed,
+    ]);
   }
 
   /**
@@ -3001,6 +3285,7 @@ export class AcpTurnDriver {
       // inside the process — no protocol frame reaches them.
       this.endHold();
       this.stopRequested = true;
+      this.dropWaitingMessages();
       return true;
     }
     if (this.cancelScheduledResume()) {
@@ -3008,6 +3293,7 @@ export class AcpTurnDriver {
       // has already answered and the next one is not out, so this turn holds
       // nothing the agent could be told to stop.
       this.stopRequested = true;
+      this.dropWaitingMessages();
       return true;
     }
     if (this.compaction?.phase === 'opening') {
@@ -3026,11 +3312,12 @@ export class AcpTurnDriver {
     this.promptHeld = false;
     this.withdrawn = true;
     this.configSteps.length = 0;
+    this.dropWaitingMessages();
     return true;
   }
 
   private dropWaitingMessages(): void {
-    for (const event of this.dropped(this.queuedFollowUps.splice(0))) {
+    for (const event of this.undelivered()) {
       this.session.emit(event);
     }
   }
@@ -3072,7 +3359,7 @@ export class AcpTurnDriver {
     // holds no settle signal, so this is what stands in for one — a prompt that
     // still writes is the evidence the turn is there to be told.
     if (released.some((event) => event.type === 'error')) {
-      return [];
+      return released.filter((event) => event.type === 'follow_up_dropped');
     }
     return [
       {
@@ -3489,19 +3776,32 @@ export class AcpTurnDriver {
   private composePromptBlocks(events: AgentEvent[]): AcpContentBlock[] {
     const text: AcpContentBlock = { type: 'text', text: this.composePrompt() };
     // After the text: a CLI reading a slash command from the first block keeps it.
-    const words = [text, ...this.asideBlocks()];
-    if (this.imageBlocks.length === 0) {
+    const words = [
+      text,
+      ...this.openingFollowUps.map((message): AcpContentBlock => ({
+        type: 'text',
+        text: message.text,
+      })),
+      ...this.asideBlocks(),
+    ];
+    const images = [
+      ...this.imageBlocks,
+      ...this.openingFollowUps.flatMap((message) =>
+        buildAcpImageBlocks(message.images),
+      ),
+    ];
+    if (images.length === 0) {
       return words;
     }
     if (!this.session.capabilities.promptImage) {
-      const count = this.imageBlocks.length;
+      const count = images.length;
       events.push({
         type: 'notice',
         message: `agent does not accept image prompts — ${count} attached image${count === 1 ? ' was' : 's were'} not sent with this turn`,
       });
       return words;
     }
-    return [...this.imageBlocks, ...words];
+    return [...images, ...words];
   }
 
   private asideBlocks(): AcpContentBlock[] {
@@ -3671,8 +3971,13 @@ export class AcpTurnDriver {
       // pushed through is being answered, and `stopReason: "cancelled"` would
       // badge it as a Stop nobody pressed. What the agent wrote in between is
       // still closed as a row.
+      const failed = this.agentFailure !== null;
       this.dropSupersededFailure(id);
-      return this.flushPending();
+      const read =
+        failed || asString(asRecord(result)?.stopReason) === 'cancelled'
+          ? []
+          : this.promptAnswered(id);
+      return [...read, ...this.flushPending()];
     }
     if (this.compaction?.phase === 'summarizing' && !this.stopRequested) {
       const reason = asString(asRecord(result)?.stopReason);
@@ -3699,7 +4004,13 @@ export class AcpTurnDriver {
       // final answer a caller would then consume. What the user
       // ALREADY SAW is a different question: the open block is still written,
       // so cancelling does not erase the words that reached the screen.
-      return [...this.flushPending(), ...dropped, { type: 'turn_cancelled' }];
+      return [
+        ...this.closeUnnamedToolCalls(),
+        ...this.flushPending(),
+        ...dropped,
+        ...this.undelivered(),
+        { type: 'turn_cancelled' },
+      ];
     }
 
     if (this.agentFailure !== null) {
@@ -3723,7 +4034,7 @@ export class AcpTurnDriver {
       if (this.resumeAfterTransientFailure(message, events, stillRunning)) {
         return events;
       }
-      return [...events, { type: 'error', message }];
+      return [...events, ...this.undelivered(), { type: 'error', message }];
     }
     const promptUsage = root ? asRecord(root.usage) : null;
     if (promptUsage) {
@@ -3732,7 +4043,12 @@ export class AcpTurnDriver {
     }
     // The prompt is over, so the last block has no more chunks coming — this
     // is the ONLY close for a reply that ended without a tool call after it.
-    const events: AgentEvent[] = [...this.flushPending(), ...dropped];
+    const events: AgentEvent[] = [
+      ...this.promptAnswered(id),
+      ...this.closeUnnamedToolCalls(),
+      ...this.flushPending(),
+      ...dropped,
+    ];
     if (this.holdForDelegates(rawStopReason, events)) {
       return events;
     }
@@ -3745,7 +4061,7 @@ export class AcpTurnDriver {
    * delegates nothing can watch, then `turn_complete`.
    */
   private completionEvents(stopReason: string | null): AgentEvent[] {
-    const events: AgentEvent[] = [];
+    const events: AgentEvent[] = [...this.undelivered()];
     // AHEAD of `turn_complete`, which is what settles the run: the live plane a
     // context reading rides is cleared on settle, so one emitted after it would
     // be published into a state the client has already been told to drop.
@@ -4193,32 +4509,33 @@ export class AcpTurnDriver {
       return false;
     }
     const resendBrief = !this.requestSaved();
+    const unread = this.sortUnread(resendBrief);
+    if (unread.lost.length > 0) {
+      this.conversationAtFollowUp = this.savedMessageCount();
+    }
     this.session.options.logger?.debug?.(
       resendBrief
         ? 'acp: the resume sends the prompt again, ahead of the continuation'
         : 'acp: the resume sends the continuation alone',
     );
-    if (
-      resendBrief &&
-      this.session.deliveredInstructions === this.promptInstructions
-    ) {
-      this.session.deliveredInstructions = null;
-    }
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
       {
         sessionId: this.session.sessionId,
-        prompt: resendBrief
-          ? [
-              ...this.composePromptBlocks(events),
-              { type: 'text', text: prompt },
-            ]
-          : [{ type: 'text', text: prompt }],
+        prompt: [
+          ...(resendBrief ? this.briefAgain(events) : []),
+          ...this.followUpBlocks(
+            unread.lost.map((sent) => sent.message),
+            events,
+          ),
+          { type: 'text', text: prompt },
+        ],
       },
       'prompt',
       events,
     );
     if (id === null) {
+      events.unshift(...this.undelivered());
       return false;
     }
     if (resendBrief && this.promptInstructions !== null) {
@@ -4227,7 +4544,16 @@ export class AcpTurnDriver {
     this.sentResumes.add(collapseWhitespace(prompt));
     this.latestPromptId = id;
     this.promptOutstanding = true;
+    this.moveUnread(unread, resendBrief);
     return true;
+  }
+
+  /** The turn's prompt composed anew, with the instructions the conversation lost beside it. */
+  private briefAgain(events: AgentEvent[]): AcpContentBlock[] {
+    if (this.session.deliveredInstructions === this.promptInstructions) {
+      this.session.deliveredInstructions = null;
+    }
+    return this.composePromptBlocks(events);
   }
 
   /**
@@ -4237,21 +4563,35 @@ export class AcpTurnDriver {
    * Without a reading, whether the agent produced anything stands in for it.
    */
   private requestSaved(): boolean {
-    const probe = promptProbe(this.promptText);
-    if (this.conversationAtPrompt === null || probe === null) {
-      return this.requestProgressed;
+    return this.promptSaved(this.promptText) ?? this.requestProgressed;
+  }
+
+  /** Whether the saved conversation gained `text` past its first `since` messages, those before this turn's prompt by default; null when that cannot be read. */
+  private promptSaved(
+    text: string,
+    since: number | null = this.conversationAtPrompt,
+  ): boolean | null {
+    const probe = promptProbe(text);
+    if (since === null || probe === null) {
+      return null;
     }
-    const reading = this.readSavedConversation(this.conversationAtPrompt);
+    const reading = this.readSavedConversation(since);
     if (reading === null) {
-      return this.requestProgressed;
+      return null;
     }
-    return reading.userTexts.some((text) => {
-      let rest = collapseWhitespace(text);
+    return reading.userTexts.some((saved) => {
+      let rest = collapseWhitespace(saved);
       for (const resume of this.sentResumes) {
         rest = rest.split(resume).join(' ');
       }
       return rest.includes(probe);
     });
+  }
+
+  private savedMessageCount(): number | null {
+    return (
+      this.readSavedConversation(Number.MAX_SAFE_INTEGER)?.messages ?? null
+    );
   }
 
   private readSavedConversation(
@@ -4421,13 +4761,16 @@ export class AcpTurnDriver {
   }
 
   /**
-   * Close everything still open as durable events: the tool calls held for
-   * their arguments, then the open text block. The two never both hold
-   * something — a chunk releases the held calls before it opens a block — so
-   * the order cannot reverse anything. Idempotent.
+   * Close everything still open as durable events: every tool call held, the
+   * unnamed ones too, then the open text block. Only an unnamed call can be held
+   * beside an open block, and it was announced before it. Idempotent.
    */
   private flushPending(): AgentEvent[] {
-    return [...this.releaseHeldToolCalls(), ...this.flushTextBlock()];
+    const held = [...this.heldToolCalls.keys()];
+    return [
+      ...held.flatMap((id) => this.releaseHeldToolCalls(id)),
+      ...this.flushTextBlock(),
+    ];
   }
 
   /**
@@ -4551,16 +4894,20 @@ export class AcpTurnDriver {
   /**
    * Write the held tool calls, oldest first — every one of them, or only as
    * far as `upTo` when one call has started and the ones after it may still be
-   * receiving their arguments.
+   * receiving their arguments. One the agent has not named stays held unless it
+   * is `upTo` itself.
    */
   private releaseHeldToolCalls(upTo?: string): AgentEvent[] {
     if (upTo !== undefined && !this.heldToolCalls.has(upTo)) {
       return [];
     }
     const events: AgentEvent[] = [];
+    const unnamed = this.session.options.unnamedToolCall;
     for (const [id, toolCall] of this.heldToolCalls) {
-      this.heldToolCalls.delete(id);
-      events.push(...this.toolCallEvents(toolCall));
+      if (id === upTo || unnamed?.(toolCall) !== true) {
+        this.heldToolCalls.delete(id);
+        events.push(...this.toolCallEvents(toolCall));
+      }
       if (id === upTo) {
         break;
       }
@@ -4650,7 +4997,9 @@ export class AcpTurnDriver {
 
   onAgentRequest(id: JsonRpcId, method: string, params: unknown): AgentEvent[] {
     // A request is the agent acting on what it announced — a permission card,
-    // a question or a delegate names a call that must already be on screen.
+    // a question or a delegate names a call that must already be on screen. Not
+    // one still unnamed: cursor asks permission for a call just before it says
+    // which one it is, with every tool allowed too.
     return [
       ...this.releaseHeldToolCalls(),
       ...this.handleAgentRequest(id, method, params),
@@ -4976,9 +5325,8 @@ export class AcpTurnDriver {
     // the arguments the approval card shows. Both were announced on the
     // `tool_call` update for this id, so fall back to those rather than asking
     // the user about a call the card cannot describe.
-    const toolCall = this.withCachedToolFacts(
-      this.toolCallOf(toolCallRecord ?? {}),
-    );
+    const requested = this.toolCallOf(toolCallRecord ?? {});
+    const toolCall = this.withCachedToolFacts(requested);
     const options = readPermissionOptions(root?.options);
 
     const decision = this.options.autoDecide(toolCall);
@@ -5006,12 +5354,23 @@ export class AcpTurnDriver {
       options,
       this.session.options.alwaysAnswerScope,
     );
+    const details =
+      requested.rawInput === null
+        ? (this.session.options.permissionDetails?.(
+            toolCall,
+            toolCallRecord?.content,
+          ) ?? null)
+        : null;
     return [
       {
         type: 'approval_request',
         id: encodedId,
-        toolName: toolCall.name,
-        input: toolCall.rawInput,
+        toolName: details?.name ?? toolCall.name,
+        input: details === null ? toolCall.rawInput : details.input,
+        ...(details?.inputNote === undefined
+          ? {}
+          : { inputNote: details.inputNote }),
+        ...(details === null ? {} : { toolCallId: toolCall.toolCallId }),
         ...(remembering.length > 0 ? { options: remembering } : {}),
       },
     ];
@@ -5504,6 +5863,7 @@ export class AcpTurnDriver {
         // The chunk streams as an EPHEMERAL delta; the row is written when the
         // block closes (see `pending`).
         return [
+          ...this.takenFollowUps(),
           ...this.appendPending('text', text),
           { type: 'text_delta', text },
         ];
@@ -5532,6 +5892,7 @@ export class AcpTurnDriver {
         this.progressedSinceResume = true;
         this.unconsumedDelegates.clear();
         return [
+          ...this.takenFollowUps(),
           ...this.appendPending('reasoning', text),
           { type: 'reasoning_delta', text },
         ];
@@ -5555,7 +5916,8 @@ export class AcpTurnDriver {
         // (say something → call a tool → say something) intact. The TEXT block
         // only: a call held before this one is still waiting for its own
         // arguments, and a sibling arriving says nothing about them.
-        const closed = this.flushTextBlock();
+        const closed = [...this.takenFollowUps(), ...this.flushTextBlock()];
+        this.forgetTaken();
         if (toolCall.status === 'pending' && toolCall.rawInput === null) {
           // Named and not yet described — see `heldToolCalls`.
           this.heldToolCalls.set(toolCall.toolCallId, toolCall);
@@ -5586,6 +5948,7 @@ export class AcpTurnDriver {
         // array: `{diffs}` is the shape the transcript renders as a diff, and it
         // carries the path an undisclosed edit is otherwise missing.
         const diffs = readAcpDiffs(update.content);
+        const released = this.releaseHeldToolCalls(toolCall.toolCallId);
         this.openToolCalls.delete(toolCall.toolCallId);
         this.endedToolCalls += 1;
         const background = this.delegateBackgroundEvents(toolCall);
@@ -5622,7 +5985,7 @@ export class AcpTurnDriver {
           this.unseenCalls.shift();
         }
         return [
-          ...this.releaseHeldToolCalls(toolCall.toolCallId),
+          ...released,
           ...this.flushTextBlock(),
           {
             type: 'tool_result',

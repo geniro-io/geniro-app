@@ -5900,6 +5900,10 @@ describe('ChatService', () => {
           ]);
           expect(cursor.start).toHaveBeenCalledTimes(2);
           expect(promptOf(cursor)).toContain('Postgres');
+          await expect(queued()).rejects.toMatchObject({
+            errorCode: 'RUN_BUSY',
+          });
+          expect(cursor.handles.at(-1)!.sendUserMessage).not.toHaveBeenCalled();
           await settle(cursor);
           await drain();
           await queued();
@@ -11559,6 +11563,32 @@ describe('ChatService', () => {
 
     claude.finish();
     await drain();
+  });
+
+  it('records when the agent read a mid-turn message, on the id its row carries', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'first');
+
+    const followUp = await service.sendMessage(run.id, 'do X instead');
+    const [sent] = vi.mocked(claude.handles[0]!.sendUserMessage).mock.calls[0]!;
+    claude.emit({
+      type: 'follow_up_taken',
+      deliveryId: sent.deliveryId!,
+      fromUser: sent.fromUser === true,
+    });
+    claude.finish();
+    await drain();
+
+    expect(followUp.payload).toMatchObject({
+      deliveryId: sent.deliveryId,
+      readReported: true,
+    });
+    expect(
+      (await itemDao.getByRun(run.id))
+        .filter((row) => row.kind === 'message_read')
+        .map((row) => JSON.parse(row.payload) as unknown),
+    ).toEqual([{ deliveryId: sent.deliveryId }]);
   });
 
   it('marks a mid-turn message unsent when its turn reports dropping it', async () => {
@@ -18950,6 +18980,30 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(lent).toBe(own);
     expect(lentWithNoProcess).toBeNull();
   });
+
+  it.each([
+    ['cursor-agent', 'tu-late'],
+    ['claude', null],
+  ] as const)(
+    'ties a script of a %s chat that ran before its call was announced to %s',
+    async (agentKind, parent) => {
+      const codeModeSinks = new CodeModeBroker();
+      const harness = setup({ codeModeSinks });
+      const chat = await harness.service.createChat({ agentKind, cwd: dir });
+      await harness.service.sendMessage(chat.id, 'hi');
+      await drain();
+      const late = codeModeSinks
+        .sinkFor(chat.id, SINGLE_AGENT_NODE)!
+        .awaitExecuteCall('agent', 'return 1;');
+      (agentKind === 'claude' ? harness.claude : harness.cursor).emit({
+        type: 'tool_call',
+        id: 'tu-late',
+        name: `mcp__${HOST_MCP_SERVER_NAME}__execute`,
+        input: { code: 'return 1;' },
+      });
+      expect(await late).toBe(parent);
+    },
+  );
 
   it("lends a code-mode script the chat's own rule for each call, and never asks about execute itself", async () => {
     const codeModeSinks = new CodeModeBroker();

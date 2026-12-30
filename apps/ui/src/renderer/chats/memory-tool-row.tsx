@@ -21,6 +21,7 @@ import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
 import { type GeniroMemoryTool, geniroMemoryToolOf } from './geniro-tool';
 import { formatClockTime } from './relative-time';
+import { RowAuthorContext } from './row-author-context';
 import { recordOf, refusalReason, resultTextOf } from './tool-result-text';
 import type { ToolPair } from './transcript-groups';
 import { payloadString } from './transcript-payload';
@@ -599,6 +600,7 @@ export function MemoryToolRow({
       (entry.tool === 'memory_forget' || entry.tool === 'memory_feedback') &&
       entry.failure !== null
     );
+  const author = useContext(RowAuthorContext);
   const loadMemory = useContext(MemoryLoaderContext);
   const handles = running ? [] : memoryHandlesOf(entry);
   const handleKey = handles.join(',');
@@ -649,6 +651,7 @@ export function MemoryToolRow({
       <b className={cn(failed ? 'text-destructive' : undefined)}>
         {labelOf(entry, running)}
       </b>
+      {author === null ? null : <> · {author}</>}
       {' — '}
       <Detail entry={entry} />
       {running ? <Spinner className="ml-1.5 inline-block" /> : null}
@@ -692,7 +695,7 @@ export function MemoryToolRow({
             {words}
           </span>
         }
-        label={`${labelOf(entry, running)}: ${handles.join(', ')}`}
+        label={`${labelOf(entry, running)}${author === null ? '' : ` by ${author}`}: ${handles.join(', ')}`}
         panelLabel={`Memory entries: ${handles.join(', ')}`}
         align="start"
         className="min-w-0 max-w-full"

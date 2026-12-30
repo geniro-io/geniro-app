@@ -202,6 +202,7 @@ import {
 import { cursorDelegateWakePrompt } from './utils/cursor-delegate-wake.utils';
 import { cursorFolderRefusal } from './utils/cursor-folder-trust.utils';
 import {
+  isUnnamedCursorMcpCall,
   readCursorMcpToolCall,
   readCursorMcpToolResult,
 } from './utils/cursor-mcp-call.utils';
@@ -217,6 +218,7 @@ import {
   cursorEffortOption,
   cursorModelSelection,
 } from './utils/cursor-model.utils';
+import { readCursorPermission } from './utils/cursor-permission.utils';
 import { readCursorScriptPermissionRules } from './utils/cursor-permission-rules.utils';
 import { readCursorPlanLimits } from './utils/cursor-plan-limits.utils';
 import {
@@ -932,6 +934,14 @@ export class CursorAcpAdapter extends AgentAdapter {
          */
         toolCallDeadlineMs: 60_000,
         toolOutputLimitChars: null,
+        /**
+         * Its ACP layer runs a call and announces it from two streams nothing
+         * keeps in step (2026.12.23-045d656, `index.js`): a permission request
+         * was measured up to 7 ms ahead of the update naming its call. A user's
+         * `unrestricted` profile, or an allow rule, sends no such request, and
+         * the call itself is then what comes first.
+         */
+        callAnnouncedWithinMs: 500,
       },
       auth: {
         /**
@@ -3668,6 +3678,8 @@ export class CursorAcpAdapter extends AgentAdapter {
         // per conversation process — see CURSOR_ALWAYS_ANSWER_SCOPE.
         alwaysAnswerScope: CURSOR_ALWAYS_ANSWER_SCOPE,
         mcpToolCall: readCursorMcpToolCall,
+        unnamedToolCall: isUnnamedCursorMcpCall,
+        permissionDetails: readCursorPermission,
         // Read even when cursor reported an outcome of its own, so the result
         // this call was served is never handed to a later identical call.
         mcpToolResult: (call, reported) => {

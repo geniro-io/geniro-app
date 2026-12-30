@@ -32,4 +32,6 @@ export interface ChatsLater {
     clearError: () => void;
   };
   suggestedReply: SuggestedReplyController;
+  /** Whether a card of the open chat holds its messages back. */
+  cardWaits: boolean;
 }

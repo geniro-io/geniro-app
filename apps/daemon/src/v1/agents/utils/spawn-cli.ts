@@ -182,6 +182,8 @@ export interface CliTurnOptions {
   sendFollowUp?: (message: FollowUpMessage) => boolean;
   /** {@link TurnDriver.subagentsAFollowUpCancels}. */
   subagentsAFollowUpCancels?: () => number;
+  /** {@link TurnDriver.onUserFollowUpTaken}. */
+  onUserFollowUpTaken?: () => void;
   /**
    * The CLI acknowledges each message it takes off stdin with a
    * `user_message_consumed` event (`AdapterConfig`'s
@@ -1033,7 +1035,11 @@ interface TurnState {
    * only while the process lives, and a chat's Stop closes the session — so
    * {@link emitProcessEnded} reports it `follow_up_dropped`.
    */
-  unconsumedFollowUps: { text: string; deliveryId: string | null }[];
+  unconsumedFollowUps: {
+    text: string;
+    deliveryId: string | null;
+    fromUser: boolean;
+  }[];
   /**
    * The `turn_complete` held back because a follow-up was still unconsumed,
    * folded into the one the turn finally settles on ({@link foldTurnComplete})
@@ -3577,7 +3583,11 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     const turn = current;
     if (!turn) {
       if (event.type === 'user_message_consumed') {
-        crossOff(outlivedFollowUps, event.text);
+        for (const taken of takenEvents(
+          crossOff(outlivedFollowUps, event.text),
+        )) {
+          handleOrphanEvent(taken);
+        }
       }
       handleOrphanEvent(event);
       return;
@@ -3615,11 +3625,15 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         turn.options.onPromptTaken?.();
         return;
       }
-      if (
-        crossOff(outlivedFollowUps, event.text) ||
-        crossOff(turn.unconsumedFollowUps, event.text)
-      ) {
+      const taken =
+        crossOff(outlivedFollowUps, event.text) ??
+        crossOff(turn.unconsumedFollowUps, event.text);
+      if (taken !== null) {
         armSilenceDeadline(turn);
+        if (taken.fromUser) {
+          turn.options.onUserFollowUpTaken?.();
+        }
+        takenEvents(taken).forEach(turn.options.onEvent);
       }
       return;
     }
@@ -4711,6 +4725,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
           turn.unconsumedFollowUps.push({
             text: message.text,
             deliveryId: message.deliveryId ?? null,
+            fromUser: message.fromUser === true,
           });
         }
       }
@@ -5093,13 +5108,25 @@ function deliveryIdsOf(followUps: WrittenFollowUps): string[] {
   );
 }
 
-/** Drop the oldest of these the CLI says it took; false when none matches. */
-function crossOff(followUps: WrittenFollowUps, text: string): boolean {
+/** Take out the oldest of these the CLI says it took; null when none matches. */
+function crossOff(
+  followUps: WrittenFollowUps,
+  text: string,
+): WrittenFollowUps[number] | null {
   const index = followUps.findIndex((followUp) => followUp.text === text);
-  if (index !== -1) {
-    followUps.splice(index, 1);
-  }
-  return index !== -1;
+  return index === -1 ? null : (followUps.splice(index, 1)[0] ?? null);
+}
+
+function takenEvents(taken: WrittenFollowUps[number] | null): AgentEvent[] {
+  return taken === null || taken.deliveryId === null
+    ? []
+    : [
+        {
+          type: 'follow_up_taken',
+          deliveryId: taken.deliveryId,
+          fromUser: taken.fromUser,
+        },
+      ];
 }
 
 /**

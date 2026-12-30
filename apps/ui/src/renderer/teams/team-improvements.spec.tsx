@@ -168,11 +168,11 @@ describe('TeamImprovements', () => {
     columns.forEach((column, index) => {
       column.getBoundingClientRect = () => new DOMRect(index * 40, 0, 24, 100);
     });
-    act(() =>
+    act(() => {
       columns[0]!.parentElement!.dispatchEvent(
         new MouseEvent('click', { bubbles: true, clientX: 2 * 40 + 30 }),
-      ),
-    );
+      );
+    });
 
     expect(document.activeElement).toBe(columns[2]);
   });

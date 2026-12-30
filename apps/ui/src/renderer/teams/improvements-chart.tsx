@@ -21,7 +21,6 @@ import {
 } from '../stats/charts/day-plot';
 import { valueTicks } from '../stats/daily-metrics';
 import {
-  formatCount,
   formatDayLabel,
   formatUsdAxis,
   NOT_MEASURED,

@@ -10,6 +10,8 @@ import {
   useLiveValueFact,
 } from '../../components/live-value';
 import { Button } from '../../components/ui/button';
+import { PHONE_TOUCH_REACH_BEFORE_CLASS } from '../../components/ui/touch-reach';
+import { cn } from '../../components/ui/utils';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import type { NamesAround } from '../../dictation/names-around';
 import { dictation } from '../../dictation/window-dictation';
@@ -49,6 +51,13 @@ import type { ThreadSearchPart } from './use-thread-search';
 import type { ThreadVocabularyPart } from './use-thread-vocabulary';
 
 const NO_CHROME_VALUE = createLiveValue(NO_CHROME);
+
+/** The strip's ✕ covers the end of this box, so it is wider than the 44px that stay. */
+const STRIP_RETRY_CLASS = cn(
+  'h-4 p-0 text-xs',
+  PHONE_TOUCH_REACH_BEFORE_CLASS,
+  'max-sm:after:w-[54px]',
+);
 
 const NO_INBOX_OPENING = createLiveValue<InboxOpening | null>(null);
 
@@ -258,8 +267,10 @@ export function useThreadComposer({
         variant="link"
         size="sm"
         data-slot="composer-retry"
-        className="h-4 p-0 text-xs"
-        onClick={() => void (activeRunId === null ? send() : sendFollowUp())}>
+        className={STRIP_RETRY_CLASS}
+        onClick={() =>
+          void (activeRunId === null ? send(true) : sendFollowUp(false, true))
+        }>
         Retry
       </Button>
     ) : null;
@@ -272,7 +283,7 @@ export function useThreadComposer({
         variant="link"
         size="sm"
         data-slot="open-retry"
-        className="h-4 p-0 text-xs"
+        className={STRIP_RETRY_CLASS}
         onClick={() => handleActivateRun(activeRunId)}>
         Retry
       </Button>

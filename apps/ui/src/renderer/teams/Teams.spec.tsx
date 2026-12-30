@@ -4881,7 +4881,7 @@ describe('Teams — a team another screen asked to open', () => {
 
   it('hands a request back when the library cannot be read', async () => {
     listTeams.mockImplementation(async () => {
-      throw new Error('daemon GET /v1/teams failed (503): down');
+      throw new Error('daemon GET /v1/teams failed (500): down');
     });
     const onHandled = vi.fn();
     await paint(true, undefined, undefined, {

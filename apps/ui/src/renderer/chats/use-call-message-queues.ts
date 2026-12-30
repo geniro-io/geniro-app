@@ -12,6 +12,7 @@ import {
 } from './queued-message-store';
 import type { QueuedStripMessage } from './queued-strip';
 import { sendFailureOf } from './send-failure';
+import { FIRST_WORDING_SENT } from './use-message-queue';
 
 /** Which call a message is addressed to. */
 export interface CallTarget {
@@ -105,6 +106,9 @@ const keyOf = ({ runId, blockId }: CallTarget): string =>
   JSON.stringify([runId, blockId]);
 
 const runOf = (key: string): string => (JSON.parse(key) as string[])[0]!;
+
+const FIRST_DELIVERED =
+  'Your first version was already delivered, so this one was not sent. Send it if you want it as a second message.';
 
 const NOT_CONFIRMED =
   'Not confirmed as sent before the page reloaded — press Retry to send it.';
@@ -323,7 +327,19 @@ export function useCallMessageQueues(
               daemonErrorCode(err) === 'CALL_MESSAGE_REFUSED'
                 ? REFUSED_RETRY_MS[attempt]
                 : undefined;
-            const reason = sendFailureOf(err, 'queue').message;
+            const firstDelivered = daemonErrorCode(err) === FIRST_WORDING_SENT;
+            const reason = firstDelivered
+              ? FIRST_DELIVERED
+              : sendFailureOf(err, 'queue').message;
+            const kept: QueuedCallMessage = firstDelivered
+              ? {
+                  ...head,
+                  clientMessageId: randomId(),
+                  attempted: false,
+                  held: false,
+                  firstSent: true,
+                }
+              : posting;
             // One the daemon itself did not refuse keeps its place and its id:
             // it may have arrived, and only the same id sent again is not a
             // second message.
@@ -346,8 +362,11 @@ export function useCallMessageQueues(
                 : {
                     ...s,
                     inFlight: null,
-                    messages: [posting, ...without(s.messages)],
-                    failed: wait === undefined ? { id: head.id, reason } : null,
+                    messages: [kept, ...without(s.messages)],
+                    failed:
+                      wait === undefined && !firstDelivered
+                        ? { id: head.id, reason }
+                        : null,
                   },
             );
             if (wait === undefined) {
@@ -422,7 +441,11 @@ export function useCallMessageQueues(
       update(target, (s) => ({
         ...s,
         messages: s.messages.map((m) =>
-          m.id === id ? { ...m, text, clientMessageId } : m,
+          m.id !== id
+            ? m
+            : m.attempted === true
+              ? { ...m, text }
+              : { ...m, text, clientMessageId },
         ),
       }));
     },

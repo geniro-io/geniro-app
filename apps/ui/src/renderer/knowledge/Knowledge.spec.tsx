@@ -1617,7 +1617,7 @@ describe('Knowledge — a lost connection', () => {
     );
     const el = await mount();
     await openRow(el);
-    expect(banner(el)).toBe('daemon unreachable');
+    expect(banner(el)).toBe('Could not reach the daemon.');
 
     await reconnect();
 

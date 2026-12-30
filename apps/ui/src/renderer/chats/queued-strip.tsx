@@ -38,6 +38,8 @@ export interface QueuedStripMessage {
   images: readonly unknown[];
   /** How many of its pictures a reload lost: the row says so, and waits to be sent by hand. */
   lostImages?: number;
+  /** Its first wording was already delivered: the row says so, and waits to be sent by hand. */
+  firstSent?: true;
 }
 
 /** `postingIds` for a caller that never reports one — one instance, not one per render. */
@@ -271,6 +273,11 @@ export function QueuedStrip({
                   ? 'Remove it and attach the picture again.'
                   : 'Send it without, or remove it and write it again.'
               }`;
+        const waitNote =
+          lostNote ??
+          (message.firstSent
+            ? 'Your first version was already delivered. Send now sends this one as a second message.'
+            : null);
         const position = index + 1;
         const isHead = message.id === headId;
         const rowWaits = waitsForUser || !goesByItself(message);
@@ -714,7 +721,7 @@ export function QueuedStrip({
                 </div>
                 {/* Below the controls rather than among them, so a row with no
                     reason keeps its one line at every width. */}
-                {(heldReason ?? blockedReason ?? lostNote) !== null ? (
+                {(heldReason ?? blockedReason ?? waitNote) !== null ? (
                   <p
                     data-slot="queued-refusal"
                     className={cn(
@@ -723,7 +730,7 @@ export function QueuedStrip({
                         ? 'text-warning'
                         : 'text-hint',
                     )}>
-                    {heldReason ?? blockedReason ?? lostNote}
+                    {heldReason ?? blockedReason ?? waitNote}
                   </p>
                 ) : null}
               </>

@@ -8,7 +8,11 @@ import { withCleanup } from '../../with-cleanup';
 import { cancelRun } from '../cancel-run';
 import { followUpDelivery } from '../follow-up-delivery';
 import { readRunById } from '../read-run';
-import { holdsCopyOfSent, transcriptHolds } from '../send-attempts';
+import {
+  holdsCopyOfSent,
+  textHeldUnder,
+  transcriptHolds,
+} from '../send-attempts';
 import { sendFailureOf } from '../send-failure';
 import { pressTraceOf, runBusyTraceOf } from '../send-trace';
 import { withAgentSlashSpelling } from '../skill-autocomplete';
@@ -129,8 +133,8 @@ export function useFollowUps({
           (run) => run?.status ?? null,
           () => null,
         ),
-      threadHolds: (clientMessageId) =>
-        transcriptHolds(
+      threadText: (clientMessageId) =>
+        textHeldUnder(
           [...itemsRef.current, ...heldRowsRef.current],
           clientMessageId,
         ),

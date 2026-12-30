@@ -212,8 +212,19 @@ export function daemonAnswerLost(err: unknown): boolean {
   const cause = transportCause(err);
   return (
     (cause instanceof DOMException && cause.name === 'TimeoutError') ||
-    err instanceof FetchError
+    err instanceof FetchError ||
+    daemonNotReached(err)
   );
+}
+
+/**
+ * Whether something in front of the daemon answered in its place: the phone's
+ * gateway, or a tunnel, that could not reach it or lost it midway. The daemon's
+ * own refusals carry its envelope.
+ */
+export function daemonNotReached(err: unknown): boolean {
+  const status = daemonErrorStatus(err);
+  return status !== null && status >= 502 && errorEnvelope(err) === null;
 }
 
 /**
@@ -248,6 +259,9 @@ function readableEnvelope(
     return reason === ''
       ? `${DAEMON_UNREACHABLE}.`
       : `${DAEMON_UNREACHABLE} — ${reason}`;
+  }
+  if (daemonNotReached(new Error(envelope))) {
+    return `${DAEMON_UNREACHABLE}.`;
   }
   const body = rest?.trim() ?? '';
   return body !== '' && body.length <= 200 && !/^[{[<]/.test(body)

@@ -20,6 +20,8 @@ export interface QueuedMessage {
   pressTrace?: SendMessageDtoPressTrace;
   /** A send of it went unanswered, so the daemon may have taken it already. */
   answerLost?: boolean;
+  /** It was rewritten after the daemon took its first wording, so it is a second message. */
+  firstSent?: true;
 }
 
 /** A message refused for good, its text handed back to the field it came from. */
@@ -30,11 +32,15 @@ export interface ReturnedMessage {
 }
 
 /**
- * Whether the queue may send this message itself. One that lost its pictures
- * goes out only when the user presses Send on it, whatever becomes of the rest.
+ * Whether the queue may send this message itself. One that lost its pictures,
+ * or whose first wording was already delivered, goes out only when the user
+ * presses Send on it, whatever becomes of the rest.
  */
-export function goesByItself(message: { lostImages?: number }): boolean {
-  return message.lostImages === undefined;
+export function goesByItself(message: {
+  lostImages?: number;
+  firstSent?: true;
+}): boolean {
+  return message.lostImages === undefined && message.firstSent === undefined;
 }
 
 /** What a reload hands back: the queues, and which of them must not drain. */

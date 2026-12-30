@@ -7,6 +7,7 @@ import {
   daemonErrorDetail,
   daemonErrorStatus,
   daemonErrorTechnical,
+  daemonNotReached,
   describeDaemonError,
   ONLY_ON_YOUR_MAC,
   transportCause,
@@ -51,6 +52,9 @@ export function failureCause(err: unknown): FailureCause {
   const said = daemonErrorDetail(err);
   if (said !== null) {
     return { kind: 'refused', said };
+  }
+  if (daemonNotReached(err)) {
+    return { kind: 'unreachable', said: SERVICE_UNREACHABLE };
   }
   const status = daemonErrorStatus(err);
   if (status !== null) {

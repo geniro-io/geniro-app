@@ -10,6 +10,8 @@ import {
   useLiveValueFact,
 } from '../../components/live-value';
 import { Button } from '../../components/ui/button';
+import { PHONE_TOUCH_REACH_BEFORE_CLASS } from '../../components/ui/touch-reach';
+import { cn } from '../../components/ui/utils';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import type { NamesAround } from '../../dictation/names-around';
 import { dictation } from '../../dictation/window-dictation';
@@ -258,7 +260,7 @@ export function useThreadComposer({
         variant="link"
         size="sm"
         data-slot="composer-retry"
-        className="h-4 p-0 text-xs"
+        className={cn('h-4 p-0 text-xs', PHONE_TOUCH_REACH_BEFORE_CLASS)}
         onClick={() => void (activeRunId === null ? send() : sendFollowUp())}>
         Retry
       </Button>
@@ -272,7 +274,7 @@ export function useThreadComposer({
         variant="link"
         size="sm"
         data-slot="open-retry"
-        className="h-4 p-0 text-xs"
+        className={cn('h-4 p-0 text-xs', PHONE_TOUCH_REACH_BEFORE_CLASS)}
         onClick={() => handleActivateRun(activeRunId)}>
         Retry
       </Button>

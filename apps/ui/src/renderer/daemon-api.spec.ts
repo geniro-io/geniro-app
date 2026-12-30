@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
 import { requestAgentVocabulary } from './chats/agent-vocabulary-request';
-import { SEND_TIMED_OUT, sendFailureOf } from './chats/send-failure';
+import {
+  SEND_TIMED_OUT,
+  SEND_UNREACHABLE,
+  sendFailureOf,
+} from './chats/send-failure';
 import {
   createDaemonApis,
   daemonAnswerLost,
@@ -508,6 +512,30 @@ describe('a message whose answer is lost on a slow link', () => {
 
       expect(daemonAnswerLost(err)).toBe(true);
       expect(sendFailureOf(err).message).toBe(SEND_TIMED_OUT.box);
+    },
+  );
+
+  it.each([
+    ['the phone’s gateway', 502, 'daemon unreachable'],
+    ['a dropped socket', 502, ''],
+    ['a tunnel', 504, '<html>gateway timeout</html>'],
+  ])(
+    'says Geniro could not be reached when %s answers in the daemon’s place',
+    async (_who, status, body) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => Promise.resolve(new Response(body, { status }))),
+      );
+
+      const err = await createDaemonApis(handle)
+        .chats.sendChatMessage({
+          runId: 'r1',
+          sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(daemonAnswerLost(err)).toBe(true);
+      expect(sendFailureOf(err).message).toBe(SEND_UNREACHABLE.box);
     },
   );
 

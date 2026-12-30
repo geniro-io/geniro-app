@@ -162,6 +162,51 @@ export function transcriptHolds(
   return items.some((item) => isSentAs(item, clientMessageId));
 }
 
+/** The words the transcript holds under a send's id, or null when it holds no such message. */
+export function textHeldUnder(
+  items: readonly ChatItem[],
+  clientMessageId: string,
+): string | null {
+  const row = items.find((item) => isSentAs(item, clientMessageId));
+  if (row === undefined) {
+    return null;
+  }
+  const text = (row.payload as SentPayload)?.text;
+  return typeof text === 'string' ? text : '';
+}
+
+/** How often a send still unanswered looks whether the daemon has its message. */
+export const DELIVERED_LOOK_MS = 1_500;
+
+/**
+ * A send's answer, or the message itself read back from the daemon while that
+ * answer is still on its way, whichever comes first.
+ */
+export async function answeredOrReadBack<T>(
+  answer: Promise<T>,
+  readBack: () => Promise<T | null>,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+  const delivered = new Promise<T>((resolve) => {
+    const look = async (): Promise<void> => {
+      const row = await readBack().catch(() => null);
+      if (row !== null) {
+        resolve(row);
+      } else if (!over) {
+        timer = setTimeout(() => void look(), DELIVERED_LOOK_MS);
+      }
+    };
+    timer = setTimeout(() => void look(), DELIVERED_LOOK_MS);
+  });
+  try {
+    return await Promise.race([answer, delivered]);
+  } finally {
+    over = true;
+    clearTimeout(timer);
+  }
+}
+
 /** The newest seq in `items` — before the first row, which is seq 0, there is none: where the window stood when a message went out. */
 export function newestSeqOf(items: readonly ChatItem[]): number {
   return items.at(-1)?.seq ?? -1;

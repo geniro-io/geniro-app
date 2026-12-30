@@ -24833,10 +24833,11 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       ),
     ].filter((row) => row.textContent?.includes(text)).length;
 
+  let idle: ReturnType<typeof makeClient>;
   async function openIdleThread(): Promise<HTMLElement> {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
-    const { client } = makeClient();
-    const container = await mount(client);
+    idle = makeClient();
+    const container = await mount(idle.client);
     await clickRun(container, 'My chat');
     return container;
   }
@@ -24861,6 +24862,28 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await act(async () => send.land(msg(2, 'user', 'on a bad line')));
     expect(box(container).value).toBe('');
     expect(button(container, 'Sending…')).toBeNull();
+  });
+
+  it('frees the box while the answer is still out once the daemon shows it has the message, and the late loss says nothing', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a slow line');
+    await press(container, 'Send');
+    const taken = {
+      ...msg(2, 'user', 'on a slow line'),
+      payload: { text: 'on a slow line', clientMessageId: messageIds()[0] },
+    };
+    api.listRunItems.mockResolvedValue([taken]);
+    await act(async () => idle.emitItem(msg(2, 'user', 'on a slow line')));
+    expect(box(container).value).toBe('on a slow line');
+
+    await vi.waitFor(() => expect(box(container).value).toBe(''));
+    expect(button(container, 'Sending…')).toBeNull();
+    expect(drawnTimes(container, 'on a slow line')).toBe(1);
+
+    await act(async () => send.fail(lost()));
+    expect(container.textContent).not.toContain('still in the box');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
   });
 
   it('leaves what was typed after the press when the message is confirmed', async () => {

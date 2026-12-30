@@ -1070,6 +1070,44 @@ describe('two windows writing to callees', () => {
     );
   });
 
+  it('gives rewritten words back to the field when the first ones were delivered with their answer lost', async () => {
+    const taken = new Map<string, string>();
+    const send: CallMessageSend = (_target, text, _images, id) => {
+      const first = taken.get(id);
+      if (first === undefined) {
+        taken.set(id, text);
+        return Promise.reject(
+          new FetchError(new TypeError('Failed to fetch'), 'lost'),
+        );
+      }
+      return first === text
+        ? Promise.resolve()
+        : Promise.reject(
+            new Error(
+              `daemon POST /v1 failed (409): ${JSON.stringify({ code: 'CLIENT_MESSAGE_ID_CONFLICT', message: 'used' })}`,
+            ),
+          );
+    };
+    let queues!: Queues;
+    const Window = (): null => {
+      queues = useCallMessageQueues(send);
+      return null;
+    };
+    render(<Window />);
+    act(() => queues.enqueue(call('one'), 'first words', []));
+    await act(() => queues.drain(call('one')));
+    const { id } = queues.queueOf(call('one')).messages[0]!;
+    act(() => queues.edit(call('one'), id, 'edited'));
+
+    await act(() => queues.sendNow(call('one'), id));
+
+    expect([...taken.values()]).toEqual(['first words']);
+    expect(queues.queueOf(call('one'))).toMatchObject({
+      messages: [],
+      returned: { text: 'edited' },
+    });
+  });
+
   it('sends an edited message under one id, whichever window retries it', async () => {
     const ids: string[] = [];
     let lost = true;

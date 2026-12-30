@@ -225,7 +225,7 @@ function UseAnother({
         onClick={() =>
           only === undefined ? setOpen((was) => !was) : onUse(only)
         }>
-        <span className="truncate">{words}</span>
+        <span className="truncate leading-[18px]">{words}</span>
       </Button>
       <ActionMenu
         open={open}

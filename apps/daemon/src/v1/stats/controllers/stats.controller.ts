@@ -28,6 +28,7 @@ import {
   ScriptTurnsDto,
   ScriptTurnsQueryDto,
   TeamFiguresDto,
+  TeamImprovementsDto,
   TeamPeriodQueryDto,
   TeamResultsDto,
   TeamStatsDto,
@@ -55,6 +56,7 @@ import { ToolUsageService } from '../services/tool-usage.service';
 import type {
   LineBaselineWire,
   TeamFiguresWire,
+  TeamImprovementsWire,
   TeamResultsWire,
   TeamStatsWire,
   TeamVersionReachWire,
@@ -147,6 +149,16 @@ export class StatsController {
     @Query() query: TeamPeriodQueryDto,
   ): Promise<TeamResultsWire> {
     return this.teamStats.results(params.slug, query.days);
+  }
+
+  @Get('teams/:slug/improvements')
+  @ApiOperation({ operationId: 'readTeamImprovements' })
+  @ZodResponse({ status: 200, type: TeamImprovementsDto })
+  readTeamImprovements(
+    @Param() params: TeamStatsParamsDto,
+    @Query() query: TeamPeriodQueryDto,
+  ): Promise<TeamImprovementsWire> {
+    return this.teamStats.improvements(params.slug, query.days);
   }
 
   @Get('teams/:slug/figures')

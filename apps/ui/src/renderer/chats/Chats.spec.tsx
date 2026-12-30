@@ -34215,6 +34215,21 @@ describe('Chats — system chats', () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it('leads a chat that edits a team back to the team’s own page', async () => {
+    api.listChats.mockResolvedValue([BUILDER]);
+    const onOpenTeam = vi.fn();
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { onOpenTeam });
+    await clickRun(container, 'Dev Team change');
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="system-source-chip"]')!
+        .click(),
+    );
+
+    expect(onOpenTeam).toHaveBeenCalledExactlyOnceWith(BUILDER.editsTeamSlug);
+  });
+
   // Reached only by a direct link or the processes panel: its chip is the
   // way back, and it is not analysed in turn.
   it('leads a team analysis opened as a chat back to its team, and offers it no Analyze', async () => {
@@ -34240,7 +34255,7 @@ describe('Chats — system chats', () => {
     await act(async () => {
       chip.click();
     });
-    expect(onOpenTeam).toHaveBeenCalledWith('review-pair');
+    expect(onOpenTeam).toHaveBeenCalledWith('review-pair', 'improvements');
     expect(analyzeOf(await headerMenuRows(container))).toBeUndefined();
     expect(api.getThreadAnalysis).not.toHaveBeenCalledWith({
       runId: 'wf-analysis',

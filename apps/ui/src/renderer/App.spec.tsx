@@ -345,10 +345,15 @@ vi.mock('./agents/agents-page', () => ({
   ),
 }));
 vi.mock('./teams/Teams', () => ({
-  Teams: (props: { homeSignal?: number; openRequest?: string | null }) => (
+  Teams: (props: {
+    homeSignal?: number;
+    openRequest?: TeamOpenRequest | null;
+  }) => (
     <>
       <output data-slot="teams-home-signal">{props.homeSignal ?? 0}</output>
-      <output data-slot="teams-open-request">{props.openRequest ?? ''}</output>
+      <output data-slot="teams-open-request">
+        {props.openRequest?.slug ?? ''}
+      </output>
     </>
   ),
 }));
@@ -449,6 +454,7 @@ import type * as remoteSessionModule from './remote/remote-session';
 import type * as scheduledModule from './scheduled/Scheduled';
 import { aTask } from './tasks/__tests__/fixtures';
 import type * as tasksModule from './tasks/Tasks';
+import type { TeamOpenRequest } from './teams/screen/teams-screen';
 import { teamLibraryWrites } from './teams/team-write-signals';
 
 (
@@ -5466,10 +5472,34 @@ describe('App — the menu bar’s Claude Code commands', () => {
 
   describe('what stood open on a page', () => {
     const PAGES = [
-      { page: 'projects', open: '#/projects/p1', shows: 'Projects›' },
-      { page: 'scheduled', open: '#/scheduled/s1', shows: 'Weekly check' },
-      { page: 'knowledge', open: '#/knowledge/d1', shows: 'Clean tree first.' },
-      { page: 'mcp', open: '#/mcp/p1', shows: 'get no connections' },
+      {
+        page: 'projects',
+        open: '#/projects/p1',
+        shows: 'Projects›',
+        listed: '[data-slot="project-library"]',
+        detail: '[data-slot="project-page"]',
+      },
+      {
+        page: 'scheduled',
+        open: '#/scheduled/s1',
+        shows: 'Weekly check',
+        listed: '[aria-label="Schedules"]',
+        detail: '[data-slot="schedule-detail"]',
+      },
+      {
+        page: 'knowledge',
+        open: '#/knowledge/d1',
+        shows: 'Clean tree first.',
+        listed: '[data-slot="knowledge-list"] [data-slot="empty-state"]',
+        detail: '[data-slot="knowledge-pane"]',
+      },
+      {
+        page: 'mcp',
+        open: '#/mcp/p1',
+        shows: 'get no connections',
+        listed: 'main [data-slot="empty-state"]',
+        detail: '[data-slot="mcp-project-gets"]',
+      },
     ];
     const list = (page: string): string => `#/${page}`;
 
@@ -5532,7 +5562,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
       await flush();
     };
 
-    for (const { page, open, shows } of PAGES) {
+    for (const { page, open, shows, listed, detail } of PAGES) {
       it(`is open again on ${page} after another section, and a press in its own section shows the list`, async () => {
         await bootWithOneOfEach(open);
         await waitUntil(() => main()?.includes(shows) === true);
@@ -5583,7 +5613,12 @@ describe('App — the menu bar’s Claude Code commands', () => {
           location.hash = list(page);
         });
         await waitUntil(() => location.hash === list(page));
-        expect(main()).not.toContain(shows);
+        const drawn = (selector: string): Element | null =>
+          container.querySelector(selector);
+        // Words are also absent before a page has drawn: wait for either screen.
+        await waitUntil(() => drawn(listed) !== null || drawn(detail) !== null);
+        expect(drawn(detail)).toBeNull();
+        expect(drawn(listed)!.closest('[hidden]')).toBeNull();
       });
     }
   });

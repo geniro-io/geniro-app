@@ -479,9 +479,9 @@ describe('TeamResults', () => {
       press(container.querySelector(`button[aria-label="About ${name}"]`));
       return document.body.textContent ?? '';
     });
-    expect(behind[0]).toContain('In the same time before it: $1.69 a chat.');
-    expect(behind[1]).toContain('In the same time before it: 25m a chat.');
-    expect(behind[2]).toContain('In the same time before it: 87% first time.');
+    expect(behind[0]).toContain('The period before: $1.69 a chat.');
+    expect(behind[1]).toContain('The period before: 25m a chat.');
+    expect(behind[2]).toContain('The period before: 87% first time.');
   });
 
   it('shows the work of an older chat in a period where none started or answered', () => {

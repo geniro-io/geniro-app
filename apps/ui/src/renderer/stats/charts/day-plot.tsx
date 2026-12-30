@@ -198,7 +198,7 @@ export function Column({
       aria-label={label}
       tabIndex={tabStop ? 0 : -1}
       className={cn(
-        'group/col relative flex h-full max-w-[24px] min-w-0 flex-1 flex-col rounded-[2px] focus-outline',
+        'group/col relative flex h-full max-w-[24px] min-w-0 flex-1 flex-col rounded-[2px] focus-outline focus-visible:z-[1]',
         className,
       )}>
       {children}

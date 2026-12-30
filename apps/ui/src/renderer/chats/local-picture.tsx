@@ -58,9 +58,14 @@ function drawnLow(url: string, frame: HTMLElement): boolean {
 /** On the narrowest phone a picture this much wider than tall is drawn lower than one line. */
 const ONE_LINE_SHAPE = 280 / 24;
 
-/** Drawn lower than the one line its place holds on some screen. */
+/** Drawn lower than one line of words, on some screen or on every one. */
 function lowerThanLine({ width, height }: PixelSize): boolean {
   return height < 24 || width > height * ONE_LINE_SHAPE;
+}
+
+/** Drawn narrower than its mark and Retry: no picture stands taller than 384px. */
+function narrowerThanWords({ width, height }: PixelSize): boolean {
+  return width < 64 || width * 6 < height;
 }
 
 /** Nothing to look at, of the picture's own size: it lays out exactly as the picture will. */
@@ -170,21 +175,35 @@ export function PictureFrame({
     <PictureWait picture={picture} path={path} name={name} slot={slot} />
   );
   if (size !== null) {
+    const tooLow = lowerThanLine(size);
+    const tooNarrow = narrowerThanWords(size);
     return (
       <span
         ref={ref}
         data-slot={value === null ? 'picture-place' : 'picture-box'}
         className={cn(
-          'relative block w-fit max-w-full min-w-[64px]',
-          lowerThanLine(size) && 'min-h-[24px]',
+          'relative block w-fit max-w-full',
+          tooLow && 'min-h-[24px]',
+          tooNarrow && 'min-w-[64px]',
           placeClassName,
         )}>
         {value === null ? (
           <>
-            <span inert className="block [&_img]:bg-muted">
+            <span
+              inert
+              className={cn(
+                'block',
+                tooLow || tooNarrow ? 'invisible' : '[&_img]:bg-muted',
+              )}>
               {ownSize(blankOf(size), size)}
             </span>
-            <span className="absolute inset-0 rounded-lg">{wait}</span>
+            <span
+              className={cn(
+                'absolute inset-0 rounded-lg',
+                (tooLow || tooNarrow) && 'border border-border bg-muted',
+              )}>
+              {wait}
+            </span>
           </>
         ) : (
           ownSize(value, size)

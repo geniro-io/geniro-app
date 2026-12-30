@@ -93,14 +93,8 @@ export function useTeamSheet({
     setRemoving,
   } = teamFacts;
   const { narrow, setLeavePrompt } = loadingParts;
-  const {
-    teamHealth,
-    setSignInRefresh,
-    problems,
-    pendingTexts,
-    members,
-    flushTeam,
-  } = savingParts;
+  const { teamHealth, setSignInRefresh, problems, pendingTexts, flushTeam } =
+    savingParts;
   const {
     selected,
     patchSelected,

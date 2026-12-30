@@ -479,7 +479,6 @@ export function Chats({
     composerDrafts,
     choices,
     openRun,
-    recipient,
     runGroups,
     threadSearch,
     requestCards,

@@ -35,7 +35,6 @@ import type { ChatsScreen } from './chats-screen';
 import type { StatusRun } from './chats-shared';
 import type { ChatsShellPart } from './use-chats-shell';
 import type { ComposerDraftsPart } from './use-composer-drafts';
-import type { ComposerRecipientPart } from './use-composer-recipient';
 import type { NewChatChoicesPart } from './use-new-chat-choices';
 import type { OpenRunPart } from './use-open-run';
 import type { RequestCardsPart } from './use-request-cards';
@@ -66,7 +65,6 @@ export function useThreadNotices({
   composerDrafts,
   choices,
   openRun,
-  recipient,
   runGroups,
   threadSearch,
   requestCards,
@@ -78,7 +76,6 @@ export function useThreadNotices({
   composerDrafts: ComposerDraftsPart;
   choices: NewChatChoicesPart;
   openRun: OpenRunPart;
-  recipient: ComposerRecipientPart;
   runGroups: RunGroupsPart;
   threadSearch: ThreadSearchPart;
   requestCards: RequestCardsPart;

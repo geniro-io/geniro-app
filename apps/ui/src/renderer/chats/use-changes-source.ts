@@ -302,12 +302,20 @@ export interface ChangesReading {
   noun: string;
 }
 
-/** "12 files", "12+ files" for a floor, "≈12 files" where some may be counted twice. */
+/**
+ * "12 files", "12+ files" for a floor, "≈12 files" where some may be counted
+ * twice. Short of some files and with others maybe twice it is neither, so it
+ * says what was read and that the total is not known.
+ */
 export function fileCountText(
   files: number,
   { partial = false, approximate = false }: Partial<ChangesReading> = {},
 ): string {
-  return `${approximate ? '≈' : ''}${files}${partial && !approximate ? '+' : ''} ${files === 1 ? 'file' : 'files'}`;
+  const noun = files === 1 ? 'file' : 'files';
+  if (partial && approximate) {
+    return `${files} ${noun} read · total unknown`;
+  }
+  return `${approximate ? '≈' : ''}${files}${partial ? '+' : ''} ${noun}`;
 }
 
 const repeatsOf = (root: ChangesRoot): readonly string[] =>

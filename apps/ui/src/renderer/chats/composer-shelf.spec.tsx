@@ -273,6 +273,23 @@ describe('FolderChangesChip', () => {
     expect(chip.getAttribute('aria-label')).toContain('Why.');
   });
 
+  it('calls a count short of a folder and maybe doubled what was read, with the total unknown, and no estimate', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          reading={local(summary, { partial: true, approximate: true })}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.textContent).toBe('Changes500 files read · total unknown');
+    expect(chip.getAttribute('aria-label')).toContain(
+      'The total is unknown: 500 files read so far, changed since this chat started',
+    );
+    expect(chip.getAttribute('aria-label')).not.toContain('About');
+  });
+
   it('counts the review comments as a glyph and a figure in the attention hue while any is not sent, its words in the name only', () => {
     const chip = chipOf(
       mount(

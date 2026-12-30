@@ -58,6 +58,7 @@ import { SessionContextReadingDao } from './dao/session-context-reading.dao';
 import { ThreadMessageDao } from './dao/thread-message.dao';
 import { UiSurfaceDao } from './dao/ui-surface.dao';
 import { WallTurnDao } from './dao/wall-turn.dao';
+import { AccountConnections } from './services/account-connections.service';
 import { AccountSignIns } from './services/account-sign-ins.service';
 import { ActionBroker } from './services/action.broker';
 import { ActionCommandRegistry } from './services/action-command.registry';
@@ -490,6 +491,12 @@ import { defaultSpawn } from './utils/spawn-cli';
     { provide: SkillHarvestStore, useFactory: () => new SkillHarvestStore() },
     { provide: McpHarvestStore, useFactory: () => new McpHarvestStore() },
     {
+      provide: AccountConnections,
+      useFactory: (adapters: AgentAdapterRegistry) =>
+        new AccountConnections(adapters),
+      inject: [AgentAdapterRegistry],
+    },
+    {
       provide: AttachmentStoreService,
       useFactory: () => new AttachmentStoreService(),
     },
@@ -542,14 +549,18 @@ import { defaultSpawn } from './utils/spawn-cli';
         versions: AgentVersionService,
         harvest: McpHarvestStore,
         sessions: AgentSessionRegistry,
+        accounts: AccountConnections,
       ) =>
-        new AgentMcpService(adapters, processes, versions, harvest, sessions),
+        new AgentMcpService(adapters, processes, versions, harvest, sessions, {
+          accounts,
+        }),
       inject: [
         AgentAdapterRegistry,
         ProcessRegistry,
         AgentVersionService,
         McpHarvestStore,
         AgentSessionRegistry,
+        AccountConnections,
       ],
     },
     {
@@ -1001,6 +1012,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // reset service rather than the store alone, because every in-memory mirror
     // of the store is consulted before it (`CacheResetService.forgetAgent`).
     CacheResetService,
+    AccountConnections,
     AccountSignIns,
     SavedLoginService,
     // Exported for the team executor's own run delete: one teardown serves

@@ -288,7 +288,7 @@ export function teamFacesOf(
     teams.map((team) => [
       team.slug,
       {
-        name: team.name,
+        name: team.shownName,
         people: team.portrait.map((member) => ({
           key: member.id,
           name: member.name,
@@ -329,14 +329,18 @@ function agentLabelOf(
   teams: ReadonlyMap<string, TeamFace>,
 ): string | null {
   const { run } = card;
-  if (run.workerName) {
-    return run.workerName;
+  const key = faceKeyOf(run);
+  const team =
+    run.teamOrigin === 'agent' || key === null ? null : teams.get(key);
+  const named = team?.name ?? run.workerName;
+  if (named) {
+    return named;
   }
   if (run.teamId && run.teamOrigin === 'chat') {
     return threadAgentLabel(null, true, null, identities, run.chatTeamSize);
   }
   if (run.teamId && run.teamOrigin !== 'agent') {
-    return teams.get(run.teamId)?.name ?? run.teamId;
+    return run.teamId;
   }
   return run.agentKind === null || run.agentKind === undefined
     ? null

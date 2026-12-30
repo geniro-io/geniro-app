@@ -295,6 +295,18 @@ describe('RunDao (in-memory sqlite)', () => {
       ).toEqual([]);
     });
 
+    it('answers the runs of exactly one folder', async () => {
+      const wanted = await dao.create({ cwd: '/work/shop' });
+      await dao.create({ cwd: '/work/shop/api' });
+      await dao.create({ cwd: '/work' });
+
+      expect(
+        (await dao.listChats('all', undefined, { cwd: '/work/shop' })).map(
+          (run) => run.id,
+        ),
+      ).toEqual([wanted.id]);
+    });
+
     it('lists every run scanned under another pull-request rule, never-scanned ones included', async () => {
       const never = await dao.create({ createdAt: new Date(1_000) });
       const older = await dao.create({

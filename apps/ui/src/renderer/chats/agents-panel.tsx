@@ -2204,11 +2204,9 @@ export function connectionsFigure(
     return null;
   }
   const scope = { agent: member.agent, configDir: member.configDir };
-  const servers = memberServers(
-    mcpByScope?.get(mcpScopeKey(scope)),
-    mcpRegistryFor?.(scope),
-  );
-  if (servers === null) {
+  const listing = mcpByScope?.get(mcpScopeKey(scope));
+  const servers = memberServers(listing, mcpRegistryFor?.(scope));
+  if (listing === undefined || servers === null) {
     return null;
   }
   const off = servers.filter((server) => !server.on).length;
@@ -2270,6 +2268,7 @@ export function AgentConnections({
     return null;
   }
   const scope = { agent: member.agent, configDir: member.configDir };
+  const listing = mcpByScope.get(mcpScopeKey(scope));
   return (
     <McpDialogButton
       title="Connections"
@@ -2296,8 +2295,13 @@ export function AgentConnections({
         ) : undefined
       }
       listKey={String(slot)}
-      listing={mcpByScope.get(mcpScopeKey(scope))}
+      listing={listing}
       registry={mcpRegistryFor?.(scope)}
+      switches={{
+        of: 'app',
+        app: agentShortName(identities, member.agent),
+        reach: listing?.toggleReach ?? null,
+      }}
       loading={mcpLoading}
       onRefresh={onRefreshMcp}
       onSetEnabled={

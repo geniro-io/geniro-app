@@ -73,6 +73,7 @@ const mocks = vi.hoisted(() => ({
     { getCapabilities: () => Promise<unknown> } | undefined,
   pullRequests: undefined as
     { listPullRequestFollows: () => Promise<unknown> } | undefined,
+  chatRun: {},
 }));
 
 vi.mock('../daemon-api', async (importOriginal) => ({
@@ -99,7 +100,9 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     chats: {
       ...withHistoryPages({ listRunItems: mocks.listRunItems }),
       listChats: async ({ runId }: { runId?: string }) =>
-        runId === undefined ? [] : [{ id: runId, archivedAt: null }],
+        runId === undefined
+          ? []
+          : [{ id: runId, archivedAt: null, ...mocks.chatRun }],
       readChatTotals: async () => ({
         totals: {
           turns: 0,
@@ -297,6 +300,7 @@ beforeEach(() => {
 afterEach(() => {
   mocks.capabilities = undefined;
   mocks.pullRequests = undefined;
+  mocks.chatRun = {};
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
@@ -1175,18 +1179,73 @@ describe('a card of another project than the chosen one', () => {
     expect(listed(el)).toEqual(['t1']);
   });
 
+  /** The daemon's answer for a card that works in `folder` itself. */
+  const readsIn = (
+    folder: string,
+    place: 'checkout' | 'thread' = 'checkout',
+  ): void => {
+    window.geniro = createPreloadStub({
+      getTaskStartPlace: async () => ({
+        ok: true,
+        place: {
+          place,
+          folder,
+          repository: true,
+          branch: 'main',
+          mainBranch: true,
+          workingThreads: [],
+          changedFiles: 0,
+          existing: null,
+        },
+      }),
+    });
+  };
+  const placeShown = (): string =>
+    document.querySelector('[data-slot="run-task-place"]')!.textContent ?? '';
+
   it.each([
     ['its own project’s, with another chosen', 'p1'],
     ['its own project’s, with all of them listed', undefined],
   ])('says before a run the folder and the worker of %s', async (_, chosen) => {
+    readsIn('/tmp/other');
     const el = await board({ ...(chosen === undefined ? {} : { chosen }) });
     await ask({ projectId: 'p2', taskId: 'o1' });
     await pressButton('Run task', cardPage(el)!);
 
-    const run = document.querySelector('[data-slot="run-task"]')!;
-    expect(run.textContent).toContain('/tmp/other');
-    expect(run.textContent).not.toContain('/tmp/one');
-    expect(run.textContent).toContain('codex');
+    expect(placeShown()).toBe('project folder · main');
+    expect(
+      document.querySelector('[data-slot="run-task"]')!.textContent,
+    ).toContain('codex');
+  });
+
+  it('says before a run the card’s own folder, not its project’s', async () => {
+    boards({ p1: [card()], p2: [{ ...theirs, folder: '/tmp/search' }] });
+    readsIn('/tmp/search');
+    const el = await board();
+    await ask({ projectId: 'p2', taskId: 'o1' });
+    await pressButton('Run task', cardPage(el)!);
+
+    expect(placeShown()).toBe('search · main');
+  });
+
+  it('names before a run the agent of the chat the card is attached to, not the project’s team', async () => {
+    boards({ p1: [card({ runId: 'run-9', runAttached: true })], p2: [] });
+    mocks.chatRun = {
+      agentKind: 'claude',
+      teamId: null,
+      teamOrigin: null,
+      workerName: null,
+      agentId: null,
+      chatTeamSize: null,
+    };
+    readsIn('/tmp/one', 'thread');
+    const el = await board();
+    await ask({ projectId: 'p1', taskId: 't1' });
+    await pressButton('Run task', cardPage(el)!);
+
+    expect(
+      document.querySelector('[data-slot="run-task-who"]')!.textContent,
+    ).toContain('claude');
   });
 
   it('waits only for cards of its own project, and joins only its initiatives', async () => {
@@ -2479,6 +2538,7 @@ describe('running a card', () => {
         mainBranch: false,
         workingThreads: [],
         changedFiles: 2,
+        existing: null,
       },
     }));
     const el = await board();

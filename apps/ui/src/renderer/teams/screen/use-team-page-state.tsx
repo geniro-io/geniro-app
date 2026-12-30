@@ -173,6 +173,8 @@ export function useTeamPageState({
   const [linkedSection, setLinkedSection] = useState<TeamSection | null>(null);
   const [basedDialog, setBasedDialog] = useState(false);
   const [independentAsked, setIndependentAsked] = useState(false);
+  /** Where the team is available is being asked. */
+  const [placeAsked, setPlaceAsked] = useState(false);
   /** A new team based on this one, or this one made independent, is being written. */
   const [basing, setBasing] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -200,6 +202,8 @@ export function useTeamPageState({
     setSection,
     setBasedDialog,
     setIndependentAsked,
+    placeAsked,
+    setPlaceAsked,
     setExporting,
     chatWorking,
     staleCopy,

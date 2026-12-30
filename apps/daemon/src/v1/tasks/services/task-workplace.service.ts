@@ -10,10 +10,17 @@ import { RunLiveWork } from '../../agents/services/run-live-work.service';
 import {
   type CheckoutState,
   checkoutStateOf,
+  mainRepositoryOfWorktree,
+  repositoryRootOf,
 } from '../../agents/utils/repository-root';
+import { isFolderGone } from '../../agents/utils/turn-folder';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskDao } from '../dao/task.dao';
-import type { TaskWorkplaceWire, WorkingThread } from '../tasks.types';
+import type {
+  TaskExistingFolder,
+  TaskWorkplaceWire,
+  WorkingThread,
+} from '../tasks.types';
 import { isRunAttached } from '../utils/run-attached';
 import { resolveTaskFolder } from '../utils/task-folder';
 import { taskWorktreesRoot } from '../utils/task-worktree';
@@ -77,6 +84,23 @@ export class TaskWorkplaceService {
       }));
   }
 
+  /** The copy a run would go into, as main's `prepareWorktree` continues one: a worktree of the folder's repository with a branch out. */
+  private async standingCopyOf(
+    taskId: string,
+    folder: string,
+  ): Promise<TaskExistingFolder | null> {
+    const copy = join(this.worktreesRoot, taskId);
+    const worktreeOf = await mainRepositoryOfWorktree(copy);
+    if (
+      worktreeOf === null ||
+      worktreeOf !== (await repositoryRootOf(folder))
+    ) {
+      return null;
+    }
+    const { branch } = await checkoutStateOf(copy);
+    return branch === null ? null : { folder: copy, worktreeOf, branch };
+  }
+
   async read(taskId: string): Promise<TaskWorkplaceWire> {
     const em = this.em.fork();
     const task = await this.taskDao.getById(taskId, em);
@@ -96,19 +120,43 @@ export class TaskWorkplaceService {
         ? null
         : await this.runDao.getById(task.runId, em);
     if (run !== null && isRunAttached(task, run.archivedAt !== null)) {
-      return { place: 'thread', folder, ...state, workingThreads: [] };
+      return {
+        place: 'thread',
+        folder,
+        ...state,
+        workingThreads: [],
+        existing:
+          run.cwd === null || isFolderGone(run.cwd)
+            ? null
+            : await threadFolderOf(run.cwd),
+      };
     }
     resolveTaskFolder(folder);
     if (!this.usesCheckout(task, project, checkout)) {
-      return { place: 'worktree', folder, ...state, workingThreads: [] };
+      return {
+        place: 'worktree',
+        folder,
+        ...state,
+        workingThreads: [],
+        existing: await this.standingCopyOf(task.id, folder),
+      };
     }
     return {
       place: 'checkout',
       folder,
       ...state,
       workingThreads: await this.threadsAtWorkIn(root, task.runId),
+      existing: null,
     };
   }
+}
+
+async function threadFolderOf(cwd: string): Promise<TaskExistingFolder> {
+  return {
+    folder: cwd,
+    worktreeOf: await mainRepositoryOfWorktree(cwd),
+    branch: (await checkoutStateOf(cwd)).branch,
+  };
 }
 
 /** Whose work a card waits for, as the board and a refusal name it. */

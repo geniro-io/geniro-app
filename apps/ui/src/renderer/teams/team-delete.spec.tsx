@@ -37,6 +37,8 @@ function heldBy(...places: [LibraryPlace['kind'], string][]): string {
             projectId: null,
           })),
           basedOn: null,
+          project: null,
+          baseReturns: false,
           memoryFate: 'keep',
           knowledgeFate: 'global',
         }}

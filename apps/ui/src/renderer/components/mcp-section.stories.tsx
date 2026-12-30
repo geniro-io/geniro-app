@@ -149,6 +149,7 @@ const WISPR = aRegistryServer({
   name: 'wispr',
   status: 'ready',
   toolCount: 29,
+  cliCopyOff: true,
 });
 const GITHUB = aRegistryServer({
   name: 'github',
@@ -190,6 +191,30 @@ export const WithGeniroServers: Story = {
       ]),
       onSetCopy: () => undefined,
     },
+  },
+};
+
+export const OffForEveryAgent: Story = {
+  args: {
+    listing: {
+      ...MIXED_LISTING,
+      servers: [
+        server({ name: 'claude.ai Mail', status: 'unknown' }),
+        server({ name: 'claude.ai Notes', status: 'connected', toolCount: 4 }),
+      ],
+    },
+    registry: {
+      servers: [],
+      disabled: [],
+      warning: null,
+      onSetEnabled: () => undefined,
+      accountConnections: {
+        agent: 'claude',
+        names: ['claude.ai Mail'],
+        allPrefix: null,
+      },
+    },
+    onOpenConnections: () => undefined,
   },
 };
 

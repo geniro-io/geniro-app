@@ -12,6 +12,7 @@ describe('runLabel', () => {
         {
           title: 'Fix the login loop',
           teamId: null,
+          teamChild: null,
           teamOrigin: null,
           workerName: null,
           agentKind: 'claude',
@@ -28,6 +29,7 @@ describe('runLabel', () => {
         {
           title: null,
           teamId: null,
+          teamChild: null,
           teamOrigin: null,
           workerName: null,
           agentKind: 'cursor-agent',
@@ -44,6 +46,7 @@ describe('runLabel', () => {
         {
           title: null,
           teamId: 'dev',
+          teamChild: null,
           teamOrigin: null,
           workerName: null,
           agentKind: null,
@@ -57,6 +60,7 @@ describe('runLabel', () => {
         {
           title: null,
           teamId: null,
+          teamChild: null,
           teamOrigin: null,
           workerName: null,
           agentKind: null,
@@ -72,6 +76,7 @@ describe('a saved agent’s chat', () => {
   const run = {
     title: null,
     teamId: 'agent:grace',
+    teamChild: null,
     teamOrigin: 'agent',
     workerName: 'Grace',
     agentKind: null,
@@ -85,18 +90,26 @@ describe('a saved agent’s chat', () => {
     ).toBe('chat');
   });
 
-  it('names a team based on another by its own name', () => {
+  it('names a project’s team as the library shows it, and by its name at the start once it is deleted', () => {
+    const chat = {
+      ...run,
+      teamId: 'dev',
+      teamChild: 'dev-acme-web',
+      teamOrigin: null,
+      workerName: 'Dev Team · acme-web',
+    };
     expect(
       runLabel(
-        {
-          ...run,
-          teamId: 'dev',
-          teamOrigin: null,
-          workerName: 'Dev Team · acme-web',
-        },
-        new Map([['dev', 'Dev Team']]),
+        chat,
+        new Map([
+          ['dev', 'Dev Team'],
+          ['dev-acme-web', 'Dev Team for acme-web'],
+        ]),
         PUBLISHED_IDENTITIES,
       ),
-    ).toBe('Dev Team · acme-web');
+    ).toBe('Dev Team for acme-web');
+    expect(runLabel(chat, new Map(), PUBLISHED_IDENTITIES)).toBe(
+      'Dev Team · acme-web',
+    );
   });
 });

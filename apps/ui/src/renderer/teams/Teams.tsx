@@ -153,6 +153,7 @@ export function Teams({
       <TeamOpeningPage
         teamFile={teamFile}
         pageState={pageState}
+        teamFacts={teamFacts}
         loadingParts={loadingParts}
         leavingParts={leavingParts}
         backParts={backParts}

@@ -15,6 +15,15 @@ export function checkoutNeedsConfirm(place: TaskStartPlace): boolean {
   );
 }
 
+/** Whether the agent will open no pull request there: a checkout on a main branch, or on none. */
+export function leavesNoPullRequest(place: TaskStartPlace | null): boolean {
+  return (
+    place?.place === 'checkout' &&
+    place.repository &&
+    (place.mainBranch || place.branch === null)
+  );
+}
+
 /** One line of the Run notice: its glyph carries the colour, its words stay ink. */
 export function NoticeLine({
   icon,
@@ -131,7 +140,7 @@ export function CheckoutNotes({
           )}
         </div>
       ) : null}
-      {place.repository && (place.mainBranch || branch === null) ? (
+      {leavesNoPullRequest(place) ? (
         <div data-slot="checkout-main-branch">
           <NoticeLine icon={GitBranch} iconClassName="text-muted-foreground">
             <span>

@@ -14,6 +14,7 @@ import { ProcessRegistry } from './v1/agents/services/process-registry';
 import { AppSettingsModule } from './v1/app-settings/app-settings.module';
 import { AuthModule } from './v1/auth/auth.module';
 import { BackgroundJobsModule } from './v1/background-jobs/background-jobs.module';
+import { CodeAccountsModule } from './v1/code-accounts/code-accounts.module';
 import { CommandCenterModule } from './v1/command-center/command-center.module';
 import { DiagnosticsModule } from './v1/diagnostics/diagnostics.module';
 import { EmbeddingsModule } from './v1/embeddings/embeddings.module';
@@ -68,6 +69,7 @@ export class AppModule {
         NotificationsModule,
         HandoffModule,
         AuthModule,
+        CodeAccountsModule,
         StatsModule,
         ProjectsModule,
         TasksModule,

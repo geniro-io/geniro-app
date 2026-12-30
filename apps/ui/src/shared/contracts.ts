@@ -305,7 +305,12 @@ export const MAX_KEPT_SESSION_LIMIT = 64;
 export const MAX_AGENTS_AT_ONCE = 64;
 
 /** The onboarding steps, in the order they are walked. */
-export const ONBOARDING_STEP_IDS = ['agents', 'settings', 'start'] as const;
+export const ONBOARDING_STEP_IDS = [
+  'agents',
+  'code',
+  'settings',
+  'start',
+] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
 
 export const ONBOARDING_ROUTES = [
@@ -2389,6 +2394,8 @@ export interface PullRequestInfo {
   headRepositoryOwner: string | null;
   /** GitHub login of whoever opened it. */
   author: string;
+  /** The GitHub account it was read as; absent where `gh` decides, and on GitLab. */
+  account?: string;
   url: string;
   updatedAt: string;
   /**
@@ -2449,6 +2456,8 @@ export type PullRequestMergeMethod =
 
 /** What the merge dialog states and asks, read afresh as it opens. */
 export interface PullRequestMergeFacts {
+  /** The GitHub account it is merged as; null where `gh` decides, and on GitLab. */
+  account: string | null;
   /** The commit the dialog is about: nothing newer is ever merged from it. */
   headSha: string;
   title: string;
@@ -2479,6 +2488,8 @@ export interface PullRequestMergeRequest {
   ref: PullRequestRef;
   /** The thread whose row was pressed: the merge is written into it. */
   runId: string;
+  /** The account the dialog showed: once the project uses another, nothing is merged. */
+  account: string | null;
   /** The commit and the target branch the dialog showed: a host may change either on its own. */
   headSha: string;
   base: string;
@@ -2584,6 +2595,19 @@ export interface PullRequestAccess {
   path?: string;
   command: string[] | null;
 }
+
+/** Where a project's folder keeps its code; `local` is a repository with no server behind it. */
+export type ProjectCode =
+  | { place: 'unread' | 'no-repository' | 'local' }
+  | {
+      place: 'host';
+      /** Null for a remote address that names no host. */
+      host: string | null;
+      /** `owner/name` on github.com, the one host geniro asks about a repository by its name. */
+      repository: string | null;
+      /** The address holds a password of its own: git uses it, whatever account is chosen. */
+      ownLogin: boolean;
+    };
 
 /**
  * What GitHub could say about one {@link PullRequestRef}.
@@ -2981,6 +3005,8 @@ export interface GeniroApi {
   onUpdateState(listener: (state: UpdateState) => void): () => void;
   /** Whether the window is in macOS full screen, where the window buttons are hidden; sent on every change and on each load. */
   onWindowFullScreen(listener: (fullScreen: boolean) => void): () => void;
+  /** The user closed the window, which on macOS only hides it: what waits for them there ends. Never sent for a lost focus. */
+  onWindowClosed(listener: () => void): () => void;
   /** The search-model state (the switch's download, index and update), for a screen that just mounted. */
   getSearchModelState(): Promise<SearchModelState>;
   /** Subscribe to search-model state changes. */
@@ -3015,6 +3041,11 @@ export interface GeniroApi {
   askMicrophoneAccess(): Promise<MicrophoneAccess>;
   /** Open the macOS Microphone privacy pane. */
   openMicrophoneSettings(): Promise<void>;
+  /**
+   * Read where a project's code lives; `onBranch` when work goes on in `dir` on
+   * its checked-out branch. A paired device may ask only of a thread's folder.
+   */
+  readProjectCode(dir: string, onBranch?: boolean): Promise<ProjectCode>;
   /**
    * Read a folder's git state (repo? branch? branches? dirty?). A paired device
    * may ask only of a thread's folder, and hears nothing of the repository's
@@ -3619,6 +3650,7 @@ export const IPC = {
   openUpdateLog: 'geniro:openUpdateLog',
   onUpdateState: 'geniro:onUpdateState',
   onWindowFullScreen: 'geniro:onWindowFullScreen',
+  onWindowClosed: 'geniro:onWindowClosed',
   getSearchModelState: 'geniro:getSearchModelState',
   onSearchModelState: 'geniro:onSearchModelState',
   setSearchByMeaning: 'geniro:setSearchByMeaning',
@@ -3636,6 +3668,7 @@ export const IPC = {
   deleteSpeechModel: 'geniro:deleteSpeechModel',
   askMicrophoneAccess: 'geniro:askMicrophoneAccess',
   openMicrophoneSettings: 'geniro:openMicrophoneSettings',
+  readProjectCode: 'geniro:readProjectCode',
   getGitInfo: 'geniro:getGitInfo',
   getGitStamp: 'geniro:getGitStamp',
   getGitHead: 'geniro:getGitHead',

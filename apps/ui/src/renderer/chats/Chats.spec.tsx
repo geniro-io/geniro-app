@@ -121,6 +121,7 @@ import {
 } from './panel-flags';
 import { pluginOpenFlag } from './plugin-blocks';
 import { PluginPageUrlContext } from './plugin-page-url';
+import { dropQueuedEdits } from './queued-edits';
 import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { forgetReviewSends } from './review-sends';
@@ -19797,6 +19798,132 @@ describe('Chats queued messages', () => {
 
       await pressInEditor(container, 'Cancel');
       expect(sentTexts()).toEqual(['first']);
+    });
+
+    describe('and the user goes elsewhere before saving', () => {
+      const editorsOf = (container: HTMLElement): string[] =>
+        [
+          ...container.querySelectorAll<HTMLTextAreaElement>(
+            '[data-slot="queued-rows"] textarea',
+          ),
+        ].map((editor) => editor.value);
+      const queueTwo = async () => {
+        api.listChats.mockResolvedValue([
+          run1,
+          { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+        ]);
+        api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'sent'));
+        const { client, emitItem, emitRunStatus } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'My chat');
+        await type(container, 'first');
+        await clickButton(container, 'Queue');
+        await type(container, 'second');
+        await clickButton(container, 'Queue');
+        const end = (row: ChatItem, status: ChatRun['status']) =>
+          act(async () => {
+            emitItem(row);
+            emitRunStatus({ runId: 'r1', status });
+            api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), row]);
+          });
+        return {
+          container,
+          endTurn: () => end(terminal(5), 'completed'),
+          stopTurn: () => end(cancelled(5), 'cancelled'),
+        };
+      };
+      /** The page going away and coming back: nothing typed may stay only in memory. */
+      const reload = async (): Promise<HTMLElement> => {
+        await act(async () => {
+          roots.pop()!.unmount();
+        });
+        document.body.replaceChildren();
+        dropQueuedEdits();
+        const container = await mount(makeClient().client);
+        await clickRun(container, 'My chat');
+        return container;
+      };
+
+      it('keeps the words when another thread is opened, and sends nothing old meanwhile', async () => {
+        const { container, endTurn } = await queueTwo();
+        await clickButton(container, 'Edit queued message 1');
+        await rewrite(container, 'first, reworded');
+
+        await clickRun(container, 'Second chat');
+        expect(editorsOf(container)).toEqual([]);
+        await endTurn();
+        expect(sentTexts()).toEqual([]);
+
+        await clickRun(container, 'My chat');
+        expect(editorsOf(container)).toEqual(['first, reworded']);
+        await pressInEditor(container, 'Save');
+        expect(sentTexts()).toEqual(['first, reworded']);
+      });
+
+      it('lets go of an editor left without a change', async () => {
+        const { container } = await queueTwo();
+        await clickButton(container, 'Edit queued message 1');
+
+        await clickRun(container, 'Second chat');
+        await clickRun(container, 'My chat');
+        expect(editorsOf(container)).toEqual([]);
+      });
+
+      it('keeps the words when another message is opened, and closes one left as it was', async () => {
+        const { container } = await queueTwo();
+        await clickButton(container, 'Edit queued message 1');
+        await rewrite(container, 'first, reworded');
+
+        await clickButton(container, 'Edit queued message 2');
+        expect(editorsOf(container)).toEqual(['first, reworded', 'second']);
+
+        await pressInEditor(container, 'Save');
+        expect(editorsOf(container)).toEqual(['second']);
+        await clickButton(container, 'Edit queued message 1');
+        expect(editorsOf(container)).toEqual(['first, reworded']);
+      });
+
+      it('keeps the words over a reload, until they are saved', async () => {
+        const { container } = await queueTwo();
+        await clickButton(container, 'Edit queued message 1');
+        await rewrite(container, 'first, reworded');
+
+        const after = await reload();
+        expect(editorsOf(after)).toEqual(['first, reworded']);
+        expect(sentTexts()).toEqual([]);
+
+        await pressInEditor(after, 'Save');
+        const last = await reload();
+        expect(editorsOf(last)).toEqual([]);
+        expect(
+          last.querySelector('[data-slot="queued-rows"]')?.textContent,
+        ).toContain('first, reworded');
+      });
+
+      it('forgets the words on Cancel, over a reload too', async () => {
+        const { container } = await queueTwo();
+        await clickButton(container, 'Edit queued message 1');
+        await rewrite(container, 'first, reworded');
+        await pressInEditor(container, 'Cancel');
+
+        const after = await reload();
+        expect(editorsOf(after)).toEqual([]);
+        expect(
+          after.querySelector('[data-slot="queued-rows"]')?.textContent,
+        ).not.toContain('reworded');
+      });
+
+      it('sends nothing after a Stop, whatever becomes of the editor', async () => {
+        const { container, stopTurn } = await queueTwo();
+        await clickButton(container, 'Edit queued message 1');
+        await rewrite(container, 'first, reworded');
+        await clickRun(container, 'Second chat');
+        await stopTurn();
+
+        await clickRun(container, 'My chat');
+        await pressInEditor(container, 'Save');
+        expect(sentTexts()).toEqual([]);
+      });
     });
   });
 

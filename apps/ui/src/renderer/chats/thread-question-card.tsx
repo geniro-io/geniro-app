@@ -21,7 +21,7 @@ import {
 } from '../components/transcript-card';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
+  PHONE_TOUCH_REACH_UP_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -266,7 +266,7 @@ function ThreadRequestPhoneHead({
           onClick={onOpen}
           className={cn(
             nameClass,
-            PHONE_TOUCH_REACH_TALL_CLASS,
+            PHONE_TOUCH_REACH_UP_CLASS,
             'cursor-pointer rounded-sm focus-outline',
           )}>
           {name}
@@ -274,7 +274,8 @@ function ThreadRequestPhoneHead({
       )}
       <span
         className={cn(
-          'absolute top-[4px] right-[calc(var(--dock-controls,12px)+4px)] flex empty:hidden',
+          // As tall as the title's first line, which its later lines run under.
+          'absolute top-[6px] right-[calc(var(--dock-controls,12px)+6px)] flex empty:hidden [&>button]:size-[24px] max-sm:[&>button]:after:top-auto max-sm:[&>button]:after:bottom-0 max-sm:[&>button]:after:translate-y-0',
           PHONE_TOUCH_CLUSTER_CLASS,
         )}>
         {actions}

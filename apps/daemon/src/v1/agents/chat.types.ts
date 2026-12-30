@@ -9175,6 +9175,8 @@ export interface MonitorStartRequest {
   description: string;
   timeoutMs: number;
   cwd?: string;
+  /** What its shell gets beside the daemon's own env. */
+  env?: Record<string, string>;
 }
 
 /** A running monitor as a message to its agent names it. */

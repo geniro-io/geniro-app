@@ -85,7 +85,11 @@ export function CodeSignInSteps({
             'flex min-w-0 flex-wrap items-center gap-[8px]',
             className,
           )}>
-          <p className="min-w-0 flex-[1_1_200px] text-[13px] leading-[18px] wrap-anywhere text-destructive max-sm:text-[14px]">
+          <p
+            className={cn(
+              'min-w-0 flex-[1_1_200px] text-[13px] leading-[18px] wrap-anywhere max-sm:text-[14px]',
+              stage.signedIn ? 'text-attention' : 'text-destructive',
+            )}>
             {stage.message}
           </p>
           {stage.signedIn ? null : (

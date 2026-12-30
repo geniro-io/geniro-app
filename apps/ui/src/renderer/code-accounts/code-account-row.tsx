@@ -306,7 +306,7 @@ function GithubAccountRow({
       {gitLogin === null ? null : (
         <p
           data-slot="git-own-login"
-          className="px-[14px] pb-[12px] text-[12px]/[16px] text-muted-foreground max-sm:text-[13px]/[18px]">
+          className="pt-[6px] pr-[14px] pb-[12px] pl-[42px] text-[12px]/[16px] text-muted-foreground max-sm:text-[13px]/[18px]">
           {gitLogin}
         </p>
       )}

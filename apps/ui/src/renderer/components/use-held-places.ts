@@ -1,32 +1,37 @@
 import { useState } from 'react';
 
-interface Held {
+interface Held<Place> {
   view: string;
   /** Rows pressed in this view: they stay put until it changes or the mouse leaves the list. */
-  pressed: ReadonlyMap<string, boolean>;
+  pressed: ReadonlyMap<string, Place>;
+  /** Rows switched in this view: they stay put until it changes. */
+  switched: ReadonlyMap<string, Place>;
   /** Every row, while a mouse is over the list. */
-  hovered: ReadonlyMap<string, boolean> | null;
+  hovered: ReadonlyMap<string, Place> | null;
 }
 
 /**
  * Keeps a list's rows where the user reads and presses them: a state that
  * lands meanwhile moves neither the row under a mouse nor one that was pressed.
- * `places` says which rows now stand on top, by the id in their
+ * `hold` is for a row the user switched, on it or away from it.
+ * `places` says where each row belongs now, by the id in its
  * `data-server-id`; another `view` (a filter, a search) is drawn afresh.
  */
-export function useHeldPlaces(
-  places: ReadonlyMap<string, boolean>,
+export function useHeldPlaces<Place>(
+  places: ReadonlyMap<string, Place>,
   view: string,
 ): {
-  onTop: (id: string) => boolean;
+  placeOf: (id: string) => Place | undefined;
+  hold: (id: string) => void;
   list: Pick<
     React.ComponentProps<'div'>,
     'onPointerEnter' | 'onPointerLeave' | 'onClickCapture'
   >;
 } {
-  const [stored, setHeld] = useState<Held>({
+  const [stored, setHeld] = useState<Held<Place>>({
     view,
     pressed: new Map(),
+    switched: new Map(),
     hovered: null,
   });
   let held = stored;
@@ -34,14 +39,25 @@ export function useHeldPlaces(
     held = {
       view,
       pressed: new Map(),
+      switched: new Map(),
       hovered: stored.hovered === null ? null : places,
     };
     setHeld(held);
   }
-  const onTop = (id: string): boolean =>
-    held.pressed.get(id) ?? held.hovered?.get(id) ?? places.get(id) ?? false;
+  const placeOf = (id: string): Place | undefined =>
+    held.switched.get(id) ??
+    held.pressed.get(id) ??
+    held.hovered?.get(id) ??
+    places.get(id);
+  const keep = (kind: 'pressed' | 'switched', id: string): void => {
+    const place = placeOf(id);
+    if (place !== undefined) {
+      setHeld((was) => ({ ...was, [kind]: new Map(was[kind]).set(id, place) }));
+    }
+  };
   return {
-    onTop,
+    placeOf,
+    hold: (id) => keep('switched', id),
     list: {
       onPointerEnter: (event) => {
         if (event.pointerType === 'mouse') {
@@ -55,16 +71,11 @@ export function useHeldPlaces(
         }
       },
       onClickCapture: (event) => {
-        const row =
-          event.target instanceof Element
-            ? event.target.closest<HTMLElement>('[data-server-id]')
-            : null;
-        const id = row?.dataset.serverId;
+        const target = event.target instanceof Element ? event.target : null;
+        const id =
+          target?.closest<HTMLElement>('[data-server-id]')?.dataset.serverId;
         if (id !== undefined) {
-          setHeld((was) => ({
-            ...was,
-            pressed: new Map(was.pressed).set(id, onTop(id)),
-          }));
+          keep('pressed', id);
         }
       },
     },

@@ -170,8 +170,9 @@ pnpm run upgrade        # bump workspace deps (ncu, peer-aware) + reinstall
 pnpm commit             # conventional commit via commitizen
 ```
 
-- Use `pnpm run upgrade`, never bare `pnpm upgrade` (that is pnpm's own `update`). It holds back `typescript`, `zod` and `nestjs-zod` (`scripts/upgrade.sh` says why). The `fastify` / `socket.io` pins under `overrides` in `pnpm-workspace.yaml` match what the Nest platform packages pin; never move them in an upgrade.
+- Use `pnpm run upgrade`, never bare `pnpm upgrade` (that is pnpm's own `update`). It holds back `typescript`, `electron`, `zod` and `nestjs-zod` (`scripts/upgrade.sh` says why). The `fastify` / `socket.io` pins under `overrides` in `pnpm-workspace.yaml` match what the Nest platform packages pin; never move them in an upgrade.
 - After an upgrade: `pnpm generate:api` must produce an empty diff, `apps/daemon/src/main.boot.spec.ts` must pass, and drive a real chat turn in the app. After an Electron upgrade also run the plugin page's network probe on a stand (the network-constraints rule, item 11).
+- `patches/` removes the `process.title` line of Vitest's watchdog: under Electron-as-node on macOS it puts an "exec" icon in the Dock on every test run. pnpm refuses the install once the patched version is gone; re-check the new `dist/workers/watchdog.js` before moving or dropping the patch.
 - The husky `commit-msg` hook rejects a message that is not conventional. The `pre-commit` hook refuses a staged `.ts`/`.tsx` that git would treat as binary: write a control character as an escape (`\u0000`). Never `--no-verify`.
 
 ### Database schema

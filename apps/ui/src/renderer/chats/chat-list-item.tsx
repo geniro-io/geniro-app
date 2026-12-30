@@ -118,6 +118,7 @@ export const ChatListItem = memo(function ChatListItem({
   waitsFor = null,
   unit = null,
   scripts = null,
+  turnOver = false,
   systemKind = null,
   scheduleId = null,
   onOpenSchedule = openSchedule,
@@ -341,6 +342,7 @@ export const ChatListItem = memo(function ChatListItem({
           waitsFor,
           unit,
           scripts,
+          turnOver,
         });
   const still = need?.still ?? null;
   const said =

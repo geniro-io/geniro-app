@@ -581,14 +581,14 @@ describe('stillWorkingOf', () => {
     ['its agent works', { status: 'running' }, 'Still working'],
     ['a helper is out', { subagentsOut: 1 }, 'Waiting on 1 helper'],
     [
-      'a background command runs',
+      'a command was left running after the question',
       { shellsOpen: 1, flag: { at: ASKED }, newestShellOpenedAt: LATER },
-      'Waiting on a command',
+      '1 command running',
     ],
     [
       'a command starts after a finish no flag followed',
       { shellsOpen: 1, outcome: { at: ASKED }, newestShellOpenedAt: LATER },
-      'Waiting on a command',
+      '1 command running',
     ],
     [
       'a monitor is out beside an older command',
@@ -597,6 +597,16 @@ describe('stillWorkingOf', () => {
         monitorsOpen: 1,
         flag: { at: ASKED },
         newestShellOpenedAt: EARLIER,
+      },
+      'Waiting on a monitor',
+    ],
+    [
+      'its turn is held for a command',
+      {
+        status: 'running',
+        holdingFor: 1,
+        holdingUnit: 'command',
+        shellsOpen: 1,
       },
       'Waiting on a command',
     ],
@@ -608,6 +618,9 @@ describe('stillWorkingOf', () => {
     ['it waits on monitors', { monitorsOpen: 2 }, 'Waiting on 2 monitors'],
   ])('says what a thread still does when %s', (_label, over, words) => {
     expect(stillWorkingOf(card(over))?.words).toBe(words);
+    if (words.endsWith('running')) {
+      expect(stillWorkingOf(card(over))?.short).toBe(words);
+    }
   });
 
   it.each([

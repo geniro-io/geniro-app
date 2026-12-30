@@ -11,6 +11,7 @@ import { agentTeamIdOf } from '../chats/agent-team-id';
 import { proofCount } from '../chats/goal-state';
 import {
   isWorkingFilterStatus,
+  leftCommandsOf,
   monitoringPhrase,
   runRowStatus,
   type RunStatusKind,
@@ -115,6 +116,9 @@ export function stillWorkingOf(
   if (status === 'monitoring') {
     const words = `Waiting ${monitoringPhrase(card.run.monitorsOpen ?? 1)}`;
     return { status, words, short: phrase };
+  }
+  if (leftCommandsOf(reading) > 0) {
+    return { status, words: phrase, short: phrase };
   }
   return phrase.startsWith('Waiting')
     ? {

@@ -117,6 +117,7 @@ export function ShellPages({
     handle,
     setSettingsSectionOpen,
     homeSignals,
+    showFirstPage,
     chatSearchSignal,
     chatCommand,
     memoryFocus,
@@ -497,6 +498,7 @@ export function ShellPages({
                 onOpenKnowledge={() => openKnowledge({})}
                 onOpenTeam={(slug) => {
                   if (slug === null) {
+                    showFirstPage('teams');
                     openView('teams');
                     return;
                   }

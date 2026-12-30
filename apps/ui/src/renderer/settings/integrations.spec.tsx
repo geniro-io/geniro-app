@@ -261,6 +261,26 @@ describe('Settings → Integrations', () => {
     expect(onOpenTeam).toHaveBeenLastCalledWith('crew-shop');
   });
 
+  it.each([SlackState.Offline, SlackState.Failed])(
+    'never says that messages start a team while Slack is %s, and still leads to it',
+    async (state) => {
+      const crew = { slug: 'crew', name: 'Crew' };
+      triggers.listTriggers.mockResolvedValue({
+        triggers: [{ id: 't1', team: crew, runs: crew, enabled: true }],
+      });
+      await mount();
+      expect(shown()).toContain('Slack messages start');
+
+      slack.slackStatus.mockResolvedValue({ ...CONNECTED, state });
+      act(announce);
+      await settle();
+      expect(shown()).not.toContain('Slack messages start');
+      expect(shown()).toContain('nothing starts until');
+      await press('Crew');
+      expect(onOpenTeam).toHaveBeenLastCalledWith('crew');
+    },
+  );
+
   it('never reads as starting no team when the teams could not be read', async () => {
     triggers.listTriggers.mockRejectedValue(new Error('no answer'));
     await mount();

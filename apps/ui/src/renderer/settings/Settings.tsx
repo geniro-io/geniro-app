@@ -51,6 +51,7 @@ import { CHANGELOG } from '../changelog/changelog-data';
 import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
+import { useWayBack } from '../components/came-from';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
@@ -577,6 +578,7 @@ export function Settings({
   /** The page Memory opens inside itself. */
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const lessonsShown = section === 'memory' && lessonsOpen;
+  const wayBack = useWayBack('settings', section);
   const memoryScroll = useRef(0);
   const closeLessons = usePhoneBackEntry(
     SETTINGS_PAGE_BACK_OWNER,
@@ -1638,11 +1640,12 @@ export function Settings({
                 values={navValues}
                 query={searchQuery}
                 resultsOf={searchResultsOf}
-                onMacOnly={(text) =>
-                  remote &&
-                  searchSettings(SETTINGS_CATALOG, text, false).some(
-                    (entry) => entry.desktopOnly,
-                  )
+                macOnlySectionsOf={(text) =>
+                  remote
+                    ? searchSettings(SETTINGS_CATALOG, text, false)
+                        .filter((entry) => entry.desktopOnly)
+                        .map((entry) => entry.section)
+                    : []
                 }
                 onPick={pickSetting}
                 resultCount={(entry) =>
@@ -1680,6 +1683,8 @@ export function Settings({
                 <PageHeader
                   title={pageTitle}
                   edgeLead={listToggle}
+                  onBack={lessonsShown ? undefined : wayBack?.go}
+                  cameFrom={wayBack}
                   parents={
                     lessonsShown
                       ? [{ label: SECTION_LABEL.memory, onPress: closeLessons }]

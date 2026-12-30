@@ -10,7 +10,11 @@ import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { SLACK_STATE, SlackConnection } from '../slack/slack-connection';
+import {
+  NOTHING_STARTS,
+  SLACK_STATE,
+  SlackConnection,
+} from '../slack/slack-connection';
 import { SlackTokensForm } from '../slack/slack-tokens-form';
 import { useTriggersRead } from '../slack/use-triggers-read';
 import { teamLibraryWrites } from '../teams/team-write-signals';
@@ -112,6 +116,7 @@ function SlackIntegration({
             <TeamsItStarts
               api={apis.triggers}
               client={client}
+              connected={status.state === SlackState.Connected}
               onOpenTeam={onOpenTeam}
             />
           </>
@@ -125,10 +130,12 @@ function SlackIntegration({
 function TeamsItStarts({
   api,
   client,
+  connected,
   onOpenTeam,
 }: {
   api: DaemonApis['triggers'];
   client: DaemonClient | null;
+  connected: boolean;
   onOpenTeam?: (slug: string | null) => void;
 }): React.JSX.Element {
   const { data, error, reload } = useTriggersRead(
@@ -181,7 +188,7 @@ function TeamsItStarts({
         {(triggers) => (
           <div className="flex flex-col gap-[6px]">
             <FootLinks
-              lead="Slack messages start"
+              lead={connected ? 'Slack messages start' : `${NOTHING_STARTS}:`}
               links={linksTo(triggers.map(startedBy))}
             />
             <FootLinks

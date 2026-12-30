@@ -3990,7 +3990,12 @@ describe('Settings — addresses, paired devices and search by name', () => {
     const nav = container.querySelector('nav[aria-label="Settings sections"]')!;
 
     expect(await search('speech model')).toEqual([]);
-    expect(nav.textContent).toContain('You set this up in Geniro on your Mac.');
+    expect(nav.textContent).toContain('on your Mac, in Settings → Voice');
+
+    expect(await search('slack')).toEqual([]);
+    expect(nav.textContent).toContain(
+      'on your Mac, in Settings → Integrations',
+    );
 
     expect(await search('zzzz')).toEqual([]);
     expect(nav.textContent).toContain('No setting matches.');

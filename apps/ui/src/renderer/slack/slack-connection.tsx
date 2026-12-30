@@ -33,6 +33,10 @@ export const SLACK_STATE: Record<
   failed: { tone: 'bad', word: 'Not connected' },
 };
 
+/** Said of the places that are set up while Slack brings no message from them. */
+export const NOTHING_STARTS =
+  'Set up, but nothing starts until Slack is connected';
+
 /** What the user must know about the connection beyond its state; null while it simply works. */
 function trouble(status: SlackStatusDto): string | null {
   if (status.state === SlackState.Failed) {
@@ -87,7 +91,9 @@ export function SlackConnection({
           description={
             status.state === SlackState.Offline
               ? `${sentence(status.problem ?? 'Slack cannot be reached')}. Geniro keeps trying.`
-              : `Write to ${botOf(status)} or mention it`
+              : status.state === SlackState.Connected
+                ? `Write to ${botOf(status)} or mention it`
+                : 'Geniro is connecting to Slack.'
           }>
           <Button
             type="button"

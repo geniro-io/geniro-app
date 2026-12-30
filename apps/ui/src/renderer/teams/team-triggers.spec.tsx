@@ -330,6 +330,29 @@ describe('what starts a team', () => {
     expect(rowValue()).toBe('Slack is not connected');
   });
 
+  it.each([
+    [SlackState.Offline, 'Slack is reconnecting'],
+    [SlackState.Failed, 'Slack is not connected'],
+  ])(
+    'never says that a message goes to the team while Slack is %s',
+    async (state, value) => {
+      triggers.listTriggers.mockResolvedValue({ triggers: [aTrigger()] });
+      await mount();
+      expect(shown()).toContain('goes to Ada');
+
+      slack.slackStatus.mockResolvedValue({ ...CONNECTED, state });
+      act(() => {
+        for (const listener of listeners) {
+          listener();
+        }
+      });
+      await settle();
+      expect(shown()).not.toContain('goes to Ada');
+      expect(shown()).toContain('nothing starts until');
+      expect(rowValue()).toBe(value);
+    },
+  );
+
   it('never reads as having no trigger when they could not be read', async () => {
     triggers.listTriggers.mockRejectedValue(new Error('no answer'));
     await mount();

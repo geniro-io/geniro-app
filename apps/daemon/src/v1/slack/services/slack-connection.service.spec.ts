@@ -821,10 +821,13 @@ describe('what is told in Slack', () => {
     const memberId = 'lead';
     for (const step of steps) {
       if (step === 'write') {
+        const before = (await messagesOf(runId)).length;
         slack.write(OWNER, 'and the logout', { threadTs: ts });
         await vi.waitFor(async () => {
-          expect(await messagesOf(runId)).toHaveLength(2);
+          expect(await messagesOf(runId)).toHaveLength(before + 1);
         });
+      } else if (step === 'read') {
+        await row(runId, 'message_read', { deliveryId: 'd' });
       } else if (step === 'end') {
         await row(runId, 'turn_complete', { stopReason: 'end_turn' });
       } else if (step === 'tool') {
@@ -862,6 +865,34 @@ describe('what is told in Slack', () => {
       }
     },
   );
+
+  it.each([
+    [
+      'a short answer given while it works, before the next message came',
+      'Looking, tool, The export worked, tool, write, read, The logs are clean, end',
+      ['The export worked', 'The logs are clean'],
+    ],
+    [
+      'a short answer to a message it has just read',
+      'Looking, tool, write, read, The export worked, tool, All done, end',
+      ['The export worked', 'All done'],
+    ],
+    [
+      'the answers to several messages that came together',
+      'Looking, tool, write, write, write, read, read, read, Login done, tool, Logout done, tool, Search done, end',
+      ['Login done', 'Logout done', 'Search done'],
+    ],
+  ])('loses no answer: %s', async (_which, work, answers) => {
+    const built = await ready();
+    const chat = await chatFromSlack(built);
+    await works(built, chat, work.split(', '));
+    await said(answers.at(-1)!);
+    const told = toldIn(chat.ts).join('\n\n');
+    expect(answers.filter((each) => !told.includes(each))).toEqual([]);
+    expect(answers.map((each) => told.indexOf(each))).toEqual(
+      answers.map((each) => told.indexOf(each)).toSorted((a, b) => a - b),
+    );
+  });
 
   it('tells only the last words of a team that was written to once, its question answered there or not', async () => {
     const built = await ready();

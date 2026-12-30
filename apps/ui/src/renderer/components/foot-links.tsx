@@ -1,6 +1,9 @@
 import { Fragment } from 'react';
 
-import { PHONE_TEXT_REACH_CLASS } from './ui/touch-reach';
+import {
+  DESKTOP_TEXT_REACH_CLASS,
+  PHONE_TEXT_REACH_CLASS,
+} from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 export interface FootLink {
@@ -35,6 +38,7 @@ export function FootLinks({
             type="button"
             className={cn(
               'max-w-full cursor-pointer rounded-sm text-left break-words underline decoration-hint underline-offset-[3px] focus-outline is-hover:text-foreground',
+              DESKTOP_TEXT_REACH_CLASS,
               PHONE_TEXT_REACH_CLASS,
             )}
             onClick={link.onPress}>

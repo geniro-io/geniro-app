@@ -262,6 +262,9 @@ vi.mock('./daemon-client', () => ({
     onTaskChanged(): () => void {
       return () => {};
     }
+    onTriggersChanged(): () => void {
+      return () => {};
+    }
     onSignInsChanged(): () => void {
       return () => {};
     }
@@ -345,8 +348,21 @@ vi.mock('./agents/agents-page', () => ({
   ),
 }));
 vi.mock('./teams/Teams', () => ({
-  Teams: (props: { homeSignal?: number; openRequest?: string | null }) => (
+  Teams: (props: {
+    homeSignal?: number;
+    openRequest?: string | null;
+    onTeamShown?: (slug: string | null) => void;
+    onOpenSettings?: (section: 'integrations') => void;
+  }) => (
     <>
+      <button type="button" onClick={() => props.onTeamShown?.('crew-b')}>
+        show a team
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onOpenSettings?.('integrations')}>
+        integrations from a team
+      </button>
       <output data-slot="teams-home-signal">{props.homeSignal ?? 0}</output>
       <output data-slot="teams-open-request">{props.openRequest ?? ''}</output>
     </>
@@ -4585,6 +4601,109 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     expect(railCurrent()).toBe('Settings');
     expect(chatSearchSignal() ?? '0').toBe('0');
+  });
+});
+
+describe('App — Settings → Integrations and the teams it starts', () => {
+  const named = (label: string): HTMLButtonElement | undefined =>
+    [...container.querySelectorAll('button')].find(
+      (node) =>
+        node.textContent?.trim() === label ||
+        node.getAttribute('aria-label') === label,
+    );
+  const press = async (label: string): Promise<void> => {
+    await waitUntil(() => named(label) !== undefined);
+    await act(async () => named(label)!.click());
+    await flush();
+  };
+  const CREW_A = { slug: 'crew-a', name: 'Crew A' };
+
+  async function launch(
+    hash: string,
+    state: 'connected' | 'none',
+    triggers: object[],
+  ): Promise<void> {
+    history.replaceState(null, '', hash);
+    runtimeOverride.remote = false;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        const answer =
+          pathname === '/v1/slack'
+            ? {
+                state,
+                problem: null,
+                sharedWithAnother: false,
+                workspace: null,
+                botName: null,
+                owner: null,
+                code: null,
+                createAppUrl: '',
+              }
+            : pathname === '/v1/triggers'
+              ? { triggers }
+              : null;
+        return answer === null
+          ? Promise.reject(new Error('not in this spec'))
+          : Promise.resolve(Response.json(answer));
+      }),
+    );
+    await act(async () => root.render(<App />));
+    await flush();
+  }
+
+  afterEach(() => {
+    runtimeOverride.remote = null;
+    vi.unstubAllGlobals();
+  });
+
+  for (const [when, state, triggers] of [
+    ['before Slack is connected', 'none', []],
+    [
+      'while only another team starts from Slack',
+      'connected',
+      [{ id: 't1', team: CREW_A, runs: CREW_A, enabled: true }],
+    ],
+  ] as const) {
+    it(`leads back to the team it was opened from ${when}`, async () => {
+      await launch('#/teams', state, [...triggers]);
+      await press('show a team');
+      await press('integrations from a team');
+      expect(location.hash).toBe('#/settings/integrations');
+      await waitUntil(
+        () =>
+          container.querySelector('[data-setting-id~="integrations.slack"]') !==
+          null,
+      );
+      await press('Back to the team');
+      expect(location.hash).toBe('#/teams');
+      expect(
+        container.querySelector('[data-slot="teams-open-request"]')
+          ?.textContent,
+      ).toBe('');
+    });
+  }
+
+  it('opens the library, never the team left open there, when no team led to it', async () => {
+    await launch('#/teams', 'connected', []);
+    const home = (): string | null | undefined =>
+      container.querySelector('[data-slot="teams-home-signal"]')?.textContent;
+    await waitUntil(() => home() !== undefined);
+    const before = Number(home());
+    await press('Settings');
+    await act(async () => {
+      location.hash = '#/settings/integrations';
+    });
+    await flush();
+    await press('Open Teams');
+    expect(location.hash).toBe('#/teams');
+    expect(home()).toBe(String(before + 1));
   });
 });
 

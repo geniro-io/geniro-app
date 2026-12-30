@@ -18,7 +18,7 @@ import { Switch } from '../components/ui/switch';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import type { ProjectRef } from '../projects/use-projects';
-import { SLACK_STATE } from '../slack/slack-connection';
+import { NOTHING_STARTS, SLACK_STATE } from '../slack/slack-connection';
 import { ProjectDot } from './project-mark';
 import { TriggerEditor } from './trigger-editor';
 import { type TeamTriggersReading, triggersOf } from './use-team-triggers';
@@ -37,6 +37,9 @@ export function triggersValue(
   }
   if (status.data.state === SlackState.Failed) {
     return <StatusDot tone="warn" word="Slack is not connected" />;
+  }
+  if (status.data.state === SlackState.Offline) {
+    return <StatusDot tone="warn" word="Slack is reconnecting" />;
   }
   const on = own.filter(({ enabled }) => enabled);
   if (on.some(({ problem }) => problem !== null)) {
@@ -98,6 +101,14 @@ export function TeamTriggers({
     own !== null &&
     own.length > 0 &&
     own.every(({ problem }) => problem !== null);
+  const whereItGoes =
+    status.data?.state === SlackState.Connected
+      ? startsNothing
+        ? undefined
+        : `What you write there goes to ${leadName ?? teamName}, like any first message.`
+      : own !== null && own.length > 0
+        ? `${NOTHING_STARTS}.`
+        : undefined;
   const projectNameOf = ({ projectId }: Trigger): string =>
     projects.find(({ id }) => id === projectId)?.name ?? 'A deleted project';
 
@@ -133,11 +144,7 @@ export function TeamTriggers({
                   word={connectionWord(status.data)}
                 />
               ),
-              ...(startsNothing
-                ? {}
-                : {
-                    description: `What you write there goes to ${leadName ?? teamName}, like any first message.`,
-                  }),
+              description: whereItGoes,
             })}
         actions={
           connected && own !== null && own.length > 0 ? (

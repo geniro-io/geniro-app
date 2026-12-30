@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { HOST_NAME_META } from '../../shared/machines';
 import {
   REMOTE_CSRF_HEADER,
   REMOTE_ROUTE_PAIR,
@@ -217,6 +218,36 @@ describe('submitPairing', () => {
     const result = await submitPairing({ code: '123456' });
     expect(result.ok).toBe(false);
     expect((result as { message: string }).message.length).toBeGreaterThan(0);
+  });
+});
+
+describe('a refusal of a server’s own gateway', () => {
+  it('names the server where it says the Mac', async () => {
+    const meta = document.createElement('meta');
+    meta.name = HOST_NAME_META;
+    meta.content = 'build-box';
+    document.head.append(meta);
+    vi.resetModules();
+    onTestFinished(() => {
+      meta.remove();
+      vi.resetModules();
+      vi.unstubAllGlobals();
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(401, {
+          message: 'Wrong or old number. Type the one on the Mac.',
+        }),
+      ),
+    );
+    const onServer = await import('./remote-session');
+
+    await expect(
+      onServer.submitPairing({ code: '000000' }),
+    ).resolves.toMatchObject({
+      message: 'Wrong or old number. Type the one on build-box.',
+    });
   });
 });
 

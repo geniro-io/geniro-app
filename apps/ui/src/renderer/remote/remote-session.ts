@@ -10,7 +10,8 @@ import {
   type RemoteSessionState,
 } from '../../shared/remote';
 import { setTwelveHourClock } from '../clock';
-import { hostText } from './host-name';
+// Under a name of its own: the build adds an import called hostText to this file.
+import { hostText as namingHost } from './host-name';
 
 /**
  * Is this browser allowed in?
@@ -195,7 +196,7 @@ export async function submitPairing(
       .catch(() => null)) as Partial<PairingRefusal> | null;
     return {
       ok: false,
-      message: hostText(body?.message ?? PAIRING_TRANSPORT_FAILURE_MESSAGE),
+      message: namingHost(body?.message ?? PAIRING_TRANSPORT_FAILURE_MESSAGE),
       retryAfterMs: body?.retryAfterMs,
     };
   } catch {
@@ -224,7 +225,7 @@ export async function answerSameDevice(
     return {
       ok: false,
       final: response.status < 500,
-      message: hostText(body?.message ?? 'Your Mac did not take the answer.'),
+      message: namingHost(body?.message ?? 'Your Mac did not take the answer.'),
     };
   } catch {
     return {

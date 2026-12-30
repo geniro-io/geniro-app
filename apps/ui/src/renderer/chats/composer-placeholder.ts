@@ -1,6 +1,7 @@
 /**
  * The open chat's composer placeholder. A phone gets the short form: its
- * field is 16px, and a placeholder longer than one line wraps under itself.
+ * field is 16px and narrow beside the ring, Send or Queue and Stop, and a
+ * placeholder longer than one line wraps under itself.
  */
 export function followUpPlaceholder({
   archived,
@@ -20,7 +21,7 @@ export function followUpPlaceholder({
   }
   if (working) {
     if (narrow) {
-      return 'Your message will queue…';
+      return 'Queue a message…';
     }
     return team
       ? 'The team is working — your message will queue…'
@@ -38,7 +39,7 @@ export function questionWaitingPlaceholder(
   approval = false,
 ): string {
   if (narrow) {
-    return 'Goes after your answer…';
+    return 'After your answer…';
   }
   return approval
     ? 'Write a message — it goes after you allow it or not…'

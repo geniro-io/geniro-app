@@ -296,7 +296,7 @@ const SAVE_REASON_BY_CODE = new Map<string, string>([
  */
 export function describeSaveFailure(err: unknown, what: string): string {
   const reason = saveFailureReason(err).replace(/[.!?]+$/, '');
-  return `Couldn’t save ${what} — ${reason}. Your edits are kept; press Retry to try again.`;
+  return `Couldn’t save ${what} — ${reason}. Your edits are kept; try again.`;
 }
 
 function saveFailureReason(err: unknown): string {

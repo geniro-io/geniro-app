@@ -22,6 +22,7 @@ import { plural } from '../plural';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import { CallsPauseCard } from './calls-pause-card';
 import { UnifiedDiff } from './diff-view';
+import { MarkdownContent } from './markdown-content';
 import { QueuedMessagesContext } from './queued-messages-context';
 import {
   type CardFold,
@@ -485,9 +486,10 @@ function LibraryTeamCard({
               )}
             </div>
             {team.description?.trim() ? (
-              <p className="m-0 text-[12.5px] break-words text-muted-foreground max-sm:text-[13.5px]">
-                {team.description}
-              </p>
+              <MarkdownContent
+                content={team.description}
+                className="text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13.5px]"
+              />
             ) : null}
             <ChangeLines lines={lineChanges} />
           </div>

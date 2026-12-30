@@ -261,13 +261,14 @@ return JSON.stringify([card, told, page]);`;
     `@@ execute ${JSON.stringify({ description: 'Use what the Mac has', code })}`,
   );
   await until('the card on the board of the Mac', async () =>
-    JSON.stringify((await mac.ask('GET', '/v1/tasks')).body).includes(
-      'Paint the shelf',
+    (await mac.ask('GET', `/v1/tasks?projectId=${shelf.body.id}`)).body.some(
+      ({ title }) => title === 'Paint the shelf',
     ),
   );
-  await until('the neighbour to have the message', async () =>
-    JSON.stringify(await rowsHere(neighbour.body.id)).includes(
-      'The shelf is painted',
+  await until('the message to wait for the neighbour to begin', async () =>
+    (await rowsHere(id)).some(
+      ({ payload: { threadMessageSent: sent } }) =>
+        sent?.toRunId === neighbour.body.id && sent.outcome === 'waiting',
     ),
   );
   await until('the page it opened', () =>
@@ -277,15 +278,16 @@ return JSON.stringify([card, told, page]);`;
   );
   await settled(id);
   await same();
-  const onServer = askerOf(there);
-  assert.ok(
-    !JSON.stringify(
-      await onServer({ method: 'GET', path: '/v1/tasks' }),
-    ).includes('Paint the shelf'),
+  assert.equal(
+    await there(
+      'sqlite3 -readonly ~/.local/share/geniro/geniro.db "select count(*) from tasks"',
+    ),
+    '0',
     'the card is on the board of the server',
   );
 
   step('a chat begun in the window of the server is in the list here too');
+  const onServer = askerOf(there);
   const own = await onServer({
     method: 'POST',
     path: '/v1/chats',

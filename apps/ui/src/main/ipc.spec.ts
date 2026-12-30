@@ -1245,7 +1245,7 @@ describe('registerIpc remote-access channels', () => {
 
     beforeEach(() => {
       work = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-guest-')));
-      for (const name of ['shop', 'private']) {
+      for (const name of ['shop', 'sent', 'saved', 'private']) {
         mkdirSync(join(work, name));
         writeFileSync(join(work, name, '.env'), 'KEY=synthetic');
       }
@@ -1253,9 +1253,19 @@ describe('registerIpc remote-access channels', () => {
         'fetch',
         vi.fn(async (input: string) =>
           Response.json(
-            new URL(input).pathname === '/v1/projects'
-              ? [{ folder: join(work, 'shop') }]
-              : [],
+            {
+              '/v1/projects': [{ folder: join(work, 'saved') }],
+              '/v1/chats': [
+                { id: 'a', createdAt: '', cwd: join(work, 'shop') },
+                {
+                  id: 'b',
+                  createdAt: '',
+                  cwd: join(work, 'private'),
+                  location: 'machine:dev',
+                  machine: { folder: join(work, 'sent') },
+                },
+              ],
+            }[new URL(input).pathname] ?? [],
           ),
         ),
       );
@@ -1274,25 +1284,43 @@ describe('registerIpc remote-access channels', () => {
       };
     });
 
-    it('are named to a paired phone only where Geniro works', async () => {
-      await expect(
-        asked(IPC.getMachineFiles, join(work, 'private')),
-      ).rejects.toThrow('does not work in that folder');
-      expect(await asked(IPC.getMachineFiles, join(work, 'shop'))).toEqual({
-        files: ['.env'],
-        allowed: null,
+    it.each(['shop', 'sent'])(
+      'are named to a paired phone where a chat was started, here or for a server (%s)',
+      async (name) => {
+        expect(await asked(IPC.getMachineFiles, join(work, name))).toEqual({
+          files: ['.env'],
+          allowed: null,
+        });
+      },
+    );
+
+    it.each([
+      ['a project was saved with, which a phone can do', 'saved'],
+      ['only a server’s chat has at the same path there', 'private'],
+    ])('stay unnamed to a paired phone in a folder %s', async (_why, name) => {
+      mocks.readSettings.mockReturnValue({
+        ...mocks.settings,
+        projectFolder: join(work, name),
+        recentFolders: [join(work, name)],
       });
+      for (const [channel, ...more] of [
+        [IPC.getMachineFiles],
+        [IPC.allowMachineFiles, true],
+      ] as const) {
+        await expect(asked(channel, join(work, name), ...more)).rejects.toThrow(
+          'No chat of Geniro works in that folder',
+        );
+      }
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+    });
+
+    it('are named to the Mac’s own window in any folder', async () => {
       expect(
         await handler(IPC.getMachineFiles)({}, join(work, 'private')),
       ).toEqual({ files: ['.env'], allowed: null });
     });
 
-    it('take a paired phone’s answer for a folder Geniro works in, or for a project answered before', async () => {
-      await expect(
-        asked(IPC.allowMachineFiles, join(work, 'private'), true),
-      ).rejects.toThrow('does not work in that folder');
-      expect(mocks.updateSettings).not.toHaveBeenCalled();
-
+    it('take a paired phone’s answer for a folder with a chat, or for a project answered before', async () => {
       await asked(IPC.allowMachineFiles, join(work, 'shop'), true);
       expect(mocks.updateSettings).toHaveBeenLastCalledWith({
         machineFiles: { [join(work, 'shop')]: true },
@@ -1308,9 +1336,9 @@ describe('registerIpc remote-access channels', () => {
       });
     });
 
-    it('are named in a folder picked on the Mac, which a phone cannot add to by itself', async () => {
+    it('let a phone pick a folder of a project or a chat for new chats, and no other', async () => {
       for (const patch of [
-        { recentFolders: [join(work, 'shop'), join(work, 'private')] },
+        { recentFolders: [join(work, 'saved'), join(work, 'private')] },
         { projectFolder: join(work, 'private') },
       ]) {
         await expect(asked(IPC.updateSettings, patch)).rejects.toThrow(
@@ -1318,18 +1346,9 @@ describe('registerIpc remote-access channels', () => {
         );
       }
       expect(mocks.updateSettings).not.toHaveBeenCalled();
-      const known = { projectFolder: join(work, 'shop') };
+      const known = { projectFolder: join(work, 'saved') };
       await asked(IPC.updateSettings, known);
       expect(mocks.updateSettings).toHaveBeenLastCalledWith(known);
-
-      mocks.readSettings.mockReturnValue({
-        ...mocks.settings,
-        recentFolders: [join(work, 'private')],
-      });
-      expect(await asked(IPC.getMachineFiles, join(work, 'private'))).toEqual({
-        files: ['.env'],
-        allowed: null,
-      });
     });
 
     it('stay unnamed to a paired phone while the daemon cannot say where it works', async () => {

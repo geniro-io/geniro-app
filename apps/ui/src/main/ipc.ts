@@ -184,7 +184,7 @@ import { isGuestAsking } from './remote/remote-caller';
 import { isExecutable } from './resolve-binary';
 import { resolveFolder } from './resolve-folder';
 import { revealPath } from './reveal-path';
-import { readFoldersInUse } from './run-folders';
+import { isThreadFolder, readFoldersInUse } from './run-folders';
 import { saveArtifact } from './save-artifact';
 import { saveChatExport } from './save-chat-export';
 import { saveKnowledgeExport } from './save-knowledge-export';
@@ -724,8 +724,21 @@ export function registerIpc({
   };
   const runningDaemon = async () =>
     supervisor.getHandle() ?? (await supervisor.start());
-  /** A folder picked on this computer, or one the daemon has a project or a chat in. */
-  const assertGuestMayName = async (folder: string): Promise<void> => {
+  // A phone can save any path as a project's folder, so only a chat there opens it to a phone.
+  const assertGuestMayRead = async (folder: string): Promise<void> => {
+    if (!isGuestAsking()) {
+      return;
+    }
+    const held = await isThreadFolder(await runningDaemon(), folder);
+    if (held === null) {
+      throw new Error(SERVICE_UNREACHABLE);
+    }
+    if (!held) {
+      throw new Error('No chat of Geniro works in that folder');
+    }
+  };
+  /** A folder picked on this computer, or one the daemon has a project or a chat in. It opens nothing. */
+  const assertGuestMayPick = async (folder: string): Promise<void> => {
     if (!isGuestAsking()) {
       return;
     }
@@ -748,12 +761,11 @@ export function registerIpc({
     ): IpcChannelHandler =>
     async (_event, patch: unknown) => {
       const parsed = schema.parse(patch);
-      // Else a phone would write itself a way into any folder.
       for (const folder of [
         parsed.projectFolder ?? [],
         parsed.recentFolders ?? [],
       ].flat()) {
-        await assertGuestMayName(folder);
+        await assertGuestMayPick(folder);
       }
       assertNewCliPathsRun(parsed.cliPaths ?? {});
       const practiceFolder = parsed.practice?.sample?.folder;
@@ -1610,7 +1622,7 @@ export function registerIpc({
   );
   handle(IPC.getMachineFiles, ALLOW_REMOTELY, async (_event, dir: unknown) => {
     const named = gitDirSchema.parse(dir);
-    await assertGuestMayName(named);
+    await assertGuestMayRead(named);
     const folder = await codeFolderOf(named);
     return {
       files: (await localFilesOf(folder)).files,
@@ -1624,7 +1636,7 @@ export function registerIpc({
       const answer = z.boolean().nullable().parse(allowed);
       let project = gitDirSchema.parse(dir);
       if (readSettings().machineFiles[project] === undefined) {
-        await assertGuestMayName(project);
+        await assertGuestMayRead(project);
         project = projectRootOf(await codeFolderOf(project));
       }
       const answers = Object.entries(readSettings().machineFiles).filter(

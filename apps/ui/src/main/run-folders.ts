@@ -6,14 +6,18 @@ const PAGE = 1000;
 interface ListedRun {
   id: string;
   createdAt: string;
-  cwd: string | null;
+  /** Its folder on this computer; null where that is not known. */
+  folder: string | null;
 }
 
 function listedRun(value: unknown): ListedRun | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
-  const { id, createdAt, cwd } = value as Record<string, unknown>;
+  const { id, createdAt, cwd, location, machine } = value as Record<
+    string,
+    unknown
+  >;
   if (
     typeof id !== 'string' ||
     typeof createdAt !== 'string' ||
@@ -21,7 +25,17 @@ function listedRun(value: unknown): ListedRun | null {
   ) {
     return null;
   }
-  return { id, createdAt, cwd };
+  return {
+    id,
+    createdAt,
+    folder: typeof location === 'string' ? startedFrom(machine) : cwd,
+  };
+}
+
+/** The folder here that a chat of another machine was started from: its `cwd` is a path of that machine. */
+function startedFrom(machine: unknown): string | null {
+  const folder = (machine as { folder?: unknown } | null | undefined)?.folder;
+  return typeof folder === 'string' ? folder : null;
 }
 
 async function everyRunOf(
@@ -74,7 +88,7 @@ async function everyRunOf(
  * and system ones included — or null when it could not answer in full, which
  * a caller deciding whether a folder is free reads as "in use".
  *
- * TWIN PARSER: `RunDto` (`cwd`, `createdAt`, `id`) and the paging of
+ * TWIN PARSER: `RunDto` (`cwd`, `location`, `machine`, `createdAt`, `id`) and the paging of
  * `ListChatsQueryDto` in `apps/daemon/src/v1/agents/dto/chat.dto.ts`.
  */
 export async function readRunFolders(
@@ -97,8 +111,8 @@ export async function readRunFolders(
       return null;
     }
     return [...chats, ...teamRuns]
-      .map((run) => run.cwd)
-      .filter((cwd): cwd is string => cwd !== null);
+      .map((run) => run.folder)
+      .filter((folder): folder is string => folder !== null);
   } catch {
     return null;
   }
@@ -157,4 +171,18 @@ export async function readFoldersInUse(
     readProjectFolders(handle, fetchFrom, timeoutMs),
   ]);
   return runs === null || projects === null ? null : [...runs, ...projects];
+}
+
+/**
+ * Whether a thread or a team run was started in exactly `folder`, or null when
+ * the daemon could not say.
+ */
+export async function isThreadFolder(
+  handle: DaemonHandle,
+  folder: string,
+  fetchFrom: typeof fetch = fetch,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<boolean | null> {
+  const runs = await readRunFolders(handle, fetchFrom, timeoutMs);
+  return runs === null ? null : runs.includes(folder);
 }

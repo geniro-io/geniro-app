@@ -10594,6 +10594,12 @@ export interface GithubAccount {
      * @type {boolean}
      * @memberof GithubAccount
      */
+    inFile: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof GithubAccount
+     */
     workflowScope: boolean | null;
 }
 

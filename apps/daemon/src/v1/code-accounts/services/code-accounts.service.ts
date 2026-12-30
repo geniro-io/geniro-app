@@ -91,7 +91,7 @@ export class CodeAccountsService {
   async resolve(
     target: ResolveCodeAccounts,
   ): Promise<ResolvedCodeAccounts['accounts']> {
-    const logins =
+    const logins: (string | null | typeof LOGIN_UNKNOWN)[] =
       target.kind === 'folder'
         ? [await this.chosen.loginOfFolder(target.folder, target)]
         : await Promise.all(

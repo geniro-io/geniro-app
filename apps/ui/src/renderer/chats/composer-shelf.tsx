@@ -433,14 +433,14 @@ const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
 
 /** How big the chat's changes are: their lines, or the files alone where not every line is counted. */
 export function ChangesFigures({
-  reading: { summary, partial, settled },
+  reading: { summary, partial, merged },
 }: {
   reading: ChangesReading;
 }): React.JSX.Element | null {
-  if (summary === null || (summary.files === 0 && settled !== null)) {
-    return settled === null ? null : (
+  if (summary === null || (summary.files === 0 && merged !== null)) {
+    return merged === null ? null : (
       <span className="shrink-0 text-muted-foreground tabular-nums">
-        {settled}
+        {merged}
       </span>
     );
   }
@@ -494,7 +494,7 @@ export function FolderChangesChip({
   if (
     reading === null ||
     (note === null &&
-      reading.settled === null &&
+      reading.merged === null &&
       (figures === null || figures.files === 0))
   ) {
     return null;
@@ -537,8 +537,11 @@ function changesSentence(
   reading: ChangesReading,
 ): string {
   const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
-  if (reading.settled !== null && (figures === null || figures.files === 0)) {
-    return 'Nothing changed outside this chat’s pull requests that are over';
+  if (figures === null && reading.pullRequests === 0 && floor) {
+    return 'This chat’s changes are not counted';
+  }
+  if (reading.merged !== null && (figures === null || figures.files === 0)) {
+    return `Nothing changed outside this chat’s merged ${reading.noun}s`;
   }
   if (figures === null) {
     return `The changes of this chat’s ${requests} are not counted`;
@@ -553,9 +556,7 @@ function changesSentence(
           : `in this chat’s ${reading.pullRequests} ${requests}`;
     return `${floor ? 'At least ' : ''}${count} changed ${where}`;
   }
-  return floor
-    ? `More than ${figures.files} files changed since this chat started, and the line counts cover only those`
-    : `${count} changed since this chat started`;
+  return `${floor ? 'At least ' : ''}${count} changed since this chat started`;
 }
 
 function linesPhrase(

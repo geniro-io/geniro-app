@@ -537,7 +537,7 @@ export function ChatDialogs({
           unavailableReason={chatChanges.unavailableReason}
           movedOffStart={chatChanges.movedOffStart}
           upstreamBase={chatChanges.upstreamBase}
-          error={chatChanges.error}
+          error={chatChanges.error ?? chatChanges.incomplete}
           loading={chatChanges.loading}
           onRefresh={readChangesNow}
           onClose={closeChatChanges}

@@ -9,7 +9,6 @@ import type {
   ChangesPullRequest,
   ChangesTotals,
   ChangeText,
-  ChangeTextRequest,
   GitChange,
   GitChanges,
   GitUpstreamBase,
@@ -51,7 +50,7 @@ const DIFF_MAX_BYTES = 8 * 1024 * 1024;
 /** How many files a host's pull request lists. */
 export const MAX_CHANGES = 500;
 
-/** How many files a folder lists: past it the figures are a floor. */
+/** How many files a folder lists; the rest are only counted. */
 export const MAX_FOLDER_CHANGES = 5_000;
 
 /**
@@ -201,7 +200,8 @@ export async function openRepository(
 
 /**
  * The LINKED worktrees of the repository `dir` belongs to, other than `dir`'s
- * own, as git prints them — their resolved real path. Empty on any failure.
+ * own, as git prints them — their resolved real path. Empty for a folder that
+ * is gone or is no repository, null when git gave no answer.
  *
  * These are only CANDIDATES for a thread's changes: a repository's worktrees
  * belong to every thread and session that ever made one, and which of them a
@@ -223,15 +223,18 @@ export async function openRepository(
 export async function readLinkedWorktrees(
   dir: string,
   { createdAfterMs, tasksRoot }: WorktreeFilter = {},
-): Promise<string[]> {
+): Promise<string[] | null> {
   const repository = await openRepository(dir);
-  if (repository === 'unsafe' || repository === 'not-repo') {
-    return [];
+  if (typeof repository === 'string') {
+    return repository === 'unsafe' && (await exists(dir)) ? null : [];
   }
   const entries = await readWorktreeEntries((args) =>
     git(dir, args, repository.config),
   );
-  const listed = (entries ?? [])
+  if (entries === null) {
+    return null;
+  }
+  const listed = entries
     // git lists the main checkout first — or the bare repository, when the
     // worktrees hang off one.
     .slice(1)
@@ -471,24 +474,35 @@ async function folderPullRequest(
 }
 
 /** One of the thread's folders, as `git worktree list` names where it stands. */
-interface ThreadFolder {
+export interface ThreadFolder {
   path: string;
   head: string | null;
   branch: string | null;
 }
 
-async function threadFolders(
+/**
+ * Where each of a thread's folders stands, its own first; null when git gave no
+ * answer. A folder that is gone from the disk stands nowhere: what it held is
+ * represented by nothing.
+ */
+export async function readThreadFolders(
   dir: string,
   paths: readonly string[],
-  config: readonly string[],
-): Promise<ThreadFolder[]> {
+): Promise<ThreadFolder[] | null> {
   if (paths.length < 2) {
     return [];
   }
-  const entries =
-    (await readWorktreeEntries((args) => git(dir, args, config))) ?? [];
+  const repository = await openRepository(dir);
+  if (typeof repository === 'string') {
+    return null;
+  }
+  const { config } = repository;
+  const entries = await readWorktreeEntries((args) => git(dir, args, config));
+  if (entries === null) {
+    return null;
+  }
   const entryAt = (path: string): WorktreeEntry | undefined =>
-    entries.find((entry) => entry.path === path);
+    entries.find((entry) => entry.path === path && !entry.prunable);
   return Promise.all(
     paths.map(async (path) => {
       // The thread's own folder may lie inside its checkout or behind a link.
@@ -552,6 +566,10 @@ interface CountedCommit {
  * the thread, merged ones too, the folders pull requests are read from, and the
  * folders read before it. The thread's own folder is passed over once it left
  * the start, since only what is uncommitted there is counted.
+ *
+ * A pull request that is over holds what its host says it ended at and nothing
+ * pushed to its branch since; the fetched branch stands in only while that
+ * commit is not in this repository.
  */
 async function countedElsewhere(
   dir: string,
@@ -563,16 +581,10 @@ async function countedElsewhere(
   const heads = pullRequests.flatMap(({ headRefOid, headRefName }) =>
     headRefOid === undefined ? [] : [{ sha: headRefOid, ref: headRefName }],
   );
-  const remotes = new Map(
-    pullRequests.map(({ headRefName }) => [
-      `refs/remotes/origin/${headRefName}`,
-      headRefName,
-    ]),
-  );
-  const [known, fetched] = await Promise.all([
+  const known =
     heads.length === 0
       ? null
-      : git(
+      : await git(
           dir,
           [
             'rev-list',
@@ -581,10 +593,25 @@ async function countedElsewhere(
             ...heads.map((head) => head.sha),
           ],
           config,
-        ),
+        );
+  const present = new Set(known?.split('\n') ?? []);
+  const counted = heads.filter((head) => present.has(head.sha));
+  const remotes = new Map(
+    pullRequests
+      .filter(({ state, headRefOid }) =>
+        (state ?? 'open') === 'open'
+          ? true
+          : headRefOid !== undefined && !present.has(headRefOid),
+      )
+      .map(({ headRefName }) => [
+        `refs/remotes/origin/${headRefName}`,
+        headRefName,
+      ]),
+  );
+  const fetched =
     remotes.size === 0
       ? null
-      : git(
+      : await git(
           dir,
           [
             'for-each-ref',
@@ -592,10 +619,7 @@ async function countedElsewhere(
             ...remotes.keys(),
           ],
           config,
-        ),
-  ]);
-  const present = new Set(known?.split('\n') ?? []);
-  const counted = heads.filter((head) => present.has(head.sha));
+        );
   for (const line of fetched?.split('\n') ?? []) {
     const ref = remotes.get(line.slice(line.indexOf(' ') + 1));
     if (ref !== undefined) {
@@ -802,8 +826,9 @@ async function baseSharedWith(
  * When it does not descend from `sha` (cut from `origin/main` while the chat sat
  * on unpushed commits) it is measured from where the two histories meet, not
  * reduced to what is uncommitted. `pullRequests` are the thread's; see
- * `upstreamBaseSince`. `folders` are all of the thread's folders, its own first,
- * so that a commit several of them hold is counted in one ({@link countedElsewhere}).
+ * `upstreamBaseSince`. `folders` are all of the thread's folders, its own first
+ * ({@link readThreadFolders}), so that a commit several of them hold is counted in
+ * one ({@link countedElsewhere}).
  *
  * The files come without their text, which {@link readChangeTexts} gives for the
  * ones drawn. At most {@link FOLDER_READS_AT_ONCE} folders are read at once,
@@ -815,7 +840,7 @@ export function readChangesSince(
   sha: string,
   workFolder = false,
   pullRequests: readonly ChangesPullRequest[] = [],
-  folders: readonly string[] = [],
+  folders: readonly ThreadFolder[] = [],
 ): Promise<GitChanges> {
   return folderReads(() =>
     readChanges(dir, sha, workFolder, pullRequests, folders),
@@ -841,7 +866,7 @@ async function folderBase(
   sha: string,
   workFolder: boolean,
   pullRequests: readonly ChangesPullRequest[],
-  folders: readonly string[],
+  folders: readonly ThreadFolder[],
   config: readonly string[],
 ): Promise<FolderBase | { unavailableReason: string; failed?: true }> {
   // Asked BEFORE the diff, because the sentence differs and the difference
@@ -881,18 +906,17 @@ async function folderBase(
   const own = pullRequests.filter(
     ({ repository }) => repository.toLowerCase() === origin,
   );
-  const [on, held] = await Promise.all([
-    folderPullRequest(dir, own, config),
-    threadFolders(dir, folders, config),
-  ]);
+  const on = await folderPullRequest(dir, own, config);
   const pullRequest =
-    on !== null && (await holdsPullRequest(dir, on, held, config)) ? on : null;
+    on !== null && (await holdsPullRequest(dir, on, folders, config))
+      ? on
+      : null;
   const upstreamBase =
     pullRequest === null
       ? await sharedBaseSince(
           dir,
           start,
-          await countedElsewhere(dir, sha, own, held, config),
+          await countedElsewhere(dir, sha, own, folders, config),
           config,
         )
       : await upstreamBaseSince(dir, start, config, pullRequest);
@@ -923,7 +947,7 @@ async function readChanges(
   sha: string,
   workFolder: boolean,
   pullRequests: readonly ChangesPullRequest[],
-  folders: readonly string[],
+  folders: readonly ThreadFolder[],
 ): Promise<GitChanges> {
   const unreadable = (
     why: Pick<GitChanges, 'unavailableReason' | 'failed'>,
@@ -985,6 +1009,7 @@ async function readChanges(
       oldPath,
       added: figures?.added ?? null,
       removed: figures?.removed ?? null,
+      ...(figures !== null && figures.added === null ? { binary: true } : {}),
       hash: figures?.hash ?? null,
       lines: figures?.lines ?? 0,
     }));
@@ -1001,7 +1026,8 @@ async function readChanges(
     countUntrackedLines(root, untracked, UNTRACKED_COUNT_LIMITS),
   ]);
   for (const [index, path] of untracked.entries()) {
-    const added = lineCounts[index] ?? null;
+    const count = lineCounts[index] ?? null;
+    const added = typeof count === 'number' ? count : null;
     const text = texts[index] ?? null;
     listed.push({
       path,
@@ -1009,6 +1035,7 @@ async function readChanges(
       oldPath: null,
       added,
       removed: added === null ? null : 0,
+      ...(count === 'binary' ? { binary: true } : {}),
       hash: text === null ? null : textHash(text),
       lines: added ?? 0,
     });
@@ -1025,6 +1052,9 @@ async function readChanges(
       }),
     ),
     truncated: listed.length > MAX_FOLDER_CHANGES,
+    ...(listed.length > MAX_FOLDER_CHANGES
+      ? { rest: countChanges(listed.slice(MAX_FOLDER_CHANGES)) }
+      : {}),
     unavailableReason: null,
     movedOffStart,
     upstreamBase,
@@ -1039,6 +1069,20 @@ async function readChanges(
   };
 }
 
+/** The files past the list, whose lines are known only when every one's are. */
+function countChanges(
+  files: readonly Pick<GitChange, 'added' | 'removed' | 'binary'>[],
+): NonNullable<GitChanges['rest']> {
+  const measured = files.every(
+    ({ added, binary }) => added !== null || binary === true,
+  );
+  const sum = (lines: 'added' | 'removed'): number | null =>
+    measured
+      ? files.reduce((total, file) => total + (file[lines] ?? 0), 0)
+      : null;
+  return { files: files.length, added: sum('added'), removed: sum('removed') };
+}
+
 async function exists(path: string): Promise<boolean> {
   return lstat(path).then(
     () => true,
@@ -1046,15 +1090,24 @@ async function exists(path: string): Promise<boolean> {
   );
 }
 
-/** What tells a file whose text was not read apart from itself changed: its size and time. */
+/** What tells a file whose text was not read apart from itself changed or replaced. */
 async function fileStamp(path: string): Promise<string> {
   try {
-    const { size, mtimeMs } = await lstat(path);
-    return `${size}:${mtimeMs}`;
+    const { size, mtimeMs, ctimeMs, ino } = await lstat(path);
+    return `${size}:${mtimeMs}:${ctimeMs}:${ino}`;
   } catch {
     return '';
   }
 }
+
+const newFileArgs = (path: string): string[] => [
+  'diff',
+  ...SAFE_DIFF,
+  '--no-index',
+  '--',
+  '/dev/null',
+  path,
+];
 
 /**
  * A new file as an addition. `--no-index` against the empty device renders it
@@ -1065,61 +1118,195 @@ async function untrackedText(
   path: string,
   config: readonly string[],
 ): Promise<string | null> {
-  return boundedDiff(
-    await git(
-      root,
-      ['diff', ...SAFE_DIFF, '--no-index', '--', '/dev/null', path],
-      config,
-      true,
-    ),
-  );
+  return boundedDiff(await git(root, newFileArgs(path), config, true));
 }
 
+/** How much text one answer carries; what does not fit is asked for again. */
+const TEXTS_ANSWER_MAX_BYTES = 2 * 1024 * 1024;
+
+/** The longest text of one file that is shown. */
+const FILE_TEXT_MAX_BYTES = 512 * 1024;
+
+/** How long one answer may take; the files not reached by then are asked for again. */
+const TEXTS_ANSWER_MS = 15_000;
+
+const TEXT_READS_AT_ONCE = 2;
+const NEW_FILE_TEXTS_AT_ONCE = 4;
+
+const textReads = createLimit(TEXT_READS_AT_ONCE);
+
+/** A listed file whose text is asked for, with the `hash` its list gave it. */
+export type ListedFile = Pick<GitChange, 'path' | 'oldPath' | 'status'> & {
+  hash: string;
+};
+
+/** What bounds one answer of {@link readChangeTexts}; a spec passes smaller ones. */
+export interface TextLimits {
+  answerBytes: number;
+  fileBytes: number;
+  answerMs: number;
+}
+
+const TEXT_LIMITS: TextLimits = {
+  answerBytes: TEXTS_ANSWER_MAX_BYTES,
+  fileBytes: FILE_TEXT_MAX_BYTES,
+  answerMs: TEXTS_ANSWER_MS,
+};
+
+/** One file's text as git gave it: null is too much to show. */
+type ReadText = { diff: string | null } | { unread: 'failed' | 'later' };
+
 /**
- * The text of some of a folder's listed files, for the ones being drawn. A new
- * file is read only while git lists it as untracked and not ignored: the path
- * comes from the window, a paired phone's included, and names nothing else.
+ * The text of some of a folder's listed files, for the ones being drawn, given
+ * only while it is the text the list was made of: the file is still the one whose
+ * hash was listed, and a new one is still untracked and not ignored once it was
+ * read. One answer is bounded in bytes and time, and says of each file it leaves
+ * out whether it changed, failed or waits for the next answer.
  */
-export async function readChangeTexts({
-  dir,
-  base,
-  files,
-}: ChangeTextRequest): Promise<ChangeText[]> {
+export function readChangeTexts(
+  dir: string,
+  base: string,
+  files: readonly ListedFile[],
+  limits: TextLimits = TEXT_LIMITS,
+): Promise<ChangeText[]> {
+  return textReads(() => readTexts(dir, base, files, limits));
+}
+
+async function readTexts(
+  dir: string,
+  base: string,
+  files: readonly ListedFile[],
+  limits: TextLimits,
+): Promise<ChangeText[]> {
   const repository = await openRepository(dir);
   if (typeof repository === 'string') {
     throw new Error(GIT_FAILED);
   }
   const { config, root } = repository;
-  const wanted = files.filter(({ status }) => status !== 'untracked');
-  const fresh = files.flatMap(({ status, path }) =>
-    status === 'untracked' ? [path] : [],
-  );
-  const [tracked, listed] = await Promise.all([
-    wanted.length === 0
-      ? new Map<string, string>()
-      : trackedTexts(dir, base, config, wanted),
-    fresh.length === 0 ? '' : listUntrackedAmong(dir, fresh, config),
+  const deadline = Date.now() + limits.answerMs;
+  const stamps = (): Promise<string[]> =>
+    Promise.all(files.map(({ path }) => fileStamp(join(root, path))));
+  const isNew = ({ status }: ListedFile): boolean => status === 'untracked';
+
+  const before = await stamps();
+  const [tracked, fresh] = await Promise.all([
+    trackedTexts(
+      dir,
+      base,
+      config,
+      files.filter((file) => !isNew(file)),
+      deadline,
+    ),
+    newFileTexts(root, files.filter(isNew), config, deadline),
   ]);
-  const untracked = new Set(listed.split('\0'));
-  return Promise.all(
-    files.map(async ({ status, path }) => ({
-      path,
-      status,
-      diff:
-        status !== 'untracked'
-          ? boundedDiff(tracked.get(path) ?? null)
-          : untracked.has(path)
-            ? await untrackedText(root, path, config)
-            : '',
-    })),
+  const allowed = await stillUntracked(
+    dir,
+    files.filter(isNew).map(({ path }) => path),
+    config,
   );
+  const after = await stamps();
+
+  let carried = 0;
+  return files.map((file, at): ChangeText => {
+    const { path, status, hash } = file;
+    const read = (isNew(file) ? fresh : tracked).get(path) ?? {
+      unread: 'failed',
+    };
+    if ('unread' in read) {
+      return { path, status, unread: read.unread };
+    }
+    if (read.diff === null) {
+      return { path, status, diff: null };
+    }
+    if (isNew(file) && allowed === null) {
+      return { path, status, unread: 'failed' };
+    }
+    const asListed =
+      textHash(read.diff) === hash ||
+      (before[at] === after[at] && textHash(after[at]!) === hash);
+    if (!asListed || (isNew(file) && !allowed!.has(path))) {
+      return { path, status, unread: 'changed' };
+    }
+    const bytes = Buffer.byteLength(read.diff);
+    if (bytes > limits.fileBytes) {
+      return { path, status, diff: null };
+    }
+    if (carried > 0 && carried + bytes > limits.answerBytes) {
+      return { path, status, unread: 'later' };
+    }
+    carried += bytes;
+    return { path, status, diff: read.diff };
+  });
 }
 
-async function listUntrackedAmong(
+/** What git printed, or why it did not: too much, no answer in time, or a refusal. */
+type GitRead = { text: string } | { why: 'overflow' | 'cut-off' | 'refused' };
+
+async function gitText(
+  dir: string,
+  args: readonly string[],
+  deadline: number,
+): Promise<GitRead> {
+  try {
+    const { stdout } = await execFileAsync('git', [...args], {
+      cwd: dir,
+      env: gitReadEnv(),
+      timeout: Math.max(1, deadline - Date.now()),
+      maxBuffer: DIFF_MAX_BYTES,
+    });
+    return { text: stdout };
+  } catch (error) {
+    const { code, stdout } = error as { code?: unknown; stdout?: unknown };
+    if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+      return { why: 'overflow' };
+    }
+    if (code === EXIT_DIFFERENT && typeof stdout === 'string') {
+      return { text: stdout };
+    }
+    return { why: typeof code === 'number' ? 'refused' : 'cut-off' };
+  }
+}
+
+const outOfTime = (deadline: number): boolean => Date.now() >= deadline;
+
+async function newFileTexts(
+  root: string,
+  files: readonly ListedFile[],
+  config: readonly string[],
+  deadline: number,
+): Promise<Map<string, ReadText>> {
+  let given = 0;
+  const texts = await mapLimited(
+    files,
+    NEW_FILE_TEXTS_AT_ONCE,
+    async ({ path }): Promise<ReadText> => {
+      if (outOfTime(deadline)) {
+        return { unread: given > 0 ? 'later' : 'failed' };
+      }
+      const read = await gitText(
+        root,
+        [...config, ...newFileArgs(path)],
+        deadline,
+      );
+      if ('why' in read && read.why === 'cut-off') {
+        return { unread: 'failed' };
+      }
+      given += 1;
+      return { diff: 'text' in read ? boundedDiff(read.text) : null };
+    },
+  );
+  return new Map(files.map(({ path }, at) => [path, texts[at]!]));
+}
+
+/** Which of `paths` git lists as untracked and not ignored now; null when it gave no answer. */
+async function stillUntracked(
   dir: string,
   paths: readonly string[],
   config: readonly string[],
-): Promise<string> {
+): Promise<ReadonlySet<string> | null> {
+  if (paths.length === 0) {
+    return new Set();
+  }
   const listed = await git(
     dir,
     [
@@ -1133,63 +1320,67 @@ async function listUntrackedAmong(
     ],
     config,
   );
-  if (listed === null) {
-    throw new Error(GIT_FAILED);
-  }
-  return listed;
+  return listed === null ? null : new Set(listed.split('\0'));
 }
 
 const literalPath = (path: string): string => `:(top,literal)${path}`;
 
-/** Texts by path; a file whose text alone is too much for one call, or that git refuses, is missing. */
+/**
+ * Texts by path, the files read together and halved only when git will not give
+ * them so: more than one call may return, or a file it refuses to print.
+ */
 async function trackedTexts(
   dir: string,
   base: string,
   config: readonly string[],
-  files: ChangeTextRequest['files'],
-): Promise<Map<string, string>> {
+  files: readonly ListedFile[],
+  deadline: number,
+): Promise<Map<string, ReadText>> {
+  if (files.length === 0) {
+    return new Map();
+  }
+  const all = (text: ReadText): Map<string, ReadText> =>
+    new Map(files.map(({ path }) => [path, text]));
   const paths = files.flatMap(({ path, oldPath }) =>
     oldPath === null ? [path] : [path, oldPath],
   );
-  try {
-    const { stdout } = await execFileAsync(
-      'git',
-      [...config, ...patchArgs(base), '--', ...paths.map(literalPath)],
-      {
-        cwd: dir,
-        env: gitReadEnv(),
-        timeout: DIFF_TIMEOUT_MS,
-        maxBuffer: DIFF_MAX_BYTES,
-      },
+  const read = await gitText(
+    dir,
+    [...config, ...patchArgs(base), '--', ...paths.map(literalPath)],
+    deadline,
+  );
+  if ('text' in read) {
+    const bodies = new Map(
+      parseRawDiff(read.text).map(({ path, body }) => [path, body]),
     );
-    const read = new Map(
-      parseRawDiff(stdout).flatMap(({ path, body }) =>
-        body === null ? [] : [[path, body] as const],
-      ),
+    return new Map(
+      files.map(({ path }) => {
+        const body = bodies.get(path);
+        return [path, { diff: body === undefined ? '' : boundedDiff(body) }];
+      }),
     );
-    return new Map(files.map(({ path }) => [path, read.get(path) ?? '']));
-  } catch (error) {
-    if (timedOut(error)) {
-      throw new Error(GIT_FAILED, { cause: error });
-    }
+  }
+  if (read.why === 'cut-off') {
+    return all({ unread: 'failed' });
   }
   if (files.length === 1) {
-    return new Map();
+    return all({ diff: null });
   }
   const middle = Math.ceil(files.length / 2);
-  return new Map([
-    ...(await trackedTexts(dir, base, config, files.slice(0, middle))),
-    ...(await trackedTexts(dir, base, config, files.slice(middle))),
-  ]);
-}
-
-function timedOut(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'killed' in error &&
-    error.killed === true &&
-    !('code' in error && error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+  const first = await trackedTexts(
+    dir,
+    base,
+    config,
+    files.slice(0, middle),
+    deadline,
   );
+  const rest = files.slice(middle);
+  return new Map([
+    ...first,
+    ...(outOfTime(deadline)
+      ? rest.map(({ path }): [string, ReadText] => [path, { unread: 'later' }])
+      : await trackedTexts(dir, base, config, rest, deadline)),
+  ]);
 }
 
 /**
@@ -1278,10 +1469,11 @@ const UNTRACKED_READ_BUDGET_MS = 5_000;
 
 /**
  * Lines in one untracked file, as `git diff --numstat` would count its addition: every
- * newline, plus a last line with none. Null for a file that is not counted: one git would
- * call binary (a NUL in its first {@link BINARY_PROBE_BYTES}), one past
- * {@link MAX_UNTRACKED_FILE_BYTES}, anything that is not a regular file or a symlink, and
- * anything reached after `deadline`.
+ * newline, plus a last line with none. `binary` for one with no lines to speak of: one git
+ * would call binary (a NUL in its first {@link BINARY_PROBE_BYTES}) and anything that is not
+ * a regular file or a symlink. Null for a file that is not counted: one past
+ * {@link MAX_UNTRACKED_FILE_BYTES}, one that cannot be read, and anything reached after
+ * `deadline`.
  *
  * Read off disk rather than diffed against `/dev/null`: that is a process per file, and a
  * read runs none of the repository's filters. A symlink is one line, its target, which is
@@ -1294,7 +1486,7 @@ async function untrackedLineCount(
   deadline: number,
   maxBytes: number,
   now: () => number,
-): Promise<number | null> {
+): Promise<LineCount> {
   if (now() > deadline) {
     return null;
   }
@@ -1307,7 +1499,10 @@ async function untrackedLineCount(
   if (info.isSymbolicLink()) {
     return 1;
   }
-  if (!info.isFile() || info.size > maxBytes) {
+  if (!info.isFile()) {
+    return 'binary';
+  }
+  if (info.size > maxBytes) {
     return null;
   }
   if (info.size === 0) {
@@ -1343,7 +1538,7 @@ async function untrackedLineCount(
       if (probed < BINARY_PROBE_BYTES) {
         const window = chunk.subarray(0, BINARY_PROBE_BYTES - probed);
         if (window.includes(0)) {
-          return null;
+          return 'binary';
         }
         probed += window.length;
       }
@@ -1363,6 +1558,8 @@ async function untrackedLineCount(
     await handle.close().catch(() => undefined);
   }
 }
+
+type LineCount = number | 'binary' | null;
 
 /** What bounds the line count of a folder's untracked files, for both readers here. */
 export interface UntrackedCountLimits {
@@ -1413,7 +1610,7 @@ async function countUntrackedLines(
   root: string,
   paths: readonly string[],
   limits: UntrackedCountLimits,
-): Promise<(number | null)[]> {
+): Promise<LineCount[]> {
   const now = limits.now ?? Date.now;
   const deadline = now() + limits.untrackedBudgetMs;
   const counted = await mapLimited(
@@ -1504,7 +1701,7 @@ export async function readChangesTotals(
 
   files += untracked.length;
   for (const count of await countUntrackedLines(root, untracked, limits)) {
-    if (count !== null) {
+    if (typeof count === 'number') {
       added += count;
       counted += 1;
     }

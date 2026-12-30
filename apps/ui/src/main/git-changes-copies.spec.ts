@@ -12,7 +12,11 @@ import {
   removeRepoDir,
   runGit,
 } from './__tests__/git-changes-repo';
-import { readChangesSince, readLinkedWorktrees } from './git-changes';
+import {
+  readChangesSince,
+  readLinkedWorktrees,
+  readThreadFolders,
+} from './git-changes';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -65,14 +69,16 @@ function pullRequest(
 /** What each of the thread's folders counts, its own first, as the window reads them. */
 async function counted(
   pullRequests: readonly ChangesPullRequest[] = [],
+  folders?: readonly string[],
 ): Promise<Record<string, string[]>> {
-  const folders = [
+  folders ??= [
     dir,
-    ...(await readLinkedWorktrees(dir, { createdAfterMs: 0 })),
+    ...(await readLinkedWorktrees(dir, { createdAfterMs: 0 }))!,
   ];
+  const standing = (await readThreadFolders(dir, folders))!;
   const read = await Promise.all(
     folders.map((folder, at) =>
-      readChangesSince(folder, start, at > 0, pullRequests, folders),
+      readChangesSince(folder, start, at > 0, pullRequests, standing),
     ),
   );
   return Object.fromEntries(
@@ -133,6 +139,41 @@ describe('readChangesSince — copies of one branch', () => {
     runGit(work, ['fetch', '-q', 'origin']);
     runGit(work, ['merge', '-q', '-m', 'catch up', 'origin/main']);
     expect((await counted(merged)).work).toEqual(['after.ts']);
+  });
+
+  it.each(['merged', 'closed'] as const)(
+    'keeps what was pushed to the branch of a %s pull request after it ended',
+    async (state) => {
+      const work = worktree('work', '-b', 'fix/one', start);
+      const head = commitFileIn(work, 'one.ts', '1\n', 'one');
+      const ended = [pullRequest('fix/one', head, state)];
+      commitFileIn(work, 'after.ts', 'later\n', 'after it ended');
+      runGit(work, ['push', '-q', 'origin', 'fix/one']);
+
+      expect((await counted(ended)).work).toEqual(['after.ts']);
+    },
+  );
+
+  it('counts nothing of a merged pull request whose last commit was made on its host and never fetched', async () => {
+    const work = worktree('work', '-b', 'fix/one', start);
+    commitFileIn(work, 'one.ts', '1\n', 'one');
+    runGit(work, ['push', '-q', 'origin', 'fix/one']);
+
+    expect(
+      (await counted([pullRequest('fix/one', 'd'.repeat(40), 'merged')])).work,
+    ).toEqual([]);
+  });
+
+  it('counts a commit in the copy that is left once the older folder is gone from the disk', async () => {
+    const older = worktree('older', '-b', 'work', start);
+    const tip = commitFileIn(older, 'one.ts', '1\n', 'one');
+    const newer = worktree('newer', '--detach', tip);
+    expect(await counted()).toMatchObject({ older: ['one.ts'], newer: [] });
+
+    rmSync(older, { recursive: true, force: true });
+
+    expect((await counted([], [dir, older, newer])).newer).toEqual(['one.ts']);
+    expect(await counted()).toEqual({ own: [], newer: ['one.ts'] });
   });
 
   it('leaves out of a worktree what the thread’s own folder already counts, but not once that folder left the start', async () => {

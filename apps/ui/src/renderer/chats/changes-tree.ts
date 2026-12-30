@@ -1,5 +1,4 @@
 import type { GitChange } from '../../shared/contracts';
-import { sumLineTotals } from '../../shared/line-totals';
 
 /** One changed file, at the leaf of its directory. */
 export interface ChangeTreeFile {
@@ -41,23 +40,6 @@ export interface ChangesSummary {
   files: number;
   added: number | null;
   removed: number | null;
-}
-
-/**
- * Total one read, under the SAME null rule the tree's directories follow: a
- * total over what WAS measured, and null only when nothing beneath it was.
- *
- * Its own function rather than a roll-up over the tree's roots, because a file
- * at the repository root belongs to no directory and would be missed — and
- * `changes-tree.spec.ts` pins that the two agree on a shape where both apply,
- * which is what keeps the chip and the tree from ever stating different totals
- * about one read.
- */
-export function summarizeChanges(
-  changes: readonly GitChange[],
-): ChangesSummary {
-  const { added, removed } = sumLineTotals(changes);
-  return { files: changes.length, added, removed };
 }
 
 interface Building {

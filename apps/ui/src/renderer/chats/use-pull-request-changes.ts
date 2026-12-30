@@ -7,6 +7,7 @@ import type {
 import { pullRequestKey } from '../../shared/pull-request-ref';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
+import { describeMainError } from '../daemon-api';
 import { VISIBLE_REFRESH_TTL_MS } from './use-thread-pull-requests';
 
 export interface PullRequestChangesReading {
@@ -60,7 +61,7 @@ export function usePullRequestChanges(
       } catch (err) {
         if (issued.current === mine) {
           setFailed((was) =>
-            new Map(was).set(pullRequestKey(ref), String(err)),
+            new Map(was).set(pullRequestKey(ref), describeMainError(err)),
           );
         }
       } finally {

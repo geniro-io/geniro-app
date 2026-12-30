@@ -462,7 +462,7 @@ export function ThreadDetails({
   const hasChanges =
     reading !== null &&
     (reading.note !== null ||
-      reading.settled !== null ||
+      reading.merged !== null ||
       (reading.summary?.files ?? 0) > 0);
   return (
     <section
@@ -493,7 +493,7 @@ export function ThreadDetails({
                 <ReviewCommentsMark counts={comments} size="header" />
                 {reviewWaiting ? (
                   'Review waiting'
-                ) : reading.summary === null && reading.settled === null ? (
+                ) : reading.summary === null && reading.merged === null ? (
                   'Not counted'
                 ) : (
                   <ChangesFigures reading={reading} />

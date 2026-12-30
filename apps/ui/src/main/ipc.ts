@@ -48,9 +48,7 @@ import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
 import {
   readChangesBase,
-  readChangesSince,
   readChangesTotals,
-  readChangeTexts,
   readLinkedWorktrees,
 } from './git-changes';
 import { readCommits } from './git-commits';
@@ -85,8 +83,6 @@ import {
   browserTabIdSchema,
   browserTabLabelSchema,
   cardPressSchema,
-  changesFoldersSchema,
-  changesPullRequestsSchema,
   changeTextRequestSchema,
   chatExportSaveSchema,
   cliKindSchema,
@@ -126,9 +122,9 @@ import {
   terminalIdSchema,
   terminalRowsSchema,
   terminalWriteDataSchema,
+  threadChangesRequestSchema,
   unsavedEditsSchema,
   voiceInputEnabledSchema,
-  workFolderFlagSchema,
 } from './ipc-schemas';
 import {
   flushWindowsThen,
@@ -186,6 +182,7 @@ import {
   startEpicPress,
 } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
+import { ThreadChangesReader } from './thread-changes';
 import { unsavedEdits } from './unsaved-edits';
 import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
@@ -313,6 +310,10 @@ export interface VoiceInputDeps {
   askMicrophoneAccess: () => Promise<MicrophoneAccess>;
   openMicrophoneSettings: () => Promise<void>;
 }
+
+/** Resolved, as git names worktrees by their real path. */
+const tasksRoot = (): Promise<string> =>
+  realpath(worktreesRoot()).catch(() => worktreesRoot());
 
 export function registerIpc(
   supervisor: DaemonSupervisor,
@@ -959,32 +960,23 @@ export function registerIpc(
   handle(IPC.getGitStamp, ALLOW_REMOTELY, (_event, dir: unknown) =>
     readGitStamp(gitDirSchema.parse(dir)),
   );
-  handle(
-    IPC.getChangesSince,
-    ALLOW_REMOTELY,
-    (
-      _event,
-      dir: unknown,
-      sha: unknown,
-      workFolder: unknown,
-      pullRequests: unknown,
-      folders: unknown,
-    ) =>
-      readChangesSince(
-        gitDirSchema.parse(dir),
-        commitShaSchema.parse(sha),
-        workFolderFlagSchema.parse(workFolder) === true,
-        changesPullRequestsSchema.parse(pullRequests),
-        changesFoldersSchema.parse(folders),
-      ),
+  // A paired phone names the thread; which folders that is, main finds itself.
+  const threadChanges = new ThreadChangesReader(
+    () => supervisor.getHandle(),
+    tasksRoot,
   );
-  // What `getChangesSince` lists, a paired phone's too: git answers for no other file.
+  handle(IPC.getThreadChanges, ALLOW_REMOTELY, (_event, request: unknown) =>
+    threadChanges.changes(threadChangesRequestSchema.parse(request)),
+  );
   handle(IPC.getChangeTexts, ALLOW_REMOTELY, (_event, request: unknown) =>
-    readChangeTexts(changeTextRequestSchema.parse(request)),
+    threadChanges.texts(changeTextRequestSchema.parse(request)),
+  );
+  const memberCommitsDeny = denyRemotely(
+    'reads any folder of the computer running geniro for the desktop window’s commit figures — a remote device does not count them',
   );
   handle(
     IPC.getChangesBase,
-    ALLOW_REMOTELY,
+    memberCommitsDeny,
     (_event, dir: unknown, sha: unknown) =>
       readChangesBase(gitDirSchema.parse(dir), commitShaSchema.parse(sha)),
   );
@@ -996,16 +988,14 @@ export function registerIpc(
     (_event, request: unknown) =>
       readFileLines(fileLinesRequestSchema.parse(request)),
   );
-  // The candidates `getChangesSince` above is then asked about, so it reaches as far.
   handle(
     IPC.listWorktrees,
-    ALLOW_REMOTELY,
+    memberCommitsDeny,
     async (_event, dir: unknown, startedAt: unknown) =>
-      readLinkedWorktrees(gitDirSchema.parse(dir), {
+      (await readLinkedWorktrees(gitDirSchema.parse(dir), {
         createdAfterMs: epochMsSchema.parse(startedAt),
-        // Resolved, as git names worktrees by their real path.
-        tasksRoot: await realpath(worktreesRoot()).catch(() => worktreesRoot()),
-      }),
+        tasksRoot: await tasksRoot(),
+      })) ?? [],
   );
   // The line measurement's two reads are the desktop window's alone: the hook that makes them
   // is silent on a remote device, and a total reads every untracked file in the tree, which a

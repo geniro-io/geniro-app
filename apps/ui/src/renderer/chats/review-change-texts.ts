@@ -6,32 +6,63 @@ import {
   useSyncExternalStore,
 } from 'react';
 
-import { CHANGE_TEXTS_MAX, type GitChange } from '../../shared/contracts';
+import {
+  CHANGE_TEXTS_MAX,
+  type ChangeText,
+  type GitChange,
+} from '../../shared/contracts';
+import { describeMainError } from '../daemon-api';
 
-/** A listed file whose text may still have to be read from its folder. */
+/** A listed file; its text has to be read from its folder where the list names it by `hash` alone. */
 export interface TextedFile {
   key: string;
   folder: string;
-  /** The commit its folder is measured from; null where the list carries the text. */
-  base: string | null;
   change: GitChange;
 }
 
 interface Entry {
-  hash: string;
-  /** Undefined until the first read of it lands. */
-  diff?: string | null;
+  /** The version asked for last. */
+  wanted: string;
+  /** The version read last, which stays until the wanted one is here. */
+  text?: { hash: string; diff: string | null };
   error?: string;
   reading?: Promise<void>;
+  /** The list was read again for it since its text was last given. */
+  relisted?: boolean;
 }
 
-const NOTHING: Entry = { hash: '' };
+interface Asked {
+  file: TextedFile;
+  done: () => void;
+}
 
-/** Reads the text of the files being drawn, many to a call, and keeps it while the screen is open. */
+const NOTHING: Entry = { wanted: '' };
+
+/** Batches on their way at once; the rest wait, so a fast scroll is no burst of reads. */
+const READS_AT_ONCE = 2;
+
+const CHANGED = 'It changed while it was being read.';
+const UNANSWERED = 'git gave no answer about it.';
+
+const isUnread = ({ change }: TextedFile): boolean =>
+  change.diff === undefined && change.hash !== undefined;
+
+/**
+ * Reads the text of the files being drawn, many to a call, and keeps it while the
+ * screen is open. A text is kept with the version it is of: main gives it only
+ * while it is the one listed, and a file that moved on is listed again first.
+ */
 export class ChangeTexts {
   private readonly entries = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
-  private queue: { file: TextedFile; done: () => void }[] = [];
+  private queue: Asked[] = [];
+  private reads = 0;
+  private relisting: Promise<void> | null = null;
+
+  constructor(
+    private readonly runId: string,
+    private readonly relist: () => unknown,
+  ) {}
 
   subscribe = (notify: () => void): (() => void) => {
     this.listeners.add(notify);
@@ -44,96 +75,160 @@ export class ChangeTexts {
     return file === null ? NOTHING : (this.entries.get(file.key) ?? NOTHING);
   }
 
-  /** The text shown until this read lands is the one read before it. */
   want(file: TextedFile): Promise<void> {
-    const hash = file.change.hash ?? '';
+    const wanted = file.change.hash ?? '';
     const held = this.entries.get(file.key);
-    if (held?.hash === hash) {
+    if (held?.wanted === wanted) {
       return held.reading ?? Promise.resolve();
     }
-    const reading = new Promise<void>((done) => {
-      this.queue.push({ file, done });
-      if (this.queue.length === 1) {
-        queueMicrotask(() => this.flush());
-      }
-    });
-    this.set(file.key, { hash, diff: held?.diff, reading });
-    return reading;
+    if (held?.text?.hash === wanted) {
+      this.entries.set(file.key, { wanted, text: held.text });
+      return Promise.resolve();
+    }
+    return this.ask(file, held);
   }
 
-  /** The text itself, for a check that draws nothing; undefined when it could not be read. */
+  /** The listed version itself, for a check that draws nothing; undefined when it could not be read. */
   async textOf(file: TextedFile): Promise<string | null | undefined> {
-    if (file.change.diff !== undefined || file.base === null) {
-      return file.change.diff;
+    if (!isUnread(file)) {
+      return file.change.diff ?? null;
     }
     await this.want(file);
-    const { diff, error } = this.entry(file);
-    return error === undefined ? diff : undefined;
+    const { text } = this.entry(file);
+    return text?.hash === file.change.hash ? text?.diff : undefined;
   }
 
   again(file: TextedFile): void {
-    this.entries.delete(file.key);
-    void this.want(file);
+    const held = this.entries.get(file.key);
+    void this.ask(file, held, held?.error === CHANGED);
+    this.announce();
   }
 
-  private flush(): void {
-    const queued = this.queue;
-    this.queue = [];
-    const byFolder = Map.groupBy(
-      queued,
-      ({ file }) => `${file.folder}\0${file.base}`,
-    );
-    for (const asked of byFolder.values()) {
-      for (let at = 0; at < asked.length; at += CHANGE_TEXTS_MAX) {
-        void this.read(asked.slice(at, at + CHANGE_TEXTS_MAX));
+  private ask(
+    file: TextedFile,
+    held: Entry | undefined,
+    relistFirst = false,
+  ): Promise<void> {
+    const reading = new Promise<void>((done) => {
+      const add = (): void => this.add({ file, done });
+      if (relistFirst) {
+        void this.listAgain().then(add);
+      } else {
+        add();
       }
+    });
+    this.entries.set(file.key, {
+      wanted: file.change.hash ?? '',
+      reading,
+      ...(held?.text === undefined ? {} : { text: held.text }),
+      ...(held?.relisted === true ? { relisted: true } : {}),
+    });
+    return reading;
+  }
+
+  private add(asked: Asked): void {
+    this.queue.push(asked);
+    if (this.queue.length === 1) {
+      queueMicrotask(() => this.pump());
     }
   }
 
-  private async read(
-    asked: { file: TextedFile; done: () => void }[],
-  ): Promise<void> {
-    const { folder, base } = asked[0]!.file;
-    const settle = (answer: (file: TextedFile) => Partial<Entry>): void => {
-      for (const { file, done } of asked) {
-        const hash = file.change.hash ?? '';
-        const held = this.entries.get(file.key);
-        if (held?.hash === hash) {
-          this.entries.set(file.key, {
-            hash,
-            diff: held.diff,
-            ...answer(file),
-          });
+  private listAgain(): Promise<void> {
+    this.relisting ??= Promise.resolve(this.relist())
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        this.relisting = null;
+      });
+    return this.relisting;
+  }
+
+  private pump(): void {
+    while (this.reads < READS_AT_ONCE && this.queue.length > 0) {
+      const { folder } = this.queue[0]!.file;
+      const batch: Asked[] = [];
+      this.queue = this.queue.filter((asked) => {
+        if (asked.file.folder !== folder || batch.length >= CHANGE_TEXTS_MAX) {
+          return true;
         }
-        done();
-      }
-      this.announce();
-    };
+        batch.push(asked);
+        return false;
+      });
+      this.reads += 1;
+      void this.read(folder, batch).finally(() => {
+        this.reads -= 1;
+        this.announce();
+        this.pump();
+      });
+    }
+  }
+
+  private async read(folder: string, batch: readonly Asked[]): Promise<void> {
+    let texts: ChangeText[];
     try {
-      const texts = await window.geniro.getChangeTexts({
-        dir: folder,
-        base: base!,
-        files: asked.map(({ file: { change } }) => ({
+      texts = await window.geniro.getChangeTexts({
+        runId: this.runId,
+        folder,
+        files: batch.map(({ file: { change } }) => ({
           path: change.path,
-          oldPath: change.oldPath,
           status: change.status,
+          hash: change.hash ?? '',
         })),
       });
-      settle(({ change }) => ({
-        diff:
-          texts.find(
-            (text) =>
-              text.path === change.path &&
-              (text.status === 'untracked') === (change.status === 'untracked'),
-          )?.diff ?? null,
-      }));
     } catch (error) {
-      settle(() => ({ error: String(error) }));
+      for (const asked of batch) {
+        this.settle(asked, { error: describeMainError(error) });
+      }
+      return;
     }
+    const later: Asked[] = [];
+    batch.forEach((asked, at) => {
+      const text = texts[at];
+      if (text?.diff !== undefined) {
+        this.settle(asked, {
+          text: { hash: asked.file.change.hash ?? '', diff: text.diff },
+        });
+      } else if (text?.unread === 'later') {
+        later.push(asked);
+      } else if (text?.unread === 'changed') {
+        this.moved(asked);
+      } else {
+        this.settle(asked, { error: UNANSWERED });
+      }
+    });
+    this.queue.unshift(...later);
   }
 
-  private set(key: string, entry: Entry): void {
-    this.entries.set(key, entry);
+  /** The list is read again once by itself, and a file still moving then waits for a press. */
+  private moved(asked: Asked): void {
+    const held = this.entries.get(asked.file.key);
+    if (held === undefined || held.relisted === true) {
+      this.settle(asked, { error: CHANGED });
+      return;
+    }
+    this.entries.set(asked.file.key, { ...held, relisted: true });
+    void this.listAgain().then(() => this.add(asked));
+  }
+
+  private settle(
+    { file, done }: Asked,
+    answer: Pick<Entry, 'text' | 'error'>,
+  ): void {
+    const wanted = file.change.hash ?? '';
+    const held = this.entries.get(file.key);
+    if (held?.wanted === wanted) {
+      this.entries.set(file.key, {
+        wanted,
+        ...(held.text === undefined ? {} : { text: held.text }),
+        ...(held.relisted === true && answer.text === undefined
+          ? { relisted: true }
+          : {}),
+        ...answer,
+      });
+    }
+    done();
   }
 
   private announce(): void {
@@ -148,6 +243,8 @@ export const ChangeTextsContext = createContext<ChangeTexts | null>(null);
 export interface TextedChange {
   /** Its `diff` is absent until it is read. */
   change: GitChange;
+  /** The `diff` here is of an earlier version than the one listed. */
+  stale: boolean;
   error: string | null;
   retry: () => void;
 }
@@ -165,8 +262,7 @@ export function useChangeText(
   wanted: boolean,
 ): TextedChange | null {
   const texts = useContext(ChangeTextsContext);
-  const listed = file === null || file.change.diff !== undefined;
-  const store = listed || file.base === null ? null : texts;
+  const store = file !== null && isUnread(file) ? texts : null;
   const entry = useSyncExternalStore(store?.subscribe ?? subscribeToNone, () =>
     store === null ? NOTHING : store.entry(file),
   );
@@ -179,13 +275,17 @@ export function useChangeText(
     if (file === null) {
       return null;
     }
-    const diff = store === null ? (file.change.diff ?? null) : entry.diff;
+    const { change } = file;
+    const { text } = entry;
     return {
       change:
-        diff === undefined || diff === file.change.diff
-          ? file.change
-          : { ...file.change, diff },
-      error: entry.error ?? null,
+        store !== null && text !== undefined
+          ? { ...change, diff: text.diff }
+          : store === null && change.diff === undefined
+            ? { ...change, diff: null }
+            : change,
+      stale: store !== null && text !== undefined && text.hash !== change.hash,
+      error: entry.wanted === change.hash ? (entry.error ?? null) : null,
       retry: store === null ? nothing : () => store.again(file),
     };
   }, [file, store, entry]);

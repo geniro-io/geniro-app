@@ -2026,6 +2026,8 @@ export interface GitChange {
    */
   added: number | null;
   removed: number | null;
+  /** Its lines are null because it has none, so a total without them is whole. */
+  binary?: true;
   /** Tells this text of the file from another; absent where `diff` is given. */
   hash?: string;
   /** How many lines the diff has, for the room it takes before it is read. */
@@ -2043,6 +2045,8 @@ export interface GitChanges {
   changes: GitChange[];
   /** More files changed than one read returns — the list is real but short. */
   truncated: boolean;
+  /** The files past a short list, counted; their lines are null unless every one's are known. */
+  rest?: { files: number; added: number | null; removed: number | null };
   unavailableReason: string | null;
   /** git gave no answer this time (a timeout, a lock): an earlier reading still stands. */
   failed?: true;
@@ -2122,7 +2126,7 @@ export const FILE_LINES_MAX_BYTES = 4 * 1024 * 1024;
 
 /** One line range of a file of a changed folder, 1-based and inclusive. */
 export interface ReadFileLinesRequest {
-  /** A folder of the repository, as {@link GeniroApi.getChangesSince} takes it. */
+  /** A folder of the repository, as {@link GeniroApi.getThreadChanges} names it. */
   dir: string;
   /** Repository-root-relative, as {@link GitChange.path} names it. */
   path: string;
@@ -2165,19 +2169,38 @@ export interface ChangesPullRequest {
   state?: PullRequestState;
 }
 
-/** Which files of a folder's list to read the text of; `base` is the list's {@link GitChanges.baseSha}. */
+/** One read of everything a thread changed: main finds its folders and its start. */
+export interface ThreadChangesRequest {
+  runId: string;
+  /** The thread's pull requests, as their hosts answered. */
+  pullRequests: readonly ChangesPullRequest[];
+}
+
+/** One of the thread's folders and what it holds; the thread's own comes first. */
+export interface ThreadFolderChanges {
+  folder: string;
+  result: GitChanges;
+}
+
+/** Which files of a folder that {@link GeniroApi.getThreadChanges} listed to read the text of. */
 export interface ChangeTextRequest {
-  dir: string;
-  base: string;
-  files: readonly Pick<GitChange, 'path' | 'oldPath' | 'status'>[];
+  runId: string;
+  folder: string;
+  files: readonly { path: string; status: GitChangeStatus; hash: string }[];
 }
 
 /** The most files one {@link GeniroApi.getChangeTexts} call reads. */
 export const CHANGE_TEXTS_MAX = 40;
 
-export type ChangeText = Pick<GitChange, 'path' | 'status'> & {
-  diff: string | null;
-};
+/**
+ * One file's text: `diff` null is too much to show. `unread` when there is none:
+ * the file is no longer the one listed, git did not answer, or the answer was full.
+ */
+export type ChangeText = Pick<GitChange, 'path' | 'status'> &
+  (
+    | { diff: string | null; unread?: undefined }
+    | { diff?: undefined; unread: 'changed' | 'failed' | 'later' }
+  );
 
 /**
  * The lines a {@link GitChanges} listing adds and removes, summed over its files.
@@ -2990,29 +3013,24 @@ export interface GeniroApi {
    */
   getGitHead(dir: string): Promise<GitHead | null>;
   /**
-   * Read what a folder holds now that it did not at `sha` — the chat's own
-   * starting commit ({@link GitStamp}).
+   * What a thread's folders hold now that they did not at its starting commit:
+   * its own folder and the worktrees its agents made and worked in, each commit
+   * and pull request counted in one of them. The files come without their text.
    *
    * READ-ONLY, and the view built on it offers no revert: it says what happened,
    * and undoing any of it is the user's own git, where they can see what they
-   * are undoing.
-   *
-   * `workFolder` marks a worktree one of the thread's agents made, measured
-   * from where its history meets `sha` when it does not descend from it.
-   * `pullRequests` are the thread's; the open one `dir` is on sets the base.
-   * `folders` are all of the thread's, its own first: a commit several of them
-   * hold is counted in one. The files come without their text.
+   * are undoing. Throws when the thread's folders could not all be found.
    */
-  getChangesSince(
-    dir: string,
-    sha: string,
-    workFolder?: boolean,
-    pullRequests?: readonly ChangesPullRequest[],
-    folders?: readonly string[],
-  ): Promise<GitChanges>;
-  /** The text of the files being drawn, at most {@link CHANGE_TEXTS_MAX} a call. */
+  getThreadChanges(
+    request: ThreadChangesRequest,
+  ): Promise<ThreadFolderChanges[]>;
+  /**
+   * The text of the files being drawn, at most {@link CHANGE_TEXTS_MAX} a call,
+   * in the order asked. Only a file {@link getThreadChanges} listed for that
+   * thread, and only while it is still the one listed.
+   */
   getChangeTexts(request: ChangeTextRequest): Promise<ChangeText[]>;
-  /** The commit a thread's work folder starts from, without reading its changes. */
+  /** The commit a thread's work folder starts from, without reading its changes. Desktop only. */
   getChangesBase(dir: string, sha: string): Promise<string | null>;
   /**
    * Lines `from`..`to` of one changed file: the working copy, or the file at
@@ -3026,6 +3044,7 @@ export interface GeniroApi {
    * cannot answer. Candidates only: which of them a thread worked in is the
    * daemon's answer from the thread's own transcript. Only worktrees made
    * since `startedAtMs` (the thread's start), never geniro's own task ones.
+   * Desktop only.
    */
   listWorktrees(dir: string, startedAtMs: number): Promise<string[]>;
   /**
@@ -3591,7 +3610,7 @@ export const IPC = {
   getGitInfo: 'geniro:getGitInfo',
   getGitStamp: 'geniro:getGitStamp',
   getGitHead: 'geniro:getGitHead',
-  getChangesSince: 'geniro:getChangesSince',
+  getThreadChanges: 'geniro:getThreadChanges',
   getChangeTexts: 'geniro:getChangeTexts',
   getChangesBase: 'geniro:getChangesBase',
   readFileLines: 'geniro:readFileLines',

@@ -93,7 +93,7 @@ function local(
     partial: false,
     note: null,
     parts: [],
-    settled: null,
+    merged: null,
     pullRequests: 0,
     folders: 1,
     noun: 'pull request',
@@ -218,7 +218,7 @@ describe('FolderChangesChip', () => {
         <FolderChangesChip
           reading={local(
             { files: 0, added: 0, removed: 0 },
-            { settled: 'Merged · 3' },
+            { merged: 'Merged · 3' },
           )}
           onOpen={() => {}}
         />,
@@ -238,8 +238,7 @@ describe('FolderChangesChip', () => {
       ),
     );
 
-    expect(chip.getAttribute('aria-label')).toContain('More than 500 files');
-    expect(chip.getAttribute('title')).toContain('line counts cover only');
+    expect(chip.getAttribute('aria-label')).toContain('At least 500 files');
   });
 
   it('marks the file count of a cut read as a floor where it has no line counts', () => {

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CommitEntry, PullRequestRef } from '../../shared/contracts';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
+import { describeMainError } from '../daemon-api';
 
 export type CommitSource =
   | { kind: 'folder'; folder: string; baseSha: string }
@@ -97,7 +98,11 @@ export function useCommitReading(
       },
       (error: unknown) => {
         if (issued.current === mine) {
-          setHeld((was) => ({ ...was, error: String(error), loading: false }));
+          setHeld((was) => ({
+            ...was,
+            error: describeMainError(error),
+            loading: false,
+          }));
         }
       },
     );

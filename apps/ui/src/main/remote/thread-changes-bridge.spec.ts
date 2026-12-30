@@ -1,0 +1,283 @@
+import {
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  type ChangeText,
+  type GitChange,
+  IPC,
+  type ThreadFolderChanges,
+} from '../../shared/contracts';
+import {
+  REMOTE_CSRF_HEADER,
+  REMOTE_SESSION_COOKIE,
+  type RemoteBridgeResponse,
+} from '../../shared/remote';
+import {
+  initGitRepo,
+  makeRepoDir,
+  removeRepoDir,
+  runGit,
+} from '../__tests__/git-changes-repo';
+import type { DaemonSupervisor } from '../daemon-supervisor';
+
+const userData = vi.hoisted(() => ({ path: '' }));
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.path, getSystemLocale: () => 'en-US' },
+  dialog: {},
+  ipcMain: { handle: () => undefined },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+}));
+
+import { registerIpc } from '../ipc';
+import { DeviceRegistry } from './device-registry';
+import { Pairing } from './pairing';
+import { RemoteEvents } from './remote-events';
+import { createRemoteRoutes } from './remote-routes';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const RUN = 'run-1';
+
+let repo = '';
+let other = '';
+let trees = '';
+let start = '';
+let named: string[] = [];
+let daemon: Server;
+let down = false;
+let bridge: (
+  channel: string,
+  ...args: unknown[]
+) => Promise<RemoteBridgeResponse>;
+
+/** What the daemon says of one thread: its folder, its start and which folders its tool calls name. */
+function startDaemon(): Promise<Server> {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '', 'http://daemon');
+    const answer = (value: unknown): void => {
+      res.writeHead(down ? 503 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(value));
+    };
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk: Buffer) => (body += chunk.toString()));
+      req.on('end', () => {
+        const { paths } = JSON.parse(body) as { paths: string[] };
+        answer({ named: paths.filter((path) => named.includes(path)) });
+      });
+      return;
+    }
+    answer(
+      url.pathname === '/v1/chats' && url.searchParams.get('runId') === RUN
+        ? [
+            {
+              id: RUN,
+              cwd: repo,
+              startSha: start,
+              createdAt: '2020-01-01T00:00:00.000Z',
+            },
+          ]
+        : [],
+    );
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+beforeEach(async () => {
+  userData.path = mkdtempSync(join(tmpdir(), 'geniro-bridge-'));
+  repo = realpathSync(makeRepoDir());
+  other = realpathSync(makeRepoDir());
+  trees = realpathSync(makeRepoDir());
+  start = initGitRepo(repo);
+  named = [];
+  down = false;
+  daemon = await startDaemon();
+  const supervisor = {
+    getHandle: () => ({
+      host: '127.0.0.1',
+      port: (daemon.address() as AddressInfo).port,
+      token: 'token',
+    }),
+  } as unknown as DaemonSupervisor;
+  const pairing = new Pairing();
+  const deviceRegistry = new DeviceRegistry({
+    filePath: join(userData.path, 'remote-devices.json'),
+  });
+  const routes = createRemoteRoutes({
+    pairing,
+    deviceRegistry,
+    ipcRegistry: registerIpc(supervisor, {} as never, {} as never, {} as never),
+    events: new RemoteEvents(),
+  });
+  const request = {
+    headers: { [REMOTE_CSRF_HEADER]: '1' },
+    cookies: {},
+    remoteAddress: '192.168.1.50',
+    userAgent: 'iPhone Safari',
+  };
+  const paired = routes.pair({
+    ...request,
+    body: { code: pairing.currentCode() },
+  });
+  const token = /geniro_remote=([^;]+)/.exec(paired.setCookie ?? '')![1]!;
+  bridge = async (channel, ...args) =>
+    (
+      await routes.bridge({
+        ...request,
+        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        body: { channel, args },
+      })
+    ).body as RemoteBridgeResponse;
+});
+
+afterEach(() => {
+  daemon.close();
+  for (const dir of [repo, other, trees, userData.path]) {
+    removeRepoDir(dir);
+  }
+});
+
+const valueOf = (response: RemoteBridgeResponse): unknown => {
+  expect(response).toHaveProperty('value');
+  return (response as { value: unknown }).value;
+};
+
+async function listed(): Promise<ThreadFolderChanges[]> {
+  return valueOf(
+    await bridge(IPC.getThreadChanges, { runId: RUN, pullRequests: [] }),
+  ) as ThreadFolderChanges[];
+}
+
+async function textOf(
+  file: Pick<GitChange, 'path' | 'status' | 'hash'>,
+  folder = repo,
+): Promise<ChangeText> {
+  const [text] = valueOf(
+    await bridge(IPC.getChangeTexts, { runId: RUN, folder, files: [file] }),
+  ) as ChangeText[];
+  return text!;
+}
+
+const fileIn = (folders: ThreadFolderChanges[], path: string): GitChange =>
+  folders[0]!.result.changes.find((change) => change.path === path)!;
+
+describe('what a paired phone may read of the Mac’s folders', () => {
+  it('reads the changes of a thread it names and the text of a file they list', async () => {
+    writeFileSync(join(repo, 'README.md'), 'mine\n');
+    writeFileSync(join(repo, 'fresh.txt'), 'new here\n');
+
+    const folders = await listed();
+
+    expect(folders.map(({ folder }) => folder)).toEqual([repo]);
+    expect((await textOf(fileIn(folders, 'README.md'))).diff).toContain(
+      '+mine',
+    );
+    expect((await textOf(fileIn(folders, 'fresh.txt'))).diff).toContain(
+      '+new here',
+    );
+  });
+
+  it('gives no text of a folder the thread does not hold, whatever file and version are named', async () => {
+    const base = initGitRepo(other);
+    writeFileSync(join(other, 'README.md'), 'secret of another project\n');
+    writeFileSync(join(repo, 'README.md'), 'mine\n');
+    const own = fileIn(await listed(), 'README.md');
+
+    expect(await textOf(own, other)).toEqual({
+      path: 'README.md',
+      status: 'modified',
+      unread: 'changed',
+    });
+    // Nor by the shape an older client sent, which named the folder and the base itself.
+    const asBefore = await bridge(IPC.getChangeTexts, {
+      dir: other,
+      base,
+      files: [{ path: 'README.md', oldPath: null, status: 'modified' }],
+    });
+    expect(asBefore).toHaveProperty('error');
+    expect(JSON.stringify(asBefore)).not.toContain('secret');
+  });
+
+  it('gives no text of a file its lists did not hold: an ignored one, one unchanged, another version', async () => {
+    writeFileSync(join(repo, '.gitignore'), '.env\n');
+    writeFileSync(join(repo, '.env'), 'secret\n');
+    writeFileSync(join(repo, 'fresh.txt'), 'new here\n');
+    const folders = await listed();
+    expect(fileIn(folders, '.env')).toBeUndefined();
+    const { hash } = fileIn(folders, 'fresh.txt');
+
+    for (const file of [
+      { path: '.env', status: 'untracked' as const, hash },
+      { path: 'README.md', status: 'modified' as const, hash },
+      { path: 'fresh.txt', status: 'untracked' as const, hash: 'other' },
+    ]) {
+      expect(await textOf(file)).toMatchObject({ unread: 'changed' });
+    }
+  });
+
+  it('gives no text of a listed file that was ignored, rewritten or replaced since', async () => {
+    const later = ['ignored.txt', 'rewritten.txt', 'linked.txt'];
+    for (const name of later) {
+      writeFileSync(join(repo, name), 'listed\n');
+    }
+    const folders = await listed();
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\n');
+    writeFileSync(join(repo, 'rewritten.txt'), 'secret\n');
+    writeFileSync(join(other, 'secret.txt'), 'secret\n');
+    rmSync(join(repo, 'linked.txt'));
+    symlinkSync(join(other, 'secret.txt'), join(repo, 'linked.txt'));
+
+    for (const name of later) {
+      expect(await textOf(fileIn(folders, name))).toEqual({
+        path: name,
+        status: 'untracked',
+        unread: 'changed',
+      });
+    }
+  });
+
+  it('adds only the worktrees the thread’s own tool calls name', async () => {
+    const mine = join(trees, 'mine');
+    const someone = join(trees, 'someone');
+    for (const tree of [mine, someone]) {
+      runGit(repo, ['worktree', 'add', '-q', '--detach', tree]);
+      writeFileSync(join(tree, 'README.md'), `in ${tree}\n`);
+    }
+    named = [mine];
+
+    const folders = await listed();
+    expect(folders.map(({ folder }) => folder)).toEqual([repo, mine]);
+    const change = folders[1]!.result.changes[0]!;
+
+    expect((await textOf(change, mine)).diff).toContain(`+in ${mine}`);
+    expect(await textOf(change, someone)).toMatchObject({ unread: 'changed' });
+  });
+
+  it('fails the read rather than passing the folder alone off as the thread when its folders cannot be found', async () => {
+    down = true;
+
+    expect(
+      await bridge(IPC.getThreadChanges, { runId: RUN, pullRequests: [] }),
+    ).toHaveProperty('error');
+  });
+
+  it.each([IPC.getChangesBase, IPC.listWorktrees, IPC.readFileLines])(
+    'refuses %s, which takes a folder of the caller’s choosing',
+    async (channel) => {
+      expect(await bridge(channel, repo, start)).toHaveProperty('refusal');
+    },
+  );
+});

@@ -123,11 +123,9 @@ const READERS: Record<string, (dir: string) => Promise<unknown>> = {
   readChangesSince: (dir) => readChangesSince(dir, base),
   readChangesBase: (dir) => readChangesBase(dir, base),
   readChangeTexts: (dir) =>
-    readChangeTexts({
-      dir,
-      base,
-      files: [{ path: 'src/a.txt', oldPath: null, status: 'modified' }],
-    }),
+    readChangeTexts(dir, base, [
+      { path: 'src/a.txt', oldPath: null, status: 'modified', hash: '' },
+    ]),
   readChangesTotals: (dir) => readChangesTotals(dir, base),
   readCommits: (dir) => readCommits(dir, base),
   readFileLines: (dir) =>

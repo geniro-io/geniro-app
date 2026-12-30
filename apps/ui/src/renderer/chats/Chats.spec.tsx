@@ -17,6 +17,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_VOICE_INPUT,
   type GeniroApi,
+  type GitChanges,
   type GitInfo,
   HISTORY_PAGE_SIZES,
   IPC,
@@ -1903,6 +1904,10 @@ async function pickScope(
     await clickEl(listButton(container));
   }
 }
+
+/** Main's answer for a thread whose own folder holds `result`. */
+const holding = (result: GitChanges) =>
+  vi.fn(async () => [{ folder: '/proj', result }]);
 
 describe('Chats transcript — no sideways scroll', () => {
   it('states overflow-x-hidden rather than inheriting a horizontal scroller', async () => {
@@ -7070,7 +7075,7 @@ describe('Chats — the changes chip', () => {
         ],
       },
     ]);
-    const getChangesSince = vi.fn(async () => ({
+    const getThreadChanges = holding({
       changes: [
         {
           path: 'mine.ts',
@@ -7087,8 +7092,8 @@ describe('Chats — the changes chip', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
-    window.geniro.getChangesSince = getChangesSince;
+    });
+    window.geniro.getThreadChanges = getThreadChanges;
     window.geniro.getPullRequestsByRef = vi.fn(
       async (refs: PullRequestRef[]): Promise<PullRequestRefResult[]> =>
         refs.map((ref) => ({
@@ -7118,11 +7123,9 @@ describe('Chats — the changes chip', () => {
       await Promise.resolve();
     });
 
-    expect(getChangesSince).toHaveBeenLastCalledWith(
-      '/proj',
-      startSha,
-      false,
-      [
+    expect(getThreadChanges).toHaveBeenLastCalledWith({
+      runId: 'r1',
+      pullRequests: [
         {
           repository: 'acme/platform',
           headRefName: 'feature/top',
@@ -7131,8 +7134,7 @@ describe('Chats — the changes chip', () => {
           state: 'open',
         },
       ],
-      ['/proj'],
-    );
+    });
     expect(
       container.querySelector('[data-slot="folder-changes-chip"]')?.textContent,
     ).toContain('1+ file');
@@ -7189,7 +7191,7 @@ describe('Chats — the changes chip', () => {
         ...run,
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => goneFolder);
+    window.geniro.getThreadChanges = holding(goneFolder);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7300,7 +7302,7 @@ describe('Chats — the changes chip', () => {
     });
     const screen = document.querySelector('[role="dialog"]');
     expect(screen?.textContent).toContain(
-      'Nothing changed outside the pull requests that are over.',
+      'Nothing changed outside the merged pull requests.',
     );
     expect(getPullRequestChanges).not.toHaveBeenCalled();
 
@@ -7390,7 +7392,7 @@ describe('Chats — the changes chip', () => {
         pullRequests: [mergedRow],
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => local);
+    window.geniro.getThreadChanges = holding(local);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7432,7 +7434,7 @@ describe('Chats — the changes chip', () => {
         pullRequests: [mergedRow],
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: null,
       pullRequest: { repository: 'acme/platform', headRefName: 'feature/top' },
@@ -7446,7 +7448,7 @@ describe('Chats — the changes chip', () => {
           removed: 1,
         },
       ],
-    }));
+    });
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7488,7 +7490,7 @@ describe('Chats — the changes chip', () => {
             : [],
         ),
     );
-    window.geniro.getChangesSince = vi.fn(async () => goneFolder);
+    window.geniro.getThreadChanges = holding(goneFolder);
     window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
       refs.map((ref) => ({
         ref,
@@ -7512,10 +7514,10 @@ describe('Chats — the changes chip', () => {
 
   it('draws no chip for a thread with no pull request and no changes, and no Changes row in its Details', async () => {
     window.geniro.getPullRequestsByRef = vi.fn(async () => []);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: null,
-    }));
+    });
 
     const container = await openMergedThread({
       cwd: '/proj',
@@ -7546,10 +7548,10 @@ describe('Chats — the changes chip', () => {
             : [],
         ),
     );
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: 'Not a git repository.',
-    }));
+    });
     const getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
       refs.map((ref) => ({
         ref,
@@ -33053,7 +33055,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
   it('opens the review screen from the Changes row of a phone’s Details', async () => {
     stubNarrowMatchMedia(true);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       changes: [
         {
           path: 'src/a.ts',
@@ -33070,7 +33072,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
+    });
     api.listChats.mockResolvedValue([
       { ...run1, cwd: '/proj', startSha: 'e'.repeat(40) },
     ]);
@@ -33090,7 +33092,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
   it('closes the review screen when another screen is chosen, so it never stands over that screen', async () => {
     stubNarrowMatchMedia(true);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       changes: [
         {
           path: 'src/a.ts',
@@ -33107,7 +33109,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
+    });
     api.listChats.mockResolvedValue([
       { ...run1, cwd: '/proj', startSha: 'e'.repeat(40) },
     ]);

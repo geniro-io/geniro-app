@@ -98,8 +98,9 @@ import {
   returnToReadingPlace,
 } from './review-reading-place';
 import { TreeLine, TreeMarkSlot } from './review-tree-row';
+import { useViewedFiles, viewedKeyOf } from './review-viewed';
 import { SettledPullRequestsToggle } from './settled-pull-requests';
-import { useThreadFlags } from './thread-ui-memory';
+import { reviewFoldsOf, useThreadFlags } from './thread-ui-memory';
 import {
   type ChangesPlan,
   type ChangesReading,
@@ -129,8 +130,11 @@ const FOLD_FLAG = 'changes-fold:';
 const FILE_OPEN_FLAG = 'changes-file-open:';
 
 interface ReviewFile extends TextedFile {
-  bodyKey: string;
-  anyKey: string;
+  viewedKey: string;
+  /** The version of its text a Viewed mark is of. */
+  body: string;
+  /** The marks a version before this one kept among the thread's flags. */
+  oldMarks: { body: string; any: string };
   host: HostName | null;
   group: string;
   /** The key of the pull request it is shown under. */
@@ -143,8 +147,8 @@ interface ReviewGroup {
   files: ReviewFile[];
   host: HostName | null;
   answer: PullRequestChanges | undefined;
-  /** Its pull request is over: folded, and read from its host, until it is opened. */
-  settled: boolean;
+  /** Its pull request is merged: folded, and read from its host only once it is opened. */
+  merged: boolean;
 }
 
 function reviewFile(
@@ -152,22 +156,26 @@ function reviewFile(
   folder: string,
   change: GitChange,
   {
-    base = null,
     besideTracked = false,
     pullRequest = null,
     host = null,
-  }: Partial<Pick<ReviewFile, 'base' | 'pullRequest' | 'host'>> & {
+  }: Partial<Pick<ReviewFile, 'pullRequest' | 'host'>> & {
     besideTracked?: boolean;
   },
 ): ReviewFile {
   const id = `${folder}\0${change.path}`;
+  const key = besideTracked ? `${id}\0untracked` : id;
+  const body = change.hash ?? textHash(change.diff ?? '');
   return {
-    key: besideTracked ? `${id}\0untracked` : id,
+    key,
     folder,
-    base,
     change,
-    bodyKey: `review-viewed:${id}\0${change.hash ?? textHash(change.diff ?? '')}`,
-    anyKey: `review-viewed-any:${id}`,
+    viewedKey: viewedKeyOf(key),
+    body,
+    oldMarks: {
+      body: `review-viewed:${id}\0${body}`,
+      any: `review-viewed-any:${id}`,
+    },
     host,
     group,
     pullRequest,
@@ -176,7 +184,7 @@ function reviewFile(
 
 function groupsOf(
   roots: readonly ChangesRoot[],
-  settled: readonly ChangesRoot[],
+  merged: readonly ChangesRoot[],
   answers: ReadonlyMap<string, PullRequestChanges>,
 ): ReviewGroup[] {
   return roots.map((root) => {
@@ -193,7 +201,6 @@ function groupsOf(
         files: inTreeOrder(
           reading.changes.map((change) =>
             reviewFile(root.key, reading.folder, change, {
-              base: reading.baseSha ?? null,
               besideTracked:
                 change.status === 'untracked' && tracked.has(change.path),
               pullRequest:
@@ -205,7 +212,7 @@ function groupsOf(
         ),
         host: null,
         answer: undefined,
-        settled: false,
+        merged: false,
       };
     }
     const key = pullRequestKey(root.result.ref);
@@ -222,7 +229,7 @@ function groupsOf(
       ),
       host,
       answer,
-      settled: settled.includes(root),
+      merged: merged.includes(root),
     };
   });
 }
@@ -479,7 +486,12 @@ function baseLine({
 export const ChangesReviewDialog = memo(function ChangesReviewDialog(
   props: Omit<Parameters<typeof ReviewScreen>[0], 'texts'>,
 ): React.JSX.Element {
-  const [texts] = useState(() => new ChangeTexts());
+  const { threadId, onRefresh } = props;
+  const relist = useLatestCallback((): unknown => onRefresh(), []);
+  const texts = useMemo(
+    () => new ChangeTexts(threadId, relist),
+    [threadId, relist],
+  );
   return (
     <ReviewThreadContext.Provider value={props.threadId}>
       <ChangeTextsContext.Provider value={texts}>
@@ -494,7 +506,7 @@ function ReviewScreen({
   folder,
   startSha,
   plan,
-  reading = null,
+  reading,
   texts,
   truncated,
   unavailableReason: reason,
@@ -518,7 +530,7 @@ function ReviewScreen({
   startSha: string | null;
   threadId: string;
   plan: ChangesPlan;
-  /** The figures of the thread's changes chip, which the header repeats; counted from `plan` when absent. */
+  /** The figures of the thread's changes chip, which the header repeats, null until there are any; absent, they are counted from `plan`. */
   reading?: ChangesReading | null;
   texts: ChangeTexts;
   truncated: boolean;
@@ -538,7 +550,8 @@ function ReviewScreen({
   threadName?: string | null;
   /** The chat the changes are of, named in the header where the page covers it. */
   chatTitle?: string | null;
-  onRefresh: () => void;
+  /** Read the changes again; a promise it returns ends with that read. */
+  onRefresh: () => unknown;
   onClose: () => void;
 }): React.JSX.Element {
   const [commitsReadTick, setCommitsReadTick] = useState(0);
@@ -572,21 +585,23 @@ function ReviewScreen({
   }, [open, onRefresh]);
 
   const narrow = useNarrowViewport();
-  const flags = useThreadFlags(threadId);
+  const flags = useThreadFlags(reviewFoldsOf(threadId));
+  const oldFlags = useThreadFlags(threadId);
+  const viewedFiles = useViewedFiles(threadId);
   const focusedPullRequest =
     focusComment === null
       ? null
       : (review.comments.find((one) => one.number === focusComment)
           ?.pullRequest ?? null);
-  const [settledPressed, setSettledPressed] = useState<boolean | null>(null);
-  const settledShown =
-    settledPressed ??
-    plan.settled.some(
+  const [mergedPressed, setMergedPressed] = useState<boolean | null>(null);
+  const mergedShown =
+    mergedPressed ??
+    plan.merged.some(
       ({ result }) => pullRequestKey(result.ref) === focusedPullRequest,
     );
   const roots = useMemo(
-    () => (settledShown ? [...plan.roots, ...plan.settled] : plan.roots),
-    [plan, settledShown],
+    () => (mergedShown ? [...plan.roots, ...plan.merged] : plan.roots),
+    [plan, mergedShown],
   );
   const fromHost = usePullRequestChanges(
     hostRefsOf(
@@ -611,6 +626,13 @@ function ReviewScreen({
   const [heldPlace, setHeldPlace] = useState<ReadingPlace | null>(null);
   const resumed = useRef(false);
   const [finishing, setFinishing] = useState(false);
+  const [checking, setChecking] = useState(false);
+  /** The comments the last press of Send could not check against their files. */
+  const [uncheckedDrafts, setUncheckedDrafts] = useState<readonly string[]>([]);
+  const closeFinish = (): void => {
+    setFinishing(false);
+    setUncheckedDrafts([]);
+  };
   const [aboutOpen, setAboutOpen] = useState(false);
   const [commitsOpen, setCommitsOpen] = useState(false);
   /** A phone shows the list, or one file on a page over it. */
@@ -649,8 +671,8 @@ function ReviewScreen({
   const pinned = useRef<string | null>(null);
 
   const groups = useMemo(
-    () => groupsOf(roots, plan.settled, fromHost.byKey),
-    [roots, plan.settled, fromHost.byKey],
+    () => groupsOf(roots, plan.merged, fromHost.byKey),
+    [roots, plan.merged, fromHost.byKey],
   );
   const files = useMemo(() => groups.flatMap((group) => group.files), [groups]);
   const framed = groups.length > 1;
@@ -667,15 +689,28 @@ function ReviewScreen({
     return key === null ? null : (fromHost.failed.get(key) ?? null);
   };
 
-  const viewedOf = (file: ReviewFile): boolean =>
-    flags.get(file.bodyKey) === true;
+  const viewedOf = (file: ReviewFile): boolean => {
+    const viewed = viewedFiles.get(file.viewedKey);
+    return viewed === undefined
+      ? oldFlags.get(file.oldMarks.body) === true
+      : viewed === file.body;
+  };
+  const viewedBefore = (file: ReviewFile): boolean =>
+    viewedFiles.get(file.viewedKey) !== undefined ||
+    oldFlags.get(file.oldMarks.any) === true;
   const setViewed = useLatestCallback(
-    (file: ReviewFile, viewed: boolean): void =>
-      flags.setAll([
-        [file.bodyKey, viewed ? true : null],
-        [file.anyKey, viewed ? true : null],
-        [`${FILE_OPEN_FLAG}${file.key}`, null],
-      ]),
+    (file: ReviewFile, viewed: boolean): void => {
+      viewedFiles.set(file.viewedKey, viewed ? file.body : null);
+      const old = [file.oldMarks.body, file.oldMarks.any].filter(
+        (key) => oldFlags.get(key) !== null,
+      );
+      if (old.length > 0) {
+        oldFlags.setAll(old.map((key) => [key, null]));
+      }
+      if (flags.get(`${FILE_OPEN_FLAG}${file.key}`) !== null) {
+        flags.set(`${FILE_OPEN_FLAG}${file.key}`, null);
+      }
+    },
     [],
   );
   const setFileOpen = useLatestCallback(
@@ -687,7 +722,7 @@ function ReviewScreen({
   const groupOpen = (group: ReviewGroup): boolean => {
     const folded = flags.get(`${FOLD_FLAG}${group.key}`);
     return folded === null
-      ? !group.settled &&
+      ? !group.merged &&
           !(group.files.length > 0 && group.files.every(viewedOf))
       : !folded;
   };
@@ -698,7 +733,6 @@ function ReviewScreen({
   const setEveryFold = (opened: boolean): void => {
     const ids: string[] = [];
     for (const group of groups) {
-      ids.push(group.key);
       const walk = (nodes: readonly ChangeTreeNode[]): void => {
         for (const node of nodes) {
           if (node.type === 'dir') {
@@ -709,7 +743,11 @@ function ReviewScreen({
       };
       walk(buildChangesTree(group.files.map((file) => file.change)));
     }
-    flags.setAll(ids.map((id) => [`${FOLD_FLAG}${id}`, !opened]));
+    // A folder stands open unless it was folded, so opening them all keeps nothing.
+    flags.setAll([
+      ...ids.map((id) => [`${FOLD_FLAG}${id}`, opened ? null : true] as const),
+      ...groups.map(({ key }) => [`${FOLD_FLAG}${key}`, !opened] as const),
+    ]);
   };
 
   const startsOpen = useMemo(() => {
@@ -769,9 +807,9 @@ function ReviewScreen({
         : !unreadGroup(group);
   };
   const hiddenPlaces = new Set(
-    settledShown
+    mergedShown
       ? []
-      : plan.settled.map(
+      : plan.merged.map(
           ({ result }) => `${PULL_REQUEST_PLACE}${pullRequestKey(result.ref)}`,
         ),
   );
@@ -788,28 +826,51 @@ function ReviewScreen({
     (comment) => comment.status === 'draft',
   );
   const nextReview = drafts.slice(0, REVIEW_MAX_COMMENTS);
-  const outdatedDrafts = async (): Promise<string[]> => {
-    const checked = await Promise.all(
+  /** Which comments of the next review are outdated, and which could not be checked. */
+  const checkedDrafts = async (): Promise<{
+    outdated: string[];
+    unchecked: string[];
+  }> => {
+    const standings = await Promise.all(
       nextReview.map(async (draft) => {
         if (draft.side === 'file') {
-          return false;
+          return 'stands';
         }
         const file = fileOfComment(draft);
         if (file === undefined) {
-          return listRead(draft);
+          return listRead(draft) ? 'outdated' : 'unchecked';
         }
         const diff = await texts.textOf(file);
-        return (
-          diff !== undefined &&
-          (await isOutdated(
-            draft,
-            { ...file, change: { ...file.change, diff } },
-            file.host === null ? readFileLines : undefined,
-          ))
-        );
+        if (diff === undefined) {
+          return 'unchecked';
+        }
+        return (await isOutdated(
+          draft,
+          { ...file, change: { ...file.change, diff } },
+          file.host === null ? readFileLines : undefined,
+        ))
+          ? 'outdated'
+          : 'stands';
       }),
     );
-    return nextReview.filter((_, index) => checked[index]).map(({ id }) => id);
+    const idsOf = (standing: string): string[] =>
+      nextReview
+        .filter((_, index) => standings[index] === standing)
+        .map(({ id }) => id);
+    return { outdated: idsOf('outdated'), unchecked: idsOf('unchecked') };
+  };
+  const sendReview = async (anyway: boolean): Promise<void> => {
+    const text = review.note.get().trim();
+    setChecking(true);
+    const { outdated, unchecked } = await checkedDrafts().finally(() =>
+      setChecking(false),
+    );
+    if (unchecked.length > 0 && !anyway) {
+      setUncheckedDrafts(unchecked);
+      return;
+    }
+    closeFinish();
+    await review.send(text === '' ? null : text, outdated);
   };
   const openComments = review.comments.filter(
     (comment) => comment.status === 'sent',
@@ -849,6 +910,7 @@ function ReviewScreen({
 
   const focused = useRef<number | null>(null);
   const unfoldedFor = useRef<number | null>(null);
+  const openedFor = useRef<number | null>(null);
   const [, setUnfoldedTick] = useState(0);
   useEffect(() => {
     if (!open || focusComment === null || focused.current === focusComment) {
@@ -864,6 +926,13 @@ function ReviewScreen({
     }
     const file =
       focusedComment === undefined ? undefined : fileOfComment(focusedComment);
+    // A merged pull request is read once it is opened, and only then has the file.
+    const group =
+      focusedComment === undefined ? undefined : groupOfComment(focusedComment);
+    if (group?.merged && openedFor.current !== focusComment) {
+      openedFor.current = focusComment;
+      setFold(group.key, true);
+    }
     if (file === undefined || unfoldedFor.current === focusComment) {
       return;
     }
@@ -1043,6 +1112,7 @@ function ReviewScreen({
     narrow && filePage
       ? (files.find((file) => file.key === current) ?? null)
       : null;
+  const pageText = useChangeText(pageFile, false);
   const pageIndex = pageFile === null ? -1 : files.indexOf(pageFile);
   const pageGone = filePage && files.length > 0 && pageIndex < 0;
   useEffect(() => {
@@ -1117,7 +1187,7 @@ function ReviewScreen({
           (!viewed && startsOpen.has(file.key))
         }
         viewed={viewed}
-        changedSinceViewed={!viewed && flags.get(file.anyKey) === true}
+        changedSinceViewed={!viewed && viewedBefore(file)}
         atOnce={
           page || atOnce || file.key === current || file.key === opensOn?.key
         }
@@ -1149,14 +1219,7 @@ function ReviewScreen({
     setScrollTo(key);
   };
 
-  const counted =
-    reading ??
-    changesReadingOf({
-      plan,
-      hasFolder: false,
-      folderSettled: true,
-      truncated,
-    });
+  const counted = reading === undefined ? changesReadingOf({ plan }) : reading;
   const pullRequestCount = plan.roots.filter(
     (root) => root.kind === 'pull-request',
   ).length;
@@ -1192,7 +1255,7 @@ function ReviewScreen({
       aria-expanded={finishing && drafts.length > 0}
       aria-controls="finish-review"
       disabled={drafts.length === 0 || review.sending === 'sending'}
-      onClick={() => setFinishing((was) => !was)}>
+      onClick={() => (finishing ? closeFinish() : setFinishing(true))}>
       {drafts.length === 0
         ? 'Send review'
         : narrow
@@ -1338,21 +1401,21 @@ function ReviewScreen({
     />
   );
 
-  const toggleSettled = (): void => {
-    setSettledPressed(!settledShown);
-    if (!settledShown) {
-      jumpToGroup(plan.settled[0]!.key);
+  const toggleMerged = (): void => {
+    setMergedPressed(!mergedShown);
+    if (!mergedShown) {
+      jumpToGroup(plan.merged[0]!.key);
     }
   };
-  const settledToggle =
-    plan.settled.length === 0 ? null : (
+  const mergedToggle =
+    plan.merged.length === 0 ? null : (
       <div
         data-slot="review-settled"
         className="flex shrink-0 border-t border-border px-3 py-[4px] max-sm:px-[8px]">
         <SettledPullRequestsToggle
-          settled={plan.settled.map(({ result }) => result)}
-          open={settledShown}
-          onToggle={toggleSettled}
+          settled={plan.merged.map(({ result }) => result)}
+          open={mergedShown}
+          onToggle={toggleMerged}
           className="h-[30px] w-full justify-start gap-[7px] rounded-md px-[5px] text-[12.5px] font-normal hover:text-foreground max-sm:h-touch"
         />
       </div>
@@ -1381,9 +1444,6 @@ function ReviewScreen({
             This chat is archived — unarchive it to comment on its changes.
           </p>
         ) : null}
-        {error ? (
-          <ErrorText className="shrink-0 px-5 py-2">{error}</ErrorText>
-        ) : null}
         {review.error ? (
           <ErrorText className="shrink-0 px-5 py-2">{review.error}</ErrorText>
         ) : null}
@@ -1402,14 +1462,12 @@ function ReviewScreen({
                     : folderName(draft.folder)
             }
             note={review.note}
-            onClose={() => setFinishing(false)}
-            onSend={() => {
-              const text = review.note.get().trim();
-              setFinishing(false);
-              void outdatedDrafts().then((outdated) =>
-                review.send(text === '' ? null : text, outdated),
-              );
-            }}
+            checking={checking}
+            unchecked={
+              nextReview.filter(({ id }) => uncheckedDrafts.includes(id)).length
+            }
+            onClose={closeFinish}
+            onSend={(anyway) => void sendReview(anyway)}
           />
         ) : null}
         {focusComment !== null &&
@@ -1444,7 +1502,7 @@ function ReviewScreen({
                   />
                 </NearPane>
               </div>
-              {settledToggle}
+              {mergedToggle}
               <PanelResizeHandle
                 edge="right"
                 label="Resize the file list"
@@ -1492,8 +1550,8 @@ function ReviewScreen({
                 }
                 empty={
                   <EmptyState>
-                    {plan.settled.length > 0
-                      ? 'Nothing changed outside the pull requests that are over.'
+                    {plan.merged.length > 0
+                      ? `Nothing changed outside the merged ${planNounOf(plan)}s.`
                       : nothingToCompare
                         ? 'Geniro cannot tell what changed in this folder. Look at it in your own git.'
                         : 'Nothing has changed in this folder since the chat started.'}
@@ -1571,13 +1629,16 @@ function ReviewScreen({
             </NearPane>
           </div>
         </div>
-        {narrow ? settledToggle : null}
+        {narrow ? mergedToggle : null}
         <FailedReadsLine
           className="pr-[max(12px,env(safe-area-inset-right))] pb-[max(4px,env(safe-area-inset-bottom))] pl-[max(20px,env(safe-area-inset-left))]"
-          reads={failedRead('the comments', {
-            error: review.readError,
-            retry: review.retryRead,
-          })}
+          reads={[
+            ...failedRead('the newest changes', { error, retry: refresh }),
+            ...failedRead('the comments', {
+              error: review.readError,
+              retry: review.retryRead,
+            }),
+          ]}
         />
         {narrow &&
         (waitingToSend || (drafts.length > 0 && !archived)) &&
@@ -1654,6 +1715,7 @@ function ReviewScreen({
               <span className="min-w-0 flex-1">
                 <ViewedButton
                   size="touch"
+                  disabled={pageText?.stale === true}
                   path={pageFile.change.path}
                   viewed={viewedOf(pageFile)}
                   onViewedChange={(next) => setViewed(pageFile, next)}
@@ -1731,7 +1793,10 @@ const FeedFile = memo(function FeedFile({
   | 'changedSinceViewed'
 >): React.JSX.Element {
   const { ref, near } = useNear(atOnce);
-  const { change, error, retry } = useChangeText(file, near && (open || page));
+  const { change, stale, error, retry } = useChangeText(
+    file,
+    near && (open || page),
+  );
   return (
     <div
       ref={ref}
@@ -1744,6 +1809,7 @@ const FeedFile = memo(function FeedFile({
           pullRequest={file.pullRequest}
           host={file.host}
           change={change}
+          stale={stale}
           unread={error === null ? null : { error, retry }}
           open={open}
           onToggleOpen={(next) => onOpenChange(file, next)}
@@ -1835,9 +1901,7 @@ function PhoneFiles({
             {framed ? (
               <GroupHeading
                 group={group}
-                open={
-                  group.files.length === 0 && !group.settled ? null : opened
-                }
+                open={group.files.length === 0 && !group.merged ? null : opened}
                 pullRequests={pullRequests}
                 divided={false}
                 onToggle={() => onFold(group.key, !opened)}
@@ -1853,7 +1917,7 @@ function PhoneFiles({
                   />
                 ))
               : null}
-            {opened || !group.settled ? (
+            {opened || !group.merged ? (
               <div className="flex flex-col gap-[8px] px-[16px] pb-[12px] empty:hidden">
                 {note(group)}
               </div>
@@ -2118,7 +2182,7 @@ function GroupFrame({
   onToggle: () => void;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const foldable = group.files.length > 0 || group.settled;
+  const foldable = group.files.length > 0 || group.merged;
   const shown = open || !foldable;
   return (
     <section
@@ -2286,6 +2350,8 @@ function FinishReview({
   threadName,
   placeOf,
   note,
+  checking,
+  unchecked,
   onClose,
   onSend,
 }: {
@@ -2295,16 +2361,25 @@ function FinishReview({
   threadName: string | null;
   placeOf: (draft: ReviewComment) => string | null;
   note: LiveValue<string>;
+  /** The comments are being checked against their files. */
+  checking: boolean;
+  /** How many of them could not be. */
+  unchecked: number;
   onClose: () => void;
-  onSend: () => void;
+  onSend: (anyway: boolean) => void;
 }): React.JSX.Element {
+  const send = (): void => {
+    if (!checking) {
+      onSend(false);
+    }
+  };
   return (
     <section
       id="finish-review"
       aria-label="Finish your review"
       data-slot="finish-review"
       className="flex max-h-[60%] shrink-0 flex-col gap-3 overflow-y-auto border-b border-border bg-card px-5 py-3"
-      onKeyDown={reviewFieldKeys(onSend, onClose)}>
+      onKeyDown={reviewFieldKeys(send, onClose)}>
       <div className="flex flex-col gap-1">
         <h3 className="text-sm font-medium">Finish your review</h3>
         <p className="text-sm text-muted-foreground">
@@ -2346,12 +2421,30 @@ function FinishReview({
         expandable={false}
         placeholder="A note for the whole review (optional)"
       />
-      <div data-keyboard-actions="" className="flex justify-end gap-2">
+      {unchecked === 0 ? null : (
+        <p role="alert" className="text-sm text-warning">
+          {unchecked === 1
+            ? 'One comment could not be checked against its file as it is now, so its lines may have moved.'
+            : `${unchecked} comments could not be checked against their files as they are now, so their lines may have moved.`}
+        </p>
+      )}
+      <div
+        data-keyboard-actions=""
+        className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="button" onClick={onSend}>
-          Send review
+        {unchecked === 0 ? null : (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={checking}
+            onClick={() => onSend(true)}>
+            Send anyway
+          </Button>
+        )}
+        <Button type="button" busy={checking} onClick={send}>
+          {unchecked === 0 ? 'Send review' : 'Check again'}
         </Button>
       </div>
     </section>
@@ -2493,7 +2586,7 @@ function FilteredTree({
           id: group.key,
           depth: 0,
           parentId: null,
-          open: group.files.length === 0 && !group.settled ? null : opened,
+          open: group.files.length === 0 && !group.merged ? null : opened,
           heading: true,
           selected: !opened && holdsSelected(null),
           title: groupSource(group, anyPullRequest),

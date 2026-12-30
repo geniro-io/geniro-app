@@ -917,9 +917,6 @@ export const epicPressSchema = z.object({
  */
 export const commitShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
 
-/** `getChangesSince`'s optional third argument — see `readChangesSince`. */
-export const workFolderFlagSchema = z.boolean().optional();
-
 /**
  * `readFileLines`' request. Its shape only: a path outside the repository, a
  * range too long and a sha that is not one are answered by the reader with a
@@ -1013,14 +1010,13 @@ const changesPullRequestSchema = z.object({
 const MAX_CHANGES_PULL_REQUESTS = 500;
 
 /**
- * `getChangesSince`'s optional fourth argument. Row by row, because a list that
+ * The thread's pull requests, for `getThreadChanges`. Row by row, because a list that
  * refused as a whole would cost the read itself, and the rows are only a better
  * base than the default branch.
  */
 export const changesPullRequestsSchema = z
   .array(z.unknown())
-  .optional()
-  .transform((rows = []) =>
+  .transform((rows) =>
     rows
       .flatMap((row) => {
         const parsed = changesPullRequestSchema.safeParse(row);
@@ -1029,21 +1025,19 @@ export const changesPullRequestsSchema = z
       .slice(0, MAX_CHANGES_PULL_REQUESTS),
   );
 
-/** `getChangesSince`'s optional fifth argument: the thread's folders, its own first. */
-export const changesFoldersSchema = z
-  .array(gitDirSchema)
-  .max(1_000)
-  .optional()
-  .transform((folders = []) => folders);
+export const threadChangesRequestSchema = z.object({
+  runId: z.string().min(1).max(200),
+  pullRequests: changesPullRequestsSchema,
+});
 
 export const changeTextRequestSchema = z.object({
-  dir: gitDirSchema,
-  base: commitShaSchema,
+  runId: z.string().min(1).max(200),
+  folder: gitDirSchema,
   files: z
     .array(
       z.object({
         path: z.string().min(1).max(4096),
-        oldPath: z.string().min(1).max(4096).nullable(),
+        hash: z.string().min(1).max(64),
         status: z.enum([
           'added',
           'modified',

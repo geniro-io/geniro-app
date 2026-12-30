@@ -25,7 +25,13 @@ import { overlaysHoldInput } from '../components/overlay-closers';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
-import { ThreadUiMemoryContext, writeThreadFlag } from './thread-ui-memory';
+import { useViewedFiles, viewedKeyOf } from './review-viewed';
+import {
+  readThreadFlag,
+  reviewFoldsOf,
+  ThreadUiMemoryContext,
+  writeThreadFlag,
+} from './thread-ui-memory';
 import {
   type ChangesPlan,
   changesPlanOf,
@@ -114,7 +120,7 @@ function propsOf({
           },
           local: null,
         })),
-        settled: [],
+        merged: [],
         pending: 0,
         omitted: host.omitted,
         hasPullRequests: true,
@@ -617,9 +623,9 @@ describe('ChangesReviewDialog — thousands of files', () => {
 
     expect(text()).toContain('const extra = 4;');
     expect(getChangeTexts).toHaveBeenLastCalledWith({
-      dir: FOLDER,
-      base: BASE,
-      files: [{ path: listed(0).path, oldPath: null, status: 'modified' }],
+      runId: THREAD,
+      folder: FOLDER,
+      files: [{ path: listed(0).path, status: 'modified', hash: 'h0' }],
     });
   });
 
@@ -647,9 +653,203 @@ describe('ChangesReviewDialog — thousands of files', () => {
 
     expect(text()).toContain('const extra = 40;');
   });
+
+  const viewed = (): HTMLButtonElement =>
+    document.querySelector<HTMLButtonElement>('[data-slot="review-viewed"]')!;
+  const linePluses = (): number =>
+    document.querySelectorAll('[data-slot="review-line-add"]').length;
+
+  it.each([false, true])(
+    'takes no line comment and no Viewed mark on an earlier version, and Retry brings the new one (phone: %s)',
+    async (narrow) => {
+      stubViewport(narrow);
+      await mount(screen({ changes: [listed(0)] }));
+      if (narrow) {
+        await comesNear([...watched.keys()].at(-1)!);
+        await press(
+          document.querySelector<HTMLElement>('[data-slot="review-file-row"]')!,
+        );
+      }
+      expect(linePluses()).toBeGreaterThan(0);
+      expect(viewed().disabled).toBe(false);
+
+      getChangeTexts.mockRejectedValueOnce(new Error('git is busy'));
+      await update(screen({ changes: [{ ...listed(0), hash: 'later' }] }));
+
+      expect(text()).toContain('const extra = 4;');
+      expect(text()).toContain('this is an earlier version of it');
+      expect(text()).toContain('git is busy');
+      expect(linePluses()).toBe(0);
+      expect(viewed().disabled).toBe(true);
+
+      getChangeTexts.mockImplementationOnce(async ({ files }) =>
+        files.map(({ path, status }) => ({
+          path,
+          status,
+          diff: TS_BODY.replace('const extra = 4;', 'const extra = 40;'),
+        })),
+      );
+      await press(must('Retry'));
+
+      expect(text()).toContain('const extra = 40;');
+      expect(text()).not.toContain('earlier version');
+      expect(linePluses()).toBeGreaterThan(0);
+      expect(viewed().disabled).toBe(false);
+    },
+  );
+
+  it('lists the changes again by itself for a file that changed before it was read, and once only', async () => {
+    getChangeTexts.mockImplementation(async ({ files }) =>
+      files.map(({ path, status }) => ({ path, status, unread: 'changed' })),
+    );
+    try {
+      const onRefresh = vi.fn(async () => undefined);
+      await mount(screen({ changes: [listed(0)], onRefresh }));
+
+      // Once as the screen opens, and once for the file.
+      expect(onRefresh).toHaveBeenCalledTimes(2);
+      expect(getChangeTexts).toHaveBeenCalledTimes(2);
+      expect(text()).toContain('It changed while it was being read.');
+    } finally {
+      getChangeTexts.mockReset();
+      getChangeTexts.mockImplementation(async ({ files }) =>
+        files.map(({ path, status }) => ({ path, status, diff: TS_BODY })),
+      );
+    }
+  });
+
+  it('asks again for what did not fit one answer, two answers at a time', async () => {
+    let live = 0;
+    let peak = 0;
+    getChangeTexts.mockImplementation(async ({ files }) => {
+      live += 1;
+      peak = Math.max(peak, live);
+      await Promise.resolve();
+      live -= 1;
+      return files.map(({ path, status }, at) =>
+        at === 0
+          ? { path, status, diff: TS_BODY }
+          : { path, status, unread: 'later' },
+      );
+    });
+    const folders = ['/repo/one', '/repo/two', '/repo/three'];
+    await mount(
+      screen({
+        changes: [listed(0), listed(1), listed(2)],
+        elsewhere: folders.map((folder, at) => ({
+          folder,
+          changes: [listed(at + 3)],
+          upstreamBase: null,
+          baseSha: BASE,
+        })),
+      }),
+    );
+    await act(async () => undefined);
+
+    expect(text()).not.toContain('Reading the file…');
+    expect(peak).toBe(2);
+  });
+
+  it('says a comment could not be checked instead of sending it as current, and sends it once told to', async () => {
+    const send = vi.fn(async () => undefined);
+    const draft = comment({
+      number: 1,
+      path: listed(0).path,
+      status: 'draft',
+    });
+    getChangeTexts.mockRejectedValue(new Error('git is busy'));
+    await mount(
+      screen({
+        changes: [listed(0)],
+        review: review({ comments: [draft], send }),
+      }),
+    );
+    await press(must('Send review · 1'));
+    const form = document.querySelector<HTMLElement>('#finish-review')!;
+    const inForm = (label: string): HTMLElement =>
+      [...form.querySelectorAll('button')].find(
+        (button) => button.textContent === label,
+      )!;
+    await press(inForm('Send review'));
+
+    expect(send).not.toHaveBeenCalled();
+    expect(form.textContent).toContain('could not be checked');
+
+    await press(inForm('Send anyway'));
+    expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+  });
+
+  it('keeps every Viewed mark of a long review, and the thread’s other folds, after folding everything', async () => {
+    writeThreadFlag(THREAD, 'agents', true);
+    const changes = many.slice(0, 1_000);
+    const store = (): ReturnType<typeof useViewedFiles> => marks!;
+    let marks: ReturnType<typeof useViewedFiles> | null = null;
+    function Marks(): null {
+      marks = useViewedFiles(THREAD);
+      return null;
+    }
+    const { root } = openRoot();
+    await act(async () => root.render(<Marks />));
+    await act(async () => {
+      for (const one of changes) {
+        store().set(viewedKeyOf(`${FOLDER}\0${one.path}`), one.hash!);
+      }
+    });
+    await mount(screen({ changes }));
+    await pick('Collapse all');
+    await pick('Expand all');
+    await unmount();
+    await mount(screen({ changes }));
+
+    expect(control(`Mark as viewed ${changes[0]!.path}`)).toBeNull();
+    expect(control(`Viewed ${changes[0]!.path}`)).not.toBeNull();
+    expect(readThreadFlag(THREAD, 'agents')).toBe(true);
+  });
+
+  it('still knows a file marked by a version that kept the mark among the thread’s folds', async () => {
+    const [one] = many;
+    writeThreadFlag(THREAD, `review-viewed:${FOLDER}\0${one!.path}\0h0`, true);
+    writeThreadFlag(THREAD, `review-viewed-any:${FOLDER}\0${one!.path}`, true);
+    await mount(screen({ changes: [one!] }));
+    expect(control(`Viewed ${one!.path}`)).not.toBeNull();
+
+    await press(must(`Viewed ${one!.path}`));
+    expect(control(`Mark as viewed ${one!.path}`)).not.toBeNull();
+    expect(text()).not.toContain('Changed since you viewed it');
+  });
+
+  it('gives no figures while the thread has none yet, rather than its own count', async () => {
+    await mount(screen({ changes: [listed(0)], reading: null }));
+
+    expect(document.querySelector('[data-slot="review-figures"]')).toBeNull();
+  });
+
+  it('says beside Retry that the newest changes could not be read, and keeps the last ones', async () => {
+    const onRefresh = vi.fn();
+    await mount(
+      screen({
+        changes: [listed(0)],
+        error: 'the Mac did not answer.',
+        onRefresh,
+      }),
+    );
+    onRefresh.mockClear();
+    const line = document.querySelector<HTMLElement>(
+      '[data-slot="failed-reads"]',
+    )!;
+    expect(line.textContent).toContain('Could not read the newest changes');
+    expect(text()).toContain('file-0000.ts');
+
+    await press(
+      [...line.querySelectorAll('button')].find(
+        ({ textContent }) => textContent === 'Retry',
+      )!,
+    );
+    expect(onRefresh).toHaveBeenCalledOnce();
+  });
 });
 
-describe('ChangesReviewDialog — the pull requests that are over', () => {
+describe('ChangesReviewDialog — the merged pull requests', () => {
   const refOf = (number: number): PullRequestRef => ({
     owner: 'acme',
     repo: 'web',
@@ -676,7 +876,7 @@ describe('ChangesReviewDialog — the pull requests that are over', () => {
   );
   const plan = (roots: ChangesPlan['roots']): ChangesPlan => ({
     roots,
-    settled: [over(8), over(7)],
+    merged: [over(8), over(7)],
     pending: 0,
     omitted: 0,
     hasPullRequests: true,
@@ -724,7 +924,7 @@ describe('ChangesReviewDialog — the pull requests that are over', () => {
     await mount(screen({ plan: plan([]) }));
 
     expect(text()).toContain(
-      'Nothing changed outside the pull requests that are over.',
+      'Nothing changed outside the merged pull requests.',
     );
     expect(control('Merged · 2')).not.toBeNull();
   });
@@ -743,9 +943,18 @@ describe('ChangesReviewDialog — the pull requests that are over', () => {
     expect(text()).not.toContain('No longer');
 
     await unmount();
-    await mount({ ...props, focusComment: 4 });
+    const reached = vi.spyOn(Element.prototype, 'scrollIntoView');
+    try {
+      await mount({ ...props, focusComment: 4 });
+      await act(async () => undefined);
 
-    expect(text()).toContain('Over 8');
+      expect(getPullRequestChanges.mock.calls).toEqual([[[refOf(8)]]]);
+      const drawn = document.querySelector('[data-comment-number="4"]');
+      expect(drawn).not.toBeNull();
+      expect(reached.mock.contexts).toContain(drawn);
+    } finally {
+      reached.mockRestore();
+    }
   });
 });
 
@@ -1462,7 +1671,11 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
         ],
       }),
     );
-    writeThreadFlag(THREAD, 'changes-fold:folder:/repo/other', true);
+    writeThreadFlag(
+      reviewFoldsOf(THREAD),
+      'changes-fold:folder:/repo/other',
+      true,
+    );
     await openOnPhone('a.ts');
     shown.length = 0;
 
@@ -1839,7 +2052,7 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
         },
       },
     ],
-    settled: [],
+    merged: [],
     pending: 0,
     omitted: 0,
     hasPullRequests: true,
@@ -2247,7 +2460,7 @@ describe('ChangesReviewDialog — QA round five', () => {
       result: { ref, pullRequest: infoTitled(ref, 'Host') },
       local: null,
     })),
-    settled: [],
+    merged: [],
     pending: 0,
     omitted: 0,
     hasPullRequests: true,
@@ -2359,7 +2572,7 @@ describe('ChangesReviewDialog — QA round six', () => {
         },
       },
     ],
-    settled: [],
+    merged: [],
     pending: 0,
     omitted: 0,
     hasPullRequests: true,
@@ -2477,7 +2690,7 @@ describe('ChangesReviewDialog — a comment’s actions above the keyboard', () 
               },
             },
           ],
-          settled: [],
+          merged: [],
           pending: 0,
           omitted: 0,
           hasPullRequests: true,
@@ -3103,7 +3316,7 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
         },
       },
     ],
-    settled: [],
+    merged: [],
     pending: 0,
     omitted: 0,
     hasPullRequests: true,
@@ -3301,6 +3514,8 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     expect(text()).not.toContain('No longer in this pull request');
     expect(text()).not.toContain('Outdated');
     await send();
+    expect(ctl.send).not.toHaveBeenCalled();
+    await press(must('Send anyway'));
     expect(ctl.send).toHaveBeenCalledWith(null, []);
   });
 

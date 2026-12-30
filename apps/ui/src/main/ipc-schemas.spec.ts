@@ -58,10 +58,6 @@ describe('changesPullRequestsSchema', () => {
     baseRefName: 'feature/stack',
   };
 
-  it('reads an absent argument as no pull requests', () => {
-    expect(changesPullRequestsSchema.parse(undefined)).toEqual([]);
-  });
-
   it('drops the row git must not receive and keeps the read going', () => {
     const parsed = changesPullRequestsSchema.parse([
       { ...row, baseRefName: '--upload-pack=x' },

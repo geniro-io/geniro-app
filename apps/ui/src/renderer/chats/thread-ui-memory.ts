@@ -15,6 +15,7 @@ import { forgetGoalDrafts } from './goal-drafts';
 import { forgetKeptPressesOf } from './kept-presses';
 import { forgetQuestionDrafts } from './question-draft';
 import { forgetReviewMemory } from './review-memory';
+import { forgetViewed } from './review-viewed';
 import { forgetHeldNotes } from './thread-notes-held';
 
 /**
@@ -49,8 +50,7 @@ export const MAX_REMEMBERED_THREADS = 200;
 /**
  * How many folds one thread remembers. A long thread has hundreds of tool rows,
  * and a reader opening them one by one should not grow a localStorage entry
- * without bound; the least recently pressed goes first. A reviewed file takes
- * two, and a review lists up to 500 files.
+ * without bound; the least recently pressed goes first.
  */
 export const MAX_FLAGS_PER_THREAD = 1500;
 
@@ -186,6 +186,9 @@ function writeThreadFlags(
   announce(runId);
 }
 
+/** Where a thread's review keeps its folds, so that folding every folder there costs the thread none of its own. */
+export const reviewFoldsOf = (runId: string): string => `${runId}:review`;
+
 /**
  * Drop everything remembered about a thread that no longer exists.
  *
@@ -195,19 +198,23 @@ function writeThreadFlags(
 export function forgetThread(runId: string): void {
   forgetQuestionDrafts(runId);
   forgetReviewMemory(runId);
+  forgetViewed(runId);
   forgetStoredComposerDrafts(runId);
   forgetCallDrafts(runId);
   forgetGoalDrafts(runId);
   forgetKeptPressesOf(runId);
   forgetArtifactAnswers(runId);
   forgetHeldNotes(runId);
-  localStorage.removeItem(storageKey(runId));
-  parsed.delete(runId);
+  const kept = [runId, reviewFoldsOf(runId)];
+  for (const id of kept) {
+    localStorage.removeItem(storageKey(id));
+    parsed.delete(id);
+  }
   localStorage.setItem(
     INDEX_KEY,
-    JSON.stringify(readIndex().filter((id) => id !== runId)),
+    JSON.stringify(readIndex().filter((id) => !kept.includes(id))),
   );
-  announce(runId);
+  kept.forEach(announce);
 }
 
 const noSubscription = (): (() => void) => () => {};

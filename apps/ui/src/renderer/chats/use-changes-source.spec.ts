@@ -100,10 +100,8 @@ function input(over: Partial<ChangesPlanInput> = {}): ChangesPlanInput {
   };
 }
 
-const settled = { hasFolder: true, folderSettled: true, truncated: false };
-
 function reading(over: Partial<ChangesPlanInput> = {}) {
-  return changesReadingOf({ plan: changesPlanOf(input(over)), ...settled });
+  return changesReadingOf({ plan: changesPlanOf(input(over)) });
 }
 
 describe('changesPlanOf', () => {
@@ -221,13 +219,13 @@ describe('changesPlanOf', () => {
 
     expect(plan.roots).toHaveLength(MAX_PULL_REQUEST_CHANGES);
     expect(plan.omitted).toBe(2);
-    expect(changesReadingOf({ plan, ...settled })?.parts.at(-1)).toBe(
+    expect(changesReadingOf({ plan }).parts.at(-1)).toBe(
       '2 more pull requests not counted',
     );
   });
 });
 
-describe('the pull requests that are over', () => {
+describe('the merged pull requests', () => {
   const [open, merged, closed] = [row(1), row(2), row(3)];
   const over = {
     pullRequests: [open, merged, closed],
@@ -238,17 +236,18 @@ describe('the pull requests that are over', () => {
     ]),
   };
 
-  it('stand apart, read from their host, and are not counted', () => {
+  it('stand apart and are not counted, while one closed without merging stays in sight and in the count', () => {
     const plan = changesPlanOf(input(over));
 
     expect(plan.roots.map(({ key }) => key)).toEqual([
+      'pull-request:acme/web#3',
       'pull-request:acme/web#1',
     ]);
-    expect(plan.settled.map(({ result }) => result.ref.number)).toEqual([3, 2]);
+    expect(plan.merged.map(({ result }) => result.ref.number)).toEqual([2]);
     expect(reading(over)).toMatchObject({
-      summary: { files: 12, added: 259, removed: 103 },
-      settled: 'Merged & closed · 2',
-      pullRequests: 1,
+      summary: { files: 24, added: 518, removed: 206 },
+      merged: 'Merged · 1',
+      pullRequests: 2,
       partial: false,
     });
   });
@@ -274,7 +273,7 @@ describe('the pull requests that are over', () => {
 
     expect(plan.roots).toHaveLength(1);
     expect(plan.omitted).toBe(0);
-    expect(plan.settled).toHaveLength(rows.length);
+    expect(plan.merged).toHaveLength(rows.length);
   });
 
   it('leave a thread with nothing else a reading that names them', () => {
@@ -285,25 +284,48 @@ describe('the pull requests that are over', () => {
           [merged, { pullRequest: info(2, { state: 'merged' }) }],
         ]),
       }),
-    ).toMatchObject({ summary: null, note: null, settled: 'Merged · 1' });
+    ).toMatchObject({ summary: null, note: null, merged: 'Merged · 1' });
   });
 });
 
 describe('changesReadingOf', () => {
-  it('waits for every pull request’s host rather than counting the ones that answered', () => {
-    const second = row(2);
-    const whole = {
-      pullRequests: [one, second],
-      byKey: answers([
-        [one, { pullRequest: info(1) }],
-        [second, { pullRequest: info(2) }],
-      ]),
-    };
+  it('counts the files past a cut list, so the number is what the folder holds and no floor', () => {
+    const result = reading({
+      pullRequests: [],
+      folders: [
+        folder({
+          changes: [change('a.ts', 4, 1)],
+          rest: { files: 34_999, added: 70, removed: 7 },
+        }),
+      ],
+    });
 
+    expect(result).toMatchObject({
+      summary: { files: 35_000, added: 74, removed: 8 },
+      partial: false,
+    });
+  });
+
+  it('gives no line total while one file’s lines are unknown, though a binary one has none to miss', () => {
+    const lines = (over: Partial<GitChange>, rest?: FolderReading['rest']) =>
+      reading({
+        pullRequests: [],
+        folders: [
+          folder({
+            changes: [
+              change('a.ts', 4, 1),
+              { ...change('b'), added: null, removed: null, ...over },
+            ],
+            rest,
+          }),
+        ],
+      }).summary;
+
+    expect(lines({ binary: true })).toEqual({ files: 2, added: 4, removed: 1 });
+    expect(lines({})).toEqual({ files: 2, added: null, removed: null });
     expect(
-      reading({ ...whole, byKey: answers([[one, { pullRequest: info(1) }]]) }),
-    ).toBeNull();
-    expect(reading(whole)?.summary?.files).toBe(24);
+      lines({ binary: true }, { files: 3, added: null, removed: null }),
+    ).toEqual({ files: 5, added: null, removed: null });
   });
 
   it('counts the same uncommitted change in two folders once, and its other changes apart', () => {
@@ -321,7 +343,7 @@ describe('changesReadingOf', () => {
       ],
     });
 
-    expect(result?.summary).toEqual({ files: 2, added: 7, removed: 0 });
+    expect(result.summary).toEqual({ files: 2, added: 7, removed: 0 });
   });
 
   it('adds up every root the screen shows and splits the figures by root', () => {
@@ -340,9 +362,9 @@ describe('changesReadingOf', () => {
       ]),
     });
 
-    expect(result?.summary).toEqual({ files: 14, added: 265, removed: 106 });
-    expect(result?.pullRequests).toBe(2);
-    expect(result?.parts).toEqual([
+    expect(result.summary).toEqual({ files: 14, added: 265, removed: 106 });
+    expect(result.pullRequests).toBe(2);
+    expect(result.parts).toEqual([
       'acme/web#2: 12 files, +259 −103',
       'acme/web#1: 2 files, +6 −3',
     ]);
@@ -362,17 +384,6 @@ describe('changesReadingOf', () => {
     });
   });
 
-  it('waits while the folder is still being read', () => {
-    expect(
-      changesReadingOf({
-        plan: changesPlanOf(input()),
-        hasFolder: true,
-        folderSettled: false,
-        truncated: false,
-      }),
-    ).toBeNull();
-  });
-
   it('states a floor and why when one pull request has no figures', () => {
     const second = row(2);
     const result = reading({
@@ -383,16 +394,16 @@ describe('changesReadingOf', () => {
       ]),
     });
 
-    expect(result?.summary).toEqual({ files: 12, added: 259, removed: 103 });
-    expect(result?.partial).toBe(true);
-    expect(result?.note).toBe('GitHub did not answer about acme/web#2.');
+    expect(result.summary).toEqual({ files: 12, added: 259, removed: 103 });
+    expect(result.partial).toBe(true);
+    expect(result.note).toBe('GitHub did not answer about acme/web#2.');
   });
 
   it('does not blame the host for a pull request past the repositories one read asks about', () => {
     expect(
       reading({
         byKey: answers([[one, { unread: 'too-many' }]]),
-      })?.note,
+      }).note,
     ).toBe('acme/web#1 was not read: only 24 repositories are read at once.');
   });
 
@@ -413,8 +424,8 @@ describe('changesReadingOf', () => {
       ]),
     });
 
-    expect(result?.summary).toBeNull();
-    expect(result?.note).toBe('Not signed in to GitHub on this Mac.');
+    expect(result.summary).toBeNull();
+    expect(result.note).toBe('Not signed in to GitHub on this Mac.');
   });
 });
 

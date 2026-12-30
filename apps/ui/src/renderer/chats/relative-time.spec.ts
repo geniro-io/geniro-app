@@ -61,6 +61,21 @@ describe('formatDayAndClock', () => {
     expect(formatDayAndClock('', NOW)).toBe('');
   });
 
+  it('reads a time in the zone it is given, its day included', () => {
+    const at = (iso: string, zone: string): string =>
+      formatDayAndClock(iso, NOW, zone);
+    expect(at('2026-07-17T21:30:00Z', 'Asia/Tbilisi')).toBe('01:30');
+    expect(at('2026-07-18T09:05:00Z', 'Pacific/Honolulu')).toBe(
+      'Jul 17, 23:05',
+    );
+    expect(at('2025-12-31T20:00:00Z', 'Asia/Tbilisi')).toBe('Jan 1, 00:00');
+    expect(at('2026-07-18T09:05:00Z', 'Not/AZone')).toBe('09:05');
+    expect(at('', 'Asia/Tbilisi')).toBe('');
+    setTwelveHourClock(true);
+    onTestFinished(() => setTwelveHourClock(false));
+    expect(at('2026-07-17T21:30:00Z', 'Asia/Tbilisi')).toBe('1:30 AM');
+  });
+
   it('follows a 12-hour Mac, like every other time in a chat', () => {
     setTwelveHourClock(true);
     onTestFinished(() => setTwelveHourClock(false));

@@ -267,7 +267,9 @@ async function maskRemoteAccess({ evaluate }) {
     `(document.querySelector('main').innerText.match(/\\.local:(\\d+)/) ?? [])[1] ?? null`,
   );
   if (!port) throw new Error('remote access shows no .local link');
-  const { d, dimension } = qrSymbol(`http://${SYNTHETIC_HOST}:${port}`);
+  const { d, dimension } = qrSymbol(
+    `http://${SYNTHETIC_HOST}:${port}/#pair=${'geniro'.repeat(4).slice(0, 22)}`,
+  );
   await evaluate(`(() => {
     const main = document.querySelector('main');
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);

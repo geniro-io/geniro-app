@@ -1629,6 +1629,16 @@ describe('how the tasks are displayed', () => {
     expect(date()).toBeUndefined();
   });
 
+  it('puts a calendar on the due date of a row, and none on its creation date', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ dueDate: '2025-03-01' })]);
+    const row = cardNode(await board());
+
+    expect(
+      row.querySelector('[title^="Due "] svg.lucide-calendar-days'),
+    ).not.toBeNull();
+    expect(row.querySelector('[data-slot="row-created"] svg')).toBeNull();
+  });
+
   it('starts a task in the group of its type', async () => {
     mocks.reconcileTasks.mockResolvedValue([card({ type: TaskType.Bug })]);
     const el = await board();

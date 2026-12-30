@@ -184,7 +184,7 @@ export const TaskRow = memo(function TaskRow({
             />
           ) : null}
           <span className="ml-auto flex shrink-0 items-center gap-[8px] empty:hidden">
-            {has('due') ? <DueMark task={task} /> : null}
+            {has('due') ? <DueMark task={task} withIcon /> : null}
             {createdMark}
           </span>
         </span>
@@ -259,7 +259,7 @@ export const TaskRow = memo(function TaskRow({
         {project === null ? null : <ProjectPill project={project} />}
         <RowStateMark state={state} taskKey={taskKey} />
         {has('due') ? (
-          <DueMark task={task} className="min-w-[46px] text-right" />
+          <DueMark task={task} withIcon className="min-w-[46px] justify-end" />
         ) : null}
         {createdMark}
       </span>

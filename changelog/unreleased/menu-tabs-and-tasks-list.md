@@ -2,7 +2,7 @@
 
 - **Tasks:** each task in the list shows the day it was created
 
-  It stands at the right end of the row. Display puts it away like any other property.
+  It stands at the right end of the row. A due date now has a small calendar beside it, so the two read apart. Display puts either away like any other property.
 
 ### Improved
 

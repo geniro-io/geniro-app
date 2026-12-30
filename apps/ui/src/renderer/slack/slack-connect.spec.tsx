@@ -63,6 +63,7 @@ const api = {
   connectSlack: vi.fn(),
   startSlackSetup: vi.fn(),
   finishSlackSetup: vi.fn(),
+  settleSlackSignOut: vi.fn(),
   cancelSlackSetup: vi.fn(),
   joinSlackCompany: vi.fn(),
   checkSlackCompanyBot: vi.fn(),
@@ -187,12 +188,54 @@ describe('a new app with one command', () => {
     expect(api.startSlackSetup).toHaveBeenCalledOnce();
   });
 
+  it('says that nothing is connected while Slack did not sign its tool out, and asks what to do', async () => {
+    await mount()(during({ phase: SlackSetupPhase.Unrevoked, created: true }));
+    expect(shown()).toContain('nothing is connected yet');
+    expect(shown()).toContain('for 15 minutes and then deletes the only copy');
+    expect(buttons('Set up by hand')).toHaveLength(0);
+    await press('Try again');
+    expect(api.settleSlackSignOut).toHaveBeenLastCalledWith({
+      slackSignOutDto: { again: true },
+    });
+    await press('Delete it and go on');
+    expect(api.settleSlackSignOut).toHaveBeenLastCalledWith({
+      slackSignOutDto: { again: false },
+    });
+  });
+
   it('says what to do while an admin has to approve the app', async () => {
     await mount()(during({ phase: SlackSetupPhase.Approval, created: true }));
     expect(shown()).toContain('Waits for your Slack admin');
     expect(shown()).toContain('connect it under Use an app I have');
     await press('Start over');
     expect(api.cancelSlackSetup).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the ways to connect', () => {
+  it('are tabs the arrow keys move between, each with its panel', async () => {
+    await mount()(NOTHING);
+    const tab = (): HTMLElement =>
+      document.body.querySelector('[role="tab"][aria-selected="true"]')!;
+    const arrow = (key: string): Promise<void> =>
+      act(async () => {
+        tab().dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true }),
+        );
+      });
+    expect(tab().textContent).toBe('Make a new app');
+    await arrow('ArrowRight');
+    expect(tab().textContent).toBe('Join my company');
+    expect(shown()).toContain('Join with your company’s line');
+    await arrow('ArrowRight');
+    expect(tab().textContent).toBe('Use an app I have');
+    expect(document.activeElement).toBe(tab());
+    expect(shown()).toContain('Use an app you already have');
+    expect(document.body.querySelector('[role="tabpanel"]')!.id).toBe(
+      tab().getAttribute('aria-controls'),
+    );
+    await arrow('Home');
+    expect(tab().textContent).toBe('Make a new app');
   });
 });
 

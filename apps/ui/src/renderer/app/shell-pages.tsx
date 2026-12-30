@@ -499,11 +499,6 @@ export function ShellPages({
                 onSectionChange={setSettingsSection}
                 onAddMcpByHand={addMcpByHand}
                 onOpenKnowledge={() => openKnowledge({})}
-                onOpenTeamTriggers={(slug) => {
-                  noteJump('teams', slug);
-                  setTeamRequest({ slug, section: 'triggers', linked: true });
-                  setView('teams');
-                }}
                 onRunOnboarding={runOnboardingAgain}
                 countWorking={countWorking}
                 practice={practice}

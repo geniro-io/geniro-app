@@ -7,8 +7,9 @@ import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { StatusDot, type StatusTone } from '../components/status-dot';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { formatRoute } from '../routing';
 import { SlackConnect } from '../slack/slack-connect';
-import { NOTHING_STARTS, SlackConnection } from '../slack/slack-connection';
+import { PLACES_WAIT, SlackConnection } from '../slack/slack-connection';
 import { useTriggersRead } from '../slack/use-triggers-read';
 import { teamLibraryWrites } from '../teams/team-write-signals';
 import { INTEGRATIONS_SETTINGS } from './catalog/integrations';
@@ -18,12 +19,9 @@ import { PANEL_PRESS_ROW_CLASS, PressRow } from './press-row';
 export function IntegrationsSettings({
   apis,
   client,
-  onOpenTeamTriggers,
 }: {
   apis: DaemonApis | null;
   client: DaemonClient | null;
-  /** Opens a team's page on its Triggers. */
-  onOpenTeamTriggers?: (slug: string) => void;
 }): React.JSX.Element {
   return (
     <SettingsGroups>
@@ -39,11 +37,7 @@ export function IntegrationsSettings({
           ))}
         </SettingsPanel>
       </SettingsGroup>
-      <SlackIntegration
-        apis={apis}
-        client={client}
-        onOpenTeamTriggers={onOpenTeamTriggers}
-      />
+      <SlackIntegration apis={apis} client={client} />
     </SettingsGroups>
   );
 }
@@ -70,12 +64,9 @@ const HOW_IT_WORKS = [
 function SlackIntegration({
   apis,
   client,
-  onOpenTeamTriggers,
 }: {
   apis: DaemonApis | null;
   client: DaemonClient | null;
-  /** Opens a team's page on its Triggers. */
-  onOpenTeamTriggers?: (slug: string) => void;
 }): React.JSX.Element {
   const { data, error, reload } = useTriggersRead(
     apis === null ? null : () => apis.slack.slackStatus(),
@@ -111,8 +102,7 @@ function SlackIntegration({
                 <TeamsItStarts
                   api={apis.triggers}
                   client={client}
-                  connected={status.state === SlackState.Connected}
-                  onOpenTeamTriggers={onOpenTeamTriggers}
+                  state={status.state}
                 />
               </>
             )}
@@ -141,7 +131,7 @@ function KeepsFocus({
     shown.current = shows;
     if (document.activeElement === document.body) {
       const tab = box.current?.querySelector<HTMLElement>(
-        '[aria-pressed="true"]',
+        '[role="tab"][aria-selected="true"]',
       );
       (tab ?? box.current)?.focus({ preventScroll: true });
     }
@@ -168,13 +158,11 @@ interface StartedTeam {
 function TeamsItStarts({
   api,
   client,
-  connected,
-  onOpenTeamTriggers,
+  state,
 }: {
   api: DaemonApis['triggers'];
   client: DaemonClient | null;
-  connected: boolean;
-  onOpenTeamTriggers?: (slug: string) => void;
+  state: SlackState;
 }): React.JSX.Element {
   const { data, error, reload } = useTriggersRead(
     async () => (await api.listTriggers()).triggers,
@@ -187,9 +175,9 @@ function TeamsItStarts({
       title={INTEGRATIONS_SETTINGS.slackTeams.label}
       settingId={INTEGRATIONS_SETTINGS.slackTeams.id}
       description={
-        connected || data === null || data.length === 0
+        data === null || data.length === 0
           ? undefined
-          : `${NOTHING_STARTS}.`
+          : (PLACES_WAIT[state] ?? undefined)
       }>
       <SettingsPanel>
         <DataState
@@ -214,7 +202,11 @@ function TeamsItStarts({
                 label={name}
                 line={places.join(', ')}
                 trailing={idle === null ? null : <StatusDot {...idle} />}
-                onClick={() => onOpenTeamTriggers?.(slug)}
+                href={formatRoute({
+                  view: 'teams',
+                  slug,
+                  section: 'triggers',
+                })}
               />
             ))
           }

@@ -18,6 +18,7 @@ import { TriggerPresenceService } from './services/trigger-presence.service';
 import { TriggerRepliesService } from './services/trigger-replies.service';
 import { TriggerSendersService } from './services/trigger-senders.service';
 import { TriggersService } from './services/triggers.service';
+import { SOURCE_NAME } from './triggers.types';
 
 /**
  * Messages from outside that start a team: which place starts which team and
@@ -61,18 +62,18 @@ export class TriggersModule implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    // A paired phone reads this too, and what a channel is called stays on the Mac.
     this.places.addSource(async ({ kind, id }) =>
-      (await this.triggers.list())
-        .filter(
-          ({ team, runs }) =>
-            kind === 'team' && (team.slug === id || runs?.slug === id),
-        )
-        .map((row) => ({
-          kind: 'trigger',
-          id: row.id,
-          name: row.placeName,
-          projectId: row.projectId,
-        })),
+      kind === 'team'
+        ? (await this.triggers.list())
+            .filter(({ team, runs }) => team.slug === id || runs?.slug === id)
+            .map((row) => ({
+              kind: 'trigger',
+              id: row.id,
+              name: `a ${SOURCE_NAME[row.source]} trigger`,
+              projectId: row.projectId,
+            }))
+        : [],
     );
   }
 }

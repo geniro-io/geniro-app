@@ -166,9 +166,13 @@ export class SlackConnectionService
           `These tokens are for ${app.teamName}; disconnect ${standing.teamName} first`,
         );
       } else {
+        const another = standing.botUserId !== app.botUserId;
+        if (another) {
+          await this.refuseShared(tokens.appToken);
+        }
         await this.secrets.write(standing.id, credentials);
         try {
-          await this.adopt(standing, credentials);
+          await this.adopt(standing, credentials, another);
         } catch (error) {
           this.close();
           this.tell('failed', 'Slack was not connected to the end, try again');
@@ -247,6 +251,7 @@ export class SlackConnectionService
   private async adopt(
     row: SlackConnection,
     credentials: SlackCredentials,
+    counted = false,
   ): Promise<void> {
     const { app } = credentials;
     if (row.teamId !== app.teamId || row.botUserId !== app.botUserId) {
@@ -255,7 +260,7 @@ export class SlackConnectionService
     }
     const adopted = Object.assign(new SlackConnection(), row, app);
     await this.dao.save(adopted);
-    this.open(adopted, credentials);
+    this.open(adopted, credentials, counted);
   }
 
   /** Forget the tokens, the owner and every place that starts work; the chats stay. */
@@ -376,6 +381,7 @@ export class SlackConnectionService
   private close(): void {
     clearTimeout(this.resuming);
     this.live?.socket.stop();
+    this.live?.port.close();
     this.live = null;
     this.sharedWithAnother = false;
     this.unsent = null;

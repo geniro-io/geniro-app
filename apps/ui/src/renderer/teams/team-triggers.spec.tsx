@@ -279,6 +279,39 @@ describe('what starts a team', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true');
   });
 
+  it('promises nobody a message once the last place is switched off', async () => {
+    triggers.listTriggers.mockResolvedValue({ triggers: [aTrigger()] });
+    await mount();
+    expect(shown()).toContain('goes to Ada');
+    triggers.updateTrigger.mockImplementationOnce(async () => {
+      triggers.listTriggers.mockResolvedValue({
+        triggers: [aTrigger({ enabled: false })],
+      });
+    });
+    await act(async () =>
+      document.body.querySelector<HTMLElement>('#trigger-t1')!.click(),
+    );
+    await settle();
+    expect(rowValue()).toBe('Slack · Off');
+    expect(shown()).not.toContain('goes to');
+  });
+
+  it('names no lead where a project’s own version of the team takes the message', async () => {
+    triggers.listTriggers.mockResolvedValue({
+      triggers: [
+        aTrigger(),
+        aTrigger({
+          id: 't2',
+          projectId: 'p2',
+          runs: { slug: 'crew-atlas', name: 'Crew · Atlas' },
+        }),
+      ],
+    });
+    await mount();
+    expect(shown()).toContain('goes to the team’s lead');
+    expect(shown()).not.toContain('Ada');
+  });
+
   it('says that a message would start nothing, and why', async () => {
     const broken = aTrigger({
       runs: null,
@@ -327,11 +360,19 @@ describe('what starts a team', () => {
   });
 
   it.each([
-    [SlackState.Offline, 'Slack is reconnecting'],
-    [SlackState.Failed, 'Slack is not connected'],
+    [
+      SlackState.Offline,
+      'Slack is reconnecting',
+      'What Geniro took before may still start',
+    ],
+    [
+      SlackState.Failed,
+      'Slack is not connected',
+      'nothing starts until Slack is connected',
+    ],
   ])(
     'never says that a message goes to the team while Slack is %s',
-    async (state, value) => {
+    async (state, value, words) => {
       triggers.listTriggers.mockResolvedValue({ triggers: [aTrigger()] });
       await mount();
       expect(shown()).toContain('goes to Ada');
@@ -344,7 +385,7 @@ describe('what starts a team', () => {
       });
       await settle();
       expect(shown()).not.toContain('goes to Ada');
-      expect(shown()).toContain('nothing starts until');
+      expect(shown()).toContain(words);
       expect(rowValue()).toBe(value);
     },
   );

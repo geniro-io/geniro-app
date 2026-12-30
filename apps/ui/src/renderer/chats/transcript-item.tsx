@@ -323,6 +323,7 @@ export const TranscriptItem = memo(function TranscriptItem({
             waitingForAgents={
               payloadBoolean(item.payload, 'waitAgents') === true
             }
+            wait={payloadString(item.payload, 'waitText')}
             waiting={
               waitCallId === null
                 ? null

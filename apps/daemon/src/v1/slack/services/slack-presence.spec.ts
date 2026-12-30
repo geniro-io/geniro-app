@@ -7,6 +7,7 @@ import {
 } from '../../triggers/services/trigger-presence.service';
 import type { PostedMessage } from '../__tests__/fake-slack';
 import {
+  age,
   announce,
   answer,
   ask,
@@ -15,6 +16,7 @@ import {
   finish,
   freshWorld,
   heardOut,
+  HOUR_MS,
   messagesOf,
   orm,
   OWNER,
@@ -263,6 +265,40 @@ describe('the steps of a long task', () => {
     ]);
   });
 
+  it('shows none of a private turn while a question from Slack waits for its end', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    await answer(built, runId, 'Login done');
+    await status(ts, 'active');
+    await writeInGeniro(runId, 'a private matter');
+    await steps(built, runId, { 'Read the salaries': 'in_progress' });
+    slack.write(OWNER, 'and the logout', { threadTs: ts });
+    await status(ts, 'processing');
+    await steps(built, runId, { 'Read the salaries': 'completed' });
+    await pass(PROGRESS_EVERY_MS);
+    await quiet();
+    expect(shownIn(ts)).toEqual(['Login done']);
+  });
+
+  it('takes them away once the user writes to the same turn in Geniro, and shows no later one', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    await steps(built, runId, { 'Read the code': 'in_progress' });
+    await said('Read the code');
+    await writeInGeniro(runId, 'and look at the salaries');
+    await steps(built, runId, {
+      'Read the code': 'completed',
+      'Read the salaries': 'in_progress',
+    });
+    await pass(PROGRESS_EVERY_MS);
+    await vi.waitFor(() => {
+      expect(shownIn(ts)).toEqual([]);
+    });
+    await answer(built, runId, 'They are these');
+    await status(ts, 'active');
+    expect(shownIn(ts).join()).not.toContain('salaries');
+  });
+
   it('says again that it works before Slack puts the sign out', async () => {
     const built = await ready();
     const { ts } = await chatFromSlack(built);
@@ -346,6 +382,27 @@ describe('Stop', () => {
     });
     expect(built.cancel).toHaveBeenCalledExactlyOnceWith(runId);
     await status(ts, 'active');
+  });
+
+  it('takes a late message with it that waits for Run or Skip', async () => {
+    const built = await ready();
+    const { ts } = slack.write(OWNER, 'deploy it');
+    await vi.waitFor(async () => {
+      expect(await states()).toEqual(['queued']);
+    });
+    await age(HOUR_MS);
+    expect(await built.chats.due()).toEqual([]);
+    const card = { ...(await said('deploy it')) };
+    await quiet();
+    slack.pressStop(OWNER, ts);
+    await said('Stopped by');
+    expect(await states()).toEqual(['skipped']);
+    await said('Stopped, so this is not run');
+    slack.press(OWNER, card, 'geniro:run');
+    await heardOut();
+    await quiet();
+    expect(await states()).toEqual(['skipped']);
+    expect(await built.chats.due()).toEqual([]);
   });
 
   it('leaves a turn the user began in Geniro alone', async () => {

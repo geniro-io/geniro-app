@@ -312,6 +312,7 @@ export function WorkingRow({
   held = null,
   heldUnit = null,
   waitingForAgents = false,
+  wait = null,
 }: {
   /** Epoch ms this agent last showed something, or null if it never has. */
   since?: number | null;
@@ -336,6 +337,8 @@ export function WorkingRow({
    * says it waits for agents rather than naming a rotating word.
    */
   waitingForAgents?: boolean;
+  /** What a called agent waits for in its own conversation (`standingTail`), or null. */
+  wait?: string | null;
 }): React.JSX.Element {
   const [mountedAt] = useState(() => Date.now());
   const runActivity = useContext(RunActivityContext);
@@ -363,20 +366,22 @@ export function WorkingRow({
       ? `Writing ${writing.tool}`
       : waiting !== null
         ? awaitingPhrase(waiting)
-        : (heldPhrase ??
+        : (wait ??
+          heldPhrase ??
           (waitingForAgents
             ? WAITING_FOR_AGENTS
             : (waitingStatusOf(activity) ?? activity)));
   const paused =
     writing === null &&
     ((waiting !== null && !waiting.inScript) ||
+      wait !== null ||
       heldPhrase !== null ||
       waitingForAgents);
   return (
     <LiveRow
       paused={paused}
       // A wait names whom it waits for, so a phone, with no hover, wraps it.
-      wraps={writing === null && waiting !== null}
+      wraps={writing === null && (waiting !== null || wait !== null)}
       text={phrase ?? `${word}…`}
       // Named only when the row IS the word, so the fade is played on a change
       // of vocabulary and never on a tool name the daemon happened to update.
@@ -504,7 +509,7 @@ function LiveRow({
           key={word ?? undefined}
           className={cn(
             'max-w-[70%] truncate',
-            wraps && 'max-sm:whitespace-normal',
+            wraps && 'max-sm:line-clamp-3 max-sm:whitespace-normal',
             word === null ? undefined : 'live-word',
           )}
           title={text}>

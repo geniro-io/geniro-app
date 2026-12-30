@@ -351,7 +351,6 @@ export function daemon(profileId = PROFILE) {
       tool.folder,
       new ProcessRegistry(),
     ),
-    api,
     connection,
     events,
   );

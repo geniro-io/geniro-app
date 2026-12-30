@@ -2,18 +2,25 @@ import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 
 import type { IpcMainInvokeEvent } from 'electron';
 
+import { deviceKind } from '../../shared/device-name';
 import {
   type PairingRefusal,
   REMOTE_CSRF_HEADER,
   REMOTE_SESSION_COOKIE,
   type RemoteBridgeRequest,
   type RemoteBridgeResponse,
+  type RemoteDevice,
+  type RemotePairedState,
   type RemoteRefusal,
   type RemoteSessionState,
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
-import type { DeviceRegistry } from './device-registry';
+import type { DeviceRegistry, SignInAddress } from './device-registry';
 import type { Pairing } from './pairing';
+import {
+  PAIRING_SAME_DEVICE_MS,
+  PAIRING_SAME_DEVICE_OFFERED,
+} from './remote.types';
 import type { RemoteEvents } from './remote-events';
 
 /** How long the session cookie is kept — a device that paired once stays paired. */
@@ -25,10 +32,19 @@ const MAX_BODY_BYTES = 1_000_000;
 /** How often an open events stream writes a keep-alive comment frame. */
 const SSE_KEEPALIVE_MS = 15_000;
 
+/** The paired device a request came from, and the session token it came by. */
+export interface SignedIn {
+  device: RemoteDevice;
+  token: string;
+}
+
 /** How the gateway's own request is described to a route handler. */
 export interface RouteRequest {
   headers: IncomingHttpHeaders;
-  cookies: Record<string, string>;
+  /** What `RemoteGateway.signedIn` made of the request; null for an unpaired one. */
+  signedIn: SignedIn | null;
+  /** Where the request came to, or null for an address no device may sign in on. */
+  address: SignInAddress | null;
   remoteAddress: string;
   userAgent: string | undefined;
   body: unknown;
@@ -56,6 +72,10 @@ export interface RemoteRoutesDeps {
   deviceRegistry: DeviceRegistry;
   ipcRegistry: IpcRegistry;
   events: RemoteEvents;
+  /** Whether this Mac's clock reads 12 hours. */
+  twelveHourClock: () => boolean;
+  /** Ends everything a device holds open. */
+  disconnectDevice: (deviceId: string) => void;
 }
 
 /** Parses a `Cookie` header into a plain map. Missing/malformed pairs are dropped. */
@@ -114,12 +134,51 @@ export function readJsonBody(req: IncomingMessage): Promise<unknown> {
   });
 }
 
-function readPairCode(body: unknown): string | null {
+/** The six digits a person typed, or the key a scanned QR code carried. */
+function readPairProof(
+  body: unknown,
+): { code: string } | { key: string } | null {
   if (typeof body !== 'object' || body === null) {
     return null;
   }
-  const { code } = body as Record<string, unknown>;
-  return typeof code === 'string' ? code : null;
+  const { code, key } = body as Record<string, unknown>;
+  if (typeof key === 'string') {
+    return { key };
+  }
+  return typeof code === 'string' ? { code } : null;
+}
+
+/** The listed device this one says it is; null for a new one, undefined for no answer at all. */
+function readSameDevice(body: unknown): string | null | undefined {
+  if (typeof body !== 'object' || body === null) {
+    return undefined;
+  }
+  const { deviceId } = body as Record<string, unknown>;
+  return typeof deviceId === 'string' || deviceId === null
+    ? deviceId
+    : undefined;
+}
+
+/** What one sign-in is asked, and what it answered: null for a new device. */
+interface SameDeviceQuestion {
+  offered: string[];
+  until: number;
+  answer?: string | null;
+}
+
+/** The devices `added` may turn out to be: the same kind, the last used first. */
+function similarDevices(
+  devices: readonly RemoteDevice[],
+  added: RemoteDevice,
+): RemoteDevice[] {
+  const kind = deviceKind(added.label);
+  if (kind === null) {
+    return [];
+  }
+  return devices
+    .filter(({ id, label }) => id !== added.id && deviceKind(label) === kind)
+    .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt))
+    .slice(0, PAIRING_SAME_DEVICE_OFFERED);
 }
 
 function readBridgeRequest(body: unknown): RemoteBridgeRequest | null {
@@ -187,46 +246,95 @@ function createInertIpcEvent(): IpcMainInvokeEvent {
  * socket involved.
  */
 export function createRemoteRoutes(deps: RemoteRoutesDeps) {
-  function deviceForCookie(cookies: Record<string, string>) {
-    const token = cookies[REMOTE_SESSION_COOKIE];
-    if (!token) {
-      return null;
+  /** What each sign-in was asked, by its token: the answer moves that sign-in alone. */
+  const asked = new Map<string, SameDeviceQuestion>();
+
+  /** How the Mac writes a time of day, for a phone to write the same one. */
+  function macClock(): Pick<RemotePairedState, 'twelveHourClock' | 'timeZone'> {
+    const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+    return { twelveHourClock: deps.twelveHourClock(), timeZone };
+  }
+
+  function isOpen(question: SameDeviceQuestion): boolean {
+    return question.answer === undefined && Date.now() < question.until;
+  }
+
+  function admit(req: RouteRequest, address: SignInAddress): RouteResult {
+    const token = deps.pairing.mintSessionToken();
+    const device = deps.deviceRegistry.add({
+      token,
+      label: deriveDeviceLabel(req.userAgent),
+      address,
+    });
+    const similar = similarDevices(deps.deviceRegistry.list(), device);
+    if (similar.length > 0) {
+      asked.set(token, {
+        offered: similar.map(({ id }) => id),
+        until: Date.now() + PAIRING_SAME_DEVICE_MS,
+      });
     }
-    return deps.deviceRegistry.findByToken(token);
+    const state: RemotePairedState = {
+      paired: true,
+      deviceId: device.id,
+      similar,
+      ...macClock(),
+    };
+    return { status: 200, body: state, setCookie: buildSessionCookie(token) };
   }
 
   return {
-    /** `GET /__geniro/session` — whether this cookie names a paired device. */
-    session(req: RouteRequest): RouteResult {
-      const device = deviceForCookie(req.cookies);
-      if (!device) {
+    /** `GET /__geniro/session` — whether this request comes from a paired device. */
+    session({ signedIn }: RouteRequest): RouteResult {
+      if (signedIn === null) {
         const state: RemoteSessionState = { paired: false, deviceId: null };
         return { status: 200, body: state };
       }
-      deps.deviceRegistry.touch(device.id);
-      const state: RemoteSessionState = { paired: true, deviceId: device.id };
+      const state: RemoteSessionState = {
+        paired: true,
+        deviceId: signedIn.device.id,
+      };
       return { status: 200, body: state };
     },
 
-    /** `POST /__geniro/pair` — verify a code and, on success, mint a session. */
+    /** `POST /__geniro/pair` — verify a code or a QR code's key and, on success, mint a session. */
     pair(req: RouteRequest): RouteResult {
-      const code = readPairCode(req.body);
-      if (code === null) {
+      const proof = readPairProof(req.body);
+      if (proof === null) {
         return { status: 400, body: { error: 'a 6-digit code is required' } };
       }
-      const result = deps.pairing.verify(code, req.remoteAddress);
-      if (result.outcome === 'accepted') {
-        const token = deps.pairing.mintSessionToken();
-        const device = deps.deviceRegistry.add({
-          token,
-          label: deriveDeviceLabel(req.userAgent),
-        });
-        const state: RemoteSessionState = { paired: true, deviceId: device.id };
-        return {
-          status: 200,
-          body: state,
-          setCookie: buildSessionCookie(token),
+      if (req.address === null) {
+        const refusal: PairingRefusal = {
+          message: 'This link is closed. Get a new one on the Mac.',
         };
+        return { status: 403, body: refusal };
+      }
+      if ('key' in proof) {
+        if (req.signedIn !== null) {
+          const question = asked.get(req.signedIn.token);
+          const state: RemotePairedState = {
+            paired: true,
+            deviceId: req.signedIn.device.id,
+            similar:
+              question !== undefined && isOpen(question)
+                ? deps.deviceRegistry
+                    .list()
+                    .filter(({ id }) => question.offered.includes(id))
+                : [],
+            ...macClock(),
+          };
+          return { status: 200, body: state };
+        }
+        if (deps.pairing.redeemKey(proof.key)) {
+          return admit(req, req.address);
+        }
+        const refusal: PairingRefusal = {
+          message: 'That code no longer works. Scan the new one.',
+        };
+        return { status: 401, body: refusal };
+      }
+      const result = deps.pairing.verify(proof.code, req.remoteAddress);
+      if (result.outcome === 'accepted') {
+        return admit(req, req.address);
       }
       if (result.outcome === 'incorrect') {
         // Deliberately no detail about attempts left or which digits
@@ -243,10 +351,63 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       return { status: 429, body: refusal };
     },
 
+    /**
+     * `POST /__geniro/pair/device` — a sign-in that was just made says which of
+     * the offered devices it is on, or that it is a new one. One answer, soon
+     * after pairing: later it would let any paired device take over another's
+     * row. The same answer again is told the same, since the first reply may
+     * never have reached the phone.
+     */
+    sameDevice({ signedIn, body }: RouteRequest): RouteResult {
+      if (signedIn === null) {
+        return { status: 401, body: { error: 'not paired' } };
+      }
+      const answer = readSameDevice(body);
+      if (answer === undefined) {
+        return { status: 400, body: { error: 'malformed answer' } };
+      }
+      const { device, token } = signedIn;
+      const question = asked.get(token);
+      if (question?.answer !== undefined) {
+        const refusal: PairingRefusal = {
+          message: 'This device has already been picked.',
+        };
+        const state: RemoteSessionState = { paired: true, deviceId: device.id };
+        return question.answer === answer
+          ? { status: 200, body: state }
+          : { status: 409, body: refusal };
+      }
+      const accepted =
+        question !== undefined &&
+        isOpen(question) &&
+        (answer === null ||
+          (question.offered.includes(answer) &&
+            deps.deviceRegistry.join(token, answer)));
+      if (!accepted) {
+        asked.delete(token);
+        const refusal: PairingRefusal = {
+          message: 'Too late to pick: it is listed as a new device.',
+        };
+        return { status: 409, body: refusal };
+      }
+      question.answer = answer;
+      if (answer !== null) {
+        // What it already holds open is filed under the row it just left, so
+        // removing the device would miss it: ended here, it comes back as the
+        // device it joined.
+        deps.disconnectDevice(device.id);
+      }
+      const state: RemoteSessionState = {
+        paired: true,
+        deviceId: answer ?? device.id,
+      };
+      return { status: 200, body: state };
+    },
+
     /** `POST /__geniro/bridge` — invoke a channel through the IPC registry. */
     async bridge(req: RouteRequest): Promise<RouteResult> {
-      const device = deviceForCookie(req.cookies);
-      if (!device) {
+      const { signedIn } = req;
+      if (signedIn === null) {
         return { status: 401, body: { error: 'not paired' } };
       }
       if (!req.headers[REMOTE_CSRF_HEADER]) {
@@ -291,7 +452,6 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         const response: RemoteBridgeResponse = { refusal };
         return { status: 200, body: response };
       }
-      deps.deviceRegistry.touch(device.id);
       try {
         const value = await entry.handler(
           createInertIpcEvent(),
@@ -318,13 +478,12 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
 
     /** `GET /__geniro/events` — a paired-only SSE stream. */
     events(req: RouteRequest, res: SseResponse): void {
-      const device = deviceForCookie(req.cookies);
-      if (!device) {
+      const { signedIn } = req;
+      if (signedIn === null) {
         res.writeHead(401, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'not paired' }));
         return;
       }
-      deps.deviceRegistry.touch(device.id);
       res.writeHead(200, {
         'content-type': 'text/event-stream',
         'cache-control': 'no-store',
@@ -339,7 +498,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       const keepAlive = setInterval(() => {
         res.write(': keep-alive\n\n');
       }, SSE_KEEPALIVE_MS);
-      const closeStream = deps.events.open(device.id, res);
+      const closeStream = deps.events.open(signedIn.device.id, res);
       res.on('close', () => {
         clearInterval(keepAlive);
         closeStream();

@@ -41,6 +41,7 @@ import type { StartTriggerRunInput } from '../dto/triggers.dto';
 import type { MessageTrigger } from '../entity/message-trigger.entity';
 import type { TriggerCard } from '../entity/trigger-card.entity';
 import { TriggerMessage } from '../entity/trigger-message.entity';
+import type { TriggerOwner } from '../entity/trigger-owner.entity';
 import { TriggerThread } from '../entity/trigger-thread.entity';
 import {
   DIRECT_PLACE,
@@ -53,6 +54,7 @@ import {
   TriggerPostError,
   type TriggerSender,
   type TriggerSource,
+  type TriggerView,
 } from '../triggers.types';
 import { type ThreadContext, triggerPrompt } from '../utils/trigger-prompt';
 import {
@@ -83,6 +85,16 @@ const WAITS: ReadonlySet<string> = new Set([
 
 const SWITCHED_OFF =
   'What started this chat was switched off or changed in Geniro, so nothing from this thread reaches the agent. Go on with the chat in Geniro.';
+
+const QUOTE_CHARS = 200;
+
+/** What stands in the place of Run and Skip once Stop took the message with it. */
+function notRun(text: string): TriggerView {
+  return {
+    kind: 'note',
+    text: `Stopped, so this is not run: “${text.slice(0, QUOTE_CHARS)}”`,
+  };
+}
 
 /** The rows that move what a conversation shows while its chat works. */
 const SHOWN_KINDS: ReadonlySet<string> = new Set(['task_list', 'message_read']);
@@ -251,14 +263,31 @@ export class TriggerChatsService
     const { id, runId } = thread;
     const run =
       runId === null ? null : await this.runs.getById(runId, this.em.fork());
-    const waiting = await this.dao.dropWaiting(id);
-    const starting = (await this.dao.messagesIn('starting', id)).length > 0;
     // A turn the user began in Geniro is not stopped from here.
     const working =
       run !== null &&
       isWorking(run) &&
       (await this.replies.isAwaited(thread, run.id));
-    if (thread.stoppedBy === null && (waiting > 0 || starting || working)) {
+    const trigger = await this.triggers.ofThread(thread);
+    // Asked last: Disconnect takes the port first and the conversation some time after it.
+    if (this.ports.of(thread.source) === null) {
+      return;
+    }
+    if (trigger === null) {
+      void this.replies.say(thread, { kind: 'note', text: SWITCHED_OFF });
+      return;
+    }
+    const dropped = await this.dao.dropWaiting(id);
+    for (const { askedIn, text } of dropped) {
+      if (askedIn !== null) {
+        void this.replies.rewrite(thread, askedIn, notRun(text));
+      }
+    }
+    const starting = (await this.dao.messagesIn('starting', id)).length > 0;
+    if (
+      thread.stoppedBy === null &&
+      (dropped.length > 0 || starting || working)
+    ) {
       await this.dao.change(id, { stoppedBy: by });
       void this.replies.say(thread, { kind: 'stopped', by, text: GO_ON });
       if (working) {
@@ -269,14 +298,11 @@ export class TriggerChatsService
   }
 
   private async forgetChat(threadId: string, runId: string): Promise<void> {
-    await this.leave(await this.dao.read(threadId));
-    await this.dao.forgetRun(runId);
-  }
-
-  private async leave(thread: TriggerThread | null): Promise<void> {
+    const thread = await this.dao.read(threadId);
     if (thread !== null) {
-      this.presence.leave(thread, await this.dao.markable(thread.id));
+      this.presence.leave(thread, await this.dao.markable(threadId));
     }
+    await this.dao.forgetRun(runId);
   }
 
   /** Whether the message was the code that makes its sender the owner. */
@@ -289,8 +315,8 @@ export class TriggerChatsService
     if (
       !message.direct ||
       sender.workspaceId !== this.ports.of(source)?.workspaceId ||
-      !(await this.senders.claim(source, sender, message, () =>
-        this.forget(source),
+      !(await this.senders.claim(source, sender, message, (heir) =>
+        this.forget(source, heir),
       ))
     ) {
       return false;
@@ -559,15 +585,26 @@ export class TriggerChatsService
     await this.gate.run(source, () => this.forget(source));
   }
 
-  private async forget(source: TriggerSource): Promise<void> {
-    for (const thread of await this.dao.linked(source)) {
+  /** `heir` becomes the owner with it or not at all. What stands at the source is told only once it is so. */
+  private async forget(
+    source: TriggerSource,
+    heir: TriggerOwner | null = null,
+  ): Promise<void> {
+    const left = await Promise.all(
+      (await this.dao.linked(source)).map(async (thread) => ({
+        thread,
+        marked: await this.dao.markable(thread.id),
+        cards: await this.dao.openCards(thread.id),
+      })),
+    );
+    await this.dao.forgetSource(source, heir);
+    for (const { thread, marked, cards } of left) {
       this.threadOf.delete(thread.runId!);
-      await this.leave(thread);
-      for (const card of await this.dao.openCards(thread.id)) {
+      this.presence.leave(thread, marked);
+      for (const card of cards) {
         this.replies.sayClosed(thread, card, 'Answer this one in Geniro.');
       }
     }
-    await this.dao.forgetSource(source);
   }
 
   private async keep(message: InboundMessage): Promise<void> {
@@ -702,15 +739,22 @@ export class TriggerChatsService
       'stale',
       threadId,
     )) {
+      const written = asked
+        ? null
+        : await this.replies.tell(threadId, {
+            kind: 'stale',
+            cardId: id,
+            text,
+          });
       if (
-        !asked &&
-        (await this.replies.tell(threadId, {
-          kind: 'stale',
-          cardId: id,
-          text,
-        })) !== null
+        written !== null &&
+        !(await this.dao.markAsked(id, written.messageId))
       ) {
-        await this.dao.markAsked(id);
+        // Stopped while it was being asked about.
+        const thread = await this.dao.read(threadId);
+        if (thread !== null) {
+          void this.replies.rewrite(thread, written.messageId, notRun(text));
+        }
       }
     }
   }
@@ -732,7 +776,7 @@ export class TriggerChatsService
       kind: 'note',
       text: !run
         ? 'Skipped.'
-        : `Running it now: “${message.text.slice(0, 200)}”`,
+        : `Running it now: “${message.text.slice(0, QUOTE_CHARS)}”`,
     });
     this.attend(thread.id);
   }

@@ -29468,7 +29468,7 @@ export interface SlackLeftBot {
  */
 export interface SlackSetup {
     /**
-     * `command` waits for the code Slack shows, `approval` for an admin of the workspace; `unrevoked` is connected, but Slack did not say that its tool is signed out
+     * `command` waits for the code Slack shows, `approval` for an admin of the workspace; `unrevoked` holds everything back until Slack says that its tool is signed out
      * @type {SlackSetupPhase}
      * @memberof SlackSetup
      */
@@ -29515,6 +29515,19 @@ export const SlackSetupPhase = {
 } as const;
 export type SlackSetupPhase = typeof SlackSetupPhase[keyof typeof SlackSetupPhase];
 
+/**
+ * 
+ * @export
+ * @interface SlackSignOutDto
+ */
+export interface SlackSignOutDto {
+    /**
+     * Ask Slack once more; false deletes the sign-in and goes on
+     * @type {boolean}
+     * @memberof SlackSignOutDto
+     */
+    again: boolean;
+}
 
 /**
  * 

@@ -72,13 +72,14 @@ export class TriggerSendersService {
 
   /**
    * Make the sender of the standing code the owner; the code is spent by it.
-   * `handOver` runs first when somebody else was the owner.
+   * When somebody else was the owner, `handOver` saves the new one together with
+   * what goes with the old one.
    */
   async claim(
     source: TriggerSource,
     sender: TriggerSender,
     { text, externalId }: { text: string; externalId: string },
-    handOver: () => Promise<void>,
+    handOver: (heir: TriggerOwner) => Promise<void>,
   ): Promise<boolean> {
     const code = this.codeOf(source);
     if (
@@ -89,11 +90,11 @@ export class TriggerSendersService {
     }
     this.codes.delete(source);
     try {
+      const heir = ownerFrom(source, sender, externalId);
       const before = await this.owners.of(source);
-      if (before !== null && !(await this.admits(source, sender))) {
-        await handOver();
-      }
-      await this.bind(source, sender, externalId);
+      await (before !== null && !(await this.admits(source, sender))
+        ? handOver(heir)
+        : this.owners.bind(heir));
     } catch (error) {
       if (!this.codes.has(source)) {
         this.codes.set(source, code);
@@ -110,27 +111,25 @@ export class TriggerSendersService {
       return;
     }
     this.codes.delete(source);
-    await this.bind(source, sender, SIGNED_IN);
+    await this.owners.bind(ownerFrom(source, sender, SIGNED_IN));
     this.events.publish();
-  }
-
-  private async bind(
-    source: TriggerSource,
-    sender: TriggerSender,
-    claimedBy: string,
-  ): Promise<void> {
-    await this.owners.bind(
-      Object.assign(new TriggerOwner(), {
-        source,
-        ...sender,
-        boundAt: new Date(),
-        claimedBy,
-      }),
-    );
   }
 
   async forget(source: TriggerSource): Promise<void> {
     this.codes.delete(source);
     await this.owners.remove(source);
   }
+}
+
+function ownerFrom(
+  source: TriggerSource,
+  sender: TriggerSender,
+  claimedBy: string,
+): TriggerOwner {
+  return Object.assign(new TriggerOwner(), {
+    source,
+    ...sender,
+    boundAt: new Date(),
+    claimedBy,
+  });
 }

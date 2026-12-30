@@ -15,8 +15,13 @@ export function PressRow({
   settingId,
   attention = false,
   className,
+  href,
+  onClick,
   ...props
-}: Omit<React.ComponentProps<'button'>, 'children'> & {
+}: Omit<React.HTMLAttributes<HTMLElement>, 'children'> & {
+  /** The address of the page it opens: the row is then a link. */
+  href?: string;
+  onClick?: () => void;
   label: React.ReactNode;
   line?: React.ReactNode;
   /** What waits on the user, before the chevron. */
@@ -25,16 +30,17 @@ export function PressRow({
   /** The row waits on the user: the bar at its left edge, its line in the attention colour. */
   attention?: boolean;
 }): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      data-setting-id={settingId}
-      className={cn(
-        'flex min-h-row w-full min-w-0 cursor-pointer items-center gap-[12px] px-[14px] py-[10px] text-left transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent/50 data-[highlight=true]:bg-info-soft max-sm:min-h-[52px]',
-        attention && 'relative',
-        className,
-      )}
-      {...props}>
+  const shared = {
+    'data-setting-id': settingId,
+    className: cn(
+      'flex min-h-row w-full min-w-0 cursor-pointer items-center gap-[12px] px-[14px] py-[10px] text-left transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent/50 data-[highlight=true]:bg-info-soft max-sm:min-h-[52px]',
+      attention && 'relative',
+      className,
+    ),
+    ...props,
+  };
+  const content = (
+    <>
       {attention ? <AttentionBar /> : null}
       <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
         <span className="text-[13px] leading-[1.4] font-medium wrap-anywhere max-sm:text-[15px]">
@@ -55,6 +61,15 @@ export function PressRow({
         aria-hidden="true"
         className="size-[16px] shrink-0 text-hint"
       />
+    </>
+  );
+  return href === undefined ? (
+    <button type="button" onClick={onClick} {...shared}>
+      {content}
     </button>
+  ) : (
+    <a href={href} onClick={onClick} {...shared}>
+      {content}
+    </a>
   );
 }

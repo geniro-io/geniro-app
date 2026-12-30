@@ -7,6 +7,7 @@ import {
   TriggerMessage,
   type TriggerMessageState,
 } from '../entity/trigger-message.entity';
+import type { TriggerOwner } from '../entity/trigger-owner.entity';
 import { TriggerThread } from '../entity/trigger-thread.entity';
 import type {
   TriggerSource,
@@ -139,15 +140,21 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     await this.em.fork().nativeUpdate(TriggerMessage, { id }, { mark });
   }
 
-  /** Drop what waits in a conversation: its owner stopped it. */
-  async dropWaiting(threadId: string): Promise<number> {
-    return this.em
-      .fork()
-      .nativeUpdate(
+  /** Drop what waits in a conversation, for its chat or for its sender's word: its owner stopped it. */
+  dropWaiting(threadId: string): Promise<TriggerMessage[]> {
+    return this.em.fork().transactional(async (em) => {
+      const waiting = await em.find(
         TriggerMessage,
-        { threadId, state: 'queued' },
+        { threadId, state: { $in: ['queued', 'stale'] } },
+        { disableIdentityMap: true },
+      );
+      await em.nativeUpdate(
+        TriggerMessage,
+        { id: { $in: waiting.map(({ id }) => id) } },
         { state: 'skipped', updatedAt: new Date() },
       );
+      return waiting;
+    });
   }
 
   /** What its start is handed out with, once. */
@@ -158,10 +165,17 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     await this.em.fork().nativeUpdate(TriggerMessage, { id }, place);
   }
 
-  async markAsked(id: string): Promise<void> {
-    await this.em
-      .fork()
-      .nativeUpdate(TriggerMessage, { id, state: 'stale' }, { asked: true });
+  /** False when it no longer waits for its sender's word. */
+  async markAsked(id: string, askedIn: string): Promise<boolean> {
+    return (
+      (await this.em
+        .fork()
+        .nativeUpdate(
+          TriggerMessage,
+          { id, state: 'stale' },
+          { asked: true, askedIn },
+        )) === 1
+    );
   }
 
   /** What of a conversation was said at the source: its messages, and by request each card shown there, true when answered there. */
@@ -258,12 +272,17 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     await this.forget({ runId });
   }
 
-  async forgetSource(source: TriggerSource): Promise<void> {
-    await this.forget({ source });
+  /** `heir` becomes the owner in the same step: neither is ever saved without the other. */
+  async forgetSource(
+    source: TriggerSource,
+    heir: TriggerOwner | null = null,
+  ): Promise<void> {
+    await this.forget({ source }, heir);
   }
 
   private forget(
     where: { runId: string } | { source: TriggerSource },
+    heir: TriggerOwner | null = null,
   ): Promise<void> {
     return this.em.fork().transactional(async (em) => {
       const threads = await em.find(TriggerThread, where, { fields: ['id'] });
@@ -271,6 +290,9 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
       await em.nativeDelete(TriggerMessage, { threadId });
       await em.nativeDelete(TriggerCard, { threadId });
       await em.nativeDelete(TriggerThread, { id: threadId });
+      if (heir !== null) {
+        await em.upsert(heir);
+      }
     });
   }
 }

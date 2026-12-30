@@ -288,6 +288,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   // cookie, so a stolen phone cannot publish its owner's agents.
   'startRemoteTunnel',
   'stopRemoteTunnel',
+  'removeOldRemoteDevices',
 ];
 
 describe('the registry registerIpc builds', () => {

@@ -10313,6 +10313,14 @@ describe('Chats team runs', () => {
       await act(async () => {
         button?.click();
       });
+      if (label === 'Stop call') {
+        expect(asked).not.toHaveBeenCalled();
+        await act(async () => {
+          [...document.querySelectorAll('[role="dialog"] button')]
+            .find((el): el is HTMLButtonElement => el.textContent === label)!
+            .click();
+        });
+      }
       expect(asked.mock.calls).toEqual([
         [{ runId: 'w1', memberId: 'helper', callId: 'call-5' }],
       ]);
@@ -11147,6 +11155,157 @@ describe('Chats team runs', () => {
     await drawCallees();
 
     expect(state()).toBe('Done');
+  });
+
+  const openCallPopup = async (container: HTMLElement): Promise<Element> => {
+    for (const control of [
+      '[data-role="call-block"] button[aria-expanded]',
+      '[data-slot="call-show-conversation"]',
+    ]) {
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>(control)!.click();
+      });
+    }
+    await drawCallees();
+    return document.querySelector('[data-slot="call-conversation-dialog"]')!;
+  };
+
+  it('offers a stalled call’s two ways on in its popup, and no second stop', async () => {
+    teamApi.resumeStalledTeamCall
+      .mockReset()
+      .mockResolvedValue({ callId: 'call-5' });
+    const start: ChatItem = {
+      ...wfItem(5, 'call_started', 'orch'),
+      payload: { callId: 'call-5', calleeNodeId: 'helper', mode: 'async' },
+      inCall: '',
+    };
+    const said: ChatItem = {
+      ...wfItem(6, 'message', 'helper'),
+      payload: { text: 'Reading the log.', callId: 'call-5' },
+      inCall: 'call-5',
+    };
+    const silence: ChatItem = {
+      ...wfItem(7, 'system', 'orch'),
+      payload: {
+        callId: 'call-5',
+        callerNodeId: 'orch',
+        calleeNodeId: 'helper',
+        stalledCall: true,
+        silentSince: '2026-12-14T09:00:00.000Z',
+        doing: 'running pnpm test',
+      },
+      inCall: '',
+    };
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-5', 'running', 5)],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockImplementation(async (req) =>
+      req.call === 'call-5'
+        ? { items: [said], anchors: [start] }
+        : [start, said, silence],
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const popup = await openCallPopup(container);
+    expect(
+      popup.querySelector('[data-slot="stalled-call-words"]')?.textContent,
+    ).toContain('while running pnpm test');
+    expect(popup.querySelector('[aria-label^="Stop"]')).toBeNull();
+    await act(async () => {
+      [...popup.querySelectorAll('button')]
+        .find((el) => el.textContent === 'Resume')!
+        .click();
+    });
+    expect(teamApi.resumeStalledTeamCall.mock.calls).toEqual([
+      [{ runId: 'w1', memberId: 'helper', callId: 'call-5' }],
+    ]);
+  });
+
+  it('ends the popup’s conversation as a thread ends its own: the wait, what runs, then the words as they are written', async () => {
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-5', 'running', 5)],
+      monitors: [
+        {
+          id: 'm19',
+          description: 'full check',
+          command: 'pnpm full-check',
+          memberId: 'helper',
+          callId: 'call-5',
+          startedAt: '2026-12-17T10:00:00.000Z',
+          endsAt: '2026-12-17T11:00:00.000Z',
+        },
+      ],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    const inCall = (
+      seq: number,
+      kind: ChatItem['kind'],
+      payload: Record<string, unknown>,
+    ): ChatItem => ({
+      ...wfItem(seq, kind, 'helper'),
+      payload: { ...payload, callId: 'call-5' },
+      inCall: 'call-5',
+    });
+    const start: ChatItem = {
+      ...wfItem(5, 'call_started', 'orch'),
+      payload: {
+        callId: 'call-5',
+        calleeNodeId: 'helper',
+        mode: 'async',
+        message: 'look into it',
+      },
+      inCall: '',
+    };
+    const rows = [
+      inCall(6, 'status', { nodeId: 'helper', status: 'running' }),
+      inCall(7, 'system', {
+        message: 'Started full check',
+        monitors: [
+          {
+            id: 'm19',
+            description: 'full check',
+            event: 'start',
+            lines: [],
+            omitted: 0,
+          },
+        ],
+      }),
+      inCall(8, 'turn_complete', {}),
+    ];
+    api.listRunItems.mockImplementation(async (req) =>
+      req.call === 'call-5'
+        ? { items: rows, anchors: [start] }
+        : [start, ...rows],
+    );
+    const { client, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const popup = await openCallPopup(container);
+    const part = (slot: string): string | null | undefined =>
+      popup.querySelector(`[data-slot="${slot}"]`)?.textContent;
+    const liveRow = (): string | undefined =>
+      popup.querySelector('.live-row-in')?.textContent;
+    expect(part('agent-standing')).toBe('On a monitor');
+    expect(liveRow()).toContain('On a monitor: “full check”');
+    expect(part('call-conversation-work')).toContain('Watching');
+
+    await act(async () => {
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'helper',
+        text: 'the checks are green',
+        ownerKey: 'helper::call-5',
+        thinkingTokens: null,
+        ...LIVE_DELTA_REST,
+      });
+    });
+    await drawCallees();
+    expect(popup.textContent).toContain('the checks are green');
+    expect(liveRow()).toBeUndefined();
   });
 
   it('redraws no other row of the thread when a callee writes, or its live figures move', async () => {

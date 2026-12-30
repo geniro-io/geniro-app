@@ -45,7 +45,7 @@ export function triggerPrompt(
 }
 
 const ANSWER_RULE = (source: string): string =>
-  `The user wrote this in a ${source} thread and reads your answer there. Only two things reach that thread: the last message of your turn, and what you post with the tool ${HOST_POST_REPLY_TOOL} (inside execute: geniro.${HOST_POST_REPLY_TOOL}). Everything else you write, an answer given between two steps included, stays in Geniro and is not seen in ${source}. Every message of the user there needs its answer: when one is ready while other work still runs, post it with ${HOST_POST_REPLY_TOOL}, and do not end your turn while a message has none. Let the last message of your turn stand on its own and answer everything asked in ${source} that you have not answered there yet.`;
+  `The user wrote this in a ${source} thread and reads your answer there. Only two things reach that thread: the last message of your turn, and what you post with the tool ${HOST_POST_REPLY_TOOL} (inside execute: geniro.${HOST_POST_REPLY_TOOL}). Everything else you write, an answer given between two steps included, stays in Geniro and is not seen in ${source}. Every message of the user there needs its answer: when one is ready while other work still runs, post it with ${HOST_POST_REPLY_TOOL}, and do not end your turn while a message has none. Let the last message of your turn stand on its own and answer everything asked in ${source} that you have not answered there yet. When Geniro reminds you of an open stage afterwards, what you say to that reminder does not reach ${source}: what the user must still hear or decide goes there with ${HOST_POST_REPLY_TOOL}.`;
 
 const STILL_ASKED = (source: string, asked: readonly string[]): string =>
   [

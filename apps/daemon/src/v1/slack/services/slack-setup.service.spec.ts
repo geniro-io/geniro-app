@@ -16,12 +16,15 @@ import {
   daemon,
   freshWorld,
   keychain,
+  OTHER_TOKENS,
   OWNER,
   slack,
   TOKENS,
   tool,
 } from '../__tests__/slack-world';
 import type { SlackSetupPhase } from '../slack.types';
+import { SlackCliService } from './slack-cli.service';
+import { SIGN_OUT_EVERY_MS, SIGN_OUT_TRIES } from './slack-setup.service';
 
 freshWorld();
 
@@ -101,7 +104,9 @@ describe('the setup through Slack’s command-line tool', () => {
       const built = await commanded();
       built.setup.submit(CODE);
       await connected(built);
-      expect(tool.env().join('\n')).not.toContain('another-app');
+      expect(tool.env()).toEqual(
+        expect.arrayContaining(['app token given: .', 'bot token given: .']),
+      );
       expect(tool.env()).toEqual(
         expect.arrayContaining([
           'SLACK_DISABLE_TELEMETRY=1',
@@ -183,15 +188,85 @@ describe('the setup through Slack’s command-line tool', () => {
     await gone();
   });
 
-  it('connects and says so when Slack does not confirm that the tool is signed out', async () => {
+  it('connects nothing until Slack says that the tool is signed out, and goes on by itself after it did', async () => {
     tool.goes('unrevoked');
     const built = await commanded();
     built.setup.submit(CODE);
-    await connected(built);
     await until(built, 'unrevoked');
-    expect(
-      tool.calls().filter((call) => call === 'logout --all').length,
-    ).toBeGreaterThan(1);
+    expect((await built.connection.status()).state).toBe('none');
+    expect(keychain.items.size).toBe(0);
+    expect(slack.asked.get('auth.test')).toBeUndefined();
+    await built.setup.start();
+    expect(built.setup.current()?.phase).toBe('unrevoked');
+
+    built.setup.settleSignOut(true);
+    await until(built, 'finishing');
+    await until(built, 'unrevoked');
+    tool.goes('');
+    built.setup.settleSignOut(true);
+    await connected(built);
+    expect(tool.signedOut()).toBe(true);
+    expect((await built.connection.status()).owner?.userId).toBe(OWNER);
+    await gone();
+    expect(() => built.setup.settleSignOut(true)).toThrow('Nothing is left');
+  });
+
+  it('goes on without Slack’s word only when the user says so, with no copy of the sign-in left', async () => {
+    tool.goes('unrevoked');
+    const built = await commanded();
+    built.setup.submit(CODE);
+    await until(built, 'unrevoked');
+    expect(existsSync(tool.folder)).toBe(true);
+    built.setup.settleSignOut(false);
+    await connected(built);
+    expect(built.setup.current()).toBeNull();
+    await gone();
+  });
+
+  it('leaves alone an app the user connected by hand meanwhile', async () => {
+    tool.goes('unrevoked');
+    const built = await commanded();
+    built.setup.submit(CODE);
+    await until(built, 'unrevoked');
+    await built.connection.connect(OTHER_TOKENS);
+    tool.goes('');
+    built.setup.settleSignOut(true);
+    await failedWith('connected in another way', built);
+    expect((await built.connection.status()).botName).toBe('geniro2');
+  });
+
+  it('does not forget a sign-in Slack kept when the app could not be installed', async () => {
+    tool.goes('refused unrevoked');
+    const built = await commanded();
+    built.setup.submit(CODE);
+    await until(built, 'unrevoked');
+    tool.goes('');
+    built.setup.settleSignOut(true);
+    await failedWith('You may not add apps', built);
+    expect(tool.signedOut()).toBe(true);
+  });
+
+  it('asks Slack again by itself, and deletes the sign-in when it never says so', async () => {
+    const built = await commanded();
+    const asked = vi
+      .spyOn(SlackCliService.prototype, 'signOut')
+      .mockResolvedValue(false);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      built.setup.submit(CODE);
+      await until(built, 'unrevoked');
+      expect(asked).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(
+        SIGN_OUT_EVERY_MS * (SIGN_OUT_TRIES - 1),
+      );
+      await failedWith('never said that its tool is signed out', built);
+      expect(asked).toHaveBeenCalledTimes(SIGN_OUT_TRIES);
+    } finally {
+      vi.useRealTimers();
+      asked.mockRestore();
+    }
+    expect(built.setup.current()?.appUrl).toBe('https://api.slack.com/apps/A1');
+    expect((await built.connection.status()).state).toBe('none');
     await gone();
   });
 
@@ -222,9 +297,19 @@ describe('the setup through Slack’s command-line tool', () => {
       join(config, 'credentials.json'),
       '{"T1":{"token":"xoxe.xoxp-1-signin"}}',
     );
-    daemon().setup.onApplicationBootstrap();
+    tool.goes('unrevoked');
+    const built = daemon();
+    built.setup.onApplicationBootstrap();
+    await until(built, 'unrevoked');
+    tool.goes('');
+    built.setup.settleSignOut(true);
     await gone();
-    expect(tool.calls()).toEqual(['logout --all']);
+    expect(built.setup.current()).toBeNull();
+    expect(tool.calls()).toEqual([
+      'logout --all',
+      'logout --all',
+      'logout --all',
+    ]);
   });
 
   it('starts nothing while Slack is connected', async () => {

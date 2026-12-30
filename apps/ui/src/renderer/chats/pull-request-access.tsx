@@ -49,8 +49,10 @@ function buttonLabel(access: PullRequestAccess): string | null {
  */
 export function PullRequestAccessFix({
   access,
+  className,
 }: {
   access: PullRequestAccess;
+  className?: string;
 }): React.JSX.Element | null {
   const label = buttonLabel(access);
   const [executable, ...args] = access.command ?? [];
@@ -61,6 +63,7 @@ export function PullRequestAccessFix({
       type="button"
       variant="outline"
       size="sm"
+      className={className}
       onClick={() => {
         void window.geniro.openInTerminal({
           command: executable,

@@ -1,5 +1,5 @@
 ### New
 
-- **Projects:** a project's page shows where its code lives and whether you are signed in there
+- **Projects:** a project's page and the **Run task** window tell you when you are not signed in where the code lives
 
-  You see before the work starts that agents could not open a pull request: the row says you are not signed in to GitHub or GitLab, or that `gh` or `glab` is missing, and its button opens the fix in your Terminal. A host Geniro does not know is named without a claim about your sign-in, and nothing is blocked.
+  You see before the work starts that opening a pull request may fail: a project's page names the host and your sign-in there, and **Run task** warns when there is none or when `gh` or `glab` is missing. A button opens the fix in your Terminal. A host Geniro does not know is named without a claim about your sign-in, and no run is blocked.

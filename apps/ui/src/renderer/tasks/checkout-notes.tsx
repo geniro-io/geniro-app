@@ -13,6 +13,15 @@ export function checkoutNeedsConfirm(place: TaskStartPlace): boolean {
   );
 }
 
+/** Whether the agent will open no pull request there: a checkout on a main branch, or on none. */
+export function leavesNoPullRequest(place: TaskStartPlace | null): boolean {
+  return (
+    place?.place === 'checkout' &&
+    place.repository &&
+    (place.mainBranch || place.branch === null)
+  );
+}
+
 /** What a Run press should know about the checkout the agent will work in: who else is there, what is unsaved, and what a main branch means. Plain lines, in the size of the notice that holds them. */
 export function CheckoutNotes({
   place,
@@ -68,7 +77,7 @@ export function CheckoutNotes({
           </div>
         </div>
       ) : null}
-      {place.repository && (place.mainBranch || branch === null) ? (
+      {leavesNoPullRequest(place) ? (
         <div
           data-slot="checkout-main-branch"
           className="flex items-start gap-[6px] text-muted-foreground">

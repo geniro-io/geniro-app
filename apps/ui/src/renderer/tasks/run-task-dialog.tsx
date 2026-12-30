@@ -17,7 +17,12 @@ import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
-import { checkoutNeedsConfirm, CheckoutNotes } from './checkout-notes';
+import {
+  checkoutNeedsConfirm,
+  CheckoutNotes,
+  leavesNoPullRequest,
+} from './checkout-notes';
+import { RunTaskSignIn } from './run-task-sign-in';
 import { runTargetOf } from './task-fields';
 import { taskIdentifier } from './task-identifier';
 import { targetLabel } from './task-target';
@@ -141,6 +146,7 @@ export function RunTaskDialog({
   /** What the folder's latest read found; a failed one leaves nothing to vouch for. */
   const found = error === null ? place : null;
   const needsConfirm = found !== null && checkoutNeedsConfirm(found);
+  const refusedHere = refused && (refusal === null || refusal !== uncheckedWhy);
 
   const run = async (): Promise<void> => {
     if (task === null) {
@@ -236,9 +242,7 @@ export function RunTaskDialog({
             'flex shrink-0 flex-col gap-[6px] overflow-y-auto text-[12px] leading-[17px] *:shrink-0',
             expectsCheckout ? 'h-[108px] max-sm:h-[125px]' : 'h-[51px]',
           )}>
-          {refused && (refusal === null || refusal !== uncheckedWhy) ? (
-            <NoticeError>{refusal ?? error}</NoticeError>
-          ) : null}
+          {refusedHere ? <NoticeError>{refusal ?? error}</NoticeError> : null}
           {uncheckedWhy === null ? null : (
             <div
               data-slot="run-task-place-error"
@@ -253,6 +257,12 @@ export function RunTaskDialog({
                 Check again
               </Button>
             </div>
+          )}
+          {refusedHere ||
+          uncheckedWhy !== null ||
+          checking ||
+          leavesNoPullRequest(found) ? null : (
+            <RunTaskSignIn folder={open && task !== null ? where : null} />
           )}
           {found === null ? null : <CheckoutNotes place={found} />}
         </div>

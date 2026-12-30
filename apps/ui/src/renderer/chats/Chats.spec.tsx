@@ -20741,7 +20741,7 @@ describe('Chats run composer chips', () => {
     const chip = container.querySelector<HTMLButtonElement>(
       '[data-slot="chat-actions"] [data-slot="action-chip"]',
     );
-    expect(chip?.textContent).toBe('PR merged· Engineer');
+    expect(chip?.textContent).toBe('PR merged ·\u00a0Engineer');
     await act(async () => chip!.click());
 
     expect(teamApi.pressTeamAction).toHaveBeenCalledWith({

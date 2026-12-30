@@ -76,7 +76,6 @@ paths:
 
 ## Questions
 
-- A question's pictures take no drag, menu or selection on a touch screen (`styles/global.css`): iOS starts each of them under a resting finger, and the card then stops scrolling. Saving a picture is in its viewer, a tap away.
 - A card is drawn from the row's `questions`, never from a CLI's tool name. `secret` masks the field.
 - What the user picked, typed or pasted is a draft kept per device (`useQuestionDraft`), keyed by the thread and the questions' content, never the request id and never `useState`. Only a verdict on a request the draft was shown for clears it, never an expiry. A card holding a `secret` question stays in memory and never reaches `localStorage`.
 - A press made while a pasted picture is still being read waits for it (`useHeldSend`), and sends nothing when the reading failed.
@@ -96,6 +95,7 @@ paths:
 - The gallery and pictures load through `LocalImageLoaderContext`; the renderer never fetches one by URL.
 - A read a card needs (its form, a picture, a question's page listing) goes through `components/use-retried-read.ts`: it is read again on Retry and once the daemon is back, and "could not be read" is never said as "deleted". The failure is drawn in the loading state's own box (`UnreadPicture`), so nothing around it moves. A sound or a clip the user had asked for is read again too, but plays by itself only after a press (`unasked`), and its player keeps the button's box.
 - A local picture in text or on a screenshot card goes through `chats/local-picture.tsx`: one read before the thread's first frame is drawn at its own size; any other keeps one `PictureFrame` through loading, failure and the picture until the thread is opened again, since a size learnt late would push the text around it. Only a picture drawn lower than half the frame leaves it once it is read, for its own size (user decision 2026-12-25). A file the daemon refused before that frame is one line.
+- A picture that opens the viewer (`ZOOMABLE_TRIGGER_CLASS`) takes no drag and no long-press menu on a touch screen (`.picture-opener` in `styles/global.css`): iOS starts either under a resting finger, and the swipe that follows scrolls nothing. The viewer's own picture keeps that menu, the only place a phone saves or copies one.
 - A comparison's reason stands under its table on every screen, never in a tooltip (user decision 2026-12-25).
 - Charts key rows by position, never by series name, and `null` stays a gap. Metrics colour a delta by stated sentiment, never by sign.
 - A workflow launch is recognised by a `workflow_info` row, never by tool name.

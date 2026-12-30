@@ -210,7 +210,7 @@ describe('QueuedStrip', () => {
     expect(editor(1)).not.toBeNull();
   });
 
-  it('scrolls its rows once several of them are being edited', () => {
+  it('scrolls its rows beside a wide transcript once several of them are being edited', () => {
     render(
       <QueuedStrip
         {...base}
@@ -225,7 +225,7 @@ describe('QueuedStrip', () => {
     const scrolls = (): boolean =>
       container!
         .querySelector('[data-slot="queued-rows"]')!
-        .classList.contains('overflow-y-auto');
+        .classList.contains('sm:overflow-y-auto');
     click(byLabel('Edit queued message 1'));
     act(() => editorOf('run-1', 'a')!.set('one, reworded'));
     expect(scrolls()).toBe(false);

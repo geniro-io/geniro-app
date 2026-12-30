@@ -231,6 +231,10 @@ export function ThreadTranscript({
           className={cn(
             TRANSCRIPT_SCROLL_CLASS,
             'flex min-h-[40px] flex-1 flex-col gap-2.5 py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto',
+            // Room for Latest, or it covers a field typed in at the foot.
+            'max-sm:scroll-pb-[56px]',
+            // A search typed over a phone's keyboard keeps the messages, and the message box goes under it.
+            'max-sm:[[data-slot=thread-find-bar]:focus-within~&]:min-h-[max(40px,calc(var(--visible-viewport-height,0px)-106px))]',
             'has-[~[data-slot=pinned-request]>[data-answering]]:min-h-0 has-[~[data-slot=pinned-request]>[data-answering]]:py-0',
           )}>
           {/* A chat opens on its newest 1,000 items, so a long one

@@ -185,6 +185,8 @@ export function MessageComposer({
       COMPOSER_TEXTAREA_GROWTH,
       FIELD_RESET_CLASS,
       FIELD_CLASS[look],
+      // Brought into sight over a phone's keyboard, its buttons come with it.
+      'max-sm:scroll-mb-[80px]',
       staged && LINE_FIELD_OWN_ROW_CLASS,
       look === 'line' && phase !== null && LINE_FIELD_YIELDS_CLASS,
       look === 'dock' && phase !== null && DOCK_FIELD_ABOVE_CLASS,

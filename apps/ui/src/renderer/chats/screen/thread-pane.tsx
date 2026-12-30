@@ -1,3 +1,4 @@
+import { cn } from '../../components/ui/utils';
 import { proofCount } from '../goal-state';
 import { awaitingKindOf } from '../pinned-requests';
 import { lastActivityOf } from '../run-order';
@@ -143,8 +144,15 @@ export function ThreadPane({
   const { chatActionsOf } = chips;
   return (
     <section
+      data-chat-page=""
       className={
-        phoneViewport && inspectorOpen ? 'hidden' : 'flex min-h-0 flex-col'
+        phoneViewport && inspectorOpen
+          ? 'hidden'
+          : cn(
+              'flex min-h-0 flex-col',
+              // What a phone's keyboard leaves no room for scrolls under the header.
+              'max-sm:scroll-pt-[56px] max-sm:overflow-x-hidden max-sm:overflow-y-auto max-sm:overscroll-none max-sm:[&>[data-slot=chat-header]]:sticky max-sm:[&>[data-slot=chat-header]]:top-0 max-sm:[&>[data-slot=chat-header]]:z-20 max-sm:[&>[data-slot=chat-header]]:bg-background',
+            )
       }>
       {activeRun && hosted?.hideHeader !== true ? (
         <BrowserAwareHeader

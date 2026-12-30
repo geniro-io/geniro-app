@@ -182,7 +182,7 @@ export const TeamRow = memo(function TeamRow({
             title={aside}
             className={cn(
               'flex items-center gap-[6px] text-muted-foreground',
-              phone ? 'min-w-0' : 'min-w-[40px] shrink-[9999]',
+              phone ? 'min-w-0' : 'min-w-[40px] flex-1',
             )}>
             {kind === 'team' ? <ProjectDot color={color} /> : null}
             <span

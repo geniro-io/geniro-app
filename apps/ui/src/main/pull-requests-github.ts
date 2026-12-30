@@ -546,6 +546,9 @@ function landingRefused(stdout: string): boolean {
 /** What `gh` prints when no account is signed in; a signed-in `gh` never says any of it. */
 export const SIGNED_OUT = /gh auth login|not logged in|authentication/iu;
 
+/** What GitHub answers a login it no longer takes. */
+const BAD_CREDENTIALS = /HTTP 401/u;
+
 /** What GitHub answers once the account's request budget is spent. */
 const RATE_LIMITED = /rate limit/iu;
 
@@ -701,6 +704,22 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     host: GITHUB_HOST,
     command: ['brew', 'install', 'gh'],
   }),
+  async signIn(host, { run }) {
+    const { stderr, ended } = await run([
+      'api',
+      'user',
+      '--hostname',
+      host,
+      '--jq',
+      '.id',
+    ]);
+    if (ended === undefined) {
+      return 'signed-in';
+    }
+    return SIGNED_OUT.test(stderr) || BAD_CREDENTIALS.test(stderr)
+      ? signedOutAccess
+      : 'unread';
+  },
   async read(refs, { run }) {
     const byRepo = new Map<
       string,

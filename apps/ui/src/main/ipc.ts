@@ -146,6 +146,7 @@ import {
   practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
+import { readProjectCode } from './project-code';
 import type { PullRequestMerger } from './pull-request-merge';
 import {
   readPullRequestChanges,
@@ -949,6 +950,9 @@ export function registerIpc(
     () => voice().openMicrophoneSettings(),
   );
 
+  handle(IPC.readProjectCode, ALLOW_REMOTELY, (_event, dir: unknown) =>
+    readProjectCode(gitDirSchema.parse(dir)),
+  );
   handle(IPC.getGitInfo, ALLOW_REMOTELY, (_event, dir: unknown) =>
     readGitInfo(gitDirSchema.parse(dir)),
   );

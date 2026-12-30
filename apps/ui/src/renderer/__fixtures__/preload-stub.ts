@@ -388,6 +388,10 @@ export function createPreloadStub(
       return Promise.resolve();
     },
 
+    readProjectCode: () => {
+      note('readProjectCode');
+      return Promise.resolve({ place: 'no-repository' });
+    },
     getGitInfo: () => {
       note('getGitInfo');
       return Promise.resolve(NO_GIT);

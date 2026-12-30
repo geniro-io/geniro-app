@@ -123,8 +123,12 @@ const CHECK_STATES: Record<string, PullRequestChecks> = {
 /** What `glab` says when no host is signed in at all, in place of the JSON. */
 const NO_LOGIN = /glab auth login/i;
 
+/** Why `glab` failed on a host, when the login is the reason rather than the way to the server. */
+const LOGIN_REFUSED = /\b401\b|no token/iu;
+
 interface HostLogin {
   state: string;
+  error: string;
   subfolder: string;
 }
 
@@ -153,6 +157,7 @@ function parseAuthStatus(stdout: string): Map<string, HostLogin> | null {
     }
     logins.set(row.host.toLowerCase(), {
       state: typeof row.state === 'string' ? row.state : '',
+      error: typeof row.error === 'string' ? row.error : '',
       subfolder:
         typeof row.subfolder === 'string'
           ? row.subfolder.replace(/^\/+|\/+$/gu, '').toLowerCase()
@@ -652,6 +657,15 @@ function readLogins({
   return `${stdout}${stderr}`.trim() === '' ? 'unread' : 'outdated-cli';
 }
 
+async function hostLogin(
+  host: string,
+  run: ProviderContext['run'],
+): Promise<ReturnType<typeof readLogins>> {
+  return readLogins(
+    await run(['auth', 'status', '--hostname', host, '--output', 'json']),
+  );
+}
+
 /**
  * Where each of `refs`' hosts stands. `--all` asks every server `glab` knows one
  * after another, so one that never answers holds it past its timeout; the hosts
@@ -674,14 +688,12 @@ async function hostLogins(
   return new Map(
     await Promise.all(
       hosts.map(async (host): Promise<[string, HostStanding]> => {
-        const own = readLogins(
-          await run(['auth', 'status', '--hostname', host, '--output', 'json']),
-        );
+        const own = await hostLogin(host, run);
         return [
           host,
           typeof own === 'string'
             ? 'unread'
-            : (own.get(host) ?? { state: '', subfolder: '' }),
+            : (own.get(host) ?? { state: '', error: '', subfolder: '' }),
         ];
       }),
     ),
@@ -764,10 +776,25 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     host: ref.host,
     command: ['brew', 'install', 'glab'],
   }),
-  async followLogin(host, { run }) {
-    const logins = readLogins(
-      await run(['auth', 'status', '--hostname', host, '--output', 'json']),
+  async signIn(host, { run }) {
+    const logins = await hostLogin(host, run);
+    const standing: HostStanding | undefined =
+      typeof logins === 'string' ? logins : logins.get(host);
+    if (
+      typeof standing === 'object' &&
+      standing.state !== 'success' &&
+      !LOGIN_REFUSED.test(standing.error)
+    ) {
+      return 'unread';
+    }
+    const on = loginOn(
+      new Map(standing === undefined ? [] : [[host, standing]]),
+      host,
     );
+    return 'login' in on ? 'signed-in' : 'access' in on ? on.access : 'unread';
+  },
+  async followLogin(host, { run }) {
+    const logins = await hostLogin(host, run);
     if (logins === 'unread') {
       return { why: 'glab did not answer', failure: 'host' };
     }

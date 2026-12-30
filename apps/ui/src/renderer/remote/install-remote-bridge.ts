@@ -544,6 +544,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.openMicrophoneSettings) as ReturnType<
         GeniroApi['openMicrophoneSettings']
       >,
+    readProjectCode: (dir) =>
+      invoke(IPC.readProjectCode, [dir]) as ReturnType<
+        GeniroApi['readProjectCode']
+      >,
     getGitInfo: (dir) =>
       invoke(IPC.getGitInfo, [dir]) as ReturnType<GeniroApi['getGitInfo']>,
     getGitStamp: (dir) =>

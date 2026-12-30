@@ -43,42 +43,52 @@ function buttonLabel(access: PullRequestAccess): string | null {
 }
 
 /**
+ * Hands the command that fixes a missing CLI or login to the user's own
+ * terminal, so it is absent on a paired device, where that terminal is another
+ * computer.
+ */
+export function PullRequestAccessFix({
+  access,
+}: {
+  access: PullRequestAccess;
+}): React.JSX.Element | null {
+  const label = buttonLabel(access);
+  const [executable, ...args] = access.command ?? [];
+  return label === null ||
+    executable === undefined ||
+    isRemoteRuntime() ? null : (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => {
+        void window.geniro.openInTerminal({
+          command: executable,
+          args,
+          cwd: '/',
+        });
+      }}>
+      <TerminalIcon aria-hidden="true" />
+      {label}
+    </Button>
+  );
+}
+
+/**
  * Says in place why a pull request has no state, as muted text: never a toast
- * or a red mark, because a missing CLI is the user's setup, not a failure. The
- * button hands the fixing command to the user's own terminal, so it is absent
- * on a paired device, where that terminal is another computer.
+ * or a red mark, because a missing CLI is the user's setup, not a failure.
  */
 export function PullRequestAccessNote({
   access,
 }: {
   access: PullRequestAccess;
 }): React.JSX.Element {
-  const label = buttonLabel(access);
-  const command = access.command;
-  const [executable, ...args] = command ?? [];
-  const canRun =
-    label !== null && executable !== undefined && !isRemoteRuntime();
   return (
     <div
       data-slot="pull-request-access"
       className="mx-2 mt-1 mb-2 flex flex-col items-start gap-[6px] rounded-lg bg-muted p-2 type-meta text-muted-foreground">
       <span>{pullRequestAccessText(access)}</span>
-      {canRun ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void window.geniro.openInTerminal({
-              command: executable,
-              args,
-              cwd: '/',
-            });
-          }}>
-          <TerminalIcon aria-hidden="true" />
-          {label}
-        </Button>
-      ) : null}
+      <PullRequestAccessFix access={access} />
     </div>
   );
 }

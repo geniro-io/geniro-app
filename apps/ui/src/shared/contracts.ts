@@ -2524,6 +2524,21 @@ export interface PullRequestAccess {
   command: string[] | null;
 }
 
+/** Whether the user's own CLI is signed in to a code host: what is missing and its fix, or `unread` when nothing answered. */
+export type CodeHostSignIn = 'signed-in' | 'unread' | PullRequestAccess;
+
+/** Where a project's folder keeps its code; `local` is a repository with no server behind it. */
+export type ProjectCode =
+  | { place: 'unread' | 'no-repository' | 'local' }
+  | {
+      place: 'host';
+      /** Null for a remote address that names no host. */
+      host: string | null;
+      /** Null for a host neither `gh` nor `glab` is known to serve: never signed in, never signed out. */
+      forge: 'github' | 'gitlab' | null;
+      signIn: CodeHostSignIn;
+    };
+
 /**
  * What GitHub could say about one {@link PullRequestRef}.
  *
@@ -2954,6 +2969,8 @@ export interface GeniroApi {
   askMicrophoneAccess(): Promise<MicrophoneAccess>;
   /** Open the macOS Microphone privacy pane. */
   openMicrophoneSettings(): Promise<void>;
+  /** Read where a project's code lives and whether its host's CLI is signed in. */
+  readProjectCode(dir: string): Promise<ProjectCode>;
   /** Read a folder's git state (repo? branch? branches? dirty?). */
   getGitInfo(dir: string): Promise<GitInfo>;
   /**
@@ -3559,6 +3576,7 @@ export const IPC = {
   deleteSpeechModel: 'geniro:deleteSpeechModel',
   askMicrophoneAccess: 'geniro:askMicrophoneAccess',
   openMicrophoneSettings: 'geniro:openMicrophoneSettings',
+  readProjectCode: 'geniro:readProjectCode',
   getGitInfo: 'geniro:getGitInfo',
   getGitStamp: 'geniro:getGitStamp',
   getGitHead: 'geniro:getGitHead',

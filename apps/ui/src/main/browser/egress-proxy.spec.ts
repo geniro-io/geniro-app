@@ -39,7 +39,7 @@ type Resolved = { address: string; family: number }[];
 const network = vi.hoisted(() => ({
   /** What a name resolves to, or null for the machine's own resolver. */
   resolve: null as ((name: string) => Resolved) | null,
-  /** Addresses of this Mac beside its real ones. */
+  /** Addresses of this Mac beside its real ones, each with the length of its network's prefix. */
   own: [] as string[],
 }));
 
@@ -52,7 +52,11 @@ vi.mock('node:os', async (importOriginal) => {
     ...os,
     networkInterfaces: () => ({
       ...os.networkInterfaces(),
-      test0: network.own.map((address) => ({ address, family: 'IPv6' })),
+      test0: network.own.map((cidr) => ({
+        address: cidr.split('/')[0],
+        family: cidr.includes(':') ? 'IPv6' : 'IPv4',
+        cidr,
+      })),
     }),
   };
 });
@@ -705,7 +709,7 @@ describe('egress proxy of the chats on another computer, over real sockets', () 
   ])(
     'opens %s neither as a page nor as a tunnel, and says so',
     async (host) => {
-      network.own = ['2001:db8::99'];
+      network.own = ['2001:db8::99/128'];
 
       const { status, said } = await get502(`http://${host}:8080/`);
       const tunnel = await sendConnect(proxy.port, `${host}:8080`);
@@ -753,6 +757,20 @@ describe('reachesHomeNetwork', () => {
     'does not hold for %s',
     (address) => {
       expect(reachesHomeNetwork(address)).toBe(false);
+    },
+  );
+
+  it.each([
+    ['2001:db8:1:2:aaaa::7/64', '2001:db8:1:2:bbbb::9', '2001:db8:1:3::9'],
+    ['203.0.113.7/28', '203.0.113.12', '203.0.113.20'],
+    ['203.0.113.7/28', '::ffff:203.0.113.12', '::ffff:203.0.113.20'],
+  ])(
+    'with this Mac at %s holds for its neighbour %s and not for %s',
+    (own, neighbour, beyond) => {
+      network.own = [own];
+
+      expect(reachesHomeNetwork(neighbour)).toBe(true);
+      expect(reachesHomeNetwork(beyond)).toBe(false);
     },
   );
 });

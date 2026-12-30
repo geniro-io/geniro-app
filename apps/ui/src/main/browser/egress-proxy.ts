@@ -210,7 +210,10 @@ for (const [network, prefix] of [
   notPublic.addSubnet(network, prefix, 'ipv6');
 }
 
-/** Whether `address` is this Mac's own or of a network it stands in, a public address of its own among them. */
+/**
+ * Whether `address` is this Mac's own or of a network it stands in: a home
+ * with IPv6 gives each of its devices an address of the public internet.
+ */
 export function reachesHomeNetwork(address: string): boolean {
   const bare = address.split('%', 1)[0] ?? '';
   const version = isIP(bare);
@@ -219,10 +222,16 @@ export function reachesHomeNetwork(address: string): boolean {
   }
   const family = version === 6 ? 'ipv6' : 'ipv4';
   const own = new BlockList();
-  for (const { address: ours, family: itsFamily } of Object.values(
-    networkInterfaces(),
-  ).flatMap((found) => found ?? [])) {
-    own.addAddress(ours, itsFamily === 'IPv6' ? 'ipv6' : 'ipv4');
+  for (const ours of Object.values(networkInterfaces()).flatMap(
+    (found) => found ?? [],
+  )) {
+    const itsFamily = ours.family === 'IPv6' ? 'ipv6' : 'ipv4';
+    const prefix = Number(ours.cidr?.split('/')[1] ?? Number.NaN);
+    if (Number.isInteger(prefix)) {
+      own.addSubnet(ours.address, prefix, itsFamily);
+    } else {
+      own.addAddress(ours.address, itsFamily);
+    }
   }
   return notPublic.check(bare, family) || own.check(bare, family);
 }

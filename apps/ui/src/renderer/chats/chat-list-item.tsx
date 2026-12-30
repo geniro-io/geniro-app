@@ -79,9 +79,14 @@ import { DecisionGlyph, UnseenDot, WAIT_META } from './wait-mark';
 
 const NO_GROUPS: readonly MoveToGroupOption[] = [];
 
-/** The sentence the badge's word stands before, without that word said again. */
+/** Only a separator leaves with the word: a `.gitignore` or `--force` after it belongs to the sentence. */
 function withoutWord(word: string, text: string | null): string | null {
-  return afterWord(word, text)?.replace(/^[\s:,.–—-]+/u, '') ?? text;
+  const rest = afterWord(word, text);
+  const gap =
+    rest?.match(/^(?:[:,;]|\.(?=\s|$)|\s*[–—]|\s+-(?=\s))?\s*/u)?.[0] ?? '';
+  return rest === null || (rest !== '' && gap === '')
+    ? text
+    : rest.slice(gap.length);
 }
 
 const ROW_ACTION_CLASS = 'size-[22px] rounded-md text-muted-foreground';
@@ -347,26 +352,30 @@ export const ChatListItem = memo(function ChatListItem({
           scripts,
           turnOver,
         });
+  const badgeWord = deciding
+    ? ((need?.kind === 'decision' ? need.word : null) ?? DECIDING_SHORT_TEXT)
+    : null;
   const still = need?.still ?? null;
+  const needText =
+    need !== null && need.word !== null && need.word === badgeWord
+      ? withoutWord(need.word, need.text)
+      : (need?.text ?? null);
   const said =
     need !== null && need.word !== null
       ? {
           word: need.word,
           text:
             still === null
-              ? need.text
+              ? needText
               : stillLineOf(
                   { ...still, words: uncapitalised(still.words) },
-                  need.text ?? '',
+                  needText ?? '',
                 ),
         }
       : (state ?? {
           word: null,
           text: lastMessage ? plainPreview(lastMessage) : 'Nothing said yet',
         });
-  const badgeWord = deciding
-    ? ((need?.kind === 'decision' ? need.word : null) ?? DECIDING_SHORT_TEXT)
-    : null;
   const phone = useNarrowViewport();
   const [editing, setEditing] = useState(false);
   const activateRef = useRef<HTMLButtonElement>(null);
@@ -809,10 +818,8 @@ export const ChatListItem = memo(function ChatListItem({
           </Tag>
         )}
         <RowText data-slot="chat-row-sub" className="flex-1">
-          {said.word === null ? (
+          {said.word === null || said.word === badgeWord ? (
             said.text
-          ) : said.word === badgeWord ? (
-            withoutWord(said.word, said.text)
           ) : (
             <NeedWords word={said.word} text={said.text} />
           )}

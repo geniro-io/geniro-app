@@ -1048,15 +1048,24 @@ describe('ChatListItem — a finish that waits on the user’s decision', () => 
   };
   const badgeOf = (el: HTMLElement): HTMLElement | null =>
     el.querySelector('[data-slot="chat-row-flag"]');
+  const lineOf = (el: HTMLElement): string | null =>
+    el.querySelector('[data-slot="chat-row-sub"]')!.textContent;
 
-  it('keeps the live glyph of a thread on a monitor and names the decision before its line, the word said once', async () => {
+  it('keeps the live glyph of a thread on a monitor and names the decision before its line, the word said once after the wait too', async () => {
     const container = await mount(
       <ChatListItem
         {...props({
           status: 'monitoring',
           deciding: true,
           monitors: 1,
-          need,
+          need: {
+            ...need,
+            still: {
+              status: 'monitoring',
+              words: 'Waiting on a monitor',
+              short: 'On a monitor',
+            },
+          },
         })}
       />,
     );
@@ -1065,8 +1074,8 @@ describe('ChatListItem — a finish that waits on the user’s decision', () => 
 
     expect(slot.getAttribute('data-status')).toBe('monitoring');
     expect(badge.textContent).toBe('needs your decision: Merge');
-    expect(badge.nextElementSibling?.textContent).toBe(
-      '#214 once the checks pass.',
+    expect(lineOf(container)).toBe(
+      'waiting on a monitor · #214 once the checks pass.',
     );
     expect(container.querySelectorAll('[data-status="deciding"]')).toHaveLength(
       1,
@@ -1082,6 +1091,46 @@ describe('ChatListItem — a finish that waits on the user’s decision', () => 
     expect(slot.getAttribute('data-status')).toBe('completed');
     expect(slot.querySelector('[data-status="deciding"]')).toBeNull();
     expect(badgeOf(container)!.textContent).toContain('Merge');
+    expect(lineOf(container)).toBe('#214 once the checks pass.');
+  });
+
+  it.each([
+    ['Check .gitignore before merging.', '.gitignore before merging.'],
+    ['Check: the basket page', 'the basket page'],
+    ['Check-in notes are due', 'Check-in notes are due'],
+  ])(
+    'takes no more than the separator with the word the badge says, from %j',
+    async (text, line) => {
+      const container = await mount(
+        <ChatListItem
+          {...props({
+            deciding: true,
+            need: { ...need, word: 'Check', text },
+          })}
+        />,
+      );
+
+      expect(lineOf(container)).toBe(line);
+    },
+  );
+
+  it('says both that an answer did not go out and that a decision waits', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({
+          deciding: true,
+          need: {
+            ...need,
+            kind: 'unsent',
+            word: 'Send again',
+            text: 'Which colour?',
+          },
+        })}
+      />,
+    );
+
+    expect(badgeOf(container)!.textContent).toBe('needs your decision: Decide');
+    expect(lineOf(container)).toBe('Send again · Which colour?');
   });
 
   it('puts no badge on a thread that asks a question', async () => {

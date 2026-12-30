@@ -74,7 +74,7 @@ export const PLACES_WAIT: Record<SlackState, string | null> = {
 function trouble(status: SlackStatusDto): string | null {
   if (status.state === SlackState.Failed && status.company.bot !== null) {
     return status.accessEnded
-      ? `Slack ended the access of ${botOf(status)}. An admin removed the bot, or somebody deleted it.`
+      ? `Slack ended the access of ${botOf(status)}. An admin may have removed the bot, or somebody deleted it.`
       : sentence(status.problem ?? 'Slack closed the connection');
   }
   if (status.state === SlackState.Failed) {

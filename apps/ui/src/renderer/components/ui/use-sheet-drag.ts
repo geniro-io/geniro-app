@@ -8,7 +8,7 @@ const CLOSE_FRACTION = 0.25;
 const FLICK_PX_PER_MS = 0.5;
 const FLICK_MIN_PX = 24;
 const CLICK_GUARD_MS = 400;
-const TEXT_FIELD = 'input, textarea, select, [contenteditable="true"]';
+export const TEXT_FIELD = 'input, textarea, select, [contenteditable="true"]';
 const SCROLLABLE_Y = ['auto', 'scroll'];
 
 interface Sample {
@@ -190,7 +190,8 @@ function attachSheetDrag(
   };
 }
 
-function scrolledWithin(from: Element, panel: HTMLElement): boolean {
+/** Whether anything between `from` and `panel` is scrolled away from its top. */
+export function scrolledWithin(from: Element, panel: HTMLElement): boolean {
   let el: Element | null = from;
   while (el !== null && el !== panel) {
     if (isScrolledDown(el)) {

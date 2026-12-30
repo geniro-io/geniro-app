@@ -117,7 +117,7 @@ export function WaitingStatus(
         title={`${split}. ${act}`}
         className={cn(
           'app-no-drag flex shrink-0 items-center rounded-lg',
-          'h-[20px] gap-[4px] px-[6px] text-[13px]',
+          'h-[28px] gap-[4px] px-[6px] text-[13px]',
           PHONE_TOUCH_REACH_TIGHT_CLASS,
           // Stops short of the header's ⋯ button, whose own reach begins there.
           'max-sm:z-[1] max-sm:after:right-[-4px] max-sm:after:left-auto max-sm:after:translate-x-0',

@@ -1,7 +1,7 @@
 import { Flag } from 'lucide-react';
 
 import type { StillWorking } from '../command-center/card-view';
-import { DECIDE_LATER } from '../command-center/still-working';
+import { StillSentence } from '../command-center/still-working';
 import { AttentionBar } from '../components/attention-bar';
 import { ClampedText } from '../components/clamped-text';
 import { Button } from '../components/ui/button';
@@ -45,8 +45,7 @@ export function DecisionStrip({
           </span>
         ) : (
           <span className="min-w-0 flex-1 py-[5px] leading-[18px] font-semibold">
-            {still.words}{' '}
-            <span className="whitespace-nowrap">{DECIDE_LATER.trim()}</span>
+            <StillSentence still={still} />
           </span>
         )}
         {onDismiss === undefined ? null : (

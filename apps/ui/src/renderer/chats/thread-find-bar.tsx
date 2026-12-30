@@ -130,7 +130,7 @@ export function ThreadFindBar({
               onClose();
             }
           }}
-          className="h-full min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-hint"
+          className="h-full min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-hint max-sm:text-[16px] max-sm:placeholder:text-[15px]"
         />
         {hits.length === 0 ? null : (
           <span className="shrink-0 text-[12px] whitespace-nowrap text-hint tabular-nums">

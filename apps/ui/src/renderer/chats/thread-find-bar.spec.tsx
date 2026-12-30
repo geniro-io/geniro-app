@@ -109,6 +109,12 @@ describe('ThreadFindBar result marks', () => {
 });
 
 describe('ThreadFindBar on a phone', () => {
+  it('keeps the field at the size iOS does not zoom into', () => {
+    const container = mount(true);
+
+    expect(field(container).className).toContain('max-sm:text-[16px]');
+  });
+
   it('folds the results and lets the keyboard go once one is picked', () => {
     const container = mount(true);
 

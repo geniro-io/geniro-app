@@ -253,7 +253,7 @@ describe('createDaemonApis', () => {
     await expect(
       createDaemonApis(handle).handoff.resolveHandoff({ runId: 'r1' }),
     ).rejects.toThrow(
-      'daemon GET /v1/handoff?runId=r1 failed (400): HANDOFF_NODE_REQUIRED',
+      'daemon GET /v1/handoff/runs/r1 failed (400): HANDOFF_NODE_REQUIRED',
     );
   });
 

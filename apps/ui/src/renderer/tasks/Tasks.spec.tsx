@@ -598,7 +598,24 @@ describe('a project’s board', () => {
     expect(el.textContent).toContain('the database is busy');
   });
 
-  it('shows a project’s open tasks when another screen asks for them, whatever stood open', async () => {
+  it('lists every task by default, put-off and finished ones too', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ id: 'open' }),
+      card({ id: 'put-off', status: TaskStatus.Backlog }),
+      card({ id: 'finished', status: TaskStatus.Done }),
+    ]);
+    const el = await board();
+
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['open', 'put-off']);
+    expect(groupNames(el)).toEqual([
+      'To do, 1 task',
+      'Later, 1 task',
+      'Done, 1 task',
+    ]);
+  });
+
+  it('shows all of a project’s tasks when another screen asks for them, whatever stood open', async () => {
     mocks.listProjects.mockResolvedValue([project, other]);
     boards({
       p1: [card(), epicCard(EpicPhase.Draft)],
@@ -616,8 +633,8 @@ describe('a project’s board', () => {
 
     expect(buttonNamed('Plan it', el)).toBeUndefined();
     expect(projectShown(el)).toBe('Project: Other');
-    expect(shown(el)).toBe('Filter: Active');
-    expect(listed(el)).toEqual(['o1']);
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['o1', 'o2']);
   });
 
   it('starts a stopped autopilot again', async () => {
@@ -979,7 +996,7 @@ describe('the tasks of every project', () => {
     );
   });
 
-  it('are the open ones again once the project of a saved filter is left', async () => {
+  it('are all shown again once the project of a saved filter is left', async () => {
     mocks.listTaskViews.mockImplementation(
       async ({ projectId }: { projectId: string }) =>
         projectId === 'p2'
@@ -1000,8 +1017,8 @@ describe('the tasks of every project', () => {
 
     await chooseProject(el, 'All projects');
 
-    expect(shown(el)).toBe('Filter: Active');
-    expect(listed(el)).toEqual(['o-urgent', 'new', 'old', 'o-low']);
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['o-urgent', 'new', 'old', 'o-low', 'o-later']);
   });
 
   it('change only their status when dragged or moved, never their place in a project', async () => {
@@ -1023,7 +1040,7 @@ describe('the tasks of every project', () => {
     const el = await board({ chosen: 'deleted' });
 
     expect(projectShown(el)).toBe('Project: All projects');
-    expect(listed(el)).toHaveLength(4);
+    expect(listed(el)).toHaveLength(5);
   });
 
   it('are the only project’s own where there is one', async () => {
@@ -1703,7 +1720,7 @@ describe('a saved filter of one project', () => {
       await chooseProject(el, 'Other');
 
       expect(listed(el)).toEqual(['theirs']);
-      expect(shown(el)).toBe('Filter: Active');
+      expect(shown(el)).toBe('Filter: All tasks');
     },
   );
 

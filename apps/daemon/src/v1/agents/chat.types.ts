@@ -12318,6 +12318,7 @@ export interface RunListPage {
    */
   byActivity?: { before?: RunActivityCursor };
   runId?: string;
+  cwd?: string;
   /** Narrows the listing to these runs; an empty list answers none. */
   runIds?: readonly string[];
   active?: ActivityWindow;

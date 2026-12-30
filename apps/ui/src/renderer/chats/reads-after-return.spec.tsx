@@ -73,7 +73,12 @@ const RUNS = [{ pullRequests: [{ url: REF.url }] }] as never;
 const REFS = [REF];
 const SCOPES = [{ agent: 'claude' as const, configDir: null }];
 const TARGETS = [{ kind: 'claude' as const, configDir: null }];
-const COMMITS = { kind: 'folder' as const, folder: '/repo', baseSha: 'abc' };
+const COMMITS = {
+  kind: 'folder' as const,
+  runId: 'r1',
+  folder: '/repo',
+  baseSha: 'abc',
+};
 const NO_CHANGES = {
   changes: [],
   truncated: false,

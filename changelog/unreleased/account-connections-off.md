@@ -7,3 +7,7 @@
 ### Improved
 
 - **Connections:** an agent's window says its switches are for that agent alone, and a chat's window says they change the agent app's own settings, in your terminal too
+
+### Fixed
+
+- **Connections:** a chat and an agent no longer say **None** beside their connections before those have been read

@@ -2214,11 +2214,9 @@ export function connectionsFigure(
     return null;
   }
   const scope = { agent: member.agent, configDir: member.configDir };
-  const servers = memberServers(
-    mcpByScope?.get(mcpScopeKey(scope)),
-    mcpRegistryFor?.(scope),
-  );
-  if (servers === null) {
+  const listing = mcpByScope?.get(mcpScopeKey(scope));
+  const servers = memberServers(listing, mcpRegistryFor?.(scope));
+  if (listing === undefined || servers === null) {
     return null;
   }
   const off = servers.filter((server) => !server.on).length;

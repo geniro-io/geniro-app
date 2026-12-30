@@ -44,7 +44,7 @@ export function McpSwitchScope({
   return (
     <p
       data-slot="mcp-switch-scope"
-      className="m-0 px-[10px] pb-[6px] text-[12.5px] leading-[18px] text-muted-foreground max-sm:text-[13.5px] max-sm:leading-[20px]">
+      className="m-0 px-[10px] pb-[6px] text-[12.5px] leading-[18px] text-muted-foreground max-sm:px-0 max-sm:text-[13.5px] max-sm:leading-[20px]">
       {words}{' '}
       {onOpenConnections === undefined ? null : (
         <button

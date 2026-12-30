@@ -393,6 +393,7 @@ beforeEach(() => {
     {
       slug: 'delivery',
       name: 'Delivery',
+      shownName: 'Delivery',
       basedOn: null,
       portrait: [{ id: 'm1', name: 'Mira' }],
     },

@@ -25487,6 +25487,31 @@ export type RunProcessLinkEnum = typeof RunProcessLinkEnum[keyof typeof RunProce
 /**
  * 
  * @export
+ * @interface RunProcessPlace
+ */
+export interface RunProcessPlace {
+    /**
+     * 
+     * @type {number}
+     * @memberof RunProcessPlace
+     */
+    pid: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunProcessPlace
+     */
+    folder: string | null;
+    /**
+     * the TCP ports it listens on
+     * @type {Array<number>}
+     * @memberof RunProcessPlace
+     */
+    ports: Array<number>;
+}
+/**
+ * 
+ * @export
  * @interface RunProcessTree
  */
 export interface RunProcessTree {
@@ -25578,6 +25603,18 @@ export interface RunProcessesDto {
      */
     monitors: Array<RunMonitor>;
     /**
+     * what archiving the run does to `detached`: `ended` stops them all; `kept` leaves them running, since more matched than one run can own; `unread` means they could not be read, so `detached` may miss some
+     * @type {string}
+     * @memberof RunProcessesDto
+     */
+    onArchive: RunProcessesDtoOnArchiveEnum;
+    /**
+     * where each process listed runs, for a `fresh` reading alone; a process that could not be read is left out
+     * @type {Array<RunProcessPlace>}
+     * @memberof RunProcessesDto
+     */
+    places: Array<RunProcessPlace>;
+    /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}
      * @memberof RunProcessesDto
@@ -25602,6 +25639,18 @@ export interface RunProcessesDto {
      */
     unavailableReason: string | null;
 }
+
+
+/**
+ * @export
+ */
+export const RunProcessesDtoOnArchiveEnum = {
+    Ended: 'ended',
+    Kept: 'kept',
+    Unread: 'unread'
+} as const;
+export type RunProcessesDtoOnArchiveEnum = typeof RunProcessesDtoOnArchiveEnum[keyof typeof RunProcessesDtoOnArchiveEnum];
+
 /**
  * 
  * @export
@@ -32876,6 +32925,86 @@ export interface TeamDeletedDto {
 /**
  * 
  * @export
+ * @interface TeamDifferences
+ */
+export interface TeamDifferences {
+    /**
+     * How many other accounts its agents work on, among those that kept their app
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    accounts: number;
+    /**
+     * Agents that run on another app, by that app
+     * @type {Array<AgentCount>}
+     * @memberof TeamDifferences
+     */
+    apps: Array<AgentCount>;
+    /**
+     * Agents that run another model of the same app
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    models: number;
+    /**
+     * 
+     * @type {TeamDifferencesBackups}
+     * @memberof TeamDifferences
+     */
+    backups: TeamDifferencesBackups | null;
+    /**
+     * Agents with another setting, or a text of their own here
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    otherwise: number;
+    /**
+     * Names of the agents only here
+     * @type {Array<string>}
+     * @memberof TeamDifferences
+     */
+    added: Array<string>;
+    /**
+     * Names of the agents left out here
+     * @type {Array<string>}
+     * @memberof TeamDifferences
+     */
+    leftOut: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamDifferences
+     */
+    lead: string | null;
+    /**
+     * Instruction blocks written, changed or turned off here
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    instructions: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamDifferencesBackups
+ */
+export interface TeamDifferencesBackups {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamDifferencesBackups
+     */
+    fewest: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamDifferencesBackups
+     */
+    most: number;
+}
+/**
+ * 
+ * @export
  * @interface TeamFiguresDto
  */
 export interface TeamFiguresDto {
@@ -32970,6 +33099,12 @@ export interface TeamFileDto {
      * @memberof TeamFileDto
      */
     changes: TeamChanges | null;
+    /**
+     * 
+     * @type {TeamDifferences}
+     * @memberof TeamFileDto
+     */
+    differences: TeamDifferences | null;
     /**
      * 
      * @type {TeamFileDtoUnder}
@@ -34877,6 +35012,18 @@ export interface TeamSummaryDto {
      * @memberof TeamSummaryDto
      */
     insteadOf: string | null;
+    /**
+     * What it is called where its project is said already: the name of the team it follows, unless it has one of its own
+     * @type {string}
+     * @memberof TeamSummaryDto
+     */
+    shownName: string;
+    /**
+     * 
+     * @type {TeamDifferences}
+     * @memberof TeamSummaryDto
+     */
+    differences: TeamDifferences | null;
 }
 /**
  * 
@@ -36926,6 +37073,18 @@ export interface UnreadableTeamDto {
      * @memberof UnreadableTeamDto
      */
     updatedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    basedOn: string | null;
 }
 /**
  * 

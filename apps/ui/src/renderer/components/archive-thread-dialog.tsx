@@ -7,6 +7,7 @@ import {
   type OpenShell,
   type RunDelegateState,
   type RunDto,
+  type RunProcessesDto,
   type TaskDto,
   TaskStatus,
   type ThreadLessonEstimateDto,
@@ -15,6 +16,11 @@ import {
   lessonExtractionTitle,
   lessonTypicalLabel,
 } from '../chats/lesson-labels';
+import {
+  groupDetached,
+  groupIdentity,
+  groupProcesses,
+} from '../chats/process-groups';
 import { delegateLabel } from '../chats/run-state-readouts';
 import { useModelDisplayName } from '../chats/use-model-display-name';
 import { refOf } from '../chats/use-thread-pull-requests';
@@ -65,10 +71,14 @@ function backgroundOf(work: ArchiveWork): number {
   return work.subagents + work.commands + work.monitors;
 }
 
-/** Whether the archive stops anything on its way. */
-export function archiveStopsWork(target: ArchiveTarget | null): boolean {
+/** Whether the archive stops anything on its way, `leftRunning` processes included. */
+export function archiveStopsWork(
+  target: ArchiveTarget | null,
+  leftRunning = 0,
+): boolean {
   return (
-    target !== null && (target.work.running || backgroundOf(target.work) > 0)
+    target !== null &&
+    (target.work.running || backgroundOf(target.work) + leftRunning > 0)
   );
 }
 
@@ -77,7 +87,10 @@ export function archiveStopsWork(target: ArchiveTarget | null): boolean {
  * RUN, every agent in it, where a chat's cancel is one turn; it says `run`,
  * never `team`, because the library team is untouched.
  */
-export function archiveDialogCopy(target: ArchiveTarget | null): {
+export function archiveDialogCopy(
+  target: ArchiveTarget | null,
+  leftRunning = 0,
+): {
   title: string;
   confirmLabel: string;
 } {
@@ -85,7 +98,7 @@ export function archiveDialogCopy(target: ArchiveTarget | null): {
     return { title: 'Archive this chat?', confirmLabel: 'Archive' };
   }
   const running = target.work.running;
-  const stops = archiveStopsWork(target);
+  const stops = archiveStopsWork(target, leftRunning);
   {
     return {
       title: running ? 'Archive a run in progress' : 'Archive run',
@@ -153,6 +166,63 @@ export function archiveProcessesOf(
     })),
   ];
 }
+
+/**
+ * What the thread's agents left running on their own, a `nohup` dev server for
+ * one, which no count on its row holds. `ended` are the ones an archive stops,
+ * as `groupIdentity` names them.
+ * `check` says how far that list can be trusted: `kept` means an archive leaves
+ * such processes running, `unread` that some may be missing.
+ */
+export interface ArchiveLeftRunning {
+  check: 'checking' | 'read' | 'kept' | 'unread';
+  ended: readonly string[];
+}
+
+const CHECKING_LEFT: ArchiveLeftRunning = { check: 'checking', ended: [] };
+const UNREAD_LEFT: ArchiveLeftRunning = { check: 'unread', ended: [] };
+
+export function archiveLeftRunningOf(
+  reading: Pick<RunProcessesDto, 'trees' | 'detached' | 'onArchive' | 'places'>,
+): ArchiveLeftRunning {
+  const kept = reading.onArchive === 'kept' && reading.detached.length > 0;
+  return {
+    check: reading.onArchive === 'unread' ? 'unread' : kept ? 'kept' : 'read',
+    ended: [
+      ...(kept ? [] : groupDetached(reading.detached)),
+      ...reading.trees
+        .flatMap(groupProcesses)
+        .filter((group) => group.detached),
+    ].map((group) => groupIdentity(group, reading.places)),
+  };
+}
+
+/**
+ * The line under the question on that check, or null once the list says it all.
+ * `listed` is whether the question already lists work the archive stops: the
+ * line then speaks of what runs beside it.
+ */
+function leftRunningNote(
+  { check, ended }: ArchiveLeftRunning,
+  listed: boolean,
+): string | null {
+  const processes = listed ? 'other processes' : 'processes';
+  switch (check) {
+    case 'checking':
+      return CHECKING_NOTE;
+    case 'kept':
+      return `Too many ${processes} left running; archiving will not end them`;
+    case 'unread':
+      return `Could not check for ${processes} left running; any will end`;
+    case 'read':
+      return ended.length === 0 ? `Found no ${processes} left running` : null;
+  }
+}
+
+const CHECKING_NOTE = 'Checking what is still running…';
+
+/** How long an archive waits to name what it stops before it may go ahead unnamed. */
+const CHECK_LIMIT_MS = 10_000;
 
 const PROCESS_WORDS: Record<
   ArchiveProcessKind,
@@ -353,6 +423,7 @@ export function ArchiveThreadDialog({
   asks,
   workers = null,
   processes = null,
+  leftRunning = null,
   busy,
   error,
   lessons,
@@ -372,8 +443,10 @@ export function ArchiveThreadDialog({
   asks?: string;
   /** The members working in a running team run, once read. */
   workers?: readonly string[] | null;
-  /** The background processes the thread holds open, once read. */
-  processes?: readonly ArchiveProcess[] | null;
+  /** The background processes the thread holds open; null when they could not be read. */
+  processes?: readonly ArchiveProcess[] | 'checking' | null;
+  /** What its agents left running on their own; null checks for none. */
+  leftRunning?: ArchiveLeftRunning | null;
   busy: boolean;
   error: string | null;
   lessons: ArchiveLessons;
@@ -388,17 +461,27 @@ export function ArchiveThreadDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }): React.JSX.Element {
-  const copy = archiveDialogCopy(target);
+  const left = leftRunning?.ended ?? [];
+  const checking =
+    processes === 'checking' || leftRunning?.check === 'checking';
+  const note = checking
+    ? CHECKING_NOTE
+    : leftRunning === null
+      ? null
+      : leftRunningNote(leftRunning, archiveStopsWork(target, left.length));
+  const copy = archiveDialogCopy(target, left.length);
   const offered = offeredLessons(lessons);
   const label = target?.label ?? '';
-  const stops = archiveStopsWork(target);
-  const lines =
-    target === null ? [] : stillRunningLines(target, workers, processes);
+  const stops = archiveStopsWork(target, left.length);
   // A chat's turn is said in the sentence under the list, so the list keeps to the background work.
   const listed =
-    target?.isTeam === true
-      ? lines
-      : lines.filter((line) => line !== 'Its turn');
+    target === null
+      ? []
+      : stillRunningLines(
+          target,
+          workers,
+          processes === 'checking' ? null : processes,
+        ).filter((line) => target.isTeam || line !== 'Its turn');
   return (
     <ConfirmDialog
       open={target !== null}
@@ -406,16 +489,18 @@ export function ArchiveThreadDialog({
       error={error}
       title={copy.title}
       confirmLabel={copy.confirmLabel}
-      asks={asks}
+      asks={[asks, ...left].join('\n')}
       confirmVariant={
         stops && target?.isTeam === true ? 'destructive' : 'default'
       }
       busyLabel="Archiving…"
+      confirmDisabled={checking}
+      pinActions
       onCancel={onCancel}
       onConfirm={onConfirm}>
       {target !== null && stops ? (
         <>
-          {listed.length === 0 ? null : (
+          {listed.length + left.length === 0 ? null : (
             <>
               Still running in <strong>{label}</strong>:
               <ul
@@ -428,12 +513,17 @@ export function ArchiveThreadDialog({
                     </span>
                   </li>
                 ))}
+                {left.map((identity) => (
+                  <li key={identity} className="[overflow-wrap:anywhere]">
+                    Process: {identity}
+                  </li>
+                ))}
               </ul>
             </>
           )}
           {target.isTeam
-            ? 'Archiving stops all of it first — whatever is part-way through is lost. The transcript itself is kept, and you can unarchive it at any time.'
-            : 'Its turn stops and its processes end. You can bring the chat back from the archive.'}
+            ? 'Archiving stops all of it first — whatever is part-way through is lost. The transcript itself is kept, and you can unarchive it at any time, but what was running does not start again.'
+            : `${target.work.running ? 'Its turn stops and its processes end.' : 'Its processes end.'} You can bring the chat back from the archive${listed.length + left.length === 0 ? '.' : ', but what was running does not start again.'}`}
         </>
       ) : (
         <>
@@ -447,6 +537,14 @@ export function ArchiveThreadDialog({
             'It leaves the list. You can bring the chat back from the archive.'
           )}
         </>
+      )}
+      {note === null ? null : (
+        <p
+          data-slot="archive-left-running"
+          className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+          {checking ? <Spinner /> : null}
+          {note}
+        </p>
       )}
       {lessons.state === 'off' ? null : (
         <div
@@ -574,7 +672,10 @@ export function useArchiveThread({
   });
   const [extractChoice, setExtractChoice] = useState<boolean | null>(null);
   const [workers, setWorkers] = useState<readonly string[] | null>(null);
-  const [processes, setProcesses] = useState<readonly ArchiveProcess[] | null>(
+  const [processes, setProcesses] = useState<
+    readonly ArchiveProcess[] | 'checking' | null
+  >(null);
+  const [leftRunning, setLeftRunning] = useState<ArchiveLeftRunning | null>(
     null,
   );
   const [linkedTasks, setLinkedTasks] = useState<readonly ArchiveLinkedTask[]>(
@@ -645,6 +746,38 @@ export function useArchiveThread({
       live = false;
     };
   }, [teamsApi, chatsApi, targetId, isTeam, teamRunning, hasBackground]);
+  useEffect(() => {
+    if (targetId === null || chatsApi === null) {
+      return;
+    }
+    let live = true;
+    const read = async (): Promise<ArchiveLeftRunning> =>
+      archiveLeftRunningOf(
+        await chatsApi.readRunProcesses({ runId: targetId, fresh: 'true' }),
+      );
+    void read()
+      .catch(() => UNREAD_LEFT)
+      .then((answer) => {
+        if (live) {
+          setLeftRunning(answer);
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [chatsApi, targetId]);
+  useEffect(() => {
+    if (targetId === null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setProcesses((read) => (read === 'checking' ? null : read));
+      setLeftRunning((read) =>
+        read?.check === 'checking' ? UNREAD_LEFT : read,
+      );
+    }, CHECK_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [targetId]);
   useEffect(() => {
     if (targetId === null || taskId === null || tasksApi === null) {
       linkedTasksReading.current = null;
@@ -743,7 +876,10 @@ export function useArchiveThread({
     );
     setExtractChoice(null);
     setWorkers(null);
-    setProcesses(null);
+    setProcesses(
+      chatsApi !== null && backgroundOf(next.work) > 0 ? 'checking' : null,
+    );
+    setLeftRunning(chatsApi === null ? null : CHECKING_LEFT);
     linkedTasksReading.current = null;
     setLinkedTasks([]);
     setCloseLinkedTasks(true);
@@ -806,6 +942,7 @@ export function useArchiveThread({
         asks={String(linkedTasksRead)}
         workers={workers}
         processes={processes}
+        leftRunning={leftRunning}
         busy={busy}
         error={error}
         lessons={lessonsAnswer}

@@ -12412,6 +12412,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12465,6 +12466,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12521,6 +12523,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12581,6 +12584,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12620,6 +12624,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12677,6 +12682,7 @@ describe('Chats team runs', () => {
       {
         slug: 'demo-duo',
         name: 'demo-duo',
+        shownName: 'demo-duo',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -13627,6 +13633,7 @@ describe('Chats composer memory & suggestions', () => {
   const reviewTeamSummary = {
     slug: 'review-team',
     name: 'Review team',
+    shownName: 'Review team',
     description: null,
     memberCount: 2,
     updatedAt: 'now',
@@ -14139,6 +14146,7 @@ describe('Chats composer memory & suggestions', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -14162,6 +14170,7 @@ describe('Chats composer memory & suggestions', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -15804,7 +15813,12 @@ describe('Chats — where a new chat starts, and with what', () => {
       kind === 'a team' ? teamApi.startTeamRun : api.createChat;
     const startElsewhere = (): typeof api.createChat =>
       kind === 'a team' ? api.createChat : teamApi.startTeamRun;
-    const DEV_TEAM = { slug: 'dev', name: 'Dev team', members: [] };
+    const DEV_TEAM = {
+      slug: 'dev',
+      name: 'Dev team',
+      shownName: 'Dev team',
+      members: [],
+    };
     const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
     const billing = aProject({ id: 'p2', name: 'Billing', folder: '/billing' });
     const FOR_SHOP = kind === 'a team' ? 'Dev team in Shop' : 'Shop';
@@ -16385,7 +16399,7 @@ describe('Chats — where a new chat starts, and with what', () => {
 
   it('never hands a deleted team’s message to another agent by itself', async () => {
     teamApi.listTeams.mockResolvedValue([
-      { slug: 'dev', name: 'Dev team', members: [] },
+      { slug: 'dev', name: 'Dev team', shownName: 'Dev team', members: [] },
     ]);
     teamApi.startTeamRun.mockRejectedValueOnce(new Error('no such team'));
     stored.lastChatTarget = 'team:dev';
@@ -16478,7 +16492,7 @@ describe('Chats — where a new chat starts, and with what', () => {
 
   it('waits for the branch and stays put for a team run too', async () => {
     teamApi.listTeams.mockResolvedValue([
-      { slug: 'dev', name: 'Dev team', members: [] },
+      { slug: 'dev', name: 'Dev team', shownName: 'Dev team', members: [] },
     ]);
     stored.runConfigs = [setup({ target: 'team:dev', branch: 'dev' })];
     api.listChats.mockResolvedValue([
@@ -17563,6 +17577,7 @@ describe('Chats queued messages', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -18716,6 +18731,7 @@ describe('Chats queued messages', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -20790,6 +20806,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 1,
         updatedAt: 'now',
@@ -21089,6 +21106,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21191,6 +21209,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21336,6 +21355,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21519,6 +21539,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21585,6 +21606,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21657,6 +21679,7 @@ describe('Chats queued messages — a team run', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -21839,6 +21862,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21911,6 +21935,7 @@ describe('Chats queued messages — a team run', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -22059,6 +22084,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -22212,6 +22238,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -25028,6 +25055,7 @@ describe('Chats skill autocomplete', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         agentCounts: [],
@@ -26636,6 +26664,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -26709,6 +26738,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -26746,6 +26776,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -27060,6 +27091,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -36405,8 +36437,8 @@ describe('Chats — searching every chat', () => {
     });
   }
 
-  /** Open the dialog with the shortcut, search, and press the first hit. */
-  async function pickHit(): Promise<void> {
+  /** Open the dialog with the shortcut and search. */
+  async function searchHits(): Promise<void> {
     await openSearch();
     const field = document.querySelector<HTMLInputElement>(
       'input[aria-label="Search all chats"]',
@@ -36417,6 +36449,11 @@ describe('Chats — searching every chat', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
     });
+  }
+
+  /** Search and press the first hit. */
+  async function pickHit(): Promise<void> {
+    await searchHits();
     const hit = [
       ...document.querySelectorAll<HTMLButtonElement>('button'),
     ].find((button) =>
@@ -36433,6 +36470,30 @@ describe('Chats — searching every chat', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('names a team by its full name, as a hit does not say the project', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'dev-shop',
+        name: 'Dev Team · Shop',
+        shownName: 'Dev Team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    api.searchAllChats.mockResolvedValue({
+      hits: [hitIn('r9', 12)],
+      partialReason: null,
+      runs: [{ ...run1, id: 'r9', title: null, teamId: 'dev-shop' }],
+    });
+    await mountShown();
+    await searchHits();
+
+    expect(
+      document.querySelector('[data-slot="search-hit-title"]')?.textContent,
+    ).toBe('Dev Team · Shop');
   });
 
   it('opens the hit’s chat and fetches the window around it once it loads', async () => {

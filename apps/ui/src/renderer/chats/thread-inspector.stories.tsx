@@ -167,6 +167,8 @@ const PROCESSES: RunProcessesState = {
     processes: 4,
     cpuPercent: 7,
     rssBytes: 1.3 * 1024 * MB,
+    onArchive: 'ended',
+    places: [],
     unavailableReason: null,
   },
 };
@@ -195,6 +197,8 @@ const SOLO_PROCESSES: RunProcessesState = {
     processes: 2,
     cpuPercent: 4,
     rssBytes: 640 * MB,
+    onArchive: 'ended',
+    places: [],
     unavailableReason: null,
   },
 };

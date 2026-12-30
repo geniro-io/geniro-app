@@ -207,9 +207,9 @@ export class TaskQueueService {
     // `TeamStoreService.get()` THROWS `NotFoundException` for a slug that
     // is not in the library, so per-card would mean a try/catch around every
     // team-targeted waiting task instead of one Set membership check.
-    const summaries = await this.teams.list();
+    const summaries = await this.overlays.list();
     const teamNames = new Map(
-      summaries.map((summary) => [summary.slug, summary.name]),
+      summaries.map(({ slug, shownName }) => [slug, shownName]),
     );
     const library = new Set(teamNames.keys());
 

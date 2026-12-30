@@ -140,6 +140,7 @@ export function ChatDialogs({
     resumingSessionId,
     setSessionsAsk,
     setSessionPickerOpen,
+    fullTeamNames,
   } = choices;
   const { collapseToolSteps } = place;
   const { subagentCancelAsk, answerCancelAsk } = unsentParts;
@@ -472,7 +473,7 @@ export function ChatDialogs({
         open={globalSearchOpen}
         chatApi={chatApi}
         embeddingsApi={apis.embeddings}
-        teamNames={teamNames}
+        teamNames={fullTeamNames}
         statusOf={sidebarRunStatus}
         onClose={() => setGlobalSearchOpen(false)}
         onJump={openGlobalSearchHit}

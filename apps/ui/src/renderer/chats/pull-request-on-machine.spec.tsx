@@ -28,12 +28,8 @@ describe('a pull request of a chat on the user’s server', () => {
   it('is read under this Mac’s login, whatever the server may read', async () => {
     const refused = vi.fn(() => Promise.reject(new Error('no access')));
     window.geniro = createPreloadStub({
-      getPullRequestChanges: async () => [
-        { ...READ, changes: [] },
-      ],
-      getPullRequestCommits: async () => [
-        { ...READ, commits: [] },
-      ],
+      getPullRequestChanges: async () => [{ ...READ, changes: [] }],
+      getPullRequestCommits: async () => [{ ...READ, commits: [] }],
       callMachine: refused as unknown as typeof window.geniro.callMachine,
     });
     const seen: { files?: number; failed?: number; commits?: unknown } = {};

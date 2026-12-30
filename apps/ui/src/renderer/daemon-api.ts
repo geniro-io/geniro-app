@@ -105,6 +105,9 @@ export const MEMORY_TRIAGE_TIMEOUT_MS = 4 * 60_000;
  */
 export const SYSTEM_ANALYSIS_TIMEOUT_MS = 3.25 * 60_000;
 
+/** A suggested reply asked at a chosen effort outlasts the ordinary window; past the phone gateway's own. */
+export const SUGGESTED_REPLY_TIMEOUT_MS = 90_000;
+
 const DAEMON_TIMED_OUT =
   'The daemon did not answer in time — it may still finish the request.';
 const DAEMON_UNREACHABLE = 'Could not reach the daemon';

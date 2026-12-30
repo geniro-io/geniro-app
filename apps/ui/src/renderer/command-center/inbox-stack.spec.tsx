@@ -30,6 +30,7 @@ const QUESTION: InboxStackView = {
   projectColor: null,
   options: ['Red', 'Blue'],
   urgent: true,
+  still: null,
   behind: ['decision'],
 };
 
@@ -203,5 +204,33 @@ describe('InboxStack', () => {
       await vi.advanceTimersByTimeAsync(100);
     });
     expect(el.textContent).not.toContain('All clear');
+  });
+});
+
+describe('InboxStack on a decision whose thread is still working', () => {
+  it('keeps the chat named and says it still works', () => {
+    const el = draw(
+      inboxStoreOf({
+        ...WAITS,
+        stack: {
+          ...QUESTION,
+          kind: 'decision',
+          options: [],
+          line: 'Try the build.',
+          still: {
+            status: 'monitoring',
+            words: 'Waiting on 2 monitors',
+            short: 'On 2 monitors',
+          },
+        },
+      }),
+    );
+
+    const card = slot(el, 'inbox-stack-card')!;
+    expect(card.textContent).toContain('Billing export');
+    expect(slot(card, 'inbox-stack-still')?.textContent).toBe('On 2 monitors');
+    expect(
+      slot(card, 'inbox-stack-open')?.getAttribute('aria-label'),
+    ).toContain('Waiting on 2 monitors — decide now or later');
   });
 });

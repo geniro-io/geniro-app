@@ -8,17 +8,14 @@ import {
 } from '../components/thread-head';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
+import { THREAD_QUESTION_CARD } from './geniro-tool';
 import type { PublishedArtifact } from './published-artifact';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
-import {
-  type RelayedQuestionLine,
-  ThreadQuestionCard,
-} from './thread-question-card';
 import {
   type ThreadContextReader,
   ThreadContextReaderContext,
 } from './thread-question-context';
-import { ThreadIdentityContext } from './thread-title';
+import { ThreadIdentityContext, ThreadOpenContext } from './thread-title';
 
 const IDENTITIES = new Map<string, ThreadIdentity>([
   [
@@ -97,24 +94,15 @@ const PAGE_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(
 
 const meta = {
   title: 'Chats/ThreadQuestionCard',
-  component: ThreadQuestionCard,
+  component: ApprovalCard,
   args: {
-    relay: RELAY,
-    verdict: null,
-    children: null,
+    toolName: THREAD_QUESTION_CARD,
+    input: RELAY,
+    requestId: 'relay-1',
+    verdict: true,
+    answer: 'Behind a flag',
+    onRespond: fn(),
   },
-  render: (args) => (
-    <ThreadQuestionCard {...args}>
-      <ApprovalCard
-        toolName={args.relay.toolName}
-        input={args.relay.input}
-        questions={args.relay.questions}
-        verdict={args.verdict}
-        runId={args.relay.threadRunId}
-        onRespond={fn()}
-      />
-    </ThreadQuestionCard>
-  ),
   decorators: [
     (story) => (
       <div className="w-full max-w-[560px] bg-background p-4">
@@ -124,60 +112,53 @@ const meta = {
             artifactUrl: () => () => PAGE_HTML,
           })}>
           <ThreadIdentityContext.Provider value={IDENTITIES}>
-            {story()}
+            <ThreadOpenContext.Provider value={fn()}>
+              {story()}
+            </ThreadOpenContext.Provider>
           </ThreadIdentityContext.Provider>
         </ThreadContextReaderContext.Provider>
       </div>
     ),
   ],
-} satisfies Meta<typeof ThreadQuestionCard>;
+} satisfies Meta<typeof ApprovalCard>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Pending: Story = {};
+export const Answered: Story = {};
 
-export const Answered: Story = { args: { verdict: true } };
+export const Skipped: Story = { args: { verdict: false, answer: null } };
 
-export const NotDelivered: Story = {
-  args: { verdict: true, outcome: 'not-delivered' },
-};
+export const NotDelivered: Story = { args: { outcome: 'not-delivered' } };
 
-export const WaitingForTheThread: Story = {
-  args: { verdict: true, outcome: 'waiting' },
-};
+export const WaitingForTheThread: Story = { args: { outcome: 'waiting' } };
 
-export const Unconfirmed: Story = {
-  args: { verdict: true, outcome: 'unconfirmed' },
-};
+export const Unconfirmed: Story = { args: { outcome: 'unconfirmed' } };
 
-export const NotSent: Story = {
-  args: { verdict: true, outcome: 'not-sent' },
-};
+export const NotSent: Story = { args: { outcome: 'not-sent' } };
 
-const ASKED: RelayedQuestionLine = {
-  heading: 'Flag',
-  line: 'Should the fallback viewer ship behind a flag?',
-};
+const OPEN = { verdict: null, answer: null } as const;
 
-export const Closed: Story = { args: { expired: true, question: ASKED } };
+/** Closed with no answer: two lines that open onto the whole question. */
+export const Closed: Story = { args: { ...OPEN, expired: true } };
 
 export const UnknownThread: Story = {
-  args: { relay: { ...RELAY, threadRunId: 'thread-unknown' } },
+  args: { input: { ...RELAY, threadRunId: 'thread-unknown' } },
 };
 
 const docked: Story['decorators'] = [
   (story) => <CardLayoutProvider value="docked">{story()}</CardLayoutProvider>,
 ];
 
-/** Pinned above the manager's composer: one line naming the thread, then its messages folded, then the question. */
-export const DockedQuestion: Story = { decorators: docked };
+/** Pinned above the manager's composer: one line naming the thread, its messages an icon there, then the question. */
+export const DockedQuestion: Story = { decorators: docked, args: OPEN };
 
 /** A relayed permission pinned above the composer: the thread line, then the command and its Approve and Deny. */
 export const DockedPermission: Story = {
   decorators: docked,
   args: {
-    relay: {
+    ...OPEN,
+    input: {
       ...RELAY,
       toolName: 'Bash',
       input: { command: 'pnpm --filter @geniro/ui test:unit src/renderer' },
@@ -190,7 +171,8 @@ export const DockedPermission: Story = {
 export const DockedPlan: Story = {
   decorators: docked,
   args: {
-    relay: {
+    ...OPEN,
+    input: {
       ...RELAY,
       toolName: 'propose_plan',
       input: {
@@ -212,22 +194,13 @@ export const DockedPlan: Story = {
   },
 };
 
-/** Pages the question attached: a compact card per page under the thread's head, above its messages. */
+/** Pages the question attached, under its two lines. */
 export const WithPages: Story = {
-  args: { relay: { ...RELAY, attached: ATTACHED } },
+  args: { input: { ...RELAY, attachments: ATTACHED.attachments } },
 };
 
 /** Pinned above the composer with its pages: the page cards stand under the one-line thread head. */
 export const DockedWithPages: Story = {
   decorators: docked,
-  args: { relay: { ...RELAY, attached: ATTACHED } },
-};
-
-/** Closed with no answer: the page cards stand under the thread's head, above its messages and the question's line. */
-export const ClosedWithPages: Story = {
-  args: {
-    expired: true,
-    question: ASKED,
-    relay: { ...RELAY, attached: ATTACHED },
-  },
+  args: { ...OPEN, input: { ...RELAY, attachments: ATTACHED.attachments } },
 };

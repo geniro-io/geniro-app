@@ -47,19 +47,23 @@ export const TUNNEL_URL_WAIT_MS = 45_000;
 export const TUNNEL_CONNECT_WAIT_MS = 5 * 60_000;
 
 /**
+ * How long a connected client is kept while the provider has not published its
+ * name. Cloudflare publishes quick tunnel names late at busy hours: users
+ * measured 2–22 min in December 2026 (cloudflare/cloudflared#1835), this
+ * project 4 min 8 s. A new client starts that wait over.
+ */
+export const TUNNEL_PUBLISH_WAIT_MS = 30 * 60_000;
+
+/**
  * How often a cloudflared address that has printed its URL is checked for
- * answering through the public address. Its name reached Cloudflare's
- * nameservers 0.6–20.3 s after the URL line over five quick tunnels, and the
- * edge served it within a second after that.
+ * answering through the public address.
  */
 export const TUNNEL_PUBLIC_PROBE_INTERVAL_MS = 1_000;
 
 /**
- * How long after its URL line a connected cloudflared address is shown, with a
- * warning, when this Mac has only ever been unable to check it (a network that
- * intercepts DNS or TLS). Above the 20.3 s the slowest of five measured quick
- * tunnels took to reach Cloudflare's nameservers; nothing publishes the real
- * figure.
+ * How long this Mac must have been unable to check a connected cloudflared
+ * address (a network that intercepts DNS or TLS) before it is shown with a
+ * warning: since its URL line, or since the checks stopped running.
  */
 export const TUNNEL_UNCHECKED_SHOW_AFTER_MS = 30_000;
 

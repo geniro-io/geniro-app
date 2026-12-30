@@ -76,6 +76,7 @@ const CURSOR_IDENTITY: AgentIdentityCapability = {
   callerEscalatesQuestions: false,
   lightModel: null,
   answersOneOff: false,
+  oneOffParameters: [],
 };
 
 let seq = 0;

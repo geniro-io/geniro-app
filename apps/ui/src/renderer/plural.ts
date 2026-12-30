@@ -1,8 +1,10 @@
+import { formatCount } from './stats/stats-format';
+
+/** A count with its noun agreeing, its digits grouped: "1 chat", "1,204 chats". */
 export function plural(
   count: number,
   one: string,
   many: string = `${one}s`,
-  format: (count: number) => string = String,
 ): string {
-  return `${format(count)} ${count === 1 ? one : many}`;
+  return `${formatCount(count)} ${count === 1 ? one : many}`;
 }

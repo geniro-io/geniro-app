@@ -23,6 +23,7 @@ const QUESTION: InboxStackView = {
   projectColor: null,
   options: ['Red', 'Blue', 'Keep the current one', 'Ask later'],
   urgent: true,
+  still: null,
   behind: ['approval', 'decision', 'failed'],
 };
 
@@ -34,6 +35,7 @@ const FAILED_CARD: InboxStackView = {
   line: 'The build broke: two specs fail after the upgrade.',
   title: 'Upgrade dependencies',
   options: [],
+  still: null,
   behind: [],
 };
 

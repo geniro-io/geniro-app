@@ -1,4 +1,11 @@
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,6 +19,7 @@ import {
   type Settings,
 } from '../shared/contracts';
 import { type RemoteAccessState, TUNNEL_OFF } from '../shared/remote';
+import { SERVICE_UNREACHABLE } from '../shared/service-words';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type * as gitChangesModule from './git-changes';
 import { lineMeasurementFlush } from './line-measurement-flush';
@@ -20,6 +28,7 @@ import { appPermissionAnswer } from './notifications/notification-permission';
 import type { PullRequestMerger } from './pull-request-merge';
 import { answerRemotely, REMOTE_ANSWER_GRACE_MS } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
+import { asRemoteCaller } from './remote/remote-caller';
 import type * as taskRunStartModule from './task-run-start';
 import type { RunStartDeps } from './task-run-start';
 import { unsavedEdits } from './unsaved-edits';
@@ -1227,6 +1236,94 @@ describe('registerIpc remote-access channels', () => {
       // And nothing else about the state is withheld.
       expect(redacted.hostUrl).toBe(rawState.hostUrl);
     }
+  });
+
+  describe('the settings files of a folder', () => {
+    let work: string;
+    const asked = (channel: string, ...args: unknown[]) =>
+      asRemoteCaller({ owner: false }, async () =>
+        handler(channel)({}, ...args),
+      );
+
+    beforeEach(() => {
+      work = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-guest-')));
+      for (const name of ['shop', 'private']) {
+        mkdirSync(join(work, name));
+        writeFileSync(join(work, name, '.env'), 'KEY=synthetic');
+      }
+      // The phone may write this list itself, so it must open nothing.
+      mocks.readSettings.mockReturnValue({
+        ...mocks.settings,
+        recentFolders: [join(work, 'private')],
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string) =>
+          Response.json(
+            new URL(input).pathname === '/v1/projects'
+              ? [{ folder: join(work, 'shop') }]
+              : [],
+          ),
+        ),
+      );
+      registerIpc({
+        supervisor: {
+          getHandle: () => ({ host: '127.0.0.1', port: 1, token: 't' }),
+        } as unknown as DaemonSupervisor,
+        updates: {} as UpdateService,
+        searchModel: {} as SearchModelService,
+        terminals: noTerminals,
+      });
+      return () => {
+        vi.unstubAllGlobals();
+        mocks.readSettings.mockImplementation(() => mocks.settings);
+        rmSync(work, { recursive: true });
+      };
+    });
+
+    it('are named to a paired phone only where Geniro works', async () => {
+      await expect(
+        asked(IPC.getMachineFiles, join(work, 'private')),
+      ).rejects.toThrow('no project and no chat in that folder');
+      expect(await asked(IPC.getMachineFiles, join(work, 'shop'))).toEqual({
+        files: ['.env'],
+        allowed: null,
+      });
+      expect(
+        await handler(IPC.getMachineFiles)({}, join(work, 'private')),
+      ).toEqual({ files: ['.env'], allowed: null });
+    });
+
+    it('take a paired phone’s answer for a folder Geniro works in, or for a project answered before', async () => {
+      await expect(
+        asked(IPC.allowMachineFiles, join(work, 'private'), true),
+      ).rejects.toThrow('no project and no chat in that folder');
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+
+      await asked(IPC.allowMachineFiles, join(work, 'shop'), true);
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+        machineFiles: { [join(work, 'shop')]: true },
+      });
+
+      mocks.readSettings.mockReturnValue({
+        ...mocks.settings,
+        machineFiles: { '/gone/since': true },
+      });
+      await asked(IPC.allowMachineFiles, '/gone/since', false);
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+        machineFiles: { '/gone/since': false },
+      });
+    });
+
+    it('stay unnamed to a paired phone while the daemon cannot say where it works', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('no', { status: 500 })),
+      );
+      await expect(
+        asked(IPC.getMachineFiles, join(work, 'shop')),
+      ).rejects.toThrow(SERVICE_UNREACHABLE);
+    });
   });
 
   it('removes several old devices for the Mac’s own window alone', async () => {

@@ -136,8 +136,6 @@ export interface MachineLink {
 
 /** The files of settings and keys of a folder that git does not hold: a chat on a machine gets them when the user said so for the project. */
 export interface MachineFiles {
-  /** The project's own folder, which the answer is kept for. */
-  project: string;
   /** Paths of the files there are now. */
   files: string[];
   /** Null until the user was asked. */

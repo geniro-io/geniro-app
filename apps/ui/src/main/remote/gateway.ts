@@ -263,6 +263,10 @@ export class RemoteGateway {
       ipcRegistry: options.ipcRegistry,
       events: this.events,
       twelveHourClock: options.twelveHourClock ?? (() => false),
+      timeZone: () =>
+        options.server === undefined
+          ? new Intl.DateTimeFormat().resolvedOptions().timeZone
+          : undefined,
       disconnectDevice: (deviceId) => this.disconnectDevice(deviceId),
     });
   }

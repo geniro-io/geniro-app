@@ -9,7 +9,7 @@ export function asRemoteCaller<T>(caller: RemoteCaller, run: () => T): T {
   return callers.run(caller, run);
 }
 
-/** Whether a device paired with a code asked for what is being done now, for a handler that passes the request on to another machine. */
+/** Whether a device paired with a code asked for what is being done now. */
 export function isGuestAsking(): boolean {
   return callers.getStore()?.owner === false;
 }

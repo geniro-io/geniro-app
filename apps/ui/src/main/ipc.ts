@@ -1574,26 +1574,45 @@ export function registerIpc({
         isGuestAsking(),
       ),
   );
+  const runningDaemon = async () =>
+    supervisor.getHandle() ?? (await supervisor.start());
+  // A phone may write the recent folders of the settings: only the daemon's word counts.
+  const assertGuestMayName = async (folder: string): Promise<void> => {
+    if (!isGuestAsking()) {
+      return;
+    }
+    const inUse = await readFoldersInUse(await runningDaemon());
+    if (inUse === null) {
+      throw new Error(SERVICE_UNREACHABLE);
+    }
+    if (!inUse.includes(folder)) {
+      throw new Error('Geniro has no project and no chat in that folder');
+    }
+  };
   handle(IPC.getMachineFiles, ALLOW_REMOTELY, async (_event, dir: unknown) => {
-    const folder = await codeFolderOf(gitDirSchema.parse(dir));
-    const project = projectRootOf(folder);
+    const named = gitDirSchema.parse(dir);
+    await assertGuestMayName(named);
+    const folder = await codeFolderOf(named);
     return {
-      project,
       files: (await localFilesOf(folder)).files,
-      allowed: readSettings().machineFiles[project] ?? null,
+      allowed: readSettings().machineFiles[projectRootOf(folder)] ?? null,
     };
   });
   handle(
     IPC.allowMachineFiles,
     ALLOW_REMOTELY,
-    (_event, project: unknown, allowed: unknown) => {
-      const named = gitDirSchema.parse(project);
+    async (_event, dir: unknown, allowed: unknown) => {
       const answer = z.boolean().nullable().parse(allowed);
+      let project = gitDirSchema.parse(dir);
+      if (readSettings().machineFiles[project] === undefined) {
+        await assertGuestMayName(project);
+        project = projectRootOf(await codeFolderOf(project));
+      }
       const answers = Object.entries(readSettings().machineFiles).filter(
-        ([known]) => known !== named,
+        ([known]) => known !== project,
       );
       if (answer !== null) {
-        answers.push([named, answer]);
+        answers.push([project, answer]);
       }
       updateSettings({
         machineFiles: Object.fromEntries(
@@ -1605,8 +1624,6 @@ export function registerIpc({
   const forAnotherGeniro = denyGuests(
     'prepares a folder for a chat of the owner’s other Geniro',
   );
-  const runningDaemon = async () =>
-    supervisor.getHandle() ?? (await supervisor.start());
   handle(
     MACHINE_IPC.prepareChat,
     forAnotherGeniro,

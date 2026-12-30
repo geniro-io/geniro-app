@@ -358,10 +358,14 @@ describe('a server gateway', () => {
     const answer = await post(REMOTE_ROUTE_PAIR, {
       code: pairing.currentCode(),
     });
-    const { deviceId, similar } = JSON.parse(answer.body) as RemotePairedState;
+    const { deviceId, similar, timeZone } = JSON.parse(
+      answer.body,
+    ) as RemotePairedState;
     const token = minted.mock.results[0]!.value as string;
 
     expect(similar.map(({ id }) => id)).toEqual([paired.id]);
+    // The phone's own zone is the user's; the server's is not.
+    expect(timeZone).toBeUndefined();
     expect(
       (await post(REMOTE_ROUTE_PAIR_DEVICE, { deviceId: owner.id }, token))
         .status,

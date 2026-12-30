@@ -750,9 +750,9 @@ export function createPreloadStub(
       note('callMachine');
       return Promise.reject(new Error('No machine in this fixture.'));
     }) as GeniroApi['callMachine'],
-    getMachineFiles: (dir) => {
+    getMachineFiles: () => {
       note('getMachineFiles');
-      return Promise.resolve({ project: dir, files: [], allowed: null });
+      return Promise.resolve({ files: [], allowed: null });
     },
     forgetUnendedSignIn: () => {
       note('forgetUnendedSignIn');

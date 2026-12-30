@@ -564,8 +564,8 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getMachineFiles, dir) as ReturnType<
       GeniroApi['getMachineFiles']
     >,
-  allowMachineFiles: (project, allowed) =>
-    ipcRenderer.invoke(IPC.allowMachineFiles, project, allowed) as ReturnType<
+  allowMachineFiles: (dir, allowed) =>
+    ipcRenderer.invoke(IPC.allowMachineFiles, dir, allowed) as ReturnType<
       GeniroApi['allowMachineFiles']
     >,
   getAccessKeys: () =>

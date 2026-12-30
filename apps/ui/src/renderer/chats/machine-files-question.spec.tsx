@@ -64,7 +64,6 @@ const pressEscape = (): Promise<void> =>
 
 it('asks before the first chat of a project, and starts it whatever the answer', async () => {
   getMachineFiles.mockResolvedValue({
-    project: '/shelf',
     files: ['.env'],
     allowed: null,
   });
@@ -83,7 +82,7 @@ it('asks before the first chat of a project, and starts it whatever the answer',
   expect(started).not.toHaveBeenCalled();
 
   await answer('Leave them here');
-  expect(allowMachineFiles).toHaveBeenLastCalledWith('/shelf', false);
+  expect(allowMachineFiles).toHaveBeenLastCalledWith('/shelf/apps', false);
   expect(started).toHaveBeenCalledExactlyOnceWith(true);
 });
 
@@ -92,7 +91,6 @@ it.each([
   ['Cancel', () => answer('Cancel')],
 ])('starts nothing and saves no answer on %s', async (_how, close) => {
   getMachineFiles.mockResolvedValue({
-    project: '/shelf',
     files: ['.env'],
     allowed: null,
   });
@@ -109,7 +107,7 @@ it.each([
   ['the user answered before', { files: ['.env'], allowed: false }],
   ['there is nothing to take', { files: [], allowed: null }],
 ])('does not ask when %s', async (_why, found) => {
-  getMachineFiles.mockResolvedValue({ project: '/shelf', ...found });
+  getMachineFiles.mockResolvedValue(found);
   await send();
 
   expect(started).toHaveBeenCalledOnce();

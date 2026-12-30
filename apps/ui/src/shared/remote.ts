@@ -203,7 +203,7 @@ export interface RemotePairedState extends RemoteSessionState {
   /** Whether the Mac's clock reads 12 hours, so the times shown beside those devices read as they do on the Mac. */
   twelveHourClock: boolean;
   /** The Mac's time zone, for the same reason: a phone may be in another. */
-  timeZone: string;
+  timeZone?: string;
 }
 
 /**

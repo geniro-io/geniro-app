@@ -248,7 +248,6 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
         place: { ...free, place: 'machine' },
       }),
       getMachineFiles: async () => ({
-        project: '/Users/dev/acme',
         files: ['.env'],
         allowed: null,
       }),

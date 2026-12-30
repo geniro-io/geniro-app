@@ -39280,7 +39280,6 @@ describe('Chats — a chat on a server of the user’s own', () => {
 
   it('starts nothing and keeps the message when the question about settings files is closed', async () => {
     window.geniro.getMachineFiles = vi.fn(async () => ({
-      project: '/proj',
       files: ['.env'],
       allowed: null,
     }));

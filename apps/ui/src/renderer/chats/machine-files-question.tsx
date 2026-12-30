@@ -31,6 +31,7 @@ export function MachineFilesQuestionProvider({
 }): React.JSX.Element {
   const [asked, setAsked] = useState<
     | (MachineFiles & {
+        folder: string;
         machine: string | null;
         settle: (goesOn: boolean) => void;
       })
@@ -47,7 +48,7 @@ export function MachineFilesQuestionProvider({
     }
     return new Promise<boolean>((settle) => {
       setError(null);
-      setAsked({ ...found, machine, settle });
+      setAsked({ ...found, folder, machine, settle });
     });
   }, []);
 
@@ -63,7 +64,7 @@ export function MachineFilesQuestionProvider({
     setAnswering(allowed ? 'take' : 'leave');
     setError(null);
     try {
-      await window.geniro.allowMachineFiles(asked.project, allowed);
+      await window.geniro.allowMachineFiles(asked.folder, allowed);
       close(true);
     } catch (failure) {
       setError(describeDaemonError(failure));

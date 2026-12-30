@@ -20,8 +20,7 @@ function Send(): React.JSX.Element {
 
 function FilesQuestion({ files }: { files: string[] }): React.JSX.Element {
   window.geniro = createPreloadStub({
-    getMachineFiles: () =>
-      Promise.resolve({ project: '/Users/me/shelf', files, allowed: null }),
+    getMachineFiles: () => Promise.resolve({ files, allowed: null }),
     allowMachineFiles: () => Promise.resolve(),
   });
   return (

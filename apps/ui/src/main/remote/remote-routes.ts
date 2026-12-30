@@ -76,6 +76,8 @@ export interface RemoteRoutesDeps {
   events: RemoteEvents;
   /** Whether this Mac's clock reads 12 hours. */
   twelveHourClock: () => boolean;
+  /** The zone a phone shows this Mac's times in; undefined on a server, whose own zone is not the user's. */
+  timeZone: () => string | undefined;
   /** Ends everything a device holds open. */
   disconnectDevice: (deviceId: string) => void;
 }
@@ -256,8 +258,10 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
 
   /** How the Mac writes a time of day, for a phone to write the same one. */
   function macClock(): Pick<RemotePairedState, 'twelveHourClock' | 'timeZone'> {
-    const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-    return { twelveHourClock: deps.twelveHourClock(), timeZone };
+    return {
+      twelveHourClock: deps.twelveHourClock(),
+      timeZone: deps.timeZone(),
+    };
   }
 
   function isOpen(question: SameDeviceQuestion): boolean {

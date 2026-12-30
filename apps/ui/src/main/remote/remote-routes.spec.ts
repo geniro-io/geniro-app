@@ -53,6 +53,7 @@ function makeDeps(): RemoteRoutesDeps & { registryDir: string } {
     ipcRegistry,
     events,
     twelveHourClock: () => true,
+    timeZone: () => new Intl.DateTimeFormat().resolvedOptions().timeZone,
     disconnectDevice: vi.fn(),
     registryDir,
   };

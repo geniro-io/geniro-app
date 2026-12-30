@@ -3390,8 +3390,8 @@ export interface GeniroApi {
   ): ReturnType<GeniroApi[Method]>;
   /** The settings files a chat on another machine would start without, and what the user said of them. */
   getMachineFiles(dir: string): Promise<MachineFiles>;
-  /** Keep the user's answer for a project; null forgets it, so the next start asks. */
-  allowMachineFiles(project: string, allowed: boolean | null): Promise<void>;
+  /** Keep the user's answer for the project a folder is of; null forgets it, so the next start asks. */
+  allowMachineFiles(dir: string, allowed: boolean | null): Promise<void>;
   /** The keys programs reach this Geniro's chats with, and where. */
   getAccessKeys(): Promise<AccessKeysState>;
   /** Make a key; its secret is in this answer and nowhere else. Refused to a paired device. */

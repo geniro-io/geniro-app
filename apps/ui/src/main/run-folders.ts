@@ -158,3 +158,21 @@ export async function readFoldersInUse(
   ]);
   return runs === null || projects === null ? null : [...runs, ...projects];
 }
+
+/**
+ * Whether a live project, a thread or a team run stands on exactly `folder`,
+ * or null when the daemon could not say.
+ */
+export async function isFolderInUse(
+  handle: DaemonHandle,
+  folder: string,
+  fetchFrom: typeof fetch = fetch,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<boolean | null> {
+  const projects = await readProjectFolders(handle, fetchFrom, timeoutMs);
+  if (projects?.includes(folder)) {
+    return true;
+  }
+  const runs = await readRunFolders(handle, fetchFrom, timeoutMs);
+  return runs === null || projects === null ? null : runs.includes(folder);
+}

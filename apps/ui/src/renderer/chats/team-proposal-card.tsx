@@ -142,7 +142,10 @@ function ExactFileChanges({
   return (
     <div
       data-slot="team-proposal-file"
-      className="flex min-w-0 flex-col gap-[6px] rounded-lg bg-background px-[10px] py-[8px]">
+      className={cn(
+        'flex min-w-0 flex-col gap-[6px] rounded-lg bg-background px-[10px] py-[8px] max-sm:pt-0',
+        !open && 'max-sm:pb-0',
+      )}>
       <button
         type="button"
         aria-expanded={open}

@@ -2394,6 +2394,8 @@ export interface PullRequestInfo {
   headRepositoryOwner: string | null;
   /** GitHub login of whoever opened it. */
   author: string;
+  /** The GitHub account it was read as; absent where `gh` decides, and on GitLab. */
+  account?: string;
   url: string;
   updatedAt: string;
   /**

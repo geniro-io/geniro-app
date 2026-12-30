@@ -788,8 +788,14 @@ exit 1`,
         ref('acme', 'blog', 1),
         ref('acme', 'lost', 1),
       ]);
-      expect(results[0]?.pullRequest?.state).toBe('open');
-      expect(results[1]?.pullRequest?.state).toBe('open');
+      expect(results[0]?.pullRequest).toMatchObject({
+        state: 'open',
+        account: 'work',
+      });
+      expect(results[1]?.pullRequest).toMatchObject({
+        state: 'open',
+        account: 'own',
+      });
       expect(results[2]).toMatchObject({ pullRequest: null, unread: 'failed' });
     } finally {
       accounts.of = () => NO_ACCOUNT;

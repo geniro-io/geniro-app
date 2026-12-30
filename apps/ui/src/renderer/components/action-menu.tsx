@@ -36,6 +36,7 @@ function moveThroughItems(
 export function ActionMenu({
   open,
   title,
+  wrapTitle = false,
   groups,
   triggerRef,
   align = 'end',
@@ -47,6 +48,8 @@ export function ActionMenu({
   open: boolean;
   /** What the actions are for, the sheet's title. */
   title: string;
+  /** Shows the whole title on a phone, for names that may differ only at their end. */
+  wrapTitle?: boolean | undefined;
   groups: MenuGroup[];
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   /** The menu's edge at its trigger; the sheet has none. */
@@ -88,7 +91,13 @@ export function ActionMenu({
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={title}
+      title={
+        wrapTitle ? (
+          <span className="wrap-anywhere whitespace-normal">{title}</span>
+        ) : (
+          title
+        )
+      }
       onKeyDown={(event) => moveThroughItems(menuRef.current, event)}
       className={searching ? 'h-[85dvh]' : undefined}>
       {searching ? (

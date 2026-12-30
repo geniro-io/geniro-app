@@ -199,7 +199,7 @@ function admittedRefs(
 
 type Outcome<Answer> =
   | { missing: PullRequestAccess }
-  | { answer: Answer }
+  | { answer: Answer; login: string | null }
   | 'too-many'
   | 'account-unknown'
   | null;
@@ -212,20 +212,26 @@ function missingOf(outcome: Outcome<unknown> | undefined): {
     : {};
 }
 
+interface AccountGroup {
+  login: string | null;
+  account: AccountEnv;
+  places: number[];
+}
+
 /** The places of `accounts` that share one account, each group asked in a call of its own. */
 function byAccount(
   places: readonly number[],
   accounts: readonly ResolvedAccount[],
-): { account: AccountEnv; places: number[] }[] {
-  const groups = new Map<string, { account: AccountEnv; places: number[] }>();
+): AccountGroup[] {
+  const groups = new Map<string, AccountGroup>();
   places.forEach((place, index) => {
     const resolved = accounts[index] ?? ACCOUNT_UNKNOWN;
     if (resolved === ACCOUNT_UNKNOWN) {
       return;
     }
-    const account = resolved.env;
+    const { login, env: account } = resolved;
     const key = JSON.stringify(account);
-    const group = groups.get(key) ?? { account, places: [] };
+    const group = groups.get(key) ?? { login, account, places: [] };
     group.places.push(place);
     groups.set(key, group);
   });
@@ -282,7 +288,7 @@ async function askProviders<Answer>(
         outcomes[at] = 'account-unknown';
       }
     });
-    for (const { account, places } of byAccount(live, accounts)) {
+    for (const { login, account, places } of byAccount(live, accounts)) {
       const answers = await ask(
         provider,
         places.map((at) => parsed[at] as ParsedPullRequestRef),
@@ -293,7 +299,7 @@ async function askProviders<Answer>(
       places.forEach((at, index) => {
         const answer = answers[index];
         if (answer !== undefined) {
-          outcomes[at] = { answer };
+          outcomes[at] = { answer, login };
         }
       });
     }
@@ -352,7 +358,13 @@ export async function readPullRequestsByRef(
     }
     const { pullRequest, access, unread } = outcome.answer;
     if (pullRequest !== null) {
-      return { ref, pullRequest };
+      return {
+        ref,
+        pullRequest:
+          outcome.login === null
+            ? pullRequest
+            : { ...pullRequest, account: outcome.login },
+      };
     }
     return access === undefined
       ? { ref, pullRequest, unread: unread ?? 'failed' }

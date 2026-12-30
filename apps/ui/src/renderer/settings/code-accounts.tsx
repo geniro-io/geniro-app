@@ -372,7 +372,7 @@ function CodeEntryRow({
           <span className="flex min-w-0 items-center gap-[8px]">
             <span
               title={entry.name}
-              className="min-w-0 truncate text-[13px]/[18px] font-medium max-sm:text-[15px]/[20px]">
+              className="min-w-0 truncate text-[13px]/[18px] font-medium max-sm:text-[15px]/[20px] max-sm:wrap-anywhere max-sm:whitespace-normal">
               {entry.name}
             </span>
             {entry.isDefault ? <Tag className="shrink-0">Default</Tag> : null}
@@ -410,6 +410,7 @@ function CodeEntryRow({
         ) : null}
         <RowActionsMenu
           label={`Actions for ${entry.name}`}
+          wrapLabel
           className="max-sm:after:min-w-touch"
           items={[
             ...(onMakeDefault === null

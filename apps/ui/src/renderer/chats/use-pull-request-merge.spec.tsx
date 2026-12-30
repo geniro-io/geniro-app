@@ -136,6 +136,10 @@ async function openDialog(
 
 const dialog = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[role="dialog"]');
+/** The last one: an unseen copy of the dialog's loading state stands before it. */
+const mergingAs = (): string | undefined =>
+  [...document.querySelectorAll('[data-slot="merge-account"]')].at(-1)
+    ?.textContent;
 const row = (): string =>
   document.querySelector('[data-row]')?.textContent.trim() ?? '';
 
@@ -192,6 +196,25 @@ describe('merging from a thread', () => {
     });
     expect(dialog()).toBeNull();
     expect(row()).toBe('merged');
+  });
+
+  it('names the account it merges as while it still reads, and the one it read once a project uses another', async () => {
+    onHost = { ...onHost, account: 'alex-rivera' };
+    readMerge.mockReturnValueOnce(new Promise(() => {}));
+    await openDialog();
+    expect(mergingAs()).toBe('Merging as alex-rivera');
+    await pressInDialog('Cancel');
+
+    readMerge.mockResolvedValue({ ...FACTS, account: 'alex-work' });
+    press('Merge');
+    await settle();
+    expect(mergingAs()).toBe('Merging as alex-work');
+  });
+
+  it('names no account where gh decides', async () => {
+    readMerge.mockResolvedValue({ ...FACTS, account: null });
+    await openDialog();
+    expect(mergingAs()).toBeUndefined();
   });
 
   it('names a merge without review for what it is, and only then asks for one', async () => {

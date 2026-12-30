@@ -20,7 +20,7 @@ import {
   groupSubtree,
   isGroupAnchored,
   listProcesses,
-  pidsReadingWhole,
+  rowsReadingWhole,
   pidsRunningCommand,
   type ProcessRow,
 } from '../utils/process-descendants';
@@ -358,10 +358,10 @@ export class ChatShellsService {
    * or, where commands that begin alike are matched to each other's, those that
    * read as this one's whole text.
    */
-  async stopTargets(run: {
-    id: string;
-    teamId?: string | null;
-  }): Promise<CommandStopTargets[]> {
+  async stopTargets(
+    run: { id: string; teamId?: string | null },
+    freshness: 'fresh' | 'readout' = 'readout',
+  ): Promise<CommandStopTargets[]> {
     const [folded, foreground] = await Promise.all([
       this.fold(run.id),
       this.itemDao.openToolCallsOf(run, this.em.fork()),
@@ -415,7 +415,7 @@ export class ChatShellsService {
       } else {
         const recorded = this.recordedRows(run.id, callId, table);
         if (recorded === null) {
-          candidates ??= await this.reaper.readoutCandidates(run.id);
+          candidates ??= await this.reaper.readoutCandidates(run.id, freshness);
         }
         pids = (
           recorded ?? matchedWithDescendants(candidates ?? [], command, others)
@@ -669,38 +669,35 @@ function withOwnPids(
   targets: readonly { callId: string; pids: number[]; command: string }[],
   table: readonly ProcessRow[],
 ): CommandStopTargets[] {
-  const claimed = (
-    sets: readonly (readonly number[])[],
-  ): Map<number, number> => {
-    const claims = new Map<number, number>();
-    for (const pid of sets.flat()) {
-      claims.set(pid, (claims.get(pid) ?? 0) + 1);
-    }
-    return claims;
-  };
-  const matched = claimed(targets.map(({ pids }) => pids));
+  const matched = new Map<number, number>();
+  for (const pid of targets.flatMap(({ pids }) => pids)) {
+    matched.set(pid, (matched.get(pid) ?? 0) + 1);
+  }
   const read = targets.map(({ pids, command }) => {
+    const held = new Map<number, number>();
     if (pids.every((pid) => matched.get(pid) === 1)) {
-      return [];
+      return held;
     }
     const rows = table.filter((row) => pids.includes(row.pid));
-    return [
-      ...new Set(
-        pidsReadingWhole(rows, command).flatMap((pid) => [
-          pid,
-          ...descendantsOf(rows, pid).map((row) => row.pid),
-        ]),
-      ),
-    ];
+    for (const [top, chars] of rowsReadingWhole(rows, command)) {
+      for (const { pid } of [{ pid: top }, ...descendantsOf(rows, top)]) {
+        held.set(pid, Math.max(chars, held.get(pid) ?? 0));
+      }
+    }
+    return held;
   });
-  const reading = claimed(read);
+  const isOnlyReader = (pid: number, index: number): boolean => {
+    const chars = read[index]?.get(pid);
+    return (
+      chars !== undefined &&
+      read.every((other, at) => at === index || (other.get(pid) ?? 0) < chars)
+    );
+  };
   return targets.map(({ callId, pids }, index) => ({
     callId,
     pids,
     ownPids: pids.filter(
-      (pid) =>
-        matched.get(pid) === 1 ||
-        (reading.get(pid) === 1 && read[index]?.includes(pid) === true),
+      (pid) => matched.get(pid) === 1 || isOnlyReader(pid, index),
     ),
   }));
 }

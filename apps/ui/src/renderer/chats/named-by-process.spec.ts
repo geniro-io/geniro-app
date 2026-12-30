@@ -113,8 +113,10 @@ describe('namedByProcess', () => {
       },
       stops: {
         lines: ['dev.js in /p/shop, port 3000, pid 102, with zsh (pid 101)'],
-        processes: 2,
+        processes: READING.commands[0]!.processes,
         shared: false,
+        checking: false,
+        recheck: expect.any(Function),
       },
     });
     expect(named.monitor(MONITOR)).toEqual({
@@ -128,6 +130,31 @@ describe('namedByProcess', () => {
         pid: 701,
       },
     });
+  });
+
+  it('asks for a new reading of what a Stop ends, for its own command', async () => {
+    const reread = vi.fn(() => Promise.resolve(READING));
+    const { stops } = namedByProcess({
+      data: null,
+      error: null,
+      reread,
+    }).shell(SHELL);
+    expect(await stops!.recheck()).toEqual(READING.commands[0]!.processes);
+    expect(reread).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an open command’s name once no process of it is found, and never the list it was opened with', () => {
+    const opened = namedByProcess({ data: READING, error: null }).shell(SHELL);
+    const gone = namedByProcess({
+      data: { ...READING, commands: [] },
+      error: null,
+    });
+    expect(gone.reopened(opened)).toMatchObject({
+      command: opened.command,
+      byProcess: opened.byProcess,
+      stops: { lines: [], processes: [] },
+    });
+    expect(gone.reopened(SHELL)).toBe(SHELL);
   });
 
   it('names a command only by what no other is matched to, and its Stop by all it ends', () => {

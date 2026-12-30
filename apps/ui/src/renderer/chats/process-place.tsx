@@ -1,5 +1,10 @@
+import { ConfirmActionButton } from '../components/confirm-action-button';
 import { cn } from '../components/ui/utils';
-import type { CommandStop, GroupPlace } from './process-groups';
+import {
+  type CommandStop,
+  endsMoreThan,
+  type GroupPlace,
+} from './process-groups';
 
 /** A folder on one line, cut at its start: the end is what tells two apart. */
 export function FolderLine({
@@ -44,15 +49,17 @@ export function ProcessPlaceLines({
 }
 
 /** What the question before a command's Stop says it ends. */
-export function CommandStopLines({
-  stops: { lines, shared },
+function CommandStopLines({
+  stops: { lines, shared, checking },
 }: {
   stops: CommandStop;
 }): React.JSX.Element {
   return (
     <span data-slot="command-stop" className="flex flex-col gap-2">
       {lines.length === 0
-        ? 'Geniro has not found which processes run it. Stop looks once more, and ends only what it can tell is this command’s.'
+        ? checking
+          ? 'Checking which processes run it…'
+          : 'Geniro has not found which processes run it. Stop looks once more, and may also end other running commands that begin the same way.'
         : lines.map((line) => (
             <span
               key={line}
@@ -64,5 +71,69 @@ export function CommandStopLines({
         ? 'Another running command matches some of these too, and may end with this one.'
         : null}
     </span>
+  );
+}
+
+/**
+ * Stop of a command named by its process. The question names what the Stop ends
+ * by a reading taken as it opens, and once more as it is answered: whatever
+ * that finds beyond the list is named and asked about anew.
+ */
+export function CommandStopButton({
+  stops,
+  target,
+  onStop,
+  ...button
+}: {
+  stops: CommandStop;
+  /** What the command is for and how long it has run. */
+  target: string;
+  onStop: () => void | Promise<void>;
+} & Pick<
+  React.ComponentProps<typeof ConfirmActionButton>,
+  'className' | 'title' | 'aria-label'
+> & { 'data-slot'?: string }): React.JSX.Element {
+  const stop = async (): Promise<void> => {
+    const now = await stops.recheck();
+    if (now === null) {
+      throw new Error(
+        'Could not check what this Stop ends, so nothing was stopped. Try again.',
+      );
+    }
+    if (endsMoreThan(now, stops.processes)) {
+      throw new Error(
+        'This Stop now ends more than was listed, so nothing was stopped. Check the list and press Stop again.',
+      );
+    }
+    await onStop();
+  };
+  return (
+    <ConfirmActionButton
+      {...button}
+      variant="ghost"
+      size="sm"
+      question="Stop this command?"
+      asks={stops.processes
+        .filter(({ ppid }) => !stops.processes.some(({ pid }) => pid === ppid))
+        .map(({ pid }) => pid)
+        .join()}
+      confirmDisabled={stops.checking}
+      onAsk={() => void stops.recheck()}
+      description={
+        <span className="flex flex-col gap-2">
+          <span
+            data-slot="shell-stop-target"
+            className="[overflow-wrap:anywhere] text-foreground">
+            {target}
+          </span>
+          <CommandStopLines stops={stops} />
+          It is killed with everything it started. This cannot be undone.
+        </span>
+      }
+      confirmLabel="Stop"
+      busyLabel="Stopping…"
+      onConfirm={stop}>
+      Stop
+    </ConfirmActionButton>
   );
 }

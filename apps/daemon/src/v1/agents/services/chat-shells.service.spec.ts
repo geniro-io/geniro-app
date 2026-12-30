@@ -562,6 +562,37 @@ describe('ChatShellsService.stopTargets', () => {
   });
 });
 
+describe('ChatShellsService.stopTargets, commands one of which begins the other', () => {
+  it.each([
+    ['--port 3000', '--port 30001'],
+    ['--port 3000', '--port 3000 --open'],
+  ])('names each by its own process: %s and %s', async (short, long) => {
+    const folder = `/work/${'long-'.repeat(40)}`;
+    const run = (flags: string): string =>
+      `cd "${folder}" && node serve.js ${flags}`;
+    machine.processes = [
+      { pid: 41, ppid: 1, args: `/bin/zsh -c eval '${run(short)}'` },
+      { pid: 42, ppid: 41, args: `node serve.js ${short}` },
+      { pid: 51, ppid: 1, args: `/bin/zsh -c eval '${run(long)}'` },
+      { pid: 52, ppid: 51, args: `node serve.js ${long}` },
+    ];
+    const all = [41, 42, 51, 52];
+    const { service: svc } = service(
+      [lifecycle(1, 'shell_open', 'short'), lifecycle(2, 'shell_open', 'long')],
+      [
+        { id: 'short', command: run(short) },
+        { id: 'long', command: run(long) },
+      ],
+      { answered: ['short', 'long'], recorded: { short: all, long: all } },
+    );
+
+    expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
+      { callId: 'short', pids: all, ownPids: [41, 42] },
+      { callId: 'long', pids: all, ownPids: [51, 52] },
+    ]);
+  });
+});
+
 describe('ChatShellsService.kill', () => {
   /** A detached command's launch, answered at once — claude's and cursor's. */
   const LAUNCH_ANSWERED = { answered: ['call-1'] };

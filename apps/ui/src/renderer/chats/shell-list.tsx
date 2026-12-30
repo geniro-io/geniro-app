@@ -8,7 +8,7 @@ import { cn } from '../components/ui/utils';
 import { useSecondNow } from '../components/use-second-tick';
 import { BlockStateMark, type BlockStatus } from './block-shell';
 import { formatElapsed } from './live-row';
-import { CommandStopLines, ProcessPlaceLines } from './process-place';
+import { CommandStopButton, ProcessPlaceLines } from './process-place';
 import type { ShellRun, ShellStatus } from './shell-activity';
 
 /**
@@ -115,7 +115,13 @@ function ShellRow({
     processUnknown && shell.description !== null
       ? `${shell.command}: ${shell.description}`
       : shell.command;
-  const runningFor = elapsed === null ? null : `running for ${elapsed}`;
+  const stopLook = {
+    'data-slot': 'shell-kill',
+    className:
+      'h-[24px] shrink-0 px-[6px] text-[12px] text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]',
+    title: `Stop this command (${named})`,
+    'aria-label': `Stop ${named}`,
+  };
   const actions =
     onOpen === undefined &&
     (onKill === undefined || shell.status !== 'running') ? null : (
@@ -132,37 +138,31 @@ function ShellRow({
             Output
           </Button>
         )}
-        {onKill === undefined || shell.status !== 'running' ? null : (
+        {onKill === undefined ||
+        shell.status !== 'running' ? null : shell.stops !== undefined ? (
+          <CommandStopButton
+            {...stopLook}
+            stops={shell.stops}
+            target={[
+              agentName,
+              shell.description ?? 'No description',
+              elapsed === null ? null : `running for ${elapsed}`,
+            ]
+              .filter((part) => part !== null)
+              .join(' · ')}
+            onStop={() => onKill(shell)}
+          />
+        ) : (
           <ConfirmActionButton
-            data-slot="shell-kill"
+            {...stopLook}
             variant="ghost"
             size="sm"
-            className="h-[24px] shrink-0 px-[6px] text-[12px] text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
-            title={`Stop this command (${named})`}
-            aria-label={`Stop ${named}`}
             question="Stop this command?"
             description={
               <span className="flex flex-col gap-2">
-                {shell.stops === undefined ? (
-                  <code className="font-mono text-xs max-sm:text-[13px] break-all text-foreground">
-                    {shell.command}
-                  </code>
-                ) : (
-                  <>
-                    <span
-                      data-slot="shell-stop-target"
-                      className="text-foreground [overflow-wrap:anywhere]">
-                      {[
-                        agentName,
-                        shell.description ?? 'No description',
-                        runningFor,
-                      ]
-                        .filter((part) => part !== null)
-                        .join(' · ')}
-                    </span>
-                    <CommandStopLines stops={shell.stops} />
-                  </>
-                )}
+                <code className="font-mono text-xs max-sm:text-[13px] break-all text-foreground">
+                  {shell.command}
+                </code>
                 It is killed with everything it started. This cannot be undone.
               </span>
             }

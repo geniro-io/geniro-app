@@ -1,3 +1,5 @@
+import { basename } from 'node:path';
+
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { NotFoundException } from '@packages/common';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -91,7 +93,11 @@ function build(
     /** What a Stop of each running command would end, by the call that started it. */
     stops?: Record<string, number[]>;
   } = {},
-): { service: RunProcessesService; listUsage: ReturnType<typeof vi.fn> } {
+): {
+  service: RunProcessesService;
+  listUsage: ReturnType<typeof vi.fn>;
+  stopTargets: ReturnType<typeof vi.fn>;
+} {
   const em = { fork: () => em } as unknown as EntityManager;
   const runs = options.runs ?? [
     { id: 'run-1', title: 'Fix the parser', archivedAt: null },
@@ -110,6 +116,15 @@ function build(
     config: { limit: options.keptLimit ?? null, automaticLimit: 8 },
   } as unknown as AgentSessionRegistry;
   const listUsage = vi.fn(() => Promise.resolve(rows));
+  const stopTargets = vi.fn(() =>
+    Promise.resolve(
+      Object.entries(options.stops ?? {}).map(([callId, pids]) => ({
+        callId,
+        pids,
+        ownPids: pids,
+      })),
+    ),
+  );
   return {
     service: new RunProcessesService(
       em,
@@ -131,28 +146,30 @@ function build(
           (options.monitors ?? []).filter((m) => m.owner.runId === runId),
         listAll: () => options.monitors ?? [],
       } as unknown as MonitorRegistry,
-      {
-        stopTargets: () =>
-          Promise.resolve(
-            Object.entries(options.stops ?? {}).map(([callId, pids]) => ({
-              callId,
-              pids,
-              ownPids: pids,
-            })),
-          ),
-      },
+      { stopTargets },
       {
         listUsage,
         readPlaces: (pids) =>
           Promise.resolve(
             new Map(
-              pids.map((pid) => [pid, { folder: `/p/${pid}`, ports: [5180] }]),
+              pids.map((pid) => {
+                const args = rows?.find((r) => r.pid === pid)?.args ?? '';
+                return [
+                  pid,
+                  {
+                    folder: `/p/${pid}`,
+                    ports: [5180],
+                    executable: `/usr/bin/${basename(args.split(' ')[0] ?? '')}`,
+                  },
+                ];
+              }),
             ),
           ),
         selfPid: DAEMON,
       },
     ),
     listUsage,
+    stopTargets,
   };
 }
 
@@ -439,18 +456,26 @@ describe('RunProcessesService', () => {
         'shop',
         [
           [101, 'zsh', 0],
-          [102, 'dev.js', 1],
+          [102, 'node', 1],
         ],
       ],
       [
         'admin',
         [
-          [102, 'dev.js', 0],
+          [102, 'node', 0],
           [700, expect.any(String), 0],
         ],
       ],
     ]);
     expect(places.map(({ pid }) => pid)).toContain(700);
+  });
+
+  it('finds what a Stop would end from a fresh reading when asked for one', async () => {
+    const { service, stopTargets } = build([], [row(700, 1, 700)]);
+    await service.read('run-1');
+    expect(stopTargets).toHaveBeenLastCalledWith({ id: 'run-1' }, 'readout');
+    await service.read('run-1', true);
+    expect(stopTargets).toHaveBeenLastCalledWith({ id: 'run-1' }, 'fresh');
   });
 
   it('answers the fields an older page reads with the name and the description', async () => {
@@ -464,7 +489,7 @@ describe('RunProcessesService', () => {
       { monitors: [monitorOf(700)] },
     );
     const { trees, monitors } = await service.read('run-1');
-    expect(trees[0]?.processes[0]?.args).toBe('dev.js');
+    expect(trees[0]?.processes[0]?.args).toBe('node');
     expect(monitors[0]?.command).toBe(monitors[0]?.description);
   });
 
@@ -691,7 +716,7 @@ describe('RunProcessesService — the resource watch’s sample', () => {
         rssBytes: 92_000,
         heaviest: {
           pid: 101,
-          name: 'read_log.py',
+          name: 'python3',
           label: 'python3 read_log.py --token ‹test key redacted› api.log',
           rssBytes: 90_000,
           memberId: 'middle',

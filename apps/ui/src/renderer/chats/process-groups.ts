@@ -219,8 +219,29 @@ export function processLines(
 /** What a Stop of one command ends, and whether another running command is matched to some of it. */
 export interface CommandStop {
   lines: readonly string[];
-  processes: number;
+  processes: readonly RunProcess[];
   shared: boolean;
+  /** The processes are being read anew. */
+  checking: boolean;
+  /** The processes it would end now; null when they could not be read. */
+  recheck: () => Promise<readonly RunProcess[] | null>;
+}
+
+/** Whether some of `now` is neither one of `named` nor started by one, so a question that named those did not cover it. */
+export function endsMoreThan(
+  now: readonly RunProcess[],
+  named: readonly RunProcess[],
+): boolean {
+  const covered = new Set(named.map(({ pid }) => pid));
+  let left = now.filter(({ pid }) => !covered.has(pid));
+  for (;;) {
+    const started = left.filter(({ ppid }) => covered.has(ppid));
+    if (started.length === 0) {
+      return left.length > 0;
+    }
+    started.forEach(({ pid }) => covered.add(pid));
+    left = left.filter(({ pid }) => !covered.has(pid));
+  }
 }
 
 /** The processes a Stop of `callId` ends, and those of them known to be its own, by which it is named. */

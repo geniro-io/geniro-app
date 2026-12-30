@@ -414,27 +414,47 @@ export function commandTargets(
 }
 
 /**
- * The rows that read as the WHOLE of `command`, or else of one command of it,
- * compared at full length and without quoting: what tells two commands apart
- * that {@link commandTargets} matches to each other's processes, since they
- * begin alike for longer than it compares.
+ * The rows whose command line holds the whole of `command`, or a whole part of
+ * it, with how much text that is: `--port 3000` is not in `--port 30001`, and
+ * of two commands one row holds, the longer is the one it runs.
  */
-export function pidsReadingWhole(
+export function rowsReadingWhole(
   rows: readonly ProcessRow[],
   command: string,
-): number[] {
+): Map<number, number> {
   const { whole, parts } = needleSets(command);
   for (const needles of [whole, parts]) {
     const texts = needles.map(withoutQuoting);
-    const read = rows.filter((row) => {
+    const read = new Map<number, number>();
+    for (const row of rows) {
       const args = normalizeCommand(withoutQuoting(row.args));
-      return texts.some((text) => args.includes(text));
-    });
-    if (read.length > 0) {
-      return read.map((row) => row.pid);
+      const held = texts.filter((text) => holdsWhole(args, text));
+      if (held.length > 0) {
+        read.set(row.pid, Math.max(...held.map((text) => text.length)));
+      }
+    }
+    if (read.size > 0) {
+      return read;
     }
   }
-  return [];
+  return new Map();
+}
+
+/** Whether `text` stands in `line` with no word of it cut on either side. */
+function holdsWhole(line: string, text: string): boolean {
+  for (
+    let at = line.indexOf(text);
+    at !== -1;
+    at = line.indexOf(text, at + 1)
+  ) {
+    if (
+      /^$|[\s;|&(/]/.test(line.slice(Math.max(0, at - 1), at)) &&
+      /^$|[\s;|&)<>]/.test(line.charAt(at + text.length))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

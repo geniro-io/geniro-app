@@ -16,6 +16,8 @@ import type { RunProcessesState } from './use-run-processes';
 /** Puts, in place of each command's text, the process it runs in. */
 export interface NamedByProcess {
   shell: (shell: ShellRun) => ShellRun;
+  /** An open command's row again, by the processes it has now; what named it when it was opened stays once nothing does. */
+  reopened: (shell: ShellRun) => ShellRun;
   monitor: (monitor: OpenMonitor) => ListedMonitor;
   work: (source: ConversationWorkSource) => ConversationWorkSource;
 }
@@ -37,7 +39,12 @@ export function agentWithoutCommands(agent: AgentDisplay): AgentDisplay {
 export function namedByProcess({
   data,
   error,
-}: Pick<RunProcessesState, 'data' | 'error'>): NamedByProcess {
+  reread,
+  rereading = false,
+}: Pick<
+  RunProcessesState,
+  'data' | 'error' | 'reread' | 'rereading'
+>): NamedByProcess {
   const unnamed =
     data === null && error === null
       ? 'Reading its process…'
@@ -60,10 +67,22 @@ export function namedByProcess({
       ...named(own),
       stops: {
         lines: processLines(ended, data?.places ?? []),
-        processes: ended.length,
+        processes: ended,
         shared: own.length < ended.length,
+        checking: rereading,
+        recheck: async () => {
+          const reading = (await reread?.()) ?? null;
+          return reading && commandProcessesOf(reading.commands, run.id).ended;
+        },
       },
     };
+  };
+  const reopened = (run: ShellRun): ShellRun => {
+    if (run.stops === undefined || run.status !== 'running') {
+      return run;
+    }
+    const now = shell(run);
+    return now.byProcess === null ? { ...run, stops: now.stops } : now;
   };
   const monitor = (open: OpenMonitor): ListedMonitor => ({
     ...open,
@@ -71,6 +90,7 @@ export function namedByProcess({
   });
   return {
     shell,
+    reopened,
     monitor,
     work: (source) => ({
       ...source,

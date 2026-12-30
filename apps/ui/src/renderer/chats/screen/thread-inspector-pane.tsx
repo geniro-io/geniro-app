@@ -10,7 +10,7 @@ import { proofCount } from '../goal-state';
 import { goalCounts } from '../goals-list';
 import type { RunGoals } from '../goals-section';
 import { mcpConfigActions } from '../mcp-config-actions';
-import { agentWithoutCommands, namedByProcess } from '../named-by-process';
+import { agentWithoutCommands } from '../named-by-process';
 import { isWorkingRunStatus } from '../run-status';
 import { ThreadInspector } from '../thread-inspector';
 import type { Span } from '../turn-duration';
@@ -207,8 +207,13 @@ export function ThreadInspectorPane({
     resolveHandoff,
     shelfAgentName,
   } = threadWork;
-  const { browserEnabled, artifacts, runProcesses, setProcessesShown } =
-    threadPages;
+  const {
+    browserEnabled,
+    artifacts,
+    runProcesses,
+    namedProcesses: named,
+    setProcessesShown,
+  } = threadPages;
   const {
     settingsOffered,
     mcp,
@@ -227,11 +232,6 @@ export function ThreadInspectorPane({
   const { startedAgents, startedAgentsWork } = shelf;
   const { openThreadLabel, activityByAgent } = threadComposer;
   const { chatActionsOf, messageMember } = chips;
-  const { data: processesRead, error: processesUnread } = runProcesses;
-  const named = useMemo(
-    () => namedByProcess({ data: processesRead, error: processesUnread }),
-    [processesRead, processesUnread],
-  );
   const agentShells = useMemo(
     () =>
       new Map(

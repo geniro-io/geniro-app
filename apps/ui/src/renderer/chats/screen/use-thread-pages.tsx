@@ -9,6 +9,7 @@ import {
   type ArtifactUrlBuilder,
   artifactUrlBuilder,
 } from '../published-artifact';
+import { namedByProcess } from '../named-by-process';
 import { type AgentMcpScope, mcpScopeKey } from '../use-agent-mcp';
 import { useRunProcesses } from '../use-run-processes';
 import { useRunWaterfall } from '../use-run-waterfall';
@@ -168,12 +169,18 @@ export function useThreadPages({
     activeRun?.id ?? null,
     processesShown || runPopupShown === 'processes',
   );
+  const { data, error, reread, rereading } = runProcesses;
+  const namedProcesses = useMemo(
+    () => namedByProcess({ data, error, reread, rereading }),
+    [data, error, reread, rereading],
+  );
 
   return {
     mcpScopes,
     browserEnabled,
     artifacts,
     runProcesses,
+    namedProcesses,
     setProcessesShown,
     runWaterfall,
     artifactUrl,

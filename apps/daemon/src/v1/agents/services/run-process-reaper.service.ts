@@ -448,10 +448,13 @@ export class RunProcessReaper {
     return this.candidates(runId, 'fresh');
   }
 
-  /** The same from a reading a readout may share, for what is only shown: none when it could not be read. */
-  async readoutCandidates(runId: string): Promise<StopCandidate[]> {
+  /** The same for what is only shown, from a reading a readout may share unless `fresh`: none when it could not be read. */
+  async readoutCandidates(
+    runId: string,
+    freshness: 'fresh' | 'readout',
+  ): Promise<StopCandidate[]> {
     try {
-      return await this.candidates(runId, 'readout');
+      return await this.candidates(runId, freshness);
     } catch (err: unknown) {
       if (err instanceof BadRequestException) {
         return [];

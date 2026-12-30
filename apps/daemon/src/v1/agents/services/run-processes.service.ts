@@ -21,7 +21,7 @@ import {
 import { RunDao } from '../dao/run.dao';
 import { asAgentWrote } from '../utils/command-shell';
 import { maskedCommand } from '../utils/command-text';
-import { readProcessPlaces } from '../utils/process-places';
+import { type ProcessPlace, readProcessPlaces } from '../utils/process-places';
 import {
   listProcessUsage,
   type OwnedProcess,
@@ -245,11 +245,18 @@ export class RunProcessesService {
     if (attributed === null) {
       return null;
     }
-    return [...attributed.byRun].map(([runId, thread]) => {
-      const heaviest = thread.owned.reduce<ProcessUsageRow | null>(
+    const sampled = [...attributed.byRun].map(([runId, thread]) => ({
+      runId,
+      thread,
+      heaviest: thread.owned.reduce<ProcessUsageRow | null>(
         (top, row) => (top === null || row.rssBytes > top.rssBytes ? row : top),
         null,
-      );
+      ),
+    }));
+    const places = await this.readPlaces(
+      sampled.flatMap(({ heaviest }) => heaviest?.pid ?? []),
+    );
+    return sampled.map(({ runId, thread, heaviest }) => {
       const owner =
         heaviest === null ? undefined : thread.owners.get(heaviest.pid);
       return {
@@ -262,7 +269,7 @@ export class RunProcessesService {
             ? null
             : {
                 pid: heaviest.pid,
-                name: processName(heaviest),
+                name: processName(heaviest, places.get(heaviest.pid)),
                 label: oneLineCommand(heaviest.args),
                 rssBytes: heaviest.rssBytes,
                 memberId: owner?.memberId ?? null,
@@ -386,45 +393,55 @@ export class RunProcessesService {
     const [rows, attributed, targets] = await Promise.all([
       this.listUsage(),
       this.attribution.attribute(fresh ? 'fresh' : 'readout'),
-      this.shells.stopTargets(run),
+      this.shells.stopTargets(run, fresh ? 'fresh' : 'readout'),
     ]);
     if (rows === null) {
       return emptyReading(sampledAt, PS_UNREADABLE);
     }
-    const trees = roots
-      .map((root) => treeFor(root, processTreeOf(rows, root.pid)))
-      .filter((tree): tree is RunProcessTree => tree !== null);
-    const monitors = this.monitors
-      .list(runId)
-      .map((monitor) => monitorFor(monitor, monitorProcesses(rows, monitor)));
-    const inTrees = new Set([
-      ...trees.flatMap((tree) => tree.processes.map((proc) => proc.pid)),
-      ...monitors.flatMap((monitor) =>
-        monitor.processes.map((proc) => proc.pid),
-      ),
-    ]);
+    const rootRows = roots.map((root) => processTreeOf(rows, root.pid));
+    const running = this.monitors.list(runId);
+    const monitorRows = running.map((monitor) =>
+      monitorProcesses(rows, monitor),
+    );
+    const inTrees = new Set(
+      [...rootRows, ...monitorRows].flat().map((row) => row.pid),
+    );
     const owned = attributed?.get(runId) ?? [];
     const detachedPids = new Set(
       owned.map((proc) => proc.pid).filter((pid) => !inTrees.has(pid)),
     );
-    const detached = processSetTree(rows, detachedPids).map(toWire);
+    const detachedRows = processSetTree(rows, detachedPids);
+    const commandRows = targets.map(({ pids }) =>
+      processSetTree(rows, new Set(pids)),
+    );
+    const places = await this.readPlaces([
+      ...new Set(
+        [...rootRows, ...monitorRows, detachedRows, ...commandRows]
+          .flat()
+          .map((row) => row.pid),
+      ),
+    ]);
+    const wire = (row: OwnedProcess): RunProcess =>
+      toWire(row, places.get(row.pid));
+    const trees = roots
+      .map((root, index) => treeFor(root, (rootRows[index] ?? []).map(wire)))
+      .filter((tree): tree is RunProcessTree => tree !== null);
+    const monitors = running.map((monitor, index) =>
+      monitorFor(monitor, (monitorRows[index] ?? []).map(wire)),
+    );
+    const detached = detachedRows.map(wire);
     const all = [
       ...trees.flatMap((tree) => tree.processes),
       ...detached,
       ...monitors.flatMap((monitor) => monitor.processes),
     ];
     const commands = targets
-      .map(({ callId, pids, ownPids }) => ({
+      .map(({ callId, ownPids }, index) => ({
         callId,
         ownPids,
-        processes: processSetTree(rows, new Set(pids)).map(toWire),
+        processes: (commandRows[index] ?? []).map(wire),
       }))
       .filter(({ processes }) => processes.length > 0);
-    const shown = new Set(
-      [...all, ...commands.flatMap(({ processes }) => processes)].map(
-        (proc) => proc.pid,
-      ),
-    );
     return {
       sampledAt,
       trees,
@@ -436,9 +453,10 @@ export class RunProcessesService {
           : capSelection(owned).overCap === null
             ? 'ended'
             : 'kept',
-      places: [...(await this.readPlaces([...shown]))].map(([pid, place]) => ({
+      places: [...places].map(([pid, { folder, ports }]) => ({
         pid,
-        ...place,
+        folder,
+        ports,
       })),
       commands,
       processes: all.length,
@@ -529,12 +547,11 @@ function emptyReading(
 /** Null when the CLI ended between the registry read and the `ps` read. */
 function treeFor(
   root: KeptProcessRoot,
-  owned: readonly OwnedProcess[],
+  processes: RunProcess[],
 ): RunProcessTree | null {
-  if (owned.length === 0) {
+  if (processes.length === 0) {
     return null;
   }
-  const processes = owned.map(toWire);
   const kind = AgentKindSchema.safeParse(root.agent);
   return {
     sessionKey: root.key,
@@ -559,9 +576,8 @@ function monitorProcesses(
 
 function monitorFor(
   monitor: MonitorSnapshot,
-  owned: readonly OwnedProcess[],
+  processes: RunProcess[],
 ): RunMonitor {
-  const processes = owned.map(toWire);
   return {
     id: monitor.id,
     description: monitor.description,
@@ -575,8 +591,11 @@ function monitorFor(
   };
 }
 
-function toWire(row: OwnedProcess): RunProcess {
-  const name = processName(row);
+function toWire(
+  row: OwnedProcess,
+  place: ProcessPlace | undefined,
+): RunProcess {
+  const name = processName(row, place);
   return {
     pid: row.pid,
     ppid: row.ppid,

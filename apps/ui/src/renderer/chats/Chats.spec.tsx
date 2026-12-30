@@ -45,6 +45,7 @@ import {
 import { aSavedAgent } from '../__fixtures__/saved-agents';
 import { createSettingsStore } from '../__fixtures__/settings-store';
 import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { NO_TOTALS, totals } from '../__tests__/chat-totals';
@@ -80,6 +81,7 @@ import {
   useCommandCenterBoard,
 } from '../command-center/use-command-center-board';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
+import { DOUBLE_TAP_MS } from '../components/ui/dialog';
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
@@ -31068,6 +31070,8 @@ describe('Chats — running shells', () => {
       await act(async () => {
         stopIn(outputDialog())!.click();
       });
+      expect(api.killChatShell).not.toHaveBeenCalled();
+      await act(async () => confirmInDialog('Stop').click());
 
       expect(api.killChatShell).toHaveBeenCalledWith({
         runId: 'r1',
@@ -31076,6 +31080,59 @@ describe('Chats — running shells', () => {
       expect(outputDialog().textContent).toContain('cancelled');
       expect(outputDialog().textContent).not.toContain('running');
       expect(stopIn(outputDialog())).toBeUndefined();
+    });
+
+    it('asks before a Stop about the processes the command has now, not when the window was opened', async () => {
+      api.listChats.mockResolvedValue([run1]);
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'build it'),
+        bashCall(1, 'pnpm build --token=s3cr3t'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      setInspectorOpen('r1', true);
+      await clickRun(container, 'My chat');
+      await openOutput(container);
+
+      commandsRun({ 'sh-1': 'vite.js' });
+      await act(async () => {
+        stopIn(outputDialog())!.click();
+      });
+      const question = confirmInDialog('Stop').closest('[role="dialog"]')!;
+      expect(question.textContent).toContain('vite.js');
+      expect(question.textContent).toContain('pid 900');
+      expect(api.readRunProcesses).toHaveBeenLastCalledWith({
+        runId: 'r1',
+        fresh: 'true',
+      });
+
+      const reading = await api.readRunProcesses({ runId: 'r1' });
+      const joined = { ...reading.commands[0]!.processes[0]!, pid: 950 };
+      api.readRunProcesses.mockResolvedValue({
+        ...reading,
+        commands: [
+          {
+            callId: 'sh-1',
+            processes: [...reading.commands[0]!.processes, joined],
+            ownPids: [900],
+          },
+        ],
+      });
+      await act(async () => confirmInDialog('Stop').click());
+      expect(api.killChatShell).not.toHaveBeenCalled();
+      expect(question.textContent).toContain('pid 950');
+      expect(question.textContent).toContain(
+        'Another running command matches some of these too',
+      );
+      expect(document.body.innerHTML).toContain('nothing was stopped');
+
+      await act(async () => {
+        confirmInDialog('Stop').click();
+        await new Promise((resolve) => setTimeout(resolve, DOUBLE_TAP_MS));
+      });
+      expect(api.killChatShell).not.toHaveBeenCalled();
+      await act(async () => confirmInDialog('Stop').click());
+      expect(api.killChatShell).toHaveBeenCalledOnce();
     });
   });
 

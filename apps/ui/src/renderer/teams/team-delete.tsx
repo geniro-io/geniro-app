@@ -156,17 +156,17 @@ export function TeamDeleteMenu({
 
 /** What to do first, on the device it is read on: a trigger is deleted, not given another team, and only on the Mac. */
 function wayOut(places: readonly LibraryPlace[]): string {
-  const triggers = `Delete its Slack triggers first, ${
+  if (places.every(({ kind }) => kind !== 'trigger')) {
+    return 'Choose another in each of these first.';
+  }
+  const rest = places.every(({ kind }) => kind === 'trigger')
+    ? ''
+    : ' and choose another team in the rest';
+  return `Delete its Slack triggers ${
     isRemoteRuntime()
       ? 'in Geniro on your Mac'
       : 'on the team’s page under Triggers'
-  }.`;
-  const others = 'Choose another in each of these first.';
-  return places.every(({ kind }) => kind === 'trigger')
-    ? triggers
-    : places.some(({ kind }) => kind === 'trigger')
-      ? `${others} ${triggers}`
-      : others;
+  } first${rest}.`;
 }
 
 /** One row for each place, and one for all the triggers together. */

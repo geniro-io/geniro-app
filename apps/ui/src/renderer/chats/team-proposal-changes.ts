@@ -109,6 +109,7 @@ const LABELS: Record<ChangeScope, Readonly<Record<string, string>>> = {
     pool: 'Backups',
     mcpDisabled: 'Connections off',
     mcpAllowed: 'Connections allowed',
+    mcpRegistryDisabled: 'Geniro connections off',
     modelParameters: 'Model parameters',
     configDir: 'Account',
     contextWindow: 'Context window',
@@ -182,6 +183,7 @@ function parsed(json: string): { value: unknown } | 'unset' | 'cut' {
 interface Namer {
   member: (id: string) => string;
   stage: (id: string) => string;
+  block: (id: string) => string;
   agent: (agent: string) => string;
   profile: (configDir: string) => string;
 }
@@ -324,6 +326,8 @@ function valueWords(
           : idList(value, namer.stage);
       case 'team.stages':
         return idList(value, namer.stage);
+      case 'team.instructionBlocks':
+        return idList(value, namer.block);
       case 'block.audience':
         return value === 'everyone' ? 'Everyone' : idList(value, namer.member);
       case 'team.mode':
@@ -444,6 +448,7 @@ export function phraseLibraryChanges(
   const namer: Namer = {
     member: (id) => memberNames.get(id) ?? id,
     stage: (id) => stageTitles.get(id) ?? id,
+    block: (id) => blockTitles.get(id) ?? id,
     agent: agentName,
     profile: (configDir) => profiles[configDir] ?? configDir,
   };

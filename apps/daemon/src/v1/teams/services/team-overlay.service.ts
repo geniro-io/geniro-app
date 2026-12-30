@@ -34,6 +34,7 @@ import {
   type TeamWire,
 } from '../teams.types';
 import { firstLineOf } from '../utils/config-dir-redaction';
+import { type OverlayView, overlayView } from '../utils/overlay-view';
 import type { BuilderOverlayRef } from '../utils/team-chat-instructions';
 import {
   changedMember,
@@ -70,6 +71,7 @@ export type PreparedOverlayChange =
       current: StoredChanges | null;
       effective: Team;
       diffText: string;
+      view: OverlayView | null;
       /** The based team it changes; null when the project has none yet. */
       child: { slug: string; name: string } | null;
     }
@@ -92,6 +94,7 @@ export interface OwnChange {
   overlay: TeamChanges;
   baseHash: string;
   diffText: string;
+  view: OverlayView | null;
 }
 
 export interface WrittenOverlay {
@@ -328,6 +331,7 @@ export class TeamOverlayService
       current,
       effective,
       diffText: overlayDiffText(child.slug, current?.overlay ?? {}, next),
+      view: viewOf(child, current?.overlay ?? {}, next, effectiveOf),
       child:
         place.child === null
           ? null
@@ -383,17 +387,19 @@ export class TeamOverlayService
     if (changes === null) {
       return null;
     }
+    const place = {
+      slug: child.id,
+      name: child.name,
+      projectId: child.projectId,
+    };
+    const effectiveOf = (own: TeamChanges): Team =>
+      this.store.previewChanges(files, place, { slug, team: before }, own);
     try {
-      this.store.previewChanges(
-        files,
-        { slug: child.id, name: child.name, projectId: child.projectId },
-        { slug, team: before },
-        changes,
-      );
+      effectiveOf(changes);
     } catch {
       return null;
     }
-    return ownChange(child, current, changes);
+    return ownChange(child, current, changes, effectiveOf);
   }
 
   /** An edit of the based team `slug` as it runs, put where each part lives. */
@@ -432,7 +438,14 @@ export class TeamOverlayService
     return {
       base: base.id,
       team: placed.base,
-      own: ownChange(child, current, placed.changes),
+      own: ownChange(child, current, placed.changes, (own) =>
+        this.store.previewChanges(
+          files,
+          place,
+          { slug: base.id, team: placed.base },
+          own,
+        ),
+      ),
     };
   }
 
@@ -1012,6 +1025,7 @@ function ownChange(
   child: LibraryEntry,
   current: StoredChanges,
   overlay: TeamChanges,
+  effectiveOf: (changes: TeamChanges) => Team,
 ): OwnChange {
   return {
     child: child.id,
@@ -1020,7 +1034,32 @@ function ownChange(
     overlay,
     baseHash: current.hash,
     diffText: overlayDiffText(child.id, current.overlay, overlay),
+    view: viewOf(
+      { slug: child.id, projectId: child.projectId },
+      current.overlay,
+      overlay,
+      effectiveOf,
+    ),
   };
+}
+
+/** Null when the team cannot be put together on one side: the card then shows the difference as text. */
+function viewOf(
+  child: { slug: string; projectId: string | null },
+  before: TeamChanges,
+  after: TeamChanges,
+  effectiveOf: (changes: TeamChanges) => Team,
+): OverlayView | null {
+  try {
+    return overlayView({
+      slug: child.slug,
+      scope: blockScopeOf(child.slug, child.projectId),
+      before: { changes: before, team: effectiveOf(before) },
+      after: { changes: after, team: effectiveOf(after) },
+    });
+  } catch {
+    return null;
+  }
 }
 
 /** How much of a name the refusal's sentence keeps, so it stays two lines on a phone. */

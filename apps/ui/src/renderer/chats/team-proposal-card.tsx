@@ -56,6 +56,7 @@ import {
 import {
   NO_CHANGES,
   type PhrasedChange,
+  type PhrasedChanges,
   phraseLibraryChanges,
   phraseRunChanges,
 } from './team-proposal-changes';
@@ -67,6 +68,7 @@ import {
   type ParsedTeamProposal,
   type ProposalOutcome,
   type ProposalOverlay,
+  type ProposalOverlayView,
   proposalScanText,
   type RunCardMember,
   type RunChange,
@@ -108,17 +110,82 @@ function ProposalSection({
   slot,
   children,
 }: {
-  title: string;
+  /** Null for the only section of a card. */
+  title: string | null;
   slot: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <section data-slot={slot} className="flex min-w-0 flex-col gap-3">
-      <h4 className="m-0 text-[11px] font-medium tracking-wide text-muted-foreground uppercase break-words">
-        {title}
-      </h4>
+      {title === null ? null : (
+        <h4 className="m-0 text-[11px] font-medium tracking-wide text-muted-foreground uppercase break-words">
+          {title}
+        </h4>
+      )}
       {children}
     </section>
+  );
+}
+
+/**
+ * What a card changes of a project's own team, drawn as a change of the shared
+ * one is. What cannot be told that way stands under it as the file's own lines:
+ * the card is the user's consent, so it leaves nothing out.
+ */
+function OverlayChanges({
+  view,
+  changes,
+  memoryKey,
+}: {
+  view: ProposalOverlayView;
+  changes: PhrasedChanges;
+  memoryKey: string | undefined;
+}): React.JSX.Element {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const folds = useChangeFolds(
+    memoryKey === undefined ? undefined : `overlay:${memoryKey}`,
+  );
+  const unfold = useLatestCallback(
+    (change: PhrasedChange) => {
+      if (folds.isOpen(change.key)) {
+        folds.toggle(change.key);
+      }
+    },
+    [folds],
+  );
+  const { jump, flashKey } = useJumpToChange(rootRef, unfold);
+  return (
+    <div ref={rootRef} className="flex min-w-0 flex-col gap-[12px]">
+      {changes.list.length === 0 ? null : (
+        <>
+          <TeamChangeChips
+            changes={changes.list}
+            onJump={jump}
+            detailed
+            lineCounts={(change) =>
+              changeLineCounts(change, entryText(change, view.team, changes))
+            }
+          />
+          <TeamChangeList
+            changes={changes}
+            team={view.team}
+            profiles={view.profiles}
+            folds={folds}
+            flashKey={flashKey}
+          />
+        </>
+      )}
+      {view.restText === '' ? null : (
+        <div
+          data-slot="team-proposal-rest"
+          className="flex min-w-0 flex-col gap-[6px]">
+          <h4 className="m-0 text-[12.5px] font-medium text-foreground">
+            {changes.list.length === 0 ? 'What changes' : 'Also written'}
+          </h4>
+          <UnifiedDiff diff={view.restText} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -327,6 +394,21 @@ function LibraryTeamCard({
         : NO_CHANGES,
     [proposal, identities],
   );
+  const overlayView = overlay?.view ?? null;
+  const overlayChanges = useMemo(
+    () =>
+      overlayView === null
+        ? NO_CHANGES
+        : phraseLibraryChanges(overlayView, (agent) =>
+            agentShortName(identities, agent),
+          ),
+    [overlayView, identities],
+  );
+  // A difference shown as a file's lines is no number of changes.
+  const changeCount =
+    overlay !== null && overlayView?.restText !== ''
+      ? 0
+      : changes.list.length + overlayChanges.list.length;
   const scanText = useMemo(() => proposalScanText(proposal), [proposal]);
   const gate = useHazardGate(scanText);
   const changeFolds = useChangeFolds(memoryKey);
@@ -440,7 +522,9 @@ function LibraryTeamCard({
                     ? [plural(stageCount, 'stage', 'stages')]
                     : []),
                 ].join(' · ')
-              : plural(changes.list.length, 'change', 'changes')}
+              : changeCount === 0
+                ? null
+                : plural(changeCount, 'change', 'changes')}
           </span>
         }
       />
@@ -479,9 +563,11 @@ function LibraryTeamCard({
                 </Tag>
               ) : (
                 <Tag className="max-w-full truncate">
-                  {diff?.identical === true
-                    ? `${proposal.replacesName} stays as it is`
-                    : `Replaces ${proposal.replacesName}`}
+                  {diff?.identical !== true
+                    ? `Replaces ${proposal.replacesName}`
+                    : overlay === null
+                      ? `${proposal.replacesName} stays as it is`
+                      : `Only in ${overlay.projectName}`}
                 </Tag>
               )}
             </div>
@@ -527,9 +613,23 @@ function LibraryTeamCard({
               )}
               {overlay === null ? null : (
                 <ProposalSection
-                  title={basedName(proposal, overlay)}
+                  title={
+                    diff?.identical === true &&
+                    project === null &&
+                    overlayView !== null
+                      ? null
+                      : basedName(proposal, overlay)
+                  }
                   slot="team-proposal-overlay">
-                  <UnifiedDiff diff={overlay.diffText} />
+                  {overlayView === null ? (
+                    <UnifiedDiff diff={overlay.diffText} />
+                  ) : (
+                    <OverlayChanges
+                      view={overlayView}
+                      changes={overlayChanges}
+                      memoryKey={memoryKey}
+                    />
+                  )}
                 </ProposalSection>
               )}
               {project === null ? null : (

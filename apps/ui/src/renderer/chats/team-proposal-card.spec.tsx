@@ -14,6 +14,8 @@ import {
   BILLING_OVERLAY,
   MOVE_TO_PROJECT_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
+  OVERLAY_PARTLY_STATED_PROPOSAL,
+  OVERLAY_VIEW_PROPOSAL,
   PICTURE_PROPOSAL,
   PROPOSED_PICTURE_ID,
   RECORDED_NEW_PROPOSAL,
@@ -383,8 +385,76 @@ describe('TeamProposalCard', () => {
     expect(el.textContent).toContain(
       'Approving changes Review Pair · Billing; the shared team stays as it is.',
     );
-    expect(el.textContent).toContain('Review Pair stays as it is');
+    expect(el.textContent).toContain('Only in Billing');
     expect(el.textContent).not.toContain('Replaces Review Pair');
+  });
+
+  type OverlayCard = { overlay: { view: Record<string, unknown> } };
+  const withView = (part: Record<string, unknown>): object => {
+    const proposal = OVERLAY_VIEW_PROPOSAL as OverlayCard;
+    return {
+      ...proposal,
+      overlay: {
+        ...proposal.overlay,
+        view: { ...proposal.overlay.view, ...part },
+      },
+    };
+  };
+
+  it('states a project team’s change by block and agent, each text whole', () => {
+    const el = render(card({ input: OVERLAY_VIEW_PROPOSAL }));
+    expect(
+      changeRow(el, 'block:project:p-billing:repository').textContent,
+    ).toContain('Types and lint: `pnpm check-types && pnpm lint`');
+    expect(changeRow(el, 'member:reviewer').textContent).toContain(
+      'Check that every schema change comes with a migration',
+    );
+    expect(
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('2 changes');
+    expect(el.querySelector('[data-slot="unified-diff"]')).toBeNull();
+  });
+
+  it('shows what cannot be stated as the file’s own lines, beside what can', () => {
+    const el = render(card({ input: OVERLAY_PARTLY_STATED_PROPOSAL }));
+    expect(changeRow(el, 'member:reviewer')).not.toBeNull();
+    expect(
+      el.querySelector('[data-slot="team-proposal-rest"]')?.textContent,
+    ).toContain('+    effort: high');
+  });
+
+  it('falls back to the whole file diff when the stated change does not read', () => {
+    const el = render(card({ input: withView({ diff: 'gone' }) }));
+    expect(
+      el.querySelector('[data-slot="unified-diff"]')?.textContent,
+    ).toContain('+    model: opus');
+  });
+
+  it('holds Approve over a control character a stated change decodes', () => {
+    const { diff } = (OVERLAY_VIEW_PROPOSAL as OverlayCard).overlay.view;
+    const el = render(
+      card({
+        input: withView({
+          diff: {
+            ...(diff as object),
+            changedMembers: [
+              {
+                id: 'reviewer',
+                fields: [
+                  {
+                    field: 'instructions',
+                    before: '(unset)',
+                    after: '"Check\\u0007 it."',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    expect(buttonNamed(el, 'Approve')!.disabled).toBe(true);
+    expect(buttonNamed(el, 'Decline')!.disabled).toBe(false);
   });
 
   it('names every team a change reaches, and keeps it to the project’s own team when picked', () => {

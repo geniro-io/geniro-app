@@ -31,6 +31,7 @@ paths:
 
 ## The card
 
+- A project team's change carries a `view` (`overlay-view.ts`): the team as it runs before and after, and as `restText` every line of the file's own diff that those changes do not cover. A new field of `TeamChanges` is covered there or stays in `restText`; it is never dropped.
 - DEFERRED: the tool answers at once and the verdict reaches the agent as the run's next message, so no tool-call deadline expires it. One per run in `Run.pendingTeamProposal`, retired only by a newer proposal, an archive or teardown, rehydrated at boot. The boot reconcile never writes it off.
 - On Approve: clear the column, then write (hash re-checked BEFORE the backup), then the verdict row with its `outcome` (twin of the renderer's `readProposalOutcome`), then the message. A project half is written first and put back when the team write fails.
 - It counts as `awaiting` only while no turn runs. A verdict pressed while a turn runs, or while a deferred question, plan or project card stands (a new turn would retire it unanswered), is HELD and sent as a turn of its own.

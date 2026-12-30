@@ -1312,6 +1312,17 @@ describe('TeamProposalService', () => {
             projectName: 'Geniro',
             overlay: CODER_AUTO,
             baseHash: null,
+            view: {
+              diff: {
+                changedMembers: [
+                  {
+                    id: 'coder',
+                    fields: [{ field: 'approval', after: '"auto"' }],
+                  },
+                ],
+              },
+              restText: '',
+            },
           },
         },
       });

@@ -1131,6 +1131,11 @@ export const TEAM_SUMMARY_MAX = 200;
 /** How long an agent's `reason` for a proposal card may be. */
 export const TEAM_REASON_MAX = 1000;
 
+/** What a library card calls each CLI profile folder its team, or the team it replaces, names. */
+const ProposalProfilesSchema = z
+  .array(z.object({ configDir: z.string(), name: z.string() }))
+  .optional();
+
 /** The overlay half of a builder chat's card: the whole new document, pinned to the file's version. */
 export const TeamProposalOverlaySchema = z.object({
   projectId: z.string(),
@@ -1140,6 +1145,22 @@ export const TeamProposalOverlaySchema = z.object({
   baseHash: z.string().nullable(),
   /** Unified diff of what the based team changes, before → after. */
   diffText: z.string(),
+  /**
+   * The same change as the card draws it: what the based team's runs get, and
+   * as a unified diff whatever that does not state. Absent = the card shows
+   * `diffText`.
+   */
+  view: z
+    .object({
+      /** The based team after the change, without its members' own texts or those of the blocks it keeps. */
+      team: TeamSchema,
+      diff: z.custom<TeamDiff>(
+        (value) => typeof value === 'object' && value !== null,
+      ),
+      restText: z.string(),
+      profiles: ProposalProfilesSchema,
+    })
+    .optional(),
   /** The based team it writes; absent = the project has none yet, and the approval makes it. */
   child: z.string().optional(),
   /** That team's name. */
@@ -1162,11 +1183,6 @@ export const TeamProposalProjectSchema = z.object({
   diffText: z.string(),
 });
 export type TeamProposalProject = z.infer<typeof TeamProposalProjectSchema>;
-
-/** What a library card calls each CLI profile folder its team, or the team it replaces, names. */
-const ProposalProfilesSchema = z
-  .array(z.object({ configDir: z.string(), name: z.string() }))
-  .optional();
 
 const TeamProposalBaseSchema = z.object({
   team: TeamSchema,

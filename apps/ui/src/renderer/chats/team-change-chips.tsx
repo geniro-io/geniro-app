@@ -30,6 +30,7 @@ const KIND_WORD: Record<ChangeKind, string> = {
 const TECHNICAL_FIELDS = new Set([
   'mcpDisabled',
   'mcpAllowed',
+  'mcpRegistryDisabled',
   'modelParameters',
   'configDir',
   'contextWindow',
@@ -131,7 +132,7 @@ export const TeamChangeChips = memo(function TeamChangeChips({
                       change.toAuto ? 'bg-attention' : DOT[change.kind],
                     )}
                   />
-                  <span className="min-w-0 break-words">
+                  <span className="min-w-0 text-left break-words">
                     {chipText(change, detailed)}
                   </span>
                   <span className="sr-only">

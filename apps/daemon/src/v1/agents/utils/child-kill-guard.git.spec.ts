@@ -28,7 +28,7 @@ const NO_KILLS = {
   ps: '/usr/bin/false',
 };
 const MEMBER =
-  'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>';
+  'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.io>';
 const AGENT = 'Geniro-Agent: claude · Opus 5.5';
 const MODEL = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
 const BASE_PATH = process.env.PATH ?? '/usr/bin:/bin';
@@ -289,13 +289,13 @@ describe('the git wrapper on a member PATH', () => {
 describe('the member as author', () => {
   const author = {
     [GIT_AUTHOR_NAME_ENV]: 'Tony Stark · Senior Engineer (Dev Team)',
-    [GIT_AUTHOR_EMAIL_ENV]: 'engineer.dev-team@agents.geniro.invalid',
+    [GIT_AUTHOR_EMAIL_ENV]: 'engineer.dev-team@agents.geniro.io',
   };
 
   it('names the member as author and keeps the user as committer and the message as written', () => {
     sh('git commit -q --allow-empty -m "feat: x"', author);
     expect(sh('git log -1 --format=%an%n%ae%n%cn%n%ce%n%B')).toBe(
-      'Tony Stark · Senior Engineer (Dev Team)\nengineer.dev-team@agents.geniro.invalid\nSam User\nsam@example.com\nfeat: x\n\n',
+      'Tony Stark · Senior Engineer (Dev Team)\nengineer.dev-team@agents.geniro.io\nSam User\nsam@example.com\nfeat: x\n\n',
     );
   });
 
@@ -303,7 +303,7 @@ describe('the member as author', () => {
     sh('git commit -q --allow-empty -m "feat: x"', author);
     sh('git commit -q --amend --no-edit --allow-empty', {
       [GIT_AUTHOR_NAME_ENV]: 'Peter Parker (Dev Team)',
-      [GIT_AUTHOR_EMAIL_ENV]: 'middle.dev-team@agents.geniro.invalid',
+      [GIT_AUTHOR_EMAIL_ENV]: 'middle.dev-team@agents.geniro.io',
     });
     expect(sh('git log -1 --format=%an')).toBe(
       'Tony Stark · Senior Engineer (Dev Team)\n',
@@ -326,7 +326,7 @@ describe('signed commits', () => {
     expect(sh('git log -1 --format=%G?%n%GS')).toBe('G\nsam@example.com\n');
     sh('git commit -q --allow-empty -m "feat: author"', {
       [GIT_AUTHOR_NAME_ENV]: 'Tony Stark',
-      [GIT_AUTHOR_EMAIL_ENV]: 'engineer.dev-team@agents.geniro.invalid',
+      [GIT_AUTHOR_EMAIL_ENV]: 'engineer.dev-team@agents.geniro.io',
     });
     expect(sh('git log -1 --format=%G?%n%GS%n%cn')).toBe(
       'G\nsam@example.com\nSam User\n',

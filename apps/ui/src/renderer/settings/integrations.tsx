@@ -8,7 +8,7 @@ import { StatusDot, type StatusTone } from '../components/status-dot';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { SlackConnect } from '../slack/slack-connect';
-import { NOTHING_STARTS, SlackConnection } from '../slack/slack-connection';
+import { PLACES_WAIT, SlackConnection } from '../slack/slack-connection';
 import { useTriggersRead } from '../slack/use-triggers-read';
 import { teamLibraryWrites } from '../teams/team-write-signals';
 import { INTEGRATIONS_SETTINGS } from './catalog/integrations';
@@ -107,7 +107,7 @@ function SlackIntegration({
                 <TeamsItStarts
                   api={apis.triggers}
                   client={client}
-                  connected={status.state === SlackState.Connected}
+                  state={status.state}
                   onOpenTeamTriggers={onOpenTeamTriggers}
                 />
               </>
@@ -163,12 +163,12 @@ interface StartedTeam {
 function TeamsItStarts({
   api,
   client,
-  connected,
+  state,
   onOpenTeamTriggers,
 }: {
   api: DaemonApis['triggers'];
   client: DaemonClient | null;
-  connected: boolean;
+  state: SlackState;
   onOpenTeamTriggers?: (slug: string) => void;
 }): React.JSX.Element {
   const { data, error, reload } = useTriggersRead(
@@ -182,9 +182,9 @@ function TeamsItStarts({
       title={INTEGRATIONS_SETTINGS.slackTeams.label}
       settingId={INTEGRATIONS_SETTINGS.slackTeams.id}
       description={
-        connected || data === null || data.length === 0
+        data === null || data.length === 0
           ? undefined
-          : `${NOTHING_STARTS}.`
+          : (PLACES_WAIT[state] ?? undefined)
       }>
       <SettingsPanel>
         <DataState

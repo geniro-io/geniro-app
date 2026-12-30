@@ -18,7 +18,7 @@ import { Switch } from '../components/ui/switch';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import type { ProjectRef } from '../projects/use-projects';
-import { NOTHING_STARTS, SLACK_STATE } from '../slack/slack-connection';
+import { PLACES_WAIT, SLACK_STATE } from '../slack/slack-connection';
 import { ProjectDot } from './project-mark';
 import { TriggerEditor } from './trigger-editor';
 import { type TeamTriggersReading, triggersOf } from './use-team-triggers';
@@ -97,18 +97,20 @@ export function TeamTriggers({
   const connected =
     status.data !== null && status.data.state !== SlackState.None;
   const own = triggers.data === null ? null : triggersOf(triggers.data, slug);
-  const startsNothing =
-    own !== null &&
-    own.length > 0 &&
-    own.every(({ problem }) => problem !== null);
+  const starting = (own ?? []).filter(
+    ({ enabled, problem }) => enabled && problem === null,
+  );
+  // A project's own version of the team may have another lead, so none is named beside one.
+  const lead = starting.every(({ runs }) => runs?.slug === slug)
+    ? (leadName ?? teamName)
+    : 'the team’s lead';
   const whereItGoes =
-    status.data?.state === SlackState.Connected
-      ? startsNothing
-        ? undefined
-        : `What you write there goes to ${leadName ?? teamName}, like any first message.`
-      : own !== null && own.length > 0
-        ? `${NOTHING_STARTS}.`
-        : undefined;
+    status.data === null || own === null || own.length === 0
+      ? undefined
+      : (PLACES_WAIT[status.data.state] ??
+        (starting.length === 0
+          ? undefined
+          : `What you write there goes to ${lead}, like any first message.`));
   const projectNameOf = ({ projectId }: Trigger): string =>
     projects.find(({ id }) => id === projectId)?.name ?? 'A deleted project';
 

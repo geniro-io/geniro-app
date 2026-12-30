@@ -284,7 +284,7 @@ describe('what shows that the chat works, when Slack is cut off', () => {
     const built = await ready();
     const { runId } = await chatFromSlack(built);
     await quiet();
-    const reading = held(built.items, 'ownFlowRows', true);
+    const reading = held(built.replies, 'isAskedHere', true);
     await step(built, runId);
     await reading.reached();
     await built.connection.disconnect();
@@ -300,7 +300,7 @@ describe('what shows that the chat works, when Slack is cut off', () => {
     const built = await ready();
     const { runId, ts } = await chatFromSlack(built);
     await quiet();
-    const reading = held(built.items, 'ownFlowRows', true);
+    const reading = held(built.replies, 'isAskedHere', true);
     await step(built, runId);
     await reading.reached();
     const { code } = await built.connection.issueCode();

@@ -120,14 +120,13 @@ export class TriggerPresenceService implements OnModuleDestroy {
 
   /**
    * The last look before anything goes out: what was read before it can take
-   * long enough for the user to disconnect, or for somebody else to become the owner.
+   * long enough for somebody else to become the owner.
    */
   private async send<T>(
-    { id, source }: TriggerThread,
-    port: TriggerPort,
+    { id }: TriggerThread,
     call: () => Promise<T>,
   ): Promise<T> {
-    if ((await this.dao.read(id)) === null || this.ports.of(source) !== port) {
+    if ((await this.dao.read(id)) === null) {
       throw new TriggerPostError('the conversation is over', true);
     }
     return call();
@@ -228,7 +227,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
     state: TriggerState,
   ): Promise<boolean> {
     try {
-      await this.send(thread, port, () => port.setState(thread, state));
+      await this.send(thread, () => port.setState(thread, state));
       return true;
     } catch (error) {
       if (error instanceof TriggerPostError && !error.passing) {
@@ -281,7 +280,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
       return;
     }
     if (progressMessageId === null) {
-      const { messageId } = await this.send(thread, port, () =>
+      const { messageId } = await this.send(thread, () =>
         port.post(thread, view),
       );
       await this.dao.change(thread.id, {
@@ -290,7 +289,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
       });
     } else {
       const standing = progressMessageId;
-      await this.send(thread, port, () => port.update(thread, standing, view));
+      await this.send(thread, () => port.update(thread, standing, view));
     }
     shown.drawn = drawn;
     shown.drawnAt = Date.now();
@@ -309,7 +308,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
       repliedSeq > progressFrom ? repliedSeq : Infinity,
     );
     try {
-      await this.send(thread, port, () =>
+      await this.send(thread, () =>
         steps.length === 0
           ? port.remove(thread, messageId)
           : port.update(thread, messageId, {
@@ -465,12 +464,10 @@ export class TriggerPresenceService implements OnModuleDestroy {
     let kept = mark;
     try {
       if (mark !== 'none') {
-        await this.send(thread, port, () =>
-          port.mark(thread, messageId, mark, true),
-        );
+        await this.send(thread, () => port.mark(thread, messageId, mark, true));
       }
       if (stands === 'seen') {
-        await this.send(thread, port, () =>
+        await this.send(thread, () =>
           port.mark(thread, messageId, 'seen', false),
         );
       }

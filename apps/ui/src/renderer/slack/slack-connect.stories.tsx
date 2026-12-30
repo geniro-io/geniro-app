@@ -14,6 +14,7 @@ const API = {
   connectSlack: never,
   startSlackSetup: never,
   finishSlackSetup: never,
+  settleSlackSignOut: never,
   cancelSlackSetup: never,
 } as unknown as SlackConnectApi;
 
@@ -50,6 +51,10 @@ const STATES: Record<string, SlackStatusDto> = {
   making: statusWith({
     phase: SlackSetupPhase.Finishing,
     command: COMMAND,
+    created: true,
+  }),
+  unrevoked: statusWith({
+    phase: SlackSetupPhase.Unrevoked,
     created: true,
   }),
   approval: statusWith({

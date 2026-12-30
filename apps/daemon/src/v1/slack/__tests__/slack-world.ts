@@ -365,7 +365,6 @@ export function daemon(profileId = PROFILE) {
     ports,
     threads,
     runs,
-    items,
     replies,
     outsideReplies,
     connections,

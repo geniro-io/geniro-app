@@ -27,7 +27,10 @@ import { sentence } from './slack-words';
 
 export type SlackSetupApi = Pick<
   SlackApi,
-  'startSlackSetup' | 'finishSlackSetup' | 'cancelSlackSetup'
+  | 'startSlackSetup'
+  | 'finishSlackSetup'
+  | 'settleSlackSignOut'
+  | 'cancelSlackSetup'
 >;
 
 /** A new app made by Slack's own command-line tool, which the user signs in with a command and a code. */
@@ -61,6 +64,7 @@ export function SlackOneCommand({
   const failed = phase === SlackSetupPhase.Failed;
   const approval = phase === SlackSetupPhase.Approval;
   const making = phase === SlackSetupPhase.Finishing;
+  const unrevoked = phase === SlackSetupPhase.Unrevoked;
 
   const copy = async (): Promise<void> => {
     if (command === null) {
@@ -102,6 +106,11 @@ export function SlackOneCommand({
   };
   const cancel = (): Promise<void> =>
     ask(() => api.cancelSlackSetup(), setFailure);
+  const settle = (again: boolean): Promise<void> =>
+    ask(
+      () => api.settleSlackSignOut({ slackSignOutDto: { again } }),
+      setFailure,
+    );
   const submit = async (pasted: string): Promise<void> => {
     if (waiting && pasted.trim() !== '') {
       await ask(
@@ -112,7 +121,13 @@ export function SlackOneCommand({
   };
 
   const now =
-    making || approval ? 4 : waiting ? (opened === command ? 3 : 2) : 1;
+    making || approval || unrevoked
+      ? 4
+      : waiting
+        ? opened === command
+          ? 3
+          : 2
+        : 1;
   const stateOf = (step: number): StepState =>
     step < now ? 'done' : step === now ? 'now' : 'ahead';
   const titleOf = (step: number): string =>
@@ -280,7 +295,20 @@ export function SlackOneCommand({
       <WayFoot
         refusal={refusal}
         actions={
-          making ? undefined : (
+          making ? undefined : unrevoked ? (
+            <>
+              <Button type="button" size="sm" onClick={() => void settle(true)}>
+                Try again
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void settle(false)}>
+                Delete it and go on
+              </Button>
+            </>
+          ) : (
             <>
               {appUrl === null ? null : (
                 <Button asChild size="sm">
@@ -305,10 +333,12 @@ export function SlackOneCommand({
         {approval
           ? 'The request is sent. Once it is approved, install the app in Slack and connect it under Use an app I have.'
           : making
-            ? 'Slack is making your app. You can leave this page.'
-            : waiting
-              ? 'The command works for 15 minutes.'
-              : 'Takes about a minute. If an admin approves apps in your Slack, the request goes to them.'}
+            ? 'Geniro is finishing this with Slack. You can leave this page.'
+            : unrevoked
+              ? 'Slack did not confirm that its tool is signed out, so nothing is connected yet. Geniro asks again every minute for 15 minutes, then deletes the sign-in from this Mac.'
+              : waiting
+                ? 'The command works for 15 minutes.'
+                : 'Takes about a minute. If an admin approves apps in your Slack, the request goes to them.'}
       </WayFoot>
     </div>
   );
@@ -322,10 +352,11 @@ function workOf(index: 0 | 1, setup: SlackSetup | null): WorkState {
   if (setup?.phase === SlackSetupPhase.Approval) {
     return index === 0 ? 'done' : 'held';
   }
-  if (setup?.phase !== SlackSetupPhase.Finishing) {
+  const working = setup?.phase === SlackSetupPhase.Finishing;
+  if (!working && setup?.phase !== SlackSetupPhase.Unrevoked) {
     return 'ahead';
   }
-  return index < done ? 'done' : index === done ? 'busy' : 'ahead';
+  return index < done ? 'done' : working && index === done ? 'busy' : 'ahead';
 }
 
 const WORK_CLASS: Record<WorkState, string> = {

@@ -43,9 +43,9 @@ interface MadeApp {
 
 /** What waits until Slack took the tool's sign-in back. */
 interface Held {
-  app: MadeApp | null;
+  /** The page of the app that was made meanwhile. */
+  appUrl: string | null;
   goOn: () => Promise<void>;
-  tries: number;
 }
 
 interface Attempt {
@@ -87,9 +87,11 @@ export class SlackSetupService
     }
     const attempt = newAttempt('unrevoked');
     this.guarded(attempt, () =>
-      this.afterSignOut(attempt, null, () =>
-        Promise.resolve(this.finished(attempt)),
-      ),
+      this.afterSignOut(attempt, null, () => {
+        this.clear();
+        this.finished(attempt);
+        return Promise.resolve();
+      }),
     );
   }
 
@@ -158,13 +160,13 @@ export class SlackSetupService
         'Nothing is left to sign out',
       );
     }
-    const { app, goOn } = attempt.held;
+    const { appUrl, goOn } = attempt.held;
     clearTimeout(attempt.timer);
     attempt.held = null;
-    this.tell(attempt, { phase: 'finishing', signInEndsAt: null });
+    this.tell(attempt, { phase: 'finishing' });
     this.guarded(attempt, async () => {
       if (again) {
-        await this.afterSignOut(attempt, app, goOn);
+        await this.afterSignOut(attempt, appUrl, goOn);
         return;
       }
       await this.cli.remove();
@@ -205,36 +207,40 @@ export class SlackSetupService
     ticket: string,
     code: string,
   ): Promise<void> {
-    let app: MadeApp | null = null;
+    let appUrl: string | null = null;
     let goOn: () => Promise<void>;
     try {
       const made = await this.makeApp(attempt, ticket, code);
       if ('tokens' in made) {
-        app = made;
+        appUrl = pageOfApp(made);
         goOn = async () => {
+          this.clear();
           await this.connect(attempt, made);
           this.finished(attempt);
         };
       } else {
+        const page = pageOf(made.appId);
+        appUrl = page;
         goOn = () => {
+          this.clear();
           this.tell(attempt, {
             phase: 'approval',
             command: null,
-            appUrl: pageOf(made.appId),
+            appUrl: page,
           });
           return Promise.resolve();
         };
       }
     } catch (error) {
-      goOn = () => Promise.reject(error as Error);
+      goOn = () => Promise.reject(error);
     }
-    await this.afterSignOut(attempt, app, goOn);
+    await this.afterSignOut(attempt, appUrl, goOn);
   }
 
   /** Go on once Slack took the tool's sign-in back; until it says so, ask it again and tell the user. */
   private async afterSignOut(
     attempt: Attempt,
-    app: MadeApp | null,
+    appUrl: string | null,
     goOn: () => Promise<void>,
     tries = 1,
   ): Promise<void> {
@@ -243,7 +249,6 @@ export class SlackSetupService
       return;
     }
     if (await this.cli.signOut()) {
-      this.clear();
       await goOn();
       return;
     }
@@ -258,26 +263,23 @@ export class SlackSetupService
     this.attempt ??= attempt;
     if (this.attempt !== attempt || tries >= SIGN_OUT_TRIES) {
       await this.cli.remove();
-      this.tell(attempt, {
-        signInEndsAt: null,
-        ...(app === null ? {} : { appUrl: pageOfApp(app) }),
-      });
+      this.tell(attempt, { appUrl });
       throw new SlackCliError(
         null,
-        `Slack never said that its tool is signed out. Geniro deleted the sign-in, the only copy there was${app === null ? '' : '. The app is made, but not connected. Connect it under Use an app I have'}`,
+        `Slack never said that its tool is signed out. Geniro deleted the sign-in, the only copy there was${appUrl === null ? '' : '. The app is made, but not connected. Connect it under Use an app I have'}`,
       );
     }
-    attempt.held = { app, goOn, tries };
+    attempt.held = { appUrl, goOn };
     attempt.timer = setTimeout(() => {
       attempt.held = null;
+      this.tell(attempt, { phase: 'finishing' });
       this.guarded(attempt, () =>
-        this.afterSignOut(attempt, app, goOn, tries + 1),
+        this.afterSignOut(attempt, appUrl, goOn, tries + 1),
       );
     }, SIGN_OUT_EVERY_MS).unref();
     this.tell(attempt, {
       phase: 'unrevoked',
       command: null,
-      signInEndsAt: this.cli.signInEndsAt()?.toISOString() ?? null,
     });
   }
 
@@ -319,6 +321,12 @@ export class SlackSetupService
   /** The app's tokens are used here for the first time: only after the tool's sign-in was dealt with. */
   private async connect(attempt: Attempt, app: MadeApp): Promise<void> {
     const { tokens, login } = app;
+    if ((await this.connection.status()).state !== 'none') {
+      throw new SlackCliError(
+        null,
+        'Slack was connected in another way meanwhile',
+      );
+    }
     try {
       await this.connection.connect(tokens, {
         workspaceId: login.teamId,
@@ -394,7 +402,6 @@ function newAttempt(phase: SlackSetupPhase): Attempt {
       created: false,
       problem: null,
       appUrl: null,
-      signInEndsAt: null,
     },
     ticket: null,
     timer: undefined,

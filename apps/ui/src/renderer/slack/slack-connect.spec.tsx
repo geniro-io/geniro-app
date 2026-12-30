@@ -50,6 +50,7 @@ const api = {
   connectSlack: vi.fn(),
   startSlackSetup: vi.fn(),
   finishSlackSetup: vi.fn(),
+  settleSlackSignOut: vi.fn(),
   cancelSlackSetup: vi.fn(),
 };
 const onStatus = vi.fn();
@@ -151,6 +152,21 @@ describe('a new app with one command', () => {
     expect(buttons('Try again')).toHaveLength(0);
     await press('Make another app');
     expect(api.startSlackSetup).toHaveBeenCalledOnce();
+  });
+
+  it('says that nothing is connected while Slack did not sign its tool out, and asks what to do', async () => {
+    await mount()(during({ phase: SlackSetupPhase.Unrevoked, created: true }));
+    expect(shown()).toContain('nothing is connected yet');
+    expect(shown()).toContain('for 15 minutes, then deletes the sign-in');
+    expect(buttons('Set up by hand')).toHaveLength(0);
+    await press('Try again');
+    expect(api.settleSlackSignOut).toHaveBeenLastCalledWith({
+      slackSignOutDto: { again: true },
+    });
+    await press('Delete it and go on');
+    expect(api.settleSlackSignOut).toHaveBeenLastCalledWith({
+      slackSignOutDto: { again: false },
+    });
   });
 
   it('says what to do while an admin has to approve the app', async () => {

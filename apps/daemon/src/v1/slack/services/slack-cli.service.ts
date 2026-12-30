@@ -177,20 +177,10 @@ export class SlackCliService {
     return !this.signedIn();
   }
 
-  /** When the sign-in that stands runs out by itself; null when the tool does not say. */
-  signInEndsAt(): Date | null {
-    const [, seconds] = /"exp":\s*(\d+)/.exec(this.credentials()) ?? [];
-    return seconds === undefined ? null : new Date(Number(seconds) * 1000);
-  }
-
   /** Whether a sign-in of the tool stands in its folder: the file itself is there from the first call on. */
   signedIn(): boolean {
-    return this.credentials().includes('"token"');
-  }
-
-  private credentials(): string {
     const file = join(this.session, 'config', 'credentials.json');
-    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+    return existsSync(file) && readFileSync(file, 'utf8').includes('"token"');
   }
 
   /** Nothing of the tool stays on this Mac, its sign-in included. */

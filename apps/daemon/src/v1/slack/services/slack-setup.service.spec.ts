@@ -16,6 +16,7 @@ import {
   daemon,
   freshWorld,
   keychain,
+  OTHER_TOKENS,
   OWNER,
   slack,
   TOKENS,
@@ -192,9 +193,6 @@ describe('the setup through Slack’s command-line tool', () => {
     const built = await commanded();
     built.setup.submit(CODE);
     await until(built, 'unrevoked');
-    expect(built.setup.current()?.signInEndsAt).toBe(
-      '2099-01-01T00:00:00.000Z',
-    );
     expect((await built.connection.status()).state).toBe('none');
     expect(keychain.items.size).toBe(0);
     expect(slack.asked.get('auth.test')).toBeUndefined();
@@ -223,6 +221,18 @@ describe('the setup through Slack’s command-line tool', () => {
     await connected(built);
     expect(built.setup.current()).toBeNull();
     await gone();
+  });
+
+  it('leaves alone an app the user connected by hand meanwhile', async () => {
+    tool.goes('unrevoked');
+    const built = await commanded();
+    built.setup.submit(CODE);
+    await until(built, 'unrevoked');
+    await built.connection.connect(OTHER_TOKENS);
+    tool.goes('');
+    built.setup.settleSignOut(true);
+    await failedWith('connected in another way', built);
+    expect((await built.connection.status()).botName).toBe('geniro2');
   });
 
   it('does not forget a sign-in Slack kept when the app could not be installed', async () => {

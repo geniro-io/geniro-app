@@ -60,10 +60,6 @@ export const SlackSetupSchema = z
       .string()
       .nullable()
       .describe('The page of an app that was made and is not connected'),
-    signInEndsAt: z
-      .string()
-      .nullable()
-      .describe('When the sign-in Slack did not take back runs out by itself'),
   })
   .meta({ id: 'SlackSetup' });
 export type SlackSetup = z.infer<typeof SlackSetupSchema>;

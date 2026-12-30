@@ -33,7 +33,7 @@ case "$1 $2" in
   # A code sent before Confirm was pressed: the tool ends well and signs nobody in.
   [ "$5" = notready1 ] && exit 0
   [ "$5" = eXaMpLe1 ] || fail 'The challenge code is invalid' invalid_challenge
-  printf '{"T1":{"token":"xoxe.xoxp-1-signin","refresh_token":"xoxe-1-signin","exp":4070908800}}' >"$config/credentials.json"
+  printf '{"T1":{"token":"xoxe.xoxp-1-signin"}}' >"$config/credentials.json"
   printf "\n🔑 You've successfully authenticated!\n"
   ;;
 'auth list')

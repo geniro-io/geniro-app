@@ -167,7 +167,7 @@ export function useTeamSheet({
         }>
         {(open) => (
           <MemberMcpRow
-            title={`Connections — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
+            whose={memberLabels(open.members).get(selected.id) ?? selected.id}
             mcp={memberMcp}
             open={memberSelection?.mcpOpen === true}
             onOpenChange={(isOpen) => {

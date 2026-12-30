@@ -2282,7 +2282,8 @@ export function AgentConnections({
   const scope = { agent: member.agent, configDir: member.configDir };
   return (
     <McpDialogButton
-      title={`Connections — ${agent.name}`}
+      title="Connections"
+      whose={agent.name}
       variant="none"
       open={open}
       onOpenChange={(next) => {

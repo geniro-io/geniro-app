@@ -17,7 +17,7 @@ import {
   isLoginOver,
   useCliLogin,
 } from '../use-cli-login';
-import type { MemberProblem } from './member-problems';
+import { backupName, type MemberProblem } from './member-problems';
 import { type MemberRegistry, withNodeSwitches } from './node-mcp-switches';
 import { useNodeMcp } from './use-node-mcp';
 
@@ -37,6 +37,7 @@ export interface McpWindowParts {
 
 interface McpTarget extends McpWindowParts {
   agent: CliKind;
+  whose: string | undefined;
   configDir: string | null;
 }
 
@@ -73,6 +74,7 @@ function McpFixDialog({
       variant="chip"
       className="hidden"
       title="Connections"
+      whose={target.whose}
       open
       onOpenChange={(open) => {
         if (!open) {
@@ -279,6 +281,10 @@ export function useMemberFixes({
           apis={apis}
           target={{
             agent: mcpTarget.agent,
+            whose:
+              mcpTarget.problem.poolMember === null
+                ? undefined
+                : backupName(mcpTarget.problem.poolMember),
             configDir: mcpTarget.problem.configDir,
             ...poolMcpWindowOf(mcpTarget.problem),
           }}

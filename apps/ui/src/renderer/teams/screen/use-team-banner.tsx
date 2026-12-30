@@ -62,6 +62,7 @@ export function useTeamBanner({
     chatWorking,
     builderChat,
     baseName,
+    renameOpen,
   } = pageState;
   const { openTeam, newTeamSave, openGenerationRef, error, notice } =
     loadingParts;
@@ -158,7 +159,7 @@ export function useTeamBanner({
 
   const statuses = (
     <>
-      {error ? (
+      {error && !renameOpen ? (
         <FloatingStatusCard>
           <ErrorText>{error}</ErrorText>
         </FloatingStatusCard>

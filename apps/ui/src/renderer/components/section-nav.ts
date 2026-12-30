@@ -8,7 +8,7 @@ export interface SectionNav {
   onNavigate: (view: AppView) => void;
   counts: NavCounts;
   details: NavDetails;
-  /** Pages where something waits for the user that no count says: a dot on a phone's tab. */
+  /** Pages where something waits for the user that no count says: a dot on the page's tab. */
   waits?: Partial<Record<AppView, boolean>>;
 }
 

@@ -1,4 +1,4 @@
-import { ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { PanelLeft } from 'lucide-react';
 import { useId, useRef } from 'react';
 
 import { MENU_WIDTH } from '../../shared/contracts';
@@ -32,11 +32,9 @@ function Section({
   counts,
   details,
   onNavigate,
-  aimedAt,
 }: {
   item: NavItem;
   view: AppView;
-  aimedAt: AppView | null;
   counts: NavCounts;
   details: NavDetails;
   onNavigate: (view: AppView) => void;
@@ -75,7 +73,6 @@ function Section({
         item={item}
         icon={item.pageIcon}
         current={view === item.view}
-        aimedAt={aimedAt}
         leads={sectionOf(view) === item.view}
         count={waits.count}
         detail={waits.detail}
@@ -104,7 +101,6 @@ function Section({
                     item={page}
                     icon={page.pageIcon}
                     current={view === page.view}
-                    aimedAt={aimedAt}
                     nested
                     count={counts[page.view]}
                     detail={details[page.view]}
@@ -131,7 +127,6 @@ export function NavMenu({
   details = {},
   foot,
   label = 'Main',
-  aimedAt = null,
 }: {
   view: AppView;
   onNavigate: (view: AppView) => void;
@@ -141,8 +136,6 @@ export function NavMenu({
   /** Under Settings: the menu's own button where no title bar holds it. */
   foot?: React.ReactNode;
   label?: string;
-  /** The section a press of the mouse goes to wherever it lies; null once it points at what is under it. */
-  aimedAt?: AppView | null;
 }): React.JSX.Element {
   const section = (item: NavItem): React.JSX.Element =>
     sectionPages(item.view).length > 1 ? (
@@ -150,7 +143,6 @@ export function NavMenu({
         key={item.view}
         item={item}
         view={view}
-        aimedAt={aimedAt}
         counts={counts}
         details={details}
         onNavigate={onNavigate}
@@ -160,7 +152,6 @@ export function NavMenu({
         <NavRow
           item={item}
           current={view === item.view}
-          aimedAt={aimedAt}
           count={counts[item.view]}
           detail={details[item.view]}
           onSelect={onNavigate}
@@ -204,7 +195,6 @@ export function MenuToggle({
   shortcut?: boolean;
 }): React.JSX.Element {
   const label = wide ? 'Collapse menu' : 'Keep menu open';
-  const Icon = wide ? ChevronsLeft : ChevronsRight;
   return (
     <button
       type="button"
@@ -225,7 +215,7 @@ export function MenuToggle({
                 : 'h-[36px] w-[56px] justify-center',
             ),
       )}>
-      <Icon aria-hidden="true" className="size-[16px] shrink-0" />
+      <PanelLeft aria-hidden="true" className="size-[16px] shrink-0" />
       {named ? <span>{label}</span> : null}
     </button>
   );

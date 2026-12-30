@@ -27,12 +27,12 @@ export interface JourneyMember {
 /** One stage placed on the journey: its column, and its place among forks. */
 export interface PlacedStage {
   stage: TeamStage;
+  /** Its place in the team's list, from 1: what every surface and the agents count by. */
+  number: number;
   column: number;
   branch: number;
   branches: number;
 }
-
-const BRANCH_LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 
 /**
  * Lays the stages out left to right: a stage's column is the longest path to
@@ -68,16 +68,16 @@ export function layoutStages(stages: readonly TeamStage[]): PlacedStage[][] {
     depth.set(id, value);
     return value;
   };
-  const columns: TeamStage[][] = [];
-  for (const stage of stages) {
+  const columns: { stage: TeamStage; number: number }[][] = [];
+  for (const [index, stage] of stages.entries()) {
     const column = depthOf(stage.id, new Set());
-    (columns[column] ??= []).push(stage);
+    (columns[column] ??= []).push({ stage, number: index + 1 });
   }
   return columns
     .filter((column) => column !== undefined)
     .map((column, index) =>
-      column.map((stage, branch) => ({
-        stage,
+      column.map((entry, branch) => ({
+        ...entry,
         column: index,
         branch,
         branches: column.length,
@@ -85,18 +85,22 @@ export function layoutStages(stages: readonly TeamStage[]): PlacedStage[][] {
     );
 }
 
-/** "Stage 2 of 4", or "Stage 2a" where the stages fork: there the last number is not how many there are. */
+/** The placed stages in the list's own order, which is the order rows are drawn in. */
+function inListOrder(
+  columns: readonly (readonly PlacedStage[])[],
+): PlacedStage[] {
+  return columns.flat().sort((a, b) => a.number - b.number);
+}
+
+/** "Stage 2 of 4". */
 export function stagePlace(
   placed: PlacedStage,
   columns: readonly (readonly PlacedStage[])[],
 ): string {
-  const number = `Stage ${shortNumber(placed)}`;
-  return columns.some((column) => column.length > 1)
-    ? number
-    : `${number} of ${columns.length}`;
+  return `Stage ${shortNumber(placed)} of ${columns.flat().length}`;
 }
 
-/** "Stage 2a, alternative to 2b" — what a screen reader hears. */
+/** "Stage 2 of 4, alternative to 3" — what a screen reader hears. */
 export function stagePlaceLabel(
   placed: PlacedStage,
   columns: readonly (readonly PlacedStage[])[],
@@ -110,11 +114,9 @@ export function stagePlaceLabel(
   ].join(', ');
 }
 
-/** A stage's number as the rows draw it: "2", or "2a" among alternatives. */
+/** A stage's number as the rows draw it. */
 export function shortNumber(placed: PlacedStage): string {
-  return placed.branches < 2
-    ? String(placed.column + 1)
-    : `${placed.column + 1}${BRANCH_LETTERS[placed.branch] ?? ''}`;
+  return String(placed.number);
 }
 
 /** Each stage's number as the Stages rows draw it, keyed by stage id. */
@@ -264,7 +266,7 @@ function StageCard({
   placed,
   columns,
   members,
-  nextLabels,
+  nextNumbers,
   hasWarning = false,
   hasError = false,
   onOpen,
@@ -272,8 +274,8 @@ function StageCard({
   placed: PlacedStage;
   columns: readonly (readonly PlacedStage[])[];
   members: readonly JourneyMember[];
-  /** "N Title" of each stage this one leads to. */
-  nextLabels: readonly string[];
+  /** The numbers of the stages this one leads to. */
+  nextNumbers: readonly string[];
   hasWarning?: boolean;
   /** The stage holds something a save would refuse. */
   hasError?: boolean;
@@ -281,6 +283,7 @@ function StageCard({
 }): React.JSX.Element {
   const { stage } = placed;
   const owners = responsibleOf(stage, members);
+  const noGoal = stage.goal.trim() === '';
   return (
     <button
       type="button"
@@ -291,7 +294,7 @@ function StageCard({
       className={ROW}
       onClick={onOpen}>
       <PathRail first={false} last={false} split="row" />
-      <span className={rowVariants({ gap: 3 })}>
+      <span className={cn(rowVariants({ gap: 3 }), 'items-start')}>
         <ChainNode branch={placed.branches > 1}>
           <StageNumber
             className={cn(
@@ -303,37 +306,40 @@ function StageCard({
             {shortNumber(placed)}
           </StageNumber>
         </ChainNode>
-        <span className="min-w-0 flex-1 truncate text-[13px] max-sm:text-[15px]">
+        <span className="min-w-0 flex-1 truncate text-[13px] leading-[22px] max-sm:line-clamp-3 max-sm:text-[15px] max-sm:wrap-anywhere max-sm:whitespace-normal">
           {stageTitle(stage)}
         </span>
-        {stage.goal.trim() === '' ? (
-          <span className="shrink-0 text-[12.5px] text-attention">
-            No goal yet
-          </span>
-        ) : nextLabels.length > 1 ? (
-          <span className="min-w-0 shrink truncate text-[12.5px] text-hint tabular-nums max-sm:hidden">
-            {`then ${nextLabels.join(' or ')}`}
-          </span>
-        ) : null}
-        {owners.length === 0 ? (
-          <span className="shrink-0 text-[12.5px] text-hint">Nobody</span>
-        ) : (
-          <AvatarStack
-            size={24}
-            max={3}
-            ringClassName="ring-card"
-            people={owners.map((owner) => ({
-              key: owner.id,
-              name: owner.name,
-              avatar: owner.avatar,
-            }))}
+        <span className="flex h-[22px] shrink-0 items-center gap-[12px]">
+          {owners.length === 0 ? (
+            <span className="text-[12.5px] text-hint">Nobody</span>
+          ) : (
+            <AvatarStack
+              size={24}
+              max={3}
+              ringClassName="ring-card"
+              people={owners.map((owner) => ({
+                key: owner.id,
+                name: owner.name,
+                avatar: owner.avatar,
+              }))}
+            />
+          )}
+          <ChevronRight
+            aria-hidden="true"
+            className="size-[14px] shrink-0 text-hint"
           />
-        )}
-        <ChevronRight
-          aria-hidden="true"
-          className="size-[14px] shrink-0 text-hint"
-        />
+        </span>
       </span>
+      {noGoal || nextNumbers.length > 1 ? (
+        <span
+          data-slot="stage-next"
+          className={cn(
+            'pl-[calc(var(--node-column)+12px)] text-[12.5px] tabular-nums max-sm:text-[13px]',
+            noGoal ? 'text-attention' : 'text-muted-foreground',
+          )}>
+          {noGoal ? 'No goal yet' : `Then ${nextNumbers.join(' or ')}`}
+        </span>
+      ) : null}
       {hasWarning ? (
         <span className="pl-[calc(var(--node-column)+12px)] text-[12px] max-sm:text-[13px] text-attention">
           One of its agents is no longer in the team
@@ -404,15 +410,11 @@ export function StageJourney({
   onAddStage: () => void;
 }): React.JSX.Element {
   const columns = layoutStages(stages);
-  const placed = columns.flat();
-  const labelOf = new Map(
-    placed.map((entry) => [
-      entry.stage.id,
-      `${shortNumber(entry)} ${stageTitle(entry.stage)}`,
-    ]),
-  );
-  const nextLabelsOf = (stage: TeamStage): string[] =>
-    (stage.next ?? []).flatMap((id) => labelOf.get(id) ?? []);
+  const placed = inListOrder(columns);
+  const nextNumbersOf = (stage: TeamStage): string[] =>
+    placed
+      .filter((entry) => stage.next?.includes(entry.stage.id))
+      .map(shortNumber);
   return (
     <div data-slot="stage-journey" className="flex flex-col">
       <SettingsList
@@ -436,7 +438,7 @@ export function StageJourney({
               placed={entry}
               columns={columns}
               members={members}
-              nextLabels={nextLabelsOf(entry.stage)}
+              nextNumbers={nextNumbersOf(entry.stage)}
               hasWarning={warningStageIds?.has(entry.stage.id) ?? false}
               hasError={errorStageIds?.has(entry.stage.id) ?? false}
               onOpen={() => onOpenStage(entry.stage.id)}
@@ -558,7 +560,7 @@ function NextWords({
 
 /**
  * A team's stages as a read-only path for a card: "Starts with → member",
- * then each stage with its number (2a / 2b on a fork), title, mark, the faces
+ * then each stage with its number, title, mark, the faces
  * and names of who answers for it, its goal, what a change sets and where it
  * goes next. A rail joins the badges. A stage with a What to do opens it in
  * place. `shown` limits which stages are drawn (null: all); stages a change
@@ -593,7 +595,7 @@ export function StagePath({
   footer?: React.ReactNode;
 }): React.JSX.Element {
   const columns = layoutStages(stages);
-  const placed = columns.flat();
+  const placed = inListOrder(columns);
   const titleOf = new Map(stages.map((stage) => [stage.id, stageTitle(stage)]));
   const handler =
     members.find((member) => member.id === triggerMemberId) ?? null;

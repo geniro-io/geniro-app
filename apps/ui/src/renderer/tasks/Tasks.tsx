@@ -93,6 +93,7 @@ import {
   ALL_VIEW,
   BACKLOG_VIEW,
   columnsOf,
+  DEFAULT_VIEW,
   isFiltering,
   NO_FILTER,
   passesFilter,
@@ -263,7 +264,7 @@ export function Tasks({
   const [chosenView, setChosenView] = useState<{
     id: string;
     projectId: string | null;
-  }>({ id: ACTIVE_VIEW, projectId: null });
+  }>({ id: DEFAULT_VIEW, projectId: null });
   const setViewId = (id: string): void =>
     setChosenView({ id, projectId: pickedId });
   const [chosenFilter, setFilter] = useState<TaskViewFilter>(NO_FILTER);
@@ -276,11 +277,11 @@ export function Tasks({
     !BUILT_IN_VIEWS.includes(chosenView.id) &&
     (chosenView.projectId !== pickedId ||
       (views.read && !views.views.some((view) => view.id === chosenView.id)));
-  const viewId = viewGone ? ACTIVE_VIEW : chosenView.id;
+  const viewId = viewGone ? DEFAULT_VIEW : chosenView.id;
   const filter = viewGone ? NO_FILTER : chosenFilter;
   useEffect(() => {
     if (viewGone) {
-      setChosenView({ id: ACTIVE_VIEW, projectId: null });
+      setChosenView({ id: DEFAULT_VIEW, projectId: null });
       setFilter(NO_FILTER);
     }
   }, [viewGone]);
@@ -338,7 +339,7 @@ export function Tasks({
     onHandled: onProjectRequestHandled,
     onOpenProject: (projectId) => {
       onChooseProject(projectId);
-      setViewId(ACTIVE_VIEW);
+      setViewId(DEFAULT_VIEW);
       setFilter(NO_FILTER);
       setOpenTaskId(null);
       setOpenEpicId(null);
@@ -1033,7 +1034,7 @@ export function Tasks({
       variant="secondary"
       onClick={() => {
         setFilter(NO_FILTER);
-        setViewId(ALL_VIEW);
+        setViewId(DEFAULT_VIEW);
       }}>
       Show all tasks
     </Button>
@@ -1263,8 +1264,8 @@ export function Tasks({
             }
           />
           {phone && !showsEpics && projects.length > 0 ? (
-            <div className="flex h-[52px] shrink-0 items-center justify-between gap-[8px] px-[8px]">
-              <span className="flex min-w-0 items-center gap-[2px]">
+            <div className="flex h-[52px] shrink-0 items-center justify-between px-[8px]">
+              <span className="flex min-w-0 items-center">
                 {showFilter}
                 {displayButton}
               </span>

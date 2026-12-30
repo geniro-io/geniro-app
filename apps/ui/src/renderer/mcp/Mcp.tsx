@@ -19,8 +19,10 @@ import { Button } from '../components/ui/button';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useHeldPlaces } from '../components/use-held-places';
 import { useHomeSignal } from '../components/use-home-signal';
 import { type KeptScroll, useKeptScroll } from '../components/use-kept-scroll';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useMcpDismissed } from '../components/use-mcp-dismissed';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -60,7 +62,6 @@ import {
   projectViewOf,
 } from './mcp-groups';
 import { ConnectionsHeaderActions } from './mcp-header';
-import { useHeldPlaces } from './use-held-places';
 import type { McpOverviewProject, McpOverviewStore } from './use-mcp-overview';
 import { WorksIn } from './works-in';
 
@@ -218,7 +219,27 @@ export function Mcp({
     needingYouIn(current, all),
     `${place ?? ''}\n${needle}`,
   );
-  const onTop = (server: McpRegistryServer): boolean => held.onTop(server.id);
+  const onTop = (server: McpRegistryServer): boolean =>
+    held.placeOf(server.id) ?? false;
+  const setEnabled = useLatestCallback(
+    (server: McpRegistryServer, enabled: boolean): void => {
+      held.hold(server.id);
+      actions.setEnabled(server, enabled);
+    },
+    [],
+  );
+  const heldActions = useMemo(
+    () => ({ ...actions, setEnabled }),
+    [actions, setEnabled],
+  );
+  const setInProject = (
+    projectId: string,
+    server: McpRegistryServer,
+    on: boolean,
+  ): void => {
+    held.hold(server.id);
+    switches.set(projectId, server.name, on);
+  };
   const fixed = (server: McpRegistryServer): boolean =>
     server.status === 'ready' && onTop(server);
   const groups = groupsOf(all.filter(matches), projects, onTop);
@@ -316,7 +337,7 @@ export function Mcp({
     fixed: fixed(server),
     remote,
     api,
-    actions,
+    actions: heldActions,
   });
   const listRow = (
     server: McpRegistryServer,
@@ -352,8 +373,8 @@ export function Mcp({
         tagged={false}
         onSwitch={(on) =>
           server.scope === 'global'
-            ? switches.set(current.id, server.name, on)
-            : actions.setEnabled(server, on)
+            ? setInProject(current.id, server, on)
+            : heldActions.setEnabled(server, on)
         }
         onTurnOnEverywhere={() => setTurningOn(server)}
         row={rowOf(server)}
@@ -623,7 +644,7 @@ export function Mcp({
         </div>
       </div>
       <McpRegistryOverlays
-        controller={controller}
+        controller={{ ...controller, actions: heldActions }}
         api={api}
         remote={remote}
         scrim
@@ -641,9 +662,7 @@ export function Mcp({
               ),
             }))}
             error={switches.error}
-            onSwitch={(projectId, on) =>
-              switches.set(projectId, server.name, on)
-            }
+            onSwitch={(projectId, on) => setInProject(projectId, server, on)}
           />
         )}
       />
@@ -654,9 +673,9 @@ export function Mcp({
           scope={turningOn.scope === 'global' ? 'global' : 'project'}
           onCancel={() => setTurningOn(null)}
           onConfirm={() => {
-            actions.setEnabled(turningOn, true);
+            heldActions.setEnabled(turningOn, true);
             if (current.disabled.includes(turningOn.name)) {
-              switches.set(current.id, turningOn.name, true);
+              setInProject(current.id, turningOn, true);
             }
             setTurningOn(null);
           }}

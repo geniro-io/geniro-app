@@ -63,7 +63,7 @@ paths:
 
 ## The dock above the composer (user decisions)
 
-- The message box never leaves the chat for a card (user decision 2026-12-29, which ends "one field on screen at a time"): a card that waits stands open above it with an answer field of its own, in the manager's chat too, and one that arrives takes neither the box's place, its text nor its caret. Its arrival never changes the box's `look`, which would mount the field anew. The one exception is an answer typed under a phone's keyboard (below). The card folds to a line by its own button, and pressing the line brings it back with all it held.
+- The message box never leaves the chat for a card (user decision 2026-12-29, which ends "one field on screen at a time"): a card that waits stands open above it with an answer field of its own, in the manager's chat too, and one that arrives takes neither the box's place, its text nor its caret. Its arrival never changes the box's `look`, which would mount the field anew. The one exception is an answer typed under a phone's keyboard (below). The card folds to a line by its own button, on a phone also by a pull down on a card that stands at its top (user decision 2026-12-30; `use-pull-to-fold.ts`, passive listeners only, so the card’s own scroll never waits for it), and pressing the line brings it back with all it held.
 - `PinnedRequests` holds every card that waits on the user: each open question and approval, the run's newest unapplied recommendations card, each lessons card with an unsettled lesson. Never a `show_ui` form, an agent's button, an artifact page or a notice card.
 - An answer refused because its question had closed stays docked but waits on nothing (`DockCard.notSent`): the header counts it apart ("Waiting on you · 1 question · 1 not sent", alone "Not sent · 1 answer"), its step says the answer was not sent, and an open card is shown before it. The Inbox lists it as its own kind (`unsent`), never as a question.
 - The run's sign-ins card stands first and never counts as Needs you; it appears only once this opening's run state is read. Only questions and approvals make a thread Needs you: a docked analysis or lessons card never does, and the open chat's header, its row in the list and the Command Center say the same of the chat.
@@ -76,6 +76,7 @@ paths:
 
 ## Questions
 
+- A question's pictures take no drag, menu or selection on a touch screen (`styles/global.css`): iOS starts each of them under a resting finger, and the card then stops scrolling. Saving a picture is in its viewer, a tap away.
 - A card is drawn from the row's `questions`, never from a CLI's tool name. `secret` masks the field.
 - What the user picked, typed or pasted is a draft kept per device (`useQuestionDraft`), keyed by the thread and the questions' content, never the request id and never `useState`. Only a verdict on a request the draft was shown for clears it, never an expiry. A card holding a `secret` question stays in memory and never reaches `localStorage`.
 - A press made while a pasted picture is still being read waits for it (`useHeldSend`), and sends nothing when the reading failed.

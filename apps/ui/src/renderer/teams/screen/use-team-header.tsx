@@ -1,4 +1,4 @@
-import { MessagesSquare, MoreHorizontal, Sparkles } from 'lucide-react';
+import { MessagesSquare, MoreHorizontal, Pencil, Sparkles } from 'lucide-react';
 
 import { ActionMenu } from '../../components/action-menu';
 import { Button } from '../../components/ui/button';
@@ -27,6 +27,7 @@ export function useTeamHeader({
 }) {
   const { activeSlug } = teamFile;
   const {
+    basedOn,
     baseName,
     chatAwaiting,
     moreRef,
@@ -100,6 +101,21 @@ export function useTeamHeader({
       ) : null}
     </Button>
   );
+  const editLabel =
+    basedOn === null ? 'Edit name and description' : 'Edit name';
+  /** Beside the name on the page; in the header on a phone, whose header names the team. */
+  const editButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={editLabel}
+      title={editLabel}
+      className="shrink-0"
+      onClick={() => setRenameOpen(true)}>
+      <Pencil aria-hidden className="size-[14px] max-sm:size-[18px]" />
+    </Button>
+  );
   const headerActions = (
     <>
       {activeSlug && !narrow ? (
@@ -108,6 +124,7 @@ export function useTeamHeader({
           {chatButton(false)}
         </>
       ) : null}
+      {activeSlug && narrow ? editButton : null}
       {builderActions.length > 0 ? (
         <span className="relative inline-flex">
           <Button
@@ -148,8 +165,6 @@ export function useTeamHeader({
                 setIndependentAsked(true);
               } else if (value === 'preview') {
                 setPreviewOpen(true);
-              } else if (value === 'rename') {
-                setRenameOpen(true);
               } else if (value === 'versions') {
                 openOwnOrBase('versions');
               } else if (value === 'delete' && activeSlug !== null) {
@@ -174,7 +189,7 @@ export function useTeamHeader({
     </>
   );
 
-  return { improveButton, chatButton, headerActions };
+  return { improveButton, chatButton, editButton, headerActions };
 }
 
 export type TeamHeaderPart = ReturnType<typeof useTeamHeader>;

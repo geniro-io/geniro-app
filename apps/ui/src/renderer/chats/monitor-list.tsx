@@ -8,6 +8,11 @@ import { Button } from '../components/ui/button';
 import { useSecondNow } from '../components/use-second-tick';
 import { SectionLabel, WorkRow, WorkRows } from './block-shell';
 import { formatElapsed } from './live-row';
+import type { GroupPlace } from './process-groups';
+import { ProcessPlaceLines } from './process-place';
+
+/** A monitor, named by its process where its command is not shown — see `namedByProcess`. */
+export type ListedMonitor = OpenMonitor & { byProcess?: GroupPlace | null };
 
 /**
  * One running monitor as a work row: what it watches, its clock, a Stop in the
@@ -22,7 +27,7 @@ function MonitorRow({
   agentName,
   onStop,
 }: {
-  monitor: OpenMonitor;
+  monitor: ListedMonitor;
   /** Whose monitor this is, where the list mixes several agents' — a team's. */
   agentName: string | null;
   onStop?: (monitor: OpenMonitor) => void | Promise<void>;
@@ -90,7 +95,7 @@ function MonitorRow({
       notice={
         <div className="-mt-[6px] flex min-w-0 flex-col gap-[4px] pr-[12px] pb-[10px] pl-[38px] max-sm:pb-[16px]">
           <ClampedText
-            text={monitor.command}
+            text={monitor.byProcess?.programs ?? monitor.command}
             lines={3}
             slot="monitor-command"
             className="font-mono text-[12px]/[18px] break-all text-muted-foreground max-sm:text-[13px]/[20px]"
@@ -105,6 +110,9 @@ function MonitorRow({
               )
             }
           />
+          {monitor.byProcess ? (
+            <ProcessPlaceLines place={monitor.byProcess} />
+          ) : null}
           {failed === null ? null : (
             <ErrorText className="text-[12px]">{failed}</ErrorText>
           )}
@@ -122,7 +130,7 @@ function MonitorRow({
 export interface MonitorGroup {
   id: string;
   name: string;
-  monitors: readonly OpenMonitor[];
+  monitors: readonly ListedMonitor[];
   onStop?: (monitor: OpenMonitor) => void | Promise<void>;
 }
 
@@ -161,7 +169,7 @@ export function MonitorRows({
   agentNameOf,
   onStop,
 }: {
-  monitors: readonly OpenMonitor[];
+  monitors: readonly ListedMonitor[];
   /** Names the agent a row belongs to; absent in a 1:1 chat, which has one. */
   agentNameOf?: (memberId: string) => string;
   onStop?: (monitor: OpenMonitor) => void | Promise<void>;

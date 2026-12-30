@@ -1659,6 +1659,8 @@ beforeEach(() => {
     trees: [],
     detached: [],
     monitors: [],
+    places: [],
+    commands: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
@@ -30648,7 +30650,95 @@ describe('Chats — running shells', () => {
     };
   }
 
+  /** The daemon's reading of the processes: the command of each call runs the program named. */
+  function commandsRun(programs: Record<string, string>): void {
+    const rows = Object.entries(programs).map(([callId, name], index) => ({
+      callId,
+      name,
+      pid: 900 + index,
+    }));
+    api.readRunProcesses.mockResolvedValue({
+      sampledAt: '2026-09-07T12:00:00.000Z',
+      trees: [],
+      detached: rows.map(({ pid, name }) => ({
+        pid,
+        ppid: 1,
+        depth: 0,
+        link: 'root',
+        name,
+        cpuPercent: 0,
+        rssBytes: 1,
+        elapsedSeconds: 60,
+      })),
+      monitors: [],
+      places: [],
+      commands: rows.map(({ callId, pid }) => ({ callId, pids: [pid] })),
+      onArchive: 'ended',
+      processes: rows.length,
+      cpuPercent: 0,
+      rssBytes: rows.length,
+      unavailableReason: null,
+    });
+  }
+
+  it('names a running command and a monitor by their processes all through Details, their text nowhere', async () => {
+    commandsRun({ 'sh-1': 'vite.js' });
+    api.listChats.mockResolvedValue([run1]);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'build it'),
+      bashCall(1, 'TOKEN=s3cr3t node /opt/s3cr3t/vite.js --token=s3cr3t'),
+    ]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [
+        {
+          id: 'm1',
+          description: 'the dev server log',
+          command: 'tail -f /tmp/s3cr3t.log',
+          memberId: null,
+          callId: null,
+          startedAt: new Date().toISOString(),
+          endsAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+      ],
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('r1', true);
+    await clickRun(container, 'My chat');
+    const details = (): HTMLElement =>
+      container.querySelector('aside[aria-label="Details"]')!;
+
+    const [row] = await runningCommands(container);
+    expect(row!.textContent).toContain('vite.js');
+    expect(row!.textContent).toContain('pid 900');
+    expect(details().innerHTML).not.toContain('s3cr3t');
+
+    const popups = (): string =>
+      [...document.querySelectorAll('[role="dialog"]')]
+        .map((dialog) => dialog.outerHTML)
+        .join();
+    await clickEl(row!.querySelector('[data-slot="shell-kill"]')!);
+    expect(popups()).toContain('vite.js, pid 900');
+    expect(popups()).not.toContain('s3cr3t');
+    await clickEl(
+      [...document.querySelectorAll('[role="dialog"] button')].find(
+        (each) => each.textContent === 'Cancel',
+      )!,
+    );
+    await clickEl(row!.querySelector('[data-slot="shell-output"]')!);
+    expect(popups()).toContain('vite.js');
+    expect(popups()).toContain('pid 900');
+    expect(popups()).not.toContain('s3cr3t');
+
+    await clickEl(details().querySelector('button[aria-label="Back"]')!);
+    await clickEl(detailsRow(container, 'details-watching')!);
+    expect(details().textContent).toContain('the dev server log');
+    expect(details().innerHTML).not.toContain('s3cr3t');
+  });
+
   it('counts a command in flight in the header and lists it in the panel', async () => {
+    commandsRun({ 'sh-1': 'vite.js' });
     api.listChats.mockResolvedValue([run1]);
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'build it'),
@@ -30666,7 +30756,7 @@ describe('Chats — running shells', () => {
     );
     expect(
       (await runningCommands(container)).map((row) => row.textContent).join(),
-    ).toContain('pnpm build');
+    ).toContain('vite.js');
   });
 
   describe('the open output window', () => {
@@ -30776,6 +30866,7 @@ describe('Chats — running shells', () => {
   });
 
   it('lists a command running in the foreground though the page holds none of it', async () => {
+    commandsRun({ 'sh-9': 'vitest.mjs' });
     api.listChats.mockResolvedValue([run1]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'build it')]);
     api.readRunState.mockResolvedValue({
@@ -30793,7 +30884,7 @@ describe('Chats — running shells', () => {
     );
     expect(
       (await runningCommands(container)).map((row) => row.textContent).join(),
-    ).toContain('pnpm test');
+    ).toContain('vitest.mjs');
   });
 
   it('clears the row when the daemon reports a DETACHED command finished', async () => {
@@ -30863,7 +30954,6 @@ describe('Chats — running shells', () => {
     // whole test would otherwise be.
     const shelfRows = await runningCommands(chatContainer);
     expect(shelfRows).toHaveLength(1);
-    expect(shelfRows[0]!.textContent).toContain('pnpm build');
     expect(shelfRows[0]!.querySelector('[data-slot="shell-agent"]')).toBeNull();
 
     // …and the team, where the same popover holds two agents' commands.
@@ -31061,6 +31151,7 @@ describe('Chats — running shells', () => {
   it("lists a callee's detached command when its rows arrive filed under its call — never in the window", async () => {
     // A team run's page holds its own flow; a callee's rows come as the
     // card's anchors, stamped with the call (`inCall`).
+    commandsRun({ 'sh-bg': 'vite.js' });
     const c = continuedCalls();
     const inCall = (item: ChatItem): ChatItem => ({
       ...item,
@@ -31076,13 +31167,18 @@ describe('Chats — running shells', () => {
     });
 
     expect(
-      c.shelfRows(container).some((row) => row.text.includes('pnpm dev')),
+      c.shelfRows(container).some((row) => row.text.includes('vite.js')),
     ).toBe(true);
   });
 
   it('draws a CONTINUED conversation as ONE instance, naming its shells by the latest call and dropping an earlier call’s command', async () => {
     // A Manager that briefs its Engineer once and continues that thread twice
     // has ONE Engineer at work — reported as three.
+    commandsRun({
+      'sh-22': 'tsc.js',
+      'sh-bg': 'vite.js',
+      'sh-24': 'vitest.mjs',
+    });
     const c = continuedCalls();
     const container = await c.open([
       c.started('call-22'),
@@ -31104,15 +31200,15 @@ describe('Chats — running shells', () => {
 
     const rows = c.shelfRows(container);
     expect(rows).toHaveLength(2);
-    expect(rows.some((r) => r.text.includes('pnpm build'))).toBe(false);
-    expect(rows.find((r) => r.text.includes('pnpm dev'))?.agent).toBe(
+    expect(rows.some((r) => r.text.includes('tsc.js'))).toBe(false);
+    expect(rows.find((r) => r.text.includes('vite.js'))?.agent).toBe(
       'Engineer · call-24',
     );
     // Its conversation is still at work in call-24, so it is not LEFT running.
-    expect(rows.find((r) => r.text.includes('pnpm dev'))?.kind).toBe(
+    expect(rows.find((r) => r.text.includes('vite.js'))?.kind).toBe(
       'background',
     );
-    expect(rows.find((r) => r.text.includes('pnpm test'))?.agent).toBe(
+    expect(rows.find((r) => r.text.includes('vitest.mjs'))?.agent).toBe(
       'Engineer · call-24',
     );
 
@@ -31159,6 +31255,7 @@ describe('Chats — running shells', () => {
   });
 
   it('keeps a DETACHED command listed after the turn that started it ends', async () => {
+    commandsRun({ 'sh-1': 'vite.js' });
     // The case the panel exists for, and the one the liveness gate used to
     // swallow: the agent starts a dev server, says it is done, and the turn
     // settles — with the server still running and nothing on screen saying so.
@@ -31194,7 +31291,7 @@ describe('Chats — running shells', () => {
     );
     expect(
       (await runningCommands(container)).map((row) => row.textContent).join(),
-    ).toContain('pnpm dev');
+    ).toContain('vite.js');
   });
 
   it('drops a detached command the daemon cannot have kept running', async () => {

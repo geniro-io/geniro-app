@@ -159,6 +159,14 @@ describe('processName', () => {
     },
   );
 
+  it.each([
+    ['python3 - hunter2', 'python3'],
+    ['bun https://a.test/?sig=hunter2', 'unnamed program'],
+    ['postgres: checkpointer', 'postgres'],
+  ])('never takes an argument for the program: %s', (args, name) => {
+    expect(processName({ args, comm: null })).toBe(name);
+  });
+
   it('a shell is a shell', () => {
     expect(
       processName({ args: '/bin/zsh -c sleep 300', comm: '/bin/zsh' }),

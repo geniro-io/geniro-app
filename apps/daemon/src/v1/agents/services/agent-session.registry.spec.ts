@@ -84,8 +84,8 @@ class FakeSession implements AgentSession {
   }
   /** Where each call's command was recorded running, by call id. */
   recorded = new Map<string, RecordedGroup[]>();
-  recordedGroupsOf(callId: string): RecordedGroup[] | null {
-    return this.recorded.get(callId) ?? null;
+  recordedCommands(): ReadonlyMap<string, RecordedGroup[]> {
+    return this.recorded;
   }
   /** The delegate ids whose own command this process is still running. */
   blockedDelegates = new Set<string>();
@@ -1740,6 +1740,9 @@ describe('AgentSessionRegistry.recordedGroupsOf', () => {
     at(sessions, 2).recorded.set('call-1', [group(300)]);
 
     expect(registry.recordedGroupsOf('run-1', 'call-1')).toEqual([group(200)]);
+    expect([...registry.recordedCommands('run-1')]).toEqual([
+      ['call-1', [group(200)]],
+    ]);
   });
 
   it('answers null when no live process of the run reports the command running', () => {

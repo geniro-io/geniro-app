@@ -4263,8 +4263,8 @@ export interface AgentSession {
   readonly shellsRunning: number;
   /** Of {@link shellsRunning}, the detached ones — see `CliSession.detachedRunning`. */
   readonly detachedRunning: number;
-  /** Where a call's command runs, as recorded — see `CliSession.recordedGroupsOf`. */
-  recordedGroupsOf(callId: string): readonly RecordedGroup[] | null;
+  /** Where each running command runs, by its call — see `CliSession.recordedCommands`. */
+  recordedCommands(): ReadonlyMap<string, readonly RecordedGroup[]>;
   /**
    * The command lines of those detached commands — see
    * `CliSession.runningCommands`. Read by a holder that is about to close the

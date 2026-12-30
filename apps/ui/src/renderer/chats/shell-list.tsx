@@ -8,6 +8,7 @@ import { cn } from '../components/ui/utils';
 import { useSecondNow } from '../components/use-second-tick';
 import { BlockStateMark, type BlockStatus } from './block-shell';
 import { formatElapsed } from './live-row';
+import { ProcessPlaceLines } from './process-place';
 import type { ShellRun, ShellStatus } from './shell-activity';
 
 /**
@@ -167,7 +168,7 @@ function ShellRow({
               ? shell.command
               : `${shell.command}\n\n${shell.description}`
           }>
-          {shell.command}
+          {shell.byProcess?.programs ?? shell.command}
         </RowText>
         <BlockStateMark
           status={BLOCK_STATUS_OF_SHELL[shell.status]}
@@ -175,6 +176,9 @@ function ShellRow({
           className="shrink-0"
         />
       </Row>
+      {shell.byProcess ? (
+        <ProcessPlaceLines place={shell.byProcess} className="pl-[20px]" />
+      ) : null}
       {hasDetail || actions !== null ? (
         <Row gap={2} className="min-h-[24px] pl-[20px]">
           <Row gap={1.5} className="flex-1 text-muted-foreground">

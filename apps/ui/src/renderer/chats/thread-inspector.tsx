@@ -191,17 +191,7 @@ function StepsPage({ steps }: { steps: ThreadSteps }): React.JSX.Element {
 function CommandsPage({
   commands,
   processes,
-  onProcessesShown,
-}: Pick<
-  ThreadInspectorProps,
-  'commands' | 'processes' | 'onProcessesShown'
->): React.JSX.Element {
-  const notifyShown = useRef(onProcessesShown);
-  notifyShown.current = onProcessesShown;
-  useEffect(() => {
-    notifyShown.current?.(true);
-    return () => notifyShown.current?.(false);
-  }, []);
+}: Pick<ThreadInspectorProps, 'commands' | 'processes'>): React.JSX.Element {
   return (
     <>
       <DetailsGroup className="px-[6px] py-[6px] max-sm:py-[8px]">
@@ -324,6 +314,21 @@ export function ThreadInspector({
     TITLES[shown];
   const place = `${shown}:${agent?.id ?? ''}`;
 
+  const namesProcesses =
+    open &&
+    (shown === 'commands' ||
+      ((shown === 'agents' || shown === 'watching') &&
+        commands.shells.length + watching.monitors.length > 0));
+  const notifyShown = useRef(onProcessesShown);
+  notifyShown.current = onProcessesShown;
+  useEffect(() => {
+    if (!namesProcesses) {
+      return;
+    }
+    notifyShown.current?.(true);
+    return () => notifyShown.current?.(false);
+  }, [namesProcesses]);
+
   /** Where the list stood as a row was pressed, so Back finds it there. */
   const listTop = useRef(0);
   const cameFrom = useRef(place);
@@ -428,13 +433,7 @@ export function ThreadInspector({
       case 'notes':
         return <NotesBody {...notes} />;
       case 'commands':
-        return (
-          <CommandsPage
-            commands={commands}
-            processes={processes}
-            onProcessesShown={onProcessesShown}
-          />
-        );
+        return <CommandsPage commands={commands} processes={processes} />;
       case 'watching':
         return watching.monitors.length === 0 ? (
           <p className="m-0 px-[4px] text-[13px] text-muted-foreground max-sm:text-[15px]">

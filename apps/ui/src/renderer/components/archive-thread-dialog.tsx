@@ -18,8 +18,8 @@ import {
 } from '../chats/lesson-labels';
 import {
   groupDetached,
-  groupIdentity,
   groupProcesses,
+  processIdentity,
 } from '../chats/process-groups';
 import { delegateLabel } from '../chats/run-state-readouts';
 import { useModelDisplayName } from '../chats/use-model-display-name';
@@ -170,7 +170,7 @@ export function archiveProcessesOf(
 /**
  * What the thread's agents left running on their own, a `nohup` dev server for
  * one, which no count on its row holds. `ended` are the ones an archive stops,
- * as `groupIdentity` names them.
+ * as `processIdentity` names them.
  * `check` says how far that list can be trusted: `kept` means an archive leaves
  * such processes running, `unread` that some may be missing.
  */
@@ -193,7 +193,7 @@ export function archiveLeftRunningOf(
       ...reading.trees
         .flatMap(groupProcesses)
         .filter((group) => group.detached),
-    ].map((group) => groupIdentity(group, reading.places)),
+    ].map((group) => processIdentity(group.processes, reading.places)),
   };
 }
 

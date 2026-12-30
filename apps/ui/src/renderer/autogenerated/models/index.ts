@@ -24107,6 +24107,25 @@ export type RunCallsWait = typeof RunCallsWait[keyof typeof RunCallsWait];
 /**
  * 
  * @export
+ * @interface RunCommandProcesses
+ */
+export interface RunCommandProcesses {
+    /**
+     * the tool call that started the command
+     * @type {string}
+     * @memberof RunCommandProcesses
+     */
+    callId: string;
+    /**
+     * 
+     * @type {Array<number>}
+     * @memberof RunCommandProcesses
+     */
+    pids: Array<number>;
+}
+/**
+ * 
+ * @export
  * @interface RunDelegateState
  */
 export interface RunDelegateState {
@@ -25271,12 +25290,6 @@ export interface RunMonitor {
      * @type {string}
      * @memberof RunMonitor
      */
-    command: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof RunMonitor
-     */
     startedAt: string;
     /**
      * when its timeout stops it, ISO-8601
@@ -25448,12 +25461,6 @@ export interface RunProcess {
      */
     name: string;
     /**
-     * 
-     * @type {string}
-     * @memberof RunProcess
-     */
-    args: string;
-    /**
      * the OS's own decayed CPU figure for this process, as `ps` reports it — percent of ONE core, so it can exceed 100
      * @type {number}
      * @memberof RunProcess
@@ -25609,11 +25616,17 @@ export interface RunProcessesDto {
      */
     onArchive: RunProcessesDtoOnArchiveEnum;
     /**
-     * where each process listed runs, for a `fresh` reading alone; a process that could not be read is left out
+     * where each process listed runs; a process that could not be read is left out
      * @type {Array<RunProcessPlace>}
      * @memberof RunProcessesDto
      */
     places: Array<RunProcessPlace>;
+    /**
+     * the commands the run’s agents have running, each with its processes among those listed; one whose processes are not known is left out
+     * @type {Array<RunCommandProcesses>}
+     * @memberof RunProcessesDto
+     */
+    commands: Array<RunCommandProcesses>;
     /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}

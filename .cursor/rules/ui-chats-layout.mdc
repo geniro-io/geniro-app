@@ -29,6 +29,7 @@ A line marked (user decision) is not reopened without asking the user.
 - An agent's page, its card in the transcript and its lane in Time and cost take one avatar colour, from the member's id; a chat's only agent has its name and its CLI's glyph in all three.
 - It is always a column beside the thread, never a sheet over it: the chat list folds first, then a newer side pane replaces the older, then the thread gives up width. On a phone it is a full-screen page.
 - Reads are gated on their page being shown (`onProcessesShown`, `mcpOpen`), never on the inspector being open.
+- A command an agent runs, a monitor's included, has no text anywhere in Details or in what opens from it (Output, the Stop question): it is named by its process (`named-by-process.ts`, user decision 2026-12-30). The transcript, the shelf and a call's own window keep the command.
 - A goal being typed is kept per thread (`goal-drafts.ts`), never in the page that draws its field: a look at History must not lose it.
 - The plugins' page stays mounted, hidden, so what the reader typed in a plugin's page stays; the timer is the thread's (`plugins.md` → _Renderer_).
 - History is the thread's one overview; there is no timeline popover. A team's notes count is one figure (`teamNoteCount`), never a list's length.

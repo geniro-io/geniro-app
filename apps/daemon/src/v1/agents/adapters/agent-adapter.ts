@@ -3837,7 +3837,7 @@ export abstract class AgentAdapter {
       get detachedRunning() {
         return session.detachedRunning;
       },
-      recordedGroupsOf: (callId) => session.recordedGroupsOf(callId),
+      recordedCommands: () => session.recordedCommands(),
       get runningCommands() {
         return session.runningCommands;
       },

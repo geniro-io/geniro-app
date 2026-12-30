@@ -27,6 +27,7 @@ function dto(processes: number): RunProcessesDto {
     rssBytes: 0,
     onArchive: 'ended' as const,
     places: [],
+    commands: [],
     unavailableReason: null,
   };
 }

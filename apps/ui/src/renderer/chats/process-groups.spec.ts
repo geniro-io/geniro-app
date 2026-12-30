@@ -5,8 +5,7 @@ import {
   groupDetached,
   groupMonitors,
   groupProcesses,
-  shortCommand,
-  unbrokenFlags,
+  processIdentity,
 } from './process-groups';
 
 function proc(
@@ -21,7 +20,6 @@ function proc(
     depth,
     link: depth === 0 ? 'root' : 'child',
     name,
-    args: name,
     cpuPercent: 1,
     rssBytes: 100,
     elapsedSeconds: 30,
@@ -50,11 +48,9 @@ describe('groupProcesses', () => {
         proc(100, 0, 'claude'),
         proc(101, 1, 'codegraph'),
         proc(102, 2, 'node'),
-        proc(103, 1, 'zsh', {
-          args: "/bin/zsh -c source snap.sh && eval 'sleep 900' < /dev/null",
-        }),
-        proc(104, 2, 'sleep', { args: 'sleep 900' }),
-        proc(105, 1, 'npm', { args: 'npm exec @playwright/mcp@latest' }),
+        proc(103, 1, 'zsh'),
+        proc(104, 2, 'sleep'),
+        proc(105, 1, 'npm'),
         proc(106, 2, 'playwright-mcp'),
       ]),
     );
@@ -63,33 +59,27 @@ describe('groupProcesses', () => {
       ['server', 'codegraph', 2, 200],
       // A package runner is named by the binary it runs.
       ['server', 'playwright-mcp', 2, 200],
-      // A shell is named by the command under it, not by itself, and its
+      // A shell is named by the program under it, not by itself, and its
       // wrapper is not counted — but its memory still is.
-      ['command', 'sleep 900', 1, 200],
+      ['command', 'sleep', 1, 200],
     ]);
   });
 
-  it('names a shell running only builtins by what it was told to eval', () => {
+  it('names a shell running only builtins by itself', () => {
     const [, command] = groupProcesses(
-      tree([
-        proc(100, 0, 'claude'),
-        proc(103, 1, 'zsh', { args: "zsh -c eval 'while true; do :; done'" }),
-      ]),
+      tree([proc(100, 0, 'claude'), proc(103, 1, 'zsh')]),
     );
-    expect(command?.label).toBe('while true; do :; done');
+    expect(command?.label).toBe('zsh');
   });
 
   it('counts a process that outlived its shell as a detached command', () => {
     const [, orphan] = groupProcesses(
-      tree([
-        proc(100, 0, 'claude'),
-        proc(150, 1, 'next', { link: 'group', args: 'next dev --turbo' }),
-      ]),
+      tree([proc(100, 0, 'claude'), proc(150, 1, 'next', { link: 'group' })]),
     );
     expect([orphan?.role, orphan?.detached, orphan?.label]).toEqual([
       'command',
       true,
-      'next dev --turbo',
+      'next',
     ]);
   });
 });
@@ -97,15 +87,15 @@ describe('groupProcesses', () => {
 describe('groupDetached', () => {
   it('makes each top process one command of its own, and keeps what is under it with it', () => {
     const groups = groupDetached([
-      proc(500, 0, 'node', { args: 'node web.js' }),
+      proc(500, 0, 'web.js'),
       proc(501, 1, 'next-server', { ppid: 500 }),
-      proc(600, 0, 'node', { args: 'node api.js' }),
+      proc(600, 0, 'api.js'),
     ]);
     expect(
       groups.map((group) => [group.key, group.label, group.processes.length]),
     ).toEqual([
-      ['detached:500', 'node web.js', 2],
-      ['detached:600', 'node api.js', 1],
+      ['detached:500', 'web.js › next-server', 2],
+      ['detached:600', 'api.js', 1],
     ]);
     expect(
       groups.every((group) => group.detached && group.role === 'command'),
@@ -117,7 +107,6 @@ describe('groupMonitors', () => {
   const monitor: RunMonitor = {
     id: 'm1',
     description: 'dev server log',
-    command: 'tail -f /tmp/dev.log',
     startedAt: '2026-10-04T11:58:00.000Z',
     endsAt: '2026-10-04T12:08:00.000Z',
     pid: 700,
@@ -131,7 +120,7 @@ describe('groupMonitors', () => {
     expect(group).toMatchObject({
       key: 'monitor:m1',
       role: 'command',
-      label: 'tail -f /tmp/dev.log',
+      label: 'tail',
       size: 1,
       cpuPercent: 7.5,
       rssBytes: 9_000,
@@ -160,39 +149,22 @@ describe('groupMonitors', () => {
   });
 });
 
-describe('shortCommand', () => {
-  it('names the binary by its file name and a deep path by its last part', () => {
+describe('processIdentity', () => {
+  it('tells alike programs apart by folder, port and pid', () => {
+    const places = [
+      { pid: 501, folder: '/p/shop', ports: [3000] },
+      { pid: 601, folder: '/p/admin', ports: [3001, 9229] },
+    ];
     expect(
-      shortCommand(
-        '/opt/homebrew/bin/codex app-server --config /Users/me/Library/Application Support/Geniro/agent-configs/codex/work/config.toml',
+      [500, 600].map((pid) =>
+        processIdentity(
+          [proc(pid, 0, 'zsh'), proc(pid + 1, 1, 'next-server')],
+          places,
+        ),
       ),
-    ).toBe('codex app-server --config …');
-    expect(
-      shortCommand('node /Users/me/Projects/geniro/node_modules/.bin/vite'),
-    ).toBe('node …/vite');
-    expect(
-      shortCommand(
-        'node /var/folders/rr/dcr7_c0x1037c6t665r1496m0000gn/T/geniro-stands/c66f27f9-slot2/stand-cli/claude -p',
-      ),
-    ).toBe('node …/claude -p');
-  });
-
-  it('never shows any of an appended prompt, even a word in it that reads as a flag', () => {
-    expect(
-      shortCommand(
-        'claude -p --append-system-prompt Open the pull request as a draft --draft so nobody is pinged, then report',
-      ),
-    ).toBe('claude -p --append-system-prompt …');
-    expect(
-      shortCommand('codex exec --instructions=Keep it short --verbose'),
-    ).toBe('codex exec --instructions=…');
-  });
-});
-
-describe('unbrokenFlags', () => {
-  it('joins a flag’s hyphens to what follows, and leaves other words alone', () => {
-    expect(unbrokenFlags('claude -p --input-format stream-json')).toBe(
-      'claude -\u2060p -\u2060-\u2060input-\u2060format stream-json',
-    );
+    ).toEqual([
+      'next-server in /p/shop, port 3000, pid 501',
+      'next-server in /p/admin, ports 3001, 9229, pid 601',
+    ]);
   });
 });

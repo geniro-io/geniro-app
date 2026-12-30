@@ -5656,9 +5656,6 @@ export const AgentActivitySchema = z.object({
 });
 export type AgentActivity = z.infer<typeof AgentActivitySchema>;
 
-/** A command line longer than this is cut — a full prompt can ride argv. */
-export const MAX_PROCESS_ARGS_CHARS = 2_000;
-
 /**
  * How one process came to be counted as a run's.
  *
@@ -5669,6 +5666,7 @@ export const MAX_PROCESS_ARGS_CHARS = 2_000;
  */
 export const RUN_PROCESS_LINKS = ['root', 'child', 'group'] as const;
 
+/** Never its command line: any argument can be a secret, and a paired phone reads this too. */
 export const RunProcessSchema = z
   .object({
     pid: z.number().int(),
@@ -5683,7 +5681,6 @@ export const RunProcessSchema = z
       .describe(
         "what the process IS: the executable's basename, or the script an interpreter runs (`claude`, not `node`)",
       ),
-    args: z.string().max(MAX_PROCESS_ARGS_CHARS),
     cpuPercent: z
       .number()
       .describe(
@@ -5727,7 +5724,6 @@ export const RunMonitorSchema = z
   .object({
     id: z.string().describe('the id the agent knows it by, e.g. `m1`'),
     description: z.string(),
-    command: z.string().max(MAX_PROCESS_ARGS_CHARS),
     startedAt: z.string(),
     endsAt: z.string().describe('when its timeout stops it, ISO-8601'),
     pid: z
@@ -5752,6 +5748,15 @@ export const RunProcessPlaceSchema = z
     ports: z.array(z.number().int()).describe('the TCP ports it listens on'),
   })
   .meta({ id: 'RunProcessPlace' });
+
+/** What ties a command an agent runs to its processes, so it can be named by them. */
+export const RunCommandProcessesSchema = z
+  .object({
+    callId: z.string().describe('the tool call that started the command'),
+    pids: z.array(z.number().int()),
+  })
+  .meta({ id: 'RunCommandProcesses' });
+export type RunCommandProcesses = z.infer<typeof RunCommandProcessesSchema>;
 
 export const DETACHED_ON_ARCHIVE = ['ended', 'kept', 'unread'] as const;
 
@@ -5786,7 +5791,12 @@ export const RunProcessesWireSchema = z.object({
   places: z
     .array(RunProcessPlaceSchema)
     .describe(
-      'where each process listed runs, for a `fresh` reading alone; a process that could not be read is left out',
+      'where each process listed runs; a process that could not be read is left out',
+    ),
+  commands: z
+    .array(RunCommandProcessesSchema)
+    .describe(
+      'the commands the run’s agents have running, each with its processes among those listed; one whose processes are not known, or may be another command’s, is left out',
     ),
   processes: z
     .number()

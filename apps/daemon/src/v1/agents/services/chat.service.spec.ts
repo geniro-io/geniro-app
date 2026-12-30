@@ -1315,7 +1315,7 @@ function fakeAdapter(
         shellsRunning: 0,
         detachedRunning: 0,
         runningCommands: [],
-        recordedGroupsOf: () => [],
+        recordedCommands: () => new Map(),
         endedRunning: null,
         close: () => {
           record.closed = true;

@@ -799,7 +799,6 @@ describe('useArchiveThread — processes left running', () => {
     depth: 0,
     link: 'root',
     name: `server-${pid}.js`,
-    args: `node server-${pid}.js`,
     cpuPercent: 0,
     rssBytes: 1,
     elapsedSeconds: 60,
@@ -812,6 +811,7 @@ describe('useArchiveThread — processes left running', () => {
     monitors: [],
     onArchive: 'ended',
     places: [],
+    commands: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
@@ -904,8 +904,8 @@ describe('useArchiveThread — processes left running', () => {
               cwd: '/p',
               rootPid: 100,
               processes: [
-                proc(100, { name: 'claude', args: 'claude -p' }),
-                proc(101, { depth: 1, link: 'child', args: 'node mcp.js' }),
+                proc(100, { name: 'claude' }),
+                proc(101, { depth: 1, link: 'child' }),
                 proc(102, { depth: 1, link: 'group', name: 'vite.js' }),
               ],
               cpuPercent: 0,
@@ -927,45 +927,8 @@ describe('useArchiveThread — processes left running', () => {
     );
   });
 
-  it.each([
-    '--token=s3cr3t',
-    '--token s3cr3t',
-    '--password two s3cr3t words',
-    '--api-key s3cr3t',
-    '-H X-API-Key:s3cr3t',
-    '-ps3cr3t',
-    's3cr3t',
-    'https://a.test/?sig=s3cr3t',
-  ])('lets no argument reach the question: %s', async (secret) => {
-    await open(() =>
-      Promise.resolve(
-        reading({
-          detached: [
-            proc(500, { name: 'sync.js', args: `node sync.js ${secret}` }),
-            proc(501, { name: '?sig=s3cr3t', args: `bun ${secret}` }),
-          ],
-        }),
-      ),
-    );
-
-    expect(items()).toEqual([
-      'Process: sync.js, pid 500',
-      'Process: unnamed program, pid 501',
-    ]);
-    expect(document.body.innerHTML).not.toContain('s3cr3t');
-  });
-
   it('puts no press inside a list that may scroll, so keyboard focus stays on the buttons in sight', async () => {
-    await open(() =>
-      Promise.resolve(
-        reading({
-          detached: servers(11).map((server) => ({
-            ...server,
-            args: `/usr/local/bin/${server.args} --host 127.0.0.1`,
-          })),
-        }),
-      ),
-    );
+    await open(() => Promise.resolve(reading({ detached: servers(11) })));
 
     expect(
       [...document.body.querySelectorAll('[role="dialog"] button')].map(

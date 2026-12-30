@@ -153,9 +153,12 @@ export function parseElapsed(etime: string): number | null {
   );
 }
 
+/** What a program or a script file is called; anything else in its place is an argument. */
+const PROGRAM_NAME = /^[\p{L}\p{N}_@.+ -]+$/u;
+
 /**
  * What a process IS, in one word: the executable, or the script an
- * interpreter is running.
+ * interpreter is running. Never an argument, since any of them can be a secret.
  */
 export function processName(
   row: Pick<ProcessUsageRow, 'args' | 'comm'>,
@@ -175,13 +178,17 @@ export function processName(
   const tokens = row.args.slice(argv0.length).trim().split(/\s+/);
   const scriptAt = interpretedScriptAt(exe, tokens);
   const script = scriptAt === -1 ? undefined : tokens[scriptAt];
-  return script === undefined ? exe : basename(script) || script;
+  const name = (
+    script === undefined ? exe : basename(script) || script
+  ).replace(/:$/, '');
+  return PROGRAM_NAME.test(name) ? name : 'unnamed program';
 }
 
 /**
  * Where, in the arguments after the executable, the script an interpreter
  * runs is — or -1 for an executable that is no interpreter, or one running
- * inline code: `node -e <code>`'s first word is source text, not a program.
+ * inline code: `node -e <code>`'s first word is source text, not a program, and
+ * the first after `python3 -` is an argument of the script on its stdin.
  */
 function interpretedScriptAt(exe: string, args: readonly string[]): number {
   if (!INTERPRETERS.has(exe)) {
@@ -192,7 +199,7 @@ function interpretedScriptAt(exe: string, args: readonly string[]): number {
   );
   const inline = args
     .slice(0, scriptAt === -1 ? args.length : scriptAt)
-    .some((token) => INLINE_CODE_FLAG.test(token));
+    .some((token) => token === '-' || INLINE_CODE_FLAG.test(token));
   return inline ? -1 : scriptAt;
 }
 

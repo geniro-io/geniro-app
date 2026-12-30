@@ -7,6 +7,7 @@ import type { KeptProcessRoot, KeptSessionState } from '../chat.types';
 import type { MonitorSnapshot } from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
 import { commandShellLine } from '../utils/command-shell';
+import type { RecordedGroup } from '../utils/process-descendants';
 import type { ProcessUsageRow } from '../utils/process-usage';
 import {
   RUN_ID_ENV,
@@ -87,6 +88,8 @@ function build(
     keptLimit?: number | null;
     /** Monitors the registry reports running. */
     monitors?: MonitorSnapshot[];
+    /** Where each running command was recorded, by the call that started it. */
+    commands?: Record<string, RecordedGroup[]>;
   } = {},
 ): { service: RunProcessesService; listUsage: ReturnType<typeof vi.fn> } {
   const em = { fork: () => em } as unknown as EntityManager;
@@ -103,6 +106,7 @@ function build(
       runId === undefined
         ? roots
         : roots.filter((root) => root.key.startsWith(runId)),
+    recordedCommands: () => new Map(Object.entries(options.commands ?? {})),
     keptSessions: () => options.kept ?? [],
     config: { limit: options.keptLimit ?? null, automaticLimit: 8 },
   } as unknown as AgentSessionRegistry;
@@ -363,26 +367,96 @@ describe('RunProcessesService', () => {
     expect((await service.read('run-1')).trees).toEqual([]);
   });
 
-  it('masks a registered secret in a command line before it leaves the daemon', async () => {
-    onTestFinished(clearSecrets);
-    registerSecret('s3cr3t-token-value', 'test token');
-    const { service } = build(
-      [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
-      [row(100, 1, 100, { args: 'mcp-server --token s3cr3t-token-value' })],
-    );
-    const reading = await service.read('run-1');
-    expect(reading.trees[0]?.processes[0]?.args).not.toContain(
-      's3cr3t-token-value',
-    );
-  });
+  it.each([
+    'sync.js --token=s3cr3t',
+    'sync.js --api-key s3cr3t',
+    'sync.js s3cr3t',
+    '- s3cr3t',
+    '/opt/s3cr3t/sync.js',
+  ])(
+    'lets no argument of any process out of the daemon: %s',
+    async (argument) => {
+      const { service } = build(
+        [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
+        [
+          row(100, DAEMON, 100, { args: `claude ${argument}` }),
+          row(101, 100, 101, { args: `python3 ${argument}` }),
+          row(500, 1, 500, { args: `node ${argument}` }),
+          row(700, DAEMON, 700, { args: `/bin/sh -c gh ${argument}` }),
+        ],
+        true,
+        {
+          tags: { 500: 'run-1' },
+          monitors: [{ ...monitorOf(700), command: `gh ${argument}` }],
+        },
+      );
+      const reading = await service.read('run-1');
+      expect(reading.processes).toBe(4);
+      expect(JSON.stringify(reading)).not.toContain('s3cr3t');
+    },
+  );
 
-  it('reads where the processes run only for a fresh reading, never for one the panel polls', async () => {
+  it('says where each process runs in every reading', async () => {
     const { service } = build([], [row(500, 1, 500)], true, {
       tags: { 500: 'run-1' },
     });
-    expect((await service.read('run-1')).places).toEqual([]);
-    expect((await service.read('run-1', true)).places).toEqual([
+    expect((await service.read('run-1')).places).toEqual([
       { pid: 500, folder: '/p/500', ports: [5180] },
+    ]);
+  });
+
+  it('ties a command to the processes it was recorded in, and to none once its group is another’s', async () => {
+    const recorded = (pid: number, startedAt = 1_000): RecordedGroup => ({
+      pgid: pid,
+      members: [{ pid, startedAt }],
+    });
+    const { service } = build(
+      [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
+      [
+        row(100, DAEMON, 100),
+        row(101, 100, 101, { args: '/bin/zsh -c node dev.js' }),
+        row(102, 101, 101, { args: 'node dev.js' }),
+        row(103, 100, 103),
+      ],
+      true,
+      {
+        tags: { 100: 'run-1' },
+        commands: {
+          'call-1': [recorded(101)],
+          'call-reused': [recorded(103, 99_000_000)],
+          'call-unrecorded': [],
+        },
+      },
+    );
+    expect((await service.read('run-1')).commands).toEqual([
+      { callId: 'call-1', pids: [101, 102] },
+    ]);
+  });
+
+  it('names no command by a process recorded for another one too', async () => {
+    const group = (pid: number): RecordedGroup => ({
+      pgid: pid,
+      members: [{ pid, startedAt: 1_000 }],
+    });
+    const { service } = build(
+      [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
+      [
+        row(100, DAEMON, 100),
+        row(101, 100, 101),
+        row(102, 100, 102),
+        row(103, 100, 103),
+      ],
+      true,
+      {
+        tags: { 100: 'run-1' },
+        commands: {
+          'call-shop': [group(101), group(102)],
+          'call-admin': [group(101), group(102), group(103)],
+        },
+      },
+    );
+    expect((await service.read('run-1')).commands).toEqual([
+      { callId: 'call-admin', pids: [103] },
     ]);
   });
 
@@ -391,10 +465,6 @@ describe('RunProcessesService', () => {
     const { service } = build(
       [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
       [row(100, 1, 100, { args, rssBytes: 9_000 })],
-    );
-    const reading = await service.read('run-1');
-    expect(reading.trees[0]?.processes[0]?.args).toBe(
-      '/bin/zsh -c make; make test',
     );
     const [sample] = (await service.sampleThreads()) ?? [];
     expect(sample?.heaviest?.label).toBe('/bin/zsh -c make; make test');

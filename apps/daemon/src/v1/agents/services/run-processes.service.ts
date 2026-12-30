@@ -2,7 +2,6 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
-import { redactSecrets } from '../../diagnostics/utils/redact';
 import { type AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import type { MonitorSnapshot } from '../chat.types';
 import {
@@ -12,8 +11,8 @@ import {
   type KeptProcessRoot,
   type KeptSessionState,
   type KeptThread,
-  MAX_PROCESS_ARGS_CHARS,
   type ProcessFigures,
+  type RunCommandProcesses,
   type RunMonitor,
   type RunProcess,
   type RunProcessesWire,
@@ -23,6 +22,11 @@ import {
 import { RunDao } from '../dao/run.dao';
 import { asAgentWrote } from '../utils/command-shell';
 import { maskedCommand } from '../utils/command-text';
+import {
+  groupSubtree,
+  isGroupAnchored,
+  type RecordedGroup,
+} from '../utils/process-descendants';
 import { readProcessPlaces } from '../utils/process-places';
 import {
   listProcessUsage,
@@ -32,7 +36,7 @@ import {
   processTreeOf,
   type ProcessUsageRow,
 } from '../utils/process-usage';
-import { capSelection } from '../utils/run-process-scan';
+import { capSelection, type ScannedProcess } from '../utils/run-process-scan';
 import {
   callConversationOf,
   parseSessionKey,
@@ -374,10 +378,7 @@ export class RunProcessesService {
     return this.selfPid;
   }
 
-  /**
-   * `fresh` reads the table anew, as an archive will, and where each process
-   * runs, for a caller about to say what it ends.
-   */
+  /** `fresh` reads the table anew, as an archive will, for a caller about to say what it ends. */
   async read(runId: string, fresh = false): Promise<RunProcessesWire> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
@@ -426,11 +427,10 @@ export class RunProcessesService {
           : capSelection(owned).overCap === null
             ? 'ended'
             : 'kept',
-      places: fresh
-        ? [...(await this.readPlaces(all.map((proc) => proc.pid)))].map(
-            ([pid, place]) => ({ pid, ...place }),
-          )
-        : [],
+      places: [...(await this.readPlaces(all.map((proc) => proc.pid)))].map(
+        ([pid, place]) => ({ pid, ...place }),
+      ),
+      commands: commandProcesses(this.sessions.recordedCommands(runId), owned),
       processes: all.length,
       cpuPercent: roundCpu(all.reduce((sum, proc) => sum + proc.cpuPercent, 0)),
       rssBytes: all.reduce((sum, proc) => sum + proc.rssBytes, 0),
@@ -508,6 +508,7 @@ function emptyReading(
     monitors: [],
     onArchive: 'unread',
     places: [],
+    commands: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
@@ -554,7 +555,6 @@ function monitorFor(
   return {
     id: monitor.id,
     description: monitor.description,
-    command: redactSecrets(monitor.command).slice(0, MAX_PROCESS_ARGS_CHARS),
     startedAt: monitor.startedAt,
     endsAt: monitor.endsAt,
     pid: monitor.pid,
@@ -564,6 +564,35 @@ function monitorFor(
   };
 }
 
+/**
+ * The processes of each command among `owned`. One recorded for several is
+ * nobody's: commands written alike from their start are matched to each other's.
+ */
+function commandProcesses(
+  recorded: ReadonlyMap<string, readonly RecordedGroup[]>,
+  owned: readonly ScannedProcess[],
+): RunCommandProcesses[] {
+  const commands = [...recorded].map(([callId, groups]) => ({
+    callId,
+    pids: [
+      ...groupSubtree(
+        owned,
+        groups.filter((group) => isGroupAnchored(group, owned)),
+      ),
+    ],
+  }));
+  const claims = new Map<number, number>();
+  for (const pid of commands.flatMap(({ pids }) => pids)) {
+    claims.set(pid, (claims.get(pid) ?? 0) + 1);
+  }
+  return commands
+    .map(({ callId, pids }) => ({
+      callId,
+      pids: pids.filter((pid) => claims.get(pid) === 1),
+    }))
+    .filter(({ pids }) => pids.length > 0);
+}
+
 function toWire(row: OwnedProcess): RunProcess {
   return {
     pid: row.pid,
@@ -571,12 +600,6 @@ function toWire(row: OwnedProcess): RunProcess {
     depth: row.depth,
     link: row.link,
     name: processName(row),
-    // Redacted before it leaves the daemon: argv is where an MCP server's
-    // launch line can carry a credential this daemon registered.
-    args: redactSecrets(asAgentWrote(row.args)).slice(
-      0,
-      MAX_PROCESS_ARGS_CHARS,
-    ),
     cpuPercent: roundCpu(row.cpuPercent),
     rssBytes: row.rssBytes,
     elapsedSeconds: row.elapsedSeconds,

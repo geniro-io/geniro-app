@@ -22,7 +22,7 @@ export const ROLE_CAPTION: Record<ProcessRole, string> = {
   command: 'Commands',
 };
 
-/** What a monitor's row says beyond its command. */
+/** What a monitor's row says beyond its process. */
 export interface MonitorFacts {
   /** The id the agent knows it by, `m1`. */
   id: string;
@@ -72,162 +72,54 @@ const LAUNCHERS = new Set([
   'uvx',
 ]);
 
-/** Long enough to recognise a command, short enough for one row. */
-const MAX_COMMAND_CHARS = 80;
-
-/** A value past this is text the agent was given, not a setting worth reading. */
-const MAX_VALUE_CHARS = 60;
-/** A single word past this is a path or a blob; its end is what tells it apart. */
-const MAX_WORD_CHARS = 40;
-/** The most a shortened command line holds. */
-const MAX_SHORT_COMMAND_CHARS = 240;
-
-const FLAG = /^--?[A-Za-z][\w.-]*(=.*)?$/;
-
-/**
- * Flags whose value is text the agent was given: it may hold words that read
- * as flags, so the rest of the line after one is never shown.
- */
-const PROMPT_FLAGS = new Set([
-  '--append-system-prompt',
-  '--system-prompt',
-  '--prompt',
-  '--instructions',
-]);
-
-function shortWord(word: string): string {
-  if (word.length <= MAX_WORD_CHARS) {
-    return word;
-  }
-  const slash = word.lastIndexOf('/');
-  return slash >= 0 && slash < word.length - 1
-    ? `…${word.slice(slash)}`
-    : `${word.slice(0, MAX_WORD_CHARS / 2)}…`;
+/** Where a group runs, as the operating system tells it. */
+export interface GroupPlace {
+  /** The programs it runs, a shell only when it runs nothing else. */
+  programs: string;
+  folder: string | null;
+  /** `port 3000`, or null for a group that listens on none. */
+  ports: string | null;
+  /** Its first program's own, or null once nothing of it is left. */
+  pid: number | null;
 }
 
-/**
- * A process's command line as a reader needs it: the binary by its name, each
- * flag with a short value, and every long value — a system prompt, a blob of
- * JSON, a folder deep in a temp directory — cut down to what tells it apart.
- */
-export function shortCommand(args: string): string {
-  const words = args
-    .trim()
-    .split(/\s+/)
-    .filter((word) => word.length > 0);
-  const [binary, ...rest] = words;
-  if (binary === undefined) {
-    return '';
-  }
-  const out = [
-    binary.includes('/') ? (binary.split('/').at(-1) ?? binary) : binary,
-  ];
-  let value: string[] = [];
-  let ofFlag = false;
-  const flush = (): void => {
-    if (ofFlag && value.join(' ').length > MAX_VALUE_CHARS) {
-      out.push('…');
-    } else {
-      out.push(...value.map(shortWord));
-    }
-    value = [];
-  };
-  for (const word of rest) {
-    if (!FLAG.test(word)) {
-      value.push(word);
-      continue;
-    }
-    flush();
-    ofFlag = true;
-    const equals = word.indexOf('=');
-    const name = equals > 0 ? word.slice(0, equals) : word;
-    if (PROMPT_FLAGS.has(name)) {
-      out.push(equals > 0 ? `${name}=…` : `${name} …`);
-      break;
-    }
-    out.push(
-      equals > 0 && word.length - equals - 1 > MAX_WORD_CHARS
-        ? `${word.slice(0, equals + 1)}…`
-        : word,
-    );
-  }
-  flush();
-  const line = out.join(' ');
-  return line.length > MAX_SHORT_COMMAND_CHARS
-    ? `${line.slice(0, MAX_SHORT_COMMAND_CHARS - 1)}…`
-    : line;
-}
-
-/**
- * `line` with every flag and id kept whole when it wraps: a word joiner after
- * each hyphen of a flag or a UUID, so a tooltip never breaks `--input-format`
- * after its dashes or a session id in its middle.
- */
-export function unbrokenFlags(line: string): string {
-  return line.replace(
-    /(^|\s)(--?[A-Za-z][\w.-]*|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\s|$))/gi,
-    (_, space: string, word: string) =>
-      `${space}${word.replaceAll('-', '-\u2060')}`,
-  );
-}
-
-function oneLine(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > MAX_COMMAND_CHARS
-    ? `${flat.slice(0, MAX_COMMAND_CHARS - 1)}…`
-    : flat;
-}
-
-/**
- * The command a shell subtree is running: the first process under it that is
- * not itself a shell, by its own command line — or, for a shell running only
- * builtins, what it was asked to `eval` (the wrapper claude puts around every
- * command), or the shell itself.
- */
-function commandLabel(subtree: readonly RunProcess[]): string {
-  const real = subtree.find((process) => !SHELLS.has(process.name));
-  if (real !== undefined) {
-    return oneLine(shortCommand(real.args));
-  }
-  const top = subtree[0];
-  if (top === undefined) {
-    return 'shell';
-  }
-  const evaluated = /\beval '([^']+)'/.exec(top.args)?.[1];
-  return evaluated === undefined ? top.name : oneLine(evaluated);
-}
-
-/** What a program or a script file is called; anything else in its place is an argument. */
-const PROGRAM_NAME = /^[\p{L}\p{N}_@.+ -]+$/u;
-
-/**
- * What a group is, for a place no argument may reach, since any of them can be
- * a secret: the programs it runs, the folder and ports the system gives for it,
- * and its pid. No list of secret-looking flags can be complete.
- */
-export function groupIdentity(
-  { processes }: ProcessGroup,
+export function groupPlace(
+  processes: readonly RunProcess[],
   places: readonly RunProcessPlace[],
-): string {
+): GroupPlace {
   const running = processes.filter(({ name }) => !SHELLS.has(name));
-  const main = running[0] ?? processes[0];
-  const programs = new Set(
-    (running.length > 0 ? running : processes).map(({ name }) =>
-      PROGRAM_NAME.test(name) ? name : 'unnamed program',
-    ),
-  );
-  const folder = places.find(({ pid }) => pid === main?.pid)?.folder;
+  const named = running.length > 0 ? running : processes;
+  const pid = named[0]?.pid ?? null;
   const ports = new Set(
     places
-      .filter(({ pid }) => processes.some((process) => process.pid === pid))
+      .filter((place) => processes.some((process) => process.pid === place.pid))
       .flatMap((place) => place.ports),
   );
+  return {
+    programs: [...new Set(named.map(({ name }) => name))].join(' › '),
+    folder: places.find((place) => place.pid === pid)?.folder ?? null,
+    ports:
+      ports.size === 0
+        ? null
+        : `${ports.size === 1 ? 'port' : 'ports'} ${[...ports].join(', ')}`,
+    pid,
+  };
+}
+
+/**
+ * What some processes are, for a reader: the programs they run, the folder and
+ * ports the system gives for them, and a pid. Never an argument, since any of
+ * them can be a secret; the daemon sends none.
+ */
+export function processIdentity(
+  processes: readonly RunProcess[],
+  places: readonly RunProcessPlace[],
+): string {
+  const { programs, folder, ports, pid } = groupPlace(processes, places);
   return [
-    `${[...programs].join(' › ')}${folder ? ` in ${folder}` : ''}`,
-    ...(ports.size > 0
-      ? [`${ports.size === 1 ? 'port' : 'ports'} ${[...ports].join(', ')}`]
-      : []),
-    `pid ${main?.pid ?? '?'}`,
+    `${programs}${folder === null ? '' : ` in ${folder}`}`,
+    ...(ports === null ? [] : [ports]),
+    `pid ${pid ?? '?'}`,
   ].join(', ');
 }
 
@@ -248,7 +140,7 @@ function serverLabel(subtree: readonly RunProcess[]): string {
  * is a command; anything else the CLI started directly is a server or tool —
  * an MCP server, a language server, a watcher. That is a reading of what the
  * process tree looks like, not a fact the CLI states, which is why the label
- * always carries the real name and the full command lines stay on hover.
+ * always carries the real name.
  */
 export function groupProcesses(tree: RunProcessTree): ProcessGroup[] {
   const groups: ProcessGroup[] = [];
@@ -278,7 +170,9 @@ export function groupProcesses(tree: RunProcessTree): ProcessGroup[] {
       toGroup(
         String(top.pid),
         role,
-        role === 'command' ? commandLabel(subtree) : serverLabel(subtree),
+        role === 'command'
+          ? groupPlace(subtree, []).programs
+          : serverLabel(subtree),
         subtree,
         detached,
       ),
@@ -309,7 +203,7 @@ export function groupDetached(
     toGroup(
       `detached:${(subtree[0] as RunProcess).pid}`,
       'command',
-      commandLabel(subtree),
+      groupPlace(subtree, []).programs,
       subtree,
       true,
     ),
@@ -337,7 +231,7 @@ export function groupMonitors(
       ...toGroup(
         `monitor:${monitor.id}`,
         'command',
-        oneLine(monitor.command),
+        groupPlace(monitor.processes, []).programs || 'Monitor',
         monitor.processes,
         false,
       ),

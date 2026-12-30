@@ -6876,9 +6876,12 @@ describe('where a session’s detached commands run', () => {
     );
     await afterReading(reads, 1);
 
-    expect(session.recordedGroupsOf('t1')?.map((group) => group.pgid)).toEqual([
-      200,
-    ]);
+    expect(
+      session
+        .recordedCommands()
+        .get('t1')
+        ?.map((group) => group.pgid),
+    ).toEqual([200]);
   });
 
   it('never records a heredoc’s program for it where another running command reads as that process', async () => {
@@ -6890,9 +6893,21 @@ describe('where a session’s detached commands run', () => {
     background(child, 'b2', 't2', 'perl - < job.pl');
     await afterReading(reads, 1);
 
-    expect(session.recordedGroupsOf('t1')).toEqual([]);
-    expect(session.recordedGroupsOf('t2')?.map((group) => group.pgid)).toEqual([
-      200,
+    expect(session.recordedCommands().get('t1')).toEqual([]);
+    expect(
+      session
+        .recordedCommands()
+        .get('t2')
+        ?.map((group) => group.pgid),
+    ).toEqual([200]);
+    expect(
+      [...session.recordedCommands()].map(([callId, groups]) => [
+        callId,
+        groups.map((group) => group.pgid),
+      ]),
+    ).toEqual([
+      ['t1', []],
+      ['t2', [200]],
     ]);
   });
 
@@ -6910,12 +6925,18 @@ describe('where a session’s detached commands run', () => {
     background(child, 'b2', 't2', 'cd web\npnpm dev');
     await afterReading(reads, 2);
 
-    expect(session.recordedGroupsOf('t2')?.map((group) => group.pgid)).toEqual([
-      400,
-    ]);
-    expect(session.recordedGroupsOf('t1')?.map((group) => group.pgid)).toEqual([
-      300,
-    ]);
+    expect(
+      session
+        .recordedCommands()
+        .get('t2')
+        ?.map((group) => group.pgid),
+    ).toEqual([400]);
+    expect(
+      session
+        .recordedCommands()
+        .get('t1')
+        ?.map((group) => group.pgid),
+    ).toEqual([300]);
   });
 
   it('finds a command whose text is not in the table through the CLI’s own record', async () => {
@@ -6932,7 +6953,7 @@ describe('where a session’s detached commands run', () => {
     background(child, 'b1', 't1', heredoc);
     await afterReading(reads, 1);
 
-    expect(session.recordedGroupsOf('t1')).toEqual([
+    expect(session.recordedCommands().get('t1')).toEqual([
       {
         pgid: 200,
         members: [
@@ -6949,13 +6970,13 @@ describe('where a session’s detached commands run', () => {
       row(200, 100, 200, '/bin/sh -c pnpm dev'),
     ]);
     background(child, 'b1', 't1', 'pnpm dev');
-    expect(session.recordedGroupsOf('t1')).toEqual([]);
+    expect(session.recordedCommands().get('t1')).toEqual([]);
     await afterReading(reads, 1);
 
-    expect(session.recordedGroupsOf('t1')).toEqual([
+    expect(session.recordedCommands().get('t1')).toEqual([
       { pgid: 200, members: [{ pid: 200, startedAt: 1_000_000 }] },
     ]);
-    expect(session.recordedGroupsOf('t-other')).toBeNull();
+    expect(session.recordedCommands().get('t-other')).toBeUndefined();
   });
 
   it('never records the CLI’s own group, where its MCP servers run', async () => {

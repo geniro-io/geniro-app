@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { McpCallContext, McpTool } from '../mcp.types';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import type { McpCallContext, McpTool } from '../mcp.types';
 import { gatedForToolsMode } from './tools-mode-gate';
 
 const LISTING = { name: 'list_tasks', description: 'List.', inputSchema: {} };

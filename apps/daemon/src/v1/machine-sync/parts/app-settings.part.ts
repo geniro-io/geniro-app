@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import {
   type HomeAppSettings,
   HomeAppSettingsSchema,
 } from '../../app-settings/app-settings.types';
-import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import {
   type SyncAnswer,

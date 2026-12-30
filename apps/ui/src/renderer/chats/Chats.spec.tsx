@@ -38807,11 +38807,10 @@ describe('Chats — a chat on a server of the user’s own', () => {
     await pickSetting(container, 'Runs on', 'Dev server');
     await clickEl(composerButton(container, 'Send')!);
 
-    expect(
-      api.copyChatFile.mock.calls.map(
-        ([{ copyChatFileDto }]) => copyChatFileDto,
-      ),
-    ).toEqual([{ path: '/docs/plan.pdf' }]);
+    expect(api.copyChatFile).toHaveBeenCalledOnce();
+    expect(api.copyChatFile.mock.calls[0]![0]).toEqual({
+      copyChatFileDto: { path: '/docs/plan.pdf' },
+    });
     expect(api.sendChatMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         sendMessageDto: expect.objectContaining({

@@ -51,6 +51,8 @@ import { KnowledgeService } from '../knowledge/services/knowledge.service';
 import { LessonsModule } from '../lessons/lessons.module';
 import { LessonCheckService } from '../lessons/services/lesson-check.service';
 import { LessonFilingService } from '../lessons/services/lesson-filing.service';
+import { MachinesModule } from '../machines/machines.module';
+import { HomeAsks } from '../machines/services/home-asks.service';
 import { McpRegistryModule } from '../mcp-registry/mcp-registry.module';
 import { McpAgentToolsService } from '../mcp-registry/services/mcp-agent-tools.service';
 import { MemoryModule } from '../memory/memory.module';
@@ -85,6 +87,7 @@ import { McpCapability } from './code-mode/mcp/mcp.capability';
 import { ScriptSandbox } from './code-mode/script-sandbox';
 import { ShellCapability } from './code-mode/shell/shell.capability';
 import { McpController } from './controllers/mcp.controller';
+import { HomeToolsService } from './services/home-tools.service';
 import { McpGatewayEndpointService } from './services/mcp-gateway-endpoint.service';
 import { McpServerService } from './services/mcp-server.service';
 import { ToolFailureFlagsService } from './services/tool-failure-flags.service';
@@ -118,6 +121,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
     PluginsModule,
     SchedulesModule,
     McpRegistryModule,
+    MachinesModule,
   ],
   controllers: [McpController],
   providers: [
@@ -192,6 +196,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         taskLinks: TaskLinkBroker,
         artifactPreviews: ArtifactPreviewService,
         epics: EpicToolsBroker,
+        home: HomeAsks,
       ) =>
         createMcpTools({
           calls,
@@ -261,6 +266,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           taskLinks,
           artifactPreviews,
           epics,
+          home,
         }),
       inject: [
         CallBroker,
@@ -331,8 +337,10 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         TaskLinkBroker,
         ArtifactPreviewService,
         EpicToolsBroker,
+        HomeAsks,
       ],
     },
+    HomeToolsService,
     McpServerService,
     McpGatewayEndpointService,
     ToolFailureFlagsService,

@@ -93,4 +93,14 @@ export class MachineExchangeController {
   ): Promise<StreamableFile> {
     return new StreamableFile(await this.exchange.file(runId, path));
   }
+
+  /** For the chat's agent, which shows it on a card of that Geniro's board. */
+  @Get('chats/:runId/worked-file')
+  @ApiOperation({ operationId: 'readWorkedFile' })
+  async workedFile(
+    @Param('runId') runId: string,
+    @Query() { path }: CopyFileQueryDto,
+  ): Promise<StreamableFile> {
+    return new StreamableFile(await this.exchange.workedFile(runId, path));
+  }
 }

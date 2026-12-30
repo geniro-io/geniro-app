@@ -18,6 +18,7 @@ import { MachineExchangeController } from './controllers/machine-exchange.contro
 import { MachinesController } from './controllers/machines.controller';
 import { MachineCopyDao } from './dao/machine-copy.dao';
 import { MachineStartDao } from './dao/machine-start.dao';
+import { HomeDoor } from './services/home-door.service';
 import { MachineChatsInterceptor } from './services/machine-chats.interceptor';
 import { MachineCodeService } from './services/machine-code.service';
 import { MachineCopiesService } from './services/machine-copies.service';
@@ -45,6 +46,7 @@ import { TravellingFiles } from './services/travelling-files.service';
     MachineStartDao,
     MachineExchangeService,
     MachineCopiesService,
+    HomeDoor,
     MachineSocketsService,
     MachineCodeService,
     TravellingFiles,

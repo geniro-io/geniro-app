@@ -1,4 +1,4 @@
-import { extname } from 'node:path';
+import { dirname, extname } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
@@ -29,6 +29,7 @@ import {
 } from '../../agents/utils/artifact-image-policy';
 import { isHostBoardTool } from '../../agents/utils/host-board';
 import { writeModelParameters } from '../../agents/utils/model-parameters';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { PROJECT_INSTRUCTIONS_MAX } from '../../projects/projects.types';
@@ -57,6 +58,7 @@ import {
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
   type CardCopyOutcome,
+  type CardCopyRefusal,
   isClosedStatus,
   TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
@@ -92,6 +94,7 @@ import {
   rewriteReportImages,
 } from '../utils/report-images';
 import { resolveRunTarget } from '../utils/run-target';
+import { taskAttachmentsRoot } from '../utils/task-attachments';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
 import { parseLabels } from '../utils/task-labels';
@@ -201,6 +204,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly itemDao?: ItemDao,
     private readonly attachments?: AttachmentStoreService,
     private readonly epics?: EpicsService,
+    private readonly acts?: MachineActs,
   ) {}
 
   onModuleInit(): void {
@@ -1315,11 +1319,20 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   ): Promise<CardCopyOutcome & { roots: readonly string[] }> {
     const run = await this.runDao.getById(runId, em);
     const pasted = this.attachments?.folderOf(runId) ?? null;
+    const named = await this.withPastedPaths(runId, sources, em);
+    if (this.acts?.isElsewhere(runId) === true) {
+      return {
+        ...(await this.copyFromMachine(this.acts, runId, card.id, named, [
+          taskAttachmentsRoot(),
+          ...(pasted === null ? [] : [pasted]),
+        ])),
+        roots: ['/tmp', 'the folder the chat works in'],
+      };
+    }
     const roots = [
       ...cardFileRoots(run?.cwd ?? null, project.folder, card),
       ...(pasted === null ? [] : [pasted]),
     ];
-    const named = await this.withPastedPaths(runId, sources, em);
     const outcome = await this.files.copyOnto(
       card.id,
       named.paths,
@@ -1342,6 +1355,47 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       ),
       roots,
     };
+  }
+
+  /** `copyFiles` for a chat of another machine: what it names lies there, but for the files `kept` here. */
+  private async copyFromMachine(
+    acts: MachineActs,
+    runId: string,
+    taskId: string,
+    { paths, names }: { paths: string[]; names: Map<string, string> },
+    kept: readonly string[],
+  ): Promise<CardCopyOutcome> {
+    const copied = new Map<string, string>();
+    const refused: CardCopyRefusal[] = [];
+    for (const path of new Set(paths)) {
+      if (isWithinFolders(path, kept)) {
+        const outcome = await this.files.copyOnto(taskId, [path], kept, names);
+        outcome.copied.forEach((copy, source) => copied.set(source, copy));
+        refused.push(...outcome.refused);
+        continue;
+      }
+      try {
+        const file = await acts.file(runId, path);
+        try {
+          const outcome = await this.files.copyOnto(
+            taskId,
+            [file.path],
+            [dirname(file.path)],
+          );
+          outcome.copied.forEach((copy) => copied.set(path, copy));
+          refused.push(...outcome.refused.map((said) => ({ ...said, path })));
+        } finally {
+          await file.release();
+        }
+      } catch (error) {
+        refused.push({
+          path,
+          reason: error instanceof Error ? error.message : String(error),
+          code: error instanceof BaseException ? error.errorCode : null,
+        });
+      }
+    }
+    return { copied, refused };
   }
 
   /**

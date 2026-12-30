@@ -62,7 +62,8 @@ import {
 } from '../../agents/utils/thread-message-text';
 import { isMessageableThread } from '../../agents/utils/thread-runs';
 import { redactSecrets } from '../../diagnostics/utils/redact';
-import type { ChatAskOf } from '../../machines/machines.types';
+import type { ChatAskOf, HomeAskOf } from '../../machines/machines.types';
+import { HomeAsks } from '../../machines/services/home-asks.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
@@ -129,12 +130,16 @@ export class ThreadDeliveryService implements OnModuleInit {
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
     private readonly acts: MachineActs,
+    private readonly home: HomeAsks,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {
     this.acts.answers('threadMessage', (toRunId, ask) =>
       this.deliver(toRunId, ask),
+    );
+    this.home.answers('threadMessage', (fromRunId, ask) =>
+      this.sendFrom(fromRunId, ask),
     );
   }
 
@@ -284,19 +289,13 @@ export class ThreadDeliveryService implements OnModuleInit {
             draft.from.memberId,
           )
         : null;
-    const sender = await this.runDao.getById(draft.from.runId, this.em.fork());
-    const answer = await this.acts.ask(draft.toRunId, {
+    const { runId: _runId, ...from } = draft.from;
+    const answer = await this.home.ask(draft.from.runId, {
       kind: 'threadMessage',
+      toRunId: draft.toRunId,
       text: draft.text,
-      sender: {
-        ...draft.from,
-        member: fromMember,
-        title:
-          sender?.commandCenter === true
-            ? MANAGER_TITLE
-            : redactSecrets(sender?.title ?? UNTITLED_THREAD),
-        forUser: sender !== null && speaksForUser(sender),
-      },
+      from,
+      member: fromMember,
       replyCreditUntil: draft.replyCreditUntil?.toISOString() ?? null,
     });
     await this.writeRow(
@@ -317,6 +316,35 @@ export class ThreadDeliveryService implements OnModuleInit {
       },
     );
     return answer;
+  }
+
+  /** On its way from the Geniro that has both threads, whichever machines they run on. */
+  private async sendFrom(
+    fromRunId: string,
+    {
+      toRunId,
+      text,
+      from,
+      member,
+      replyCreditUntil,
+    }: HomeAskOf<'threadMessage'>,
+  ): Promise<ThreadMessageAnswer> {
+    const sender = await this.runDao.getById(fromRunId, this.em.fork());
+    return this.acts.ask(toRunId, {
+      kind: 'threadMessage',
+      text,
+      sender: {
+        ...from,
+        runId: fromRunId,
+        member,
+        title:
+          sender?.commandCenter === true
+            ? MANAGER_TITLE
+            : redactSecrets(sender?.title ?? UNTITLED_THREAD),
+        forUser: sender !== null && speaksForUser(sender),
+      },
+      replyCreditUntil,
+    });
   }
 
   /** Into the mailbox of a thread this Geniro runs, and on its way from there. */

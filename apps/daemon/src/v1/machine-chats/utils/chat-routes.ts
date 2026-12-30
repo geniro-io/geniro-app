@@ -77,7 +77,9 @@ const MARKS: Marks = {
     ],
   ],
   MachinesController: [['here', 'placeOf bring undoBring']],
-  MachineExchangeController: [['here', 'start copy ask finished file']],
+  MachineExchangeController: [
+    ['here', 'start copy ask finished file workedFile'],
+  ],
   ThreadLessonsController: [['here', 'state reflect']],
   LessonSegmentsController: [['here', 'list']],
   LessonsController: [['here', 'list reflection']],
@@ -144,6 +146,7 @@ export const SOCKET_EVENTS: Readonly<
   card_report: 'here',
   browser_host: 'none',
   browser_reply: 'none',
+  home_here: 'none',
   debug_subscribe: 'none',
   echo: 'none',
 };

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { MachinesModule } from '../machines/machines.module';
 import { BrowserBridgeService } from './services/browser-bridge.service';
 import { BrowserHostApprovals } from './services/browser-host-approvals.service';
 
@@ -12,6 +13,7 @@ import { BrowserHostApprovals } from './services/browser-host-approvals.service'
  * `McpModule` and `NotificationsModule` can import it without a cycle.
  */
 @Module({
+  imports: [MachinesModule],
   providers: [BrowserBridgeService, BrowserHostApprovals],
   exports: [BrowserBridgeService, BrowserHostApprovals],
 })

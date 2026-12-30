@@ -127,12 +127,20 @@ export class MachineClient {
 
   async json(link: OpenLink, wanted: MachineRequest): Promise<unknown> {
     const answer = await this.send(link, wanted);
-    const text = (await readWhole(answer, link, wanted)).toString('utf8');
-    const said = parsed(text);
     if ((answer.statusCode ?? 500) >= 400) {
-      throw refusalOf(answer.statusCode ?? 500, said);
+      throw await this.refusal(link, answer, wanted);
     }
-    return said;
+    return parsed((await readWhole(answer, link, wanted)).toString('utf8'));
+  }
+
+  /** What an answer that is a refusal says. */
+  async refusal(
+    link: OpenLink,
+    answer: IncomingMessage,
+    wanted: MachineRequest,
+  ): Promise<MachineRefusal> {
+    const text = (await readWhole(answer, link, wanted)).toString('utf8');
+    return refusalOf(answer.statusCode ?? 500, parsed(text));
   }
 
   /** A channel of the machine's own process, which holds its git. */

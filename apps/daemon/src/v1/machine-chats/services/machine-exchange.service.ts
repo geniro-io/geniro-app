@@ -1,4 +1,4 @@
-import { createReadStream, type ReadStream } from 'node:fs';
+import { closeSync, createReadStream, type ReadStream } from 'node:fs';
 import { join } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
@@ -14,12 +14,18 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import {
+  type ArtifactFileKind,
+  openArtifactFile,
+} from '../../agents/utils/artifact-image-policy';
 import { isInstalled } from '../../agents/utils/installed-agent';
+import { localMediaRoots } from '../../agents/utils/local-media-roots';
 import { HomeStores } from '../../machine-sync/services/home-stores.service';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { RunHomes } from '../../machines/services/run-homes.registry';
 import type { AgentKind } from '../../runs/runs.types';
+import { TASK_UPLOAD_MAX_BYTES } from '../../tasks/tasks.types';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { MachineCopyDao, type RawRow } from '../dao/machine-copy.dao';
 import type {
@@ -37,6 +43,12 @@ const PAGE_ROWS = 400;
 const PAGE_CHARS = 4_000_000;
 /** An ask is repeated at once, when its answer was lost. */
 const ANSWERS_KEPT = 200;
+const WORKED_FILES: ArtifactFileKind = {
+  code: 'FILE',
+  noun: 'file',
+  plural: 'files',
+  drawnBy: 'a card',
+};
 
 /**
  * The side of the machine a chat runs on: what the owner's other Geniro asks
@@ -233,6 +245,27 @@ export class MachineExchangeService {
       );
     }
     return createReadStream(join(environment.userDataDir, path));
+  }
+
+  /** A file the chat's agent made or was shown: from where the chat works and from where scratch files go, no other. */
+  async workedFile(runId: string, path: string): Promise<ReadStream> {
+    const [chat] = await this.chats.runWiresOf([runId]);
+    if (chat === undefined) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    const { fd, size } = openArtifactFile(
+      path,
+      localMediaRoots(chat.cwd),
+      WORKED_FILES,
+    );
+    if (size > TASK_UPLOAD_MAX_BYTES) {
+      closeSync(fd);
+      throw new BadRequestException(
+        'FILE_TOO_LARGE',
+        `${path} is over the ${TASK_UPLOAD_MAX_BYTES / 1024 / 1024} MB a card's file may be`,
+      );
+    }
+    return createReadStream('', { fd });
   }
 
   private wholePage(runId: string): Promise<CopyPage> {

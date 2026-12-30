@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { BaseException } from '@packages/common';
 
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
+import { HomeAsks } from '../../machines/services/home-asks.service';
 import {
   ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS,
   BROWSER_REQUEST_TIMEOUT_MS,
@@ -30,6 +32,30 @@ export type BrowserRequestEmitter = (
   event: 'browser_request' | 'browser_cancel',
   payload: BrowserRequest | { id: string },
 ) => void;
+
+/** What a chat may have done in the browser of the Mac it was started from: nothing there reads that Mac’s folders or draws this daemon’s pages. */
+const HOME_OPS: ReadonlySet<string> = new Set<BrowserOp['kind']>([
+  'open',
+  'label',
+  'navigate',
+  'snapshot',
+  'click',
+  'type',
+  'press',
+  'select',
+  'scroll',
+  'screenshot',
+  'console',
+  'evaluate',
+  'waitFor',
+  'tabs',
+  'close',
+  'setCookies',
+  'getCookies',
+  'clearCookies',
+]);
+/** Stands for a socket in a request that went to the Mac. */
+const HOME = 'home';
 
 function limitOf(op: BrowserOp): number {
   switch (op.kind) {
@@ -62,6 +88,14 @@ export class BrowserBridgeService {
   private readonly hostSocketIds: string[] = [];
   private readonly pending = new Map<string, PendingRequest>();
 
+  constructor(@Optional() private readonly home?: HomeAsks) {
+    home?.answers('browser', async (runId, { memberName, op, allowedHosts }) =>
+      HOME_OPS.has(op.kind)
+        ? this.request({ runId, memberName, op: op as BrowserOp, allowedHosts })
+        : { status: 'failed', reason: `${op.kind} is not asked of the Mac` },
+    );
+  }
+
   attachEmitter(emit: BrowserRequestEmitter): void {
     this.emitter = emit;
   }
@@ -89,8 +123,10 @@ export class BrowserBridgeService {
     req: Omit<BrowserRequest, 'id'>,
     signal?: AbortSignal,
   ): Promise<BrowserOutcome> {
-    const socketId = this.hostSocketId();
-    const emit = this.emitter;
+    const atHome =
+      this.home?.isAway(req.runId) === true && HOME_OPS.has(req.op.kind);
+    const socketId = atHome ? HOME : this.hostSocketId();
+    const emit = atHome ? this.askHome : this.emitter;
     if (socketId === null || emit === null) {
       return Promise.resolve({
         status: 'failed',
@@ -147,6 +183,28 @@ export class BrowserBridgeService {
       }
     });
   }
+
+  /** A request goes to the Mac with what it needs there; one given up on ends there by its own limit. */
+  private readonly askHome: BrowserRequestEmitter = (
+    _socketId,
+    event,
+    payload,
+  ) => {
+    if (event === 'browser_cancel') {
+      return;
+    }
+    const { id, runId, memberName, op, allowedHosts } =
+      payload as BrowserRequest;
+    void this.home
+      ?.ask(runId, { kind: 'browser', memberName, op, allowedHosts })
+      .catch((error: unknown): BrowserOutcome => {
+        const reason = error instanceof Error ? error.message : String(error);
+        return error instanceof BaseException
+          ? { status: 'failed', reason }
+          : { status: 'failed', reason, failure: 'internal' };
+      })
+      .then((outcome) => this.pending.get(id)?.settle(outcome, true));
+  };
 
   reply(socketId: string, raw: unknown): void {
     if (!this.hostSocketIds.includes(socketId)) {
@@ -205,7 +263,8 @@ export class BrowserBridgeService {
 
   private cancel(socketId: string, id: string): void {
     try {
-      this.emitter?.(socketId, 'browser_cancel', { id });
+      const emit = socketId === HOME ? this.askHome : this.emitter;
+      emit?.(socketId, 'browser_cancel', { id });
     } catch (err) {
       this.logger.warn(
         `failed to send browser_cancel: ${err instanceof Error ? err.message : String(err)}`,

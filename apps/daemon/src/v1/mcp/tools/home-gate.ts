@@ -1,0 +1,72 @@
+import { BaseException } from '@packages/common';
+
+import {
+  HOST_ATTACH_TASK_TOOL,
+  HOST_BOARD_TOOLS,
+  HOST_DETACH_TASK_TOOL,
+  HOST_LIST_THREADS_TOOL,
+  HOST_READ_CHAT_CONTEXT_TOOL,
+  HOST_SEARCH_CHATS_TOOL,
+} from '../../agents/chat.types';
+import type { HomeAsks } from '../../machines/services/home-asks.service';
+import type { McpTool, McpToolResult } from '../mcp.types';
+
+/**
+ * The tools about the board, the other threads and the saved chats of the
+ * Geniro a chat was started from. None writes a row of the chat that calls it:
+ * its rows are written where it runs. `message_thread` does, so it asks by
+ * itself (`ThreadDeliveryService.send`).
+ */
+export const HOME_TOOLS: ReadonlySet<string> = new Set([
+  ...HOST_BOARD_TOOLS,
+  HOST_ATTACH_TASK_TOOL,
+  HOST_DETACH_TASK_TOOL,
+  HOST_LIST_THREADS_TOOL,
+  HOST_SEARCH_CHATS_TOOL,
+  HOST_READ_CHAT_CONTEXT_TOOL,
+]);
+
+export type AsksHome = Pick<HomeAsks, 'isAway' | 'ask'>;
+
+/** Has a call of such a tool answered where the chat was started. */
+export function askedAtHome(tool: McpTool, home: AsksHome): McpTool {
+  if (!tool.names().some((name) => HOME_TOOLS.has(name))) {
+    return tool;
+  }
+  return {
+    names: () => tool.names(),
+    handles: (name) => tool.handles(name),
+    list: (context) => tool.list(context),
+    indexHint: (name) => tool.indexHint?.(name) ?? null,
+    call: async (name, args, context): Promise<McpToolResult> => {
+      const { runId, memberId, conversationId, caller } = context;
+      if (!home.isAway(runId)) {
+        return tool.call(name, args, context);
+      }
+      try {
+        return await home.ask(runId, {
+          kind: 'tool',
+          name,
+          args,
+          memberId,
+          conversationId,
+          caller,
+        });
+      } catch (error) {
+        const refused = error instanceof BaseException;
+        return {
+          content: [
+            {
+              type: 'text',
+              text: refused
+                ? `${error.errorCode}: ${error.message}`
+                : `${name} failed: ${error instanceof Error ? error.message : String(error)}`,
+            },
+          ],
+          isError: true,
+          ...(refused ? {} : { failure: 'internal' as const }),
+        };
+      }
+    },
+  };
+}

@@ -267,7 +267,7 @@ describe('ScheduleRunsService.archiveBeyondKept (in-memory sqlite)', () => {
         throw new Error('not answering');
       }
     });
-    h.machineActs.use({ act: there, ask: vi.fn() });
+    h.machineActs.use({ file: vi.fn(), act: there, ask: vi.fn() });
 
     await h.runs.archiveBeyondKept(scheduleId);
 

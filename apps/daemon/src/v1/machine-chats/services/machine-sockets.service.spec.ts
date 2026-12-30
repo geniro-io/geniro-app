@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { MachineSync } from '../../machine-sync/services/machine-sync.service';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import type { MachineClient } from '../../machines/services/machine-client.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import type { HomeDoor } from './home-door.service';
 import type { MachineCopiesService } from './machine-copies.service';
 import {
   MachineSocketsService,
@@ -31,6 +33,8 @@ it('finds a server ready again after an update nobody announced', async () => {
     {} as AgentEventBus,
     {} as MachineCopiesService,
     {} as MachineSync,
+    {} as HomeDoor,
+    {} as ProfileIdentityService,
   );
   links.onChanged(() => sockets.sync());
   links.set({

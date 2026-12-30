@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
@@ -8,6 +13,7 @@ import type { RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import type { ChatAsk } from '../../machines/machines.types';
 import {
+  type HeldFile,
   type MachineAct,
   MachineActs,
 } from '../../machines/services/machine-acts.service';
@@ -29,6 +35,7 @@ import { TravellingFiles } from './travelling-files.service';
 
 /** A read that takes longer is answered from the copy. */
 const READ_TIMEOUT_MS = 8_000;
+const FILE_TIMEOUT_MS = 60_000;
 
 export interface ChatRequest {
   runId: string;
@@ -60,6 +67,7 @@ export class MachineForwardService implements OnModuleInit {
     this.acts.use({
       ask: (runId, ask) => this.ask(runId, ask),
       act: (runId, act) => this.byItself(runId, act),
+      file: (runId, path) => this.fetch(runId, path),
     });
   }
 
@@ -200,6 +208,32 @@ export class MachineForwardService implements OnModuleInit {
       // Under the id it went out with, the machine answers with what it already did.
       return saidOf(await this.act(request));
     }
+  }
+
+  /** What the machine lets go of its disk for this chat, in a folder of its own here. */
+  private async fetch(runId: string, path: string): Promise<HeldFile> {
+    const link = await this.linkOf(runId);
+    const wanted = {
+      method: 'GET',
+      path: `/v1/machine-exchange/chats/${runId}/worked-file?path=${encodeURIComponent(path)}`,
+      guest: false,
+      timeoutMs: FILE_TIMEOUT_MS,
+    };
+    const answer = await this.client.send(link, wanted);
+    if (answer.statusCode !== 200) {
+      throw asHttp(await this.client.refusal(link, answer, wanted));
+    }
+    const folder = await mkdtemp(join(tmpdir(), 'geniro-from-machine-'));
+    const release = (): Promise<void> =>
+      rm(folder, { recursive: true, force: true });
+    const here = join(folder, basename(path));
+    try {
+      await pipeline(answer, createWriteStream(here));
+    } catch (error) {
+      await release();
+      throw error;
+    }
+    return { path: here, release };
   }
 
   private async byItself(runId: string, act: MachineAct): Promise<void> {

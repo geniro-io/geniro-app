@@ -26,9 +26,16 @@ type Doer<Of extends Kind> = (
 export type MachineAct =
   { kind: 'stop' } | { kind: 'archive' } | { kind: 'unarchive' };
 
+/** A file as this Geniro can open it, until `release`. */
+export interface HeldFile {
+  path: string;
+  release: () => Promise<void>;
+}
+
 interface WayThere {
   ask: (runId: string, ask: ChatAsk) => Promise<unknown>;
   act: (runId: string, act: MachineAct) => Promise<void>;
+  file: (runId: string, path: string) => Promise<HeldFile>;
 }
 
 const nothingReaches = (): Promise<never> =>
@@ -43,7 +50,11 @@ const nothingReaches = (): Promise<never> =>
 @Injectable()
 export class MachineActs {
   private readonly doers = new Map<Kind, Doer<Kind>>();
-  private there: WayThere = { ask: nothingReaches, act: nothingReaches };
+  private there: WayThere = {
+    ask: nothingReaches,
+    act: nothingReaches,
+    file: nothingReaches,
+  };
 
   constructor(private readonly runs: MachineRuns) {}
 
@@ -75,6 +86,13 @@ export class MachineActs {
       throw new Error(`nothing here answers ${ask.kind}`);
     }
     return doer(runId, ask);
+  }
+
+  /** A file the chat's agent names. One of another machine is brought here. */
+  file(runId: string, path: string): Promise<HeldFile> {
+    return this.runs.has(runId)
+      ? this.there.file(runId, path)
+      : Promise.resolve({ path, release: () => Promise.resolve() });
   }
 
   /** Done on the machine the chat runs on; false for a chat of this Mac, which the caller does itself. */

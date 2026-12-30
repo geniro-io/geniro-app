@@ -50,6 +50,10 @@ import { MachineForwardService } from '../../machine-chats/services/machine-forw
 import { MachineSocketsService } from '../../machine-chats/services/machine-sockets.service';
 import { MachineSetup } from '../../machine-setup/services/machine-setup.service';
 import { HomeStores } from '../../machine-sync/services/home-stores.service';
+import {
+  HOME_ANSWER_MS,
+  HomeAsks,
+} from '../../machines/services/home-asks.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { McpRegistryEventBus } from '../../mcp-registry/services/mcp-registry-events.bus';
@@ -286,6 +290,7 @@ export class NotificationsGateway
     @Optional() private readonly machineLinks?: MachineLinks,
     @Optional() private readonly machineSetup?: MachineSetup,
     @Optional() private readonly homeStores?: HomeStores,
+    @Optional() private readonly homeAsks?: HomeAsks,
   ) {}
 
   afterInit(server: Server): void {
@@ -966,6 +971,25 @@ export class NotificationsGateway
   handleDisconnect(client: Socket): void {
     this.presence.closed(client.id);
     this.browserBridge.unregister(client.id);
+    this.homeAsks?.left(client.id);
+  }
+
+  /**
+   * The Geniro of the owner's Mac says which one it is: chats it started here
+   * ask it what only it can answer. TWIN: `MachineSocketsService`.
+   */
+  @SubscribeMessage('home_here')
+  homeHere(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: unknown,
+  ): void {
+    const home = extractStringField(data, 'home');
+    if (home === null || cameViaRemote(client.handshake.headers ?? {})) {
+      return;
+    }
+    this.homeAsks?.arrived(home, client.id, (asked) =>
+      client.timeout(HOME_ANSWER_MS).emitWithAck('home_ask', asked),
+    );
   }
 
   /**

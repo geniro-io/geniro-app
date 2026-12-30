@@ -86,7 +86,9 @@ async function ask(
 
 const boot = (name: 'mac' | 'server'): Promise<BootedDaemon> =>
   bootDaemon(join(root, name), {
-    ...(name === 'server' ? { GENIRO_WINDOWLESS: 'true' } : {}),
+    ...(name === 'server'
+      ? { GENIRO_WINDOWLESS: 'true', TMPDIR: join(root, 'scratch') }
+      : {}),
     GENIRO_CLI_PATHS: JSON.stringify({
       claude: name === 'server' ? join(root, 'claude') : '/usr/bin/false',
       codex: '/usr/bin/false',
@@ -232,6 +234,8 @@ beforeAllDaemon(async () => {
     'copies',
     'shared',
     'attached',
+    'scratch',
+    'reported',
     'other',
   ]) {
     mkdirSync(join(root, folder));
@@ -1085,6 +1089,181 @@ describe('a chat of this Mac on the user’s server', () => {
     await settled(runId);
     await same(runId);
     expect(rowsOf('mac', 'thread_messages', runId)).toEqual([]);
+  });
+
+  describe('what its agent asks of this Mac', () => {
+    /** A call of the chat's agent, as its CLI on the server makes it. */
+    const call = async (runId: string, name: string, args: object = {}) => {
+      const { status, body } = await ask(
+        server,
+        'POST',
+        `/v1/mcp/${runId}/agent`,
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name, arguments: args },
+        },
+        { accept: 'application/json, text/event-stream' },
+      );
+      expect(status, JSON.stringify(body)).toBe(200);
+      const { result } = body as {
+        result: { content: { text: string }[]; isError?: boolean };
+      };
+      return {
+        text: result.content[0]!.text,
+        isError: result.isError === true,
+      };
+    };
+
+    it('works its card on the board here, its screenshot with the report', async () => {
+      const card = await ask(mac, 'POST', '/v1/tasks', {
+        projectId: await projectAt('reported'),
+        title: 'Draw the shelf',
+        agentId: await agentNamed('Grace', { location: LOCATION }),
+        status: 'todo',
+      });
+      const kept = join(root, 'other', 'mock.txt');
+      writeFileSync(kept, 'the mock-up');
+      expect(
+        (
+          await ask(mac, 'POST', `/v1/tasks/${card.body.id}/files`, {
+            path: kept,
+          })
+        ).status,
+      ).toBe(201);
+      const run = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+        from: 'todo',
+      });
+      expect(run.status, JSON.stringify(run.body)).toBe(201);
+      const runId = String(run.body.runId);
+      const { cwd } = await settled(runId);
+      const shot = join(String(cwd), 'shot.png');
+      writeFileSync(shot, 'a picture');
+
+      const reported = await call(runId, 'update_task', {
+        status: 'in_review',
+        report: `Drawn. ![the shelf](${shot}) ![no](/etc/secret.png)`,
+      });
+      expect(reported.isError, reported.text).toBe(false);
+      expect(reported.text).toContain('/etc/secret.png is outside');
+
+      const { body: now } = await ask(mac, 'GET', `/v1/tasks/${card.body.id}`);
+      expect(now).toMatchObject({ status: 'in_review', runId });
+      const copy = /!\[the shelf\]\(([^)]+)\)/.exec(now.report)![1]!;
+      expect(copy).toContain(join(root, 'mac'));
+      expect(readFileSync(copy, 'utf8')).toBe('a picture');
+
+      const read = await call(runId, 'get_task');
+      expect(read.text).not.toContain(kept);
+      const there = new RegExp(
+        `${join(root, 'server', 'chat-uploads')}/[0-9a-f-]{36}/mock.txt`,
+      ).exec(read.text)![0];
+      expect(readFileSync(there, 'utf8')).toBe('the mock-up');
+
+      const made = await call(runId, 'create_task', {
+        project: 'reported',
+        title: 'Paint it',
+        type: 'task',
+      });
+      expect(made.text).toContain('Paint it');
+      expect(
+        JSON.stringify((await ask(server, 'GET', '/v1/tasks')).body),
+      ).not.toContain('Paint it');
+    });
+
+    it('sees the threads and the chats of this Mac, and writes to one', async () => {
+      const here = await ask(mac, 'POST', '/v1/chats', {
+        runId: randomUUID(),
+        agentKind: 'claude',
+        cwd: join(root, 'shelf'),
+        approvalMode: 'ask',
+        firstMessage: 'Weigh the parcels',
+      });
+      const own = await ask(server, 'POST', '/v1/chats', {
+        runId: randomUUID(),
+        agentKind: 'claude',
+        cwd: join(root, 'there'),
+        approvalMode: 'ask',
+      });
+      const runId = await start('Hello');
+      await settled(runId);
+
+      const listed = (await call(runId, 'list_threads', { limit: 50 })).text;
+      expect(listed).toContain(here.body.id);
+      expect(listed).not.toContain(own.body.id);
+      expect(listed).not.toContain(runId);
+
+      const told = await call(runId, 'message_thread', {
+        thread: here.body.id,
+        message: 'Weigh the red one twice',
+      });
+      expect(told.isError, told.text).toBe(false);
+      expect(rowsOf('mac', 'thread_messages', here.body.id)).toMatchObject([
+        { from_run_id: runId, text: 'Weigh the red one twice' },
+      ]);
+      await vi.waitFor(() =>
+        expect(JSON.stringify(itemsOf('server', runId))).toContain(
+          'Weigh the red one twice',
+        ),
+      );
+      await same(runId);
+
+      const refused = await call(runId, 'message_thread', {
+        thread: randomUUID(),
+        message: 'Anyone?',
+      });
+      expect(refused).toMatchObject({ isError: true });
+      expect(refused.text).toContain('NOT_FOUND');
+    });
+
+    it('works in the browser of this Mac', async () => {
+      const window = io(`http://${mac.info.host}:${mac.info.port}`, {
+        path: '/ws',
+        transports: ['websocket'],
+        auth: { token: mac.info.token },
+      });
+      const asked: { runId: string; op: unknown }[] = [];
+      window.on('browser_request', ({ id, runId, op }) => {
+        asked.push({ runId, op });
+        window.emit('browser_reply', {
+          id,
+          ok: true,
+          text: 'The shelf page',
+          tab: 't1',
+        });
+      });
+      await new Promise<void>((resolve) => {
+        window.on('connect', () => {
+          window.emit('browser_host');
+          resolve();
+        });
+      });
+      try {
+        const { status, body } = await ask(mac, 'POST', '/v1/chats', {
+          runId: randomUUID(),
+          agentKind: 'claude',
+          cwd: join(root, 'shelf'),
+          approval: 'auto',
+          location: LOCATION,
+        });
+        expect(status, JSON.stringify(body)).toBe(201);
+        const runId = String(body.id);
+        await say(runId, 'TOOL browser_open {"url":"http://localhost:4100/"}');
+        await settled(runId);
+        expect(asked).toEqual([
+          {
+            runId,
+            op: { kind: 'open', url: 'http://localhost:4100/' },
+          },
+        ]);
+        expect(JSON.stringify(itemsOf('server', runId))).toContain(
+          'The shelf page',
+        );
+      } finally {
+        window.close();
+      }
+    });
   });
 
   it('goes on in the thread a card’s lost start made there, and makes no second one', async () => {

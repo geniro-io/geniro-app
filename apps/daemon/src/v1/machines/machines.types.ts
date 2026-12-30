@@ -60,6 +60,51 @@ export type ChatAskOf<Kind extends ChatAsk['kind']> = Extract<
   { kind: Kind }
 >;
 
+/**
+ * What a chat needs of the Geniro it was started from, asked by the one it
+ * runs on: that Geniro's board, saved chats, other threads and browser.
+ */
+export const HomeAskSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('tool'),
+    name: z.string().min(1).max(200),
+    args: z.record(z.string(), z.unknown()),
+    memberId: z.string().min(1).max(200),
+    conversationId: z.string().max(200).nullable(),
+    caller: z.string().min(1).max(500),
+  }),
+  z.object({
+    kind: z.literal('threadMessage'),
+    toRunId: z.string().min(1).max(200),
+    text: askedText,
+    from: z.object({
+      target: z.enum(['chat', 'team']),
+      memberId: z.string().min(1).max(200),
+      conversationId: z.string().max(200).nullable(),
+      caller: z.string().min(1).max(500),
+    }),
+    member: z.string().max(500).nullable(),
+    replyCreditUntil: z.iso.datetime().nullable(),
+  }),
+  z.object({
+    kind: z.literal('browser'),
+    memberName: z.string().max(500),
+    op: z.looseObject({ kind: z.string() }),
+    allowedHosts: z.array(z.string()).nullable(),
+  }),
+]);
+export type HomeAsk = z.infer<typeof HomeAskSchema>;
+export type HomeAskOf<Kind extends HomeAsk['kind']> = Extract<
+  HomeAsk,
+  { kind: Kind }
+>;
+
+export const HomeReplySchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), value: z.unknown() }),
+  z.object({ ok: z.literal(false), code: z.string(), message: z.string() }),
+]);
+export type HomeReply = z.infer<typeof HomeReplySchema>;
+
 export const MACHINE_LOCATION_PREFIX = 'machine:';
 
 /** Whether chats can be started on a machine and followed now, as Electron main last saw it. */

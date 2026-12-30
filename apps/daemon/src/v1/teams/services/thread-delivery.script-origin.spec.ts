@@ -20,7 +20,10 @@ import type { ItemCallIndexService } from '../../agents/services/item-call-index
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
-import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import {
+  noHomeAsks,
+  noMachineActs,
+} from '../../machines/__tests__/no-machine-acts';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import type {
@@ -317,6 +320,7 @@ function harness(
     {} as ItemCallIndexService,
     { reserve: async () => 1 } as unknown as ItemSeqAllocator,
     noMachineActs(),
+    noHomeAsks(),
   );
   service.onModuleInit();
   return {

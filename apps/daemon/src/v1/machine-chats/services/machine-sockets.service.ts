@@ -7,8 +7,12 @@ import type {
   RunStatusEvent,
 } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { MachineSync } from '../../machine-sync/services/machine-sync.service';
-import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
+import {
+  type HomeReply,
+  MACHINE_EXCHANGE_FORMAT,
+} from '../../machines/machines.types';
 import {
   MachineClient,
   MachineRefusal,
@@ -20,6 +24,7 @@ import {
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { type AgentKind, isTerminalRunStatus } from '../../runs/runs.types';
 import { MachineFactsSchema } from '../machine-chats.types';
+import { HomeDoor } from './home-door.service';
 import { MachineCopiesService } from './machine-copies.service';
 
 /** Geniro there may be updated and back within the silence main allows, so nobody says it changed. */
@@ -51,6 +56,8 @@ export class MachineSocketsService {
     private readonly bus: AgentEventBus,
     private readonly copies: MachineCopiesService,
     private readonly kept: MachineSync,
+    private readonly door: HomeDoor,
+    private readonly profile: ProfileIdentityService,
   ) {}
 
   /** Opens and drops connections to match the machines there are and the chats on them. */
@@ -155,6 +162,9 @@ export class MachineSocketsService {
     });
     socket.on('connect', () => {
       void this.meet(link);
+      void this.profile
+        .ownId()
+        .then((home) => socket.emit('home_here', { home }));
       for (const runId of this.runs.on(link.id)) {
         if (this.watched.has(runId)) {
           socket.emit('join', { runId });
@@ -200,6 +210,15 @@ export class MachineSocketsService {
     socket.on('home_changed', ({ home }: { home: string }) => {
       void this.kept.changedThere(link.id, home);
     });
+    socket.on(
+      'home_ask',
+      (
+        asked: { runId?: unknown; ask?: unknown },
+        reply: (said: HomeReply) => void,
+      ) => {
+        void this.door.answer(link, asked).then(reply);
+      },
+    );
     socket.on('run_deleted', ({ runId }: { runId: string }) => {
       if (ofCopy(runId)) {
         void this.copies.catchUp(runId, true);

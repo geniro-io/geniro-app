@@ -25,7 +25,10 @@ import {
   THREAD_WAKE_PROMPT,
   THREAD_WAKES_PER_HOUR,
 } from '../../agents/utils/thread-message-text';
-import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import {
+  noHomeAsks,
+  noMachineActs,
+} from '../../machines/__tests__/no-machine-acts';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import type {
@@ -324,6 +327,7 @@ function harness(
     {} as ItemCallIndexService,
     { reserve: async () => 1 } as unknown as ItemSeqAllocator,
     noMachineActs(),
+    noHomeAsks(),
     opts.ownRuns === undefined
       ? undefined
       : ({

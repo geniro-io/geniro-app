@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   REMOTE_CSRF_HEADER,
   REMOTE_ROUTE_PAIR,
   REMOTE_ROUTE_SESSION,
 } from '../../shared/remote';
+import { clockOf, setTwelveHourClock } from '../clock';
 import {
+  answerSameDevice,
   isRemoteRuntime,
   macAnswers,
   readPairing,
   readSession,
-  submitPairingCode,
+  submitPairing,
 } from './remote-session';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -116,7 +118,7 @@ describe('readSession', () => {
   });
 });
 
-describe('submitPairingCode', () => {
+describe('submitPairing', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -124,10 +126,13 @@ describe('submitPairingCode', () => {
   it('posts the code with the CSRF header and reports success', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue(jsonResponse(200, { ok: true }));
+      .mockResolvedValue(jsonResponse(200, { paired: true, similar: [] }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(submitPairingCode('123456')).resolves.toEqual({ ok: true });
+    await expect(submitPairing({ code: '123456' })).resolves.toEqual({
+      ok: true,
+      similar: [],
+    });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(REMOTE_ROUTE_PAIR);
@@ -137,6 +142,24 @@ describe('submitPairingCode', () => {
       (init.headers as Record<string, string>)[REMOTE_CSRF_HEADER],
     ).toBeDefined();
     expect(init.body).toBe(JSON.stringify({ code: '123456' }));
+  });
+
+  it('reads times by the Mac’s clock from then on', async () => {
+    onTestFinished(() => setTwelveHourClock(false));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(200, {
+          similar: [],
+          twelveHourClock: true,
+          timeZone: 'Asia/Tbilisi',
+        }),
+      ),
+    );
+    await expect(submitPairing({ key: 'scanned' })).resolves.toMatchObject({
+      timeZone: 'Asia/Tbilisi',
+    });
+    expect(clockOf(new Date(2026, 0, 1, 18, 21))).toBe('6:21 PM');
   });
 
   it('surfaces the server’s own refusal wording for an incorrect code, never inventing one', async () => {
@@ -153,7 +176,7 @@ describe('submitPairingCode', () => {
       ),
     );
 
-    await expect(submitPairingCode('000000')).resolves.toEqual({
+    await expect(submitPairing({ code: '000000' })).resolves.toEqual({
       ok: false,
       message: 'Incorrect code.',
     });
@@ -170,7 +193,7 @@ describe('submitPairingCode', () => {
       ),
     );
 
-    await expect(submitPairingCode('000000')).resolves.toEqual({
+    await expect(submitPairing({ code: '000000' })).resolves.toEqual({
       ok: false,
       message: 'Too many attempts — try again later.',
       retryAfterMs: 240_000,
@@ -183,7 +206,7 @@ describe('submitPairingCode', () => {
       vi.fn().mockRejectedValue(new Error('network down')),
     );
 
-    const result = await submitPairingCode('123456');
+    const result = await submitPairing({ code: '123456' });
     expect(result.ok).toBe(false);
     expect((result as { message: string }).message.length).toBeGreaterThan(0);
   });
@@ -191,9 +214,55 @@ describe('submitPairingCode', () => {
   it('falls back to a transport message when the refusal body has no message', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(500, {})));
 
-    const result = await submitPairingCode('123456');
+    const result = await submitPairing({ code: '123456' });
     expect(result.ok).toBe(false);
     expect((result as { message: string }).message.length).toBeGreaterThan(0);
+  });
+});
+
+describe('a Mac that stops answering while a phone pairs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['the key', () => submitPairing({ key: 'scanned' })],
+    ['which device this is', () => answerSameDevice('one')],
+  ])('is not waited for without end: %s', async (_name, ask) => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('timed out', 'TimeoutError')),
+            );
+          }),
+      ),
+    );
+
+    const answer = ask();
+    deadline.abort();
+
+    expect((await answer).ok).toBe(false);
+  });
+
+  it.each([
+    [409, true],
+    [500, false],
+  ])('after a %s, picking is over: %s', async (status, final) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonResponse(status, { message: 'No.' })),
+    );
+    expect(await answerSameDevice('one')).toEqual({
+      ok: false,
+      final,
+      message: 'No.',
+    });
   });
 });
 

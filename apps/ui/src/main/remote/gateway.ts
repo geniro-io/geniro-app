@@ -8,9 +8,11 @@ import { pipeline } from 'node:stream/promises';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import {
+  type PairingRefusal,
   REMOTE_ROUTE_BRIDGE,
   REMOTE_ROUTE_EVENTS,
   REMOTE_ROUTE_PAIR,
+  REMOTE_ROUTE_PAIR_DEVICE,
   REMOTE_ROUTE_PREFIX,
   REMOTE_ROUTE_SESSION,
   REMOTE_SESSION_COOKIE,
@@ -37,8 +39,8 @@ import {
   proxyUpgrade,
   responseTimeoutFor,
 } from './daemon-proxy';
-import type { DeviceRegistry } from './device-registry';
-import { isAllowedHost } from './host-guard';
+import type { DeviceRegistry, SignInAddress } from './device-registry';
+import { hostnameOf, isAllowedHost } from './host-guard';
 import { buildRemoteLinks, readBonjourName } from './net-links';
 import type { Pairing } from './pairing';
 import { REMOTE_PREFERRED_PORT } from './remote.types';
@@ -49,6 +51,7 @@ import {
   readJsonBody,
   type RouteRequest,
   type RouteResult,
+  type SignedIn,
 } from './remote-routes';
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -156,8 +159,18 @@ export interface GatewayOptions {
    * is exactly as narrow as it was before this existed.
    */
   extraAllowedHosts?: () => readonly string[];
+  /**
+   * The exact public host open now, or null. {@link extraAllowedHosts} admits
+   * the provider's whole zone, so that a page is served; a device signs in on
+   * this one name alone.
+   */
+  publicHost?: () => string | null;
   /** What the event streams of paired devices are told; defaults to a fresh one. */
   events?: RemoteEvents;
+  /** Whether this Mac's clock reads 12 hours. */
+  twelveHourClock?: () => boolean;
+  /** Told of a request the gateway could not finish, and of a use it could not write down. */
+  onError?: (message: string, error: unknown) => void;
 }
 
 /**
@@ -198,6 +211,8 @@ export class RemoteGateway {
       deviceRegistry: options.deviceRegistry,
       ipcRegistry: options.ipcRegistry,
       events: this.events,
+      twelveHourClock: options.twelveHourClock ?? (() => false),
+      disconnectDevice: (deviceId) => this.disconnectDevice(deviceId),
     });
   }
 
@@ -305,12 +320,31 @@ export class RemoteGateway {
       hostUrl: links.hostUrl,
       addressUrl: links.addressUrl,
       pairingCode: listening ? this.options.pairing.currentCode() : null,
+      pairingKey: listening ? this.options.pairing.currentKey() : null,
       pairingCodeExpiresAt: listening
         ? isoOrNull(this.options.pairing.codeExpiresAt())
         : null,
-      devices: this.options.deviceRegistry.list(),
+      devices: this.devices(),
       unavailableReason: listening ? null : 'not listening',
     };
+  }
+
+  /** The paired devices, one with a connection open now counted as used now. */
+  private devices(): RemoteDevice[] {
+    const connected = this.events.devices();
+    for (const { deviceId } of this.upgrades.values()) {
+      connected.add(deviceId);
+    }
+    const now = new Date().toISOString();
+    return this.options.deviceRegistry
+      .list()
+      .map((device) =>
+        connected.has(device.id) ? { ...device, lastSeenAt: now } : device,
+      );
+  }
+
+  private failed(message: string, error: unknown): void {
+    (this.options.onError ?? console.error)(message, error);
   }
 
   private listen(server: Server, preferredPort: number): Promise<void> {
@@ -355,7 +389,7 @@ export class RemoteGateway {
     return {
       port,
       allowedHostNames: [
-        ...(this.options.allowedHostNames ?? [hostname()]),
+        ...this.homeHostNames(),
         ...(this.options.extraAllowedHosts?.() ?? []),
       ],
     };
@@ -381,7 +415,17 @@ export class RemoteGateway {
       res.end('bad request');
       return;
     }
-    void this.route(req, res, url);
+    void this.route(req, res, url).catch((error: unknown) => {
+      this.failed('a phone’s request failed', error);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      const refusal: PairingRefusal = {
+        message: 'Your Mac could not save that. Try again.',
+      };
+      this.writeResult(res, { status: 500, body: refusal });
+    });
   }
 
   private handleUpgrade(
@@ -425,11 +469,17 @@ export class RemoteGateway {
       socket.destroy();
       return;
     }
-    const device = this.pairedDevice(req);
-    if (!device) {
+    let signedIn: SignedIn | null = null;
+    try {
+      signedIn = this.signedIn(req);
+    } catch (error) {
+      this.failed('a phone’s connection failed', error);
+    }
+    if (signedIn === null) {
       socket.destroy();
       return;
     }
+    const { device, token } = signedIn;
     const handle = this.options.daemonHandle();
     if (!handle) {
       socket.destroy();
@@ -440,24 +490,58 @@ export class RemoteGateway {
     // device id. The pair's own teardown destroys this socket on every path,
     // so its `close` is the one place the record can be retired.
     this.upgrades.set(socket, { deviceId: device.id, upgrade });
-    socket.once('close', () => this.upgrades.delete(socket));
+    socket.once('close', () => {
+      this.upgrades.delete(socket);
+      this.touch(token);
+    });
   }
 
   /**
-   * The paired device this request's cookie names, or `null`.
+   * The paired device this request comes from, or `null`.
    *
-   * THE authorization question, asked at one seam and on every surface.
-   * It used to be asked inside `createRemoteRoutes` alone, which guarded the
-   * bridge and the event stream and left the two that actually matter — the
-   * daemon proxy and the `/ws` upgrade — open to anyone on the network, with
-   * the daemon's own bearer token injected on their behalf.
+   * THE authorization question, asked here alone for every surface: the
+   * gateway's own routes, the daemon proxy and the `/ws` upgrade. Whatever it
+   * lets in counts as the device being used.
    */
-  private pairedDevice(req: IncomingMessage): RemoteDevice | null {
+  private signedIn(req: IncomingMessage): SignedIn | null {
     const token = parseCookies(req.headers.cookie)[REMOTE_SESSION_COOKIE];
-    if (token === undefined || token === '') {
+    const address = this.signInAddress(req);
+    if (token === undefined || token === '' || address === null) {
       return null;
     }
-    return this.options.deviceRegistry.findByToken(token);
+    const device = this.options.deviceRegistry.signedIn(token, address);
+    if (device === null) {
+      return null;
+    }
+    this.touch(token);
+    return { device, token };
+  }
+
+  /** Writes down that a device is in use; one that cannot be is let in all the same. */
+  private touch(token: string): void {
+    try {
+      this.options.deviceRegistry.touch(token);
+    } catch (error) {
+      this.failed('a phone’s last use was not saved', error);
+    }
+  }
+
+  /** Where the request came to, or null for a public name that is not the link open now. */
+  private signInAddress(req: IncomingMessage): SignInAddress | null {
+    const host = hostnameOf(req.headers.host);
+    const port = this.port();
+    if (host === null || port === null) {
+      return null;
+    }
+    const allowedHostNames = this.homeHostNames();
+    if (isAllowedHost(req.headers.host, { port, allowedHostNames })) {
+      return { host, home: true };
+    }
+    return host === this.options.publicHost?.() ? { host, home: false } : null;
+  }
+
+  private homeHostNames(): readonly string[] {
+    return this.options.allowedHostNames ?? [hostname()];
   }
 
   /**
@@ -555,7 +639,7 @@ export class RemoteGateway {
       // published page's own audio or video (`isArtifactMediaRequest`) and a
       // plugin's page (`isPluginPageRequest`), reach the daemon without the
       // token and are gated by the page's own key there.
-      const paired = this.pairedDevice(req) !== null;
+      const paired = this.signedIn(req) !== null;
       if (
         !paired &&
         !isArtifactMediaRequest(req.method, url) &&
@@ -598,6 +682,10 @@ export class RemoteGateway {
       this.writeResult(res, this.routes.pair(routeReq));
       return;
     }
+    if (url.pathname === REMOTE_ROUTE_PAIR_DEVICE && req.method === 'POST') {
+      this.writeResult(res, this.routes.sameDevice(routeReq));
+      return;
+    }
     if (url.pathname === REMOTE_ROUTE_BRIDGE && req.method === 'POST') {
       const { answer, runLeft } = await answerRemotely(() =>
         this.routes.bridge(routeReq),
@@ -607,6 +695,10 @@ export class RemoteGateway {
       return;
     }
     if (url.pathname === REMOTE_ROUTE_EVENTS && req.method === 'GET') {
+      const { signedIn } = routeReq;
+      if (signedIn !== null) {
+        res.once('close', () => this.touch(signedIn.token));
+      }
       this.routes.events(routeReq, res);
       return;
     }
@@ -622,7 +714,8 @@ export class RemoteGateway {
     const userAgent = req.headers['user-agent'];
     return {
       headers: req.headers,
-      cookies: parseCookies(req.headers.cookie),
+      signedIn: this.signedIn(req),
+      address: this.signInAddress(req),
       remoteAddress: req.socket.remoteAddress ?? 'unknown',
       userAgent: typeof userAgent === 'string' ? userAgent : undefined,
       body,

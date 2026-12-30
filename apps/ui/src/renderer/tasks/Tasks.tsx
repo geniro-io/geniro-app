@@ -108,7 +108,7 @@ import { openEpicsOf } from './open-epics';
 import type { ProjectFact } from './project-fact';
 import { RunTaskDialog } from './run-task-dialog';
 import { blockerName, unfinishedBlockers } from './task-blockers';
-import { TASK_POPUP_KEY, TaskDetail } from './task-detail';
+import { TaskDetail } from './task-detail';
 import type { TaskFieldsContext } from './task-fields';
 import { TaskFilter } from './task-filter';
 import {
@@ -119,6 +119,7 @@ import {
   TaskListSkeleton,
 } from './task-groups';
 import { taskIdentifier } from './task-identifier';
+import { TaskMissing } from './task-missing';
 import type { CardFacts, CardProject } from './task-parts';
 import { movable } from './task-row';
 import { isClosed } from './task-status';
@@ -147,6 +148,9 @@ const NEW_TASK_PROJECT_KEY = 'geniro:tasks:new-project';
 
 const BUILT_IN_VIEWS: readonly string[] = [ALL_VIEW, ACTIVE_VIEW, BACKLOG_VIEW];
 
+/** Whether a task opens in a popup instead of as a page, as Display says. */
+const TASK_POPUP_KEY = 'geniro:task-detail:popup';
+
 /** Said once per device to whoever had tasks before every task had a type. */
 const TYPES_NOTICE_KEY = 'geniro:board:types-notice';
 
@@ -156,6 +160,20 @@ export interface BoardRequest {
   taskId?: string;
   /** The initiative whose page the card stood over. */
   within?: string | null;
+}
+
+/** The card the address names: the one shown, or the one being looked for. */
+export interface TaskAddress {
+  page: 'tasks' | 'initiatives';
+  projectId: string;
+  taskId: string;
+}
+
+/** A card another page asked for, until it is found or known to be gone. */
+interface SoughtCard {
+  projectId: string;
+  taskId: string;
+  within: string | null;
 }
 
 /** The card a page of its own shows. */
@@ -195,6 +213,7 @@ export function Tasks({
   onOpenProjectPage,
   onCardShown,
   onCardLink,
+  onAddressChange,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -218,6 +237,8 @@ export function Tasks({
   onCardShown?: (card: ShownCard | null) => void;
   /** A link on one card's page is about to open another card. */
   onCardLink?: (taskId: string) => void;
+  /** Which card the address names; null while the list is on show. */
+  onAddressChange?: (address: TaskAddress | null) => void;
 }): React.JSX.Element {
   const [apis, setApis] = useState<DaemonApis | null>(null);
   useEffect(() => {
@@ -232,7 +253,11 @@ export function Tasks({
   );
   const board = useBoard(apis, client);
   const phone = useNarrowViewport();
-  const [opensInPopup] = usePersistedFlag(TASK_POPUP_KEY, false);
+  const [prefersPopup, setPrefersPopup] = usePersistedFlag(
+    TASK_POPUP_KEY,
+    false,
+  );
+  const opensInPopup = prefersPopup && !phone;
   const { projects } = board;
   const picked = pickedAmong(projects, chosenProjectId);
   const pickedId = picked?.id ?? null;
@@ -330,12 +355,18 @@ export function Tasks({
       setOpenEpicId(null);
     }
   }, [page]);
-  useBoardRequest({
+  const { sought, missing, forgetSought } = useBoardRequest({
+    page,
     request: projectRequest,
     cards,
-    loading: board.loading || !board.projectsLoaded,
+    loading:
+      board.loading || !board.projectsLoaded || board.tasksError !== null,
     onRefresh: board.refreshTasks,
     onHandled: onProjectRequestHandled,
+    onMissing: () => {
+      setOpenTaskId(null);
+      setOpenEpicId(null);
+    },
     onOpenProject: (projectId) => {
       onChooseProject(projectId);
       setViewId(ACTIVE_VIEW);
@@ -344,7 +375,11 @@ export function Tasks({
       setOpenEpicId(null);
     },
     onOpenCard: (cardId, within) => {
-      setOpenEpicId(within);
+      const parent =
+        page === 'initiatives'
+          ? (cards.find((card) => card.id === cardId)?.parent?.id ?? null)
+          : null;
+      setOpenEpicId(within ?? parent);
       openTask(cardId);
     },
   });
@@ -729,18 +764,22 @@ export function Tasks({
   const closeTask = useLatestCallback((): void => {
     const id = openTaskId;
     setOpenTaskId(null);
+    forgetSought();
     if (id !== null) {
       focusRow(id);
     }
-  }, [openTaskId, focusRow]);
-  const taskCameFrom = useWayBack('tasks', openTaskId);
+  }, [openTaskId, focusRow, forgetSought]);
+  const taskCameFrom = useWayBack(
+    'tasks',
+    openTaskId ?? missing?.taskId ?? null,
+  );
   const epicCameFrom = useWayBack('tasks', openEpicId);
   const listWayBack = useWayBack('tasks', pickedId);
   const backFromTask = (): void => {
     closeTask();
     taskCameFrom?.go();
   };
-  const cardCoversBoard = phone && openTaskRow !== null;
+  const cardCoversBoard = phone && (openTaskRow !== null || missing !== null);
   const closeCardForPhone = usePhoneBackEntry(
     'board-card',
     active && cardCoversBoard,
@@ -812,8 +851,31 @@ export function Tasks({
     } else {
       setOpenTaskId(null);
       setOpenEpicId(null);
+      forgetSought();
     }
   });
+
+  const shownAddress =
+    sought ??
+    missing ??
+    (shownRow === null
+      ? null
+      : { projectId: shownRow.projectId, taskId: shownRow.id });
+  const reportAddress = useLatestCallback(
+    (address: TaskAddress | null) => onAddressChange?.(address),
+    [],
+  );
+  useEffect(() => {
+    reportAddress(
+      shownAddress === null
+        ? null
+        : {
+            page,
+            projectId: shownAddress.projectId,
+            taskId: shownAddress.taskId,
+          },
+    );
+  }, [page, shownAddress?.projectId, shownAddress?.taskId, reportAddress]);
 
   const startDetailsOf = (taskId: string): string | null => {
     const blocked = blockedById.get(taskId);
@@ -841,7 +903,8 @@ export function Tasks({
     [],
   );
 
-  const cardCovers = openTaskRow !== null && !opensInPopup;
+  const cardCovers =
+    missing !== null || (openTaskRow !== null && !opensInPopup);
   const listHidden = !phone && (cardCovers || epicRow !== null);
   const { scroller, keepPlace } = useScrollPerPage(
     page,
@@ -891,6 +954,8 @@ export function Tasks({
       onDisplay={setDisplay}
       listOnly={phone}
       allProjects={picked === null}
+      popup={prefersPopup}
+      onPopup={setPrefersPopup}
       onOpenInstructions={openInstructions}
     />
   );
@@ -1129,10 +1194,20 @@ export function Tasks({
   const runTask = work.find((row) => row.id === runTaskId) ?? null;
   const runProject = projectById.get(runTask?.projectId ?? '') ?? null;
   const card =
-    openTaskRow === null ? null : (
+    missing !== null ? (
+      <TaskMissing
+        what={showsEpics ? 'initiative' : 'task'}
+        list={pageName}
+        cameFrom={taskCameFrom}
+        active={active}
+        phone={phone}
+        onClose={closeCard}
+      />
+    ) : openTaskRow === null ? null : (
       <NamesAroundContext value={namesAroundTask}>
         <TaskDetail
           key={openTaskRow.id}
+          popup={opensInPopup}
           active={active}
           task={openTaskRow}
           place={place}
@@ -1607,43 +1682,68 @@ function useScrollPerPage(
   };
 }
 
-/** Opens what another page asked for: a project's list, or one card once it was read, whatever the list shows. */
+/** The card a request names; null for a request for a project's list. */
+function soughtBy(request: BoardRequest | null): SoughtCard | null {
+  return request?.taskId === undefined
+    ? null
+    : {
+        projectId: request.projectId,
+        taskId: request.taskId,
+        within: request.within ?? null,
+      };
+}
+
+/** Opens what another page or an address asked for: a project's list, or one card once it was read, whatever the list shows. */
 function useBoardRequest({
+  page,
   request,
   cards,
   loading,
   onRefresh,
   onHandled,
+  onMissing,
   onOpenProject,
   onOpenCard,
 }: {
+  page: 'tasks' | 'initiatives';
   request: BoardRequest | null;
   cards: readonly TaskDto[];
   loading: boolean;
   onRefresh: () => void;
   onHandled: (() => void) | undefined;
+  onMissing: () => void;
   onOpenProject: (projectId: string) => void;
   onOpenCard: (cardId: string, within: string | null) => void;
-}): void {
-  const [wanted, setWanted] = useState<{
-    taskId: string;
-    within: string | null;
-  } | null>(null);
+}): {
+  sought: SoughtCard | null;
+  /** The card asked for that the board does not have. */
+  missing: SoughtCard | null;
+  forgetSought: () => void;
+} {
+  // Seeded so the address never reads as a list while a reload's card is sought.
+  const [wanted, setWanted] = useState<SoughtCard | null>(() =>
+    soughtBy(request),
+  );
+  const [missing, setMissing] = useState<SoughtCard | null>(null);
   const reread = useRef(false);
   const openProject = useLatestCallback(onOpenProject, []);
   const openCard = useLatestCallback(onOpenCard, []);
   const refresh = useLatestCallback(onRefresh, []);
   const handled = useLatestCallback(() => onHandled?.(), []);
+  const reportMissing = useLatestCallback(onMissing, []);
+  useEffect(() => {
+    setMissing(null);
+  }, [page]);
   useEffect(() => {
     if (request === null) {
       return;
     }
-    if (request.taskId === undefined) {
-      setWanted(null);
+    const next = soughtBy(request);
+    reread.current = false;
+    setMissing(null);
+    setWanted(next);
+    if (next === null) {
       openProject(request.projectId);
-    } else {
-      reread.current = false;
-      setWanted({ taskId: request.taskId, within: request.within ?? null });
     }
     handled();
   }, [request, openProject, handled]);
@@ -1657,12 +1757,19 @@ function useBoardRequest({
     } else if (!loading) {
       if (reread.current) {
         setWanted(null);
+        setMissing(wanted);
+        reportMissing();
       } else {
         reread.current = true;
         refresh();
       }
     }
-  }, [wanted, loading, cards, openCard, refresh]);
+  }, [wanted, loading, cards, openCard, refresh, reportMissing]);
+  const forgetSought = useLatestCallback((): void => {
+    setWanted(null);
+    setMissing(null);
+  }, []);
+  return { sought: wanted, missing, forgetSought };
 }
 
 /** Which types and labels carry instructions, and in which project; null for every one. */

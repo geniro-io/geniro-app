@@ -1,4 +1,4 @@
-import { Folder, Undo2, UsersRound as TeamIcon } from 'lucide-react';
+import { Folder, Undo2, UserRound, UsersRound as TeamIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import type {
@@ -533,7 +533,13 @@ export function AgentPicker({
             chosen === null && 'text-attention',
             chipClassName,
           )}>
-          {teamAsIcon ? <TeamIcon aria-hidden /> : chosen?.face}
+          {teamAsIcon ? (
+            <TeamIcon aria-hidden />
+          ) : chosen === null ? (
+            <UserRound aria-hidden />
+          ) : (
+            chosen.face
+          )}
           <span className="min-w-0 truncate">
             {chosen?.name ?? (narrow ? 'Choose agent' : 'Choose an agent')}
           </span>

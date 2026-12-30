@@ -1,0 +1,8 @@
+### Improved
+
+- **Task board:** a task opens as its own page again; **Open in a popup** is now a switch under **Display**, off until you turn it on
+- **Task board:** every task has its own address, so a reload keeps it open, a link to it in a chat opens it, and a deleted one says it is gone instead of showing the list
+
+### Fixed
+
+- **Task board:** the **Choose an agent** row on a task shows its icon and lines up with the rows beside it

@@ -3124,11 +3124,114 @@ describe('App — a task and its chat', () => {
       container.querySelector<HTMLElement>(`[aria-label="Back to ${to}"]`);
     await pressOn(back('the task'));
     await waitUntil(() => page() !== null);
-    expect(location.hash).toBe('#/tasks');
+    expect(location.hash).toBe('#/tasks/p1/t1');
 
     await pressOn(back('Tasks'));
     expect(page()).toBeNull();
     expect(container.querySelector('[data-task-id="t1"]')).not.toBeNull();
+  });
+});
+
+describe('App — a task’s own address', () => {
+  const answers: Record<string, unknown> = {
+    '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+    '/v1/tasks/reconcile': [aTask()],
+  };
+
+  async function boot(address: string): Promise<void> {
+    stubMatchMedia(false);
+    history.replaceState(null, '', address);
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = answers[new URL(url).pathname];
+        return body === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(body);
+      }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+  }
+
+  const page = (): Element | null =>
+    container.querySelector('section[data-slot="task-detail"]');
+  const row = (): HTMLElement | null =>
+    container.querySelector('[data-task-id="t1"]');
+  const back = (): HTMLElement =>
+    page()!.querySelector<HTMLElement>('header button')!;
+
+  it('writes the open task into the address, and takes it out as the page is left', async () => {
+    await boot('#/tasks');
+    await waitUntil(() => row() !== null);
+    await act(async () => row()!.click());
+    await flush();
+
+    expect(location.hash).toBe('#/tasks/p1/t1');
+    await act(async () => back().click());
+    await flush();
+
+    expect(page()).toBeNull();
+    expect(location.hash).toBe('#/tasks');
+  });
+
+  it('opens the task named by the address it starts at, as a reload does', async () => {
+    await boot('#/tasks/p1/t1');
+    await waitUntil(() => page() !== null);
+
+    expect(location.hash).toBe('#/tasks/p1/t1');
+  });
+
+  it('opens a task a link names, and the way back leads to where the link was pressed', async () => {
+    await boot('#/chats');
+    await act(async () => {
+      location.hash = '#/tasks/p1/t1';
+    });
+    await flush();
+    await waitUntil(() => page() !== null);
+
+    await act(async () =>
+      container
+        .querySelector<HTMLElement>('[aria-label="Back to Chats"]')!
+        .click(),
+    );
+    await flush();
+
+    expect(location.hash).toContain('#/chats');
+  });
+
+  it('keeps reading a project’s link as the list of that project', async () => {
+    await boot('#/tasks/p1');
+    await waitUntil(() => row() !== null);
+
+    expect(page()).toBeNull();
+    expect(location.hash).toBe('#/tasks');
+  });
+
+  it('says a task that is not there is gone, and leads back to the list', async () => {
+    await boot('#/tasks/p1/nowhere');
+    const gone = (): Element | null =>
+      container.querySelector('[data-slot="task-missing"]');
+    await waitUntil(() => gone() !== null);
+
+    expect(gone()!.textContent).toContain('This task no longer exists');
+    expect(location.hash).toBe('#/tasks/p1/nowhere');
+    await act(async () =>
+      gone()!.querySelector<HTMLElement>('header button')!.click(),
+    );
+    await flush();
+
+    expect(gone()).toBeNull();
+    expect(row()).not.toBeNull();
+    expect(location.hash).toBe('#/tasks');
   });
 });
 
@@ -3196,7 +3299,7 @@ describe('App — a dialog on a phone', () => {
     await flush();
 
     expect(dialog()).toBeNull();
-    expect(location.hash).toBe('#/tasks');
+    expect(location.hash).toBe('#/tasks/p1/t1');
     expect(named('Run task')).toBeDefined();
   });
 
@@ -3280,7 +3383,7 @@ describe('App — a dialog on a phone', () => {
       watch.disconnect();
 
       expect(tabs).not.toContain('chats');
-      expect(location.hash).toBe('#/tasks');
+      expect(location.hash).toBe('#/tasks/p1/t1');
       expect(
         named('Deleting…')?.closest('[role="dialog"]')?.textContent,
       ).toContain('Delete this task?');

@@ -460,6 +460,11 @@ const epicRow = (el: HTMLElement, title: string): HTMLElement =>
 const openDisplay = (el: HTMLElement): Promise<void> =>
   press(el.querySelector<HTMLElement>('[data-slot="display-button"]')!);
 
+const popupSwitch = (): HTMLElement =>
+  [...document.body.querySelectorAll('label')]
+    .find((node) => node.textContent === 'Open in a popup')!
+    .parentElement!.querySelector<HTMLElement>('[role="switch"]')!;
+
 const listed = (el: HTMLElement): (string | undefined)[] =>
   [...el.querySelectorAll<HTMLElement>('[data-task-id]')].map(
     (node) => node.dataset['taskId'],
@@ -677,10 +682,31 @@ describe('a project’s board', () => {
     const boardShown = (): boolean => cardNode(el).closest('[hidden]') === null;
     await press(cardNode(el));
     expect(boardShown()).toBe(false);
+    await backToList(el);
 
-    await pressButton('More actions', cardPage(el)!);
-    await pickRow('Open in a popup');
+    await openDisplay(el);
+    await press(popupSwitch());
+    await press(cardNode(el));
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(boardShown()).toBe(true);
+  });
+
+  it('opens a task as a page whatever was chosen before the switch moved to Display, and remembers the choice made there', async () => {
+    localStorage.setItem('geniro:task-detail:dialog', '1');
+    const dialog = (): Element | null =>
+      document.body.querySelector('[role="dialog"]');
+    const first = await board();
+    await press(cardNode(first));
+    expect(cardPage(first)).not.toBeNull();
+    expect(dialog()).toBeNull();
+    await backToList(first);
+
+    await openDisplay(first);
+    await press(popupSwitch());
+
+    const again = await board();
+    await press(cardNode(again));
+    expect(dialog()).not.toBeNull();
   });
 
   it('leads from a card whose thread asks something to that thread', async () => {
@@ -1435,13 +1461,53 @@ describe('a card another screen asks the board to open', () => {
     expect(buttonNamed('Plan it', el)).toBeDefined();
   });
 
-  it('opens nothing when the board loads without it', async () => {
+  it('says it is gone when the board loads without it, and goes back to the list', async () => {
+    const onAddressChange = vi.fn();
     const el = await board({
       projectRequest: { projectId: 'p1', taskId: 'gone' },
+      onAddressChange,
+    });
+    const gone = (): Element | null =>
+      el.querySelector('[data-slot="task-missing"]');
+
+    expect(gone()?.textContent).toContain('This task no longer exists');
+    expect(cardPage(el)).toBeNull();
+    expect(onAddressChange).toHaveBeenLastCalledWith({
+      page: 'tasks',
+      projectId: 'p1',
+      taskId: 'gone',
     });
 
-    expect(cardNode(el)).not.toBeNull();
+    await press(gone()!.querySelector<HTMLElement>('header button')!);
+    expect(gone()).toBeNull();
+    expect(cardNode(el).closest('[hidden]')).toBeNull();
+    expect(onAddressChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('does not call a task gone while the board could not be read', async () => {
+    mocks.reconcileTasks.mockRejectedValue(new Error('daemon away'));
+    const el = await board({
+      projectRequest: { projectId: 'p1', taskId: 't1' },
+    });
+
+    expect(el.querySelector('[data-slot="task-missing"]')).toBeNull();
+  });
+
+  it('brings an initiative’s task back over its initiative when a page of initiatives asks for it', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ parent: { id: 'e1', number: null, title: 'Guest payments' } }),
+      epicCard(EpicPhase.Draft),
+    ]);
+    const el = await board();
+    await turnTo('initiatives');
+    await ask({ projectId: 'p1', taskId: 't1' });
+    expect(cardPage(el)).not.toBeNull();
+
+    await backToList(el);
+
     expect(cardPage(el)).toBeNull();
+    expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e1' });
+    expect(buttonNamed('Plan it', el)).toBeDefined();
   });
 });
 
@@ -2368,6 +2434,29 @@ describe('on a phone', () => {
       epicId: 'e1',
       revision: 3,
     });
+  });
+
+  it('offers no popup and opens a task as a page, whatever was chosen on a Mac', async () => {
+    localStorage.setItem('geniro:task-detail:popup', '1');
+    const el = await board();
+    await openDisplay(el);
+    expect(document.body.textContent).not.toContain('Open in a popup');
+    await afterPopstate(() => history.back());
+
+    await press(cardNode(el));
+    expect(cardPage(el)!.dataset['slot']).toBe('side-sheet');
+  });
+
+  it('closes the page of a task that is gone on the platform’s Back', async () => {
+    const el = await board({
+      projectRequest: { projectId: 'p1', taskId: 'gone' },
+    });
+    expect(el.querySelector('[data-slot="task-missing"]')).not.toBeNull();
+
+    await afterPopstate(() => history.back());
+
+    expect(el.querySelector('[data-slot="task-missing"]')).toBeNull();
+    expect(cardNode(el)).not.toBeNull();
   });
 
   it('closes the open card onto the board on the platform’s Back', async () => {

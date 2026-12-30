@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
+import './last-input';
+
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { compiledStyles } from '../../__tests__/compiled-styles';
-
-import './last-input';
 
 const RING_CLASSES = [
   'focus-outline',

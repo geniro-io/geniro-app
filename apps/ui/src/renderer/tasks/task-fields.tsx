@@ -49,6 +49,7 @@ import {
   PRIORITY_ORDER,
   priorityMeta,
 } from './task-priority';
+import { SideIcon } from './task-side-parts';
 import { TASK_STATUS_META, taskStatusMeta } from './task-status';
 import {
   NEVER_ASKS,
@@ -536,7 +537,13 @@ export function AgentPicker({
           {teamAsIcon ? (
             <TeamIcon aria-hidden />
           ) : chosen === null ? (
-            <UserRound aria-hidden />
+            narrow ? (
+              <UserRound aria-hidden />
+            ) : (
+              <SideIcon>
+                <UserRound className="size-[14px]" />
+              </SideIcon>
+            )
           ) : (
             chosen.face
           )}

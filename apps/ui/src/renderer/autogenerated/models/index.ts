@@ -25487,6 +25487,31 @@ export type RunProcessLinkEnum = typeof RunProcessLinkEnum[keyof typeof RunProce
 /**
  * 
  * @export
+ * @interface RunProcessPlace
+ */
+export interface RunProcessPlace {
+    /**
+     * 
+     * @type {number}
+     * @memberof RunProcessPlace
+     */
+    pid: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunProcessPlace
+     */
+    folder: string | null;
+    /**
+     * the TCP ports it listens on
+     * @type {Array<number>}
+     * @memberof RunProcessPlace
+     */
+    ports: Array<number>;
+}
+/**
+ * 
+ * @export
  * @interface RunProcessTree
  */
 export interface RunProcessTree {
@@ -25578,6 +25603,18 @@ export interface RunProcessesDto {
      */
     monitors: Array<RunMonitor>;
     /**
+     * what archiving the run does to `detached`: `ended` stops them all; `kept` leaves them running, since more matched than one run can own; `unread` means they could not be read, so `detached` may miss some
+     * @type {string}
+     * @memberof RunProcessesDto
+     */
+    onArchive: RunProcessesDtoOnArchiveEnum;
+    /**
+     * where each process listed runs, for a `fresh` reading alone; a process that could not be read is left out
+     * @type {Array<RunProcessPlace>}
+     * @memberof RunProcessesDto
+     */
+    places: Array<RunProcessPlace>;
+    /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}
      * @memberof RunProcessesDto
@@ -25602,6 +25639,18 @@ export interface RunProcessesDto {
      */
     unavailableReason: string | null;
 }
+
+
+/**
+ * @export
+ */
+export const RunProcessesDtoOnArchiveEnum = {
+    Ended: 'ended',
+    Kept: 'kept',
+    Unread: 'unread'
+} as const;
+export type RunProcessesDtoOnArchiveEnum = typeof RunProcessesDtoOnArchiveEnum[keyof typeof RunProcessesDtoOnArchiveEnum];
+
 /**
  * 
  * @export

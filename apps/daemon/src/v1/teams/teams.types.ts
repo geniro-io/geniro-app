@@ -1143,7 +1143,7 @@ export const TeamProposalOverlaySchema = z.object({
   overlay: TeamChangesSchema,
   /** The hash of the based team's own file when the card was raised; null = the project had none. */
   baseHash: z.string().nullable(),
-  /** Unified diff of what the based team changes, before → after. */
+  /** Unified diff of the based team's own file as the approval leaves it, or of the one it makes. */
   diffText: z.string(),
   /**
    * The same change summed up by what the based team's runs get. The card

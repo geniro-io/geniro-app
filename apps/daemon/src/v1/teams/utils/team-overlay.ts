@@ -1,5 +1,5 @@
 import { BadRequestException } from '@packages/common';
-import { createTwoFilesPatch } from 'diff';
+import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 
 import { serializeYaml } from '../../../utils/yaml-merge';
 import {
@@ -288,26 +288,30 @@ function asWritten(changes: TeamChanges): TeamChanges {
       };
 }
 
-/** A unified diff of what a based team changes, as its file would hold it; empty when the two read alike. */
-export function overlayDiffText(
-  slug: string,
-  before: TeamChanges,
-  after: TeamChanges,
-): string {
-  const from = changesText(asWritten(before));
-  const to = changesText(asWritten(after));
-  if (from === to) {
-    return '';
-  }
+/** Whether two sets of differences say the same, however their files spell them. */
+export function sameChanges(before: TeamChanges, after: TeamChanges): boolean {
+  return changesText(asWritten(before)) === changesText(asWritten(after));
+}
+
+/** A unified diff of a team's file as a write leaves it; `before` is null for a file the write makes. */
+export function teamFileDiff({
+  slug,
+  before,
+  after,
+}: {
+  slug: string;
+  before: string | null;
+  after: string;
+}): string {
   const file = `${slug}.team.yaml`;
   return createTwoFilesPatch(
-    `a/${file}`,
+    before === null ? '/dev/null' : `a/${file}`,
     `b/${file}`,
-    from,
-    to,
+    before ?? '',
+    after,
     undefined,
     undefined,
-    { context: 3 },
+    { context: 3, headerOptions: FILE_HEADERS_ONLY },
   );
 }
 

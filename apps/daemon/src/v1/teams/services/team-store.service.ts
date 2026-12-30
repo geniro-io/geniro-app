@@ -161,6 +161,20 @@ export interface BasedTeamFile {
   hash: string;
 }
 
+export interface NewBasedTeam {
+  name: string;
+  basedOn: string;
+  projectId: string | null;
+  changes?: TeamChanges;
+}
+
+/** One team file as a write would leave it; `before` is null for a file the write makes. */
+export interface TeamFilePreview {
+  slug: string;
+  before: string | null;
+  after: string;
+}
+
 export interface NewTeamPlace {
   projectId?: string | null;
 }
@@ -811,10 +825,7 @@ export class TeamStoreService {
 
   /** A team based on another, with nothing of its own yet unless `changes` says. */
   async createBased(
-    input: Pick<BasedTeamDefinition, 'name' | 'basedOn'> & {
-      projectId: string | null;
-      changes?: TeamChanges;
-    },
+    input: NewBasedTeam,
     /** A slug to take, or the next free one after it. */
     wanted?: string,
     baseToCome?: Team,
@@ -829,13 +840,13 @@ export class TeamStoreService {
         }),
       );
       const landed = await this.freeDerivedSlug(wanted ?? input.name);
-      const definition: BasedTeamDefinition = {
-        name: input.name,
-        ...(input.projectId === null ? {} : { project: input.projectId }),
-        basedOn: input.basedOn,
-        changes: input.changes ?? {},
-      };
-      return this.landBased(files, landed, definition, null, baseToCome);
+      return this.landBased(
+        files,
+        landed,
+        newBasedTeam(input),
+        null,
+        baseToCome,
+      );
     });
   }
 
@@ -1051,6 +1062,44 @@ export class TeamStoreService {
         this.agentReader(files),
       ).team,
     );
+  }
+
+  /** The file {@link createBased} would make of the same input, over a `base` nothing may have saved yet. */
+  async previewNewFile(
+    files: TeamFiles,
+    input: NewBasedTeam,
+    wanted: string,
+    base: Team,
+  ): Promise<TeamFilePreview> {
+    const slug = await this.freeDerivedSlug(wanted);
+    return {
+      slug,
+      before: null,
+      after: serializeBasedTeam(
+        this.definitionAsSaved(files, slug, base, newBasedTeam(input)),
+      ),
+    };
+  }
+
+  /** The file {@link replaceChanges} would leave of `held`. */
+  previewFile(
+    files: TeamFiles,
+    slug: string,
+    held: BasedTeamFile,
+    changes: TeamChanges,
+    base: Team,
+  ): TeamFilePreview {
+    return {
+      slug,
+      before: held.source,
+      after: serializeBasedTeam(
+        this.definitionAsSaved(files, slug, base, {
+          ...held.definition,
+          changes,
+        }),
+        held.source,
+      ),
+    };
   }
 
   /**
@@ -1412,6 +1461,18 @@ export class TeamStoreService {
     };
   }
 
+  private definitionAsSaved(
+    files: TeamFiles,
+    slug: string,
+    base: Team,
+    definition: BasedTeamDefinition,
+  ): BasedTeamDefinition {
+    return {
+      ...definition,
+      changes: this.asSaved(files, slug, base, definition.changes),
+    };
+  }
+
   private landBased(
     files: TeamFiles,
     slug: string,
@@ -1425,10 +1486,7 @@ export class TeamStoreService {
       () => before.instructionBlocks ?? [],
     );
     const base = baseToCome ?? this.ownTeamOf(files, definition.basedOn).team;
-    const next: BasedTeamDefinition = {
-      ...definition,
-      changes: this.asSaved(files, slug, base, definition.changes),
-    };
+    const next = this.definitionAsSaved(files, slug, base, definition);
     this.checkBased(files, slug, next);
     return this.land(slug, [
       { path: this.fileFor(slug), content: serializeBasedTeam(next, source) },
@@ -1701,6 +1759,15 @@ function extrasOf(
         }),
       )
     : {};
+}
+
+function newBasedTeam(input: NewBasedTeam): BasedTeamDefinition {
+  return {
+    name: input.name,
+    ...(input.projectId === null ? {} : { project: input.projectId }),
+    basedOn: input.basedOn,
+    changes: input.changes ?? {},
+  };
 }
 
 function hashOf(sources: readonly string[]): string {

@@ -1437,7 +1437,7 @@ describe('TeamProposalService', () => {
               projectName: 'Geniro',
               baseHash: null,
               overlay: CODER_AUTO,
-              diffText: expect.stringContaining('+      approval: auto'),
+              diffText: expect.stringContaining('+        approval: auto'),
             },
           },
         });

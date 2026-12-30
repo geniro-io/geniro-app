@@ -422,7 +422,12 @@ function statedDiff(more: readonly string[]): string {
     '+      Rules: read `AGENTS.md` and `CONTRIBUTING.md` before changing a file.',
     '+    audience: everyone',
   ];
-  const lines = [...reviewer, ...block];
+  const lines = [
+    ' changes:',
+    ...[...reviewer, ...block].map((line) =>
+      line === '+' ? line : `${line[0]}  ${line.slice(1)}`,
+    ),
+  ];
   const side = (sign: string): number =>
     lines.filter((line) => !line.startsWith(sign)).length;
   return [

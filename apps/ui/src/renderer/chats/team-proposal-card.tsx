@@ -159,7 +159,7 @@ function ExactFileChanges({
           </span>
         </Row>
       </button>
-      {open ? <UnifiedDiff diff={diffText} /> : null}
+      {open ? <UnifiedDiff diff={diffText} prose /> : null}
     </div>
   );
 }
@@ -653,7 +653,7 @@ function LibraryTeamCard({
                   }
                   slot="team-proposal-overlay">
                   {!summedUp ? (
-                    <UnifiedDiff diff={overlay.diffText} />
+                    <UnifiedDiff diff={overlay.diffText} prose />
                   ) : (
                     <OverlayChanges
                       view={overlayView}
@@ -668,7 +668,7 @@ function LibraryTeamCard({
                 <ProposalSection
                   title={`${project.projectName} instructions`}
                   slot="team-proposal-project">
-                  <UnifiedDiff diff={project.diffText} />
+                  <UnifiedDiff diff={project.diffText} prose />
                 </ProposalSection>
               )}
             </>

@@ -499,10 +499,13 @@ function kindOfClass(lineClass: string): DiffLineKind {
 export function UnifiedDiff({
   diff,
   wordLevel = false,
+  prose = false,
 }: {
   diff: string;
   /** Mark the words that changed inside each removed/added line pair. */
   wordLevel?: boolean;
+  /** Wrap at word boundaries, for text that is read rather than code. */
+  prose?: boolean;
 }): React.JSX.Element {
   const lines = diff.split('\n');
   const classes = unifiedLineClasses(lines);
@@ -518,7 +521,11 @@ export function UnifiedDiff({
         return (
           <div
             key={index}
-            className={`whitespace-pre-wrap break-all px-2 ${classes[index]}`}>
+            className={cn(
+              'px-2 whitespace-pre-wrap',
+              prose ? 'break-words' : 'break-all',
+              classes[index],
+            )}>
             {/* A non-breaking space so an empty context line still occupies one
                 row — without it a blank line in the source collapses and the
                 diff reads as having fewer lines than it has. */}

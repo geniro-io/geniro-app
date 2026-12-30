@@ -39,7 +39,8 @@ import type { BuilderOverlayRef } from '../utils/team-chat-instructions';
 import {
   changedMember,
   changesText,
-  overlayDiffText,
+  sameChanges,
+  teamFileDiff,
 } from '../utils/team-overlay';
 import { placeEdit } from '../utils/team-placing';
 import { blockScopeOf, ledTeam } from '../utils/team-resolve';
@@ -330,7 +331,10 @@ export class TeamOverlayService
       overlay: next,
       current,
       effective,
-      diffText: overlayDiffText(child.slug, current?.overlay ?? {}, next),
+      diffText:
+        place.child === null || current === null
+          ? await this.newFileDiff(files, place.base, projectId, next, team)
+          : this.fileDiff(files, place.child.id, current.overlay, next, team),
       view: viewOf(current?.overlay ?? {}, next, effectiveOf),
       child:
         place.child === null
@@ -399,7 +403,60 @@ export class TeamOverlayService
     } catch {
       return null;
     }
-    return ownChange(child, current, changes, effectiveOf);
+    return ownChange(
+      child,
+      current,
+      changes,
+      this.fileDiff(files, child.id, current.overlay, changes, before),
+      effectiveOf,
+    );
+  }
+
+  /** The diff of a based team's own file as {@link writeOverlay} leaves it; empty when nothing it says changes. */
+  private fileDiff(
+    files: TeamFiles,
+    slug: string,
+    before: TeamChanges,
+    after: TeamChanges,
+    base: Team,
+  ): string {
+    return sameChanges(before, after)
+      ? ''
+      : teamFileDiff(
+          this.store.previewFile(
+            files,
+            slug,
+            this.store.changesOf(files, slug)!,
+            after,
+            base,
+          ),
+        );
+  }
+
+  /** The same for a project with no team of its own yet, whose file the write makes. */
+  private async newFileDiff(
+    files: TeamFiles,
+    base: LibraryEntry,
+    projectId: string,
+    changes: TeamChanges,
+    team: Team,
+  ): Promise<string> {
+    if (sameChanges({}, changes)) {
+      return '';
+    }
+    const { name, wanted } = projectTeamNames(
+      base.id,
+      base.name,
+      (await this.requireProject(projectId)).name,
+    );
+    return teamFileDiff(
+      await this.store.previewNewFile(
+        files,
+        { name, basedOn: base.id, projectId, changes },
+        wanted,
+        team,
+      ),
+    );
   }
 
   /** An edit of the based team `slug` as it runs, put where each part lives. */
@@ -438,13 +495,24 @@ export class TeamOverlayService
     return {
       base: base.id,
       team: placed.base,
-      own: ownChange(child, current, placed.changes, (own) =>
-        this.store.previewChanges(
+      own: ownChange(
+        child,
+        current,
+        placed.changes,
+        this.fileDiff(
           files,
-          place,
-          { slug: base.id, team: placed.base },
-          own,
+          child.id,
+          current.overlay,
+          placed.changes,
+          placed.base,
         ),
+        (own) =>
+          this.store.previewChanges(
+            files,
+            place,
+            { slug: base.id, team: placed.base },
+            own,
+          ),
       ),
     };
   }
@@ -514,21 +582,18 @@ export class TeamOverlayService
       input.projectId === null
         ? null
         : await this.requireProject(input.projectId);
-    const name =
-      input.name ?? [base.team.name, project?.name].filter(Boolean).join(' · ');
+    const derived =
+      project === null
+        ? null
+        : projectTeamNames(slug, base.team.name, project.name);
     const made = await this.store.createBased(
       {
-        name,
+        name: input.name ?? derived?.name ?? base.team.name,
         basedOn: slug,
         projectId: input.projectId,
         ...(input.changes === undefined ? {} : { changes: input.changes }),
       },
-      input.name === undefined && project !== null
-        ? `${slug}-${slugifyTeamName(project.name)}`.slice(
-            0,
-            TEAM_SLUG_MAX_LENGTH,
-          )
-        : undefined,
+      input.name === undefined ? derived?.wanted : undefined,
       baseToCome,
     );
     if (project?.teamSlug === slug) {
@@ -1021,10 +1086,26 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** What a project's first team based on `slug` is called, and the slug it asks for. */
+function projectTeamNames(
+  slug: string,
+  baseName: string,
+  projectName: string,
+): { name: string; wanted: string } {
+  return {
+    name: [baseName, projectName].filter(Boolean).join(' · '),
+    wanted: `${slug}-${slugifyTeamName(projectName)}`.slice(
+      0,
+      TEAM_SLUG_MAX_LENGTH,
+    ),
+  };
+}
+
 function ownChange(
   child: LibraryEntry,
   current: StoredChanges,
   overlay: TeamChanges,
+  diffText: string,
   effectiveOf: (changes: TeamChanges) => Team,
 ): OwnChange {
   return {
@@ -1033,7 +1114,7 @@ function ownChange(
     projectId: child.projectId,
     overlay,
     baseHash: current.hash,
-    diffText: overlayDiffText(child.id, current.overlay, overlay),
+    diffText,
     view: viewOf(current.overlay, overlay, effectiveOf),
   };
 }

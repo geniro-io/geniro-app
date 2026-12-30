@@ -8,7 +8,8 @@ import {
   TeamOverlayMemberSchema,
 } from '../teams.types';
 import { type OverlayView, overlayView } from './overlay-view';
-import { overlayDiffText } from './team-overlay';
+import { serializeBasedTeam } from './team-definition';
+import { teamFileDiff } from './team-overlay';
 import { resolveBasedTeam } from './team-resolve';
 
 const CHILD = { slug: 'team-acme', name: 'Team · acme', projectId: 'p1' };
@@ -149,21 +150,30 @@ describe('overlayView', () => {
 });
 
 describe('the diff an approval of a based team’s change shows whole', () => {
+  const fileOf = (changes: TeamChanges): string =>
+    serializeBasedTeam({ name: CHILD.name, basedOn: 'team', changes });
+  const diffOf = (before: TeamChanges, after: TeamChanges): string =>
+    teamFileDiff({
+      slug: CHILD.slug,
+      before: fileOf(before),
+      after: fileOf(after),
+    });
+
   const WRITTEN: Record<string, [TeamChanges, TeamChanges, string[]]> = {
     'a default for every agent of one app': [
       {},
       { allMembers: { claude: { effort: 'high' } } },
-      ['+    effort: high'],
+      ['+      effort: high'],
     ],
     'a setting that reads the same as below': [
       {},
       { members: { lead: { settings: { model: 'opus' } } } },
-      ['+      model: opus'],
+      ['+        model: opus'],
     ],
     'an allow list of every server where none stood': [
       {},
       { members: { lead: { mcpAllowed: null } } },
-      ['+    mcpAllowed: null'],
+      ['+      mcpAllowed: null'],
     ],
     'servers of its own switched off': [
       {},
@@ -181,12 +191,15 @@ describe('the diff an approval of a based team’s change shows whole', () => {
           reviewer: { pool: [{ agent: 'codex', autoCompactPercent: 90 }] },
         },
       },
-      ['-        autoCompactPercent: 75', '+        autoCompactPercent: 90'],
+      [
+        '-          autoCompactPercent: 75',
+        '+          autoCompactPercent: 90',
+      ],
     ],
     'another agent behind an added place': [
       { add: [{ id: 'docs', uses: 'writer' }] },
       { add: [{ id: 'docs', uses: 'editor' }] },
-      ['-    uses: writer', '+    uses: editor'],
+      ['-      uses: writer', '+      uses: editor'],
     ],
     'an agent the team does not have': [
       {},
@@ -210,12 +223,12 @@ describe('the diff an approval of a based team’s change shows whole', () => {
         lead: 'lead',
         instructionBlocks: [{ ...REPOSITORY, audience: ['ghost'] }],
       },
-      ['+  - reviewer', '+lead: lead', 'ghost'],
+      ['+    - reviewer', '+  lead: lead', 'ghost'],
     ],
   };
   for (const [what, [before, after, lines]] of Object.entries(WRITTEN)) {
     it(`holds ${what}`, () => {
-      const text = overlayDiffText(CHILD.slug, before, after);
+      const text = diffOf(before, after);
       for (const line of lines) {
         expect(text).toContain(line);
       }
@@ -225,19 +238,15 @@ describe('the diff an approval of a based team’s change shows whole', () => {
   it('tells a block put first from the same block put last', () => {
     const held = { ...REPOSITORY, id: 'held', title: 'Held', text: 'Stay.' };
     const placed = (instructionBlocks: TeamChanges['instructionBlocks']) =>
-      overlayDiffText(
-        CHILD.slug,
-        { instructionBlocks: [held] },
-        { instructionBlocks },
-      );
+      diffOf({ instructionBlocks: [held] }, { instructionBlocks });
 
     expect(placed([REPOSITORY, held])).not.toBe(placed([held, REPOSITORY]));
   });
 
   it('holds a kind of difference nothing here knows', () => {
-    expect(
-      overlayDiffText(CHILD.slug, {}, { brandNew: 'surprise' } as TeamChanges),
-    ).toContain('+brandNew: surprise');
+    expect(diffOf({}, { brandNew: 'surprise' } as TeamChanges)).toContain(
+      '+  brandNew: surprise',
+    );
   });
 
   it('has a case here for every kind of difference a based team can hold', () => {

@@ -424,7 +424,16 @@ describe('TeamProposalCard', () => {
 
     click(exact.querySelector('button')!);
 
-    expect(exact.textContent).toContain('+        autoCompactPercent: 90');
+    expect(exact.textContent).toContain('+          autoCompactPercent: 90');
+  });
+
+  it('breaks instruction text between words, in the summary and in the file’s diff', () => {
+    const el = render(card({ input: OVERLAY_VIEW_PROPOSAL }));
+    click(el.querySelector('[data-slot="team-proposal-file"] button')!);
+
+    expect(el.querySelectorAll('[data-slot="unified-diff"]')).toHaveLength(1);
+    expect(el.querySelectorAll('[data-slot="diff"]')).not.toHaveLength(0);
+    expect(el.querySelectorAll('.break-all')).toHaveLength(0);
   });
 
   it('opens on the file’s diff when the summary has nothing to say', () => {
@@ -432,7 +441,7 @@ describe('TeamProposalCard', () => {
     const el = render(card({ input: withView({ diff }) }));
     expect(
       el.querySelector('[data-slot="unified-diff"]')?.textContent,
-    ).toContain('+    title: How this repository works');
+    ).toContain('+      title: How this repository works');
     expect(
       el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
     ).toBe('');
@@ -461,7 +470,7 @@ describe('TeamProposalCard', () => {
     const el = render(card({ input: withView({ diff: 'gone' }) }));
     expect(
       el.querySelector('[data-slot="unified-diff"]')?.textContent,
-    ).toContain('+    title: How this repository works');
+    ).toContain('+      title: How this repository works');
   });
 
   it('holds Approve over a control character a stated change decodes', () => {

@@ -166,6 +166,7 @@ function TextChange({ line }: { line: ChangeLine }): React.JSX.Element {
           oldText={oldSideOf(line)}
           newText={line.after}
           wordLevel
+          prose
           rowLimit={CHANGE_DIFF_ROWS}
         />
       )}
@@ -225,7 +226,7 @@ function AddedBody({
             names={audienceNames(team, changes)}
           />
         </Row>
-        <DiffView newText={block.text} rowLimit={CHANGE_DIFF_ROWS} />
+        <DiffView newText={block.text} prose rowLimit={CHANGE_DIFF_ROWS} />
       </div>
     );
   }

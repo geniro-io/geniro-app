@@ -9,6 +9,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { applyPatch } from 'diff';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProjectDao } from '../../projects/dao/project.dao';
@@ -520,6 +521,49 @@ describe('TeamOverlayService', () => {
     expect(
       await service.prepareChange('dev', team, 'p1', { members: 3 }),
     ).toMatchObject({ ok: false, code: 'TEAM_OVERLAY_INVALID' });
+  });
+
+  it('shows on the card the very file the approval writes, a new one and a changed one alike', async () => {
+    await store.create(teamOf([member('other')]), 'dev-geniro');
+    const { team } = await store.get('dev');
+    const prepared = async (
+      changes: TeamChanges,
+    ): Promise<{ diffText: string; baseHash: string | null }> => {
+      const change = await service.prepareChange('dev', team, 'p1', changes);
+      if (!change.ok) {
+        throw new Error(change.message);
+      }
+      return {
+        diffText: change.diffText,
+        baseHash: change.current?.hash ?? null,
+      };
+    };
+
+    const first = await prepared(note('Run the tests.'));
+    expect(first).toMatchObject({
+      baseHash: null,
+      diffText: expect.stringContaining('+++ b/dev-geniro-2.team.yaml'),
+    });
+    const made = await service.writeOverlay(
+      'dev',
+      'p1',
+      note('Run the tests.'),
+      null,
+    );
+    expect(made.child).toBe('dev-geniro-2');
+    const path = store.locate(made.child).path;
+    expect(applyPatch('', first.diffText)).toBe(await readFile(path, 'utf8'));
+
+    await writeFile(path, `# ours\n${await readFile(path, 'utf8')}`);
+    const before = await readFile(path, 'utf8');
+    const changed: TeamChanges = {
+      members: { lead: { settings: { effort: 'low' } } },
+    };
+    const second = await prepared(changed);
+    await service.writeOverlay('dev', 'p1', changed, second.baseHash);
+    expect(applyPatch(before, second.diffText)).toBe(
+      await readFile(path, 'utf8'),
+    );
   });
 
   it('puts a read_teams token back to the profile it names, and refuses what its resolver refuses', async () => {

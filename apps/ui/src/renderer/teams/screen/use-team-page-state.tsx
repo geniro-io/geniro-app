@@ -49,7 +49,7 @@ export function useTeamPageState({
   teamFile: OpenTeamFilePart;
   later: RefObject<TeamsLater>;
 }) {
-  const { client, active } = screen;
+  const { client, active, onSectionShown } = screen;
   const { openFileRef, activeSlug, apis, api } = teamFile;
 
   /** The team a press asked for, drawn as its page at once while the daemon reads it. */
@@ -166,6 +166,9 @@ export function useTeamPageState({
   const inAppNotice = useNotice();
   const [previewOpen, setPreviewOpen] = useState(false);
   const [section, setSection] = useState<TeamSection | null>(null);
+  useEffect(() => {
+    onSectionShown?.(section);
+  }, [section, onSectionShown]);
   const [basedDialog, setBasedDialog] = useState(false);
   const [independentAsked, setIndependentAsked] = useState(false);
   /** A new team based on this one, or this one made independent, is being written. */

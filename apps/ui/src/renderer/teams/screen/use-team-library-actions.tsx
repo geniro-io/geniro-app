@@ -189,7 +189,7 @@ export function useTeamLibraryActions({
       return;
     }
     openClaimedRef.current = openRequest;
-    const slug = openRequest;
+    const { slug, section } = openRequest;
     void (async () => {
       await withCleanup(
         async () => {
@@ -200,7 +200,7 @@ export function useTeamLibraryActions({
             openAfterLeaveRef.current = slug;
             return;
           }
-          await openRequested(slug);
+          await openRequested(slug, section);
         },
         () => {
           onOpenRequestHandled?.();

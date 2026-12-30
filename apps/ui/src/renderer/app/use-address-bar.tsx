@@ -231,7 +231,7 @@ export function useAddressBar({
         setAgentRequest(route.agentId);
       }
       if (route.view === 'teams' && route.slug !== null) {
-        setTeamRequest(route.slug);
+        setTeamRequest({ slug: route.slug });
       }
       if (route.view === 'tasks' && route.projectId !== null) {
         setBoardProjectRequest({ projectId: route.projectId });

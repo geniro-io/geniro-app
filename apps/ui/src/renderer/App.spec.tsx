@@ -347,27 +347,51 @@ vi.mock('./agents/agents-page', () => ({
     </>
   ),
 }));
-vi.mock('./teams/Teams', () => ({
-  Teams: (props: {
-    homeSignal?: number;
-    openRequest?: string | null;
-    onTeamShown?: (slug: string | null) => void;
-    onOpenSettings?: (section: 'integrations') => void;
-  }) => (
+vi.mock('./teams/Teams', async () => {
+  const { useWayBack } = await import('./components/came-from');
+  const BackFromTeam = ({ slug }: { slug: string }) => {
+    const wayBack = useWayBack('teams', slug);
+    return (
+      <button type="button" onClick={() => wayBack?.go()}>
+        back from the team
+      </button>
+    );
+  };
+  const Teams = (props: TeamsScreenInput) => (
     <>
-      <button type="button" onClick={() => props.onTeamShown?.('crew-b')}>
+      <button
+        type="button"
+        onClick={() => {
+          props.onTeamShown?.('crew-b');
+          props.onSectionShown?.('triggers');
+        }}>
         show a team
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          props.onTeamShown?.('crew-a');
+          props.onSectionShown?.(null);
+        }}>
+        show the linked team
+      </button>
+      <BackFromTeam slug="crew-a" />
       <button
         type="button"
         onClick={() => props.onOpenSettings?.('integrations')}>
         integrations from a team
       </button>
       <output data-slot="teams-home-signal">{props.homeSignal ?? 0}</output>
-      <output data-slot="teams-open-request">{props.openRequest ?? ''}</output>
+      <output data-slot="teams-open-request">
+        {props.openRequest?.slug ?? ''}
+      </output>
+      <output data-slot="teams-open-section">
+        {props.openRequest?.section ?? ''}
+      </output>
     </>
-  ),
-}));
+  );
+  return { Teams };
+});
 interface ProjectChoice {
   chosenProjectId: string | null;
   onChooseProject: (projectId: string | null) => void;
@@ -463,6 +487,7 @@ import type * as remoteSessionModule from './remote/remote-session';
 import type * as scheduledModule from './scheduled/Scheduled';
 import { aTask } from './tasks/__tests__/fixtures';
 import type * as tasksModule from './tasks/Tasks';
+import type { TeamsScreenInput } from './teams/screen/teams-screen';
 import { teamLibraryWrites } from './teams/team-write-signals';
 
 (
@@ -4689,6 +4714,27 @@ describe('App — Settings → Integrations and the teams it starts', () => {
       ).toBe('');
     });
   }
+
+  it('leads back to the page of the team it was opened from, after a visit to another team', async () => {
+    await launch('#/teams', 'connected', [
+      { id: 't1', team: CREW_A, runs: CREW_A, enabled: true },
+    ]);
+    const asked = (): (string | null | undefined)[] =>
+      ['request', 'section'].map(
+        (what) =>
+          container.querySelector(`[data-slot="teams-open-${what}"]`)
+            ?.textContent,
+      );
+    await press('show a team');
+    await press('integrations from a team');
+    await press('Crew A');
+    expect(asked()).toEqual(['crew-a', '']);
+    await press('show the linked team');
+    await press('back from the team');
+    expect(location.hash).toBe('#/settings/integrations');
+    await press('Back to the team');
+    expect(asked()).toEqual(['crew-b', 'triggers']);
+  });
 
   it('opens the library, never the team left open there, when no team led to it', async () => {
     await launch('#/teams', 'connected', []);

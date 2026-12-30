@@ -132,6 +132,7 @@ export function ShellPages({
     setShownTeamSlug,
     noteShownCard,
     noteProjectPart,
+    noteTeamSection,
     settingsBack,
   } = wayAround;
   const {
@@ -226,7 +227,7 @@ export function ShellPages({
                 onOpenMemory={openMemory}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
                 onOpenAgent={(agentId) => {
@@ -281,7 +282,7 @@ export function ShellPages({
                 }}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
               />
@@ -299,6 +300,7 @@ export function ShellPages({
                 openRequest={teamRequest}
                 onOpenRequestHandled={() => setTeamRequest(null)}
                 onTeamShown={setShownTeamSlug}
+                onSectionShown={noteTeamSection}
                 onOpenSettings={(section) => {
                   noteJump('settings', section);
                   setSettingsSection(section);
@@ -406,7 +408,7 @@ export function ShellPages({
                 }}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
                 onNewAgent={(projectId) => {
@@ -503,7 +505,7 @@ export function ShellPages({
                     return;
                   }
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
                 onRunOnboarding={runOnboardingAgain}

@@ -59,6 +59,7 @@ import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { answerSaveEdits } from '../unsaved-edits';
 import { LIVE_REFRESH_DEBOUNCE_MS } from '../use-live-daemon-read';
+import type { TeamOpenRequest } from './screen/teams-screen';
 import type * as teamPageModule from './team-page';
 import { announceTeamsChanged } from './team-write-signals';
 import { Teams } from './Teams';
@@ -688,6 +689,7 @@ afterEach(() => {
 
 /** Where a chat opens on the Chats screen, asked by run id. */
 const onOpenThread = vi.fn();
+const onSectionShown = vi.fn();
 const onOpenAgent = vi.fn();
 const onOpenKnowledge = vi.fn();
 let cameFrom: CameFrom | null = null;
@@ -698,7 +700,7 @@ async function paint(
   active: boolean,
   firstLaunch?: TeamLaunch,
   onFirstLaunchHandled?: () => void,
-  open?: { request: string | null; onHandled: () => void },
+  open?: { request: TeamOpenRequest | null; onHandled: () => void },
   homeSignal?: number,
 ): Promise<void> {
   await act(async () => {
@@ -715,6 +717,7 @@ async function paint(
                 onFirstLaunchHandled={onFirstLaunchHandled}
                 openRequest={open?.request ?? null}
                 onOpenRequestHandled={open?.onHandled}
+                onSectionShown={onSectionShown}
                 onOpenProject={openProject}
                 onOpenThread={onOpenThread}
                 onOpenAgent={onOpenAgent}
@@ -1471,7 +1474,7 @@ describe('Teams — a team whose file does not load', () => {
 
   it('opens its page for a link to it, not a word that it is gone', async () => {
     await paint(true, undefined, undefined, {
-      request: 'night-shift',
+      request: { slug: 'night-shift' },
       onHandled: () => undefined,
     });
 
@@ -4554,18 +4557,34 @@ describe('Teams — a team another screen asked to open', () => {
     listTeams.mockImplementation(async () => [SAVED]);
     const onHandled = vi.fn();
     await paint(false, undefined, undefined, {
-      request: 'review-pair',
+      request: { slug: 'review-pair' },
       onHandled,
     });
     expect(getTeam).not.toHaveBeenCalled();
 
     await paint(true, undefined, undefined, {
-      request: 'review-pair',
+      request: { slug: 'review-pair' },
       onHandled,
     });
 
     expect(getTeam).toHaveBeenCalledWith({ slug: 'review-pair' });
     expect(onHandled).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens it on the section the way back names, and tells which section stands open', async () => {
+    listTeams.mockImplementation(async () => [SAVED]);
+    await paint(true, undefined, undefined, {
+      request: { slug: 'review-pair', section: 'triggers' },
+      onHandled: vi.fn(),
+    });
+
+    expect(
+      document.body.querySelector('[data-slot="team-triggers"]'),
+    ).not.toBeNull();
+    expect(onSectionShown).toHaveBeenLastCalledWith('triggers');
+
+    await backToTeams();
+    expect(onSectionShown).toHaveBeenLastCalledWith(null);
   });
 
   it('asks before discarding edits it could not write, then opens the request', async () => {
@@ -4585,7 +4604,7 @@ describe('Teams — a team another screen asked to open', () => {
     const onHandled = vi.fn();
 
     await paint(true, undefined, undefined, {
-      request: 'review-pair',
+      request: { slug: 'review-pair' },
       onHandled,
     });
 
@@ -4626,7 +4645,7 @@ describe('Teams — a team another screen asked to open', () => {
       SAVED,
     ]);
     await paint(true, undefined, undefined, {
-      request: 'review-pair',
+      request: { slug: 'review-pair' },
       onHandled: vi.fn(),
     });
     expect(getTeam).toHaveBeenLastCalledWith({ slug: 'review-pair' });
@@ -4644,7 +4663,7 @@ describe('Teams — a team another screen asked to open', () => {
     });
     const onHandled = vi.fn();
     await paint(true, undefined, undefined, {
-      request: 'review-pair',
+      request: { slug: 'review-pair' },
       onHandled,
     });
 

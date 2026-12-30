@@ -578,7 +578,10 @@ export function Settings({
   /** The page Memory opens inside itself. */
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const lessonsShown = section === 'memory' && lessonsOpen;
-  const wayBack = useWayBack('settings', section);
+  const wayBack = useWayBack(
+    'settings',
+    section === 'integrations' ? section : null,
+  );
   const memoryScroll = useRef(0);
   const closeLessons = usePhoneBackEntry(
     SETTINGS_PAGE_BACK_OWNER,

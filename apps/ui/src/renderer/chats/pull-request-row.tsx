@@ -642,13 +642,15 @@ export function PullRequestListRow({
   );
 }
 
-/** An open pull request whose checks fail: its shelf chip asks for the user's eye. */
+/** An open pull request whose checks fail: its shelf chip carries the warning mark. */
 export function failingChecks(result: PullRequestRefResult): boolean {
   return (
     result.pullRequest?.state === 'open' &&
     result.pullRequest.checks === 'failing'
   );
 }
+
+export const FAILING_CHECKS_WORD = CHECKS_MARK.failing.word;
 
 export function pullRequestChipLabel(
   result: PullRequestRefResult,

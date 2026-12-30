@@ -479,8 +479,13 @@ describe('ThreadPullRequestChips with groups', () => {
       sheet.querySelector('[data-slot="bottom-sheet-title"]')!.textContent,
     ).toBe('2 pull requests · 1 open');
     expect(
-      sheet.querySelectorAll('[data-slot="pull-request-list-row"]'),
-    ).toHaveLength(2);
+      [...sheet.querySelectorAll('[data-slot="pull-request-list-row"]')].map(
+        (row) => row.getAttribute('href'),
+      ),
+    ).toEqual(['https://github.com/acme/web/pull/9']);
+    expect(
+      sheet.querySelector('[data-slot="settled-pull-requests"]')!.textContent,
+    ).toBe('Merged · 1');
 
     await act(async () => {
       sheet
@@ -493,6 +498,32 @@ describe('ThreadPullRequestChips with groups', () => {
         .querySelector('[data-slot="thread-pull-requests"] button')!
         .getAttribute('aria-expanded'),
     ).toBe('false');
+  });
+
+  it('carries a warning mark for failing checks, never a filled ground, and says which one fails', () => {
+    const failing = result(9, 'open');
+    failing.pullRequest!.checks = 'failing';
+    const chipOf = (rows: PullRequestRefResult[]): HTMLButtonElement =>
+      mount(
+        <ThreadPullRequestChips
+          results={[]}
+          groups={[{ id: 'run-a', name: 'Fix it', results: rows }]}
+        />,
+      ).querySelector<HTMLButtonElement>(
+        '[data-slot="thread-pull-requests"] button',
+      )!;
+    const mark = '[data-slot="pull-request-trouble"]';
+
+    const calm = chipOf([result(7, 'open'), result(12, 'open')]);
+    expect(calm.querySelector(mark)).toBeNull();
+
+    const troubled = chipOf([result(7, 'open'), failing]);
+    expect(troubled.querySelector(mark)).not.toBeNull();
+    expect(troubled.className).toBe(calm.className);
+    expect(troubled.title).toBe('Pull requests · 2 open of 2\n#9 CI failing');
+    expect(troubled.getAttribute('aria-label')).toBe(
+      '2 pull requests · 2 open · #9 CI failing — show the list',
+    );
   });
 
   it('offers no review where nothing opens one', async () => {
@@ -510,6 +541,24 @@ describe('ThreadPullRequestChips with groups', () => {
 });
 
 describe('ThreadPullRequestChips — automatic fixes', () => {
+  it('marks a lone pull request with a conflict and says so to a screen reader', () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[
+          pullRequestResult({ landing: { ...CLEAR_LANDING, conflict: true } }),
+        ]}
+        fixing={pullRequestFixing()}
+      />,
+    );
+    const chip = el.querySelector('[data-slot="pull-request-chip"] button')!;
+    expect(
+      chip.querySelector('[data-slot="pull-request-trouble"]'),
+    ).not.toBeNull();
+    expect(chip.getAttribute('aria-label')).toMatch(
+      / · conflict — show the list$/,
+    );
+  });
+
   it('names on the chip that the pull request waits for the user, and its list sends it to the agent again', async () => {
     const send = vi.fn();
     const el = mount(

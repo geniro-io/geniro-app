@@ -46,7 +46,7 @@ const NEEDS_USER_FILL = {
   destructive: 'bg-destructive-soft',
 } as const;
 
-/** Matches a chip whose fill says its subject needs the user. */
+/** Matches a chip whose fill, or a mark on it, says its subject needs the user. */
 export const SHELF_NEEDS_USER_SELECTOR = [
   ...Object.values(NEEDS_USER_FILL).map((fill) => `.${fill}`),
   '[data-shelf-needs-user]',

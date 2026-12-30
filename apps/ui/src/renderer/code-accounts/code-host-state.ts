@@ -151,7 +151,7 @@ export function missingSignIn(
 }
 
 /** Why an account whose login `gh` keeps in a file cannot be picked. */
-export const IN_FILE = 'Kept in a file. Sign in again to choose it';
+export const IN_FILE = 'Kept in a file, sign in again';
 
 export const NOT_CHECKED = 'Couldn’t check';
 

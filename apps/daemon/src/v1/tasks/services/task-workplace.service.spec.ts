@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -267,6 +268,27 @@ describe('TaskWorkplaceService', () => {
       folder: repo,
       existing: { folder: copy, worktreeOf: repo, branch: 'agent/moved-here' },
     });
+  });
+
+  it('names the copy by its real path, as the thread that worked there does', async () => {
+    const alias = join(root, 'alias');
+    symlinkSync(worktrees, alias);
+    const card = await cardIn();
+    const copy = linkTree(
+      join(worktrees, card.id),
+      'ref: refs/heads/geniro/task\n',
+    );
+
+    expect(
+      await new TaskWorkplaceService(
+        em,
+        taskDao,
+        projectDao,
+        runDao,
+        live.liveWork,
+        alias,
+      ).read(card.id),
+    ).toMatchObject({ existing: { folder: copy } });
   });
 
   it('names no copy where the next run cuts a new one, or works in the folder itself', async () => {

@@ -146,12 +146,14 @@ export function ActionMenu({
                     {item.icon}
                   </span>
                 )}
-                <span
-                  className={cn(
-                    'flex min-w-0 flex-1 flex-col gap-[1px]',
-                    item.disabled && 'opacity-45',
-                  )}>
-                  <span className="break-words">{item.label}</span>
+                <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
+                  <span
+                    className={cn(
+                      'break-words',
+                      item.disabled && 'opacity-45',
+                    )}>
+                    {item.label}
+                  </span>
                   {item.subLabel === undefined ? null : (
                     <span
                       className={cn(

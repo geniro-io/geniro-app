@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
@@ -98,7 +99,9 @@ export class TaskWorkplaceService {
       return null;
     }
     const { branch } = await checkoutStateOf(copy);
-    return branch === null ? null : { folder: copy, worktreeOf, branch };
+    return branch === null
+      ? null
+      : { folder: await realpath(copy), worktreeOf, branch };
   }
 
   async read(taskId: string): Promise<TaskWorkplaceWire> {

@@ -41,6 +41,8 @@ export interface AgentStanding {
   namesAgentsOnly?: true;
   /** Its turn is over and all it has out is commands it left running. */
   leftRunning?: true;
+  /** The tool call a stalled agent fell silent in, as {@link what} names it. */
+  stalledIn?: string;
 }
 
 const counted = (count: number | null, noun: string): string =>
@@ -112,6 +114,7 @@ export function agentStanding({
       waiting: false,
       what: stalledIn === null ? 'no output' : `no output, while ${stalledIn}`,
       since,
+      ...(stalledIn === null ? {} : { stalledIn }),
     };
   }
   const turnOver = status === 'completed';
@@ -423,6 +426,28 @@ export function ownStanding({
 /** Whether the agent still works, waits or asks: anything but an ended conversation with nothing left out. */
 export function isStandingLive(standing: AgentStanding): boolean {
   return !isSettledRunStatus(standing.status);
+}
+
+/**
+ * What the end of an agent's own conversation says of it, in the row a thread's
+ * transcript ends with: that it works (`wait` null) or what it waits for. Null
+ * where the thread draws no such row: it has ended, waits for the user's
+ * answer, has not started or has fallen silent.
+ */
+export function standingTail(
+  standing: AgentStanding,
+): { wait: string | null; since: number | null } | null {
+  if (standing.waiting) {
+    return standing.leftRunning || standing.status === 'needs-input'
+      ? null
+      : {
+          wait: [standing.words, standing.what]
+            .filter((part) => part !== null)
+            .join(': '),
+          since: standing.since,
+        };
+  }
+  return standing.status === 'running' ? { wait: null, since: null } : null;
 }
 
 const LEFT_RUNNING_WORD = 'with commands running';

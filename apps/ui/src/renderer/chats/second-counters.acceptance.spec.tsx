@@ -47,6 +47,7 @@ function Screen({ tick }: { tick: number }): React.JSX.Element {
           callId="c1"
           calleeMemberId={null}
           callee="Builder"
+          caller={null}
           stall={{
             since: new Date(now - 6_600).toISOString(),
             doing: 'running pnpm test',

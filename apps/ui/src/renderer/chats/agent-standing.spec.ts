@@ -19,6 +19,7 @@ import {
   leadingStanding,
   ownStanding,
   standingsSummary,
+  standingTail,
 } from './agent-standing';
 import { memberCallWaits } from './call-waits';
 import { runRowStatus, threadStatusPhrase, threadWaitsOf } from './run-status';
@@ -284,6 +285,41 @@ describe('callStanding', () => {
         block({ status: 'completed', calleeWorking: true, daemonWait: left }),
       ).words,
     ).toBe('Working');
+  });
+});
+
+describe('standingTail', () => {
+  it.each([
+    [{ status: 'running' as const }, null],
+    [
+      { status: 'held' as const, waits: [wait('monitor', 'CI')] },
+      'On a monitor: “CI”',
+    ],
+    [
+      { status: 'held' as const, waits: [wait('call', 'Reviewer')] },
+      'Waiting for agents: Reviewer',
+    ],
+    [
+      { status: 'held' as const, waits: [wait('commands', '', 2)] },
+      'Waiting on 2 commands',
+    ],
+    [
+      { status: 'held' as const, waits: [wait('sub-agents', '', 2)] },
+      'Waiting on 2 helpers',
+    ],
+  ])('ends the conversation on what the agent does: %j', (reading, text) => {
+    expect(standingTail(agentStanding(reading))?.wait).toBe(text);
+  });
+
+  it.each([
+    { status: 'completed' as const },
+    { status: 'completed' as const, waits: [wait('commands', '', 1)] },
+    { status: 'held' as const, waits: [wait('user-question', '')] },
+    { status: 'held' as const, waits: [wait('approval', '')] },
+    { status: 'queued' as const },
+    { status: 'stalled' as const },
+  ])('draws no row once nothing of its turn is out: %j', (reading) => {
+    expect(standingTail(agentStanding(reading))).toBeNull();
   });
 });
 

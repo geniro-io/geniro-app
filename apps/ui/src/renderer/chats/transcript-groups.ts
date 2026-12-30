@@ -52,6 +52,7 @@ import {
   formatLiveSpend,
   type LiveState,
   ownerOfKey,
+  partialOwnerKey,
 } from './live-text';
 import { type MetricsSpec, readMetrics } from './metrics-payload';
 import { drawnMonitorEntries, readMonitorNotice } from './monitor-payload';
@@ -6435,6 +6436,54 @@ export function withLiveText(
       enclosingCallees,
     );
   }
+  return out;
+}
+
+/**
+ * One call's conversation with the live tail a thread's own transcript has: the
+ * words, thinking or card its callee is writing, else the row of its work or
+ * its wait (`tail`, from `standingTail`), which a card in the run's own flow
+ * leaves to its state glyph.
+ */
+export function withLiveConversation(
+  entries: readonly TranscriptEntry[],
+  liveText: ReadonlyMap<string, LiveState>,
+  callIds: readonly string[],
+  tail: { wait: string | null; since: number | null } | null,
+  runId: string,
+): TranscriptEntry[] {
+  const inCalls = new Map(
+    [...liveText].filter(([key]) => callIdOfKey(key) !== null),
+  );
+  const out = [...withLiveText(entries, inCalls, new Set(), runId)];
+  const block = callBlockOfConversation(indexCallBlocks(out), callIds);
+  const last = block?.entries.at(-1);
+  if (
+    tail === null ||
+    block === undefined ||
+    block.calleeMemberId === null ||
+    (last?.type === 'item' && last.item.id.startsWith(LIVE_TEXT_ITEM_PREFIX))
+  ) {
+    return out;
+  }
+  const key = partialOwnerKey(block.calleeMemberId, block.callId);
+  const since =
+    tail.since ?? lastMainThreadRowAt(block.entries, block.calleeMemberId);
+  placeInMatchingCall(
+    out,
+    liveEntry(key, {
+      id: `${LIVE_TEXT_ITEM_PREFIX}${key}:working`,
+      kind: 'reasoning',
+      payload: {
+        live: 'working',
+        liveKey: key,
+        ...(since === null ? {} : { workingSince: since }),
+        ...(tail.wait === null ? {} : { waitText: tail.wait }),
+        ...workingFigures(liveText.get(key) ?? null),
+      },
+    }),
+    (candidate) => candidate === block,
+  );
   return out;
 }
 

@@ -7,7 +7,10 @@ import { cn } from '../components/ui/utils';
 import type { DaemonClient } from '../daemon-client';
 import { AgentsTile } from './agents-tile';
 import { CalledAgents } from './called-agents';
-import type { ConversationWorkSource } from './conversation-work-chips';
+import {
+  type ConversationWorkSource,
+  openingFrom,
+} from './conversation-work-chips';
 import { SHELF_CHIP_WRAPPER_CLASS, shelfChip } from './shelf-chip';
 import { CallGlyph } from './shelf-glyphs';
 import { useThreadFlags } from './thread-ui-memory';
@@ -21,32 +24,6 @@ import {
 
 function failureSeenKey(row: WorkingAgentRow): string {
   return `working-agents:failure-seen:${row.callId}`;
-}
-
-/** The work source with each press closing the panel first, so the thing it opens is not under it. */
-function openingFrom(
-  work: ConversationWorkSource,
-  close: () => void,
-): ConversationWorkSource {
-  const openSubagent = work.onOpenSubagent;
-  return {
-    ...work,
-    onOpenShell: (shell) => {
-      close();
-      work.onOpenShell(shell);
-    },
-    onOpenSubagent:
-      openSubagent === undefined
-        ? undefined
-        : (subagentId) => {
-            close();
-            openSubagent(subagentId);
-          },
-    onOpenNote: (seq) => {
-      close();
-      work.onOpenNote(seq);
-    },
-  };
 }
 
 /**

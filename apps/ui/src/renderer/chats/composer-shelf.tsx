@@ -996,6 +996,7 @@ export function RunningShellChips({
   leftRunningOf,
   onOpen,
   onKill,
+  panelAlign = 'end',
 }: {
   shells: readonly ShellRun[];
   /**
@@ -1009,6 +1010,7 @@ export function RunningShellChips({
   onOpen: (shell: ShellRun) => void;
   /** Stop one — see {@link ShellRows}. */
   onKill?: (shell: ShellRun) => void | Promise<void>;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   // The rows cover the whole run — the daemon's own list fills in a command the
   // loaded window started before — so the count is the rows'.
@@ -1028,7 +1030,7 @@ export function RunningShellChips({
       panelLabel="Shells"
       sheetTitle={`Terminals · ${count} running`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
@@ -1188,6 +1190,7 @@ export function RunningSubagentChips({
   threads,
   groups,
   onOpen,
+  panelAlign = 'end',
 }: {
   /**
    * How many delegates are working — the FIGURE, and what decides whether the
@@ -1209,6 +1212,7 @@ export function RunningSubagentChips({
    */
   groups?: readonly AgentSubagentGroup[];
   onOpen?: (subagentId: string) => void;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   // The threads cover the whole run — the daemon's own list fills in a delegate
@@ -1226,7 +1230,7 @@ export function RunningSubagentChips({
       panelLabel="Helpers"
       sheetTitle={`Helpers · ${count} working`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       // Bounded and scrolling, as it was in the header: a delegating turn can
@@ -1390,12 +1394,14 @@ export function TeamNotesChip({
   notes,
   agentName,
   onOpen,
+  panelAlign = 'end',
 }: {
   /** Newest first, as the daemon lists them. */
   notes: readonly TeamNote[];
   agentName: (memberId: string) => string;
   /** Open the notes popup, on one note or on none. */
   onOpen: (seq: number | null) => void;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   const now = useMinuteNow();
   const phone = useNarrowViewport();
@@ -1414,7 +1420,7 @@ export function TeamNotesChip({
       panelLabel="Team notes"
       sheetTitle={`Team notes · ${count.words}`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[22rem]"

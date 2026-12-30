@@ -38,6 +38,18 @@ A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps
 - The machine's main process cuts the chat's worktree (`chat-place.ts`, owner `chat` in `worktrees.json`) and collects it by the rules of any worktree.
 - Whose git answers is `FolderHost` (`renderer/folder-host.ts`), whose CLI is `agentsApiAt`. Code about a chat's folder never calls `window.geniro`'s git itself: the same path may exist on this Mac. `FOLDER_METHODS` is all a machine is asked, and each only reads its folder. A pull request stands on the internet: every place reads and merges it under this Mac's login, as for any chat. Following one (its checks, its news to the agent, the chat's switch) is the machine's, where the agent is woken: `PullRequestFollowsController` goes there, a merge pressed on this Mac included.
 
+## What its agent asks of this Mac
+
+- Some of what an agent uses belongs to the Geniro its chat was started from: the board, the saved chats, the other threads, the saved agents, the browser. The machine asks that Geniro through `HomeAsks` (`v1/machines/`), over the socket the Mac holds, and the service that owns the matter answers with the very code a chat of this Mac is served by. `Run.home` says which chat has another home; one without goes its own way.
+- Nothing asked may write a row of the chat: its rows are the machine's. A tool that writes one does that part where it runs and asks the rest (`ThreadDeliveryService.send`). `HOME_TOOLS` lists the tools that write none, and a new tool about the board, the threads or the saved chats goes there. A card in the chat that saves something (a schedule, a project, a setting) is not asked: it saves on the machine, and the page says so.
+- The Mac answers for its own chats on that very machine and for nothing else (`HomeDoor`). A browser operation is let through by name (`HOME_OPS`): never one that reads a folder or draws a page of the daemon.
+- A path in what the agent says is the machine's, and one in what it hears is the Mac's. A picture of a report is fetched from there (`MachineActs.file`), only from the chat's folder and the scratch folders; the files of a card go there with `get_task`.
+- A Mac that is not connected gets ten seconds to come, then the agent is told and goes on. One lost midway is said to have maybe done it.
+
+## Chats of the machine's own window
+
+- A chat with no `home` that the user began there is copied like any other (`MachineOwnChats`), with no folder of this Mac: nothing to bring back, no project. Another Mac's chats and the app's own are left out. It is asked for with each connection and when the machine tells of a chat unknown here.
+
 ## Setting a machine up
 
 - `MachineSetup` (`v1/machine-setup/`) gets a machine ready once it answers: the agent apps this Mac has, the git name, the clock and language, the sign-ins. It holds the order alone and names no agent. What stands there is asked each time, so nothing is done twice, and a step cut off goes on after the next connection.

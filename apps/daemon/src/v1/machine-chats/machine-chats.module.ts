@@ -24,6 +24,7 @@ import { MachineCodeService } from './services/machine-code.service';
 import { MachineCopiesService } from './services/machine-copies.service';
 import { MachineExchangeService } from './services/machine-exchange.service';
 import { MachineForwardService } from './services/machine-forward.service';
+import { MachineOwnChats } from './services/machine-own-chats.service';
 import { MachineSocketsService } from './services/machine-sockets.service';
 import { MachineStartsService } from './services/machine-starts.service';
 import { TravellingFiles } from './services/travelling-files.service';
@@ -47,6 +48,7 @@ import { TravellingFiles } from './services/travelling-files.service';
     MachineExchangeService,
     MachineCopiesService,
     HomeDoor,
+    MachineOwnChats,
     MachineSocketsService,
     MachineCodeService,
     TravellingFiles,

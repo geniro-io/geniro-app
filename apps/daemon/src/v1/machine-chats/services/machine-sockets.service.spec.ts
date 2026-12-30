@@ -9,10 +9,15 @@ import { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type { HomeDoor } from './home-door.service';
 import type { MachineCopiesService } from './machine-copies.service';
+import type { MachineOwnChats } from './machine-own-chats.service';
 import {
   MachineSocketsService,
   MEET_AGAIN_MS,
 } from './machine-sockets.service';
+
+vi.mock('socket.io-client', () => ({
+  io: () => ({ on: vi.fn(), disconnect: vi.fn() }),
+}));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -28,6 +33,7 @@ it('finds a server ready again after an update nobody announced', async () => {
     links,
     {
       json: async () => ({ format, agents: ['claude'] }),
+      credentials: () => ({}),
     } as unknown as MachineClient,
     new MachineRuns(),
     {} as AgentEventBus,
@@ -35,6 +41,7 @@ it('finds a server ready again after an update nobody announced', async () => {
     {} as MachineSync,
     {} as HomeDoor,
     {} as ProfileIdentityService,
+    { stop: () => undefined } as MachineOwnChats,
   );
   links.onChanged(() => sockets.sync());
   links.set({

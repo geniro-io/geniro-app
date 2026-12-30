@@ -15,6 +15,7 @@ import {
   FinishedChatsSchema,
   MachineFactsSchema,
   MachineStartSchema,
+  OwnChatsSchema,
   SaidOfChatSchema,
 } from '../machine-chats.types';
 
@@ -34,4 +35,5 @@ export class FinishedChatsQueryDto extends createZodDto(
   FinishedChatsQuerySchema,
 ) {}
 export class FinishedChatsDto extends createZodDto(FinishedChatsSchema) {}
+export class OwnChatsDto extends createZodDto(OwnChatsSchema) {}
 export class CopyFileQueryDto extends createZodDto(CopyFileQuerySchema) {}

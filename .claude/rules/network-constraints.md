@@ -1,42 +1,43 @@
 ---
 description: Local-first network constraints — the twelve kinds of outbound call geniro allows, the LAN gateway and the public tunnel, each with its limits
 paths:
-  - "apps/ui/src/main/**"
-  - "apps/ui/src/renderer/index.html"
-  - "apps/ui/src/renderer/chats/use-show-in-finder*"
-  - "apps/ui/src/renderer/chats/browser/chat-link*"
-  - "apps/ui/src/renderer/chats/artifact-frame*"
-  - "apps/ui/src/renderer/chats/plugin-page-frame*"
-  - "apps/daemon/src/auth/**"
-  - "apps/daemon/src/v1/**/remote-*"
-  - "apps/daemon/src/v1/shares/**"
-  - "apps/daemon/src/v1/plugins/**"
-  - "apps/daemon/src/v1/browser/**"
-  - "apps/daemon/src/v1/agents/adapters/cursor-acp/**"
-  - "apps/daemon/src/v1/agents/adapters/**/*machine-login*"
-  - "apps/daemon/src/v1/machine-setup/**"
-  - "apps/daemon/src/v1/agents/services/polled-spend*"
-  - "apps/daemon/src/v1/agents/utils/polled-spend*"
-  - "apps/daemon/src/v1/agents/services/pull-request-lifecycle*"
-  - "apps/daemon/src/v1/agents/utils/pull-request-lifecycle*"
-  - "apps/daemon/src/v1/agents/services/model-price-catalog*"
-  - "apps/daemon/src/v1/agents/utils/model-prices*"
-  - "apps/daemon/src/v1/agents/utils/artifact-page*"
-  - "apps/daemon/src/v1/agents/services/artifact-store*"
-  - "apps/daemon/src/v1/agents/controllers/artifacts.controller*"
-  - "apps/daemon/src/v1/agents/utils/host-gallery*"
-  - "apps/daemon/src/v1/agents/utils/host-ui*"
-  - "apps/daemon/src/v1/agents/services/gallery-image*"
-  - "apps/daemon/src/v1/agents/services/surface-media*"
-  - "apps/daemon/src/v1/agents/services/run-download-budget*"
-  - "apps/daemon/src/v1/agents/utils/remote-image*"
-  - "apps/daemon/src/v1/mcp/tools/show-artifact/**"
-  - "apps/daemon/src/v1/mcp/tools/show-gallery/**"
-  - "apps/daemon/src/v1/mcp/tools/show-ui/**"
-  - "apps/daemon/src/v1/mcp/tools/browser-*/**"
-  - "scripts/fetch-search-model.mjs"
-  - ".github/workflows/model-assets.yaml"
+  - 'apps/ui/src/main/**'
+  - 'apps/ui/src/renderer/index.html'
+  - 'apps/ui/src/renderer/chats/use-show-in-finder*'
+  - 'apps/ui/src/renderer/chats/browser/chat-link*'
+  - 'apps/ui/src/renderer/chats/artifact-frame*'
+  - 'apps/ui/src/renderer/chats/plugin-page-frame*'
+  - 'apps/daemon/src/auth/**'
+  - 'apps/daemon/src/v1/**/remote-*'
+  - 'apps/daemon/src/v1/shares/**'
+  - 'apps/daemon/src/v1/plugins/**'
+  - 'apps/daemon/src/v1/browser/**'
+  - 'apps/daemon/src/v1/agents/adapters/cursor-acp/**'
+  - 'apps/daemon/src/v1/agents/adapters/**/*machine-login*'
+  - 'apps/daemon/src/v1/machine-setup/**'
+  - 'apps/daemon/src/v1/agents/services/polled-spend*'
+  - 'apps/daemon/src/v1/agents/utils/polled-spend*'
+  - 'apps/daemon/src/v1/agents/services/pull-request-lifecycle*'
+  - 'apps/daemon/src/v1/agents/utils/pull-request-lifecycle*'
+  - 'apps/daemon/src/v1/agents/services/model-price-catalog*'
+  - 'apps/daemon/src/v1/agents/utils/model-prices*'
+  - 'apps/daemon/src/v1/agents/utils/artifact-page*'
+  - 'apps/daemon/src/v1/agents/services/artifact-store*'
+  - 'apps/daemon/src/v1/agents/controllers/artifacts.controller*'
+  - 'apps/daemon/src/v1/agents/utils/host-gallery*'
+  - 'apps/daemon/src/v1/agents/utils/host-ui*'
+  - 'apps/daemon/src/v1/agents/services/gallery-image*'
+  - 'apps/daemon/src/v1/agents/services/surface-media*'
+  - 'apps/daemon/src/v1/agents/services/run-download-budget*'
+  - 'apps/daemon/src/v1/agents/utils/remote-image*'
+  - 'apps/daemon/src/v1/mcp/tools/show-artifact/**'
+  - 'apps/daemon/src/v1/mcp/tools/show-gallery/**'
+  - 'apps/daemon/src/v1/mcp/tools/show-ui/**'
+  - 'apps/daemon/src/v1/mcp/tools/browser-*/**'
+  - 'scripts/fetch-search-model.mjs'
+  - '.github/workflows/model-assets.yaml'
 ---
+
 # Network constraints (local-first & security)
 
 No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly twelve kinds of outbound call are allowed; a thirteenth is a user decision. Other rules cite these numbers.
@@ -160,6 +161,7 @@ User decisions 2026-12-28 and 2026-12-29. Mechanics: `apps/ui/src/main/AGENTS.md
 - Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.
 - What is sent there is what the user started there, and no more (user decision; `machine-chats.md`): a chat's messages with their files, the saved agent or team it runs with, its project's instructions, and the code of the folder it was started in (user decision 2026-12-29), its `.env` files only for a project the user said so for. Never an account folder or a file a CLI keeps its sign-in in. The machine clones what it can from the repository itself.
 - What keeps it in step with this Mac sends (user decisions 2026-12-29; `machine-sync.md`): memory and knowledge of the Mac and of the projects with a chat there, the user's own rules, skills and allowed settings of their CLIs, and Geniro's MCP servers with their keys, all at once. Never a refresh token, an access key, a paired device or a share key.
+- What an agent there asks of this Mac for a chat this Mac has there (user request 2026-12-30; `machine-chats.md` → _What its agent asks of this Mac_): the board, the saved chats, the other threads, the saved agents without their accounts, and that chat's own browser jar. Over the connection the Mac holds, never a port of the Mac, and only while it is open. Never a folder, a command, a secret or a browser jar of another chat.
 - What setting it up sends (user decision 2026-12-29; `machine-chats.md` → _Setting a machine up_): the sign-ins that stand in the user's list there, the name and email of their git, the time zone and the language. They go through the tunnel in a body, never in an address, an argument or a log. The page of a sign-in made on the machine is opened in the browser of this Mac, and what the browser brings back to this Mac's loopback goes to the CLI there.
 
 ## LAN gateway

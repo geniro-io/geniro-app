@@ -120,6 +120,10 @@ In a new chat choose **Folder → Choose folder…** and type the path on the se
 
 **A site the agent runs there.** `http://localhost:3000` in the chat's browser is the server's port 3000, and links to it in the chat open there. Your phone does not reach it, as it does not reach one on your Mac.
 
+**What its agent uses of your Mac.** The board, your chats and threads, your saved agents and the browser beside the chat are the Mac's, so the Mac answers for them while it is on and the server answers it: the agent works its card and reports on it, pictures included, files cards, searches your chats, writes to another thread and calls a saved agent, all as an agent on the Mac does, with the same questions to you. The browser is the one of that chat alone, with none of your other sign-ins. While the Mac is away the agent hears that within ten seconds and goes on without it. A schedule, a project or a setting it proposes on a card is still the server's own, not your Mac's.
+
+**Chats begun in the server's own window** stand in the list of your Mac as well, up to 200 of the last ones that are not archived, with the machine as their place and no project. They go on from either side. They keep the server's own memory, board and MCP servers.
+
 The chat runs with the server's agent logins, and with the memory, knowledge, rules and MCP servers of your Mac. Archiving it on the Mac archives it on the server and takes its copy of the repository away, with unfinished work committed to the branch first.
 
 Close the window, the app or the Mac whenever you like. The agents go on, and the window shows everything they did when you come back.
@@ -206,12 +210,13 @@ Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` to
 - Whoever can sign in to the server as your user, or as root, can read its chats and use its agent logins and its git access.
 - Keys and tokens of MCP servers, and the sign-ins your Mac gave, are kept in `~/.local/share/geniro/secrets.json`, a file only your user may read. A Linux server has no Keychain.
 - A program with a **Run chats** key can do on the server whatever its agents can. Only the fingerprint of a key is kept, in `~/.local/share/geniro/access-keys.json`.
-- Agents on the server act on the server only. They cannot run anything on your Mac.
+- Agents on the server run on the server only: no command, file or folder of your Mac is open to them. What they can do is what [stands above](#5-open-it-from-your-mac): read your saved chats and your board, and write to a thread of your Mac, whose agent then works on it there. Whoever controls the server can do that too, for as long as it has a chat of your Mac.
 
 ## What does not work there
 
 - In the server's own window: the browser beside a chat, dictation, opening Finder and the terminal panel. A chat you started from the Mac has its terminal in the app on the Mac.
-- Search by meaning.
+- Search by meaning. An agent in a chat from the Mac searches your Mac's chats with the Mac's own search.
+- For chats started from the Mac: a schedule, a team, a project or a setting an agent saves through a card is saved on the server.
 - For chats started from the server's own window: MCP servers you sign in to with a browser. Those with a key work.
 - For chats started from the Mac: earlier versions of a knowledge document, and how often an entry was read there does not count on the Mac.
 - Export of memory and deleting it for good.

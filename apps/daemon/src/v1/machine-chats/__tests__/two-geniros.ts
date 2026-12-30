@@ -155,6 +155,8 @@ export class Gateway {
           return;
         }
         const { host, port, token } = this.daemon();
+        const isStart =
+          incoming.method === 'POST' && path === '/v1/machine-exchange/chats';
         const onward = request(
           {
             host,
@@ -172,7 +174,7 @@ export class Gateway {
               asked();
             }
             void released.then(() => {
-              if (this.startFailed && path === '/v1/machine-exchange/chats') {
+              if (this.startFailed && isStart) {
                 this.startFailed = false;
                 answer.resume().on('end', () => {
                   outgoing.writeHead(500, {
@@ -185,10 +187,7 @@ export class Gateway {
                 return;
               }
               outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
-              if (
-                this.startLost !== null &&
-                path === '/v1/machine-exchange/chats'
-              ) {
+              if (this.startLost !== null && isStart) {
                 const { cut } = this.startLost;
                 this.startLost = null;
                 answer.destroy();

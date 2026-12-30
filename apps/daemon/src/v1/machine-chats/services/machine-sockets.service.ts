@@ -26,6 +26,7 @@ import { type AgentKind, isTerminalRunStatus } from '../../runs/runs.types';
 import { MachineFactsSchema } from '../machine-chats.types';
 import { HomeDoor } from './home-door.service';
 import { MachineCopiesService } from './machine-copies.service';
+import { MachineOwnChats } from './machine-own-chats.service';
 
 /** Geniro there may be updated and back within the silence main allows, so nobody says it changed. */
 export const MEET_AGAIN_MS = 60_000;
@@ -37,8 +38,8 @@ interface Line {
 }
 
 /**
- * One connection to each machine a chat of this Mac runs on. What happens in
- * those chats comes through it and goes on to this Mac's windows as if it had
+ * One connection to each machine that answers. What happens in the chats this
+ * Mac has there comes through it and goes on to this Mac's windows as if it had
  * happened here.
  */
 @Injectable()
@@ -58,6 +59,7 @@ export class MachineSocketsService {
     private readonly kept: MachineSync,
     private readonly door: HomeDoor,
     private readonly profile: ProfileIdentityService,
+    private readonly own: MachineOwnChats,
   ) {}
 
   /** Opens and drops connections to match the machines there are and the chats on them. */
@@ -88,7 +90,7 @@ export class MachineSocketsService {
       }
     }
     for (const link of open.values()) {
-      if (!this.lines.has(link.id) && this.runs.on(link.id).length > 0) {
+      if (!this.lines.has(link.id)) {
         this.lines.set(link.id, this.connect(link));
       }
     }
@@ -114,6 +116,7 @@ export class MachineSocketsService {
       socket.disconnect();
     }
     this.lines.clear();
+    this.own.stop();
   }
 
   private lineOf(runId: string): Socket | undefined {
@@ -170,7 +173,7 @@ export class MachineSocketsService {
           socket.emit('join', { runId });
         }
       }
-      void this.catchUpAll(link.id);
+      void this.catchUpAll(link.id).then(() => this.own.look(link));
     });
     const ofCopy = (runId: unknown): runId is string =>
       typeof runId === 'string' && this.runs.machineOf(runId) === link.id;
@@ -188,6 +191,8 @@ export class MachineSocketsService {
     socket.on('run_status', (event: RunStatusEvent) => {
       if (ofCopy(event.runId)) {
         void this.passStatus(event);
+      } else {
+        this.own.heardOf(link, event.runId);
       }
     });
     socket.on('thread_messages_changed', ({ runId }: { runId: string }) => {
@@ -204,6 +209,8 @@ export class MachineSocketsService {
       for (const { id } of runs) {
         if (ofCopy(id)) {
           void this.copies.catchUp(id, true);
+        } else {
+          this.own.heardOf(link, id);
         }
       }
     });

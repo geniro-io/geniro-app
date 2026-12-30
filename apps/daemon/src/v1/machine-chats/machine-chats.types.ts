@@ -132,4 +132,11 @@ export const FinishedChatsSchema = z.object({
 });
 export type FinishedChats = z.infer<typeof FinishedChatsSchema>;
 
+export const OwnChatsSchema = z.object({
+  runIds: z
+    .array(z.string())
+    .describe('Chats begun in the window of this Geniro itself'),
+});
+export type OwnChats = z.infer<typeof OwnChatsSchema>;
+
 export const CopyFileQuerySchema = z.object({ path: z.string().min(1) });

@@ -35,6 +35,7 @@ import type {
   FinishedChats,
   MachineFacts,
   MachineStart,
+  OwnChats,
 } from '../machine-chats.types';
 import { filesOf } from '../utils/chat-files';
 import { digestOf, digestOfRows, messageDigests } from '../utils/digest';
@@ -43,6 +44,8 @@ const PAGE_ROWS = 400;
 const PAGE_CHARS = 4_000_000;
 /** An ask is repeated at once, when its answer was lost. */
 const ANSWERS_KEPT = 200;
+/** A server used for years by itself does not send every chat it ever had. */
+const OWN_CHATS = 200;
 const WORKED_FILES: ArtifactFileKind = {
   code: 'FILE',
   noun: 'file',
@@ -234,6 +237,10 @@ export class MachineExchangeService {
       }
     }
     return answer;
+  }
+
+  async own(): Promise<OwnChats> {
+    return { runIds: await this.rows.ownChats(OWN_CHATS) };
   }
 
   async file(runId: string, path: string): Promise<ReadStream> {

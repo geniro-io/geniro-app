@@ -22,12 +22,14 @@ import {
   FinishedChatsQueryDto,
   MachineFactsDto,
   MachineStartDto,
+  OwnChatsDto,
   SaidOfChatDto,
 } from '../dto/machine-chats.dto';
 import type {
   CopyPage,
   FinishedChats,
   MachineFacts,
+  OwnChats,
 } from '../machine-chats.types';
 import { MachineExchangeService } from '../services/machine-exchange.service';
 
@@ -44,6 +46,13 @@ export class MachineExchangeController {
   @ZodResponse({ status: 200, type: MachineFactsDto })
   facts(): MachineFacts {
     return this.exchange.facts();
+  }
+
+  @Get('chats')
+  @ApiOperation({ operationId: 'listOwnMachineChats' })
+  @ZodResponse({ status: 200, type: OwnChatsDto })
+  own(): Promise<OwnChats> {
+    return this.exchange.own();
   }
 
   @Post('chats')

@@ -60,6 +60,10 @@ export type MacColumns = Partial<{
   schedule_id: string | null;
   schedule_fire_id: string | null;
   group_id: string | null;
+  color: RawRow[string];
+  notes: RawRow[string];
+  seen_at: RawRow[string];
+  last_read_root_seq: RawRow[string];
 }>;
 
 interface Following {
@@ -96,11 +100,16 @@ export class MachineCopiesService {
     }
   }
 
-  /** Files a chat that was just started on a machine. */
+  /** All a chat has there now, for a copy that begins. */
+  whole(link: OpenLink, runId: string): Promise<CopyPage> {
+    return this.ask(link, runId, { afterSeq: -1, messages: '', tables: {} });
+  }
+
+  /** Files a chat of a machine this Mac has no copy of yet. */
   async adopt(
     link: OpenLink,
     page: CopyPage,
-    { mac, source }: { mac: MacColumns; source: CodeSource },
+    { mac, source }: { mac: MacColumns; source: CodeSource | null },
   ): Promise<void> {
     const runId = String(page.run.id);
     this.runs.add(runId, link.id);
@@ -332,7 +341,7 @@ export class MachineCopiesService {
     link: OpenLink,
     runId: string,
     page: CopyPage,
-    first?: { own: RawRow; source: CodeSource },
+    first?: { own: RawRow; source: CodeSource | null },
   ): Promise<boolean> {
     const wire = RunWireSchema.safeParse(page.wire);
     const written = await this.rows.fork().transactional(async (em) => {

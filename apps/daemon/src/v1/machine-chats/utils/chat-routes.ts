@@ -78,7 +78,7 @@ const MARKS: Marks = {
   ],
   MachinesController: [['here', 'placeOf bring undoBring']],
   MachineExchangeController: [
-    ['here', 'start copy ask finished file workedFile'],
+    ['here', 'own start copy ask finished file workedFile'],
   ],
   ThreadLessonsController: [['here', 'state reflect']],
   LessonSegmentsController: [['here', 'list']],

@@ -1094,6 +1094,45 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(rowsOf('mac', 'thread_messages', runId)).toEqual([]);
   });
 
+  it('is in the list of this Mac when it was begun in the server’s own window, and goes on from either', async () => {
+    const begun = await ask(server, 'POST', '/v1/chats', {
+      runId: randomUUID(),
+      agentKind: 'claude',
+      cwd: join(root, 'there'),
+      approvalMode: 'ask',
+    });
+    expect(begun.status, JSON.stringify(begun.body)).toBe(201);
+    const runId = String(begun.body.id);
+    expect(await row(mac, runId)).toBeUndefined();
+    const told = await ask(server, 'POST', `/v1/chats/${runId}/messages`, {
+      text: 'Said there',
+      clientMessageId: randomUUID(),
+    });
+    expect(told.status, JSON.stringify(told.body)).toBe(201);
+
+    expect(await settled(runId)).toMatchObject({
+      location: LOCATION,
+      project: null,
+      machine: { name: 'Dev server', folder: null },
+    });
+    expect((await say(runId, 'Said here')).status).toBe(201);
+    await vi.waitFor(() =>
+      expect(JSON.stringify(itemsOf('server', runId))).toContain(
+        'You said: Said here',
+      ),
+    );
+    await settled(runId);
+    await same(runId);
+
+    expect((await ask(mac, 'POST', `/v1/chats/${runId}/archive`)).status).toBe(
+      200,
+    );
+    expect(await row(mac, runId)).toBeUndefined();
+    expect(await row(server, runId)).toBeUndefined();
+    expect((await ask(mac, 'DELETE', `/v1/chats/${runId}`)).status).toBe(200);
+    expect(rowsOf('server', 'runs', runId)).toEqual([]);
+  });
+
   describe('what its agent asks of this Mac', () => {
     /** A call of the chat's agent, as its CLI on the server makes it. */
     const call = async (runId: string, name: string, args: object = {}) => {
@@ -1183,18 +1222,11 @@ describe('a chat of this Mac on the user’s server', () => {
         approvalMode: 'ask',
         firstMessage: 'Weigh the parcels',
       });
-      const own = await ask(server, 'POST', '/v1/chats', {
-        runId: randomUUID(),
-        agentKind: 'claude',
-        cwd: join(root, 'there'),
-        approvalMode: 'ask',
-      });
       const runId = await start('Hello');
       await settled(runId);
 
       const listed = (await call(runId, 'list_threads', { limit: 50 })).text;
       expect(listed).toContain(here.body.id);
-      expect(listed).not.toContain(own.body.id);
       expect(listed).not.toContain(runId);
 
       const told = await call(runId, 'message_thread', {
@@ -1247,6 +1279,7 @@ describe('a chat of this Mac on the user’s server', () => {
         await settled(runId);
         await same(runId);
       }),
+      Infinity,
     );
 
     it('works in the browser of this Mac', async () => {

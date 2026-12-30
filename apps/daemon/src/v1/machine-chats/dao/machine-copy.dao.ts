@@ -78,6 +78,27 @@ export class MachineCopyDao {
     }));
   }
 
+  /** The chats the user has in this Geniro's own window, those last active first: none another Geniro started, none of the app's own. */
+  async ownChats(limit: number): Promise<string[]> {
+    const rows = await this.db(this.fork())
+      .selectFrom('runs')
+      .select('id')
+      .where('deleted_at', 'is', null)
+      .where('archived_at', 'is', null)
+      .where('home', 'is', null)
+      .where('location', 'is', null)
+      .where('edits_team_slug', 'is', null)
+      .where('edits_project_id', 'is', null)
+      .where('analysis_source_run_id', 'is', null)
+      .where('analysis_team_slug', 'is', null)
+      .where('analysis_purpose', 'is', null)
+      .where('command_center', 'is', null)
+      .orderBy('updated_at', 'desc')
+      .limit(limit)
+      .execute();
+    return rows.map(({ id }) => String(id));
+  }
+
   /** The chat's rows after `afterSeq`, none past `through`, oldest first. */
   itemsAfter(
     runId: string,

@@ -164,20 +164,7 @@ export class MachineStartsService implements OnModuleInit {
   ): Promise<boolean> {
     try {
       if (!this.runs.has(runId)) {
-        const page = CopyPageSchema.parse(
-          await this.client.json(link, {
-            method: 'POST',
-            path: `/v1/machine-exchange/chats/${runId}/copy`,
-            body: {
-              format: MACHINE_EXCHANGE_FORMAT,
-              afterSeq: -1,
-              messages: '',
-              tables: {},
-            },
-            guest: false,
-          }),
-        );
-        await this.copies.adopt(link, page, {
+        await this.copies.adopt(link, await this.copies.whole(link, runId), {
           mac: JSON.parse(mac) as MacColumns,
           source: JSON.parse(source) as CodeSource,
         });

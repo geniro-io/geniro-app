@@ -40,6 +40,9 @@ export type TeamStatsRead = LiveDaemonRead<TeamReading<TeamStatsDto>>;
 /** Under this the page has no room for every column, nor for the last period beside this one. */
 const COMPACT_WIDTH = 960;
 
+/** Two lines of a phone, which some of these values take, so none of the rows grows once they land. */
+const DETAIL_ROW = 'max-sm:min-h-[66px]';
+
 const NONE = 'None in this period';
 const NOT_MEASURED_YET = 'Not measured yet';
 
@@ -188,6 +191,7 @@ export function TeamResults({
   const results = read.data?.figures ?? null;
   const readFirstRow = (
     <ValueRow
+      className={DETAIL_ROW}
       data-section-row="first-read"
       label="What agents read first"
       value={readFirst}
@@ -284,6 +288,7 @@ export function TeamResults({
         <SettingsGroup title="Details" className="pt-[6px]">
           <ValueRows>
             <ValueRow
+              className={DETAIL_ROW}
               data-section-row="calls"
               label="Calls between agents"
               value={
@@ -296,6 +301,7 @@ export function TeamResults({
               onClick={() => onOpen('calls')}
             />
             <ValueRow
+              className={DETAIL_ROW}
               data-section-row="tools"
               label="Tools and connections"
               value={
@@ -311,6 +317,7 @@ export function TeamResults({
             results !== null &&
             results.stages.length > 0 ? (
               <ValueRow
+                className={DETAIL_ROW}
                 data-section-row="stage-times"
                 label="Stages it no longer has"
                 value={formatCount(results.stages.length)}

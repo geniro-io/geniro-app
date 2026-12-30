@@ -118,7 +118,7 @@ function StackedColumns({
         return (
           <Column
             day={day}
-            className="justify-end"
+            className="justify-end max-sm:static"
             label={[
               title,
               ...rows.map(({ label, value }) => `${label} ${value}`),

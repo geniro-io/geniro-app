@@ -77,7 +77,7 @@ function tilesOf(
             : null
           : markEstimate(formatUsd(results.costUsd), results.estimatedCostUsd),
       sub: aChat(perChat.costUsd, previous?.perChat.costUsd, formatUsd),
-      reason: 'no agent reported a cost',
+      reason: 'not reported',
       help: (
         <>
           <p>
@@ -97,7 +97,7 @@ function tilesOf(
             : null
           : formatDuration(results.workedMs),
       sub: aChat(perChat.workedMs, previous?.perChat.workedMs, formatDuration),
-      reason: 'no agent reported time',
+      reason: 'not reported',
       help: (
         <>
           <p>

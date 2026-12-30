@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/button';
 import { PHONE_TOUCH_REACH_CLASS } from '../../components/ui/touch-reach';
 import { cn } from '../../components/ui/utils';
 import { useNarrowViewport } from '../../components/use-narrow-viewport';
-import { ChartTooltip, type TooltipRow } from './chart-theme';
+import { ChartTooltip, SeriesName, type TooltipRow } from './chart-theme';
 
 export const PLOT_HEIGHT = 'h-[190px] max-sm:h-[150px]';
 /** The least a plot that takes the rest of its block shrinks to under a tall legend. */
@@ -140,7 +140,11 @@ export function DayColumns<Day extends PlotDay>({
   );
 }
 
-/** A day's parts beside its column, so they never cover it. */
+/**
+ * A day's parts beside its column, so they never cover it. A phone has no room
+ * beside every column: there they stand at the far side of the plot, which takes
+ * a {@link Column} with no position of its own (`max-sm:static`).
+ */
 export function SideTip({
   title,
   rows,
@@ -157,10 +161,12 @@ export function SideTip({
       role="tooltip"
       data-slot="daily-tip"
       className={cn(
-        'pointer-events-none absolute top-0 z-[3] hidden w-max max-w-[220px] group-hover/col:block group-focus/col:block max-sm:max-w-[calc(50vw-36px)] max-sm:[&_*]:text-[13px]',
-        index < count / 2 ? 'left-full ml-[8px]' : 'right-full mr-[8px]',
+        'pointer-events-none absolute top-0 z-[3] hidden w-max max-w-[280px] group-hover/col:block group-focus/col:block max-sm:max-w-[calc(100vw-160px)] max-sm:[&_*]:text-[13px]',
+        index < count / 2
+          ? 'left-full ml-[8px] max-sm:right-0 max-sm:left-auto max-sm:ml-0'
+          : 'right-full mr-[8px] max-sm:right-auto max-sm:left-0 max-sm:mr-0',
       )}>
-      <ChartTooltip title={title} rows={rows} wrapNames />
+      <ChartTooltip title={title} rows={rows} cutNames />
     </div>
   );
 }
@@ -529,13 +535,15 @@ export function LegendKey({
   color: string;
 }): React.JSX.Element {
   return (
-    <li className="flex min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+    <li className="flex max-w-[240px] min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground max-sm:max-w-[calc(50%-7px)] max-sm:text-[13px]">
       <span
         aria-hidden="true"
         style={{ backgroundColor: color }}
         className="block size-[10px] shrink-0 rounded-[2px]"
       />
-      <span className="min-w-0 wrap-anywhere">{label}</span>
+      <span className="min-w-0">
+        <SeriesName text={label} />
+      </span>
     </li>
   );
 }

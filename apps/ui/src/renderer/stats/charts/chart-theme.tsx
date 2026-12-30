@@ -1,3 +1,4 @@
+import { MiddleCutText } from '../../components/middle-cut-text';
 import { cn } from '../../components/ui/utils';
 import { NOT_MEASURED } from '../stats-format';
 
@@ -162,6 +163,18 @@ export function SeriesLegend({
   );
 }
 
+/** Longer than this a name may not fit beside its figure, so it is measured. */
+const SHORT_NAME = 16;
+
+/** The name of a series on one line, cut in its middle where it does not fit. */
+export function SeriesName({ text }: { text: string }): React.JSX.Element {
+  return text.length <= SHORT_NAME ? (
+    <span className="block truncate">{text}</span>
+  ) : (
+    <MiddleCutText text={text} />
+  );
+}
+
 /** One row of a tooltip: a swatch, a name, and the figure. */
 export interface TooltipRow {
   label: string;
@@ -186,12 +199,12 @@ export interface TooltipRow {
 export function ChartTooltip({
   title,
   rows,
-  wrapNames = false,
+  cutNames = false,
 }: {
   title: string;
   rows: readonly TooltipRow[];
-  /** A name past the panel's width goes on a second line. */
-  wrapNames?: boolean;
+  /** A name past the panel's width loses its middle; names that differ only at the end stay apart. */
+  cutNames?: boolean;
 }): React.JSX.Element {
   return (
     <div className="pointer-events-none rounded-lg border border-border/60 bg-popover px-3 py-2 shadow-panel-lg">
@@ -202,7 +215,7 @@ export function ChartTooltip({
             key={`${index}:${row.label}`}
             className={cn(
               'flex items-center gap-x-2 text-xs text-muted-foreground',
-              !wrapNames && 'flex-wrap',
+              !cutNames && 'flex-wrap',
             )}>
             {row.color ? (
               <span
@@ -214,14 +227,14 @@ export function ChartTooltip({
             <span
               className={cn(
                 'flex-1',
-                wrapNames ? 'min-w-0 wrap-anywhere' : 'whitespace-nowrap',
+                cutNames ? 'min-w-0' : 'whitespace-nowrap',
               )}>
-              {row.label}
+              {cutNames ? <SeriesName text={row.label} /> : row.label}
             </span>
             <span
               className={cn(
                 'shrink-0 font-medium tabular-nums',
-                wrapNames ? 'pl-1' : 'pl-3',
+                cutNames ? 'pl-1' : 'pl-3',
                 row.unmeasured ? 'text-muted-foreground' : 'text-foreground',
               )}>
               {row.unmeasured ? NOT_MEASURED : row.value}

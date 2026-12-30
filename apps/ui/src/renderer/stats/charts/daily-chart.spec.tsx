@@ -215,7 +215,7 @@ describe('DailyChartCard', () => {
     expect(key('Home')).toBe(0);
     expect(key('End')).toBe(2);
     expect(columns[2]!.getAttribute('aria-label')).toContain(
-      columns[2]!.querySelector('[data-slot="daily-tip"] b')!.textContent!,
+      columns[2]!.querySelector('[data-slot="daily-tip"] b')!.textContent,
     );
     expect(columns[2]!.getAttribute('aria-label')).toContain('$4.00');
   });

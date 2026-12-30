@@ -117,7 +117,6 @@ export function ShellPages({
     handle,
     setSettingsSectionOpen,
     homeSignals,
-    showFirstPage,
     chatSearchSignal,
     chatCommand,
     memoryFocus,
@@ -498,14 +497,9 @@ export function ShellPages({
                 onSectionChange={setSettingsSection}
                 onAddMcpByHand={addMcpByHand}
                 onOpenKnowledge={() => openKnowledge({})}
-                onOpenTeam={(slug) => {
-                  if (slug === null) {
-                    showFirstPage('teams');
-                    openView('teams');
-                    return;
-                  }
+                onOpenTeamTriggers={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest({ slug });
+                  setTeamRequest({ slug, section: 'triggers', linked: true });
                   setView('teams');
                 }}
                 onRunOnboarding={runOnboardingAgain}

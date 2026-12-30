@@ -169,6 +169,8 @@ export function useTeamPageState({
   useEffect(() => {
     onSectionShown?.(section);
   }, [section, onSectionShown]);
+  /** The section a link opened, until another one is on show. */
+  const [linkedSection, setLinkedSection] = useState<TeamSection | null>(null);
   const [basedDialog, setBasedDialog] = useState(false);
   const [independentAsked, setIndependentAsked] = useState(false);
   /** A new team based on this one, or this one made independent, is being written. */
@@ -181,6 +183,8 @@ export function useTeamPageState({
   return {
     selection,
     section,
+    linkedSection,
+    setLinkedSection,
     homeSlug,
     opening,
     builderChat,

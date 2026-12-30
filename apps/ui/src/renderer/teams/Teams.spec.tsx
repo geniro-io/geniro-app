@@ -4586,6 +4586,42 @@ describe('Teams — a team another screen asked to open', () => {
     expect(onSectionShown).toHaveBeenLastCalledWith(null);
   });
 
+  it('goes back from a section a link opened to where the link was, and by the path to the team', async () => {
+    listTeams.mockImplementation(async () => [SAVED]);
+    const go = vi.fn();
+    const openLinked = async (): Promise<void> => {
+      cameFrom = {
+        label: 'Settings',
+        page: 'Settings',
+        fromView: 'settings',
+        view: 'teams',
+        id: 'review-pair',
+        go,
+        forget: vi.fn(),
+      };
+      await paint(true, undefined, undefined, {
+        request: { slug: 'review-pair', section: 'triggers', linked: true },
+        onHandled: vi.fn(),
+      });
+    };
+    await openLinked();
+    await act(async () =>
+      document.body
+        .querySelector<HTMLButtonElement>('[aria-label="Back to Settings"]')!
+        .click(),
+    );
+    await wait(0);
+    expect(go).toHaveBeenCalledOnce();
+
+    await openLinked();
+    await press('Dev Team');
+    expect(
+      document.body.querySelector('[data-slot="team-triggers"]'),
+    ).toBeNull();
+    expect(go).toHaveBeenCalledOnce();
+    expect(onSectionShown).toHaveBeenLastCalledWith(null);
+  });
+
   it('asks before discarding edits it could not write, then opens the request', async () => {
     saveTeamDefinition.mockImplementation(async () => {
       throw new Error(

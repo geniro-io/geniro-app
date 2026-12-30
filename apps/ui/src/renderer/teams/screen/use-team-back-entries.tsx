@@ -30,7 +30,14 @@ export function useTeamBackEntries({
 }) {
   const { active, homeSignal } = screen;
   const { team } = teamFile;
-  const { opening, setSelection, setSection, section, selection } = pageState;
+  const {
+    opening,
+    setSelection,
+    setSection,
+    setLinkedSection,
+    section,
+    selection,
+  } = pageState;
   const { narrow, leavePrompt } = loadingParts;
   const { goBack, goUp } = leavingParts;
   const { selected, selectedStage } = editParts;
@@ -46,6 +53,7 @@ export function useTeamBackEntries({
   const openSection = (next: TeamSection | null): void => {
     setSelection(null);
     setSection(next);
+    setLinkedSection(null);
   };
   const closeSection = (): void => openSection(null);
   const closeSectionForPhone = usePhoneBackEntry(

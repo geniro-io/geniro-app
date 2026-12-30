@@ -38,7 +38,7 @@ const slack = {
   issueSlackOwnerCode: vi.fn(),
 };
 const triggers = { listTriggers: vi.fn() };
-const onOpenTeam = vi.fn();
+const onOpenTeamTriggers = vi.fn();
 const openRoot = mountRoots();
 const listeners = new Set<() => void>();
 const announce = (): void => {
@@ -73,7 +73,7 @@ async function mount(): Promise<void> {
       <IntegrationsSettings
         apis={apis}
         client={client}
-        onOpenTeam={onOpenTeam}
+        onOpenTeamTriggers={onOpenTeamTriggers}
       />,
     );
   });
@@ -213,71 +213,70 @@ describe('Settings → Integrations', () => {
     expect(shown()).not.toContain('Enter the tokens again');
   });
 
-  it('leads to each team a message there starts, and to the library while there is none', async () => {
-    await mount();
-    await press('Open Teams');
-    expect(onOpenTeam).toHaveBeenLastCalledWith(null);
+  const teamRows = (): (string | null)[][] =>
+    [...document.body.querySelectorAll('[data-slot="team-from-slack"]')].map(
+      (row) =>
+        [...row.querySelectorAll('span')]
+          .filter(({ children }) => children.length === 0)
+          .map(({ textContent }) => textContent)
+          .filter((words) => words !== ''),
+    );
 
-    const crew = { slug: 'crew', name: 'Crew' };
-    triggers.listTriggers.mockResolvedValue({
-      triggers: [
-        { id: 't1', team: crew, runs: crew, enabled: true },
-        { id: 't2', team: crew, runs: crew, enabled: true },
-      ],
-    });
-    act(announce);
-    await settle();
-    await press('Crew');
-    expect(onOpenTeam).toHaveBeenLastCalledWith('crew');
-    expect(
-      [...document.body.querySelectorAll('button')].filter(
-        ({ textContent }) => textContent === 'Crew',
-      ),
-    ).toHaveLength(1);
-  });
-
-  it('names the version that runs, and no team as started by a trigger that is off or cannot start', async () => {
+  it('lists each team with a Slack trigger once, and opens it on its Triggers', async () => {
     const crew = { slug: 'crew', name: 'Crew' };
     const own = { slug: 'crew-shop', name: 'Crew · Shop' };
     const off = { slug: 'off', name: 'Off Team' };
     const broken = { slug: 'broken', name: 'Broken Team' };
     triggers.listTriggers.mockResolvedValue({
       triggers: [
-        { id: 't1', team: crew, runs: own, enabled: true },
-        { id: 't2', team: off, runs: off, enabled: false },
-        { id: 't3', team: broken, runs: null, enabled: true },
+        { id: 't1', team: off, runs: off, enabled: false, placeName: 'ops' },
+        { id: 't2', team: crew, runs: own, enabled: true, placeName: 'dev' },
+        { id: 't3', team: crew, runs: own, enabled: false, placeName: 'qa' },
+        { id: 't4', team: broken, runs: null, enabled: true, placeName: 'web' },
       ],
     });
     await mount();
-    const lines = [
-      ...document.body.querySelectorAll('[data-slot="foot-links"]'),
-    ].map((line) =>
-      [...line.querySelectorAll('button')].map(
-        ({ textContent }) => textContent,
-      ),
+    expect(teamRows()).toEqual([
+      ['Broken Team', 'web', 'Cannot start'],
+      ['Crew · Shop', 'dev, qa'],
+      ['Off Team', 'ops', 'Off'],
+    ]);
+    await act(async () =>
+      document.body
+        .querySelectorAll<HTMLButtonElement>(
+          '[data-slot="team-from-slack"]',
+        )[1]!
+        .click(),
     );
-    expect(lines).toEqual([['Crew · Shop'], ['Off Team', 'Broken Team']]);
-    await press('Crew · Shop');
-    expect(onOpenTeam).toHaveBeenLastCalledWith('crew-shop');
+    expect(onOpenTeamTriggers).toHaveBeenCalledExactlyOnceWith('crew-shop');
+  });
+
+  it('says in one line that no team starts from Slack yet, with nothing to press', async () => {
+    await mount();
+    const group = document.body.querySelector(
+      '[aria-label="Teams started from Slack"]',
+    )!;
+    expect(group.textContent).toContain('No team starts from Slack yet');
+    expect(group.querySelector('button')).toBeNull();
   });
 
   it.each([SlackState.Offline, SlackState.Failed])(
-    'never says that messages start a team while Slack is %s, and still leads to it',
+    'says that nothing starts while Slack is %s, and still leads to the teams',
     async (state) => {
       const crew = { slug: 'crew', name: 'Crew' };
       triggers.listTriggers.mockResolvedValue({
-        triggers: [{ id: 't1', team: crew, runs: crew, enabled: true }],
+        triggers: [
+          { id: 't1', team: crew, runs: crew, enabled: true, placeName: 'dev' },
+        ],
       });
       await mount();
-      expect(shown()).toContain('Slack messages start');
+      expect(shown()).not.toContain('nothing starts until');
 
       slack.slackStatus.mockResolvedValue({ ...CONNECTED, state });
       act(announce);
       await settle();
-      expect(shown()).not.toContain('Slack messages start');
       expect(shown()).toContain('nothing starts until');
-      await press('Crew');
-      expect(onOpenTeam).toHaveBeenLastCalledWith('crew');
+      expect(teamRows()).toEqual([['Crew', 'dev']]);
     },
   );
 

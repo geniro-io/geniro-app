@@ -80,6 +80,7 @@ export function PageHeader({
   column,
   onBack,
   cameFrom = null,
+  within = [],
   phoneSub,
   wrapTitle = false,
   underlined = true,
@@ -106,6 +107,8 @@ export function PageHeader({
   onBack?: () => void;
   /** The page a link was pressed on, where onBack goes; the path names it in place of the parents. */
   cameFrom?: Pick<WayBack, 'label' | 'page'> | null;
+  /** The parents the path keeps after `cameFrom`: what the linked page is a part of. */
+  within?: readonly PageHeaderParent[];
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
   /** With `phoneSub`, a phone shows a long title whole on lines of its own, the band growing with it. */
@@ -117,7 +120,7 @@ export function PageHeader({
   const path: readonly PageHeaderParent[] =
     cameFrom === null || onBack === undefined
       ? parents
-      : [{ label: cameFrom.page, onPress: onBack }];
+      : [{ label: cameFrom.page, onPress: onBack }, ...within];
   const pathGivesWay =
     actionsGiveWay && cameFrom !== null && '@max-[800px]/page-header:hidden';
   const stacked = phoneSub !== undefined && narrow;

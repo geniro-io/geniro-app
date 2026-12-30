@@ -155,6 +155,7 @@ export function OpenTeamPage({
   );
   const {
     section,
+    linkedSection,
     setBasedDialog,
     homeSlug,
     renameOpen,
@@ -285,6 +286,12 @@ export function OpenTeamPage({
           ) : null
         }
         section={section}
+        sectionLinked={
+          !narrow &&
+          wayBack !== null &&
+          section !== null &&
+          section === linkedSection
+        }
         onCloseSection={narrow ? closeSectionForPhone : closeSection}
         onCloseSubsection={narrow ? closeSubsectionForPhone : closeSubsection}
         banner={banner}

@@ -57,6 +57,7 @@ export function useTeamLibraryActions({
     setBasing,
     setBasedDialog,
     setSection,
+    setLinkedSection,
     setIndependentAsked,
     basedOn,
     setVersionsOpen,
@@ -189,7 +190,7 @@ export function useTeamLibraryActions({
       return;
     }
     openClaimedRef.current = openRequest;
-    const { slug, section } = openRequest;
+    const { slug, section, linked = false } = openRequest;
     void (async () => {
       await withCleanup(
         async () => {
@@ -201,6 +202,7 @@ export function useTeamLibraryActions({
             return;
           }
           await openRequested(slug, section);
+          setLinkedSection(linked ? (section ?? null) : null);
         },
         () => {
           onOpenRequestHandled?.();
@@ -215,6 +217,7 @@ export function useTeamLibraryActions({
     leaveToLibrary,
     openRequested,
     onOpenRequestHandled,
+    setLinkedSection,
   ]);
 
   /** The file holds what is saved, so what is typed goes out first. */

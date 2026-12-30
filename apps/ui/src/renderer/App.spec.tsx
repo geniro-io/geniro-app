@@ -4642,6 +4642,13 @@ describe('App — Settings → Integrations and the teams it starts', () => {
     await flush();
   };
   const CREW_A = { slug: 'crew-a', name: 'Crew A' };
+  const FROM_DEV = {
+    id: 't1',
+    team: CREW_A,
+    runs: CREW_A,
+    enabled: true,
+    placeName: 'dev',
+  };
 
   async function launch(
     hash: string,
@@ -4690,11 +4697,7 @@ describe('App — Settings → Integrations and the teams it starts', () => {
 
   for (const [when, state, triggers] of [
     ['before Slack is connected', 'none', []],
-    [
-      'while only another team starts from Slack',
-      'connected',
-      [{ id: 't1', team: CREW_A, runs: CREW_A, enabled: true }],
-    ],
+    ['while only another team starts from Slack', 'connected', [FROM_DEV]],
   ] as const) {
     it(`leads back to the team it was opened from ${when}`, async () => {
       await launch('#/teams', state, [...triggers]);
@@ -4716,9 +4719,7 @@ describe('App — Settings → Integrations and the teams it starts', () => {
   }
 
   it('leads back to the page of the team it was opened from, after a visit to another team', async () => {
-    await launch('#/teams', 'connected', [
-      { id: 't1', team: CREW_A, runs: CREW_A, enabled: true },
-    ]);
+    await launch('#/teams', 'connected', [FROM_DEV]);
     const asked = (): (string | null | undefined)[] =>
       ['request', 'section'].map(
         (what) =>
@@ -4727,29 +4728,17 @@ describe('App — Settings → Integrations and the teams it starts', () => {
       );
     await press('show a team');
     await press('integrations from a team');
-    await press('Crew A');
-    expect(asked()).toEqual(['crew-a', '']);
+    const listed = (): HTMLButtonElement | null =>
+      container.querySelector('[data-slot="team-from-slack"]');
+    await waitUntil(() => listed() !== null);
+    await act(async () => listed()!.click());
+    await flush();
+    expect(asked()).toEqual(['crew-a', 'triggers']);
     await press('show the linked team');
     await press('back from the team');
     expect(location.hash).toBe('#/settings/integrations');
     await press('Back to the team');
     expect(asked()).toEqual(['crew-b', 'triggers']);
-  });
-
-  it('opens the library, never the team left open there, when no team led to it', async () => {
-    await launch('#/teams', 'connected', []);
-    const home = (): string | null | undefined =>
-      container.querySelector('[data-slot="teams-home-signal"]')?.textContent;
-    await waitUntil(() => home() !== undefined);
-    const before = Number(home());
-    await press('Settings');
-    await act(async () => {
-      location.hash = '#/settings/integrations';
-    });
-    await flush();
-    await press('Open Teams');
-    expect(location.hash).toBe('#/teams');
-    expect(home()).toBe(String(before + 1));
   });
 });
 

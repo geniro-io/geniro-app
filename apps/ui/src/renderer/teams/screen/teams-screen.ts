@@ -4,10 +4,12 @@ import type { KnowledgeRequest } from '../../knowledge/Knowledge';
 import type { TeamLaunch } from '../../onboarding/first-launch';
 import type { TeamSection } from '../team-page';
 
-/** A team another screen asked to have opened, on the section the way back left it at. */
+/** A team another screen asked to have opened, on the section it names or the way back left it at. */
 export interface TeamOpenRequest {
   slug: string;
   section?: TeamSection | null;
+  /** A link led to the section itself, so Back leads from it to the link and not to the team. */
+  linked?: boolean;
 }
 
 export interface TeamsScreenInput {

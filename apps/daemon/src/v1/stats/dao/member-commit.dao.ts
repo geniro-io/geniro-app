@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { MemberCommit } from '../entity/member-commit.entity';
+import type { StatsPeriod } from '../utils/stats-period';
 import type { ActivityDatabase } from './usage-activity.dao';
 
 interface MemberCommitDatabase extends Pick<
@@ -68,11 +69,24 @@ export class MemberCommitDao extends BaseDao<MemberCommit> {
       .execute();
   }
 
-  /** How many distinct commits each member of a team made, over every run of it, or of the team based on it named: two runs in one folder list the same commit. */
+  /** When the first commit counted was made, by any team; null while none is. */
+  async earliestAt(txEm?: EntityManager): Promise<Date | null> {
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<MemberCommitDatabase>({ convertValues: false })
+      .selectFrom('member_commits')
+      .select((eb) => eb.fn.min<number | null>('committed_at').as('earliest'))
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    const earliest = row?.earliest ?? null;
+    return earliest === null ? null : new Date(Number(earliest));
+  }
+
+  /** How many distinct commits each member of a team made in a period, over every run of it, or of the team based on it named: two runs in one folder list the same commit. */
   async countsBySlug(
     teamSlug: string,
     txEm?: EntityManager,
     child: string | null = null,
+    period: Partial<StatsPeriod> = {},
   ): Promise<Map<string, number>> {
     let query = (txEm ?? this.em.fork())
       .getKysely<MemberCommitDatabase>({ convertValues: false })
@@ -93,6 +107,12 @@ export class MemberCommitDao extends BaseDao<MemberCommit> {
           .where('usage_activity.team_slug', '=', teamSlug)
           .where('usage_activity.team_child', '=', child),
       );
+    }
+    if (period.from !== undefined) {
+      query = query.where('committed_at', '>=', period.from.getTime());
+    }
+    if (period.to !== undefined) {
+      query = query.where('committed_at', '<', period.to.getTime());
     }
     const rows = await query.execute();
     return new Map(rows.map((row) => [row.member_id, Number(row.commits)]));

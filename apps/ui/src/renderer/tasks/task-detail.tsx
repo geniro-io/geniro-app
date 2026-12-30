@@ -12,7 +12,6 @@ import {
   MoreHorizontal,
   NotebookPen,
   Pencil,
-  PictureInPicture2,
   Play,
   ShieldQuestion,
   Trash2,
@@ -71,7 +70,6 @@ import {
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { usePersistedFlag } from '../components/use-persisted-flag';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import {
@@ -140,9 +138,6 @@ interface TaskAction {
   run: () => void;
 }
 
-/** Where the choice between the page and the popup is remembered. */
-export const TASK_POPUP_KEY = 'geniro:task-detail:dialog';
-
 /** What inside a rendered description has a press of its own. */
 const PRESSABLE =
   'a, button, input, textarea, select, summary, label, [role="button"]';
@@ -178,14 +173,15 @@ function keepFieldFocus(event: React.MouseEvent<HTMLButtonElement>): void {
 /**
  * One task and everything about it the user can change, on one page: its title,
  * what it needs from the user, its result, its description, and its details one
- * a row. A Mac draws the details beside the rest, or the whole in a popup (⋯ →
- * Open in a popup); a phone draws one scroll with the main action docked at its
+ * a row. A Mac draws the details beside the rest, or the whole in a popup (Display
+ * → Open in a popup); a phone draws one scroll with the main action docked at its
  * foot.
  */
 export function TaskDetail({
   task,
   onClose,
   cameFrom,
+  popup = false,
   onSave,
   onLetGo,
   onMove,
@@ -236,6 +232,8 @@ export function TaskDetail({
   onClose: () => void;
   /** Where `onClose` goes, when that is not the list. */
   cameFrom?: WayBack | null;
+  /** Draw it in a popup over the list instead of as a page; a phone draws a page. */
+  popup?: boolean;
   /** Move the card to another column, from the panel rather than by dragging. */
   onMove?: (to: string) => void;
   /** Start an agent on this card — opens the run dialog, which asks first. */
@@ -400,11 +398,6 @@ export function TaskDetail({
   });
   /** Where the caret lands once the user opens the editor; null while no press asked for the focus. */
   const caretRef = useRef<number | 'end' | null>(null);
-  /**
-   * Panel or popup — the user's own choice, remembered across cards. Keyed by
-   * task id upstream, so the choice lives in storage rather than component state.
-   */
-  const [preferDialog, setAsDialog] = usePersistedFlag(TASK_POPUP_KEY, false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   /** A delete came back because an agent works the card, which this board had not heard. */
   const [agentFound, setAgentFound] = useState(false);
@@ -413,7 +406,7 @@ export function TaskDetail({
    * is the arm that has the room a page has by itself.
    */
   const phone = useNarrowViewport();
-  const asDialog = preferDialog && !phone;
+  const asDialog = popup && !phone;
   // Worked only while the daemon's queue says an agent works it, never by the
   // column: a run whose turn ended leaves the card in progress until its agent
   // moves it, and one written to after review works on a card already handed in.
@@ -756,15 +749,6 @@ export function TaskDetail({
                 ),
               },
             ]),
-        ...(phone
-          ? []
-          : [
-              {
-                value: 'popup',
-                label: asDialog ? 'Open as a page' : 'Open in a popup',
-                icon: <PictureInPicture2 className="size-[14px]" aria-hidden />,
-              },
-            ]),
         {
           value: 'due',
           label: 'Due date…',
@@ -809,9 +793,6 @@ export function TaskDetail({
             break;
           case 'epic':
             onMakeEpic?.();
-            break;
-          case 'popup':
-            setAsDialog((current) => !current);
             break;
           case 'due':
             window.setTimeout(pickDue, 0);
@@ -1429,7 +1410,7 @@ export function TaskDetail({
     return (
       <>
         <Dialog
-          open
+          open={active}
           onClose={onClose}
           title={
             <MenuAnchorContext.Provider value="viewport">

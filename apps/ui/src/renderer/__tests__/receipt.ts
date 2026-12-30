@@ -60,11 +60,11 @@ export function answerButtonsOf(el: HTMLElement): HTMLButtonElement[] {
 
 /** What a folded card's line says: what happened, then what it was about. */
 export function settledLineOf(el: HTMLElement): string {
-  const line = el.querySelector(
-    '[data-slot="settled-card-toggle"], [data-slot="question-card-toggle"]',
-  )!;
+  const toggle = foldToggleOf(el)!;
+  const line = toggle.closest('[data-slot="receipt"]') ?? toggle;
   return [
     line.querySelector('[data-slot="receipt-verb"]')?.textContent,
+    line.querySelector('[data-slot="receipt-name"]')?.textContent,
     line.querySelector('[data-receipt="detail"]')?.textContent,
   ]
     .filter((part) => part !== undefined && part !== null)

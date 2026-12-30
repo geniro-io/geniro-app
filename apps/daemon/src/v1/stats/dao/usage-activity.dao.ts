@@ -437,6 +437,24 @@ export class UsageActivityDao extends BaseDao<UsageActivity> {
     return row?.occurredAt ?? null;
   }
 
+  /** When pull request results began to be counted: a row keeps the day it was first written, while its result moves to the newest. */
+  async outcomesCountedSince(txEm?: EntityManager): Promise<Date | null> {
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<ActivityDatabase>({ convertValues: false })
+      .selectFrom('usage_activity')
+      .select((eb) => [
+        eb.fn.min<number | null>('created_at').as('written'),
+        eb.fn.min<number | null>('occurred_at').as('happened'),
+      ])
+      .where('kind', '=', 'run_outcome')
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    const first = [row?.written ?? null, row?.happened ?? null].flatMap((at) =>
+      at === null ? [] : [Number(at)],
+    );
+    return first.length === 0 ? null : new Date(Math.min(...first));
+  }
+
   /**
    * The highest lines total each series reached BEFORE a period starts, per count: the
    * baseline the period's growth is counted past. Keyed like `snapshotLineKey`. A series

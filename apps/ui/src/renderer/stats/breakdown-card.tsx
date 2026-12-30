@@ -22,7 +22,7 @@ import { SegmentedControl } from '../components/ui/segmented-control';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { type BreakdownRow, toBreakdownRows } from './chart-data';
-import { SINGLE_SERIES } from './charts/chart-theme';
+import { ShareBar } from './share-bar';
 import {
   formatCount,
   formatDuration,
@@ -81,23 +81,7 @@ function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
       </span>
     );
   }
-  return (
-    <Row gap={2}>
-      <div className="h-[6px] min-w-0 grow overflow-hidden rounded-[3px] bg-accent">
-        <i
-          data-slot="share-bar"
-          style={{
-            width: `${row.share > 0 ? Math.max(row.share * 100, 2) : 0}%`,
-            backgroundColor: SINGLE_SERIES.bar,
-          }}
-          className="block h-full rounded-[3px]"
-        />
-      </div>
-      <span className="w-[38px] shrink-0 text-right text-[12px] text-muted-foreground tabular-nums max-sm:text-[13px]">
-        {formatPercent(row.share * 100)}
-      </span>
-    </Row>
-  );
+  return <ShareBar share={row.share} />;
 }
 
 function RowDot({

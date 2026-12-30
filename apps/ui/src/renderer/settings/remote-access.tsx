@@ -76,6 +76,7 @@ export const REMOTE_ACCESS_ANSWER_MS = 4_000;
 const OFF_UNCONFIRMED =
   'Your Mac isn’t answering, so phone access may still be on. Geniro checks again when it answers.';
 const ON_AFTER_ALL = 'Your Mac answers again: phone access is on.';
+const LINK_ON_MAC = 'Get a link in Geniro on your Mac.';
 const DEVICES_SHOWN = 5;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
 
@@ -326,16 +327,20 @@ function RemoteLinkRow({
  */
 function TunnelPanel({
   tunnel,
+  remote,
   onOpen,
   onClose,
   pending,
 }: {
   tunnel: RemoteAccessState['tunnel'];
+  /** A paired device: the Mac refuses it both presses, so it gets neither. */
+  remote: boolean;
   onOpen: () => void;
   onClose: () => void;
   pending: TunnelPress | null;
 }): React.JSX.Element {
   const open = tunnel.status === 'open';
+  const failure = tunnel.status === 'error' ? tunnel.error : null;
   const closing = pending === 'close';
   const connecting =
     !open && (tunnel.status === 'starting' || pending === 'open');
@@ -355,32 +360,50 @@ function TunnelPanel({
       }
       onClick={open || connecting ? onClose : onOpen}>
       {connecting ? <Spinner className="size-3.5 text-current" /> : null}
-      {connecting ? 'Cancel' : open ? 'Close the link' : 'Get a link'}
+      {connecting
+        ? 'Cancel'
+        : open
+          ? 'Close the link'
+          : failure === null
+            ? 'Get a link'
+            : 'Try again'}
     </Button>
   );
-  const failure = tunnel.status === 'error' ? tunnel.error : null;
-
   return (
     <SettingsGroup title="From anywhere">
       <SettingsPanel>
         <SettingsPanelRow
           {...settingRow(REMOTE_ACCESS_SETTINGS.internetAddress)}
-          error={failure === null ? undefined : failure}
           description={
             connecting ? (
-              <span data-slot="tunnel-detail">
-                {tunnel.detail
-                  ? `${tunnel.provider}: ${tunnel.detail}`
-                  : 'Getting a link…'}
+              <span
+                data-slot="tunnel-detail"
+                className="block max-sm:min-h-[2lh]">
+                {tunnel.detail ?? 'Getting a link…'}
               </span>
             ) : open ? (
-              `Open through ${tunnel.provider ?? 'a tunnel'}, until you close it.`
+              `Open through ${tunnel.provider ?? 'a tunnel'}${remote ? '. Close it in Geniro on your Mac.' : ', until you close it.'}`
+            ) : remote ? (
+              LINK_ON_MAC
             ) : (
               'Anyone with the link still needs the number.'
             )
           }>
-          {pressButton}
+          {remote ? (
+            connecting ? (
+              <Spinner className="size-3.5 text-muted-foreground" />
+            ) : null
+          ) : (
+            pressButton
+          )}
         </SettingsPanelRow>
+        {failure === null ? null : (
+          <SettingsPanelRow layout="block">
+            <ErrorText className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere max-sm:text-[13px]">
+              {failure}
+            </ErrorText>
+          </SettingsPanelRow>
+        )}
         {open && tunnel.url ? (
           <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
             <span className="flex shrink-0 justify-center">
@@ -504,7 +527,11 @@ export function RemoteAccess({
   const save = useSettingsSave();
   const server = serverName();
   const [state, setState] = useState<RemoteAccessState | null>(null);
+  /** Why a press on this page was refused; the next press takes it back. */
   const [error, setError] = useState<string | null>(null);
+  /** Why the last read failed; the next answer from the Mac takes it back. */
+  const [readError, setReadError] = useState<string | null>(null);
+  const shownError = error ?? readError;
   const [regenerating, setRegenerating] = useState(false);
   // A press on a paired device rotates a code that device will never see, so
   // the reply looks exactly like the state before it. Without a line saying it
@@ -546,6 +573,11 @@ export function RemoteAccess({
    * it answers, so a later arrival is never an older picture.
    */
   const pressEpochRef = useRef(0);
+  const beginPress = (): void => {
+    pressEpochRef.current += 1;
+    setError(null);
+    setReadError(null);
+  };
 
   const refresh = useLatestCallback((): void => {
     const epoch = pressEpochRef.current;
@@ -554,6 +586,7 @@ export function RemoteAccess({
       .then((next) => {
         if (mountedRef.current && epoch === pressEpochRef.current) {
           setState(next);
+          setReadError(null);
           if (next.enabled) {
             setCutOff(false);
           }
@@ -570,7 +603,7 @@ export function RemoteAccess({
         // Said rather than swallowed: with nothing read, the switch sits
         // disabled and the page would give no reason why.
         if (mountedRef.current && epoch === pressEpochRef.current) {
-          setError(describeDaemonError(err));
+          setReadError(describeDaemonError(err));
         }
       });
   }, []);
@@ -581,9 +614,10 @@ export function RemoteAccess({
   // `REMOTE_ACCESS_POLL_MS` for what changes behind its back. A focus or a
   // reveal re-reads at once and restarts the bounded window; a hidden window
   // stops the poll outright rather than ticking to no purpose. A tunnel that
-  // starts or stops connecting restarts it too: the wait can run for minutes,
-  // and pairing follows it.
+  // is connecting is read until it settles, however long that takes, and the
+  // window starts over then: pairing follows it.
   const tunnelConnecting = state?.tunnel.status === 'starting';
+  const readFailed = readError !== null;
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
     let until = 0;
@@ -600,7 +634,13 @@ export function RemoteAccess({
         return;
       }
       timer = setInterval(() => {
-        if (!visible() || (Date.now() >= until && !unconfirmed)) {
+        if (
+          !visible() ||
+          (Date.now() >= until &&
+            !unconfirmed &&
+            !readFailed &&
+            !tunnelConnecting)
+        ) {
           stop();
           return;
         }
@@ -627,7 +667,7 @@ export function RemoteAccess({
       window.removeEventListener('online', onLook);
       document.removeEventListener('visibilitychange', onLook);
     };
-  }, [refresh, tunnelConnecting, unconfirmed]);
+  }, [refresh, tunnelConnecting, unconfirmed, readFailed]);
 
   // The code's own clock, which outlives the poll's window: re-read just past
   // the stated expiry, when main has minted the next one. Re-armed whenever
@@ -671,8 +711,7 @@ export function RemoteAccess({
 
   const turn = useLatestCallback(
     (next: boolean): void => {
-      pressEpochRef.current += 1;
-      setError(null);
+      beginPress();
       setTogglePending(true);
       setUnconfirmed(false);
       const offFromDevice = remote && !next;
@@ -729,8 +768,7 @@ export function RemoteAccess({
   );
 
   const onRegenerate = useLatestCallback((): void => {
-    pressEpochRef.current += 1;
-    setError(null);
+    beginPress();
     setRegenerating(true);
     setRegeneratedHere(false);
     void window.geniro
@@ -758,8 +796,7 @@ export function RemoteAccess({
   const [tunnelPending, setTunnelPending] = useState<TunnelPress | null>(null);
   const runTunnel = useLatestCallback(
     (press: TunnelPress, call: () => Promise<RemoteAccessState>): void => {
-      pressEpochRef.current += 1;
-      setError(null);
+      beginPress();
       setTunnelPending(press);
       void call()
         .then((next) => {
@@ -782,8 +819,7 @@ export function RemoteAccess({
   );
 
   const onRevoke = useLatestCallback((deviceId: string): void => {
-    pressEpochRef.current += 1;
-    setError(null);
+    beginPress();
     setRevokingIds((held) => new Set(held).add(deviceId));
     void window.geniro
       .revokeRemoteDevice(deviceId)
@@ -891,14 +927,14 @@ export function RemoteAccess({
         <DataState
           what="phone access"
           data={state}
-          error={error}
+          error={shownError}
           loading={
             <LoadingState className="h-auto">
               Loading phone access…
             </LoadingState>
           }
           onRetry={() => {
-            setError(null);
+            setReadError(null);
             refresh();
           }}>
           {() => null}
@@ -911,8 +947,8 @@ export function RemoteAccess({
                 <p className="m-0 text-[13px] text-muted-foreground">
                   {`Geniro on ${server} listens on the machine itself only. A Mac reaches it over SSH, and a phone through your own proxy, after pairing.`}
                 </p>
-                {error === null ? null : (
-                  <ErrorText>{readableDaemonError(error)}</ErrorText>
+                {shownError === null ? null : (
+                  <ErrorText>{readableDaemonError(shownError)}</ErrorText>
                 )}
               </SettingsPanelRow>
             </SettingsPanel>
@@ -922,9 +958,9 @@ export function RemoteAccess({
               {...settingRow(REMOTE_ACCESS_SETTINGS.remoteAccess)}
               htmlFor="settings-remote-access"
               error={
-                error === null ? undefined : (
+                shownError === null ? undefined : (
                   <span role="alert" data-slot="remote-access-error">
-                    {readableDaemonError(error)}
+                    {readableDaemonError(shownError)}
                   </span>
                 )
               }
@@ -964,9 +1000,19 @@ export function RemoteAccess({
                   onRegenerate={onRegenerate}
                 />
               )}
-              {remote ? devices : null}
+              {devices}
+              {remote ? (
+                <PairElsewhere
+                  state={state}
+                  regenerating={regenerating}
+                  regenerated={regeneratedHere}
+                  onRegenerate={onRegenerate}
+                />
+              ) : null}
+              {/* Last: it grows and shrinks by itself, so nothing may stand under it. */}
               {server === null ? (
                 <TunnelPanel
+                  remote={remote}
                   tunnel={state.tunnel}
                   pending={tunnelPending}
                   onOpen={() =>
@@ -977,16 +1023,6 @@ export function RemoteAccess({
                   }
                 />
               ) : null}
-              {remote ? (
-                <PairElsewhere
-                  state={state}
-                  regenerating={regenerating}
-                  regenerated={regeneratedHere}
-                  onRegenerate={onRegenerate}
-                />
-              ) : (
-                devices
-              )}
             </>
           ) : null}
         </>

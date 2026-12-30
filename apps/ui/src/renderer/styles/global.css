@@ -942,6 +942,8 @@
  */
 .image-viewer-picture.image-viewer-picture {
   pointer-events: auto;
+  /* The library turns iOS's long-press menu off, and this is where a phone saves a picture. */
+  -webkit-touch-callout: default;
 }
 
 /*
@@ -949,8 +951,8 @@
  * follows scrolls nothing.
  */
 @media (pointer: coarse) {
-  [data-slot='question-card'] [data-slot='zoomable-image'],
-  [data-slot='question-card'] [data-slot='zoomable-image'] img {
+  .picture-opener,
+  .picture-opener img {
     -webkit-touch-callout: none;
     -webkit-user-drag: none;
     -webkit-user-select: none;

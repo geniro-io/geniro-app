@@ -40,6 +40,7 @@ const CLAUDE: AgentIdentityCapability = {
   callerEscalatesQuestions: false,
   lightModel: null,
   answersOneOff: false,
+  oneOffParameters: [],
 };
 
 const stepLines = (count: number): string =>

@@ -223,6 +223,7 @@ export class GrokAdapter extends AgentAdapter {
       ],
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: GROK_ONE_SHOT_REASON,
+      oneOffParameters: [],
       agentStepUnavailableReason: agentStepUnmeasured('Grok'),
       options: [],
       resumeOnlyUnavailableReason: null,

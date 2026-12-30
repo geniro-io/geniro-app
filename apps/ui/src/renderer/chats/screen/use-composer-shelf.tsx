@@ -334,13 +334,6 @@ export function useComposerShelf({
         reviewWaiting={review.sending === 'waiting'}
         onOpen={openChatChanges}
       />
-      {shelfMonitorGroups === undefined ? null : (
-        <RunningMonitorChips
-          monitors={[]}
-          groups={shelfMonitorGroups}
-          onOpen={shelfRoster?.refreshMonitors}
-        />
-      )}
       <ThreadPullRequestChips
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
@@ -352,6 +345,13 @@ export function useComposerShelf({
         onReview={
           shelfPullRequestGroups === undefined ? undefined : openRosterReview
         }
+      />
+      <RunningMonitorChips
+        monitors={runState.monitors}
+        agentNameOf={teamId === null ? undefined : shelfAgentName}
+        onStop={handleStopMonitor}
+        groups={shelfMonitorGroups}
+        onOpen={shelfRoster?.refreshMonitors}
       />
     </ComposerShelf>
   );

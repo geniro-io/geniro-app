@@ -770,9 +770,10 @@ describe('a suggested reply on a board card', () => {
 
       const inbox = galleryCard(board, 'r-restore', sender);
       await openReply(inbox, () => pressSlot(inbox, 'inbox-card-reply'));
-      expect(suggestReply).toHaveBeenCalledExactlyOnceWith({
-        runId: 'r-restore',
-      });
+      expect(suggestReply).toHaveBeenCalledExactlyOnceWith(
+        { runId: 'r-restore' },
+        { signal: expect.any(AbortSignal) },
+      );
     },
   );
 });

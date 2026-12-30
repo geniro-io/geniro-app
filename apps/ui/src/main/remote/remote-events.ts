@@ -38,6 +38,11 @@ export class RemoteEvents {
     };
   }
 
+  /** The devices with a stream open now. */
+  devices(): Set<string> {
+    return new Set(this.streams.values());
+  }
+
   closeDevice(deviceId: string): void {
     for (const [stream, owner] of this.streams) {
       if (owner === deviceId) {

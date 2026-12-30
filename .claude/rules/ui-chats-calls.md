@@ -53,7 +53,7 @@ paths:
 - ONE reading, `AgentStanding` (`chats/agent-standing.ts`), in the words a thread says of itself, on every surface that shows an agent: call rows, the inspector, Called agents, the conversation dialog (user decision 2026-12-14). Never a second vocabulary.
 - `callStanding` reads the callee's own rows first, else the daemon's (`withDaemonCallActivity`). It reads the callee's own thread, never a sub-agent's. A card over several conversations shows the one that says most.
 - A call that returned with a command still running reads `1 command running`; a failed or stopped one stays so. A callee that works again after its call reads working again on the conversation's newest call card only.
-- A working call offers Stop call under its message box, asked first (user decision 2026-12-18). A stalled call's strip has Resume and Stop call, neither asked first.
+- A working call offers Stop call in its message box, where a thread's own Stop stands, asked first (user decision 2026-12-18). A stalled call's strip has Resume, pressed at once, and the same Stop call, asked first too (`StopCallButton`).
 
 ## Surfaces (user decisions)
 
@@ -61,6 +61,7 @@ paths:
 - What the row does not say stands under it unopened only where the user acts on it: what the call waits for, why it failed or was stopped, a pool hand-off, a stalled call's buttons.
 - Who works is said by the Agents chip at the end of the shelf (`working-agents-chip.tsx`: a face in its spinning ring and the count of live agents, user decision 2026-12-28) and in Details under Called agents. Both draw the same rows (`called-agents.tsx`), only once a member has been called, never for the lead alone. The header has no member faces.
 - An opened row starts with its facts (`CallFacts`: who called, role, CLI and model, context, folder, task), then shows the brief, the callee's newest three steps (never a tool result or a delegate's row; folded once a result stands), the result or the failure's reason, nested calls, helpers, a message box and Show the whole conversation, whose dialog reads its own rows without moving the window (`use-call-pages.ts`).
+- The dialog reads as a thread does: its transcript ends with the thread's own live row (`standingTail`, `withLiveConversation`: the words being written, else that the callee works or what it waits for) and follows its tail (`useFollowTail`), and its head then names the state alone. Over the message box one shelf holds what the conversation runs and its figures, so nothing moves when a command starts or ends.
 - A work block draws the phone's layout in a narrow column too, by container query, never by a measurement in script: opt a `BlockShell` in with `fitsColumn` and write `compact:` / `roomy:` / `tight:` (variants in `global.css`).
 
 ## Delegates

@@ -3402,9 +3402,13 @@ export interface GeniroApi {
    * WebContents that asked, which is why this is safe to allow remotely.
    */
   revokeRemoteDevice(deviceId: string): Promise<RemoteAccessState>;
+  /** Revoke those of the named devices nobody has used for {@link REMOTE_DEVICE_OLD_AFTER_MS}. The Mac's own window only. */
+  removeOldRemoteDevices(
+    deviceIds: readonly string[],
+  ): Promise<RemoteAccessState>;
   /**
    * Open a PUBLIC address for the LAN gateway, by starting a tunnel client
-   * (cloudflared, else ngrok) the user has installed on this machine.
+   * (cloudflared, then ngrok) the user has installed on this machine.
    *
    * geniro runs no relay of its own and the daemon still binds `127.0.0.1`:
    * this starts a child process that forwards a public name to the gateway
@@ -3674,6 +3678,7 @@ export const IPC = {
   getRemoteAccess: 'geniro:getRemoteAccess',
   regenerateRemotePairingCode: 'geniro:regenerateRemotePairingCode',
   revokeRemoteDevice: 'geniro:revokeRemoteDevice',
+  removeOldRemoteDevices: 'geniro:removeOldRemoteDevices',
   startRemoteTunnel: 'geniro:startRemoteTunnel',
   stopRemoteTunnel: 'geniro:stopRemoteTunnel',
   browserState: 'geniro:browserState',

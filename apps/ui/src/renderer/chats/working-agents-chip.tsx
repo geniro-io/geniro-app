@@ -7,7 +7,10 @@ import { cn } from '../components/ui/utils';
 import type { DaemonClient } from '../daemon-client';
 import { AgentsTile } from './agents-tile';
 import { CalledAgents } from './called-agents';
-import type { ConversationWorkSource } from './conversation-work-chips';
+import {
+  type ConversationWorkSource,
+  openingFrom,
+} from './conversation-work-chips';
 import { SHELF_CHIP_WRAPPER_CLASS, shelfChip } from './shelf-chip';
 import { CallGlyph } from './shelf-glyphs';
 import { useThreadFlags } from './thread-ui-memory';
@@ -21,32 +24,6 @@ import {
 
 function failureSeenKey(row: WorkingAgentRow): string {
   return `working-agents:failure-seen:${row.callId}`;
-}
-
-/** The work source with each press closing the panel first, so the thing it opens is not under it. */
-function openingFrom(
-  work: ConversationWorkSource,
-  close: () => void,
-): ConversationWorkSource {
-  const openSubagent = work.onOpenSubagent;
-  return {
-    ...work,
-    onOpenShell: (shell) => {
-      close();
-      work.onOpenShell(shell);
-    },
-    onOpenSubagent:
-      openSubagent === undefined
-        ? undefined
-        : (subagentId) => {
-            close();
-            openSubagent(subagentId);
-          },
-    onOpenNote: (seq) => {
-      close();
-      work.onOpenNote(seq);
-    },
-  };
 }
 
 /**
@@ -119,7 +96,8 @@ export function WorkingAgentsChip({
           dimmed && 'opacity-60 hover:opacity-100 focus-visible:opacity-100',
         ),
       })}
-      panelClassName="w-[320px] max-w-[calc(100vw-1rem)] max-h-[390px] overflow-y-auto p-0"
+      panelClassName="w-[320px] max-w-[calc(100vw-1rem)] max-h-[390px] p-0"
+      contentScrolls
       trigger={
         <>
           <AgentsTile
@@ -150,7 +128,7 @@ export function WorkingAgentsChip({
       }>
       {(close) => (
         <>
-          <div className="sticky top-0 z-[1] flex min-w-0 items-center gap-2 border-b border-border/60 bg-popover px-3 py-2">
+          <div className="flex min-w-0 shrink-0 items-center gap-2 rounded-t-card border-b border-border/60 bg-popover px-3 py-2">
             <CallGlyph
               live={busy}
               className={cn('size-3.5 shrink-0', busy && 'text-info')}
@@ -164,7 +142,9 @@ export function WorkingAgentsChip({
               {live.length > 0 ? summary : 'No current runs'}
             </span>
           </div>
-          <div className="p-1.5">
+          <div
+            data-slot="working-agents-scroller"
+            className="mb-1 min-h-0 overflow-y-auto p-1.5">
             <CalledAgents
               rows={rows}
               runId={runId}

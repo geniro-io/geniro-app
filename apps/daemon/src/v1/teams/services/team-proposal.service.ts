@@ -71,6 +71,7 @@ import {
 } from '../utils/config-dir-redaction';
 import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
 import { fromLegacyPendingProposal } from '../utils/legacy-proposal';
+import type { OverlayView } from '../utils/overlay-view';
 import { withPictures } from '../utils/proposed-pictures';
 import { ruleTextHeld } from '../utils/rule-move-text';
 import { backUpTeam } from '../utils/team-backup';
@@ -941,10 +942,39 @@ export class TeamProposalService {
           name: own.name,
           overlay: own.overlay,
           baseHash: own.baseHash,
-          diffText: nameConfigDirLines(own.diffText, (configDir) =>
-            this.cliProfiles.cardNameOf(configDir),
-          ),
+          diffText: this.namingProfiles(own.diffText),
+          ...this.shownView(own.view),
         };
+  }
+
+  private namingProfiles(diffText: string): string {
+    return nameConfigDirLines(diffText, (configDir) =>
+      this.cliProfiles.cardNameOf(configDir),
+    );
+  }
+
+  private shownView(
+    view: OverlayView | null,
+  ): Pick<TeamProposalOverlay, 'view'> {
+    if (view === null) {
+      return {};
+    }
+    const added = new Set(view.diff.addedBlocks);
+    return {
+      view: {
+        team: {
+          ...view.now,
+          members: view.now.members.map(
+            ({ instructions: _i, character: _c, ...member }) => member,
+          ),
+          instructionBlocks: view.now.instructionBlocks.map((block) =>
+            added.has(block.id) ? block : { ...block, text: '' },
+          ),
+        },
+        diff: view.diff,
+        ...this.profilesShownOf(view.now, view.was),
+      },
+    };
   }
 
   /** The teams a change to the shared one reaches, and the same change kept by the project's own team. */
@@ -1264,7 +1294,14 @@ export class TeamProposalService {
         message: prepared.message,
       };
     }
-    const { overlay: next, current, effective, diffText, child } = prepared;
+    const {
+      overlay: next,
+      current,
+      effective,
+      diffText,
+      view,
+      child,
+    } = prepared;
     if (diffText === '') {
       return { half: null, effective };
     }
@@ -1275,9 +1312,8 @@ export class TeamProposalService {
         ...(child === null ? {} : { child: child.slug, name: child.name }),
         overlay: next,
         baseHash: current?.hash ?? null,
-        diffText: nameConfigDirLines(diffText, (configDir) =>
-          this.cliProfiles.cardNameOf(configDir),
-        ),
+        diffText: this.namingProfiles(diffText),
+        ...this.shownView(view),
       },
       effective,
     };

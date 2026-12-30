@@ -204,6 +204,7 @@ import {
  * is the honest answer.
  */
 const remoteDeviceIdSchema = z.uuid();
+const remoteDeviceIdsSchema = z.array(z.string().min(1));
 
 /**
  * Register every privileged channel the renderer can invoke. The renderer has
@@ -265,7 +266,7 @@ function redactHandleCredential(value: unknown): unknown {
 }
 
 /**
- * A `RemoteAccessState` with the live pairing code blanked.
+ * A `RemoteAccessState` with the live pairing code and the QR code's key blanked.
  *
  * A paired device is trusted to use this app, not to enrol OTHER devices —
  * and the whole point of the code is that it is read off the Mac's own
@@ -274,20 +275,15 @@ function redactHandleCredential(value: unknown): unknown {
  * what you see on the Mac" model. Applied to all three remote-access
  * channels, since `regenerateRemotePairingCode`/`revokeRemoteDevice` answer
  * the same shape. The desktop Settings pane reaches `RemoteAccess` directly
- * rather than through this bridge, so it keeps both fields.
+ * rather than through this bridge, so it keeps them all.
  */
 function redactRemoteAccessForRemote(value: unknown): unknown {
   const state = value as RemoteAccessState;
   return {
     ...state,
     pairingCode: null,
+    pairingKey: null,
     pairingCodeExpiresAt: null,
-    // Every device's `tokenHash` rode this reply to the untrusted side. A
-    // sha256 of 256 random bits is not going to be reversed, so this is not
-    // a live credential — but it is a credential DIGEST, it buys a remote
-    // reader nothing the device list does not already show, and the Settings
-    // panel never renders it. Blanked rather than argued about.
-    devices: state.devices.map((device) => ({ ...device, tokenHash: '' })),
   };
 }
 
@@ -1470,7 +1466,18 @@ export function registerIpc(
       getRemoteAccess().revokeDevice(remoteDeviceIdSchema.parse(deviceId)),
   );
 
-  // DENIED REMOTELY, unlike the three above, and the difference is the point.
+  handle(
+    IPC.removeOldRemoteDevices,
+    denyRemotely(
+      'signs out several devices at once — a decision for the computer running geniro',
+    ),
+    (_event, deviceIds: unknown) =>
+      getRemoteAccess().removeOldDevices(
+        remoteDeviceIdsSchema.parse(deviceIds),
+      ),
+  );
+
+  // DENIED REMOTELY, unlike the first three above, and the difference is the point.
   // Those read a gateway a caller has already been let into, or evict a device
   // from it. These two change WHERE this machine is reachable from — opening
   // one takes the app off the Wi-Fi and onto the open internet — and that is a

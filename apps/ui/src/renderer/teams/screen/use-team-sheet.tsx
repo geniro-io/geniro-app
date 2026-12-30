@@ -25,6 +25,7 @@ import {
 import { withoutStage } from '../stage-doc';
 import { StageSheet } from '../stage-sheet';
 import { addedHere, belowOf, layerOf, withLayer } from '../team-file';
+import { periodLabel } from '../team-insights';
 import {
   setsAnything,
   settingsAsleep,
@@ -88,6 +89,7 @@ export function useTeamSheet({
   const {
     memberSelection,
     teamStats,
+    resultsPeriod,
     setResultsShownFor,
     savedAgents,
     sheetView,
@@ -237,17 +239,21 @@ export function useTeamSheet({
       </LiveTeamPart>
     );
 
+  const wholeStats =
+    teamStats.data?.period === null ? teamStats.data.figures : null;
+  const periodStats =
+    teamStats.data?.period === resultsPeriod ? teamStats.data.figures : null;
   const selectedStats =
     selected === null
       ? null
-      : (teamStats.data?.byMember.find((row) => row.memberId === selected.id) ??
+      : (wholeStats?.byMember.find((row) => row.memberId === selected.id) ??
         null);
   const sheetPerformance =
     selected === null ? null : (
       <MemberPerformance
         row={selectedStats}
-        teamCostUsd={teamStats.data?.costUsd ?? null}
-        answered={teamStats.data !== null}
+        teamCostUsd={wholeStats?.costUsd ?? null}
+        answered={wholeStats !== null}
         error={teamStats.error}
         onRetry={teamStats.reload}
       />
@@ -302,12 +308,13 @@ export function useTeamSheet({
             memberOf={memberOfTeam(open)}
             active={active}
             row={
-              teamStats.data?.byMember.find(
+              periodStats?.byMember.find(
                 (row) => row.memberId === selection.id,
               ) ?? null
             }
-            teamCostUsd={teamStats.data?.costUsd ?? null}
-            answered={teamStats.data !== null}
+            teamCostUsd={periodStats?.costUsd ?? null}
+            answered={periodStats !== null}
+            period={periodLabel(resultsPeriod)}
             error={teamStats.error}
             onRetry={teamStats.reload}
             onClose={narrow ? closeSheetForPhone : () => setSelection(null)}

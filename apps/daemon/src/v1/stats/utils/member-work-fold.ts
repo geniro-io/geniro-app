@@ -17,6 +17,7 @@ import type {
   ToolCallTally,
 } from '../stats.types';
 import { isSpendWithoutTurn } from './polled-spend';
+import { type StatsPeriod, withinPeriod } from './stats-period';
 import type { TeamStatsUsageRow } from './team-stats-fold';
 
 export interface MemberRunsInput {
@@ -34,6 +35,11 @@ export interface MemberRunsInput {
    * moved it — in `lead` mode the lead moves every stage.
    */
   stageOwners: (runId: string, stageId: string) => readonly string[];
+  /**
+   * Leaves out the turns, calls and stage moves outside it; a stage's owners
+   * are still read off the completion a reopening undoes, whenever that was.
+   */
+  period?: Partial<StatsPeriod>;
 }
 
 /** What one member did in one run. */
@@ -113,8 +119,12 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
   };
   const ours = <T extends { runId: string }>(rows: readonly T[]): T[] =>
     rows.filter((row) => runIds.has(row.runId));
+  const within = withinPeriod(input.period);
+  const happened = <T extends { runId: string; occurredAt: Date }>(
+    rows: readonly T[],
+  ): T[] => ours(rows).filter((row) => within(row.occurredAt));
 
-  for (const row of ours(input.usage)) {
+  for (const row of happened(input.usage)) {
     if (row.memberId === null) {
       continue;
     }
@@ -135,7 +145,7 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
     cell.toolCalls += row.calls;
     cell.toolErrors += row.errors;
   }
-  for (const row of ours(input.calls)) {
+  for (const row of happened(input.calls)) {
     if (row.callee !== '') {
       const callee = cellOf(row.callee, row.runId);
       callee.callsAnswered += 1;
@@ -177,12 +187,14 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
     for (const row of [...rows].sort((a, b) => a.seq - b.seq)) {
       if (row.action === 'complete') {
         const owners = input.stageOwners(runId, row.stageId);
-        for (const owner of owners) {
+        for (const owner of within(row.occurredAt) ? owners : []) {
           cellOf(owner, runId).stagesCompleted += 1;
         }
         completedBy.set(row.stageId, owners);
       } else if (row.action === 'reopen') {
-        for (const owner of completedBy.get(row.stageId) ?? []) {
+        for (const owner of within(row.occurredAt)
+          ? (completedBy.get(row.stageId) ?? [])
+          : []) {
           cellOf(owner, runId).completionsReopened += 1;
         }
         completedBy.delete(row.stageId);

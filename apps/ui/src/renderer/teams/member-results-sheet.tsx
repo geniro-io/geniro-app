@@ -15,6 +15,7 @@ export function MemberResultsSheet({
   memberId,
   memberOf,
   active,
+  period,
   onClose,
   ...performance
 }: {
@@ -22,6 +23,8 @@ export function MemberResultsSheet({
   memberOf: MemberOf;
   /** Whether the screen holding the panel is on view; a hidden one hears no keys. */
   active: boolean;
+  /** The period the figures cover, in words. */
+  period: string;
   onClose: () => void;
 } & React.ComponentProps<typeof MemberPerformance>): React.JSX.Element {
   const narrow = useNarrowViewport();
@@ -46,7 +49,10 @@ export function MemberResultsSheet({
           />
         )
       }
-      sub={member === null ? 'No longer in the team' : job || 'Results'}
+      sub={[
+        member === null ? 'No longer in the team' : job || 'Results',
+        period,
+      ].join(' · ')}
       width={width}
       placement={tablet ? 'over' : 'beside'}
       scrim={tablet}

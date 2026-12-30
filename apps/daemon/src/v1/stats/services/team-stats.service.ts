@@ -22,12 +22,13 @@ import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import { TeamRecommendationDao } from '../dao/team-recommendation.dao';
 import { TeamVersionDao } from '../dao/team-version.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
-import { UsageEventDao } from '../dao/usage-event.dao';
+import { UsageEventDao, type UsageRunRow } from '../dao/usage-event.dao';
 import type {
   HistoryRecommendationStatus,
   MemberAssessmentEntryWire,
   MemberAssessmentRow,
   TeamFiguresWire,
+  TeamResultsWire,
   TeamStatsWire,
   TeamVersionsWire,
   ThreadLedgerRow,
@@ -40,18 +41,40 @@ import {
 } from '../utils/member-work-fold';
 import { recommendationStatusOf } from '../utils/team-history-fold';
 import {
+  askedPeriod,
+  type StatsPeriod,
+  withinPeriod,
+} from '../utils/stats-period';
+import {
+  foldTeamResults,
+  type TeamResultsInput,
+} from '../utils/team-results-fold';
+import {
   foldTeamPopulation,
   foldTeamStats,
   sumRunTotals,
   withWallTimes,
 } from '../utils/team-stats-fold';
 import { totalsByRun } from '../utils/team-versions-fold';
-import { foldThreadMetrics } from '../utils/thread-metrics-fold';
+import { foldPeriodMetrics } from '../utils/thread-metrics-fold';
 import { TeamVersionsService } from './team-versions.service';
 
 /** A team's recorded versions as numbered by the versions table. */
 interface VersionNumbers {
   ref: (version: string) => { number: number | null; current: boolean };
+}
+
+/** What a team's runs left in the ledgers, over its whole history. */
+interface TeamLedger extends Pick<
+  TeamResultsInput,
+  'polledKinds' | 'goals' | 'threadOutcomes' | 'stages' | 'calls' | 'outcomes'
+> {
+  place: { team: string; child: string | null };
+  threads: ThreadLedgerRow[];
+  usage: UsageRunRow[];
+  wallTurns: ReadonlyMap<string, number>;
+  /** Of a team's rows, those of a based team's own share when that is asked for. */
+  ofThese: <T extends { runId: string }>(rows: T[]) => T[];
 }
 
 /**
@@ -62,6 +85,11 @@ interface VersionNumbers {
 @Injectable()
 export class TeamStatsService {
   private readonly logger = new Logger(TeamStatsService.name);
+  /**
+   * Who does each stage, by version. A version is the hash of its team, so what is
+   * read of it never changes, while the page is read again after every recorded turn.
+   */
+  private readonly stageOwners = new Map<string, StageOwners>();
 
   constructor(
     private readonly em: EntityManager,
@@ -115,49 +143,138 @@ export class TeamStatsService {
       : threads.filter((thread) => thread.child === child);
   }
 
-  async read(asked: string): Promise<TeamStatsWire> {
-    const em = this.em.fork();
-    const place = await this.placeOf(asked);
-    const slug = place.team;
+  /** Every row the team's runs left in the ledgers, its tool journal apart. */
+  private async ledgerOf(slug: string, em: EntityManager): Promise<TeamLedger> {
+    const place = await this.placeOf(slug);
     const threads = await this.threadsOf(place, em);
-    const adapters = this.adapters.all();
-    const polledKinds = [...adapters.keys()].filter((kind) =>
-      pollsSpendFor(adapters, kind),
-    );
-    const scope = { teamSlug: slug };
+    const scope = { teamSlug: place.team };
     const runIds = threads.map((thread) => thread.runId);
     const own = new Set(runIds);
     const ofThese = <T extends { runId: string }>(rows: T[]): T[] =>
       place.child === null ? rows : rows.filter(({ runId }) => own.has(runId));
-    const [goals, threadOutcomes, toolCalls, stages, calls] = await Promise.all(
-      [
-        this.goals.statusesOf(scope, em).then(ofThese),
-        this.ledger.threadOutcomes(scope, em).then(ofThese),
-        this.ledger.toolCallTallies(scope, em).then(ofThese),
-        this.ledger.stages(scope, em).then(ofThese),
-        this.ledger.calls(scope, em).then(ofThese),
-      ],
-    );
-    const usage = await this.usageDao.rowsByRuns(runIds, em);
-    const wallTurns = await this.wallTurns.turnsOfRuns(runIds, em);
+    const [goals, threadOutcomes, stages, calls, outcomes] = await Promise.all([
+      this.goals.statusesOf(scope, em).then(ofThese),
+      this.ledger.threadOutcomes(scope, em).then(ofThese),
+      this.ledger.stages(scope, em).then(ofThese),
+      this.ledger.calls(scope, em).then(ofThese),
+      this.activityDao.runOutcomes(scope, em).then(ofThese),
+    ]);
+    const adapters = this.adapters.all();
+    return {
+      place,
+      threads,
+      ofThese,
+      goals,
+      threadOutcomes,
+      stages,
+      calls,
+      outcomes,
+      usage: await this.usageDao.rowsByRuns(runIds, em),
+      wallTurns: await this.wallTurns.turnsOfRuns(runIds, em),
+      polledKinds: [...adapters.keys()].filter((kind) =>
+        pollsSpendFor(adapters, kind),
+      ),
+    };
+  }
+
+  /**
+   * What the team did over a period, for its Results page: everything but what
+   * only the pages behind it show, whose reads take the tool journal and every
+   * recorded version apart.
+   */
+  async results(
+    asked: string,
+    fromIso?: string,
+    toIso?: string,
+  ): Promise<TeamResultsWire> {
+    const period = askedPeriod(fromIso, toIso);
+    const em = this.em.fork();
+    const ledger = await this.ledgerOf(asked, em);
+    const { place, threads } = ledger;
+    const assessments = await this.assessments.rowsOf(place.team, em);
+    const [toolCalls, pullRequests, goals, commits] = await Promise.all([
+      this.ledger.toolCallCount(
+        { teamSlug: place.team, child: place.child, ...period },
+        em,
+      ),
+      this.activityDao.earliestOccurredAt(['run_outcome'], em),
+      this.goals.earliestAt(em),
+      this.commits.earliestAt(em),
+    ]);
+    return foldTeamResults({
+      ...ledger,
+      slug: asked,
+      asked: period,
+      now: new Date(),
+      stageOwners: stageOwnersOf(
+        await this.stageOwnersByVersion(place.team, threads, em),
+        threads,
+      ),
+      toolCalls,
+      commits: await this.commits.countsBySlug(
+        place.team,
+        em,
+        place.child,
+        period,
+      ),
+      scores: new Map(
+        assessments.map(({ memberId, quality, filedAt, summary }) => [
+          memberId,
+          { quality, filedAt: filedAt.toISOString(), summary },
+        ]),
+      ),
+      countedSince: {
+        pullRequests: pullRequests?.toISOString() ?? null,
+        goals: goals?.toISOString() ?? null,
+        commits: commits?.toISOString() ?? null,
+      },
+    });
+  }
+
+  /** Every figure of the team, of a period or of its whole history. An agent's changes between versions and its analyses are never cut to the period. */
+  async read(
+    asked: string,
+    fromIso?: string,
+    toIso?: string,
+  ): Promise<TeamStatsWire> {
+    const period = askedPeriod(fromIso, toIso);
+    const em = this.em.fork();
+    const ledger = await this.ledgerOf(asked, em);
+    const { place, threads, usage, wallTurns, polledKinds, stages, calls } =
+      ledger;
+    const slug = place.team;
+    const whole = period.from === undefined && period.to === undefined;
+    const toolCallsOf = async (scope: Partial<StatsPeriod>) =>
+      ledger.ofThese(
+        await this.ledger.toolCallTallies({ teamSlug: slug, ...scope }, em),
+      );
+    const toolCalls = await toolCallsOf(period);
     const slice = eventLoopSlicer();
     const timed = withWallTimes(usage, wallTurns);
     await slice();
     const teams = await this.teamsOf(slug, em);
     const numbers = await this.versionNumbers(slug);
     await slice();
-    const cells = memberRunCells({
+    const stageOwners = stageOwnersOf(ownersByVersion(teams), threads);
+    const everything = {
       threads,
       usage: timed,
       toolCalls,
       calls,
       stages,
-      goals,
-      stageOwners: stageOwnersOf(teams, threads),
-    });
+      goals: ledger.goals,
+      stageOwners,
+    };
+    const cells = memberRunCells(everything);
     await slice();
     const rows = await this.assessments.rowsOf(slug, em);
-    const memberWork = foldMemberWork(cells);
+    const within = withinPeriod(period);
+    const started = threads.filter((thread) => within(thread.occurredAt));
+    const startedIds = new Set(started.map((thread) => thread.runId));
+    const goals = ledger.goals.filter(({ runId }) => startedIds.has(runId));
+    const memberWork = foldMemberWork(
+      whole ? cells : memberRunCells({ ...everything, goals, period }),
+    );
     const teamSpend = totalsByRun(timed, polledKinds);
     await slice();
     const changes = foldMemberChanges({
@@ -175,12 +292,10 @@ export class TeamStatsService {
       usage,
       wallTurns,
       polledKinds,
-      outcomes: ofThese(
-        await this.activityDao.runOutcomes({ teamSlug: slug }, em),
-      ),
+      outcomes: ledger.outcomes,
       memberWork,
       changes,
-      commits: await this.commits.countsBySlug(slug, em, place.child),
+      commits: await this.commits.countsBySlug(slug, em, place.child, period),
       assessments: await this.assessmentsOf(
         slug,
         rows,
@@ -189,17 +304,18 @@ export class TeamStatsService {
         numbers,
         em,
       ),
+      period,
     });
     await slice();
     return {
       ...figures,
-      metrics: foldThreadMetrics({
-        runs: threads,
+      metrics: foldPeriodMetrics({
+        runs: started,
         goals,
-        threadOutcomes,
+        threadOutcomes: ledger.threadOutcomes,
         toolCalls,
-        stages,
-        calls,
+        stages: stages.filter((row) => within(row.occurredAt)),
+        calls: calls.filter((row) => within(row.occurredAt)),
       }),
     };
   }
@@ -247,14 +363,33 @@ export class TeamStatsService {
     );
   }
 
-  /** Every recorded version's team, by version. */
+  /** Who does each stage in the versions these runs ran, each version's team read once. */
+  private async stageOwnersByVersion(
+    slug: string,
+    threads: readonly ThreadLedgerRow[],
+    em: EntityManager,
+  ): Promise<ReadonlyMap<string, StageOwners>> {
+    const unread = new Set(
+      threads.flatMap(({ version }) =>
+        version === null || this.stageOwners.has(version) ? [] : [version],
+      ),
+    );
+    const owners = ownersByVersion(await this.teamsOf(slug, em, [...unread]));
+    for (const [version, own] of owners) {
+      this.stageOwners.set(version, own);
+    }
+    return this.stageOwners;
+  }
+
+  /** The team of every recorded version, or of those named, by version. */
   private async teamsOf(
     slug: string,
     em: EntityManager,
+    versions?: readonly string[],
   ): Promise<Map<string, Team>> {
     const teams = new Map<string, Team>();
     const slice = eventLoopSlicer();
-    for (const recorded of await this.versionDao.graphsOf(slug, em)) {
+    for (const recorded of await this.versionDao.graphsOf(slug, em, versions)) {
       const team = teamOfCanonical(recorded.graph);
       if (team !== null) {
         teams.set(recorded.version, team);
@@ -384,14 +519,14 @@ export class TeamStatsService {
   }
 }
 
-/** Who is responsible for each stage in the team version each run ran. */
-function stageOwnersOf(
+type StageOwners = ReadonlyMap<string, readonly string[]>;
+
+/** Who is responsible for each stage of each version. */
+function ownersByVersion(
   teams: ReadonlyMap<string, Team>,
-  threads: readonly ThreadLedgerRow[],
-): (runId: string, stageId: string) => readonly string[] {
-  const ownersByVersion = new Map<string, Map<string, string[]>>();
-  for (const [version, team] of teams) {
-    ownersByVersion.set(
+): Map<string, StageOwners> {
+  return new Map(
+    [...teams].map(([version, team]) => [
       version,
       new Map(
         (team.stages ?? []).map((stage) => [
@@ -399,8 +534,15 @@ function stageOwnersOf(
           [...new Set(stage.responsible ?? [])],
         ]),
       ),
-    );
-  }
+    ]),
+  );
+}
+
+/** Who is responsible for each stage in the team version each run ran. */
+function stageOwnersOf(
+  owners: ReadonlyMap<string, StageOwners>,
+  threads: readonly ThreadLedgerRow[],
+): (runId: string, stageId: string) => readonly string[] {
   const versionOfRun = new Map(
     threads.map((thread) => [thread.runId, thread.version]),
   );
@@ -408,6 +550,6 @@ function stageOwnersOf(
     const version = versionOfRun.get(runId);
     return version === null || version === undefined
       ? []
-      : (ownersByVersion.get(version)?.get(stageId) ?? []);
+      : (owners.get(version)?.get(stageId) ?? []);
   };
 }

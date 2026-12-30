@@ -34,13 +34,26 @@ export const SINGLE_SERIES = {
   hovered: 'var(--foreground)',
 } as const;
 
-/** How a thread ended, as its part of the outcome bar and its glyph. */
+/** How something ended, as its part of a bar or a column and its glyph. */
 export const OUTCOME_TONES = {
-  done: { bar: 'bg-success', glyph: 'text-success' },
-  partial: { bar: 'bg-hint', glyph: 'text-muted-foreground' },
-  failed: { bar: 'bg-destructive', glyph: 'text-destructive' },
-  abandoned: { bar: 'bg-border', glyph: 'text-hint' },
+  done: { color: 'var(--success)', glyph: 'text-success' },
+  partial: { color: 'var(--hint)', glyph: 'text-muted-foreground' },
+  failed: { color: 'var(--destructive)', glyph: 'text-destructive' },
+  abandoned: { color: 'var(--border)', glyph: 'text-hint' },
+  waiting: { color: 'var(--chart-1)', glyph: 'text-muted-foreground' },
+  unneeded: { color: 'var(--border-strong)', glyph: 'text-hint' },
 } as const;
+
+/** The agents of a stack told apart by hue. Green is left out: beside them it means accepted. */
+export const MEMBER_SERIES = [
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-1)',
+] as const;
+
+/** The rest of a stack, after the agents of {@link MEMBER_SERIES}. */
+export const OTHERS_SERIES = 'var(--border-strong)';
 
 /**
  * The palette for things told apart by POSITION (a lane, a chart series in the
@@ -179,10 +192,8 @@ export function ChartTooltip({
 }): React.JSX.Element {
   return (
     <div className="pointer-events-none rounded-lg border border-border/60 bg-popover px-3 py-2 shadow-panel-lg">
-      <p className="mb-1.5 text-xs font-medium text-popover-foreground">
-        {title}
-      </p>
-      <ul className="flex flex-col gap-1">
+      <p className="text-xs font-medium text-popover-foreground">{title}</p>
+      <ul className="mt-1.5 flex flex-col gap-1 empty:hidden">
         {rows.map((row) => (
           <li
             key={row.label}

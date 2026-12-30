@@ -99,6 +99,11 @@ import {
 import { savePlugins, writePluginThreads } from './stand-plugins';
 import { writeSavedAgents } from './stand-saved-agents';
 import {
+  RESULTS_TEAM,
+  RESULTS_TEAM_ID,
+  writeTeamResults,
+} from './stand-team-results';
+import {
   type BoardCard,
   linkRun,
   patchSeededRun,
@@ -216,6 +221,7 @@ export const STAND_SCENARIO_NAMES = [
   'team-analysis-runs',
   'changes-by-pr',
   'saved-agents',
+  'team-results',
   'plugins',
   'readme',
 ] as const;
@@ -224,11 +230,13 @@ export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
 /**
  * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
- * the analysis team's runs would crowd the chat list, and the plugins stand above every composer.
+ * the analysis team's runs would crowd the chat list, the results team's spend would fill the
+ * Usage page, and the plugins stand above every composer.
  */
 const NOT_IN_ALL: readonly StandScenarioName[] = [
   'readme',
   'team-analysis-runs',
+  'team-results',
   'plugins',
 ];
 
@@ -243,8 +251,7 @@ export type StandScenariosContext = {
 /**
  * The scenarios `GENIRO_SEED_SCENARIOS` names, in the order they are known.
  *
- * Unset or blank means none. `all` means every scenario but `readme` and
- * `team-analysis-runs`. Anything unknown throws before a row is written, so a
+ * Unset or blank means none. `all` means every scenario but {@link NOT_IN_ALL}. Anything unknown throws before a row is written, so a
  * typo never leaves a half-seeded profile.
  */
 export function standScenariosFrom(
@@ -360,6 +367,10 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       context.scenarios.includes('agent-authored')
     ) {
       await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
+    }
+    if (context.scenarios.includes('team-results')) {
+      await writeTeamResults(em);
+      await saveLibraryTeam(context.teamsDir, RESULTS_TEAM_ID, RESULTS_TEAM);
     }
     if (context.scenarios.includes('plugins')) {
       await savePlugins(userDataDir);
@@ -501,6 +512,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'unsent-answers': writeUnsentAnswers,
   'crowded-threads': writeCrowdedThreads,
   'saved-agents': writeSavedAgents,
+  'team-results': () => undefined,
   'pinned-cards': writePinnedCards,
   'question-above-page': writeQuestionAbovePage,
   'artifact-looks': writeArtifactLooks,

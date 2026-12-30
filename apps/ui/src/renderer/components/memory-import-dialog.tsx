@@ -80,7 +80,7 @@ function tickedByDefault(row: MemoryImportRow): boolean {
 }
 
 function noteCount(count: number): string {
-  return plural(count, 'note', 'notes', formatCount);
+  return plural(count, 'note', 'notes');
 }
 
 function lastSegment(path: string): string {

@@ -15,7 +15,12 @@ import {
   savedAgentOf,
   savedAgentWire,
 } from '../__fixtures__/team-files';
-import { NO_METRICS } from '../__fixtures__/team-stats';
+import {
+  NO_METRICS,
+  NO_OUTCOMES,
+  NO_RESULTS,
+  RESULTS,
+} from '../__fixtures__/team-stats';
 import { DEV_TEAM_VERSIONS } from '../__fixtures__/team-versions';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
@@ -196,6 +201,7 @@ const {
   getTeamChat,
   unarchiveChat,
   readTeamStats,
+  readTeamResults,
   readTeamFigures,
   readTeamHealth,
   listAgentModels,
@@ -227,6 +233,7 @@ const {
   listAgentModels: vi.fn(async (): Promise<AgentModel[]> => []),
   openProject: vi.fn(),
   readTeamStats: vi.fn(),
+  readTeamResults: vi.fn(),
   readTeamFigures: vi.fn(),
   readTeamHealth: vi.fn(),
   listMemories: vi.fn(),
@@ -340,6 +347,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       readTeamVersions,
       restoreTeamVersion,
       readTeamStats,
+      readTeamResults,
       readTeamFigures,
     },
     agents: withVocabulary({
@@ -631,17 +639,14 @@ beforeEach(() => {
     estimatedCostUsd: null,
     turns: 0,
     workedMs: null,
-    outcomes: {
-      total: 0,
-      accepted: 0,
-      changesRequested: 0,
-      notYet: 0,
-      notNeeded: 0,
-    },
+    outcomes: NO_OUTCOMES,
     days: [],
     byMember: [],
     metrics: NO_METRICS,
   }));
+  readTeamResults
+    .mockReset()
+    .mockImplementation(async ({ slug }) => ({ ...NO_RESULTS, slug }));
   openProject.mockReset();
   readTeamHealth.mockReset().mockImplementation(async ({ slug }) => ({
     slug,
@@ -5521,43 +5526,91 @@ describe('Teams — the team page', () => {
     ).not.toBeNull();
   });
 
-  it('shows the daemon’s team figures on the Statistics page, each member by name', async () => {
-    readTeamStats.mockImplementation(async ({ slug }) => ({
+  const LEAD_RESULTS = {
+    ...RESULTS,
+    runs: 412,
+    byMember: [{ ...RESULTS.byMember[0]!, memberId: 'lead' }],
+    spenders: ['lead'],
+  };
+  const pickPeriod = async (label: string): Promise<void> => {
+    const option = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Period"] button',
+      ),
+    ].find((button) => button.textContent === label)!;
+    await act(async () => option.click());
+  };
+
+  it('opens Results on 30 days from the light read alone, each member by name', async () => {
+    readTeamResults.mockImplementation(async ({ slug }) => ({
+      ...LEAD_RESULTS,
       slug,
-      runs: 412,
-      costUsd: 12.5,
-      estimatedCostUsd: null,
-      turns: 900,
-      workedMs: 3_600_000,
-      outcomes: {
-        total: 2,
-        accepted: 1,
-        changesRequested: 1,
-        notYet: 0,
-        notNeeded: 0,
-      },
-      days: [],
-      metrics: NO_METRICS,
-      byMember: [
-        {
-          memberId: 'lead',
-          agentKind: 'claude',
-          costUsd: 12.5,
-          turns: 900,
-          workedMs: 3_600_000,
-          runs: 3,
-          work: null,
-          assessments: [],
-        },
-      ],
     }));
     await openBuilder();
     await openSection('stats');
 
-    expect(readTeamStats).toHaveBeenCalledWith({ slug: 'dev-team' });
+    const from = new Date();
+    from.setHours(0, 0, 0, 0);
+    from.setDate(from.getDate() - 29);
+    expect(readTeamResults).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      from: from.toISOString(),
+      to: expect.any(String),
+    });
     const stats = container.querySelector('[data-slot="team-stats"]')!;
     expect(stats.textContent).toContain('412');
     expect(stats.textContent).toContain('Lead');
+    expect(readTeamStats).not.toHaveBeenCalled();
+  });
+
+  it('reads the picked period for the page, its tools and an agent’s panel alike', async () => {
+    readTeamResults.mockImplementation(async ({ slug }) => ({
+      ...LEAD_RESULTS,
+      slug,
+    }));
+    await openBuilder();
+    await openSection('stats');
+    await pickPeriod('All');
+    expect(readTeamResults).toHaveBeenLastCalledWith({
+      slug: 'dev-team',
+      to: expect.any(String),
+    });
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'table[aria-label="By agent"] tbody button',
+        )!
+        .click(),
+    );
+    expect(readTeamStats).toHaveBeenLastCalledWith({
+      slug: 'dev-team',
+      to: expect.any(String),
+    });
+    expect(
+      container.querySelector('[data-slot="side-sheet"]')?.textContent,
+    ).toContain('All time');
+  });
+
+  it('keeps the figures on screen when a re-read fails, and says how old they are', async () => {
+    readTeamResults.mockImplementation(async ({ slug }) => ({
+      ...LEAD_RESULTS,
+      slug,
+    }));
+    const { live, recordTurn } = liveClient();
+    client = live;
+    await openBuilder();
+    await openSection('stats');
+    readTeamResults.mockRejectedValue(new Error('the daemon did not answer'));
+    recordTurn();
+    await wait(LIVE_REFRESH_DEBOUNCE_MS + 50);
+
+    expect(
+      container.querySelector('[data-slot="team-stats"]')!.textContent,
+    ).toContain('412');
+    expect(
+      container.querySelector('[data-slot="results-trouble"]')!.textContent,
+    ).toContain('Could not refresh the results. These are from');
   });
 
   it('reads only the light figures for a team’s own page, and again after a turn', async () => {

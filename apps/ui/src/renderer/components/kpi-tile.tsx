@@ -106,7 +106,7 @@ const heroTileVariants = cva(
  *   caption, the figure and a sub-figure. Given `onSelect` it is a button
  *   whose pick is a tone, never a ring. A figure nothing measured reads "—"
  *   with its `reason` instead of a sub-figure; `loading` draws the same box
- *   as a static skeleton. `help` is a "?" in the tile's top corner, outside
+ *   and caption over a static skeleton. `help` is a "?" in the tile's top corner, outside
  *   the button.
  */
 export function KpiTile({
@@ -152,29 +152,32 @@ export function KpiTile({
   help?: React.ReactNode;
 }): React.JSX.Element {
   if (layout === 'hero') {
+    const captionView = (
+      <span
+        data-slot="kpi-caption"
+        className={cn(
+          'type-meta max-w-full truncate text-muted-foreground max-sm:text-[13px]',
+          help !== undefined && 'pr-[22px]',
+        )}>
+        {caption}
+      </span>
+    );
     if (loading) {
       return (
         <div
           data-slot="kpi-tile"
           data-state="loading"
           className={heroTileVariants()}>
-          <Skeleton className="h-[10px] w-[64px]" />
-          <Skeleton className="mt-[10px] h-[22px] w-[110px] rounded-[4px]" />
-          <Skeleton className="mt-[9px] h-[9px] w-[84px]" />
+          {captionView}
+          <Skeleton className="mt-[8px] h-[24px] w-[110px] max-w-full rounded-[4px]" />
+          <Skeleton className="mt-[7px] h-[9px] w-[84px] max-w-full" />
         </div>
       );
     }
     const unmeasured = value === null;
     const body = (
       <>
-        <span
-          data-slot="kpi-caption"
-          className={cn(
-            'type-meta max-w-full truncate text-muted-foreground max-sm:text-[13px]',
-            help !== undefined && 'pr-[22px]',
-          )}>
-          {caption}
-        </span>
+        {captionView}
         <span
           className={cn(
             'mt-[5px] truncate text-[24px] leading-[1.2] font-semibold tracking-[-0.01em] whitespace-nowrap tabular-nums',

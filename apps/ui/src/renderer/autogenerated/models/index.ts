@@ -4048,6 +4048,43 @@ export interface ChatDeletedDto {
 /**
  * 
  * @export
+ * @interface ChatEndings
+ */
+export interface ChatEndings {
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    done: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    partial: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    failed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    abandoned: number;
+    /**
+     * no outcome recorded and no goals to tell it
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    none: number;
+}
+/**
+ * 
+ * @export
  * @interface ChatExportCall
  */
 export interface ChatExportCall {
@@ -33106,6 +33143,434 @@ export interface TeamRemovedDtoKnowledgeRenamedInner {
 /**
  * 
  * @export
+ * @interface TeamResultsDay
+ */
+export interface TeamResultsDay {
+    /**
+     * YYYY-MM-DD, the machine’s local day; a week’s first one
+     * @type {string}
+     * @memberof TeamResultsDay
+     */
+    day: string;
+    /**
+     * chats that started then
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    runs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    estimatedCostUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    workedMs: number | null;
+    /**
+     * turns recorded with no member are in the totals only
+     * @type {Array<TeamResultsDayByMemberInner>}
+     * @memberof TeamResultsDay
+     */
+    byMember: Array<TeamResultsDayByMemberInner>;
+    /**
+     * of the chats that started then
+     * @type {ChatEndings}
+     * @memberof TeamResultsDay
+     */
+    endings: ChatEndings;
+    /**
+     * 
+     * @type {TeamResultsDayOutcomes}
+     * @memberof TeamResultsDay
+     */
+    outcomes: TeamResultsDayOutcomes;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDayByMemberInner
+ */
+export interface TeamResultsDayByMemberInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    workedMs: number | null;
+}
+/**
+ * pull requests by the day of their newest outcome
+ * @export
+ * @interface TeamResultsDayOutcomes
+ */
+export interface TeamResultsDayOutcomes {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    accepted: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    changesRequested: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    notYet: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    notNeeded: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDto
+ */
+export interface TeamResultsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    slug: string;
+    /**
+     * ISO-8601, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    from: string;
+    /**
+     * ISO-8601, exclusive
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    to: string;
+    /**
+     * what one entry of days covers
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    step: TeamResultsDtoStepEnum;
+    /**
+     * false for a team with no chat at all
+     * @type {boolean}
+     * @memberof TeamResultsDto
+     */
+    everRan: boolean;
+    /**
+     * chats that started in the period
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    runs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    estimatedCostUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    workedMs: number | null;
+    /**
+     * the part of workedMs geniro measured by the clock (`wall_turns`), which a deleted run takes with it
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    measuredWorkedMs: number;
+    /**
+     * 
+     * @type {TeamResultsDtoPerChat}
+     * @memberof TeamResultsDto
+     */
+    perChat: TeamResultsDtoPerChat;
+    /**
+     * 
+     * @type {TeamResultsDtoPrevious}
+     * @memberof TeamResultsDto
+     */
+    previous: TeamResultsDtoPrevious | null;
+    /**
+     * 
+     * @type {ChatEndings}
+     * @memberof TeamResultsDto
+     */
+    endings: ChatEndings;
+    /**
+     * 
+     * @type {GoalFigures}
+     * @memberof TeamResultsDto
+     */
+    goals: GoalFigures;
+    /**
+     * 
+     * @type {TeamStatsOutcomes}
+     * @memberof TeamResultsDto
+     */
+    outcomes: TeamStatsOutcomes;
+    /**
+     * 
+     * @type {Array<StageFigures>}
+     * @memberof TeamResultsDto
+     */
+    stages: Array<StageFigures>;
+    /**
+     * one row per caller and callee, most calls first
+     * @type {Array<MemberCall>}
+     * @memberof TeamResultsDto
+     */
+    calls: Array<MemberCall>;
+    /**
+     * finished calls of every tool
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    toolCalls: number;
+    /**
+     * oldest first, quiet ones included
+     * @type {Array<TeamResultsDay>}
+     * @memberof TeamResultsDto
+     */
+    days: Array<TeamResultsDay>;
+    /**
+     * most expensive first
+     * @type {Array<TeamResultsMember>}
+     * @memberof TeamResultsDto
+     */
+    byMember: Array<TeamResultsMember>;
+    /**
+     * every member by all it ever spent, most first: an order no period changes
+     * @type {Array<string>}
+     * @memberof TeamResultsDto
+     */
+    spenders: Array<string>;
+    /**
+     * 
+     * @type {TeamResultsDtoCountedSince}
+     * @memberof TeamResultsDto
+     */
+    countedSince: TeamResultsDtoCountedSince;
+}
+
+
+/**
+ * @export
+ */
+export const TeamResultsDtoStepEnum = {
+    Day: 'day',
+    Week: 'week'
+} as const;
+export type TeamResultsDtoStepEnum = typeof TeamResultsDtoStepEnum[keyof typeof TeamResultsDtoStepEnum];
+
+/**
+ * when this app recorded the first of each, of any team; what happened before was not counted
+ * @export
+ * @interface TeamResultsDtoCountedSince
+ */
+export interface TeamResultsDtoCountedSince {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    pullRequests: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    goals: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    commits: string | null;
+}
+/**
+ * all that the chats started in the period cost and worked, whenever they did, over the chats that reported it
+ * @export
+ * @interface TeamResultsDtoPerChat
+ */
+export interface TeamResultsDtoPerChat {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPerChat
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPerChat
+     */
+    workedMs: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDtoPrevious
+ */
+export interface TeamResultsDtoPrevious {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPrevious
+     */
+    runs: number;
+    /**
+     * 
+     * @type {TeamResultsDtoPerChat}
+     * @memberof TeamResultsDtoPrevious
+     */
+    perChat: TeamResultsDtoPerChat;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPrevious
+     */
+    firstTimeShare: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsMember
+ */
+export interface TeamResultsMember {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsMember
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    workedMs: number | null;
+    /**
+     * the part of workedMs geniro measured by the clock
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    measuredWorkedMs: number;
+    /**
+     * commits marked as this member’s that the desktop app read in its runs’ folders, a deleted run’s included
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    commits: number;
+    /**
+     * chats of the period it worked in that the ledgers watched
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    measuredRuns: number;
+    /**
+     * of those, the ones where none of its work failed or was redone
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    cleanRuns: number;
+    /**
+     * 
+     * @type {TeamResultsMemberScore}
+     * @memberof TeamResultsMember
+     */
+    score: TeamResultsMemberScore | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsMemberScore
+ */
+export interface TeamResultsMemberScore {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMemberScore
+     */
+    quality: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsMemberScore
+     */
+    filedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsMemberScore
+     */
+    summary: string;
+}
+/**
+ * 
+ * @export
  * @interface TeamStage
  */
 export interface TeamStage {
@@ -33402,6 +33867,18 @@ export interface TeamStatsOutcomes {
      * @memberof TeamStatsOutcomes
      */
     notNeeded: number;
+    /**
+     * sent back at least once, those accepted since included
+     * @type {number}
+     * @memberof TeamStatsOutcomes
+     */
+    sentBackOnce: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamStatsOutcomes
+     */
+    firstTimeShare: number | null;
 }
 /**
  * 

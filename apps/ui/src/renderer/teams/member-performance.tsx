@@ -130,7 +130,9 @@ function perRunFigure(
 }
 
 /** Why a time is not the CLI's own, or is missing. */
-export function workedTitle(row: TeamStatsMember): string | undefined {
+export function workedTitle(
+  row: Pick<TeamStatsMember, 'workedMs' | 'measuredWorkedMs'>,
+): string | undefined {
   if (row.workedMs === null) {
     return 'Not measured: none of its replies was timed.';
   }

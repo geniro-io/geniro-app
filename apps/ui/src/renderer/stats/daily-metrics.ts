@@ -1,6 +1,7 @@
 import { formatTokens, formatUsd, markEstimate } from '../chats/agent-activity';
 import { plural } from '../plural';
 import type { DayPoint } from './chart-data';
+import type { DayColumn } from './charts/day-plot';
 import {
   durationAxisTicks,
   formatCount,
@@ -30,10 +31,7 @@ export const HERO_METRIC_IDS = [
   'pullRequests',
 ] as const satisfies readonly DailyMetricId[];
 
-export interface TableColumn {
-  header: string;
-  cell: (day: DayPoint) => string;
-}
+type TableColumn = DayColumn<DayPoint>;
 
 export interface DailyMetric {
   id: DailyMetricId;
@@ -56,7 +54,7 @@ export interface DailyMetric {
 }
 
 const chatsOf = (day: DayPoint): string =>
-  plural(day.threadsCreated, 'chat', 'chats', formatCount);
+  plural(day.threadsCreated, 'chat', 'chats');
 
 const orDash = (value: number | null, format: (value: number) => string) =>
   value === null ? NOT_MEASURED : format(value);
@@ -134,8 +132,7 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
     ticks: 'whole',
     valueOf: (day) => day.pullRequests,
     running: false,
-    tip: (day) =>
-      plural(day.pullRequests, 'pull request', 'pull requests', formatCount),
+    tip: (day) => plural(day.pullRequests, 'pull request', 'pull requests'),
     table: [
       {
         header: 'Pull requests',

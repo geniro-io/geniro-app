@@ -9,12 +9,15 @@ import { Button } from '../../components/ui/button';
 import { DialogTakesBackContext } from '../../components/ui/dialog';
 import { useReadNow } from '../../components/use-read-now';
 import { currentRunSettings } from '../../run-settings';
+import { PeriodControl } from '../../stats/period-control';
+import { dayRangeTitle, formatPeriodDates } from '../../stats/stats-format';
 import { LiveTeamPart, memberNamesOf } from '../live-team-part';
 import { StagePreviewDialog } from '../stage-preview-dialog';
 import { TeamAnalysisChooser } from '../team-analysis-chooser';
 import { MakeIndependentDialog, NewBasedDialog } from '../team-based';
 import { defaultMemberAgent } from '../team-doc';
 import { withLead } from '../team-file';
+import { ResultsReadTrouble } from '../team-insights';
 import { AddTeamDocument } from '../team-knowledge';
 import { TeamMetaDialog } from '../team-meta-dialog';
 import { TeamPage } from '../team-page';
@@ -185,6 +188,10 @@ export function OpenTeamPage({
   } = pageState;
   const {
     inResults,
+    resultsPeriod,
+    setResultsPeriod,
+    teamResults,
+    teamStats,
     projects,
     leadAsked,
     setLeadAsked,
@@ -241,6 +248,20 @@ export function OpenTeamPage({
   const { stageMembers, home } = outlineParts;
   const { teamFace, sectionContent } = faceParts;
   const { sheet } = sheetParts;
+  /** The pages of Results that cover a period; what agents read first is as it is now. */
+  const periodic = inResults && section !== 'first-read';
+  const covered = periodic ? teamResults.data : null;
+  const resultsDates =
+    covered === null
+      ? null
+      : {
+          words: formatPeriodDates(
+            covered.figures.from,
+            covered.figures.to,
+            covered.period === 'all',
+          ),
+          title: dayRangeTitle(covered.figures.from, covered.figures.to),
+        };
 
   return (
     <>
@@ -249,7 +270,17 @@ export function OpenTeamPage({
         title={team.name}
         saveState={
           inResults ? (
-            <TeamSaveState {...teamSaveStateProps} onlyTrouble />
+            <>
+              {resultsDates === null ? null : (
+                <span
+                  data-slot="stats-dates"
+                  title={resultsDates.title}
+                  className="type-description whitespace-nowrap text-hint max-sm:hidden">
+                  {resultsDates.words}
+                </span>
+              )}
+              <TeamSaveState {...teamSaveStateProps} onlyTrouble />
+            </>
           ) : compactSaveState === null ? (
             <TeamSaveState {...teamSaveStateProps} />
           ) : (
@@ -263,13 +294,29 @@ export function OpenTeamPage({
             </>
           )
         }
-        statuses={statuses}
+        statuses={
+          <>
+            {statuses}
+            {periodic ? (
+              <ResultsReadTrouble
+                read={section === 'tools' ? teamStats : teamResults}
+                period={resultsPeriod}
+              />
+            ) : null}
+          </>
+        }
         onBack={narrow ? leaveForPhone : goBack}
         onUp={goUp}
         cameFrom={wayBack}
         headerActions={
           section === null ? (
             headerActions
+          ) : periodic ? (
+            <PeriodControl
+              period={resultsPeriod}
+              onSelect={setResultsPeriod}
+              compact={sheet !== null}
+            />
           ) : section === 'instructions' ? (
             <Button type="button" variant="ghost" onClick={addBlock}>
               <Plus aria-hidden="true" />

@@ -31,6 +31,7 @@ alwaysApply: false
 
 ## Questions
 
+- A question's pictures take no drag, menu or selection on a touch screen (`styles/global.css`): iOS starts each of them under a resting finger, and the card then stops scrolling. Saving a picture is in its viewer, a tap away.
 - A card is drawn from the row's `questions`, never from a CLI's tool name. `secret` masks the field.
 - What the user picked, typed or pasted is a draft kept per device (`useQuestionDraft`), keyed by the thread and the questions' content, never the request id and never `useState`. Only a verdict on a request the draft was shown for clears it, never an expiry. A card holding a `secret` question stays in memory and never reaches `localStorage`.
 - A press made while a pasted picture is still being read waits for it (`useHeldSend`), and sends nothing when the reading failed.

@@ -945,6 +945,20 @@
 }
 
 /*
+ * On iOS a finger resting 0.4s on a picture lifts it, and the swipe that
+ * follows scrolls nothing. Each of the three takes the swipe by itself.
+ */
+@media (pointer: coarse) {
+  [data-slot='question-card'] [data-slot='zoomable-image'],
+  [data-slot='question-card'] [data-slot='zoomable-image'] img {
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+/*
  * A scroll region that ADMITS it scrolls, sideways or (`scroll-y-visible`) down.
  *
  * macOS draws overlay scrollbars: they take no layout space and are invisible

@@ -529,20 +529,65 @@ describe('ThreadPullRequestChips', () => {
     expect(trigger()?.title).toBe('Pull requests · 2 open of 3');
   });
 
-  it('lists every pull request behind the chip, the open ones first', () => {
+  const settledFold = (): HTMLButtonElement | null =>
+    container.querySelector<HTMLButtonElement>(
+      '[data-slot="settled-pull-requests"]',
+    );
+
+  it('lists the open and the unread pull requests, with the merged ones behind one line', () => {
     render([
+      result('platform', 91, 'merged'),
       result('platform', 90, 'open'),
       result('platform', 87, 'merged'),
-      result('platform', 80, 'open'),
+      result('platform', 80, null),
     ]);
-
     act(() => trigger()?.click());
 
     expect(listed()).toEqual([
       expect.stringContaining('#90'),
       expect.stringContaining('#80'),
+    ]);
+    expect(settledFold()?.textContent).toBe('Merged · 2');
+    expect(settledFold()?.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => settledFold()?.click());
+
+    expect(settledFold()?.getAttribute('aria-expanded')).toBe('true');
+    expect(listed().slice(2)).toEqual([
+      expect.stringContaining('#91'),
       expect.stringContaining('#87'),
     ]);
+
+    act(() => trigger()?.click());
+    act(() => trigger()?.click());
+    expect(listed()).toHaveLength(2);
+  });
+
+  it('names a fold by what it holds', () => {
+    render([
+      result('platform', 91, 'closed'),
+      result('platform', 90, 'open'),
+      result('platform', 87, 'merged'),
+    ]);
+    act(() => trigger()?.click());
+    expect(settledFold()?.textContent).toBe('Merged & closed · 2');
+  });
+
+  it('folds a lone merged pull request too, and opens it on a press', () => {
+    render([result('platform', 87, 'merged')]);
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="pull-request-chip"] button',
+        )
+        ?.click(),
+    );
+    expect(listed()).toEqual([]);
+    expect(settledFold()?.textContent).toBe('Merged · 1');
+
+    act(() => settledFold()?.click());
+
+    expect(listed()).toEqual([expect.stringContaining('#87')]);
   });
 
   it('hands the list to the PANEL from inside it', () => {

@@ -4219,6 +4219,12 @@ export interface CancelledDto {
  */
 export interface CapabilitiesDto {
     /**
+     * The home folder of the Mac the daemon runs on, symlinks resolved: what a typed `~` stands for on every device
+     * @type {string}
+     * @memberof CapabilitiesDto
+     */
+    homeFolder: string;
+    /**
      * Every registered CLI, in registration order, with how the UI names it
      * @type {Array<AgentIdentityCapability>}
      * @memberof CapabilitiesDto

@@ -214,7 +214,13 @@ const {
   openProject,
   listMemories,
   startCliLogin,
+  createProject,
+  startProjectChat,
+  sendChatMessage,
 } = vi.hoisted(() => ({
+  createProject: vi.fn(),
+  startProjectChat: vi.fn(),
+  sendChatMessage: vi.fn(),
   startCliLogin: vi.fn(async () => ({
     id: 's1',
     status: 'waiting',
@@ -332,7 +338,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     agentLibrary: { listSavedAgents, createSavedAgent },
     libraryExchange: { getLibraryExportOptions, exportLibrary },
     memories: { listMemories },
-    projects: { listProjects },
+    projects: { listProjects, createProject, startProjectChat },
     knowledge: {
       knowledgeCounts,
       listKnowledge,
@@ -343,7 +349,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     chats: withHistoryPages({
       readRunState: vi.fn(async () => emptyRunState()),
       listRunItems,
-      sendChatMessage: vi.fn(),
+      sendChatMessage,
       cancelChat: vi.fn(),
       updateChatSettings: vi.fn(),
       unarchiveChat,
@@ -607,6 +613,18 @@ beforeEach(() => {
   makeTeamIndependent.mockReset();
   listTeamPlaces.mockReset().mockImplementation(async () => ({ places: [] }));
   listProjects.mockReset().mockImplementation(async () => []);
+  createProject
+    .mockReset()
+    .mockImplementation(
+      async ({ createProjectDto }: { createProjectDto: object }) => ({
+        id: 'p-new',
+        ...createProjectDto,
+      }),
+    );
+  startProjectChat
+    .mockReset()
+    .mockImplementation(async () => ({ id: 'project-chat' }));
+  sendChatMessage.mockReset().mockImplementation(async () => ({}));
   listSavedAgents.mockReset().mockImplementation(async () => savedAgentList());
   createSavedAgent.mockReset();
   getLibraryExportOptions.mockReset().mockImplementation(async () => ({
@@ -4463,6 +4481,31 @@ describe('first team from onboarding', () => {
     expect(handled).toHaveBeenCalledTimes(1);
   });
 
+  it('asks how to start when setup is run again over an open team, once that team’s edits are written', async () => {
+    await openBuilder();
+    await edit();
+
+    await paint(true, launch(), vi.fn());
+
+    expect(saveTeamDefinition).toHaveBeenCalledTimes(1);
+    expect(inBuilder()).toBe(false);
+    await pressInDialog('Start with an example');
+    expect(createTeam).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before it drops an open team’s unsaved edits for the setup run again', async () => {
+    saveTeamDefinition.mockRejectedValue(new Error('disk full'));
+    await openBuilder();
+    await edit();
+
+    await paint(true, launch(), vi.fn());
+
+    expect(inBuilder()).toBe(true);
+    expect(document.body.textContent).toContain('Leave without saving?');
+    await press('Discard changes');
+    expect(inDialog('Start with an example')).toBeDefined();
+  });
+
   it('creates the example and opens it without starting a run', async () => {
     const handled = vi.fn();
     await paint(true, launch(), handled);
@@ -4477,9 +4520,166 @@ describe('first team from onboarding', () => {
     expect(startTeamChat).not.toHaveBeenCalled();
   });
 
+  describe('the step after the example', () => {
+    const folderField = (): HTMLInputElement =>
+      document.querySelector<HTMLInputElement>(
+        '[role="dialog"] #fit-team-folder',
+      )!;
+    const typeFolder = (value: string): Promise<void> =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(folderField(), value);
+        folderField().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const startExample = async (): Promise<void> => {
+      await paint(true, launch(), vi.fn());
+      await pressInDialog('Start with an example');
+    };
+
+    it('offers to read the user’s code, and Skip leaves the team as it was made', async () => {
+      await startExample();
+      expect(folderField()).not.toBeNull();
+
+      await pressInDialog('Skip');
+
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(createProject).not.toHaveBeenCalled();
+      expect(startProjectChat).not.toHaveBeenCalled();
+      expect(saveTeam).not.toHaveBeenCalled();
+      expect(saveTeamDefinition).not.toHaveBeenCalled();
+    });
+
+    it('opens the project’s chat with the reading already asked for, once for two presses', async () => {
+      await startExample();
+      expect(inDialog('Read the code').disabled).toBe(true);
+      await typeFolder('/code/acme-api/');
+      await act(async () => {
+        inDialog('Read the code').click();
+        inDialog('Read the code').click();
+      });
+
+      expect(createProject).toHaveBeenCalledTimes(1);
+      expect(createProject).toHaveBeenCalledWith({
+        createProjectDto: {
+          name: 'acme-api',
+          folder: '/code/acme-api',
+          teamSlug: 'first-team',
+        },
+      });
+      expect(sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(sendChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: 'project-chat' }),
+      );
+      expect(onOpenThread).toHaveBeenCalledWith('project-chat');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('says whose project a folder is and holds the press, while another folder is free', async () => {
+      listTeams.mockImplementation(async () => [
+        summary('first-team', 'Plan, build, review'),
+        summary('dev-team', 'Dev Team'),
+      ]);
+      listProjects.mockImplementation(async () => [
+        {
+          id: 'p1',
+          name: 'acme',
+          folder: '/code/acme',
+          groupId: null,
+          teamSlug: 'dev-team',
+          agentId: null,
+        },
+      ]);
+      await startExample();
+
+      await typeFolder('/code/acme');
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+        'Its project already works with Dev Team.',
+      );
+      expect(inDialog('Read the code').disabled).toBe(true);
+
+      await typeFolder('/code/other');
+      expect(inDialog('Read the code').disabled).toBe(false);
+    });
+
+    it('reads ~ as the home folder of the Mac on a paired phone too: the taken folder is known, a new one is made whole', async () => {
+      runtime.remote = true;
+      getCapabilities.mockImplementation(async () => ({
+        homeFolder: '/Users/mac',
+        agents: [],
+        approvals: [],
+        configDirs: [],
+        interactiveTerminals: [],
+        modelEfforts: [],
+        options: [],
+        followUps: [],
+      }));
+      const held = {
+        id: 'p1',
+        name: 'acme',
+        folder: '/Users/mac/acme',
+        groupId: null,
+        teamSlug: null,
+        agentId: 'grace',
+      };
+      const made = {
+        ...held,
+        id: 'p2',
+        name: 'fresh',
+        folder: '/Users/mac/fresh',
+        teamSlug: 'first-team',
+        agentId: null,
+      };
+      listProjects.mockImplementation(async () => [
+        held,
+        ...(createProject.mock.calls.length > 0 ? [made] : []),
+      ]);
+      createProject.mockResolvedValue(made);
+      await startExample();
+
+      await typeFolder('~/acme');
+      expect(inDialog('Read the code').disabled).toBe(true);
+
+      await typeFolder('~/fresh');
+      startProjectChat.mockRejectedValueOnce(new Error('daemon away'));
+      await pressInDialog('Read the code');
+      await pressInDialog('Read the code');
+
+      expect(createProject).toHaveBeenCalledTimes(1);
+      expect(createProject.mock.calls[0]![0]).toMatchObject({
+        createProjectDto: { name: 'fresh', folder: '/Users/mac/fresh' },
+      });
+      expect(onOpenThread).toHaveBeenCalledWith('project-chat');
+    });
+
+    it('keeps the folder and says why when it cannot be opened', async () => {
+      createProject.mockRejectedValueOnce(new Error('daemon away'));
+      await startExample();
+      await typeFolder('/code/acme-api');
+      await pressInDialog('Read the code');
+
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(dialog.textContent).toContain('daemon away');
+      expect(folderField().value).toBe('/code/acme-api');
+      expect(onOpenThread).not.toHaveBeenCalled();
+    });
+
+    it('takes a typed path on a paired phone, where Browse stays on the Mac', async () => {
+      runtime.remote = true;
+      await startExample();
+      expect(inDialog('Browse').disabled).toBe(true);
+      await typeFolder('/code/acme-api');
+      await pressInDialog('Read the code');
+
+      expect(onOpenThread).toHaveBeenCalledWith('project-chat');
+    });
+  });
+
   it('Start empty creates a one-member team on the chosen agent', async () => {
     await paint(true, launch());
     await pressInDialog('Start empty');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
 
     expect(createTeam).toHaveBeenCalledWith({
       createTeamDto: {

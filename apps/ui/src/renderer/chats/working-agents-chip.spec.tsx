@@ -246,6 +246,19 @@ describe('WorkingAgentsChip', () => {
     expect(panelOf()).toBeNull();
   });
 
+  it('scrolls its list in a box of its own: the rounded panel clips nothing, so a busy chat never holds the scroll', async () => {
+    const { el } = renderChip([named('call-1', 'Engineer', 'running')]);
+    await press(toggleOf(el));
+
+    const scroller = slot(document.body, 'called-agents')!.closest(
+      '.overflow-y-auto',
+    );
+    expect(scroller).not.toBeNull();
+    expect(scroller).not.toBe(panelOf());
+    const { overflowX, overflowY } = panelOf()!.style;
+    expect([overflowX, overflowY]).toEqual(['visible', 'visible']);
+  });
+
   it('leads with an unseen failure once nobody is live', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'completed'),

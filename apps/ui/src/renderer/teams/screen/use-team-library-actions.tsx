@@ -11,6 +11,7 @@ import { announceTeamsChanged } from '../team-write-signals';
 import type { TeamsScreen } from './teams-screen';
 import type { OpenTeamFilePart } from './use-open-team-file';
 import type { TeamChatsPart } from './use-team-chats';
+import type { TeamFitPart } from './use-team-fit';
 import type { TeamLeavingPart } from './use-team-leaving';
 import type { TeamLoadingPart } from './use-team-loading';
 import type { TeamPageStatePart } from './use-team-page-state';
@@ -34,6 +35,7 @@ export function useTeamLibraryActions({
   savingParts,
   leavingParts,
   chatParts,
+  fitParts,
 }: {
   screen: TeamsScreen;
   teamFile: OpenTeamFilePart;
@@ -42,6 +44,7 @@ export function useTeamLibraryActions({
   savingParts: TeamSavingPart;
   leavingParts: TeamLeavingPart;
   chatParts: TeamChatsPart;
+  fitParts: TeamFitPart;
 }) {
   const {
     firstLaunch,
@@ -62,6 +65,7 @@ export function useTeamLibraryActions({
     setVersionsOpen,
     setAnalyzeOpen,
     setAnalysisChoice,
+    opening,
   } = pageState;
   const {
     setError,
@@ -80,6 +84,7 @@ export function useTeamLibraryActions({
   const { flushTeam } = savingParts;
   const { leaveToLibrary, openRequested } = leavingParts;
   const { startBuilderChat, openAnalysis } = chatParts;
+  const { offerFit } = fitParts;
 
   const importTeam = useLatestCallback(async (): Promise<void> => {
     if (!api) {
@@ -108,7 +113,12 @@ export function useTeamLibraryActions({
     }
     launchClaimedRef.current = firstLaunch;
     setFirstTeam(firstLaunch);
-  }, [firstLaunch, active, api]);
+    if (started || opening !== null) {
+      // The window stands over the library, which an open team hides.
+      returningRef.current = false;
+      void leaveToLibrary();
+    }
+  }, [firstLaunch, active, api, started, opening, leaveToLibrary]);
 
   const closeFirstTeam = useLatestCallback((): void => {
     setFirstTeam(null);
@@ -167,6 +177,9 @@ export function useTeamLibraryActions({
       closeFirstTeam();
       await refreshList();
       await openTeam(slug);
+      if (way === 'example') {
+        offerFit({ slug, name: starterTeam(agent).name, agent });
+      }
     },
     [
       firstTeam,
@@ -177,6 +190,7 @@ export function useTeamLibraryActions({
       refreshList,
       openTeam,
       startBuilderChat,
+      offerFit,
     ],
   );
 

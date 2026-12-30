@@ -25290,49 +25290,80 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(button(container, 'Sending…')).toBeNull();
   });
 
-  it('keeps what is being written over a queued message when the first wording turns up late', async () => {
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
-    const { client, emitItem, emitRunStatus } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-    await act(async () => {
-      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
-      emitItem(msg(2, 'assistant', 'on it'));
-    });
-    await write(container, 'first wording');
-    await enter(container);
-    api.sendChatMessage.mockRejectedValue(lost());
-    await act(async () => emitItem(terminal(3)));
-    expect(queueText(container)).toContain('first wording');
+  it.each([
+    ['is saved, and the turn ends after that', 'Save', false],
+    ['is saved, and the turn ended before that', 'Save', true],
+    ['is called off, and the turn ended before that', 'Cancel', true],
+  ])(
+    'keeps an open editor of a queued message whose first wording turns up late: it %s',
+    async (_how, closes, endsFirst) => {
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+        emitItem(msg(2, 'assistant', 'on it'));
+      });
+      for (const text of ['first wording', 'the next thing']) {
+        await write(container, text);
+        await enter(container);
+      }
+      api.sendChatMessage.mockRejectedValue(lost());
+      await act(async () => emitItem(terminal(3)));
+      const firstId = messageIds()[0]!;
+      const tries = messageIds().length;
+      expect(new Set(messageIds())).toEqual(new Set([firstId]));
 
-    await press(container, 'Edit queued message 1');
-    const field = (): HTMLTextAreaElement | null =>
-      container.querySelector('[data-slot="queued-rows"] textarea');
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        'value',
-      )!.set!.call(field(), 'second wording');
-      field()!.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    const taken = {
-      ...msg(4, 'user', 'first wording'),
-      payload: { text: 'first wording', clientMessageId: messageIds()[0] },
-    };
-    await act(async () => emitItem(taken));
+      await press(container, 'Edit queued message 1');
+      const field = (): HTMLTextAreaElement | null =>
+        container.querySelector('[data-slot="queued-rows"] textarea');
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field(), 'second wording');
+        field()!.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      api.sendChatMessage.mockResolvedValue(msg(6, 'user', 'the next thing'));
+      await act(async () =>
+        emitItem({
+          ...msg(4, 'user', 'first wording'),
+          payload: { text: 'first wording', clientMessageId: firstId },
+        }),
+      );
+      const endTurn = (): Promise<void> =>
+        act(async () => emitItem(terminal(5)));
+      if (endsFirst) {
+        await endTurn();
+      }
 
-    expect(field()?.value).toBe('second wording');
-    await act(async () =>
-      [...container.querySelectorAll('button')]
-        .find((candidate) => candidate.textContent === 'Save')!
-        .click(),
-    );
-    expect(queueText(container)).toContain('second wording');
-    expect(queueText(container)).toContain(
-      'Your first version was already delivered.',
-    );
-    expect(new Set(messageIds()).size).toBe(1);
-  });
+      expect(field()?.value).toBe('second wording');
+      await act(async () =>
+        [...container.querySelectorAll('button')]
+          .find((candidate) => candidate.textContent === closes)!
+          .click(),
+      );
+      if (!endsFirst) {
+        await endTurn();
+      }
+
+      if (closes === 'Save') {
+        expect(queueText(container)).toContain('second wording');
+        expect(queueText(container)).toContain(
+          'Your first version was already delivered.',
+        );
+      } else {
+        expect(container.querySelector('[data-slot="queued-rows"]')).toBeNull();
+      }
+      const after = messageIds().slice(tries);
+      expect(after).toHaveLength(1);
+      expect(after[0]).not.toBe(firstId);
+      expect(api.sendChatMessage.mock.lastCall![0]).toMatchObject({
+        sendMessageDto: { text: 'the next thing' },
+      });
+    },
+  );
 
   it('repeats the first message under its id once the change is taken back', async () => {
     const container = await openIdleThread();

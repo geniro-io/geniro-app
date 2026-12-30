@@ -385,7 +385,8 @@ describe('useMessageQueue drain', () => {
       const taken = 'm-1';
       queue.current.handlersRef.current = {
         ...handlersSending(send, onFailed),
-        threadText: (id) => (id === taken ? 'one' : null),
+        threadText: (id) =>
+          id === taken && send.mock.calls.length > 0 ? 'one' : null,
       };
       let id = '';
       act(() => {
@@ -834,6 +835,43 @@ describe('useMessageQueue drain', () => {
 
     expect(send).toHaveBeenCalledTimes(9);
     expect(queue.current.queues['run-1']).toEqual([]);
+  });
+
+  it('stops rechecking a busy head once the thread shows it, and sends the next one', async () => {
+    vi.useFakeTimers();
+    const queue = mount();
+    let shown = false;
+    const send = vi.fn((_run: string, text: string) =>
+      text === 'one' ? Promise.reject(busy('busy')) : Promise.resolve(),
+    );
+    queue.current.handlersRef.current = {
+      ...handlersSending(send),
+      statusOnDaemon: () => Promise.resolve('completed' as const),
+      threadText: (id) => (shown && id === 'm-1' ? 'one' : null),
+    };
+    act(() => {
+      queue.current.enqueue('run-1', {
+        text: 'one',
+        images: [],
+        clientMessageId: 'm-1',
+      });
+      queue.current.enqueue('run-1', { text: 'two', images: [] });
+    });
+
+    const drained = queue.current.drain('run-1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    shown = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200_000);
+    });
+    await act(() => drained);
+
+    expect(send.mock.calls.map(([, text]) => text)).toEqual(['one', 'two']);
+    expect(queue.current.queues['run-1']!.map(({ text }) => text)).toEqual([
+      'one',
+    ]);
   });
 
   it('stops rechecking a busy head once the queue is paused, and sends nothing when the turn frees', async () => {

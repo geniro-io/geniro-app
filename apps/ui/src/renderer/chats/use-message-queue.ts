@@ -620,6 +620,22 @@ export function useMessageQueue({
   /** Runs whose turn end was heard while a message of theirs was being sent. */
   const endedMidSendRef = useRef<Set<string>>(new Set());
 
+  const threadText = useLatestCallback(
+    (message: QueuedMessage): string | null =>
+      handlersRef.current.threadText?.(message.clientMessageId ?? message.id) ??
+      null,
+    [],
+  );
+
+  /** The message the queue sends next: never one the open thread already shows, whose row only waits for its editor. */
+  const nextOf = useLatestCallback(
+    (runId: string): QueuedMessage | undefined =>
+      queuesRef.current[runId]?.find(
+        (queued) => goesByItself(queued) && threadText(queued) === null,
+      ),
+    [threadText],
+  );
+
   /**
    * After a send whose turn end may be behind it: a repeat of a message the
    * daemon had already run, or an end heard before the send was answered. No
@@ -628,9 +644,7 @@ export function useMessageQueue({
    */
   const goOnIfSettled = useLatestCallback(
     async (runId: string): Promise<void> => {
-      const nextId = (): string | undefined =>
-        queuesRef.current[runId]?.find(goesByItself)?.id;
-      const next = nextId();
+      const next = nextOf(runId)?.id;
       if (next === undefined) {
         return;
       }
@@ -640,19 +654,12 @@ export function useMessageQueue({
         status !== null &&
         status !== 'running' &&
         (settleReleasesQueue(status) || owedAfterStop(runId)) &&
-        nextId() === next
+        nextOf(runId)?.id === next
       ) {
         void drain(runId);
       }
     },
-    [owedAfterStop],
-  );
-
-  const threadText = useLatestCallback(
-    (message: QueuedMessage): string | null =>
-      handlersRef.current.threadText?.(message.clientMessageId ?? message.id) ??
-      null,
-    [],
+    [owedAfterStop, nextOf],
   );
 
   /** The row whose words are being rewritten in the strip right now. */
@@ -690,7 +697,7 @@ export function useMessageQueue({
       retireRefusals(
         (queuesRef.current[runId] ?? []).map((queued) => queued.id),
       );
-      const next = (queuesRef.current[runId] ?? []).find(goesByItself);
+      const next = nextOf(runId);
       if (next === undefined) {
         return;
       }
@@ -731,6 +738,11 @@ export function useMessageQueue({
             (queued) => queued.id === next.id,
           );
           if (current === undefined) {
+            return;
+          }
+          if (threadText(current) !== null) {
+            sent = true;
+            repeated = true;
             return;
           }
           const signInChanges = signInChangesRef.current;
@@ -876,6 +888,8 @@ export function useMessageQueue({
       handOver,
       markAnswerLost,
       goOnIfSettled,
+      nextOf,
+      threadText,
     ],
   );
 
@@ -1059,10 +1073,7 @@ export function useMessageQueue({
       // the queue while in flight — so a press would POST it twice. Asleep
       // between rechecks, the drain hands the head over instead.
       const handover: { end?: (end: SteerEnd) => void } = {};
-      if (
-        drainingRef.current.has(runId) &&
-        queue.find(goesByItself)?.id === id
-      ) {
+      if (drainingRef.current.has(runId) && sendingRef.current[runId] === id) {
         const sleep = drainSleepsRef.current.get(runId);
         if (sleep?.id !== id || sleep.takenOver !== null) {
           setSteerOutcome(id, { state: 'sending' });

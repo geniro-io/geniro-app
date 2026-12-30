@@ -268,12 +268,10 @@ describe('TeamResults', () => {
 
   it('says since when commits are counted only while the period reaches further back', () => {
     render(readOf(RESULTS));
-    expect(slot('commits-since')?.textContent).toBe(
-      'Commits are counted since Dec 3.',
-    );
+    expect(container.textContent).toContain('commits counted since Dec 3');
 
     render(readOf({ ...RESULTS, from: '2026-12-03T12:00:00.000Z' }));
-    expect(slot('commits-since')).toBeNull();
+    expect(container.textContent).not.toContain('commits counted');
   });
 
   it('counts the pull requests that needed no approval, wait and were once sent back apart from the accepted ones', () => {
@@ -286,7 +284,7 @@ describe('TeamResults', () => {
       'Goals1,1901,100 reached50 open40 not reached',
     );
     expect(outcome('Chats')).toBe(
-      'Chats85 done1 partial1 failed1 without a result yet',
+      'Chats85 done1 partial1 failed1 without a result',
     );
   });
 

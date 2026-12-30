@@ -272,6 +272,18 @@ export function formatDuration(ms: number): string {
   return hours === 0 ? `${minutes}m` : `${hours}h ${minutes}m`;
 }
 
+/** A tick of a duration axis, alone in its unit as `durationAxisTicks` steps: `0`, `30m`, `20h`, `2d`. */
+export function formatDurationAxis(ms: number): string {
+  if (ms === 0) {
+    return '0';
+  }
+  return ms % DAY_MS === 0
+    ? `${ms / DAY_MS}d`
+    : ms % 3_600_000 === 0
+      ? `${ms / 3_600_000}h`
+      : formatDuration(ms);
+}
+
 /** Steps a duration axis may take, in its unit: each a figure a reader counts in. */
 const DURATION_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 240, 480];
 

@@ -13,6 +13,8 @@ export const PLOT_HEIGHT = 'h-[190px] max-sm:h-[150px]';
 /** The row the columns of a plot stand in, with {@link columnGap}. */
 export const COLUMNS = 'absolute inset-0 flex items-end justify-between';
 const TABLE_ROWS = 4;
+/** A table of more columns than this scrolls in itself rather than cutting their names. */
+const PLAIN_COLUMNS = 3;
 const X_LABELS = 5;
 const PHONE_X_LABELS = 3;
 
@@ -200,7 +202,7 @@ export function Plot({
           <span
             key={tick}
             style={{ bottom: `${at(tick)}%` }}
-            className="absolute right-0 translate-y-1/2 text-[12px] leading-none text-hint tabular-nums max-sm:text-[13px]">
+            className="absolute right-0 translate-y-1/2 text-[12px] leading-none whitespace-nowrap text-hint tabular-nums max-sm:text-[13px]">
             {labelOf(tick)}
           </span>
         ))}
@@ -392,6 +394,7 @@ export function DayTable<Day extends PlotDay>({
   ariaLabel: string;
   dayHeader?: string;
 }): React.JSX.Element {
+  const wide = columns.length > PLAIN_COLUMNS;
   const newestFirst = [...days].reverse();
   const { shown, expanded, setExpanded } = useShowAll(newestFirst, TABLE_ROWS);
   const cells: FigureColumn<Day>[] = [
@@ -404,14 +407,21 @@ export function DayTable<Day extends PlotDay>({
   ];
   return (
     <>
-      <FigureTable
-        emptyLabel=""
-        ariaLabel={ariaLabel}
-        template={`minmax(0,1fr) repeat(${columns.length}, 80px)`}
-        columns={cells}
-        rows={shown}
-        rowKey={(day) => day.date}
-      />
+      <div className={cn(wide && 'overflow-x-auto')}>
+        <FigureTable
+          emptyLabel=""
+          ariaLabel={ariaLabel}
+          template={
+            wide
+              ? `minmax(64px,1fr) repeat(${columns.length}, 112px)`
+              : `minmax(0,1fr) repeat(${columns.length}, 80px)`
+          }
+          {...(wide ? { className: 'min-w-max' } : {})}
+          columns={cells}
+          rows={shown}
+          rowKey={(day) => day.date}
+        />
+      </div>
       {days.length > TABLE_ROWS ? (
         <div className="pt-[8px]">
           <Button

@@ -5,7 +5,10 @@ import { FigureBlock } from '../components/figure-block';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
 import { Row, RowText } from '../components/ui/row';
 import { Skeleton } from '../components/ui/skeleton';
-import { TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+import {
+  DESKTOP_REACH_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { OUTCOME_TONES, SINGLE_SERIES } from '../stats/charts/chart-theme';
@@ -118,7 +121,7 @@ function outcomesOf(results: TeamResultsDto): Outcome[] {
         ...chatEndingParts(endings),
         {
           id: 'none',
-          label: 'without a result yet',
+          label: 'without a result',
           count: endings.none,
           icon: Clock,
           ...OUTCOME_TONES.waiting,
@@ -130,7 +133,11 @@ function outcomesOf(results: TeamResultsDto): Outcome[] {
   ];
 }
 
-const OUTCOME_LABELS = ['Pull requests', 'Goals', 'Chats'];
+const OUTCOMES_WAITING = [
+  { label: 'Pull requests', wraps: true, noted: true },
+  { label: 'Goals', wraps: false, noted: false },
+  { label: 'Chats', wraps: true, noted: false },
+];
 
 function OutcomeSection({
   label,
@@ -156,6 +163,15 @@ function OutcomeSection({
   );
 }
 
+/** A line of small text on its way, at the height it will take. */
+function LineWaiting({ width }: { width: string }): React.JSX.Element {
+  return (
+    <Row className="h-[18px] max-sm:h-[19.5px]">
+      <Skeleton className={width} />
+    </Row>
+  );
+}
+
 /** What the period's pull requests, goals and chats came to, a bar each. */
 export function WhatCameOut({
   results,
@@ -167,13 +183,23 @@ export function WhatCameOut({
     <FigureBlock title="What came out">
       <div>
         {results === null
-          ? OUTCOME_LABELS.map((label) => (
+          ? OUTCOMES_WAITING.map(({ label, wraps, noted }) => (
               <OutcomeSection
                 key={label}
                 label={label}
                 total={<Skeleton className="w-[28px]" />}>
                 <Skeleton className="mb-[10px] h-[10px] rounded-[5px]" />
-                <Skeleton className="my-[3px] w-[60%]" />
+                <LineWaiting width="w-[60%]" />
+                {wraps ? (
+                  <div className="mt-[4px] sm:hidden">
+                    <LineWaiting width="w-[45%]" />
+                  </div>
+                ) : null}
+                {noted ? (
+                  <div className="mt-[6px]">
+                    <LineWaiting width="w-[40%]" />
+                  </div>
+                ) : null}
               </OutcomeSection>
             ))
           : outcomesOf(results).map(({ label, total, parts, notes }) => (
@@ -270,7 +296,7 @@ export function TimePerStage({
   const longest = Math.max(0, ...rows.map((row) => row.figures?.avgMs ?? 0));
   const time = (row: StageRow): React.JSX.Element =>
     results === null ? (
-      <Skeleton className="h-[8px] w-[60%]" />
+      <LineWaiting width="h-[8px] w-[60%]" />
     ) : (
       <TimeBar ms={row.figures?.avgMs ?? null} longest={longest} />
     );
@@ -299,7 +325,8 @@ export function TimePerStage({
           data-section-row="stage-times"
           onClick={onOpen}
           className={cn(
-            TOUCH_REACH_CLASS,
+            PHONE_TOUCH_REACH_CLASS,
+            DESKTOP_REACH_CLASS,
             'flex cursor-pointer items-center gap-[4px] rounded-sm type-group-title focus-outline max-sm:text-[15px]',
           )}>
           Time per stage

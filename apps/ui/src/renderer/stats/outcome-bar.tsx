@@ -90,7 +90,7 @@ export function OutcomeBar({
       </div>
       <Row
         gap={2.5}
-        className="flex-wrap text-[12px] text-muted-foreground max-sm:text-[13px]">
+        className="flex-wrap gap-y-[4px] text-[12px] text-muted-foreground max-sm:text-[13px]">
         {parts
           .filter((part) => part.optional !== true || part.count > 0)
           .map((part) => (

@@ -169,8 +169,8 @@ export function KpiTile({
           data-state="loading"
           className={heroTileVariants()}>
           {captionView}
-          <Skeleton className="mt-[8px] h-[24px] w-[110px] max-w-full rounded-[4px]" />
-          <Skeleton className="mt-[7px] h-[9px] w-[84px] max-w-full" />
+          <Skeleton className="mt-[9px] h-[26px] w-[110px] max-w-full rounded-[4px]" />
+          <Skeleton className="mt-[8px] h-[9px] w-[84px] max-w-full" />
         </div>
       );
     }

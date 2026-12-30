@@ -6,7 +6,7 @@ import { formatPercent } from './stats-format';
 export function ShareBar({ share }: { share: number }): React.JSX.Element {
   return (
     <Row gap={2}>
-      <div className="h-[6px] min-w-0 grow overflow-hidden rounded-[3px] bg-accent">
+      <div className="h-[6px] min-w-0 grow overflow-hidden rounded-[3px] bg-foreground/5">
         <i
           data-slot="share-bar"
           style={{

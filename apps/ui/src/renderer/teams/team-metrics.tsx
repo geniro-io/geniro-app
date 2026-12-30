@@ -23,10 +23,10 @@ export type MemberOf = (
 
 const STAGE_TEMPLATE = 'minmax(0,1.6fr) repeat(4, minmax(0,1fr))';
 
-/** What the calls between two agents came to, after how many there were. */
-function callFacts(call: MemberCall): string {
+/** What the calls between two agents came to, after how many there were. A phone's line has no room for the replies. */
+function callFacts(call: MemberCall, narrow: boolean): string {
   return [
-    plural(call.turns, 'reply', 'replies'),
+    ...(narrow ? [] : [plural(call.turns, 'reply', 'replies')]),
     ...(call.costUsd === null ? [] : [formatUsd(call.costUsd)]),
     ...(call.avgMs === null ? [] : [`${formatDuration(call.avgMs)} a call`]),
   ].join(' · ');
@@ -45,6 +45,7 @@ export function CallList({
   calls: readonly MemberCall[];
   memberOf: MemberOf;
 }): React.JSX.Element {
+  const narrow = useNarrowViewport();
   const nameOf = (memberId: string): string =>
     splitName(memberOf(memberId)?.name ?? `${memberId} (removed)`).name;
   const face = (memberId: string): React.JSX.Element => {
@@ -75,7 +76,7 @@ export function CallList({
               {`${nameOf(call.caller)} → ${nameOf(call.callee)}`}
             </span>
             <span className="truncate text-[12px] text-hint max-sm:text-[13px]">
-              {callFacts(call)}
+              {callFacts(call, narrow)}
             </span>
           </span>
           <span className="flex shrink-0 flex-col text-right whitespace-nowrap tabular-nums">

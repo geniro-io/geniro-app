@@ -13,6 +13,7 @@ import {
   formatCountAxis,
   formatDayLabel,
   formatDuration,
+  formatDurationAxis,
   formatUsdAxis,
 } from '../stats/stats-format';
 
@@ -160,7 +161,7 @@ export function resultChartOf(
       return {
         ...byAgent(results, 'time', nameOf),
         format: formatDuration,
-        axis: formatDuration,
+        axis: formatDurationAxis,
         ticks: 'duration',
       };
     case 'chats':

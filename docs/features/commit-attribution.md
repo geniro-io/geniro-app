@@ -10,7 +10,7 @@ By default (**Co-author**), you stay the commit's author and committer, and the 
 feat(ui): add the commits list
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>
+Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.io>
 ```
 
 The first trailer is written by the agent's own CLI and Geniro leaves it alone. The second one is Geniro's; right after the commit the agent is told on its command's output that Geniro added it, so it does not take the line for a mistake.
@@ -34,18 +34,27 @@ A team run takes the settings in force when it starts; a change applies to team 
 ## The name and the address
 
 - The name follows a template, `{name} ({team})` by default; `{agent}` and `{model}` are offered too. Commit linters cap a trailer line at 100 characters, and some hooks count bytes, so a line is kept within 100 UTF-8 bytes: a long one drops the team name first, then shortens the member's name with `...`; the address is never cut. The Settings preview shows the exact lines and their length in bytes.
-- The address is `<member>.<team>@agents.geniro.invalid` by default, and a template must contain `{member}`, so each member signs with its own address. `.invalid` is a reserved name that never belongs to anyone, so no one can claim your history through it, and it shows no avatar outside Geniro.
+- The address is `<member>.<team>@agents.geniro.io` by default, and a template must contain `{member}`, so each member signs with its own address.
+- `geniro.io` is a real domain, the one of Geniro's own site. Whoever owns it can receive mail sent to these addresses, which some sites send to a commit's author, and can register the addresses on a site such as GitHub or Gravatar: your agents' commits could then show an account or a picture you did not choose. To rule that out, set a template on a domain of your own, or one ending in `.invalid`, a reserved name nobody can own.
+- Before, the default was `<member>.<team>@agents.geniro.invalid`. Commits made with it are not rewritten and still count as their member's in Geniro. If your settings held exactly that default, they move to the new one; a template or an agent's address you set yourself stays. A team run started before the update signs with the old address to its end.
 - Nothing of yours beyond the member's and the team's names, and an address you chose, goes into a commit.
 
 ## Avatars
 
 Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member, a pull request card shows the faces of the members who committed to it, and a team's Results count each agent's commits (the By agent table and each agent's own Results).
 
-Outside Geniro, an avatar comes from the commit's address:
+Outside Geniro, a commit holds only a name and an address, and each site or git client looks the picture up by that address. Geniro cannot put a picture into a commit, and the default `@agents.geniro.io` address shows a member's picture there only if the owner of `geniro.io` registers one for it.
 
-- **GitHub** links an address only to an account that verified it, or to a GitHub App's bot address. To give a member a face on GitHub, create a GitHub App for it and set **Email on commits** on the agent's own page to the App's bot address, `<bot id>+<app name>[bot]@users.noreply.github.com`; its commits then show the App's logo.
-- **Gravatar** (GitLab, many git clients) shows the picture registered for an address, and registering one needs a mailbox. Set the agent's **Email on commits** to an address on your own domain that receives mail, and register it at Gravatar.
-- **GitKraken** shows the GitHub avatar when its GitHub integration is on, else the Gravatar, else a generated pattern; Preferences → UI → "Display author initials" shows initials instead.
+To give a member a face there, set **Email on commits** on the agent's own page. Whether the face then shows depends on the site or client, its settings, and whether the member is the commit's author or a co-author (see _Modes_; co-author is the default):
+
+- **A GitHub App's bot address**, `<bot id>+<app name>[bot]@users.noreply.github.com`, with one App for each agent: github.com can show the App's logo for it. The address itself does not carry that logo to GitKraken or GitLab.
+- **An address on your own domain that receives mail, registered at Gravatar:**
+  - GitKraken can show the picture in a commit's details, for co-authors too; its graph shows the author's.
+  - GitLab can show it for authors and co-authors, unless Gravatar is turned off or replaced there.
+  - Tower takes authors' and committers' pictures from Gravatar; a member is the author only in **Author** mode.
+  - Registering at Gravatar alone does not change what github.com shows. github.com can show the picture of a GitHub account that has the same address.
+
+Where GitKraken finds no picture it draws a pattern; Preferences → UI → "Display author initials" shows initials instead.
 
 ## What is not marked
 

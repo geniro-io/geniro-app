@@ -7,16 +7,22 @@ import {
 } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { formatClockTime } from './relative-time';
+import { ThreadReceipt, type ThreadReceiptFold } from './thread-receipt';
 import { useThreadOverride } from './thread-ui-memory';
 
-/** A card's fold when the card around it owns it: a relayed request folds with its thread's frame. */
+/** What a chat's request relayed to the Manager gives the card that draws it: its fold, and the head naming the chat. */
 export interface CardFold {
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
-  /** Named in the folded header in place of the agent. */
+  /** The chat that asked. */
   askedBy: string;
-  /** Kept by the frame, which draws the card anew when it folds. */
-  focus: FoldFocus;
+  onOpenChat: (() => void) | null;
+  /** What became of an answer that did not reach the chat. */
+  note: React.ReactNode;
+  /** The head's own icons while the card is open. */
+  actions: React.ReactNode;
+  /** Drawn between the head and the card's body while it is open. */
+  context: React.ReactNode;
 }
 
 export function startsCollapsed(
@@ -51,10 +57,11 @@ export interface SettledFold {
   collapsed: boolean;
   toggle: () => void;
   toggleRef: FoldFocus['toggleRef'];
-  askedBy: string | null;
+  /** Set for a request relayed from another chat. */
+  relayed: CardFold | null;
 }
 
-export interface FoldFocus {
+interface FoldFocus {
   toggleRef: React.RefObject<HTMLButtonElement | null>;
   /** Called on the press, before the fold changes. */
   keepFocus: () => void;
@@ -116,8 +123,7 @@ export function useSettledFold(
   const [folded, setCollapsed] = useCardFold(memoryKey, verdict, fold);
   const foldable = verdict !== null && layout === 'chat';
   const collapsed = foldable && folded;
-  const ownFocus = useFoldFocus(collapsed);
-  const { toggleRef, keepFocus } = fold?.focus ?? ownFocus;
+  const { toggleRef, keepFocus } = useFoldFocus(collapsed);
   return {
     foldable,
     collapsed,
@@ -126,7 +132,7 @@ export function useSettledFold(
       setCollapsed(!collapsed);
     },
     toggleRef,
-    askedBy: fold?.askedBy ?? null,
+    relayed: fold ?? null,
   };
 }
 
@@ -143,6 +149,44 @@ export function settledSummary(
 
 /** A folded card draws no block of its own: its line stands in the flow. */
 export const SETTLED_LINE_CARD_CLASS = 'bg-transparent';
+
+/** An answered request of another chat: the chat and what came of it, over the card while it is open. */
+export function RelayedReceipt({
+  relayed,
+  outcome,
+  verb,
+  line,
+  lineTitle,
+  fold,
+}: {
+  relayed: CardFold;
+  outcome: boolean;
+  verb: string;
+  line: string;
+  lineTitle?: string;
+  fold: ThreadReceiptFold;
+}): React.JSX.Element {
+  return (
+    <>
+      <ThreadReceipt
+        outcome={outcome ? 'yes' : 'no'}
+        verb={verb}
+        name={relayed.askedBy}
+        line={fold.open ? undefined : line}
+        lineTitle={lineTitle}
+        note={relayed.note}
+        actions={fold.open ? relayed.actions : null}
+        onOpenChat={relayed.onOpenChat}
+        fold={fold}
+      />
+      {fold.open ? (
+        <div className="min-w-0 bg-card px-[12px] pb-[8px] empty:hidden">
+          {relayed.context}
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * An approval card's header. Answered, it is the card's fold control: folded,
@@ -189,23 +233,48 @@ export function SettledCardHeader({
       />
     );
   }
+  const cut = summaryWhole ? -1 : summary.indexOf(' · ');
+  const verb = cut === -1 ? summary : summary.slice(0, cut);
+  if (fold.relayed !== null) {
+    return (
+      <>
+        <RelayedReceipt
+          relayed={fold.relayed}
+          outcome={outcome}
+          verb={verb}
+          line={
+            cut === -1
+              ? typeof title === 'string'
+                ? title
+                : ''
+              : summary.slice(cut + 3)
+          }
+          fold={{
+            open: !fold.collapsed,
+            onToggle: fold.toggle,
+            slot: 'settled-card-toggle',
+            toggleRef: fold.toggleRef,
+          }}
+        />
+        {fold.collapsed ? null : (
+          <TranscriptCardHeader
+            icon={icon}
+            title={title}
+            meta={meta}
+            aside={aside}
+            wraps={wraps}
+          />
+        )}
+      </>
+    );
+  }
   if (fold.collapsed) {
-    const cut = summaryWhole ? -1 : summary.indexOf(' · ');
-    const about = cut === -1 ? title : summary.slice(cut + 3);
     return (
       <ReceiptRow
         outcome={outcome ? 'yes' : 'no'}
-        verb={cut === -1 ? summary : summary.slice(0, cut)}
+        verb={verb}
         whole={summaryWhole}
-        detail={
-          fold.askedBy === null ? (
-            about
-          ) : (
-            <>
-              {fold.askedBy} · {about}
-            </>
-          )
-        }
+        detail={cut === -1 ? title : summary.slice(cut + 3)}
         time={time ? formatClockTime(time) : undefined}
         open={false}
         onToggle={fold.toggle}

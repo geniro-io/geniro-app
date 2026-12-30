@@ -2,6 +2,13 @@ import type { DaemonHandle } from '../../../shared/contracts';
 import type { DaemonClient } from '../../daemon-client';
 import type { KnowledgeRequest } from '../../knowledge/Knowledge';
 import type { TeamLaunch } from '../../onboarding/first-launch';
+import type { TeamSection } from '../team-page';
+
+/** A library team another screen asked to have opened, and where on its page; without a section the page shows what it would anyway. */
+export interface TeamOpenRequest {
+  slug: string;
+  section?: TeamSection | null;
+}
 
 export interface TeamsScreenInput {
   handle: DaemonHandle | null;
@@ -16,7 +23,7 @@ export interface TeamsScreenInput {
    * card's open button), or null. Cleared through
    * {@link onOpenRequestHandled} once honoured.
    */
-  openRequest?: string | null;
+  openRequest?: TeamOpenRequest | null;
   onOpenRequestHandled?: () => void;
   /** The team on show, for the way back to it. */
   onTeamShown?: (slug: string | null) => void;

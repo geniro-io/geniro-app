@@ -277,6 +277,8 @@ export interface BoardApi {
    * `error`, over the cards already drawn.
    */
   tasksError: string | null;
+  /** Why the last read of the cards failed, also over cards read before; null once one answers. */
+  readError: string | null;
   /** Every project's cards, each project's in its manual order; empty until the first answer. */
   tasks: TaskDto[];
   /**
@@ -285,6 +287,9 @@ export interface BoardApi {
    * reason. A project whose queue was not read is left out.
    */
   queues: ReadonlyMap<string, ProjectQueueReading>;
+  /** Why the newest read of a project's queue failed, by its id. */
+  queueFailures: ReadonlyMap<string, string>;
+  retryQueue: (projectId: string) => void;
   /** A read is under way, or the board has not answered yet. */
   loading: boolean;
   /** The last failure, in the daemon's own words, until it is dismissed. */
@@ -401,8 +406,13 @@ export function useBoard(
   const [heldCards, setHeldCards] = useState<TaskDto[] | null>(null);
   const [reading, setReading] = useState(false);
   const [tasksError, setTasksError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const tasks = heldCards ?? NO_TASKS;
-  const queues = useProjectQueues(
+  const {
+    queues,
+    failures: queueFailures,
+    retry: retryQueue,
+  } = useProjectQueues(
     apis,
     client,
     projects.map((project) => project.id),
@@ -538,6 +548,7 @@ export function useBoard(
     if (!apis) {
       setHeldCards(null);
       setTasksError(null);
+      setReadError(null);
       setReading(false);
       return;
     }
@@ -559,6 +570,7 @@ export function useBoard(
           return;
         }
         setTasksError(null);
+        setReadError(null);
         settleFailure(['board'], null);
         setHeldCards(
           rows.map((row) => withEditsInFlight(row, editsInFlight.current)),
@@ -569,6 +581,7 @@ export function useBoard(
           return;
         }
         setReading(false);
+        setReadError(describeDaemonError(err));
         if (answeredBoard.current === null) {
           setTasksError(describeDaemonError(err));
         } else {
@@ -1290,8 +1303,11 @@ export function useBoard(
     projectsLoaded,
     projectsError,
     tasksError,
+    readError,
     tasks,
     queues,
+    queueFailures,
+    retryQueue,
     loading:
       reading || (apis !== null && heldCards === null && tasksError === null),
     error: failure?.message ?? null,

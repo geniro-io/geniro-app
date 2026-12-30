@@ -55,13 +55,21 @@ export const TUNNEL_CONNECT_WAIT_MS = 5 * 60_000;
 export const TUNNEL_PUBLISH_WAIT_MS = 30 * 60_000;
 
 /**
- * How often a cloudflared address that has printed its URL is checked for
- * answering through the public address.
+ * How long after a press the first client may go without an address that
+ * answers before the next installed one is started beside it. Quick tunnel
+ * names used to be published within 20.3 s of the URL line; ngrok answers in
+ * 1–2.4 s.
+ */
+export const TUNNEL_BACKUP_AFTER_MS = 25_000;
+
+/**
+ * How often a printed address is checked for answering through the public
+ * route.
  */
 export const TUNNEL_PUBLIC_PROBE_INTERVAL_MS = 1_000;
 
 /**
- * How long this Mac must have been unable to check a connected cloudflared
+ * How long this Mac must have been unable to check a connected client's
  * address (a network that intercepts DNS or TLS) before it is shown with a
  * warning: since its URL line, or since the checks stopped running.
  */

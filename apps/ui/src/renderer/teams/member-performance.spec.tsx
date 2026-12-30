@@ -158,6 +158,35 @@ describe('MemberPerformance', () => {
   });
 });
 
+describe('MemberPerformance — a share of what was counted', () => {
+  it('leads with the percentage and keeps the counts under it', () => {
+    render(REVIEWER);
+
+    expect(reading('clean')).toEqual({ value: '67%', detail: '4 of 6' });
+    expect(reading('tools')).toEqual({
+      value: '4%',
+      detail: '9 of 212',
+    });
+    expect(reading('reopened')).toEqual({ value: '33%', detail: '2 of 6' });
+  });
+
+  it('draws a share of nothing as a dash, never as 0%', () => {
+    render({
+      ...REVIEWER,
+      work: {
+        ...REVIEWER.work!,
+        toolCalls: 0,
+        toolErrors: 0,
+        stagesCompleted: 0,
+        completionsReopened: 0,
+      },
+    });
+
+    expect(reading('tools')).toEqual({ value: '—', detail: null });
+    expect(reading('reopened')).toEqual({ value: '—', detail: null });
+  });
+});
+
 describe('assessmentCaption', () => {
   const now = Date.parse('2026-11-03T12:00:00.000Z');
 

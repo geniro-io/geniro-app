@@ -81,7 +81,8 @@ export function parsePairKeyHash(hash: string): string | null {
 }
 
 /**
- * The tunnel clients geniro knows how to drive, in the order it prefers them.
+ * The tunnel clients geniro knows how to drive, in the order it starts them:
+ * the second only when the first fails or is late (`main/remote/tunnel.ts`).
  *
  * `cloudflared` leads because its quick tunnel needs NO ACCOUNT and no
  * configuration at all — measured on a clean machine, it answered with a
@@ -102,13 +103,13 @@ export type TunnelProviderId = 'cloudflared' | 'ngrok';
  */
 export interface RemoteTunnelState {
   status: 'off' | 'starting' | 'open' | 'error';
-  /** Which client is running, once one has been picked. */
+  /** Which client opened the address, or was started first while none has. */
   provider: TunnelProviderId | null;
   /** The public URL, only in `open`: it is never shown before it answers. */
   url: string | null;
-  /** Why it is not open, only in `error`. */
+  /** Why it is not open; in `starting`, why the second client was no help. */
   error: string | null;
-  /** What the wait is for, as shown to the user, only in `starting`. */
+  /** In `starting`, what the wait is for; in `open`, what to know about the address. */
   detail: string | null;
   /** In `open`: shown without this Mac having seen it answer, because it could not check. */
   unchecked: boolean;

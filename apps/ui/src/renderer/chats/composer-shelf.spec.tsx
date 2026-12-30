@@ -479,8 +479,13 @@ describe('ThreadPullRequestChips with groups', () => {
       sheet.querySelector('[data-slot="bottom-sheet-title"]')!.textContent,
     ).toBe('2 pull requests · 1 open');
     expect(
-      sheet.querySelectorAll('[data-slot="pull-request-list-row"]'),
-    ).toHaveLength(2);
+      [...sheet.querySelectorAll('[data-slot="pull-request-list-row"]')].map(
+        (row) => row.getAttribute('href'),
+      ),
+    ).toEqual(['https://github.com/acme/web/pull/9']);
+    expect(
+      sheet.querySelector('[data-slot="settled-pull-requests"]')!.textContent,
+    ).toBe('Merged · 1');
 
     await act(async () => {
       sheet
@@ -493,6 +498,70 @@ describe('ThreadPullRequestChips with groups', () => {
         .querySelector('[data-slot="thread-pull-requests"] button')!
         .getAttribute('aria-expanded'),
     ).toBe('false');
+  });
+
+  it('carries a warning mark for failing checks, never a filled ground, and says which one fails', () => {
+    const failing = result(9, 'open');
+    failing.pullRequest!.checks = 'failing';
+    const chipOf = (rows: PullRequestRefResult[]): HTMLButtonElement =>
+      mount(
+        <ThreadPullRequestChips
+          results={[]}
+          groups={[{ id: 'run-a', name: 'Fix it', results: rows }]}
+        />,
+      ).querySelector<HTMLButtonElement>(
+        '[data-slot="thread-pull-requests"] button',
+      )!;
+    const mark = '[data-slot="pull-request-trouble"]';
+
+    const calm = chipOf([result(7, 'open'), result(12, 'open')]);
+    expect(calm.querySelector(mark)).toBeNull();
+
+    const troubled = chipOf([result(7, 'open'), failing]);
+    expect(troubled.querySelector(mark)).not.toBeNull();
+    expect(troubled.className).toBe(calm.className);
+    expect(troubled.title).toBe('Pull requests · 2 open of 2\n#9 CI failing');
+    expect(troubled.getAttribute('aria-label')).toBe(
+      '2 pull requests · 2 open · #9 CI failing — show the list',
+    );
+  });
+
+  it('warns of a conflict whose CI is green, on the chip and in its row, once for a pull request two threads share', async () => {
+    const conflicting = result(9, 'open');
+    conflicting.pullRequest!.checks = 'passing';
+    conflicting.pullRequest!.landing = { ...CLEAR_LANDING, conflict: true };
+    const green = result(7, 'open');
+    green.pullRequest!.checks = 'passing';
+    green.pullRequest!.landing = CLEAR_LANDING;
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[
+          { id: 'run-a', name: 'Fix it', results: [green, conflicting] },
+          { id: 'run-b', name: 'Review it', results: [conflicting] },
+        ]}
+      />,
+    );
+    const chip = el.querySelector<HTMLButtonElement>(
+      '[data-slot="thread-pull-requests"] button',
+    )!;
+    expect(
+      chip.querySelector('[data-slot="pull-request-trouble"]'),
+    ).not.toBeNull();
+    expect(chip.title).toBe('Pull requests · 3 open of 3\n#9 conflict');
+    expect(chip.getAttribute('aria-label')).toBe(
+      '3 pull requests · 3 open · #9 conflict — show the list',
+    );
+
+    await press(el, 'thread-pull-requests');
+
+    const [healthy, broken] = [
+      ...document.querySelectorAll('[data-slot="pull-request-list-row"]'),
+    ].map((row) => row.textContent);
+    expect(healthy).toContain('CI passing');
+    expect(healthy).not.toContain('Conflict');
+    expect(broken).toContain('Conflict');
+    expect(broken).not.toContain('CI passing');
   });
 
   it('offers no review where nothing opens one', async () => {
@@ -510,6 +579,24 @@ describe('ThreadPullRequestChips with groups', () => {
 });
 
 describe('ThreadPullRequestChips — automatic fixes', () => {
+  it('marks a lone pull request with a conflict and says so to a screen reader', () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[
+          pullRequestResult({ landing: { ...CLEAR_LANDING, conflict: true } }),
+        ]}
+        fixing={pullRequestFixing()}
+      />,
+    );
+    const chip = el.querySelector('[data-slot="pull-request-chip"] button')!;
+    expect(
+      chip.querySelector('[data-slot="pull-request-trouble"]'),
+    ).not.toBeNull();
+    expect(chip.getAttribute('aria-label')).toMatch(
+      / · conflict — show the list$/,
+    );
+  });
+
   it('names on the chip that the pull request waits for the user, and its list sends it to the agent again', async () => {
     const send = vi.fn();
     const el = mount(
@@ -522,9 +609,14 @@ describe('ThreadPullRequestChips — automatic fixes', () => {
         fixing={pullRequestFixing({ follow: { needsUser: 'tries' }, send })}
       />,
     );
-    expect(
-      el.querySelector('[data-slot="pull-request-chip"]')!.textContent,
-    ).toContain('needs you');
+    const chip = el.querySelector<HTMLButtonElement>(
+      '[data-slot="pull-request-chip"] button',
+    )!;
+    expect(chip.textContent).toContain('needs you');
+    expect(chip.title).toMatch(/\nneeds you: CI still fails after 3 tries$/);
+    expect(chip.getAttribute('aria-label')).toMatch(
+      / · needs you: CI still fails after 3 tries — show the list$/,
+    );
 
     await press(el, 'pull-request-chip');
 
@@ -543,6 +635,56 @@ describe('ThreadPullRequestChips — automatic fixes', () => {
         .click();
     });
     expect(send).toHaveBeenCalledWith(PULL_REQUEST_URL);
+  });
+});
+
+describe('ThreadPullRequestChips — several, one of them calling the user', () => {
+  const numbered = (
+    number: number,
+    landing: Partial<typeof CLEAR_LANDING>,
+  ): PullRequestRefResult => {
+    const built = pullRequestResult({
+      landing: { ...CLEAR_LANDING, ...landing },
+    });
+    const url = `https://github.com/o/r/pull/${number}`;
+    return {
+      ref: { ...built.ref, number, url },
+      pullRequest: { ...built.pullRequest!, number, url },
+    };
+  };
+  const chipOf = (
+    results: PullRequestRefResult[],
+    follow: Parameters<typeof pullRequestFixing>[0] = {},
+  ): HTMLButtonElement =>
+    mount(
+      <ThreadPullRequestChips
+        results={results}
+        fixing={pullRequestFixing(follow)}
+      />,
+    ).querySelector<HTMLButtonElement>(
+      '[data-slot="thread-pull-requests"] button',
+    )!;
+
+  it('names the one that waits first and why, with an attention mark on the ground every chip has', () => {
+    const conflicts = [1, 2, 3].map((n) => numbered(n, { conflict: true }));
+    const calm = chipOf([numbered(1, {}), numbered(2, {})]);
+    const calling = chipOf(
+      [
+        ...conflicts,
+        pullRequestResult({ landing: { ...CLEAR_LANDING, checks: 'failed' } }),
+      ],
+      { follow: { needsUser: 'no_push' } },
+    );
+
+    expect(calling.className).toBe(calm.className);
+    expect(
+      calling
+        .querySelector('[data-slot="pull-request-trouble"]')!
+        .classList.contains('text-attention'),
+    ).toBe(true);
+    expect(calling.title).toBe(
+      'Pull requests · 4 open of 4\n#482 needs you: CI still fails (the agent finished without a push), #1 conflict, #2 conflict and 1 more',
+    );
   });
 });
 
@@ -1329,6 +1471,32 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(word.closest('[data-shelf-brief]')).not.toBeNull();
   });
 
+  it('gives up the changes’ figure, not the chip that says a monitor runs, on a phone with no room for both', () => {
+    widths = {
+      'open-tasks': [160, 90],
+      'folder-changes-chip': [180, 107],
+      'running-monitors': [95, 46],
+    };
+    shelfWidth = 200;
+    const el = mount(
+      <ComposerShelf>
+        <TaskListChip done={49} total={67} tasks={[]} live={false} />
+        <FolderChangesChip
+          reading={local({ files: 1075, added: null, removed: null })}
+          onOpen={() => undefined}
+        />
+        <RunningMonitorChips monitors={[monitor()]} />
+      </ComposerShelf>,
+    );
+    const givesWay = [
+      ...shelfOf(el).querySelectorAll(
+        '[data-shelf-tight] .in-data-shelf-tight\\:hidden',
+      ),
+    ].map((part) => part.textContent);
+
+    expect(givesWay).toEqual(['1075 files']);
+  });
+
   it('unfolds again once the row has room', async () => {
     const el = mount(
       <ComposerShelf>
@@ -1604,6 +1772,30 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(wheel(scroller).defaultPrevented).toBe(true);
     wheel(el.querySelector('[data-slot="shelf-edge"]')!);
     expect(left).toBe(80);
+  });
+
+  it('listens to the wheel only while the row scrolls, or every scroll of an open panel waits for the page', () => {
+    const wheelListeners = (): number =>
+      vi
+        .mocked(HTMLElement.prototype.addEventListener)
+        .mock.calls.filter(
+          ([type, , options]) =>
+            type === 'wheel' &&
+            typeof options === 'object' &&
+            options.passive === false,
+        ).length;
+    vi.spyOn(HTMLElement.prototype, 'addEventListener');
+
+    mount(<ComposerShelf>{item('changes', 100, 50)}</ComposerShelf>);
+    expect(wheelListeners()).toBe(0);
+
+    mount(
+      <ComposerShelf>
+        {item('changes', 300, 250)}
+        {item('project', 300, 250)}
+      </ComposerShelf>,
+    );
+    expect(wheelListeners()).toBe(1);
   });
 
   it('leaves the wheel to a chip’s open panel over the scrolled row', async () => {

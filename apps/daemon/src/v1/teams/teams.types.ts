@@ -1131,6 +1131,11 @@ export const TEAM_SUMMARY_MAX = 200;
 /** How long an agent's `reason` for a proposal card may be. */
 export const TEAM_REASON_MAX = 1000;
 
+/** What a library card calls each CLI profile folder its team, or the team it replaces, names. */
+const ProposalProfilesSchema = z
+  .array(z.object({ configDir: z.string(), name: z.string() }))
+  .optional();
+
 /** The overlay half of a builder chat's card: the whole new document, pinned to the file's version. */
 export const TeamProposalOverlaySchema = z.object({
   projectId: z.string(),
@@ -1138,8 +1143,22 @@ export const TeamProposalOverlaySchema = z.object({
   overlay: TeamChangesSchema,
   /** The hash of the based team's own file when the card was raised; null = the project had none. */
   baseHash: z.string().nullable(),
-  /** Unified diff of what the based team changes, before → after. */
+  /** Unified diff of the based team's own file as the approval leaves it, or of the one it makes. */
   diffText: z.string(),
+  /**
+   * The same change summed up by what the based team's runs get. The card
+   * draws `diffText` beside it, or alone where this is absent.
+   */
+  view: z
+    .object({
+      /** The based team after the change, without its members' own texts or those of the blocks it keeps. */
+      team: TeamSchema,
+      diff: z.custom<TeamDiff>(
+        (value) => typeof value === 'object' && value !== null,
+      ),
+      profiles: ProposalProfilesSchema,
+    })
+    .optional(),
   /** The based team it writes; absent = the project has none yet, and the approval makes it. */
   child: z.string().optional(),
   /** That team's name. */
@@ -1162,11 +1181,6 @@ export const TeamProposalProjectSchema = z.object({
   diffText: z.string(),
 });
 export type TeamProposalProject = z.infer<typeof TeamProposalProjectSchema>;
-
-/** What a library card calls each CLI profile folder its team, or the team it replaces, names. */
-const ProposalProfilesSchema = z
-  .array(z.object({ configDir: z.string(), name: z.string() }))
-  .optional();
 
 const TeamProposalBaseSchema = z.object({
   team: TeamSchema,
@@ -2690,6 +2704,11 @@ export const AgentIdentityCapabilitySchema = z
       .describe(
         'Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks',
       ),
+    oneOffParameters: z
+      .array(z.string())
+      .describe(
+        'The model parameter ids such a question passes to this CLI; a surface that sets one up offers no other parameter',
+      ),
   })
   .meta({ id: 'AgentIdentityCapability' });
 export type AgentIdentityCapability = z.infer<
@@ -2767,6 +2786,11 @@ export type AgentWithheldCommandsCapability = z.infer<
 
 /** GET /v1/capabilities — machine-level feature availability the builder reads. */
 export const CapabilitiesWireSchema = z.object({
+  homeFolder: z
+    .string()
+    .describe(
+      'The home folder of the Mac the daemon runs on, symlinks resolved: what a typed `~` stands for on every device',
+    ),
   agents: z
     .array(AgentIdentityCapabilitySchema)
     .describe(

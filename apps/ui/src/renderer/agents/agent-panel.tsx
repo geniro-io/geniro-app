@@ -25,7 +25,6 @@ import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import {
-  OwnValue,
   ValueRow,
   ValueRowControl,
   ValueRows,
@@ -46,7 +45,7 @@ import { MemberMcpRow } from '../teams/member-mcp-row';
 import { firstPhrase, shownName, splitName } from '../teams/member-person';
 import { MemberRunsOn } from '../teams/member-runs-on';
 import { MemberSheet, type MemberSheetBase } from '../teams/member-sheet';
-import { validateMember } from '../teams/member-validate';
+import { type MemberField, validateMember } from '../teams/member-validate';
 import {
   allowListCapabilityOf,
   copyRequestOf,
@@ -77,6 +76,7 @@ import {
 } from './agent-doc';
 import { AgentPlaces } from './agent-places';
 import { announceSavedAgentsChanged } from './agent-write-signals';
+import { CommitEmailRow } from './commit-email-row';
 import { useAgentPlaces } from './use-agent-places';
 
 /** Writes what is typed, and answers whether the agent is on disk. */
@@ -456,6 +456,20 @@ export function AgentPanel({
       })}
     />
   );
+  const issuesFor = (field: MemberField): string[] =>
+    issues
+      .filter((issue) => issue.field === field)
+      .map((issue) => issue.message);
+  const commitBelow = commitAddress(
+    appCommitMarking?.addressTemplate ?? DEFAULT_COMMIT_ADDRESS_TEMPLATE,
+    {
+      memberId: wire.id,
+      memberName: member.name,
+      teamName: member.name,
+      teamSlug: wire.id,
+      commitEmail: doc.kind === 'based' ? base?.agent.commitEmail : null,
+    },
+  );
   const backups = member.pool ?? [];
   const setBackups = (pool: TeamAgentPoolMember[] | undefined): void =>
     patch({ pool });
@@ -466,11 +480,7 @@ export function AgentPanel({
         member={member}
         person={person}
         base={sheetBase}
-        issuesFor={(field) =>
-          issues
-            .filter((issue) => issue.field === field)
-            .map((issue) => issue.message)
-        }
+        issuesFor={issuesFor}
         problems={issues.map((issue) => issue.message)}
         fullScreen={fullScreen}
         active={active}
@@ -534,15 +544,6 @@ export function AgentPanel({
             onOpenAgent={onOpenAgent}
           />
         }
-        commitPlaceholder={commitAddress(
-          appCommitMarking?.addressTemplate ?? DEFAULT_COMMIT_ADDRESS_TEMPLATE,
-          {
-            memberId: wire.id,
-            memberName: member.name,
-            teamName: member.name,
-            teamSlug: wire.id,
-          },
-        )}
         jobPlaceholder={baseNamed?.job || firstPhrase(member.role)}
         {...(onChat === undefined ? {} : { onChat: () => onChat(wire.id) })}
         menuItems={[
@@ -648,19 +649,19 @@ export function AgentPanel({
                   }
                 />
               </ValueRowControl>
-              <ValueRow
-                label="Email on commits"
-                data-view="commit"
+              <CommitEmailRow
                 value={
-                  <OwnValue
-                    own={
-                      doc.kind === 'based' &&
-                      doc.changes.commitEmail !== undefined
-                    }>
-                    {member.commitEmail ?? 'Automatic'}
-                  </OwnValue>
+                  (doc.kind === 'based'
+                    ? doc.changes.commitEmail
+                    : member.commitEmail) ?? ''
                 }
-                onClick={() => open({ name: 'commit' })}
+                below={commitBelow}
+                differs={
+                  doc.kind === 'based' && doc.changes.commitEmail !== undefined
+                }
+                issues={issuesFor('commitEmail')}
+                pending={pendingTexts}
+                onChange={(commitEmail) => patch({ commitEmail })}
               />
               {onlyTeams === false ? (
                 <ValueRow

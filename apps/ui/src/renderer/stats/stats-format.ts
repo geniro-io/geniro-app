@@ -153,6 +153,11 @@ export function formatPeriodDates(
   return `${full(from)} – ${full(to)}`;
 }
 
+/** A `YYYY-MM-DD` day as the instant it begins here, for what takes instants. */
+export function dayStart(day: string): string {
+  return `${day}T00:00:00`;
+}
+
 /** A per-day rate: one decimal, none when it is whole ("3.6", "2"). */
 export function formatRate(value: number): string {
   return String(Number(value.toFixed(1)));
@@ -270,6 +275,18 @@ export function formatDuration(ms: number): string {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return hours === 0 ? `${minutes}m` : `${hours}h ${minutes}m`;
+}
+
+/** A tick of a duration axis, alone in its unit as `durationAxisTicks` steps: `0`, `30m`, `20h`, `2d`. */
+export function formatDurationAxis(ms: number): string {
+  if (ms === 0) {
+    return '0';
+  }
+  return ms % DAY_MS === 0
+    ? `${ms / DAY_MS}d`
+    : ms % 3_600_000 === 0
+      ? `${ms / 3_600_000}h`
+      : formatDuration(ms);
 }
 
 /** Steps a duration axis may take, in its unit: each a figure a reader counts in. */

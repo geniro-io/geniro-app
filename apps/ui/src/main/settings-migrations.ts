@@ -8,6 +8,9 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+import { DEFAULT_COMMIT_ADDRESS_TEMPLATE } from '../shared/commit-identity';
+import { LEGACY_COMMIT_ADDRESS_TEMPLATE } from '../shared/commit-trailers';
+
 /**
  * One versioned rewrite of the raw `settings.json` object, applied before
  * `readSettings` validates and salvages it — the only point where a key the
@@ -151,6 +154,32 @@ const threeOnboardingSteps: SettingsMigration = {
   },
 };
 
+/**
+ * A stored address template that is exactly the earlier default follows the
+ * default to its new domain: every write of the settings stores the whole
+ * object, so it is there without the user having chosen it.
+ */
+const commitAddressDomain: SettingsMigration = {
+  version: 6,
+  id: 'settings-0006-commit-address-domain',
+  migrate(raw) {
+    const held = raw.commitAttribution;
+    return typeof held === 'object' &&
+      held !== null &&
+      !Array.isArray(held) &&
+      (held as { addressTemplate?: unknown }).addressTemplate ===
+        LEGACY_COMMIT_ADDRESS_TEMPLATE
+      ? {
+          ...raw,
+          commitAttribution: {
+            ...held,
+            addressTemplate: DEFAULT_COMMIT_ADDRESS_TEMPLATE,
+          },
+        }
+      : raw;
+  },
+};
+
 /** Every settings migration, in order. Append only. */
 export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [
   teamTargets,
@@ -158,6 +187,7 @@ export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [
   codeModeBridgesOn,
   codeModeEditsOn,
   threeOnboardingSteps,
+  commitAddressDomain,
 ];
 
 /** The `settingsVersion` this build writes. */

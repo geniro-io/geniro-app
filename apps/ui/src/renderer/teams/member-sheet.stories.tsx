@@ -119,7 +119,6 @@ function Stateful({
         backups={backups}
         backup={() => null}
         tools={<p className="text-[13px]">3 servers</p>}
-        commitPlaceholder="ada@agents.geniro.invalid"
         base={base}
         inTeam={inTeam}
         menuItems={[{ value: 'delete', label: 'Delete…' }]}
@@ -168,18 +167,6 @@ export const InATeam: Story = {
 export const BasedOnAnotherAgent: Story = {
   render: () => (
     <Stateful initial={{ ...ADA, name: 'Ada · shop' }} base={BASE} />
-  ),
-};
-
-export const WithItsOwnCommitAddress: Story = {
-  render: () => (
-    <Stateful initial={{ ...ADA, commitEmail: 'ada@example.com' }} />
-  ),
-};
-
-export const WithACommitAddressThatIsNoAddress: Story = {
-  render: () => (
-    <Stateful initial={{ ...ADA, commitEmail: 'not an address' }} />
   ),
 };
 

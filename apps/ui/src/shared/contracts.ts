@@ -574,6 +574,8 @@ export interface SuggestedRepliesSettings {
     model: string | null;
     /** What the agent's list called the model when it was picked, for when the list drops it; null when it had no name but its id. */
     modelName: string | null;
+    effort: string | null;
+    modelParameters: Record<string, string>;
     configDir: string | null;
   } | null;
 }
@@ -3352,7 +3354,7 @@ export interface GeniroApi {
   ): Promise<RemoteAccessState>;
   /**
    * Open a PUBLIC address for the LAN gateway, by starting a tunnel client
-   * (cloudflared, else ngrok) the user has installed on this machine.
+   * (cloudflared, then ngrok) the user has installed on this machine.
    *
    * geniro runs no relay of its own and the daemon still binds `127.0.0.1`:
    * this starts a child process that forwards a public name to the gateway

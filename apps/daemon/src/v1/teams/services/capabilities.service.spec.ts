@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
@@ -70,6 +74,20 @@ describe('CapabilitiesService', () => {
     expect(probes.get('cursor-agent')).toBeNull();
     // Read through the pre-warming path, exactly once per composition.
     expect(claudeWire).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the home folder the way projects store folders, symlinks resolved', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'home-')));
+    mkdirSync(join(root, 'real'));
+    symlinkSync(join(root, 'real'), join(root, 'link'));
+    vi.stubEnv('HOME', join(root, 'link'));
+    try {
+      expect(service().service.capabilitiesWire().homeFolder).toBe(
+        join(root, 'real'),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('serves the host preamble verbatim', () => {
@@ -303,6 +321,23 @@ describe('CapabilitiesService — the light model', () => {
     expect(rows).toEqual([
       ['claude', true],
       ['cursor-agent', false],
+    ]);
+  });
+
+  it('names the parameters a one-off question obeys, and none where it asks none', () => {
+    const adapters = [
+      new ClaudeAdapter(),
+      new CodexAdapter(),
+      new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
+    ];
+    const rows = new CapabilitiesService(new AgentAdapterRegistry(adapters))
+      .capabilitiesWire()
+      .agents.map((row) => [row.agent, row.oneOffParameters]);
+
+    expect(rows).toEqual([
+      ['claude', ['fastMode']],
+      ['codex', ['service_tier']],
+      ['cursor-agent', []],
     ]);
   });
 });

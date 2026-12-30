@@ -3,11 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
+import { PLAIN_ASK_TIMEOUT_MS } from '../../agents/adapters/adapter.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatMetricsService } from '../../agents/services/chat-metrics.service';
+import { EffortsService } from '../../agents/services/efforts.service';
 import { ThreadExcerptService } from '../../agents/services/thread-excerpt.service';
 import { publishAskSpend } from '../../agents/utils/ask-spend';
+import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
 import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import { localDateKey } from '../../stats/utils/usage-fold';
 import {
@@ -40,6 +43,10 @@ import {
 } from './suggested-reply-writer.service';
 
 const THREADS_HELD = 200;
+/** A thinking answer outlasts the ordinary ask. */
+const EFFORT_ASK_TIMEOUT_MS = 60_000;
+/** A request, its wait for a slot included. TWINS: the gateway's `suggestedReplyMs` and the renderer's `SUGGESTED_REPLY_TIMEOUT_MS` outlive it. */
+const ANSWER_WITHIN_MS = 70_000;
 const ASKS_AT_ONCE = 2;
 export const ASKS_PER_DAY = 300;
 /** From this much of the account's allowance on, what is left is for the user's own work. */
@@ -50,7 +57,8 @@ export const RESTING_EVERY = 4;
 
 /** What one answer of a thread came to, kept so it is asked about once. */
 type Held =
-  | { none: SuggestedReplyNoneReason }
+  /** `writer` is who was asked, null where nobody was. */
+  | { none: SuggestedReplyNoneReason; writer: SuggestedReplyWriter | null }
   | {
       id: string;
       text: string;
@@ -61,14 +69,15 @@ type Held =
 
 interface HeldThread {
   afterSeq: number;
-  /** Null for a reason that may be gone at the next request, so nothing is kept. */
-  held: Promise<Held | { none: SuggestedReplyNoneReason; passes: true }>;
+  /** `passes`: a reason that may be gone at the next request, so nothing is kept. */
+  held: Promise<Held | (Extract<Held, { none: unknown }> & { passes: true })>;
 }
 
 /**
  * The user's likely next message in a thread, asked of the model the settings
  * name when a client shows the thread. One request for each answer of the
- * agent, whoever asks and however often; its text is held in memory only.
+ * agent and each writer of it, whoever asks and however often; its text is held
+ * in memory only.
  */
 @Injectable()
 export class SuggestedRepliesService implements OnModuleInit {
@@ -90,6 +99,7 @@ export class SuggestedRepliesService implements OnModuleInit {
     private readonly days: SuggestedReplyDayDao,
     private readonly usage: UsageEventDao,
     private readonly bus: AgentEventBus,
+    private readonly efforts: EffortsService,
   ) {}
 
   onModuleInit(): void {
@@ -113,22 +123,27 @@ export class SuggestedRepliesService implements OnModuleInit {
         afterSeq,
       );
     }
-    if ('none' in held) {
-      return this.none(runId, held.none, afterSeq);
-    }
-    if (held.reported.has('used') || held.reported.has('dismissed')) {
+    if (
+      !('none' in held) &&
+      (held.reported.has('used') || held.reported.has('dismissed'))
+    ) {
       return this.none(runId, 'dismissed', afterSeq);
     }
-    // Who writes may have changed since the reply was written.
-    const writer = await this.writers.writerFor(now.run, now.memberId);
-    if (typeof writer === 'string') {
-      return this.none(runId, writer, afterSeq);
-    }
-    if (writerKey(writer) !== writerKey(held.writer)) {
-      if (this.threads.get(runId)?.held === pending) {
-        this.threads.delete(runId);
+    if (held.writer !== null) {
+      // Who writes, and how, may have changed since this was asked.
+      const writer = await this.writers.writerFor(now.run, now.memberId);
+      if (typeof writer === 'string') {
+        return this.none(runId, writer, afterSeq);
       }
-      return this.suggest(runId);
+      if (writerKey(writer) !== writerKey(held.writer)) {
+        if (this.threads.get(runId)?.held === pending) {
+          this.threads.delete(runId);
+        }
+        return this.suggest(runId);
+      }
+    }
+    if ('none' in held) {
+      return this.none(runId, held.none, afterSeq);
     }
     return {
       status: 'ready',
@@ -234,7 +249,7 @@ export class SuggestedRepliesService implements OnModuleInit {
     thread: AnsweredThread,
   ): Promise<Awaited<HeldThread['held']>> {
     const passing = (none: SuggestedReplyNoneReason) =>
-      ({ none, passes: true }) as const;
+      ({ none, writer: null, passes: true }) as const;
     const writer = await this.writers.writerFor(thread.run, thread.memberId);
     if (typeof writer === 'string') {
       return passing(writer);
@@ -251,24 +266,30 @@ export class SuggestedRepliesService implements OnModuleInit {
       return passing('not_answering');
     }
     if ((await this.isResting()) && ++this.rested % RESTING_EVERY !== 0) {
-      return { none: 'resting' };
+      return { none: 'resting', writer: null };
     }
-    return this.slots.run(async () => {
-      const now = await this.readThread(thread.run.id);
-      if (typeof now === 'string' || now.afterSeq !== thread.afterSeq) {
-        return passing(typeof now === 'string' ? now : 'working');
-      }
-      const today = await this.days.sumsSince(localDateKey(new Date()));
-      if (today.calls + this.asking >= ASKS_PER_DAY) {
-        return passing('capped');
-      }
-      this.asking += 1;
-      try {
-        return await this.ask(thread, writer);
-      } finally {
-        this.asking -= 1;
-      }
-    });
+    const askMs =
+      writer.effort === null ? PLAIN_ASK_TIMEOUT_MS : EFFORT_ASK_TIMEOUT_MS;
+    return this.slots.run(
+      async () => {
+        const now = await this.readThread(thread.run.id);
+        if (typeof now === 'string' || now.afterSeq !== thread.afterSeq) {
+          return passing(typeof now === 'string' ? now : 'working');
+        }
+        const today = await this.days.sumsSince(localDateKey(new Date()));
+        if (today.calls + this.asking >= ASKS_PER_DAY) {
+          return passing('capped');
+        }
+        this.asking += 1;
+        try {
+          return await this.ask(thread, writer);
+        } finally {
+          this.asking -= 1;
+        }
+      },
+      ANSWER_WITHIN_MS - askMs,
+      () => passing('busy'),
+    );
   }
 
   private async ask(
@@ -277,16 +298,31 @@ export class SuggestedRepliesService implements OnModuleInit {
   ): Promise<Held> {
     const excerpt = await this.excerpts.read(run.id);
     if (excerpt === null) {
-      return { none: 'no_answer_yet' };
+      return { none: 'no_answer_yet', writer: null };
     }
+    const effort =
+      writer.effort !== null &&
+      this.efforts.accepts(
+        writer.agent,
+        writer.effort,
+        writer.model,
+        writer.configDir,
+      )
+        ? writer.effort
+        : null;
     const { text, usage, failure } = await this.adapters
       .for(writer.agent)
-      .askPlain({
-        system: SUGGESTED_REPLY_SYSTEM_PROMPT,
-        prompt: suggestedReplyPrompt(excerpt.text),
-        model: writer.model,
-        configDir: writer.configDir,
-      });
+      .askPlain(
+        {
+          system: SUGGESTED_REPLY_SYSTEM_PROMPT,
+          prompt: suggestedReplyPrompt(excerpt.text),
+          model: writer.model,
+          effort,
+          modelParameters: sanitizeModelParameters(writer.modelParameters),
+          configDir: writer.configDir,
+        },
+        effort === null ? {} : { timeoutMs: EFFORT_ASK_TIMEOUT_MS },
+      );
     publishAskSpend(
       this.bus,
       {
@@ -309,13 +345,13 @@ export class SuggestedRepliesService implements OnModuleInit {
     );
     if (text === null) {
       await this.count(writer, '', ['calls', 'failed']);
-      return { none: 'not_answering' };
+      return { none: 'not_answering', writer };
     }
     const reading = readSuggestedReply(text, excerpt.lastUserMessage);
     const chanceBand = bandOf(reading.chance);
     if (reading.status === 'none') {
       await this.count(writer, chanceBand, ['calls', 'none']);
-      return { none: reading.reason };
+      return { none: reading.reason, writer };
     }
     await this.count(writer, chanceBand, ['calls']);
     return {

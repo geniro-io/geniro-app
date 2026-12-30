@@ -146,12 +146,14 @@ export function ToolUsageTables({
   tools,
   mcpServers,
   emptyLabel,
+  emptyConnectionsLabel = 'No connection was called.',
   variant = 'table',
   framed = false,
 }: {
   tools: readonly ToolUse[];
   mcpServers: readonly McpServerUse[];
   emptyLabel: string;
+  emptyConnectionsLabel?: string;
   /** `list` draws each tool and server as one line of name, calls and error share. */
   variant?: 'table' | 'list';
   framed?: boolean;
@@ -186,7 +188,7 @@ export function ToolUsageTables({
       <Section title="Connections" framed={framed}>
         <FigureTable
           ariaLabel="Connections"
-          emptyLabel="No connection was called."
+          emptyLabel={emptyConnectionsLabel}
           template={template}
           columns={columns(SERVER_NAME, compact)}
           rows={mcpServers}

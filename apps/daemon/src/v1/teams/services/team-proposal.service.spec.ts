@@ -1312,6 +1312,16 @@ describe('TeamProposalService', () => {
             projectName: 'Geniro',
             overlay: CODER_AUTO,
             baseHash: null,
+            view: {
+              diff: {
+                changedMembers: [
+                  {
+                    id: 'coder',
+                    fields: [{ field: 'approval', after: '"auto"' }],
+                  },
+                ],
+              },
+            },
           },
         },
       });
@@ -1427,7 +1437,7 @@ describe('TeamProposalService', () => {
               projectName: 'Geniro',
               baseHash: null,
               overlay: CODER_AUTO,
-              diffText: expect.stringContaining('+      approval: auto'),
+              diffText: expect.stringContaining('+        approval: auto'),
             },
           },
         });

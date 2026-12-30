@@ -1,10 +1,10 @@
 import { codeSpans } from '../components/code-spans';
 
 /** Emphasis markers only count at word edges, so `src/**\/*.ts` and `__init__` survive. */
-const OPEN_EDGE = String.raw`(^|[\s(\[{"'«—])`;
+const OPEN_EDGE = String.raw`(^|[\s(\[{"'«—\uE001])`;
 // Punctuation closes emphasis only when the sentence goes on after it — the
 // `.` in `__init__.py` is a file extension, not the end of a phrase.
-const CLOSE_EDGE = String.raw`(?=$|[\s)\]}"'»—…]|[.,;:!?](?:[\s)\]}"'»—…]|$))`;
+const CLOSE_EDGE = String.raw`(?=$|[\s)\]}"'»—…\uE000]|[.,;:!?](?:[\s)\]}"'»—…]|$))`;
 const PAIRED_EMPHASIS = [
   new RegExp(
     String.raw`${OPEN_EDGE}(\*\*|__)(?=\S)(.+?)(?<=\S)\2${CLOSE_EDGE}`,
@@ -64,22 +64,31 @@ function unwrapLinks(line: string): string {
   );
 }
 
-/** One line's markers removed, with inline code left exactly as written. */
+const CODE_OPEN = '\uE000';
+const CODE_CLOSE = '\uE001';
+const HELD_CODE = new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, 'g');
+
+/**
+ * One line's markers removed, with inline code left exactly as written. The
+ * code is held out while emphasis is read, so a phrase in bold may hold some.
+ */
 function plainLine(line: string): string {
-  return codeSpans(
+  const code: string[] = [];
+  const held = codeSpans(
     unwrapLinks(
       line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s{0,3}>\s?/, ''),
     ),
   )
-    .map(({ code, text }) =>
-      code
-        ? text
-        : PAIRED_EMPHASIS.reduce(
-            (plain, pattern) => plain.replace(pattern, unwrap),
-            text.replace(BARE_ADDRESS, '$1'),
-          ),
+    .map((span) =>
+      span.code
+        ? `${CODE_OPEN}${code.push(span.text) - 1}${CODE_CLOSE}`
+        : span.text.replace(BARE_ADDRESS, '$1'),
     )
     .join('');
+  return PAIRED_EMPHASIS.reduce(
+    (plain, pattern) => plain.replace(pattern, unwrap),
+    held,
+  ).replace(HELD_CODE, (match, at: string) => code[Number(at)] ?? match);
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;

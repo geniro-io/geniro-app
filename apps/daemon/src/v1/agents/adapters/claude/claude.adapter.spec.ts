@@ -3511,7 +3511,7 @@ describe('ClaudeAdapter — fast mode', () => {
     expect(await ids(null)).toEqual([CLAUDE_CODE_MODE_PARAMETER_ID]);
   });
 
-  it('sets fast mode only when the turn asked for it, and refuses other sessions on every turn', () => {
+  it('sets fast mode only as the turn chose it, and refuses other sessions on every turn', () => {
     const on = fakeSpawn();
     new ClaudeAdapter({ spawn: on.spawn, waitForMcpServers: false }).start(
       {
@@ -3541,6 +3541,7 @@ describe('ClaudeAdapter — fast mode', () => {
     );
     expect(settingsOf(off.captured.args!)).toEqual({
       crossSessionInbound: 'refuse',
+      fastMode: false,
     });
 
     const unset = fakeSpawn();

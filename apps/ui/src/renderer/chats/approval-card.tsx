@@ -90,6 +90,11 @@ import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import {
+  QuestionContextFold,
+  QuestionContextToggle,
+  useQuestionContext,
+} from './question-context-messages';
+import {
   imagesOfQuestion,
   joinParts,
   useQuestionDraft,
@@ -113,6 +118,7 @@ import { readScheduleProposal } from './schedule-proposal-payload';
 import {
   type CardFold,
   cardFoldKey,
+  RelayedReceipt,
   SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
@@ -125,14 +131,16 @@ import { readProposalOutcome, readTeamProposal } from './team-proposal-payload';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import { ThreadNamesAround } from './thread-names-around';
 import {
-  DockedRelayContext,
   readThreadQuestionRelay,
-  type RelayedQuestionLine,
+  relayedAnswerNote,
+  type RelayedAsk,
   ThreadQuestionCard,
   type ThreadQuestionRelay,
   threadQuestionRelayOfRow,
 } from './thread-question-card';
-import { useThreadIdentity } from './thread-title';
+import { ThreadContextReaderContext } from './thread-question-context';
+import { ThreadRunBindings } from './thread-run-bindings';
+import { useGoToThread, useThreadIdentity } from './thread-title';
 import { disclosesInput, mcpToolParts } from './tool-render';
 import { recordOf } from './tool-result-text';
 import {
@@ -824,10 +832,8 @@ function QuestionCard({
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
   const docked = layout === 'docked';
-  const relayed = useContext(DockedRelayContext);
   const collapsed = gallery || docked ? false : folded;
-  const ownFocus = useFoldFocus(collapsed);
-  const { toggleRef, keepFocus } = fold?.focus ?? ownFocus;
+  const { toggleRef, keepFocus } = useFoldFocus(collapsed);
   // One tab per question, and only while the card can still be answered —
   // a settled card is a transcript row, so it lists every question instead.
   const showTabs = pending && questions.length > 1;
@@ -1144,9 +1150,7 @@ function QuestionCard({
       icon={<MessageCircleQuestion aria-hidden="true" />}
       title={
         <span data-slot="question-card-title">
-          {collapsed && fold !== undefined
-            ? `Question from ${fold.askedBy}`
-            : `${requester ?? 'Agent'} asks`}
+          {`${requester ?? 'Agent'} asks`}
         </span>
       }
       meta={
@@ -1182,7 +1186,7 @@ function QuestionCard({
   const header = foldable
     ? foldButton(questionHeader(chevron))
     : questionHeader(chevron);
-  const headerRow = docked && relayed ? null : settledLine ? null : header;
+  const headerRow = fold !== undefined || settledLine ? null : header;
   const settledAbout =
     userWords !== null
       ? `“${userWords}”`
@@ -1194,7 +1198,10 @@ function QuestionCard({
             ? 'answers are not saved when a question is secret'
             : settledQuestion;
   const attachmentCards =
-    attached === undefined || !runId ? null : (
+    attached === undefined ||
+    attached.attachments.length === 0 ||
+    (settledLine && !verdict) ||
+    !runId ? null : (
       <QuestionAttachments
         threadRunId={runId}
         set={attached}
@@ -1206,10 +1213,40 @@ function QuestionCard({
       data-slot="question-card"
       data-collapsed={collapsed}
       needsYou={pending}
-      className={cn(settledLine && SETTLED_LINE_CARD_CLASS)}>
+      // A page never stands loose under a plain line: the two share one block.
+      className={cn(
+        settledLine && attachmentCards === null && SETTLED_LINE_CARD_CLASS,
+      )}>
       {gallery ? (headline ?? headerRow) : headerRow}
-      {settledLine ? (
-        <div className="flex min-w-0 flex-col gap-[6px]">
+      {fold === undefined || !settled || !foldable ? null : (
+        <RelayedReceipt
+          relayed={fold}
+          outcome={verdict}
+          verb={verdict ? 'You answered' : 'You skipped'}
+          line={settledAbout}
+          lineTitle={
+            settledAbout === settledQuestion
+              ? settledQuestion
+              : `${settledQuestion}\n${settledAbout}`
+          }
+          fold={{
+            open: !collapsed,
+            onToggle: toggleFold,
+            slot: 'question-card-toggle',
+            toggleRef,
+          }}
+        />
+      )}
+      {settledLine && fold !== undefined ? (
+        attachmentCards === null ? null : (
+          <div className="pr-[12px] pb-[10px] pl-[34px]">{attachmentCards}</div>
+        )
+      ) : settledLine ? (
+        <div
+          className={cn(
+            'flex min-w-0 flex-col gap-[6px]',
+            attachmentCards !== null && 'px-[12px] pt-[6px] pb-[12px]',
+          )}>
           <ReceiptRow
             outcome={verdict === true ? 'yes' : 'no'}
             verb={
@@ -1220,11 +1257,7 @@ function QuestionCard({
                   : 'You skipped'
             }
             detail={
-              <span data-slot="question-card-summary">
-                {fold === undefined
-                  ? settledAbout
-                  : `${fold.askedBy} · ${settledAbout}`}
-              </span>
+              <span data-slot="question-card-summary">{settledAbout}</span>
             }
             time={verdictTime ? formatClockTime(verdictTime) : undefined}
             open={false}
@@ -1233,7 +1266,9 @@ function QuestionCard({
             toggleRef={toggleRef}
             title={`${settledQuestion}\n${summary}`}
           />
-          {attachmentCards}
+          {attachmentCards === null ? null : (
+            <div className="pl-[22px]">{attachmentCards}</div>
+          )}
         </div>
       ) : (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
@@ -1289,7 +1324,7 @@ function QuestionCard({
                         }}
                         onClick={() => setActiveTab(qi)}
                         className={cn(
-                          'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline max-sm:h-[30px] max-sm:min-w-touch max-sm:justify-center',
+                          'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline-inset max-sm:h-[30px] max-sm:min-w-touch max-sm:justify-center',
                           PHONE_TOUCH_REACH_TALL_CLASS,
                           selected
                             ? 'bg-accent text-foreground'
@@ -2678,6 +2713,39 @@ export function questionsOfRelay(relay: ThreadQuestionRelay): ParsedQuestion[] {
   return readQuestions(askedOfRelay(relay));
 }
 
+/** What a relayed request asked, for a card that closed with no answer. */
+function askOfRelay(
+  relay: ThreadQuestionRelay,
+  questions: readonly ParsedQuestion[],
+): RelayedAsk {
+  const [first] = questions;
+  if (first === undefined) {
+    const command = recordOf(relay.input)?.command;
+    const line = typeof command === 'string' ? command : relay.toolName;
+    return {
+      line: oneLine(line),
+      whole: (
+        <p className="m-0 font-mono text-[12px]/[18px] wrap-anywhere whitespace-pre-wrap">
+          {line}
+        </p>
+      ),
+    };
+  }
+  const line = firstLineOf(plainMarkdownText(first.question));
+  return {
+    line:
+      questions.length > 1 ? `${line} (+${questions.length - 1} more)` : line,
+    whole: questions.map((question, index) => (
+      <MarkdownContent
+        key={`${index}-${question.question}`}
+        content={question.question}
+        className="text-[13px]"
+        barePictures
+      />
+    )),
+  };
+}
+
 /** The questions a request row asks; none for a permission. */
 export function questionsOfRow(payload: unknown): ParsedQuestion[] {
   return readQuestions((payload as { questions?: unknown } | null)?.questions);
@@ -2700,8 +2768,8 @@ function questionMemoryKey(requestId: string | null | undefined) {
 
 /**
  * A managed thread's request, relayed into the command center manager's chat:
- * the thread's own card under the thread's name. A relayed question folds as
- * one card, by the rule and under the key of the question card it holds.
+ * the thread's own card under the thread's name, folded to two lines once it is
+ * settled, under the key of the card it holds.
  */
 function RelayedRequestCard({
   relay,
@@ -2726,41 +2794,42 @@ function RelayedRequestCard({
 }): React.JSX.Element {
   const card = askedOfRelay(relay);
   const parsed = questionsOfRelay(relay);
-  const asksQuestion = parsed.length > 0;
-  const [first] = parsed;
-  const question: RelayedQuestionLine | null =
-    first === undefined
-      ? null
-      : {
-          heading: first.header,
-          line:
-            parsed.length > 1
-              ? `${firstLineOf(plainMarkdownText(first.question))} (+${parsed.length - 1} more)`
-              : firstLineOf(plainMarkdownText(first.question)),
-        };
-  const [collapsed, setCollapsed] = useCardFold(
-    asksQuestion ? questionMemoryKey(requestId) : cardFoldKey(requestId),
-    verdict,
-  );
-  const focus = useFoldFocus(collapsed);
-  const known = useThreadIdentity(relay.threadRunId);
-  const composerPictures = useContext(ComposerPicturesContext);
   const docked = useCardLayout() === 'docked';
-  // A request closed with no answer starts open, as an expired card does.
+  const settled = verdict !== null || expired;
+  const [folded, setCollapsed] = useCardFold(
+    parsed.length > 0 ? questionMemoryKey(requestId) : cardFoldKey(requestId),
+    verdict ?? (expired ? false : null),
+  );
+  const collapsed = settled && folded && !docked;
+  const known = useThreadIdentity(relay.threadRunId);
+  const onOpenChat = useGoToThread(relay.threadRunId);
+  const composerPictures = useContext(ComposerPicturesContext);
+  const context = useQuestionContext({
+    threadRunId: relay.threadRunId,
+    threadRequestId: relay.threadRequestId ?? null,
+    folded: true,
+  });
   const fold: CardFold = {
     collapsed,
     setCollapsed,
     askedBy: known?.title ?? relay.threadTitle,
-    focus,
+    onOpenChat,
+    note: relayedAnswerNote(verdict, outcome),
+    actions:
+      context === null ? null : <QuestionContextToggle context={context} />,
+    context:
+      context === null ? null : (
+        <QuestionContextFold context={context} attachments={relay.attached} />
+      ),
   };
-  return (
+  const reader = useContext(ThreadContextReaderContext);
+  const drawn = (
     <ThreadQuestionCard
       relay={relay}
       verdict={verdict}
-      outcome={outcome}
       expired={expired}
-      folded={fold.collapsed}
-      question={question}
+      fold={fold}
+      asked={askOfRelay(relay, parsed)}
       questionCount={parsed.length}
       closed={(note) => (
         <ClosedAnswer
@@ -2785,15 +2854,21 @@ function RelayedRequestCard({
           verdictOption={verdictOption}
           answer={answer}
           fold={fold}
-          // Folded, the relay is the thread's card alone, so its pages are drawn
-          // inside it; otherwise the relay draws them above the thread's messages.
-          // A docked card never folds, whatever the transcript's fold remembers.
-          attached={fold.collapsed && !docked ? relay.attached : undefined}
+          // Open, the relay draws its pages above the thread's messages.
+          attached={collapsed ? relay.attached : undefined}
           runId={relay.threadRunId}
           composerPictures={composerPictures}
           onRespond={onRespond}
         />
       </ThreadNamesAround>
     </ThreadQuestionCard>
+  );
+  // Its files and pictures are named from the thread's folder, not the manager's.
+  return reader === null ? (
+    drawn
+  ) : (
+    <ThreadRunBindings reader={reader} threadRunId={relay.threadRunId}>
+      {drawn}
+    </ThreadRunBindings>
   );
 }

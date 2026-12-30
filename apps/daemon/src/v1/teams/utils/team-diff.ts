@@ -46,9 +46,9 @@ export interface TeamDiff {
   changedStages: ChangedEntry[];
 }
 
-function quote(value: unknown): string {
+function quote(value: unknown, whole = false): string {
   const text = value === undefined ? '(unset)' : JSON.stringify(value);
-  return text.length <= MAX_QUOTED_CHARS
+  return whole || text.length <= MAX_QUOTED_CHARS
     ? text
     : `${text.slice(0, MAX_QUOTED_CHARS)}… [+${text.length - MAX_QUOTED_CHARS} chars]`;
 }
@@ -94,8 +94,10 @@ function quoteTextChange(
 function quoteChange(
   before: unknown,
   after: unknown,
+  whole: boolean,
 ): { before: string; after: string } {
   if (
+    !whole &&
     typeof before === 'string' &&
     typeof after === 'string' &&
     JSON.stringify(before).length + JSON.stringify(after).length >
@@ -103,7 +105,7 @@ function quoteChange(
   ) {
     return quoteTextChange(before, after);
   }
-  return { before: quote(before), after: quote(after) };
+  return { before: quote(before, whole), after: quote(after, whole) };
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -114,17 +116,22 @@ function changedFields(
   before: object,
   after: object,
   keys: readonly string[],
+  whole: boolean,
 ): QuotedField[] {
   const was = before as Record<string, unknown>;
   const now = after as Record<string, unknown>;
   return [...new Set(keys)]
     .filter((key) => !same(was[key], now[key]))
-    .map((field) => ({ field, ...quoteChange(was[field], now[field]) }));
+    .map((field) => ({
+      field,
+      ...quoteChange(was[field], now[field], whole),
+    }));
 }
 
 function diffById<T extends { id: string }>(
   before: readonly T[],
   after: readonly T[],
+  whole: boolean,
 ): { added: string[]; removed: ChangedEntry[]; changed: ChangedEntry[] } {
   const beforeById = new Map(before.map((entry) => [entry.id, entry]));
   const afterById = new Map(after.map((entry) => [entry.id, entry]));
@@ -134,10 +141,12 @@ function diffById<T extends { id: string }>(
     if (previous === undefined) {
       continue;
     }
-    const fields = changedFields(previous, next, [
-      ...Object.keys(previous),
-      ...Object.keys(next),
-    ]);
+    const fields = changedFields(
+      previous,
+      next,
+      [...Object.keys(previous), ...Object.keys(next)],
+      whole,
+    );
     if (fields.length > 0) {
       changed.push({ id, fields });
     }
@@ -152,6 +161,7 @@ function diffById<T extends { id: string }>(
           entry,
           {},
           Object.keys(entry).filter((key) => key !== 'id'),
+          whole,
         ),
       })),
     changed,
@@ -163,43 +173,55 @@ function reordered(
   field: string,
   before: readonly { id: string }[],
   after: readonly { id: string }[],
+  whole: boolean,
 ): QuotedField | null {
   const kept = new Set(after.map((entry) => entry.id));
   const was = before.map((entry) => entry.id).filter((id) => kept.has(id));
   const had = new Set(was);
   const now = after.map((entry) => entry.id).filter((id) => had.has(id));
   return was.some((id, index) => now[index] !== id)
-    ? { field, ...quoteChange(was, now) }
+    ? { field, ...quoteChange(was, now, whole) }
     : null;
 }
 
 const LISTS: readonly string[] = ['members', 'instructionBlocks', 'stages'];
 
-export function diffTeams(before: Team, after: Team): TeamDiff {
+/** `whole` quotes every value uncut, for a card that must show all an approval writes. */
+export function diffTeams(
+  before: Team,
+  after: Team,
+  { whole = false }: { whole?: boolean } = {},
+): TeamDiff {
   const teamFields = changedFields(
     before,
     after,
     [...Object.keys(before), ...Object.keys(after)].filter(
       (field) => !LISTS.includes(field),
     ),
+    whole,
   );
   const moves = [
-    reordered('members', before.members, after.members),
+    reordered('members', before.members, after.members, whole),
     reordered(
       'instructionBlocks',
       before.instructionBlocks,
       after.instructionBlocks,
+      whole,
     ),
-    reordered('stages', before.stages ?? [], after.stages ?? []),
+    reordered('stages', before.stages ?? [], after.stages ?? [], whole),
   ];
   for (const moved of moves) {
     if (moved !== null) {
       teamFields.push(moved);
     }
   }
-  const members = diffById(before.members, after.members);
-  const blocks = diffById(before.instructionBlocks, after.instructionBlocks);
-  const stages = diffById(before.stages ?? [], after.stages ?? []);
+  const members = diffById(before.members, after.members, whole);
+  const blocks = diffById(
+    before.instructionBlocks,
+    after.instructionBlocks,
+    whole,
+  );
+  const stages = diffById(before.stages ?? [], after.stages ?? [], whole);
   const diff = {
     teamFields,
     addedMembers: members.added,

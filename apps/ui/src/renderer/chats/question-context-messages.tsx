@@ -1,7 +1,8 @@
+import { MessagesSquare } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
 import { LoadFailed } from '../components/load-state';
-import { ThreadActionButton } from '../components/thread-head';
+import { ThreadActionButton, ThreadHeadIcon } from '../components/thread-head';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -15,6 +16,7 @@ import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { CONTEXT_REGION_SLOT, useContextRoom } from './question-context-room';
 import {
   type ThreadContextMessage,
+  type ThreadContextReader,
   ThreadContextReaderContext,
 } from './thread-question-context';
 import { ThreadRunBindings } from './thread-run-bindings';
@@ -100,10 +102,12 @@ function ContextMessage({
 function ContextMessages({
   state,
   expanded,
+  onRetry,
   className,
 }: {
   state: Exclude<ContextState, { kind: 'hidden' }>;
   expanded: boolean;
+  onRetry: () => void;
   className?: string;
 }): React.JSX.Element {
   const messages = state.kind === 'shown' ? state.messages : [];
@@ -122,7 +126,11 @@ function ContextMessages({
           Reading the chat…
         </p>
       ) : state.kind === 'failed' ? (
-        <LoadFailed layout="inline" what="the chat’s messages" />
+        <LoadFailed
+          layout="inline"
+          what="the chat’s messages"
+          onRetry={onRetry}
+        />
       ) : last === undefined ? (
         <p className="text-xs text-muted-foreground">
           The chat said nothing before this question.
@@ -142,69 +150,65 @@ function ContextMessages({
   );
 }
 
+/** The messages of a question's thread, as one reading its card and its toggle share. */
+export interface QuestionContext {
+  reader: ThreadContextReader;
+  threadRunId: string;
+  state: ContextState;
+  /** Every message is shown in full. */
+  open: boolean;
+  toggle: () => void;
+  /** Reads them again after a read that failed. */
+  retry: () => void;
+  toggleRef: React.RefObject<HTMLButtonElement | null>;
+}
+
 /**
- * The messages a relayed question's thread sent right before it. Folded, the
- * last one shows as a short preview that fades out; open, every one shows in
- * full. A question no longer open starts with nothing read, and its toggle
- * reads them. Drawn wherever the question is answered: the manager chat's
- * card, the canvas popover and the Needs you gallery. Nothing is drawn where no
- * reader is provided.
- *
- * The pages the question was asked about are drawn above them, never folded with
- * the messages: exactly the `attachments` of its row, and none for a question
- * written before attachments existed. The pages are bound to the thread's run:
- * what the user picks on a page is kept for the thread, and no page is shared
- * from here. A question no longer open draws its attachments as chips, loading
- * no page until pressed.
+ * Reads the messages a thread sent before a question. Folded, nothing is read
+ * until the toggle is pressed; opened after a read that failed, they are read
+ * again. Null where no reader is provided.
  */
-export function QuestionContextMessages({
+export function useQuestionContext({
   threadRunId,
   threadRequestId,
-  attachments,
-  attachmentsVariant = 'preview',
   folded = false,
 }: {
   threadRunId: string;
   /** The question's request id; null reads the thread's newest messages. */
   threadRequestId: string | null;
-  /** Undefined for a question written before attachments existed. */
-  attachments?: QuestionAttachmentSet;
-  attachmentsVariant?: AttachmentsVariant;
-  /** Starts with nothing read until the toggle is pressed. */
   folded?: boolean;
-}): React.JSX.Element | null {
-  const readContext = useContext(ThreadContextReaderContext);
-  const [context, setContext] = useState<ContextState>(
+}): QuestionContext | null {
+  const reader = useContext(ThreadContextReaderContext);
+  const [state, setState] = useState<ContextState>(
     folded ? { kind: 'hidden' } : { kind: 'loading' },
   );
   const [expanded, setExpanded] = useThreadFlag(
     `question-context:${threadRunId}:${threadRequestId ?? 'latest'}:open`,
     false,
   );
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
   const hiddenRef = useRef(folded);
   const reading = useRef(0);
   const load = useLatestCallback((): void => {
-    if (readContext === null) {
+    if (reader === null) {
       return;
     }
     hiddenRef.current = false;
     const read = (reading.current += 1);
-    setContext({ kind: 'loading' });
-    readContext.read(threadRunId, threadRequestId).then(
+    setState({ kind: 'loading' });
+    reader.read(threadRunId, threadRequestId).then(
       (messages) => {
         if (reading.current === read) {
-          setContext({ kind: 'shown', messages });
+          setState({ kind: 'shown', messages });
         }
       },
       () => {
         if (reading.current === read) {
-          setContext({ kind: 'failed' });
+          setState({ kind: 'failed' });
         }
       },
     );
-  }, [readContext, threadRunId, threadRequestId]);
-  const [region, setRegion] = useState<HTMLDivElement | null>(null);
-  useContextRoom(region, context, expanded, attachments);
+  }, [reader, threadRunId, threadRequestId]);
   useEffect(() => {
     if (!hiddenRef.current) {
       load();
@@ -213,34 +217,175 @@ export function QuestionContextMessages({
       reading.current += 1;
     };
   }, [load]);
-  if (readContext === null) {
+  if (reader === null) {
     return null;
   }
-  const hidden = context.kind === 'hidden';
-  const open = !hidden && expanded;
-  const toggle = (): void => {
-    if (hidden) {
-      setExpanded(true);
-      load();
-      return;
-    }
-    setExpanded(!expanded);
+  const open = state.kind !== 'hidden' && expanded;
+  return {
+    reader,
+    threadRunId,
+    state,
+    open,
+    toggle: () => {
+      setExpanded(!open);
+      if (!open && (state.kind === 'hidden' || state.kind === 'failed')) {
+        load();
+      }
+    },
+    retry: load,
+    toggleRef,
   };
-  const more =
-    hidden ||
-    context.kind !== 'shown' ||
-    context.messages.length > 1 ||
-    expanded ||
-    (context.messages[0]?.text.split('\n').length ?? 0) > 3 ||
-    (context.messages[0]?.text.length ?? 0) > 240;
+}
+
+const TOGGLE_SLOT = 'thread-question-show-context';
+
+function toggleLabel(open: boolean): string {
+  return open
+    ? 'Hide the messages before the question'
+    : 'Show the messages before the question';
+}
+
+/** The toggle of those messages as an icon, for the head of a card that keeps them folded. */
+export function QuestionContextToggle({
+  context,
+}: {
+  context: QuestionContext;
+}): React.JSX.Element {
+  return (
+    <ThreadHeadIcon
+      ref={context.toggleRef}
+      slot={TOGGLE_SLOT}
+      label={toggleLabel(context.open)}
+      title={context.open ? 'Hide messages' : 'Show messages'}
+      icon={<MessagesSquare aria-hidden="true" />}
+      expanded={context.open}
+      onClick={context.toggle}
+    />
+  );
+}
+
+function ContextPages({
+  threadRunId,
+  attachments,
+  variant,
+}: {
+  threadRunId: string;
+  attachments: QuestionAttachmentSet;
+  variant: AttachmentsVariant;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="question-context-pages"
+      className={cn(
+        'w-full min-w-0',
+        variant === 'compact'
+          ? 'shrink-0 group-data-[tight]/region:w-auto group-data-[tight]/region:flex-1'
+          : 'min-h-[80px] overflow-y-auto',
+      )}>
+      <QuestionAttachments
+        threadRunId={threadRunId}
+        set={attachments}
+        variant={variant}
+      />
+    </div>
+  );
+}
+
+const REGION_CLASS =
+  'group/region -m-[3px] flex min-h-0 min-w-0 flex-col items-start gap-1.5 overflow-y-auto p-[3px] data-[away]:hidden max-sm:-mb-[16px] max-sm:pb-[16px]';
+
+/**
+ * What a card whose head holds the {@link QuestionContextToggle} draws above
+ * its question: the pages it was asked about, and the messages while they are
+ * open. Null with neither.
+ */
+export function QuestionContextFold({
+  context,
+  attachments,
+}: {
+  context: QuestionContext;
+  attachments?: QuestionAttachmentSet;
+}): React.JSX.Element | null {
+  const { state, open } = context;
+  const [region, setRegion] = useState<HTMLDivElement | null>(null);
+  useContextRoom(region, state, open, attachments);
+  if (attachments === undefined && !open) {
+    return null;
+  }
   return (
     <div
       ref={setRegion}
       data-slot={CONTEXT_REGION_SLOT}
-      className={cn(
-        'group/region -m-[3px] flex min-h-0 min-w-0 flex-col items-start gap-1.5 overflow-y-auto p-[3px] data-[away]:hidden',
-        'max-sm:-mb-[16px] max-sm:pb-[16px]',
-      )}>
+      data-asked={open ? '' : undefined}
+      className={REGION_CLASS}>
+      {attachments === undefined ? null : (
+        <ContextPages
+          threadRunId={context.threadRunId}
+          attachments={attachments}
+          variant="compact"
+        />
+      )}
+      {!open || state.kind === 'hidden' ? null : (
+        <ThreadRunBindings
+          reader={context.reader}
+          threadRunId={context.threadRunId}>
+          <ContextMessages
+            state={state}
+            expanded
+            onRetry={() => {
+              context.toggleRef.current?.focus({ preventScroll: true });
+              context.retry();
+            }}
+          />
+        </ThreadRunBindings>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The messages a question's thread sent right before it. Folded, the last one
+ * shows as a short preview that fades out; open, every one shows in full.
+ * Drawn in the Needs you gallery; the manager chat's card folds them whole
+ * (`QuestionContextFold`). Nothing is drawn where no reader is provided.
+ *
+ * The pages the question was asked about are drawn above them, never folded with
+ * the messages: exactly the `attachments` of its row, and none for a question
+ * written before attachments existed. The pages are bound to the thread's run:
+ * what the user picks on a page is kept for the thread, and no page is shared
+ * from here.
+ */
+export function QuestionContextMessages({
+  threadRunId,
+  threadRequestId,
+  attachments,
+  attachmentsVariant = 'preview',
+}: {
+  threadRunId: string;
+  /** The question's request id; null reads the thread's newest messages. */
+  threadRequestId: string | null;
+  /** Undefined for a question written before attachments existed. */
+  attachments?: QuestionAttachmentSet;
+  attachmentsVariant?: AttachmentsVariant;
+}): React.JSX.Element | null {
+  const context = useQuestionContext({ threadRunId, threadRequestId });
+  const [region, setRegion] = useState<HTMLDivElement | null>(null);
+  useContextRoom(region, context?.state, context?.open, attachments);
+  if (context === null) {
+    return null;
+  }
+  const { state, open } = context;
+  const more =
+    state.kind !== 'shown' ||
+    state.messages.length > 1 ||
+    open ||
+    (state.messages[0]?.text.split('\n').length ?? 0) > 3 ||
+    (state.messages[0]?.text.length ?? 0) > 240;
+  return (
+    <div
+      ref={setRegion}
+      data-slot={CONTEXT_REGION_SLOT}
+      className={REGION_CLASS}>
       {/* In a card short of room its page cards and toggle share one row; a framed page shrinks and scrolls instead. */}
       <div
         className={cn(
@@ -249,30 +394,17 @@ export function QuestionContextMessages({
             'group-data-[tight]/region:flex group-data-[tight]/region:w-full group-data-[tight]/region:shrink-0 group-data-[tight]/region:items-center group-data-[tight]/region:gap-1.5',
         )}>
         {attachments === undefined ? null : (
-          <div
-            data-slot="question-context-pages"
-            className={cn(
-              'w-full min-w-0',
-              attachmentsVariant === 'compact'
-                ? 'shrink-0 group-data-[tight]/region:w-auto group-data-[tight]/region:flex-1'
-                : 'min-h-[80px] overflow-y-auto',
-            )}>
-            <QuestionAttachments
-              threadRunId={threadRunId}
-              set={attachments}
-              variant={attachmentsVariant}
-            />
-          </div>
+          <ContextPages
+            threadRunId={threadRunId}
+            attachments={attachments}
+            variant={attachmentsVariant}
+          />
         )}
         {more ? (
           <div className="order-2 shrink-0 group-data-[pages-only]/region:hidden group-data-[tight]/region:order-none group-data-[tight]/region:ml-auto">
             <ThreadActionButton
-              slot="thread-question-show-context"
-              label={
-                open
-                  ? 'Hide the messages before the question'
-                  : 'Show the messages before the question'
-              }
+              slot={TOGGLE_SLOT}
+              label={toggleLabel(open)}
               title={
                 open
                   ? 'Show only the last message'
@@ -280,17 +412,18 @@ export function QuestionContextMessages({
               }
               icon={<FoldChevron open={open} />}
               reachDown
-              onClick={toggle}>
+              onClick={context.toggle}>
               {open ? 'Hide messages' : 'Show messages'}
             </ThreadActionButton>
           </div>
         ) : null}
       </div>
-      {hidden ? null : (
-        <ThreadRunBindings reader={readContext} threadRunId={threadRunId}>
+      {state.kind === 'hidden' ? null : (
+        <ThreadRunBindings reader={context.reader} threadRunId={threadRunId}>
           <ContextMessages
-            state={context}
+            state={state}
             expanded={open}
+            onRetry={context.retry}
             className="order-1 group-data-[pages-only]/region:hidden"
           />
         </ThreadRunBindings>

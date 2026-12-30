@@ -7,7 +7,7 @@ export const DECIDE_LATER = ` — ${DECIDE_WORDS}`;
 
 /** A narrow row's line: what the thread still does, then what is to be decided. */
 export function stillLineOf(still: StillWorking, line: string): string {
-  return `${still.words} · ${line}`;
+  return line === '' ? still.words : `${still.words} · ${line}`;
 }
 
 /** The whole sentence, which on a narrow line breaks after the dash. */

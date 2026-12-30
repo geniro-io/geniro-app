@@ -21,6 +21,7 @@ import type {
   SlotsEntry,
 } from './agent-slots';
 import { ShowAllButton, useShowAll } from './show-all';
+import { SLOT_CELL_CLASS, SlotMeter } from './slot-meter';
 import { StateGlyph } from './state-mark';
 import { PaletteDot } from './ui/palette-dot';
 import { Row, RowText } from './ui/row';
@@ -30,13 +31,6 @@ const KEPT_SHOWN = 4;
 
 const ROW_BUTTON_CLASS =
   'focus-outline flex w-full min-w-0 items-center gap-[8px] rounded-md px-[6px] py-[5px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent';
-
-const CELL_CLASS: Record<SlotCell, string> = {
-  busy: 'bg-info',
-  idle: 'bg-hint',
-  free: 'bg-accent',
-  over: 'bg-attention',
-};
 
 const KEPT_LEGEND: readonly { cell: SlotCell; label: string }[] = [
   { cell: 'busy', label: 'working' },
@@ -65,41 +59,13 @@ function KeptLegend({
             aria-hidden="true"
             className={cn(
               'size-[6px] shrink-0 rounded-full',
-              CELL_CLASS[entry.cell],
+              SLOT_CELL_CLASS[entry.cell],
             )}
           />
           <span>{entry.label}</span>
         </Row>
       ))}
     </Row>
-  );
-}
-
-/** A row of cells, one per slot; decorative, since the figures beside it carry the numbers. */
-function SlotMeter({
-  cells,
-}: {
-  cells: readonly SlotCell[];
-}): React.JSX.Element | null {
-  if (cells.length === 0) {
-    return null;
-  }
-  return (
-    <div
-      aria-hidden="true"
-      data-slot="slot-meter"
-      className="flex gap-[3px] px-[6px]">
-      {cells.map((cell, index) => (
-        <span
-          key={index}
-          data-cell={cell}
-          className={cn(
-            'h-[4px] min-w-0 flex-1 rounded-full',
-            CELL_CLASS[cell],
-          )}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -245,7 +211,7 @@ function ArmedBlock({
           </>
         }
       />
-      <SlotMeter cells={entry.cells} />
+      <SlotMeter cells={entry.cells} className="px-[6px]" />
       {entry.paused === null ? null : (
         <div className="mx-[6px] flex items-start gap-[6px] rounded-md bg-attention-soft px-[8px] py-[6px] text-[11px] text-foreground">
           <Clock
@@ -393,7 +359,7 @@ export const AgentsOnStandby = memo(function AgentsOnStandby({
           {`${kept.idle} idle`}
         </span>
       </p>
-      <SlotMeter cells={kept.cells} />
+      <SlotMeter cells={kept.cells} className="px-[6px]" />
       <KeptLegend cells={kept.cells} />
       {kept.rows.length === 0 ? null : (
         <ul

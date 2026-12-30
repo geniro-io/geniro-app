@@ -723,6 +723,42 @@ describe('useMessageQueue drain', () => {
       },
     );
 
+    it.each(['the thread shows it', 'the daemon refuses the new words'])(
+      'still says a rewritten message lost its pictures once %s, so the first version was delivered',
+      async (by) => {
+        const queue = mount();
+        queue.current.handlersRef.current = {
+          ...handlersSending(() =>
+            Promise.reject(
+              new Error(
+                `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: 'CLIENT_MESSAGE_ID_CONFLICT', message: 'used' })}`,
+              ),
+            ),
+          ),
+          threadText: () => (by === 'the thread shows it' ? 'one' : null),
+        };
+        let id = '';
+        act(() => {
+          id = queue.current.enqueue('run-1', {
+            text: 'one, corrected',
+            images: [],
+            lostImages: 2,
+            answerLost: true,
+          });
+        });
+
+        if (by === 'the thread shows it') {
+          await act(async () => void queue.current.leaveShown('run-1'));
+        } else {
+          await act(() => queue.current.steer(id));
+        }
+
+        expect(queue.current.queues['run-1']).toMatchObject([
+          { text: 'one, corrected', firstSent: true, lostImages: 2 },
+        ]);
+      },
+    );
+
     it('sends only the rewritten words when the first ones never arrived', async () => {
       const queue = mount();
       const send = vi.fn<MessageQueueHandlers['send']>(() =>

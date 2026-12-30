@@ -19,6 +19,7 @@ import { lostPicturesNotice } from './composer-draft-store';
 import { isComposerSendKey } from './composer-keys';
 import { useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
+import { goesByItself } from './queued-message-store';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { SendButton } from './send-button';
 import { useAttachments } from './use-attachments';
@@ -263,7 +264,11 @@ export function CallMessagePanel({
           <QueueSummary
             count={queue.messages.length}
             paused={queue.paused}
-            onTogglePause={() => channel.queues.togglePause(target)}
+            onTogglePause={
+              queue.messages.some(goesByItself)
+                ? () => channel.queues.togglePause(target)
+                : null
+            }
             flowingNote={`the next goes out as soon as ${callee} can take it`}
             advancing={advancing}
             waitingNote={

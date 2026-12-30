@@ -16098,6 +16098,29 @@ describe('Chats — where a new chat starts, and with what', () => {
       expect(api.createChat).not.toHaveBeenCalled();
     });
 
+    it('starts no second chat with it on a Retry over changed words, and keeps them', async () => {
+      agentLibraryApi.startSavedAgentRun.mockRejectedValueOnce(
+        new FetchError(new TypeError('Failed to fetch'), 'lost'),
+      );
+      const container = await mount(aClient());
+      await settle();
+      await settle();
+      await typeTask(container, 'hello');
+      await pressEnter(container);
+      await typeTask(container, 'hello in blue');
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="composer-retry"]')!
+          .click(),
+      );
+
+      expect(agentLibraryApi.startSavedAgentRun).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('textarea')!.value).toBe('hello in blue');
+      expect(container.textContent).toContain(
+        'Your first version may have arrived, so this one was not sent.',
+      );
+    });
+
     it('keeps a project’s agent whose file does not load, and says so at Send', async () => {
       agentLibraryApi.listSavedAgents.mockResolvedValue({
         agents: [],
@@ -24915,153 +24938,121 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(box(container).value).toBe('');
   });
 
-  const TAKEN_FIRST = new Error(
-    'daemon POST /v1/chats/r1/messages failed (409): {"statusCode":409,"code":"CLIENT_MESSAGE_ID_CONFLICT","message":"this message id was already used for different text"}',
-  );
+  const CHANGED =
+    'Your first version may have arrived, so this one was not sent.';
 
-  const sentTexts = (): string[] =>
-    api.sendChatMessage.mock.calls.map(
-      ([request]) =>
-        (request as { sendMessageDto: { text: string } }).sendMessageDto.text,
+  const pastePicture = async (container: HTMLElement): Promise<void> => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        files: [
+          new File([new Uint8Array([0x89, 0x50])], 'shot.png', {
+            type: 'image/png',
+          }),
+        ],
+      },
+    });
+    await act(async () => {
+      box(container).dispatchEvent(event);
+    });
+    await vi.waitFor(() =>
+      expect(button(container, 'Remove shot.png')).not.toBeNull(),
     );
+  };
 
   it.each([
+    ['words', (container: HTMLElement) => write(container, 'second wording')],
     [
-      'the daemon still holds it back from the thread',
-      async () => api.sendChatMessage.mockRejectedValueOnce(TAKEN_FIRST),
-      2,
-    ],
-    [
-      'the daemon shows it under its id',
-      async () =>
-        api.listRunItems.mockResolvedValue([
-          {
-            ...msg(2, 'user', 'first wording'),
-            payload: {
-              text: 'first wording',
-              clientMessageId: messageIds()[0],
-            },
-          },
-        ]),
-      1,
+      'pictures alone',
+      async (container: HTMLElement) => {
+        await press(container, 'Remove shot.png');
+        await pastePicture(container);
+      },
     ],
   ])(
-    'never sends changed words on Retry when the first ones were delivered and %s: only Send makes them a second message',
-    async (_how, delivered, posts) => {
+    'sends nothing on a Retry over changed %s: only Send makes them a second message',
+    async (_what, change) => {
       const container = await openIdleThread();
-      await act(async () =>
-        idle.emitRunStatus({
-          runId: 'r1',
-          status: 'completed',
-          activity: null,
-        }),
-      );
-      const send = hold<ChatItem>(api.sendChatMessage);
+      await pastePicture(container);
       await write(container, 'first wording');
+      api.sendChatMessage.mockRejectedValue(lost());
       await press(container, 'Send');
-      await act(async () => send.fail(lost()));
-      await delivered();
 
-      await write(container, 'second wording');
+      await change(container);
+      const kept = box(container).value;
       await act(async () => retry(container)!.click());
 
-      expect(new Set(messageIds()).size).toBe(1);
-      expect(api.sendChatMessage).toHaveBeenCalledTimes(posts);
-      expect(box(container).value).toBe('second wording');
-      expect(container.textContent).toContain(
-        'Your first version was already delivered, so this one was not sent.',
-      );
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(box(container).value).toBe(kept);
+      expect(button(container, 'Remove shot.png')).not.toBeNull();
+      expect(container.textContent).toContain(CHANGED);
       expect(retry(container)).toBeNull();
 
-      api.sendChatMessage.mockResolvedValueOnce(
-        msg(4, 'user', 'second wording'),
-      );
+      api.sendChatMessage.mockResolvedValueOnce(msg(4, 'user', kept));
       await press(container, 'Send');
-      expect(messageIds().at(-1)).not.toBe(messageIds()[0]);
-      expect(sentTexts().at(-1)).toBe('second wording');
+      expect(messageIds()).toHaveLength(2);
+      expect(messageIds()[1]).not.toBe(messageIds()[0]);
       expect(box(container).value).toBe('');
       expect(container.textContent).not.toContain('Your first version');
     },
   );
 
-  it('sends only the changed words on Retry when the first ones never arrived', async () => {
+  it('repeats the first message under its id once the change is taken back', async () => {
     const container = await openIdleThread();
-    const send = hold<ChatItem>(api.sendChatMessage);
     await write(container, 'first wording');
-    await press(container, 'Send');
-    await act(async () => send.fail(lost()));
-
-    await write(container, 'second wording');
-    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', 'second wording'));
-    await act(async () => retry(container)!.click());
-
-    expect(sentTexts()).toEqual(['first wording', 'second wording']);
-    expect(messageIds()[1]).toBe(messageIds()[0]);
-    expect(box(container).value).toBe('');
-  });
-
-  it('takes changed words as sent on a second Retry when the first Retry delivered them and only its answer was lost', async () => {
-    const container = await openIdleThread();
-    const send = hold<ChatItem>(api.sendChatMessage);
-    await write(container, 'first wording');
-    await press(container, 'Send');
-    await act(async () => send.fail(lost()));
-
-    await write(container, 'second wording');
     api.sendChatMessage.mockRejectedValueOnce(lost());
+    await press(container, 'Send');
+    await write(container, 'second wording');
     await act(async () => retry(container)!.click());
 
-    const taken = {
-      ...msg(2, 'user', 'second wording'),
-      payload: { text: 'second wording', clientMessageId: messageIds()[0] },
-    };
-    api.listRunItems.mockResolvedValue([taken]);
-    api.sendChatMessage.mockResolvedValueOnce(taken);
-    await act(async () => retry(container)!.click());
+    await write(container, 'first wording');
+    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', 'first wording'));
+    await press(container, 'Send');
 
     expect(new Set(messageIds()).size).toBe(1);
-    expect(container.textContent).not.toContain('Your first version');
     expect(box(container).value).toBe('');
   });
 
-  it('keeps changed words in the box with Retry when it cannot tell whether the first ones arrived', async () => {
-    const container = await openIdleThread();
-    const send = hold<ChatItem>(api.sendChatMessage);
-    await write(container, 'first wording');
-    await press(container, 'Send');
-    await act(async () => send.fail(lost()));
-
-    await write(container, 'second wording');
-    api.listRunItems.mockRejectedValueOnce(lost());
-    await act(async () => retry(container)!.click());
-
-    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
-    expect(box(container).value).toBe('second wording');
-    expect(container.textContent).toContain('still in the box');
-    expect(retry(container)).not.toBeNull();
-  });
-
-  it('holds changed words back in the queue when Retry finds the agent at work on the first ones', async () => {
+  it('keeps a retried message’s id when it is rewritten in the queue it went to', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
     const { client, emitItem, emitRunStatus } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
-    const first = hold<ChatItem>(api.sendChatMessage);
     await write(container, 'first wording');
+    api.sendChatMessage.mockRejectedValueOnce(lost());
     await press(container, 'Send');
-    await act(async () => first.fail(lost()));
     await act(async () => {
       emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
       emitItem(msg(3, 'assistant', 'on it'));
     });
-
-    await write(container, 'second wording');
     await act(async () => retry(container)!.click());
-    expect(queueText(container)).toContain('second wording');
+    expect(queueText(container)).toContain('first wording');
 
-    api.sendChatMessage.mockRejectedValueOnce(TAKEN_FIRST);
+    await press(container, 'Edit queued message 1');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="queued-rows"] textarea',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'second wording');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () =>
+      [...container.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    api.sendChatMessage.mockRejectedValueOnce(
+      new Error(
+        'daemon POST /v1/chats/r1/messages failed (409): {"statusCode":409,"code":"CLIENT_MESSAGE_ID_CONFLICT","message":"used"}',
+      ),
+    );
     await act(async () => emitItem(terminal(4)));
-    expect(messageIds()).toEqual([messageIds()[0], messageIds()[0]]);
+
+    expect(messageIds()).toHaveLength(2);
+    expect(messageIds()[1]).toBe(messageIds()[0]);
     expect(queueText(container)).toContain('second wording');
     expect(queueText(container)).toContain(
       'Your first version was already delivered.',
@@ -25914,7 +25905,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(box(container).value).toBe('');
   });
 
-  it('starts no second team on a Retry with changed words when the first ones started one, until Send', async () => {
+  it('starts no team on a Retry over changed words, whether or not the first ones did, until Send', async () => {
     teamApi.listTeams.mockResolvedValue([
       {
         slug: 'review-team',
@@ -25927,77 +25918,32 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     const { client } = makeClient();
     const container = await mount(client);
     await pickMenuRow(container, targetTrigger(container), 'Review team');
-    const startedIds = (): string[] =>
-      teamApi.startTeamRun.mock.calls.map(
-        ([request]) =>
-          (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
-      );
-    const started = (id: string): ChatRun => ({
+    const started: ChatRun = {
       ...run1,
-      id,
+      id: 'w9',
       agentKind: null,
       teamId: 'review-team',
-    });
-    teamApi.startTeamRun.mockRejectedValueOnce(lost());
+    };
+    teamApi.startTeamRun
+      .mockRejectedValueOnce(lost())
+      .mockResolvedValue(started);
     await write(container, 'build it');
     await press(container, 'Start run');
-
-    teamApi.listTeamRuns.mockResolvedValue([started(startedIds()[0]!)]);
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'build it')]);
     await write(container, 'build it in blue');
     await act(async () => retry(container)!.click());
 
     expect(teamApi.startTeamRun).toHaveBeenCalledTimes(1);
     expect(box(container).value).toBe('build it in blue');
-    expect(container.textContent).toContain(
-      'Your first version was already delivered, so this one was not sent.',
-    );
+    expect(container.textContent).toContain(CHANGED);
     expect(retry(container)).toBeNull();
 
-    teamApi.startTeamRun.mockResolvedValueOnce(started('w9'));
     await press(container, 'Start run');
-    expect(startedIds()).toHaveLength(2);
-    expect(startedIds()[1]).not.toBe(startedIds()[0]);
-  });
-
-  it('opens the team a Retry with changed words started, when only the answer to that Retry was lost', async () => {
-    teamApi.listTeams.mockResolvedValue([
-      {
-        slug: 'review-team',
-        name: 'Review team',
-        description: null,
-        memberCount: 2,
-        updatedAt: 'now',
-      },
-    ]);
-    const { client } = makeClient();
-    const container = await mount(client);
-    await pickMenuRow(container, targetTrigger(container), 'Review team');
-    const startedIds = (): string[] =>
-      teamApi.startTeamRun.mock.calls.map(
-        ([request]) =>
-          (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
-      );
-    teamApi.startTeamRun.mockRejectedValue(lost());
-    await write(container, 'build it');
-    await press(container, 'Start run');
-    await write(container, 'build it in blue');
-    await act(async () => retry(container)!.click());
-
-    const started: ChatRun = {
-      ...run1,
-      id: startedIds()[0]!,
-      agentKind: null,
-      teamId: 'review-team',
-    };
-    teamApi.listTeamRuns.mockResolvedValue([started]);
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'build it in blue')]);
-    teamApi.startTeamRun.mockResolvedValue(started);
-    await act(async () => retry(container)!.click());
-
-    expect(new Set(startedIds()).size).toBe(1);
-    expect(container.textContent).not.toContain('Your first version');
-    expect(box(container).value).toBe('');
+    const runIds = teamApi.startTeamRun.mock.calls.map(
+      ([request]) =>
+        (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
+    );
+    expect(runIds).toHaveLength(2);
+    expect(runIds[1]).not.toBe(runIds[0]);
   });
 
   describe('while the thread cannot draw it yet', () => {

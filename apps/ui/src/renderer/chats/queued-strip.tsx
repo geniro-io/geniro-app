@@ -273,11 +273,12 @@ export function QueuedStrip({
                   ? 'Remove it and attach the picture again.'
                   : 'Send it without, or remove it and write it again.'
               }`;
+        const firstSentNote = message.firstSent
+          ? 'Your first version was already delivered. Send now sends this one as a second message.'
+          : null;
         const waitNote =
-          lostNote ??
-          (message.firstSent
-            ? 'Your first version was already delivered. Send now sends this one as a second message.'
-            : null);
+          [firstSentNote, lostNote].filter((note) => note !== null).join(' ') ||
+          null;
         const position = index + 1;
         const isHead = message.id === headId;
         const rowWaits = waitsForUser || !goesByItself(message);

@@ -381,7 +381,12 @@ export function useMessageQueue({
    * One rewritten since stays as a message of its own, for the user to send.
    */
   const settleSent = useLatestCallback(
-    (runId: string, id: string, sentText: string | null): void => {
+    (
+      runId: string,
+      id: string,
+      sentText: string | null,
+      lostImages?: number,
+    ): void => {
       const fresh = { id: randomId(), clientMessageId: randomId() };
       const settle = (
         prev: Record<string, QueuedMessage[]>,
@@ -398,6 +403,7 @@ export function useMessageQueue({
                   ...fresh,
                   text: queued.text,
                   images: queued.images,
+                  lostImages: lostImages ?? queued.lostImages,
                   firstSent: true as const,
                 },
               ];
@@ -1107,7 +1113,7 @@ export function useMessageQueue({
         }
       } catch (err) {
         if (daemonErrorCode(err) === FIRST_WORDING_SENT) {
-          settleSent(runId, id, null);
+          settleSent(runId, id, null, pressed.lostImages);
           clearSteerOutcome(id);
           handlersRef.current.onHeldForAnswer(runId);
           end = 'sent';

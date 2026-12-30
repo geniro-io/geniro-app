@@ -11,7 +11,7 @@ import {
   writeStoredQueueState,
 } from './queued-message-store';
 import type { QueuedStripMessage } from './queued-strip';
-import { FIRST_DELIVERED, sendFailureOf } from './send-failure';
+import { sendFailureOf } from './send-failure';
 import { FIRST_WORDING_SENT } from './use-message-queue';
 
 /** Which call a message is addressed to. */
@@ -106,6 +106,9 @@ const keyOf = ({ runId, blockId }: CallTarget): string =>
   JSON.stringify([runId, blockId]);
 
 const runOf = (key: string): string => (JSON.parse(key) as string[])[0]!;
+
+const FIRST_DELIVERED =
+  'Your first version was already delivered, so this one was not sent. Send it if you want it as a second message.';
 
 const NOT_CONFIRMED =
   'Not confirmed as sent before the page reloaded — press Retry to send it.';
@@ -328,8 +331,14 @@ export function useCallMessageQueues(
             const reason = firstDelivered
               ? FIRST_DELIVERED
               : sendFailureOf(err, 'queue').message;
-            const kept = firstDelivered
-              ? { ...head, clientMessageId: randomId(), attempted: false }
+            const kept: QueuedCallMessage = firstDelivered
+              ? {
+                  ...head,
+                  clientMessageId: randomId(),
+                  attempted: false,
+                  held: false,
+                  firstSent: true,
+                }
               : posting;
             // One the daemon itself did not refuse keeps its place and its id:
             // it may have arrived, and only the same id sent again is not a
@@ -354,7 +363,10 @@ export function useCallMessageQueues(
                     ...s,
                     inFlight: null,
                     messages: [kept, ...without(s.messages)],
-                    failed: wait === undefined ? { id: head.id, reason } : null,
+                    failed:
+                      wait === undefined && !firstDelivered
+                        ? { id: head.id, reason }
+                        : null,
                   },
             );
             if (wait === undefined) {

@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- **Sending from a phone on a slow link:** a message that reached your Mac leaves the box or the queue even when the answer is lost on the way, instead of staying there under "Fetch is aborted"; when Geniro cannot tell, it says so in words, and sending again never delivers the message twice, also when you rewrite it first, in the queue or before pressing Retry. The send button is free again as soon as the message shows in the chat, and Retry is easier to press
+- **Sending from a phone on a slow link:** a message that reached your Mac leaves the box or the queue even when the answer is lost on the way, instead of staying there under "Fetch is aborted"; when Geniro cannot tell, it says so in words, and Retry never delivers a second message: over text or pictures you have changed since, it sends nothing and leaves that to Send. A queued message you rewrite is not delivered twice either. The send button is free again as soon as the message shows in the chat, and Retry is easier to press

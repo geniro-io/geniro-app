@@ -20,14 +20,12 @@ import { readRunById } from '../read-run';
 import {
   answeredOrReadBack,
   isCopyOfSent,
-  isEarlierVersion,
   isSentAs,
   newestSeqOf,
-  type SendAttempt,
   textHeldUnder,
   transcriptHolds,
 } from '../send-attempts';
-import { FIRST_DELIVERED, sendFailureOf } from '../send-failure';
+import { CHANGED_SINCE, sendFailureOf } from '../send-failure';
 import { type PressTrace, pressTraceOf } from '../send-trace';
 import {
   openingSlashCommand,
@@ -65,18 +63,15 @@ const BRANCH_REFUSED: NewChatRefusal = {
   failure: null,
 };
 
-const FIRST_STARTED: NewChatRefusal = {
+const CHANGED_REFUSED: NewChatRefusal = {
   reason: {
-    said: 'your first version was already delivered',
+    said: 'its first version may have arrived',
     detail: null,
     lost: false,
   },
-  strip: FIRST_DELIVERED,
-  failure: { message: FIRST_DELIVERED, detail: null, retry: false },
+  strip: CHANGED_SINCE.message,
+  failure: { ...CHANGED_SINCE, retry: false },
 };
-
-/** How many of a run's first rows are read to find the message it was started with. */
-const OPENING_ROWS = 20;
 
 const SENT_NOT_SHOWN =
   "Your message was sent, but the newest messages didn't load. Jump to the latest message to see it.";
@@ -422,7 +417,7 @@ export function useNewTurn({
   /** The new-run composer's start: seed a fresh team run (fired from its
    *  trigger) or create a chat run and send its first message. */
   const send = useLatestCallback(
-    async (again = false): Promise<void> => {
+    async (retry = false): Promise<void> => {
       // Spelled the way THIS agent spells it — see `withAgentSlashSpelling`. It
       // wraps the trim rather than sitting beside the refusal below, so every
       // use of `text` downstream (the send body, the optimistic row) is the one
@@ -463,33 +458,6 @@ export function useNewTurn({
       newChatSendRef.current = sent;
       refusedHereRef.current = null;
       let started = false;
-      /** The run a first version of this message started, which leaves the new one in the box. */
-      const firstStarted = async (
-        runId: string,
-        repeat?: SendAttempt,
-      ): Promise<boolean> => {
-        const run = await readRunById(chatApi, teamApi, runId);
-        if (run === undefined) {
-          return false;
-        }
-        if (repeat !== undefined) {
-          const { items } = await readRowsAfter(
-            chatApi,
-            runId,
-            -1,
-            OPENING_ROWS,
-          );
-          const opening = items.find(({ role }) => role === 'user')?.payload as
-            { text?: string } | null | undefined;
-          if (opening && !isEarlierVersion(repeat, opening.text ?? '')) {
-            return false;
-          }
-        }
-        addRun(run);
-        sendAttempts.settle(sent.box);
-        sent.refusal = FIRST_STARTED;
-        return true;
-      };
       /** The chat is made: its message moves to its own box before it opens. */
       const made = (runId: string): void => {
         started = true;
@@ -523,22 +491,15 @@ export function useNewTurn({
                   ? { approval: ownPicks.approval as ApprovalMode }
                   : {}),
               };
-              const attempt = sendAttempts.next(
-                sent.box,
-                draft,
-                teamSlug
-                  ? ['team', teamSlug, cwd, project]
-                  : ['agent', savedAgentId, cwd, project, settings],
-                again,
-              );
-              if (
-                attempt.earlier !== undefined &&
-                (await firstStarted(attempt.id, attempt))
-              ) {
+              const terms = teamSlug
+                ? ['team', teamSlug, cwd, project]
+                : ['agent', savedAgentId, cwd, project, settings];
+              if (retry && sendAttempts.changed(sent.box, draft, terms)) {
+                sent.refusal = CHANGED_REFUSED;
                 return;
               }
               const body = {
-                runId: attempt.id,
+                runId: sendAttempts.next(sent.box, draft, terms).id,
                 cwd,
                 prompt: text,
                 ...(images.length > 0 ? { images } : {}),
@@ -580,12 +541,8 @@ export function useNewTurn({
               clearSent(run.id, draft);
               return;
             }
-            const held = again ? sendAttempts.of(sent.box) : null;
-            if (
-              held !== null &&
-              (held.text !== '' || held.sentKeys.length > 0) &&
-              (await firstStarted(held.id))
-            ) {
+            if (retry && sendAttempts.changed(sent.box, draft)) {
+              sent.refusal = CHANGED_REFUSED;
               return;
             }
             // The message moves to the new thread's own box before that thread opens,

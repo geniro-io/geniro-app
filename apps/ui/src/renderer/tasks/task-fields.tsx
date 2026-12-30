@@ -1,4 +1,4 @@
-import { Folder, Undo2, UsersRound as TeamIcon } from 'lucide-react';
+import { Folder, Undo2, UserRound, UsersRound as TeamIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import type {
@@ -49,6 +49,7 @@ import {
   PRIORITY_ORDER,
   priorityMeta,
 } from './task-priority';
+import { SideIcon } from './task-side-parts';
 import { TASK_STATUS_META, taskStatusMeta } from './task-status';
 import {
   NEVER_ASKS,
@@ -533,7 +534,19 @@ export function AgentPicker({
             chosen === null && 'text-attention',
             chipClassName,
           )}>
-          {teamAsIcon ? <TeamIcon aria-hidden /> : chosen?.face}
+          {teamAsIcon ? (
+            <TeamIcon aria-hidden />
+          ) : chosen === null ? (
+            narrow ? (
+              <UserRound aria-hidden />
+            ) : (
+              <SideIcon>
+                <UserRound className="size-[14px]" />
+              </SideIcon>
+            )
+          ) : (
+            chosen.face
+          )}
           <span className="min-w-0 truncate">
             {chosen?.name ?? (narrow ? 'Choose agent' : 'Choose an agent')}
           </span>

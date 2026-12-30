@@ -2,7 +2,10 @@ import { useMemo } from 'react';
 
 import { ArtifactShareContext } from './artifact-share';
 import { LocalFileReaderContext } from './local-file-reader';
-import { LocalImageLoaderContext } from './local-image-loader';
+import {
+  KnownImageContext,
+  LocalImageLoaderContext,
+} from './local-image-loader';
 import {
   ArtifactAnswersContext,
   ArtifactUrlContext,
@@ -10,8 +13,9 @@ import {
 import type { ThreadContextReader } from './thread-question-context';
 
 /**
- * Binds a page's URL, its pictures and its answers to the THREAD's run — the run
- * a question asks from, not the run the card is drawn in. Share is off: a page
+ * Binds a page's URL, its pictures, its files and its answers to the THREAD's
+ * run — the run a question asks from, not the run the card is drawn in, whose
+ * pictures already read are kept by path and so are left out too. Share is off: a page
  * shown on a question card is not shared from it.
  */
 export function ThreadRunBindings({
@@ -41,15 +45,17 @@ export function ThreadRunBindings({
   );
   return (
     <LocalImageLoaderContext.Provider value={loadImage}>
-      <LocalFileReaderContext.Provider value={readFile}>
-        <ArtifactUrlContext.Provider value={artifactUrl}>
-          <ArtifactShareContext.Provider value={null}>
-            <ArtifactAnswersContext.Provider value={answers}>
-              {children}
-            </ArtifactAnswersContext.Provider>
-          </ArtifactShareContext.Provider>
-        </ArtifactUrlContext.Provider>
-      </LocalFileReaderContext.Provider>
+      <KnownImageContext.Provider value={null}>
+        <LocalFileReaderContext.Provider value={readFile}>
+          <ArtifactUrlContext.Provider value={artifactUrl}>
+            <ArtifactShareContext.Provider value={null}>
+              <ArtifactAnswersContext.Provider value={answers}>
+                {children}
+              </ArtifactAnswersContext.Provider>
+            </ArtifactShareContext.Provider>
+          </ArtifactUrlContext.Provider>
+        </LocalFileReaderContext.Provider>
+      </KnownImageContext.Provider>
     </LocalImageLoaderContext.Provider>
   );
 }

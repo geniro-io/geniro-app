@@ -41,7 +41,7 @@ export function WorkFoldCard({
           aria-label={toggleLabel}
           title={toggleTitle}
           onClick={fold.toggle}
-          className="flex min-h-[36px] w-full min-w-0 items-center gap-[8px] pr-[10px] pl-[12px] text-left text-[13px] transition-colors duration-fast hover:bg-accent focus-outline">
+          className="flex min-h-[36px] w-full min-w-0 items-center gap-[8px] pr-[10px] pl-[12px] text-left text-[13px] transition-colors duration-fast hover:bg-accent focus-outline-inset">
           <span className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]">
             {icon}
           </span>

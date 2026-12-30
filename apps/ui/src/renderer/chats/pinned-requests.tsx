@@ -584,7 +584,7 @@ export function PinnedRequests<T extends DockCard>({
                   hidden={request.id !== shownId}
                   role="group"
                   aria-label={names.find(({ id }) => id === request.id)?.title}
-                  className="rounded-card focus-outline">
+                  className="rounded-card focus-outline-inset">
                   {request.kind === 'sign-ins' ? (
                     <div
                       className={cn(

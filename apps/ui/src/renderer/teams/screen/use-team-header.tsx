@@ -17,6 +17,8 @@ export function useTeamHeader({
   loadingParts,
   chatParts,
   libraryParts,
+  projectName,
+  baseReturns,
   backParts,
   team,
 }: {
@@ -25,6 +27,10 @@ export function useTeamHeader({
   loadingParts: TeamLoadingPart;
   chatParts: TeamChatsPart;
   libraryParts: TeamLibraryActionsPart;
+  /** The one project the team runs in. */
+  projectName: string | null;
+  /** Whether that project goes back to the team it follows once it is deleted. */
+  baseReturns: () => boolean;
   backParts: TeamBackEntriesPart;
   team: NonNullable<OpenTeamFilePart['team']>;
 }) {
@@ -38,6 +44,7 @@ export function useTeamHeader({
     teamDelete,
     setMoreOpen,
     setBasedDialog,
+    setPlaceAsked,
     setIndependentAsked,
     setPreviewOpen,
     setRenameOpen,
@@ -111,16 +118,14 @@ export function useTeamHeader({
       ) : null}
     </Button>
   );
-  const editLabel =
-    basedOn === null ? 'Edit name and description' : 'Edit name';
   /** Beside the name on the page; in the header on a phone, whose header names the team. */
   const editButton = (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      aria-label={editLabel}
-      title={editLabel}
+      aria-label="Edit name and description"
+      title="Edit name and description"
       className="shrink-0"
       onClick={() => setRenameOpen(true)}>
       <Pencil aria-hidden className="size-[14px] max-sm:size-[18px]" />
@@ -134,7 +139,7 @@ export function useTeamHeader({
           {chatButton(false)}
         </>
       ) : null}
-      {activeSlug && narrow ? editButton : null}
+      {activeSlug && narrow && basedOn === null ? editButton : null}
       {builderActions.length > 0 ? (
         <span className="relative inline-flex">
           <Button
@@ -170,6 +175,11 @@ export function useTeamHeader({
               } else if (value === 'based') {
                 setError(null);
                 setBasedDialog(true);
+              } else if (value === 'rename') {
+                setRenameOpen(true);
+              } else if (value === 'place') {
+                setError(null);
+                setPlaceAsked(true);
               } else if (value === 'independent') {
                 setError(null);
                 setIndependentAsked(true);
@@ -183,6 +193,8 @@ export function useTeamHeader({
                   slug: activeSlug,
                   name: team.name,
                   basedOn: baseName,
+                  project: basedOn === null ? null : projectName,
+                  baseReturns: baseReturns(),
                 });
               }
             }}

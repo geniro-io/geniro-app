@@ -15,6 +15,7 @@ import {
   ownTeamFile,
   savedAgentOf,
   savedAgentWire,
+  teamSummary,
 } from '../__fixtures__/team-files';
 import {
   IMPROVEMENTS,
@@ -496,21 +497,8 @@ const startTurn = (runId = 'run-1'): Promise<void> =>
 const endTurn = (runId = 'run-1'): Promise<void> =>
   announceRun(runId, 'completed');
 
-function summary(slug: string, name: string): TeamSummaryDto {
-  return {
-    slug,
-    name,
-    projectId: null,
-    basedOn: null,
-    insteadOf: null,
-    description: null,
-    memberCount: 1,
-    stageCount: 0,
-    agentCounts: [],
-    portrait: [],
-    updatedAt: '2026-09-01T00:00:00.000Z',
-  };
-}
+const summary = (slug: string, name: string): TeamSummaryDto =>
+  teamSummary(slug, name);
 
 /** The saved agents the daemon holds, by agent id. */
 let agents: Record<string, SavedAgent> = {};
@@ -889,6 +877,26 @@ async function selectMember(name: string): Promise<void> {
   });
 }
 
+/** Goes through "Add a change" of a project's page to one of its pages. */
+async function addChange(page: string): Promise<void> {
+  await press('Add a change');
+  await press(page);
+}
+
+/** Opens an agent from a project's page, which lists only those that differ. */
+async function changeAgent(name: string): Promise<void> {
+  await addChange('Change an agent');
+  await pickOption(name);
+}
+
+/** What a project's page lists as different, a row each. */
+const differenceRows = (): string[] =>
+  [
+    ...container.querySelectorAll(
+      '[data-slot="difference-row"], [data-slot="team-aside-row"]',
+    ),
+  ].map((row) => row.textContent ?? '');
+
 /** Type into a field the way React hears it. */
 async function type(
   field: HTMLInputElement | HTMLTextAreaElement | null,
@@ -1113,7 +1121,7 @@ describe('Teams — the library list', () => {
     expect(container.textContent).not.toContain('Couldn’t load');
   });
 
-  it('says so with All projects chosen too, and keeps that choice on Retry', async () => {
+  it('says so with every team listed too, and keeps that choice on Retry', async () => {
     listTeams.mockImplementation(async () => [
       summary('dev-team', 'Dev Team'),
       { ...summary('web-team', 'Web Team'), projectId: 'web' },
@@ -1129,8 +1137,105 @@ describe('Teams — the library list', () => {
 
     expect(container.textContent).toContain('Dev Team');
     expect(container.textContent).toContain('Web Team');
-    expect(container.textContent).toContain('All projects');
+    expect(container.textContent).toContain('All teams');
     expect(container.textContent).not.toContain('Couldn’t load');
+  });
+
+  describe('of a team that differs in a project', () => {
+    const KEY = 'geniro:teams-view';
+    const shop = {
+      ...summary('dev-shop', 'Dev Team · Shop'),
+      shownName: 'Dev Team',
+      projectId: 'shop',
+      basedOn: 'dev-team',
+    };
+    const rowNames = (): (string | null)[] =>
+      [...container.querySelectorAll('[data-slot="team-row-name"]')].map(
+        (name) => name.textContent,
+      );
+
+    beforeEach(() => {
+      listTeams.mockImplementation(async () => [
+        summary('dev-team', 'Dev Team'),
+        shop,
+      ]);
+      listProjects.mockImplementation(async () => [
+        { id: 'shop', name: 'Shop', folder: '/shop', teamSlug: 'dev-team' },
+      ]);
+    });
+
+    it('shows the row a search finds under a folded team, which stays folded after it', async () => {
+      localStorage.setItem(KEY, JSON.stringify({ folded: ['team:dev-team'] }));
+      await paint(true);
+      expect(rowNames()).toEqual([]);
+
+      const box = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search teams"]',
+      );
+      await type(box, 'Shop');
+      expect(rowNames()).toEqual(['Shop']);
+
+      await type(box, '');
+      expect(rowNames()).toEqual([]);
+    });
+
+    it('keeps a team it cannot check or read in sight of the Needs setup filter', async () => {
+      localStorage.setItem(KEY, JSON.stringify({ needsSetup: true }));
+      readTeamHealth.mockRejectedValue(new Error('daemon away'));
+      listUnreadableTeams.mockImplementation(async () => [
+        {
+          slug: 'night-shift',
+          name: 'Night shift',
+          path: '/data/teams/night-shift.team.yaml',
+          nameUsable: true,
+          reason: 'members: Required',
+          updatedAt: '2026-09-05T00:00:00.000Z',
+          projectId: null,
+          basedOn: null,
+        },
+      ]);
+      await paint(true);
+      expect(rowNames()).toEqual(['Night shift']);
+      expect(container.textContent).toContain(
+        'Couldn’t load whether 2 other teams need setup',
+      );
+
+      listUnreadableTeams.mockImplementation(async () => []);
+      await paint(false);
+      await paint(true);
+      expect(container.textContent).not.toContain('needs setup.No');
+      expect(container.textContent).not.toContain('No team needs setup');
+
+      readTeamHealth.mockImplementation(async ({ slug }) => ({
+        slug,
+        checkedAt: '2026-11-02T10:00:00.000Z',
+        blocking: false,
+        team: [],
+        members: [],
+      }));
+      await press('Retry');
+      expect(container.textContent).toContain('No team needs setup');
+    });
+
+    it.each([
+      ['dev-team', true],
+      ['other', false],
+      [null, false],
+    ])(
+      'before deleting what differs in a project that chose %s, promises the followed team there: %s',
+      async (teamSlug, promised) => {
+        listProjects.mockImplementation(async () => [
+          { id: 'shop', name: 'Shop', folder: '/shop', teamSlug },
+        ]);
+        await paint(true);
+        await press('Actions for Dev Team · Shop');
+        await press('Delete differences…');
+
+        const asked = document.querySelector('[role="dialog"]')?.textContent;
+        expect(asked).toContain('Delete Dev Team · Shop?');
+        expect(asked?.includes('Shop then works with Dev Team')).toBe(promised);
+      },
+    );
   });
 
   /**
@@ -1159,13 +1264,15 @@ describe('Teams — the library list', () => {
     const answer = deferred<TeamSummaryDto[]>();
     listTeams.mockImplementation(() => answer.promise);
     await paint(true);
-    expect(container.textContent).toContain('Loading teams…');
+    const loader = (): Element | null =>
+      container.querySelector('[role="status"][aria-label="Loading teams"]');
+    expect(loader()).not.toBeNull();
     expect(container.textContent).not.toContain('Agents that work together');
 
     await act(async () => {
       answer.resolve([]);
     });
-    expect(container.textContent).not.toContain('Loading teams…');
+    expect(loader()).toBeNull();
     expect(container.textContent).toContain('Agents that work together');
   });
 
@@ -1175,7 +1282,7 @@ describe('Teams — the library list', () => {
     });
     await paint(true);
     expect(container.textContent).toContain('disk gone');
-    expect(container.textContent).not.toContain('Loading teams…');
+    expect(container.querySelector('[aria-label="Loading teams"]')).toBeNull();
     expect(container.textContent).not.toContain('Agents that work together');
 
     listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
@@ -1189,7 +1296,7 @@ describe('Teams — the library list', () => {
     expect(container.textContent).not.toContain('disk gone');
   });
 
-  it('badges a card with its last known problems, never asking for an MCP probe', async () => {
+  it('marks a team with its last known problems, never asking for an MCP probe', async () => {
     listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
     readTeamHealth.mockImplementation(async ({ slug }) => ({
       slug,
@@ -1228,7 +1335,7 @@ describe('Teams — the library list', () => {
       expect.objectContaining({ probe: 'true' }),
     );
     expect(
-      container.querySelector('[data-slot="team-card-warnings"]')?.textContent,
+      container.querySelector('[data-slot="team-row-setup"]')?.textContent,
     ).toContain('1');
   });
 
@@ -1266,8 +1373,7 @@ describe('Teams — the library list', () => {
         },
       ]),
     );
-    const mark = () =>
-      container.querySelector('[data-slot="team-card-warnings"]');
+    const mark = () => container.querySelector('[data-slot="team-row-setup"]');
     await paint(true);
     expect(mark()?.textContent).toBe('1 needs setup');
 
@@ -1287,6 +1393,8 @@ describe('Teams — a team whose file does not load', () => {
     nameUsable: true,
     reason: 'members.0.approval: Invalid option',
     updatedAt: '2026-09-05T00:00:00.000Z',
+    projectId: null,
+    basedOn: null,
   };
   const refusal = new Error(
     'daemon GET /v1/teams/night-shift failed (400): {"code":"TEAM_YAML_INVALID","message":"members.0.approval: Invalid option"}',
@@ -1305,7 +1413,7 @@ describe('Teams — a team whose file does not load', () => {
     await paint(true);
 
     expect(container.textContent).not.toContain('Agents that work together');
-    const card = container.querySelector('[data-slot="library-card"]');
+    const card = container.querySelector('[data-slot="team-row"]');
     expect(card?.textContent).toContain('Night shift');
     expect(card?.textContent).toContain(BROKEN.reason);
     expect(card?.textContent).toContain('Could not read its file');
@@ -1325,7 +1433,7 @@ describe('Teams — a team whose file does not load', () => {
       updatedAt: `2026-09-0${day}T00:00:00.000Z`,
     });
     const cards = (): (string | undefined)[] =>
-      [...container.querySelectorAll('[data-slot="library-card"] h3')].map(
+      [...container.querySelectorAll('[data-slot="team-row-name"]')].map(
         (name) => name.textContent,
       );
     const onDisk = (
@@ -1352,8 +1460,7 @@ describe('Teams — a team whose file does not load', () => {
       await announceWrite();
       expect(cards()).toEqual(order);
       expect(
-        container.querySelectorAll('[data-slot="library-card"]')[1]
-          ?.textContent,
+        container.querySelectorAll('[data-slot="team-row"]')[1]?.textContent,
       ).toContain('Could not read its file');
 
       onDisk([at(NIGHT, 6), at(DAY, 4), at(LATE, 1)]);
@@ -5684,7 +5791,7 @@ describe('Teams — the team page', () => {
     approval: 'auto',
   } as const;
 
-  it('requires a lead and shows the entry card error when a based team leaves every lead out', async () => {
+  it('keeps a project’s changes unsaved while no one takes the first message, and writes them once someone does', async () => {
     basedDisk(teamOf({ members: [{ ...LEAD }, { ...QA }] }), {
       without: ['lead'],
     });
@@ -5693,26 +5800,15 @@ describe('Teams — the team page', () => {
       container.querySelector('[data-slot="team-no-lead"]'),
     ).not.toBeNull();
 
-    const entry = (): HTMLButtonElement =>
-      container.querySelector<HTMLButtonElement>('[data-slot="entry-card"]')!;
-    expect(entry().getAttribute('aria-required')).toBe('true');
-    expect(entry().getAttribute('aria-invalid')).toBe('true');
-    const describedBy = entry().getAttribute('aria-describedby')!;
-    expect(document.getElementById(describedBy)?.textContent).toBe(
-      'Choose who takes the first message',
-    );
-    await selectMember('QA');
+    await changeAgent('QA');
     await typeExtra('Reviews.');
     await wait(900);
     expect(saveTeamChanges).not.toHaveBeenCalled();
 
-    await act(async () => {
-      entry().click();
-    });
+    await press('Pick the lead');
     await pickOption('QA');
     await wait(900);
 
-    expect(entry().getAttribute('aria-invalid')).toBeNull();
     expect(container.querySelector('[data-slot="team-no-lead"]')).toBeNull();
     expect(lastChanges()).toMatchObject({
       lead: 'qa',
@@ -6100,7 +6196,8 @@ describe('Teams — Improvements', () => {
       summary('dev-team', 'Dev Team'),
       summary('core', 'Core Team'),
     ]);
-    await edit();
+    await addChange('Add an agent only here');
+    await pickOption('Member ');
 
     await press('Improve Core Team from past chats');
     await press('Cancel');
@@ -6377,24 +6474,230 @@ describe('Teams — a team based on another', () => {
       instructionBlocks: [RULES],
     });
 
-  /** Opens the base's block, whose text field is drawn only while it is open. */
+  /** Opens the base's block, which the page lists only once it is changed here. */
   async function openRulesBlock(): Promise<void> {
-    await openSection('instructions');
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-block-id="rules"] button[aria-expanded="false"]',
-        )!
-        .click(),
-    );
+    await addChange('Change an instruction of Core Team');
+    await pickOption('Rules');
   }
   const rulesText = (): HTMLTextAreaElement | null =>
     container.querySelector('#block-rules-text');
 
+  it('lists only what differs, an unchanged agent, stage or instruction of the base nowhere', async () => {
+    basedDisk(
+      teamOf({
+        members: [{ ...LEAD }, { ...QA }, { ...LEAD, id: 'ops', name: 'Ops' }],
+        instructionBlocks: [RULES],
+        stages: [{ id: 'review', title: 'Review stage', goal: 'Reviewed.' }],
+      }),
+      {
+        without: ['ops'],
+        blocksOff: ['rules'],
+        instructionBlocks: [{ ...RULES, id: 'own', title: 'Only here' }],
+        members: { qa: { settings: { model: 'opus' } } },
+      },
+    );
+    await openBuilder();
+
+    const [qa, ops, rules, ...rest] = differenceRows();
+    expect(qa).toMatch(/QA.*opus/);
+    expect(ops).toContain('Ops');
+    expect(rules).toContain('Rules');
+    expect(rest).toEqual([]);
+    expect(
+      container.querySelector('[data-slot="own-instruction"]')?.textContent,
+    ).toContain('Only here');
+    expect(container.textContent).not.toContain('Review stage');
+    expect(memberRowOf('Lead')).toBeNull();
+  });
+
+  it('puts agents back as they are in the base after a question, and writes only that', async () => {
+    basedDisk(base(), {
+      members: {
+        lead: { settings: { model: 'opus' } },
+        qa: { settings: { model: 'opus' } },
+      },
+      instructionBlocks: [{ ...RULES, id: 'own' }],
+    });
+    await openBuilder();
+    expect(differenceRows()).toHaveLength(1);
+    await press('Actions for All 2 agents');
+    await pickOption('Back to Core Team’s');
+    expect(saveTeamChanges).not.toHaveBeenCalled();
+    await press('Go back');
+    await wait(900);
+
+    expect(differenceRows()).toEqual([]);
+    expect(lastChanges().members).toEqual({});
+    expect(lastChanges().instructionBlocks).toHaveLength(1);
+    expect(saveTeamDefinition).not.toHaveBeenCalled();
+  });
+
+  it('gives the first message to another agent here, and back', async () => {
+    basedDisk(base());
+    await openBuilder();
+    await addChange('Change who takes the first message');
+    await pickOption('QA');
+    await wait(900);
+
+    expect(lastChanges().lead).toBe('qa');
+    expect(differenceRows()).toHaveLength(1);
+
+    await press('Actions for First message');
+    await pickOption('Back to Core Team’s');
+    await wait(900);
+
+    expect(lastChanges().lead).toBeUndefined();
+    expect(differenceRows()).toEqual([]);
+  });
+
+  it('keeps its own agent in the project while it takes the first message', async () => {
+    agents.swift = { agent: 'claude', approval: 'auto', name: 'Swift expert' };
+    basedDisk(base(), {
+      add: [{ id: 'swift', uses: 'swift' }],
+      lead: 'swift',
+    });
+    await openBuilder();
+    const takeOut = async (): Promise<HTMLButtonElement> => {
+      await press('Actions for Swift expert');
+      return [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+      ].find((row) => row.textContent?.includes('Take out'))!;
+    };
+    const held = await takeOut();
+    expect(held.disabled).toBe(true);
+    expect(held.textContent).toContain('Give it to another first');
+    await press('Actions for Swift expert');
+
+    await addChange('Change who takes the first message');
+    await pickOption('QA');
+    await act(async () => (await takeOut()).click());
+    await press('Take out');
+    await wait(900);
+    expect(lastChanges()).toMatchObject({ add: [], lead: 'qa' });
+  });
+
+  it('takes an agent’s own setting back to the rule set for every agent of its app, and drops the rule only by itself', async () => {
+    basedDisk(base(), {
+      allMembers: { claude: { model: 'opus' } },
+      members: { qa: { settings: { model: 'haiku' } } },
+    });
+    await openBuilder();
+    expect(differenceRows()).toHaveLength(2);
+    expect(differenceRows()[1]).toMatch(/QA.*opus.*haiku/);
+
+    await press('Actions for QA');
+    await pickOption('Remove their own settings here');
+    await act(async () =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ]
+        .find((button) => button.textContent === 'Remove')!
+        .click(),
+    );
+    await wait(900);
+    expect(lastChanges()).toMatchObject({
+      allMembers: { claude: { model: 'opus' } },
+      members: {},
+    });
+    expect(differenceRows()).toHaveLength(1);
+    expect(differenceRows()[0]).toMatch(/Every .* agent here.*opus/);
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label^="Remove the rule for"]',
+        )!
+        .click(),
+    );
+    await wait(900);
+    expect(lastChanges().allMembers).toEqual({});
+    expect(container.textContent).toContain('Nothing is different yet');
+  });
+
+  it('lists settings kept for an app the agent no longer runs, and removes them', async () => {
+    basedDisk(
+      teamOf({
+        members: [{ ...LEAD }, { ...QA, agent: 'codex', model: 'gpt' }],
+      }),
+      {
+        members: { qa: { forAgent: 'claude', settings: { model: 'opus' } } },
+      },
+    );
+    await openBuilder();
+    expect(container.textContent).not.toContain('Nothing is different yet');
+    expect(differenceRows()).toEqual([
+      expect.stringMatching(/QA.*not used now.*opus/),
+    ]);
+
+    await press('Actions for QA');
+    await pickOption('Remove its settings for');
+    await wait(900);
+    expect(lastChanges().members).toEqual({});
+    expect(container.textContent).toContain('Nothing is different yet');
+  });
+
+  it('writes an instruction of its own from the page, for nobody else', async () => {
+    basedDisk(base());
+    await openBuilder();
+    await press('Add a change');
+    await press('Write instructions only for here');
+    await type(
+      container.querySelector('textarea[aria-label="Block text"]'),
+      'Shop first.',
+    );
+    await wait(900);
+
+    expect(lastChanges().instructionBlocks).toEqual([
+      expect.objectContaining({ text: 'Shop first.', audience: 'everyone' }),
+    ]);
+    expect(rulesText()).toBeNull();
+  });
+
+  it('names what needs setup once for all its agents, and opens the agent rather than sign in', async () => {
+    readTeamHealth.mockImplementation(async ({ slug }) => ({
+      slug,
+      checkedAt: '2026-11-02T10:00:00.000Z',
+      blocking: false,
+      team: [],
+      members: ['lead', 'qa'].map((memberId) => ({
+        memberId,
+        seats: [{ agent: 'claude', configDir: null, poolMember: null }],
+        checking: false,
+        status: 'warning',
+        mcpCheckedAt: '2026-11-02T09:00:00.000Z',
+        problems: [
+          {
+            kind: 'mcp_needs_auth',
+            level: 'warning',
+            message: 'MCP server "figma" needs signing in for this member.',
+            agent: 'claude',
+            poolMember: null,
+            configDir: null,
+            server: 'figma',
+            model: null,
+          },
+        ],
+      })),
+    }));
+    basedDisk(base());
+    await openBuilder();
+
+    const rows = container.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="setup-row"]',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain('figma');
+    expect(rows[0]!.textContent).toContain('Lead, QA');
+    await act(async () => rows[0]!.click());
+    expect(document.querySelector('[data-slot="member-sheet"]')).not.toBeNull();
+  });
+
   it('writes only what differs, and never the team it is based on', async () => {
     basedDisk(base());
     await openBuilder();
-    await selectMember('QA');
+    await changeAgent('QA');
     await typeExtra('Tests changes.');
     await wait(900);
 
@@ -6413,7 +6716,7 @@ describe('Teams — a team based on another', () => {
   it('keeps both the base’s change and an unsaved edit, and writes the edit over the new base', async () => {
     const disk = basedDisk(base());
     await openBuilder();
-    await selectMember('QA');
+    await changeAgent('QA');
     await typeExtra('Tests changes.');
 
     disk.writeBase(
@@ -6429,28 +6732,28 @@ describe('Teams — a team based on another', () => {
     expect(lastChanges()).toEqual({
       members: { qa: { extraInstructions: 'Tests changes.' } },
     });
+    await press('Back to QA');
     expect(
-      memberRowOf('QA')?.querySelector('[data-slot="person-foot"]')
-        ?.textContent,
+      document.querySelector('[data-slot="member-model"]')?.textContent,
     ).toContain('sonnet');
   });
 
   it('leaves a base’s agent out without touching the base, and brings it back', async () => {
     basedDisk(base());
     await openBuilder();
-    await selectMember('QA');
-    await pickMemberAction('QA', 'Take out of the team');
-    await press('Take out');
+    await addChange('Leave an agent out');
+    await pickOption('QA');
+    await press('Leave out');
     await wait(900);
 
     expect(lastChanges().without).toEqual(['qa']);
-    expect(memberNames()).toEqual(['Lead']);
+    expect(differenceRows()).toHaveLength(1);
 
     await press('Bring back QA');
     await wait(900);
 
     expect(lastChanges().without).toEqual([]);
-    expect(memberNames()).toEqual(['Lead', 'QA']);
+    expect(differenceRows()).toEqual([]);
     expect(saveTeamDefinition).not.toHaveBeenCalled();
   });
 
@@ -6500,7 +6803,7 @@ describe('Teams — a team based on another', () => {
       hash: 'saved-1',
     }));
     await openBuilder();
-    await press('Edit name');
+    await menuRow('Rename…');
     await type(document.querySelector('#team-name'), 'Web crew');
     await press('Save');
 
@@ -6519,7 +6822,7 @@ describe('Teams — a team based on another', () => {
     basedDisk(base());
     await openBuilder();
     listMemories.mockClear();
-    await menuRow('Delete team');
+    await menuRow('Delete differences…');
     await press('Delete');
 
     expect(listMemories).not.toHaveBeenCalled();
@@ -6533,7 +6836,7 @@ describe('Teams — a team based on another', () => {
   it('writes the held edits before it is made independent, then reads it back as a team of its own', async () => {
     basedDisk(base());
     await openBuilder();
-    await selectMember('QA');
+    await changeAgent('QA');
     await typeExtra('Tests changes.');
     makeTeamIndependent.mockImplementation(async () => {
       getTeam.mockImplementation(async ({ slug }: { slug: string }) =>
@@ -6549,20 +6852,7 @@ describe('Teams — a team based on another', () => {
     expect(saveTeamChanges.mock.invocationCallOrder[0]).toBeLessThan(
       makeTeamIndependent.mock.invocationCallOrder[0]!,
     );
-    expect(container.textContent).not.toContain('Based on Core Team');
-  });
-
-  it('adds a document to the base’s own place', async () => {
-    basedDisk(base());
-    await openBuilder();
-    await openSection('knowledge');
-    await press('Add document');
-    await pickOption('New document');
-
-    expect(onOpenKnowledge).toHaveBeenCalledWith({
-      place: 'team:core',
-      create: true,
-    });
+    expect(memberNames()).toEqual(['Lead', 'QA']);
   });
 
   it('on a phone, opens and writes an edit to its differences', async () => {
@@ -6575,7 +6865,7 @@ describe('Teams — a team based on another', () => {
     history.replaceState(null, '');
     basedDisk(base());
     await openBuilder();
-    await selectMember('QA');
+    await changeAgent('QA');
     await typeExtra('Tests changes.');
     await wait(900);
 
@@ -6688,30 +6978,201 @@ describe('Teams — agents a team is made of', () => {
     expect(savedRequests()[0]!.saveTeamDefinitionDto.baseHash).toBe('saved-1');
   });
 
-  it('starts a team based on the open one and opens it', async () => {
+  it('sets the team up for a project that has none of its own yet, and opens it there', async () => {
+    listProjects.mockImplementation(async () => [
+      { id: 'p1', name: 'Shop', folder: '/repos/shop' },
+      { id: 'p2', name: 'Docs', folder: '/repos/docs' },
+    ]);
+    listTeamPlaces.mockImplementation(async ({ slug }: { slug: string }) => ({
+      places:
+        slug === 'dev-team'
+          ? ([
+              {
+                kind: 'team',
+                id: 'dev-team-docs',
+                name: 'Dev Team · Docs',
+                projectId: 'p2',
+              },
+            ] satisfies LibraryPlace[])
+          : [],
+    }));
     createBasedTeam.mockImplementation(async (request) => {
+      const { name, projectId } = request.createBasedTeamDto;
       const made = basedTeamFile(
         teamFile(EMPTY),
         {},
-        {
-          slug: 'dev-team-2',
-          name: request.createBasedTeamDto.name,
-        },
+        { slug: 'dev-team-shop', name, projectId },
       );
       getTeam.mockImplementation(async () => made);
       return made;
     });
     await openBuilder();
-    await menuRow('Make a copy that follows this team');
-    await press('Create');
+    await menuRow('Set up for a project…');
+    await press('Set up');
 
     expect(createBasedTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      createBasedTeamDto: { name: 'Dev Team 2', projectId: null },
+      createBasedTeamDto: { name: 'Dev Team · Shop', projectId: 'p1' },
     });
-    expect(container.textContent).toContain(
-      'FollowsWhat is different here is bold or markedDev Team',
-    );
+    expect(container.querySelector('header h2')?.textContent).toBe('Shop');
+    expect(container.textContent).toContain('Nothing is different yet');
+  });
+
+  describe('set up for a project it may be set up for already', () => {
+    const SHOP = { id: 'p1', name: 'Shop', folder: '/repos/shop' };
+    const submit = (): HTMLButtonElement =>
+      [...document.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Set up',
+      )!;
+    const nameField = (): HTMLInputElement =>
+      document.querySelector<HTMLInputElement>('#set-up-name')!;
+    const choosePlace = async (label: string): Promise<void> => {
+      await act(async () =>
+        document.querySelector<HTMLElement>('#set-up-project')!.click(),
+      );
+      await pickOption(label);
+    };
+
+    beforeEach(() => {
+      listProjects.mockImplementation(async () => [SHOP]);
+    });
+
+    it('offers no project until what is set up is read, and says when that failed', async () => {
+      listTeamPlaces.mockRejectedValue(new Error('daemon away'));
+      await openBuilder();
+      await menuRow('Set up for a project…');
+      expect(document.body.textContent).toContain(
+        'Couldn’t load which projects it is set up for already',
+      );
+      expect(submit().disabled).toBe(true);
+
+      listTeamPlaces.mockImplementation(async () => ({ places: [] }));
+      await act(async () =>
+        document
+          .querySelector<HTMLButtonElement>(
+            '[role="dialog"] [data-slot="load-failed"] button',
+          )!
+          .click(),
+      );
+      expect(submit().disabled).toBe(false);
+    });
+
+    it('never says every project is set up while the projects are not read', async () => {
+      listProjects.mockRejectedValue(new Error('daemon away'));
+      await openBuilder();
+      await menuRow('Set up for a project…');
+      expect(document.body.textContent).not.toContain('no project left');
+      expect(document.body.textContent).toContain(
+        'Couldn’t load which projects it is set up for already',
+      );
+      expect(submit().disabled).toBe(true);
+    });
+
+    it('counts a project whose own version does not load as set up', async () => {
+      listUnreadableTeams.mockImplementation(async () => [
+        {
+          slug: 'dev-team-shop',
+          name: 'Dev Team · Shop',
+          path: '/data/teams/dev-team-shop.team.yaml',
+          nameUsable: true,
+          reason: 'members: Required',
+          updatedAt: '2026-09-05T00:00:00.000Z',
+          projectId: 'p1',
+          basedOn: 'dev-team',
+        },
+      ]);
+      await openBuilder();
+      await menuRow('Set up for a project…');
+      expect(nameField().value).toBe('');
+      expect(submit().disabled).toBe(true);
+      await choosePlace('Shop');
+      expect(nameField().value).toBe('Dev Team · Shop 2');
+    });
+
+    describe('more than once', () => {
+      beforeEach(() => {
+        listTeamPlaces.mockImplementation(
+          async ({ slug }: { slug: string }) => ({
+            places:
+              slug === 'dev-team'
+                ? ([
+                    {
+                      kind: 'team',
+                      id: 'dev-team-shop',
+                      name: 'Dev Team · Shop',
+                      projectId: 'p1',
+                    },
+                  ] satisfies LibraryPlace[])
+                : [],
+          }),
+        );
+        createBasedTeam.mockImplementation(async (request) => {
+          const { name, projectId } = request.createBasedTeamDto;
+          const made = basedTeamFile(
+            teamFile(EMPTY),
+            {},
+            { slug: 'made', name, projectId },
+          );
+          getTeam.mockImplementation(async () => made);
+          return made;
+        });
+      });
+
+      it('makes one for every project, beside the team itself', async () => {
+        await openBuilder();
+        await menuRow('Set up for a project…');
+        await choosePlace('Every project');
+        expect(nameField().value).toBe('Dev Team 2');
+        await type(nameField(), 'Quick Dev Team');
+        await act(async () => submit().click());
+
+        expect(createBasedTeam).toHaveBeenCalledWith({
+          slug: 'dev-team',
+          createBasedTeamDto: { name: 'Quick Dev Team', projectId: null },
+        });
+        expect(container.querySelector('header h2')?.textContent).toBe(
+          'Quick Dev Team',
+        );
+        expect(container.textContent).toContain(
+          'So far Quick Dev Team works the same as Dev Team.',
+        );
+      });
+
+      it('makes a second one in a project that has its own, under another name', async () => {
+        await openBuilder();
+        await menuRow('Set up for a project…');
+        await choosePlace('Shop');
+        expect(nameField().value).toBe('Dev Team · Shop 2');
+
+        await type(nameField(), ' dev team · shop ');
+        expect(document.body.textContent).toContain('This name is taken');
+        expect(submit().disabled).toBe(true);
+
+        await type(nameField(), 'Night Dev Team');
+        expect(document.body.textContent).not.toContain('This name is taken');
+        await act(async () => submit().click());
+
+        expect(createBasedTeam).toHaveBeenCalledWith({
+          slug: 'dev-team',
+          createBasedTeamDto: { name: 'Night Dev Team', projectId: 'p1' },
+        });
+      });
+
+      it('keeps a typed name when another project is chosen, and follows the choice until then', async () => {
+        listProjects.mockImplementation(async () => [
+          SHOP,
+          { id: 'p2', name: 'Docs', folder: '/repos/docs' },
+        ]);
+        await openBuilder();
+        await menuRow('Set up for a project…');
+        expect(nameField().value).toBe('Dev Team · Docs');
+        await choosePlace('Shop');
+        expect(nameField().value).toBe('Dev Team · Shop 2');
+        await type(nameField(), 'Night Dev Team');
+        await choosePlace('Docs');
+        expect(nameField().value).toBe('Night Dev Team');
+      });
+    });
   });
 
   it('refuses to delete a team something names, and lists what does', async () => {
@@ -6877,12 +7338,10 @@ describe('Teams — a markdown description', () => {
     )!;
 
     await type(box, 'Manager coordinates');
-    expect(
-      container.querySelector('[data-slot="library-card"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[data-slot="team-row"]')).not.toBeNull();
 
     await type(box, 'Nothing like that');
-    expect(container.querySelector('[data-slot="library-card"]')).toBeNull();
+    expect(container.querySelector('[data-slot="team-row"]')).toBeNull();
   });
 
   it("is found by a link's address as well as its label", async () => {
@@ -6899,9 +7358,7 @@ describe('Teams — a markdown description', () => {
 
     for (const query of ['example.com/on-call', 'the runbook']) {
       await type(box, query);
-      expect(
-        container.querySelector('[data-slot="library-card"]'),
-      ).not.toBeNull();
+      expect(container.querySelector('[data-slot="team-row"]')).not.toBeNull();
     }
   });
 });
@@ -6965,16 +7422,18 @@ describe('Teams — the name over the description', () => {
   });
 });
 
-describe('Teams — who follows a team', () => {
+describe('Teams — the projects a team differs in', () => {
   const followers: LibraryPlace[] = [
     { kind: 'team', id: 'web', name: 'Web crew', projectId: 'p1' },
   ];
   const row = (): HTMLButtonElement =>
     container.querySelector<HTMLButtonElement>('[data-section-row="based"]')!;
   const panel = (): HTMLElement | null =>
-    document.querySelector('[role="dialog"][aria-label="Followed by"]');
+    document.querySelector(
+      '[role="dialog"][aria-label="Different in projects"]',
+    );
 
-  async function openFollowedBy(): Promise<void> {
+  async function openDifferentIn(): Promise<void> {
     diskFile(WITH_QA);
     await openBuilder();
     await act(async () => row().click());
@@ -6992,18 +7451,15 @@ describe('Teams — who follows a team', () => {
   });
 
   it('lists them over the team’s own page, not on one of its own', async () => {
-    await openFollowedBy();
+    await openDifferentIn();
 
     expect(panel()!.textContent).toContain('Web crew');
-    expect(panel()!.textContent).toContain(
-      'They follow every change made here',
-    );
     expect(row().getAttribute('aria-expanded')).toBe('true');
     expect(container.querySelector('[data-slot="team-name"]')).not.toBeNull();
   });
 
   it('opens a follower from its row and closes', async () => {
-    await openFollowedBy();
+    await openDifferentIn();
     await act(async () =>
       panel()!.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click(),
     );
@@ -7012,16 +7468,16 @@ describe('Teams — who follows a team', () => {
     expect(panel()).toBeNull();
   });
 
-  it('asks for a copy’s name from the panel', async () => {
-    await openFollowedBy();
-    await press('Make a copy that follows it');
+  it('asks for the project to set up from the panel', async () => {
+    await openDifferentIn();
+    await press('Set up for a project…');
 
     expect(panel()).toBeNull();
-    expect(document.querySelector('#based-name')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
   it('closes on Escape', async () => {
-    await openFollowedBy();
+    await openDifferentIn();
     await act(async () => {
       document.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
@@ -7034,7 +7490,7 @@ describe('Teams — who follows a team', () => {
 
   it('comes up as a bottom sheet on a phone', async () => {
     stubPhoneViewport();
-    await openFollowedBy();
+    await openDifferentIn();
 
     expect(
       document.querySelector('[data-slot="bottom-sheet"]')?.textContent,

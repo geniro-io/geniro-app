@@ -32876,6 +32876,86 @@ export interface TeamDeletedDto {
 /**
  * 
  * @export
+ * @interface TeamDifferences
+ */
+export interface TeamDifferences {
+    /**
+     * How many other accounts its agents work on, among those that kept their app
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    accounts: number;
+    /**
+     * Agents that run on another app, by that app
+     * @type {Array<AgentCount>}
+     * @memberof TeamDifferences
+     */
+    apps: Array<AgentCount>;
+    /**
+     * Agents that run another model of the same app
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    models: number;
+    /**
+     * 
+     * @type {TeamDifferencesBackups}
+     * @memberof TeamDifferences
+     */
+    backups: TeamDifferencesBackups | null;
+    /**
+     * Agents with another setting, or a text of their own here
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    otherwise: number;
+    /**
+     * Names of the agents only here
+     * @type {Array<string>}
+     * @memberof TeamDifferences
+     */
+    added: Array<string>;
+    /**
+     * Names of the agents left out here
+     * @type {Array<string>}
+     * @memberof TeamDifferences
+     */
+    leftOut: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamDifferences
+     */
+    lead: string | null;
+    /**
+     * Instruction blocks written, changed or turned off here
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    instructions: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamDifferencesBackups
+ */
+export interface TeamDifferencesBackups {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamDifferencesBackups
+     */
+    fewest: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamDifferencesBackups
+     */
+    most: number;
+}
+/**
+ * 
+ * @export
  * @interface TeamFiguresDto
  */
 export interface TeamFiguresDto {
@@ -32970,6 +33050,12 @@ export interface TeamFileDto {
      * @memberof TeamFileDto
      */
     changes: TeamChanges | null;
+    /**
+     * 
+     * @type {TeamDifferences}
+     * @memberof TeamFileDto
+     */
+    differences: TeamDifferences | null;
     /**
      * 
      * @type {TeamFileDtoUnder}
@@ -34877,6 +34963,18 @@ export interface TeamSummaryDto {
      * @memberof TeamSummaryDto
      */
     insteadOf: string | null;
+    /**
+     * What it is called where its project is said already: the name of the team it follows, unless it has one of its own
+     * @type {string}
+     * @memberof TeamSummaryDto
+     */
+    shownName: string;
+    /**
+     * 
+     * @type {TeamDifferences}
+     * @memberof TeamSummaryDto
+     */
+    differences: TeamDifferences | null;
 }
 /**
  * 
@@ -36926,6 +37024,18 @@ export interface UnreadableTeamDto {
      * @memberof UnreadableTeamDto
      */
     updatedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    basedOn: string | null;
 }
 /**
  * 

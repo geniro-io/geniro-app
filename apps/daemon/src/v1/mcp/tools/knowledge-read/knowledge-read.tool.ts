@@ -49,17 +49,14 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
         context,
       );
     }
-    const found = await this.knowledge.read(place, handle);
+    const knowledge = this.knowledgeOf(context);
+    const found = await knowledge.read(place, handle);
     if (found.kind === 'missing') {
-      const archived = await this.knowledge.reachable(
-        place,
-        handle,
-        'archived',
-      );
+      const archived = await knowledge.reachable(place, handle, 'archived');
       if (archived !== null) {
         return this.masked(knowledgeArchivedText(archived), true);
       }
-      const moved = await this.knowledge.movedTo(place, handle);
+      const moved = await knowledge.movedTo(place, handle);
       if (moved !== null) {
         return this.masked(knowledgeMovedText(handle, moved));
       }
@@ -92,6 +89,7 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
     elsewhere: boolean,
     context: McpCallContext,
   ): Promise<McpToolResult> {
+    const knowledge = this.knowledgeOf(context);
     const missing = async () =>
       this.masked(
         knowledgeMissingText(
@@ -102,16 +100,16 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
         true,
       );
     if (rev === null) {
-      const history = await this.knowledge.historyOf(place, handle, status);
+      const history = await knowledge.historyOf(place, handle, status);
       return history === null
         ? missing()
         : this.masked(
             knowledgeHistoryText(history.document, history.revisions),
           );
     }
-    const found = await this.knowledge.versionOf(place, handle, rev, status);
+    const found = await knowledge.versionOf(place, handle, rev, status);
     if (found === null) {
-      return (await this.knowledge.reachable(place, handle, status)) === null
+      return (await knowledge.reachable(place, handle, status)) === null
         ? missing()
         : this.masked(knowledgeNoVersionText(handle, rev), true);
     }

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { createChatSchema } from '../agents/dto/chat.dto';
 import { ChatAskSchema } from '../machines/machines.types';
-import { AgentKindSchema } from '../runs/runs.types';
+import { AgentKindSchema, RunHomeSchema } from '../runs/runs.types';
 import { runTeamSchema } from '../teams/dto/teams.dto';
 import { TeamSchema } from '../teams/teams.types';
 
@@ -82,6 +82,9 @@ const extrasSchema = z.object({
 
 export const MachineStartSchema = z.object({
   format: z.number().int(),
+  home: RunHomeSchema.describe(
+    'Whose chat it is: its memory, knowledge and MCP servers are what that Geniro shares',
+  ),
   projectInstructions: z
     .string()
     .nullable()
@@ -94,6 +97,10 @@ export const MachineStartSchema = z.object({
         slug: z.string().min(1).max(200),
         name: z.string().min(1),
         agentId: z.string().nullable(),
+        commitIdentity: z
+          .string()
+          .nullable()
+          .describe('How its members mark their commits, as settled there'),
         team: TeamSchema,
       }),
     )

@@ -37,7 +37,11 @@ export class KnowledgeManageTool extends ResourceCardTool<KnowledgeManageArgs> {
   }
 
   protected override isOffered(context: McpListContext): boolean {
-    return this.knowledge.agentsMayWrite && super.isOffered(context);
+    return (
+      this.knowledge.isOnFor(context.runId) &&
+      this.knowledge.ofRun(context.runId).agentsMayWrite &&
+      super.isOffered(context)
+    );
   }
 
   protected override catalogHint(): McpToolIndexHint {
@@ -65,14 +69,15 @@ export class KnowledgeManageTool extends ResourceCardTool<KnowledgeManageArgs> {
         error: `INVALID_ARGS: this chat cannot name ${project !== undefined ? 'a project' : 'a team'}; it acts on the documents of its own places.`,
       };
     }
-    const { place } = await this.knowledge.callScope(
+    const knowledge = this.knowledge.ofRun(context.runId);
+    const { place } = await knowledge.callScope(
       context.runId,
       context.memberId,
     );
     if (project === undefined && team === undefined) {
       return { ok: true, query: { ...rest, scope: place } };
     }
-    const named = await this.knowledge.placeNamed({
+    const named = await knowledge.placeNamed({
       projectId: project ?? null,
       teamSlug: team ?? null,
     });

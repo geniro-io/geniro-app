@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AnalysisBroker } from '../../agents/services/analysis.broker';
 import type { KnowledgeRefusal } from '../../knowledge/knowledge.types';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { ownStore } from '../../machines/__tests__/own-store';
 import type { RunPlace } from '../../projects/projects.types';
 import {
   AGENT_SCOPE,
@@ -37,7 +38,10 @@ function fakeKnowledge(refusal: KnowledgeRefusal | null = null) {
       created: true,
     })),
   };
-  return { service, knowledge: service as unknown as KnowledgeService };
+  return {
+    service,
+    knowledge: ownStore(service) as unknown as KnowledgeService,
+  };
 }
 
 function analysisChat(): KnowledgeToolGates {

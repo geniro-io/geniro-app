@@ -169,6 +169,7 @@ import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { LessonCheckService } from '../../lessons/services/lesson-check.service';
 import type { LessonFilingService } from '../../lessons/services/lesson-filing.service';
+import { ownStore } from '../../machines/__tests__/own-store';
 import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import { memoryDb } from '../../memory/__tests__/memory-db';
@@ -810,7 +811,7 @@ function fakeBrowser(outcome: BrowserRunOutcome, canDrive = true) {
 
 function fakeKnowledge(enabled: boolean, agentsMayWrite = enabled) {
   const state = { enabled, agentsMayWrite };
-  const service = {
+  const service = ownStore({
     get enabled() {
       return state.enabled;
     },
@@ -830,7 +831,7 @@ function fakeKnowledge(enabled: boolean, agentsMayWrite = enabled) {
         code: 'KNOWLEDGE_READ_ONLY',
         reason: 'no',
       }),
-  } as unknown as KnowledgeService;
+  }) as unknown as KnowledgeService;
   return { service, state };
 }
 
@@ -841,7 +842,7 @@ function fakeMemory(enabled: boolean) {
     projectId: string | null;
   }[] = [];
   const state = { enabled };
-  const service = {
+  const service = ownStore({
     get enabled() {
       return state.enabled;
     },
@@ -866,7 +867,7 @@ function fakeMemory(enabled: boolean) {
         reason: 'double',
       });
     },
-  } as unknown as MemoryService;
+  }) as unknown as MemoryService;
   return { service, saved, state };
 }
 

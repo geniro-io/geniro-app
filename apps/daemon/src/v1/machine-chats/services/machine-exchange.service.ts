@@ -15,8 +15,10 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { ChatService } from '../../agents/services/chat.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { isInstalled } from '../../agents/utils/installed-agent';
+import { HomeStores } from '../../machine-sync/services/home-stores.service';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import { MachineActs } from '../../machines/services/machine-acts.service';
+import { RunHomes } from '../../machines/services/run-homes.registry';
 import type { AgentKind } from '../../runs/runs.types';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { MachineCopyDao, type RawRow } from '../dao/machine-copy.dao';
@@ -52,6 +54,8 @@ export class MachineExchangeService {
     private readonly teams: TeamExecutorService,
     private readonly adapters: AgentAdapterRegistry,
     private readonly acts: MachineActs,
+    private readonly homes: RunHomes,
+    private readonly stores: HomeStores,
   ) {}
 
   facts(): MachineFacts {
@@ -86,23 +90,38 @@ export class MachineExchangeService {
 
   private async make({
     format,
+    home,
     projectInstructions,
     chat,
     team,
   }: MachineStart): Promise<CopyPage> {
     assertFormat(format);
+    const runId = chat?.runId ?? team?.runId;
+    if (runId !== undefined) {
+      await this.stores.open(home.geniroId);
+      this.homes.add(runId, home);
+    }
     if (chat !== undefined) {
       this.assertInstalled([{ name: null, agent: chat.agentKind }]);
       const { id } = await this.chats.startChat({
         ...chat,
         projectInstructions,
+        home,
       });
       return this.wholePage(id);
     }
     if (team === undefined) {
       throw new BadRequestException('NOTHING_TO_START');
     }
-    const { slug, name, agentId, team: members, openingNote, ...input } = team;
+    const {
+      slug,
+      name,
+      agentId,
+      commitIdentity,
+      team: members,
+      openingNote,
+      ...input
+    } = team;
     this.assertInstalled(members.members);
     const { id } = await this.teams.startGivenTeam({
       ...input,
@@ -116,7 +135,7 @@ export class MachineExchangeService {
             : { pool: member.pool.filter(({ agent }) => isInstalled(agent)) }),
         })),
       },
-      given: { name, agentId, projectInstructions },
+      given: { name, agentId, projectInstructions, commitIdentity, home },
     });
     if (openingNote !== undefined) {
       await this.chats.noteInfo(id, openingNote);

@@ -23,9 +23,12 @@ function refusedStart(kept: boolean): Promise<unknown> {
     } as never,
     none,
     none,
+    { add: () => undefined } as never,
+    { open: () => Promise.resolve() } as never,
   );
   return exchange.start({
     format: MACHINE_EXCHANGE_FORMAT,
+    home: { geniroId: randomUUID(), projectId: null },
     projectInstructions: null,
     team: { runId: RUN, team: { members: [] } },
   } as unknown as MachineStart);

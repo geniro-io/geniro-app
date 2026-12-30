@@ -219,6 +219,7 @@ import type { BrowserBridgeService } from '../../browser/services/browser-bridge
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { ownStore } from '../../machines/__tests__/own-store';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Item } from '../../runs/entity/item.entity';
@@ -2262,18 +2263,22 @@ function setup(
     ),
     wallTurns as unknown as WallTurnDao,
     kindRowsPassthrough(itemDao),
-    (opts.memory ?? {
-      runSnapshot: async () => ({
-        nativeMemoryOff: false,
-        memoryIndex: null,
-        indexIds: [],
-      }),
-      countIndexShows: async () => undefined,
-      briefText: async () => null,
-    }) as unknown as MemoryService,
-    (opts.knowledge ?? {
-      runSnapshot: async () => ({ knowledgeIndex: null }),
-    }) as unknown as KnowledgeService,
+    ownStore(
+      opts.memory ?? {
+        runSnapshot: async () => ({
+          nativeMemoryOff: false,
+          memoryIndex: null,
+          indexIds: [],
+        }),
+        countIndexShows: async () => undefined,
+        briefText: async () => null,
+      },
+    ) as unknown as MemoryService,
+    ownStore(
+      opts.knowledge ?? {
+        runSnapshot: async () => ({ knowledgeIndex: null }),
+      },
+    ) as unknown as KnowledgeService,
     {
       placeNewRun: async () => ({
         projectId: null,

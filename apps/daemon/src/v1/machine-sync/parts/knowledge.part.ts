@@ -1,0 +1,223 @@
+import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+
+import { KnowledgeAddress } from '../../knowledge/entity/knowledge-address.entity';
+import { KnowledgeDocument } from '../../knowledge/entity/knowledge-document.entity';
+import { KnowledgeRevision } from '../../knowledge/entity/knowledge-revision.entity';
+import { KnowledgeConfigSchema } from '../../knowledge/knowledge.types';
+import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { KnowledgeEventBus } from '../../knowledge/services/knowledge-events.bus';
+import { KnowledgeReturns } from '../../knowledge/services/knowledge-returns.service';
+import { placeKeyOf } from '../../knowledge/utils/knowledge-text';
+import {
+  arrived,
+  markedDocument,
+  type TravellingDocument,
+  TravellingDocumentSchema,
+  TravellingProposalSchema,
+} from '../../knowledge/utils/knowledge-travel';
+import {
+  counted,
+  inLots,
+  type SyncAnswer,
+  type SyncedMachine,
+  SyncedPart,
+} from '../../machines/adapters/synced-part';
+import {
+  answerRows,
+  GivenRows,
+  markOf,
+  rowGivenSchema,
+  rowGoneSchema,
+  rowThereSchema,
+} from '../../machines/utils/given-rows';
+import { KNOWLEDGE_SETTINGS } from '../services/home-store';
+import { HomeStores } from '../services/home-stores.service';
+
+const SETTINGS_MARK = 'knowledge-settings-mark';
+
+const thereSchema = z.object({
+  rows: z.array(rowThereSchema(TravellingDocumentSchema)),
+  proposals: z.array(TravellingProposalSchema),
+  settings: z.string().nullable().describe('The mark of the settings there'),
+});
+type There = z.infer<typeof thereSchema>;
+
+const givenSchema = z.object({
+  settings: z
+    .object({
+      mark: z.string(),
+      knowledge: KnowledgeConfigSchema,
+      projects: z.array(z.object({ id: z.string(), name: z.string() })),
+    })
+    .nullable(),
+  rows: z.array(rowGivenSchema(TravellingDocumentSchema)),
+  gone: z.array(rowGoneSchema),
+  proposals: z.array(z.string()).describe('Proposals the Mac has by now'),
+});
+type Given = z.infer<typeof givenSchema>;
+
+/** What the machine keeps of a Mac's documents, row by row. */
+const documents = new GivenRows<TravellingDocument>('knowledge', {
+  markNow: async (id, em) => {
+    const row = await em.findOne(KnowledgeDocument, { id }, { refresh: true });
+    return row === null ? null : markedDocument(row).mark;
+  },
+  put: async (row, em) => {
+    const document = arrived(row);
+    await em.nativeDelete(KnowledgeDocument, { id: row.id });
+    // What an agent proposed since the Mac looked goes there with the next look.
+    await em.nativeDelete(KnowledgeRevision, {
+      documentId: row.id,
+      status: { $ne: 'pending' },
+    });
+    em.clear();
+    await em.insert(KnowledgeDocument, document);
+    return markedDocument(document).mark;
+  },
+  remove: async (id, em) => {
+    await em.nativeDelete(KnowledgeRevision, { documentId: id });
+    await em.nativeDelete(KnowledgeAddress, { documentId: id });
+    await em.nativeDelete(KnowledgeDocument, { id });
+  },
+});
+
+/** The knowledge base, of the whole Mac and of the projects and teams at work on the machine. */
+@Injectable()
+export class KnowledgePart extends SyncedPart<There, Given> {
+  readonly id = 'knowledge';
+  readonly title = 'Memory and knowledge';
+  readonly thereSchema = thereSchema;
+  readonly givenSchema = givenSchema;
+
+  constructor(
+    private readonly homes: HomeStores,
+    private readonly knowledge: KnowledgeService,
+    private readonly returns: KnowledgeReturns,
+    private readonly events: KnowledgeEventBus,
+  ) {
+    super();
+  }
+
+  async read(home: string): Promise<There> {
+    const store = await this.homes.open(home);
+    return store.knowledge.inOrder(async () => {
+      const em = store.fork();
+      const rows = await em.find(KnowledgeDocument, {});
+      const revisions = await em.find(
+        KnowledgeRevision,
+        {},
+        { orderBy: { createdAt: 'asc' } },
+      );
+      const reasons = new Map(
+        revisions.map(({ documentId, reason }) => [documentId, reason]),
+      );
+      const proposed = new Set(
+        rows.filter(({ status }) => status === 'proposed').map(({ id }) => id),
+      );
+      return {
+        rows: await documents.look(
+          new Map(
+            rows.map((row) => [
+              row.id,
+              markedDocument(row, reasons.get(row.id) ?? null),
+            ]),
+          ),
+          em,
+        ),
+        proposals: revisions
+          .filter(
+            ({ status, documentId }) =>
+              status === 'pending' && !proposed.has(documentId),
+          )
+          .map((revision) => ({
+            id: revision.id,
+            documentId: revision.documentId,
+            title: revision.title,
+            whenToRead: revision.whenToRead,
+            body: revision.body,
+            sourceRunId: revision.sourceRunId,
+            sourceAgentKind: revision.sourceAgentKind,
+            sourceModel: revision.sourceModel,
+            reason: revision.reason,
+          })),
+        settings: await store.fact(SETTINGS_MARK),
+      };
+    });
+  }
+
+  async take(home: string, given: Given): Promise<void> {
+    const store = await this.homes.open(home);
+    await store.knowledge.inOrder(() =>
+      store.fork().transactional(async (em) => {
+        await em.nativeDelete(KnowledgeRevision, {
+          id: { $in: given.proposals },
+        });
+        await documents.take(given.rows, given.gone, em);
+        if (given.settings !== null) {
+          const { mark, knowledge, projects } = given.settings;
+          await store.setProjects(projects, em);
+          await store.setFact(
+            KNOWLEDGE_SETTINGS,
+            JSON.stringify(knowledge),
+            em,
+          );
+          await store.setFact(SETTINGS_MARK, mark, em);
+        }
+      }),
+    );
+    if (given.settings !== null) {
+      store.knowledge.setConfig(given.settings.knowledge);
+    }
+  }
+
+  async answer(
+    there: There,
+    machine: SyncedMachine,
+  ): Promise<SyncAnswer<Given>> {
+    const places = new Set([
+      placeKeyOf({ projectId: null, teamSlug: null }),
+      ...machine.projects.map(({ id }) =>
+        placeKeyOf({ projectId: id, teamSlug: null }),
+      ),
+      ...machine.teams.map((teamSlug) =>
+        placeKeyOf({ projectId: null, teamSlug }),
+      ),
+    ]);
+    const returned = await this.returns.take(there, places, machine.name);
+    const shared = await this.returns.sharedWith(places);
+    const { rows, gone } = answerRows(there.rows, shared, returned);
+    const settings = {
+      knowledge: this.knowledge.settings,
+      projects: machine.projects.map(({ id, name }) => ({ id, name })),
+    };
+    const mark = markOf(settings);
+    const nothing: Given = {
+      settings: null,
+      rows: [],
+      gone: [],
+      proposals: [],
+    };
+    const lots = inLots(rows).map((lot, at) => ({
+      ...nothing,
+      ...(at === 0
+        ? {
+            settings: there.settings === mark ? null : { mark, ...settings },
+            gone,
+            proposals: returned.proposals,
+          }
+        : {}),
+      rows: lot,
+    }));
+    return {
+      gives: lots.filter((given) => markOf(given) !== markOf(nothing)),
+      holds: shared.size === 0 ? null : counted(shared.size, 'document'),
+      stayed: [],
+    };
+  }
+
+  onChanged(listener: () => void): () => void {
+    const listening = this.events.allChanges().subscribe(listener);
+    return () => listening.unsubscribe();
+  }
+}

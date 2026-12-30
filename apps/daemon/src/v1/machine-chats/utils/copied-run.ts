@@ -22,6 +22,7 @@ const KEPT_HERE = [
 const LEFT_THERE = [
   'cwd',
   'config_dir',
+  'home',
   'pending_question',
   'undelivered_answers',
   'pending_team_proposal',

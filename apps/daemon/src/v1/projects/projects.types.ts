@@ -5,7 +5,11 @@ import type { InterruptCause } from '../../utils/stop-cause';
 import { hasControlCharacters } from '../agents/chat.types';
 import { COMMIT_ATTRIBUTION_MODES } from '../agents/utils/commit-identity';
 import type { Run } from '../runs/entity/run.entity';
-import { AgentKindSchema, type ProjectSource } from '../runs/runs.types';
+import {
+  AgentKindSchema,
+  type ProjectSource,
+  type RunHome,
+} from '../runs/runs.types';
 import type { Task } from '../tasks/entity/task.entity';
 import {
   TaskSourceSchema,
@@ -76,6 +80,8 @@ export interface RunProjectFacts {
 /** {@link RunProjectFacts} plus the team a team run belongs to; absent for a chat. */
 export type RunPlaceFacts = RunProjectFacts & {
   teamSlug?: string | null;
+  /** Whose run it is to be, when not this Geniro's. */
+  home?: RunHome | null;
 };
 
 /** Where a document or memory entry is filed and what a run reads from: at most one of the two is set on a filed row. */

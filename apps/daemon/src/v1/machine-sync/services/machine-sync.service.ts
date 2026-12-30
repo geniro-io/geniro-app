@@ -1,0 +1,387 @@
+import { EntityManager } from '@mikro-orm/sqlite';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { librarySlugOf } from '../../agents/utils/run-kind';
+import type {
+  SyncedMachine,
+  SyncedPart,
+} from '../../machines/adapters/synced-part';
+import {
+  MachineClient,
+  MachineRefusal,
+} from '../../machines/services/machine-client.service';
+import {
+  MachineLinks,
+  type OpenLink,
+} from '../../machines/services/machine-links.service';
+import { machineLocation } from '../../machines/utils/machine-location';
+import { ProjectDao } from '../../projects/dao/project.dao';
+import { Run } from '../../runs/entity/run.entity';
+
+export const SYNCED_PARTS = Symbol('SYNCED_PARTS');
+
+/** Changes come in bursts: one look serves them. */
+const SOON_MS = 1_000;
+/** Everything is told of as it happens; this is for what was missed. */
+const LOOK_AGAIN_MS = 10 * 60_000;
+/** A chat does not wait longer for a machine that takes its time. */
+const START_WAITS_MS = 20_000;
+const REQUEST_TIMEOUT_MS = 60_000;
+
+/** Whose places a chat about to start needs there; a row of it is not written yet. */
+export interface StartingPlace {
+  projectId: string | null;
+  teamSlug: string | null;
+}
+
+/** How one line of a machine's setup stands. */
+export interface SyncLine {
+  /** The id of its first part. */
+  id: string;
+  title: string;
+  state: 'waiting' | 'working' | 'done' | 'failed';
+  /** What is there. */
+  holds: string[];
+  stayed: string[];
+  problem: string | null;
+}
+
+type PartState = Pick<SyncLine, 'state' | 'problem' | 'stayed'> & {
+  holds: string | null;
+};
+
+interface Round {
+  promise: Promise<void>;
+}
+
+interface Machine {
+  /** The connection its parts were last looked at over. */
+  session: string | null;
+  states: Map<string, PartState>;
+  starting: Set<StartingPlace>;
+  running: Round | null;
+  /** Asked for while one runs: it may have passed what changed since. */
+  next: Round | null;
+  soon: NodeJS.Timeout | null;
+}
+
+/**
+ * Keeps what the user has on this Mac in step with every machine its chats run
+ * on: memory, knowledge, MCP servers, the rules of the CLIs. It knows the
+ * order and no part by name. Nothing is remembered of a machine but how it
+ * went: what it has is asked each time.
+ */
+@Injectable()
+export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(MachineSync.name);
+  private readonly machines = new Map<string, Machine>();
+  private readonly listeners = new Set<() => void>();
+  private readonly stops: (() => void)[] = [];
+
+  constructor(
+    private readonly em: EntityManager,
+    private readonly links: MachineLinks,
+    private readonly client: MachineClient,
+    private readonly profile: ProfileIdentityService,
+    private readonly projects: ProjectDao,
+    @Inject(SYNCED_PARTS)
+    private readonly parts: readonly SyncedPart<unknown, unknown>[],
+  ) {}
+
+  onApplicationBootstrap(): void {
+    this.stops.push(
+      this.links.onChanged(() => this.linksChanged()),
+      ...this.parts.map((part) => part.onChanged(() => this.changedHere())),
+    );
+    const timer = setInterval(() => this.changedHere(), LOOK_AGAIN_MS);
+    timer.unref();
+    this.stops.push(() => clearInterval(timer));
+  }
+
+  onModuleDestroy(): void {
+    for (const stop of this.stops) {
+      stop();
+    }
+    for (const { soon } of this.machines.values()) {
+      if (soon !== null) {
+        clearTimeout(soon);
+      }
+    }
+  }
+
+  onChanged(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  isRunning(machineId: string): boolean {
+    return (this.machines.get(machineId)?.running ?? null) !== null;
+  }
+
+  linesOf(machineId: string): SyncLine[] {
+    const states = this.machines.get(machineId)?.states;
+    const lines = new Map<string, SyncLine>();
+    for (const { id, title } of this.parts) {
+      const state = states?.get(id);
+      if (state === undefined) {
+        continue;
+      }
+      const line = lines.get(title);
+      lines.set(title, {
+        id: line?.id ?? id,
+        title,
+        state: worse(line?.state, state.state),
+        holds: [
+          ...(line?.holds ?? []),
+          ...(state.holds === null ? [] : [state.holds]),
+        ],
+        stayed: [...(line?.stayed ?? []), ...state.stayed],
+        problem: line?.problem ?? state.problem,
+      });
+    }
+    return [...lines.values()];
+  }
+
+  /** Looks now, whether or not anything is known to have changed. */
+  again(machineId: string): Promise<void> {
+    const link = this.links.open(machineId);
+    return link === null ? Promise.resolve() : this.round(link);
+  }
+
+  /** Looks a moment later, once for all that is told of meanwhile. */
+  soon(machineId: string): void {
+    const machine = this.machines.get(machineId);
+    if (machine === undefined || machine.soon !== null) {
+      return;
+    }
+    machine.soon = setTimeout(() => {
+      machine.soon = null;
+      void this.again(machineId);
+    }, SOON_MS);
+    machine.soon.unref();
+  }
+
+  /**
+   * Before a chat starts there: the machine has what this Mac has now, for the
+   * places of that chat too. A machine that cannot be brought in step does not
+   * keep the chat from starting; the setup says what is wrong. The answer ends
+   * the start's own claim on the places.
+   */
+  async inStep(link: OpenLink, place: StartingPlace): Promise<() => void> {
+    const { starting } = this.machineOf(link.id);
+    starting.add(place);
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.round(link),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, START_WAITS_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    return () => starting.delete(place);
+  }
+
+  private linksChanged(): void {
+    const known = new Set(this.links.all().map(({ id }) => id));
+    for (const [id, { soon }] of this.machines) {
+      if (!known.has(id)) {
+        if (soon !== null) {
+          clearTimeout(soon);
+        }
+        this.machines.delete(id);
+      }
+    }
+    for (const id of known) {
+      const link = this.links.open(id);
+      if (link !== null && this.machineOf(id).session !== link.session) {
+        this.machineOf(id).session = link.session;
+        void this.round(link);
+      }
+    }
+  }
+
+  private changedHere(): void {
+    for (const id of this.machines.keys()) {
+      this.soon(id);
+    }
+  }
+
+  private machineOf(machineId: string): Machine {
+    const known = this.machines.get(machineId);
+    if (known !== undefined) {
+      return known;
+    }
+    const machine: Machine = {
+      session: null,
+      states: new Map(),
+      starting: new Set(),
+      running: null,
+      next: null,
+      soon: null,
+    };
+    this.machines.set(machineId, machine);
+    return machine;
+  }
+
+  /** One round that begins after this call; never rejects. */
+  private round(link: OpenLink): Promise<void> {
+    const machine = this.machineOf(link.id);
+    if (machine.running === null) {
+      const running = {
+        promise: this.look(link, machine).finally(() => {
+          machine.running = null;
+          this.announce();
+        }),
+      };
+      machine.running = running;
+      this.announce();
+      return running.promise;
+    }
+    machine.next ??= {
+      promise: machine.running.promise.then(() => {
+        machine.next = null;
+        const now = this.links.open(link.id);
+        return now === null ? undefined : this.round(now);
+      }),
+    };
+    return machine.next.promise;
+  }
+
+  private async look(link: OpenLink, machine: Machine): Promise<void> {
+    const states = machine.states;
+    for (const { id } of this.parts) {
+      if (!states.has(id)) {
+        states.set(id, NOT_YET);
+      }
+    }
+    try {
+      const home = await this.profile.ownId();
+      const about = await this.describe(link, machine);
+      for (const part of this.parts) {
+        await this.lookAt(part, link, home, about, states);
+      }
+    } catch (error) {
+      this.logger.warn(`a machine was not looked at: ${wordsOf(error)}`);
+    }
+  }
+
+  private async lookAt(
+    part: SyncedPart<unknown, unknown>,
+    link: OpenLink,
+    home: string,
+    about: SyncedMachine,
+    states: Map<string, PartState>,
+  ): Promise<void> {
+    const before = states.get(part.id) ?? NOT_YET;
+    if (before.state !== 'done') {
+      states.set(part.id, { ...before, state: 'working' });
+      this.announce();
+    }
+    const path = `/v1/machine-sync/homes/${home}/${part.id}`;
+    try {
+      const there = part.thereSchema.parse(
+        await this.client.json(link, {
+          method: 'GET',
+          path,
+          guest: false,
+          timeoutMs: REQUEST_TIMEOUT_MS,
+        }),
+      );
+      const { gives, holds, stayed } = await part.answer(there, about);
+      for (const given of gives) {
+        await this.client.json(link, {
+          method: 'PUT',
+          path,
+          body: { given },
+          guest: false,
+          timeoutMs: REQUEST_TIMEOUT_MS,
+        });
+      }
+      states.set(part.id, {
+        state: 'done',
+        holds,
+        stayed: [...stayed],
+        problem: null,
+      });
+    } catch (error) {
+      if (this.links.open(link.id) === null) {
+        states.set(part.id, { ...before, state: 'waiting' });
+        throw error;
+      }
+      this.logger.warn(`${part.id} is not in step: ${wordsOf(error)}`);
+      states.set(part.id, {
+        ...before,
+        state: 'failed',
+        problem:
+          error instanceof MachineRefusal && error.status === 404
+            ? 'Geniro on this server is older and does not take it yet.'
+            : wordsOf(error),
+      });
+    }
+    this.announce();
+  }
+
+  private async describe(
+    { id, geniroId, name }: OpenLink,
+    { starting }: Machine,
+  ): Promise<SyncedMachine> {
+    const em = this.em.fork();
+    const runs = await em.find(
+      Run,
+      { location: machineLocation(id), archivedAt: null },
+      { fields: ['projectId', 'teamId'] },
+    );
+    const places = [
+      ...runs.map(({ projectId, teamId }) => ({
+        projectId,
+        teamSlug: librarySlugOf(teamId),
+      })),
+      ...starting,
+    ];
+    const projectIds = new Set(places.map(({ projectId }) => projectId));
+    const teams = new Set(places.map(({ teamSlug }) => teamSlug));
+    return {
+      id,
+      geniroId,
+      name,
+      projects: (await this.projects.listRefs(em))
+        .filter((project) => projectIds.has(project.id))
+        .map((project) => ({ id: project.id, name: project.name }))
+        .toSorted((a, b) => a.id.localeCompare(b.id)),
+      teams: [...teams].filter((slug) => slug !== null).toSorted(),
+    };
+  }
+
+  private announce(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}
+
+const NOT_YET: PartState = {
+  state: 'waiting',
+  holds: null,
+  stayed: [],
+  problem: null,
+};
+
+const ORDER = ['done', 'waiting', 'working', 'failed'] as const;
+
+function worse(
+  a: SyncLine['state'] | undefined,
+  b: SyncLine['state'],
+): SyncLine['state'] {
+  return a === undefined || ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a;
+}
+
+function wordsOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

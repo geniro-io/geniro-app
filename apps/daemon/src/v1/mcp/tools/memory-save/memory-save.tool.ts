@@ -27,13 +27,13 @@ export class MemorySaveTool extends MemoryMcpTool {
 
   protected async answer(
     args: Record<string, unknown>,
-    { place, actor }: MemoryCallScope,
+    { memory, place, actor }: MemoryCallScope,
   ): Promise<McpToolResult> {
     const read = readMemorySaveArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const outcome = await this.memory.save(actor, read.query, place);
+    const outcome = await memory.save(actor, read.query, place);
     const { text, isError } = memorySaveResultText(outcome, memoryFence());
     return this.masked(text, isError);
   }

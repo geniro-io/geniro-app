@@ -442,6 +442,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import {
   AgentKind,
   type ItemKind,
+  type RunHome,
   type RunStatus,
   type TaskRunPlace,
 } from '../../runs/runs.types';
@@ -789,6 +790,10 @@ export interface StartTeamRunInput {
     name: string;
     agentId: string | null;
     projectInstructions: string | null;
+    /** How its members mark their commits (`Run.commitIdentity`). */
+    commitIdentity: string | null;
+    /** Whose run this is, and so whose memory, knowledge and MCP servers it works with. */
+    home: RunHome | null;
   };
 }
 
@@ -3071,20 +3076,28 @@ export class TeamExecutorService
             teamChild: effective.overlay?.child ?? null,
             chosenProjectGroupId: placement.chosenProjectGroupId,
           });
+    const home = input.given?.home ?? undefined;
     const placed = placedFacts(
-      { ...scopeFacts, teamSlug: librarySlugOf(effective.slug) },
+      {
+        ...scopeFacts,
+        teamSlug: librarySlugOf(effective.slug),
+        home,
+      },
       placement,
     );
-    const { indexIds, ...memory } = await this.memory.runSnapshot(
+    const shared = this.memory.at(home);
+    const { indexIds, ...memory } = await shared.runSnapshot(
       placed,
       input.prompt,
     );
-    const knowledge = await this.knowledge.runSnapshot(placed);
+    const knowledge = await this.knowledge.at(home).runSnapshot(placed);
     const commitIdentity =
-      (await this.commitAttribution?.snapshot(
-        placement.projectId,
-        runTeam.commitAttribution,
-      )) ?? null;
+      input.given === undefined
+        ? ((await this.commitAttribution?.snapshot(
+            placement.projectId,
+            runTeam.commitAttribution,
+          )) ?? null)
+        : input.given.commitIdentity;
     const em = this.em.fork();
     const run = await this.runDao.create(
       {
@@ -3130,6 +3143,7 @@ export class TeamExecutorService
         ...memory,
         ...knowledge,
         commitIdentity,
+        home: home === undefined ? null : JSON.stringify(home),
         taskInstructions: input.taskInstructions?.trim() || null,
         agentOptions: writeAgentOptions(input.agentOptions),
         startSha: input.startSha ?? null,
@@ -3162,7 +3176,7 @@ export class TeamExecutorService
       runId: run.id,
       createdAt: run.createdAt.toISOString(),
     });
-    await this.memory.countIndexShows(indexIds);
+    await shared.countIndexShows(indexIds);
     if (!this.registry.tryClaim(run.id)) {
       throw new ConflictException('RUN_BUSY', 'run is already executing');
     }
@@ -5087,7 +5101,7 @@ export class TeamExecutorService
     }
     if (newConversation) {
       try {
-        const text = await this.memory.briefText(runId, brief);
+        const text = await this.memory.ofRun(runId).briefText(runId, brief);
         if (text !== null) {
           parts.push(text);
         }
@@ -9980,7 +9994,7 @@ export class TeamExecutorService
         // run's copy until Electron has pushed any); an option it does not carry
         // reads as that option's declared default, never as off.
         agentOptions: this.agentOptionsLive
-          ? this.agentOptionsLive.forTurn(node.agent, agentOptions)
+          ? this.agentOptionsLive.forTurn(node.agent, agentOptions, runId)
           : agentOptions[node.agent],
         // A questionCapable AUTO member spawns in ask mode when its CLI's
         // question channel COSTS that posture (the daemon auto-approves plain

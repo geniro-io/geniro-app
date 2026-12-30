@@ -26,6 +26,7 @@ import { MemoryMarkDao } from '../dao/memory-mark.dao';
 import { MemoryReviewFindingDao } from '../dao/memory-review-finding.dao';
 import { MemoryUsageDao } from '../dao/memory-usage.dao';
 import { Memory } from '../entity/memory.entity';
+import { MemoryHandleBlock } from '../entity/memory-handle-block.entity';
 import { MemoryMark } from '../entity/memory-mark.entity';
 import { MemoryReviewFinding } from '../entity/memory-review-finding.entity';
 import { MemoryUsageBackfill } from '../entity/memory-usage-backfill.entity';
@@ -50,6 +51,7 @@ export async function memoryDb() {
       dbName: ':memory:',
       entities: [
         Memory,
+        MemoryHandleBlock,
         MemoryMark,
         MemoryUsageDay,
         MemoryUsageBackfill,

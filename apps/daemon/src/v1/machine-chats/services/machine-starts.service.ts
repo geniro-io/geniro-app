@@ -8,8 +8,14 @@ import {
   ChatService,
   type PlacedChatInput,
 } from '../../agents/services/chat.service';
+import { CommitAttributionService } from '../../agents/services/commit-attribution.service';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { RunGroupsService } from '../../agents/services/run-groups.service';
 import { librarySlugOf } from '../../agents/utils/run-kind';
+import {
+  MachineSync,
+  type StartingPlace,
+} from '../../machine-sync/services/machine-sync.service';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import {
   asHttp,
@@ -61,7 +67,8 @@ interface Start {
   freshCopy: boolean;
   mac: MacColumns;
   /** The start itself, once the machine said where the chat works. */
-  ask: (placed: PlacedChat) => MachineStart;
+  ask: (placed: PlacedChat) => Omit<MachineStart, 'home'>;
+  place: StartingPlace;
 }
 
 /** Starts chats of this Mac on the user's other machines: the machine runs them, this Mac keeps a copy. */
@@ -87,6 +94,9 @@ export class MachineStartsService implements OnModuleInit {
     private readonly overlays: TeamOverlayService,
     private readonly library: TeamStoreService,
     private readonly asked: MachineStartDao,
+    private readonly profile: ProfileIdentityService,
+    private readonly commits: CommitAttributionService,
+    private readonly sync: MachineSync,
   ) {}
 
   onModuleInit(): void {
@@ -213,6 +223,7 @@ export class MachineStartsService implements OnModuleInit {
       folder: input.cwd,
       freshCopy: false,
       mac: await this.macColumns(input, placement, {}),
+      place: { projectId: placement.projectId, teamSlug: null },
       ask: (placed) => ({
         format: MACHINE_EXCHANGE_FORMAT,
         projectInstructions: instructionsThere(placement, placed),
@@ -308,6 +319,10 @@ export class MachineStartsService implements OnModuleInit {
       groupId: _groupId,
       ...asked
     } = input;
+    const commitIdentity = await this.commits.snapshot(
+      placement.projectId,
+      team.commitAttribution,
+    );
     return this.start({
       runId: input.runId ?? randomUUID(),
       link,
@@ -318,6 +333,10 @@ export class MachineStartsService implements OnModuleInit {
         teamId: librarySlugOf(slug),
         teamChild: child,
       }),
+      place: {
+        projectId: placement.projectId,
+        teamSlug: librarySlugOf(slug),
+      },
       ask: (placed) => ({
         format: MACHINE_EXCHANGE_FORMAT,
         projectInstructions: instructionsThere(placement, placed),
@@ -328,6 +347,7 @@ export class MachineStartsService implements OnModuleInit {
           slug,
           name,
           agentId,
+          commitIdentity,
           team: travelling(
             membersInAuto === true ? everyMemberInAuto(team) : team,
           ),
@@ -395,12 +415,28 @@ export class MachineStartsService implements OnModuleInit {
 
   private async askFor(
     runId: string,
-    { link, worker, folder, freshCopy, mac, ask }: Start,
+    { link, worker, folder, freshCopy, mac, ask, place }: Start,
   ): Promise<void> {
     let reached: 'placing' | 'asking' | 'copying' = 'placing';
+    const [settled, code] = await Promise.all([
+      this.sync.inStep(link, place),
+      this.code.place(link, runId, { folder, freshCopy }).then(
+        (placed) => ({ placed }),
+        (error: unknown) => ({ error }),
+      ),
+    ]);
     try {
-      const placed = await this.code.place(link, runId, { folder, freshCopy });
-      const start = ask(placed);
+      if ('error' in code) {
+        throw code.error;
+      }
+      const { placed } = code;
+      const start = {
+        ...ask(placed),
+        home: {
+          geniroId: await this.profile.ownId(),
+          projectId: place.projectId,
+        },
+      };
       await this.asked.save({
         id: runId,
         machineId: link.id,
@@ -437,6 +473,8 @@ export class MachineStartsService implements OnModuleInit {
         setImmediate(() => void this.findUnheard());
       }
       throw error instanceof MachineRefusal ? asHttp(error) : error;
+    } finally {
+      settled();
     }
     await this.asked.forget(runId);
     this.sockets.sync();

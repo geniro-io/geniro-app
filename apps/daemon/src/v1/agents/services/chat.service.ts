@@ -35,6 +35,7 @@ import {
   type AnalysisPurpose,
   isTerminalRunStatus,
   type ItemKind,
+  type RunHome,
   type RunStatus,
   type TaskRunPlace,
 } from '../../runs/runs.types';
@@ -3222,6 +3223,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     projectId?: string | null;
     /** Sent with a chat another Geniro of the user's own starts here: used in place of this project's own instructions. */
     projectInstructions?: string | null;
+    /** Sent with it: whose chat this is, and so whose memory, knowledge and MCP servers it works with. */
+    home?: RunHome;
     /**
      * The message the client is about to send as this chat's first. Read once,
      * to list the memory entries it matches first in the run's index; never
@@ -3271,6 +3274,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       taskId: input.taskId ?? null,
       cwd,
       projectId: input.projectId,
+      home: input.home,
     };
     const placement = await this.projectScope.placeNewRun(scopeFacts);
     // Which sidebar group claims a chat opened in this folder. Resolved HERE
@@ -3302,11 +3306,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
     }
     const placed = placedFacts(scopeFacts, placement);
-    const { indexIds, ...memory } = await this.memory.runSnapshot(
+    const shared = this.memory.at(input.home);
+    const { indexIds, ...memory } = await shared.runSnapshot(
       placed,
       input.firstMessage,
     );
-    const knowledge = await this.knowledge.runSnapshot(placed);
+    const knowledge = await this.knowledge.at(input.home).runSnapshot(placed);
     const em = this.em.fork();
     const run = await this.runDao.create(
       {
@@ -3341,6 +3346,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             : input.projectInstructions,
         ...memory,
         ...knowledge,
+        home: input.home === undefined ? null : JSON.stringify(input.home),
         taskInstructions: input.taskInstructions?.trim() || null,
         editsTeamSlug: input.editsTeamSlug ?? null,
         editsProjectId: input.editsProjectId ?? null,
@@ -3390,7 +3396,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       runId: run.id,
       createdAt: run.createdAt.toISOString(),
     });
-    await this.memory.countIndexShows(indexIds);
+    await shared.countIndexShows(indexIds);
     if (input.resumeSessionId !== undefined) {
       await this.adoptSession(em, run.id, input, cwd, configDir);
       // The conversation's last turn ended in the user's terminal, so `pending`
@@ -8158,7 +8164,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const runOptions = readAgentOptions(settings.agentOptions);
       const agentOptions = settings.agentKind
         ? this.agentOptionsLive
-          ? this.agentOptionsLive.forTurn(settings.agentKind, runOptions)
+          ? this.agentOptionsLive.forTurn(settings.agentKind, runOptions, runId)
           : runOptions[settings.agentKind]
         : undefined;
 

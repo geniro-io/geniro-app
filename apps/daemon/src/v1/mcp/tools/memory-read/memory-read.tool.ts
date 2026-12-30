@@ -19,13 +19,13 @@ export class MemoryReadTool extends MemoryMcpTool {
 
   protected async answer(
     args: Record<string, unknown>,
-    { place }: MemoryCallScope,
+    { memory, place }: MemoryCallScope,
   ): Promise<McpToolResult> {
     const read = readMemoryReadArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const { entries, missing } = await this.memory.read(read.query.ids, place);
+    const { entries, missing } = await memory.read(read.query.ids, place);
     return this.masked(
       memoryReadResultText(entries, missing, memoryFence(), read.query.unread),
     );

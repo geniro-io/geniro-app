@@ -276,3 +276,22 @@ export const AgentKind = {
 
 export const AgentKindSchema = z.enum(AgentKind).meta({ id: 'AgentKind' });
 export type AgentKind = z.infer<typeof AgentKindSchema>;
+
+/**
+ * Whose chat a run is when another Geniro of the user's started it here: that
+ * Geniro and the project it has the chat in. Its memory, knowledge and MCP
+ * servers are that Geniro's, never this one's.
+ */
+export const RunHomeSchema = z.object({
+  geniroId: z.uuid(),
+  projectId: z.string().min(1).max(200).nullable(),
+});
+export type RunHome = z.infer<typeof RunHomeSchema>;
+
+/** Which store of one kind a run works with; null is this Geniro's own. */
+export interface HomeStoreLookup<T> {
+  at(home: RunHome): T;
+  ofRun(runId: string): T | null;
+  /** The run is another Geniro's, and what it shared is not here any more. */
+  isGone(runId: string): boolean;
+}

@@ -57,6 +57,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   McpOAuthCallbackController: 'callback',
   McpRegistryController:
     'list overview add edit remove approve moveServer addToProject setEnabled setCopy setSecrets copySecrets check signIn signInState cancelSignIn signOut setClient discovered matchingCopies move toGlobal setProjectDisabled',
+  MachineSyncController: 'read take erase',
   MemoriesController:
     'list create export forgetAll indexPreview reviewSummary reviewPage reviewIds forgetBatch batches restoreBatch listFindings dismissFinding merge keep unkeep index searchOnly read update',
   MemoryConfigController: 'setConfig',

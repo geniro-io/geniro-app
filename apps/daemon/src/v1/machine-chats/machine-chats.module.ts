@@ -8,6 +8,7 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
 import { MainOnlyGuard } from '../../auth/main-only.guard';
 import { AgentsModule } from '../agents/agents.module';
+import { MachineSyncModule } from '../machine-sync/machine-sync.module';
 import { MachinesModule } from '../machines/machines.module';
 import { MachineLinks } from '../machines/services/machine-links.service';
 import { ProjectsModule } from '../projects/projects.module';
@@ -26,7 +27,13 @@ import { MachineStartsService } from './services/machine-starts.service';
 
 /** Chats of this Geniro that run on another machine of the user's, and the side of that machine. */
 @Module({
-  imports: [MachinesModule, AgentsModule, TeamsModule, ProjectsModule],
+  imports: [
+    MachinesModule,
+    MachineSyncModule,
+    AgentsModule,
+    TeamsModule,
+    ProjectsModule,
+  ],
   controllers: [MachinesController, MachineExchangeController],
   providers: [
     DesktopOnlyGuard,

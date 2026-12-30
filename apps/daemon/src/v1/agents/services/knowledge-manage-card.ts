@@ -26,7 +26,9 @@ import {
 } from '../chat.types';
 import {
   type ResourceCardAdapter,
+  type ResourceCardContext,
   type ResourceCardPrepared,
+  type ResourceCardPress,
   ResourceCardService,
 } from './resource-card.service';
 
@@ -122,8 +124,14 @@ export class KnowledgeManageCard
     this.resources.register(this);
   }
 
-  async prepare(args: KnowledgeManageArgs): Promise<ResourceCardPrepared> {
-    if (!this.knowledge.enabled || !this.knowledge.agentsMayWrite) {
+  async prepare(
+    args: KnowledgeManageArgs,
+    { runId }: ResourceCardContext,
+  ): Promise<ResourceCardPrepared> {
+    if (
+      !this.knowledge.isOnFor(runId) ||
+      !this.knowledge.ofRun(runId).agentsMayWrite
+    ) {
       return refusal(
         'KNOWLEDGE_READ_ONLY',
         'the user lets agents read knowledge, not change it — tell the user what should change',
@@ -140,7 +148,8 @@ export class KnowledgeManageCard
       ...(args.version === undefined ? {} : { version: args.version }),
       ...(args.action === 'delete' ? { archiveFirst: true as const } : {}),
     };
-    const plan = await this.knowledge.planNamed(
+    const knowledge = this.knowledge.ofRun(runId);
+    const plan = await knowledge.planNamed(
       scope,
       args.documents.map(({ handle, rev, archived }) => ({
         handle: handle.trim(),
@@ -181,6 +190,7 @@ export class KnowledgeManageCard
               told: `${PRIMARY.move} ${documentsWords(acting.map(({ head }) => head))} to ${step.to}`,
             }),
         input: await this.cardOf(
+          knowledge,
           args,
           acting.map(({ head }) => head),
           new Map(
@@ -195,14 +205,18 @@ export class KnowledgeManageCard
     };
   }
 
-  async write(plan: Record<string, unknown>): Promise<HostResourceOutcome> {
+  async write(
+    plan: Record<string, unknown>,
+    { runId }: ResourceCardPress,
+  ): Promise<HostResourceOutcome> {
+    const knowledge = this.knowledge.ofRun(runId);
     const pressed = readPlan(plan);
     if (pressed === null) {
       return notSaved('the card no longer reads as a knowledge step');
     }
     const { step, pins, reach } = pressed;
     return outcomeOf(
-      await this.knowledge.manage({
+      await knowledge.manage({
         ...step,
         documents: pins.map(({ id, rev, consent }) => ({ id, rev, consent })),
         byAgent: true,
@@ -210,19 +224,20 @@ export class KnowledgeManageCard
       pressed,
       async (key) =>
         reach.includes(key)
-          ? `${await this.knowledge.placeLabel(key)} (${key})`
+          ? `${await knowledge.placeLabel(key)} (${key})`
           : key,
     );
   }
 
   private async cardOf(
+    knowledge: KnowledgeService,
     args: KnowledgeManageArgs,
     heads: readonly KnowledgeHead[],
     previews: ReadonlyMap<string, KnowledgeMovePreview>,
     seen: ReadonlySet<string>,
     alreadyDone: number,
   ): Promise<ResourceCardInput> {
-    const label: Label = (key) => this.knowledge.placeLabel(key);
+    const label: Label = (key) => knowledge.placeLabel(key);
     const first = heads[0] as KnowledgeHead;
     const single = heads.length === 1;
     const name = documentsWords(heads);

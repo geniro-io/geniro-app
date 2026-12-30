@@ -42,8 +42,8 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
     super(knowledge, gates);
   }
 
-  protected override isOffered(): boolean {
-    return this.knowledge.agentsMayWrite;
+  protected override isOffered(context: McpListContext): boolean {
+    return super.isOffered(context) && this.knowledgeOf(context).agentsMayWrite;
   }
 
   protected ownInstructions(): string {
@@ -100,7 +100,10 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
     if ('status' in turn) {
       return this.text(`Nothing saved: ${turn.reason}.`, true);
     }
-    const { actor } = await this.knowledge.callScope(runId, memberId);
+    const { actor } = await this.knowledgeOf(context).callScope(
+      runId,
+      memberId,
+    );
     const answer = await this.items.carryOut(turn, actor, read.query.item);
     return this.masked(
       knowledgeItemResultText(read.query.item, answer),
@@ -111,15 +114,21 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
   protected async answer(
     args: Record<string, unknown>,
     { place, actor, elsewhere, teamOnly }: KnowledgeCallScope,
+    context: McpCallContext,
   ): Promise<McpToolResult> {
     const read = readKnowledgeSaveArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const outcome = await this.knowledge.save(actor, read.query, place, {
-      teamOnly,
-      elsewhere: elsewhere === true,
-    });
+    const outcome = await this.knowledgeOf(context).save(
+      actor,
+      read.query,
+      place,
+      {
+        teamOnly,
+        elsewhere: elsewhere === true,
+      },
+    );
     return this.masked(
       knowledgeSaveResultText(outcome, elsewhere === true),
       outcome.kind === 'refused' ||

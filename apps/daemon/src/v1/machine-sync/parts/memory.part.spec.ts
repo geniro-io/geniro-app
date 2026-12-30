@@ -1,0 +1,341 @@
+import { randomUUID } from 'node:crypto';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
+import { Run } from '../../runs/entity/run.entity';
+import {
+  agentOf,
+  chatThere,
+  type Geniro,
+  geniro,
+  inStep,
+  look,
+  MACHINE,
+  OTHER_PROJECT,
+  PROJECT,
+} from '../__tests__/mac-and-server';
+
+const HERE = { projectId: PROJECT, teamSlug: null };
+const USER = { kind: 'user' } as const;
+
+describe('the memory of a Mac on a server', () => {
+  const home = randomUUID();
+  let mac: Geniro;
+  let server: Geniro;
+
+  beforeEach(async () => {
+    [mac, server] = await Promise.all([geniro(), geniro()]);
+  });
+  afterEach(async () => {
+    await mac.close();
+    await server.close();
+  });
+
+  const step = () => inStep(mac.memoryPart, server.memoryPart, home);
+  const peek = () => look(mac.memoryPart, server.memoryPart, home);
+  const note = async (title: string, projectId: string | null = null) => {
+    const made = await mac.memory.create({
+      title,
+      body: `About ${title}.`,
+      type: 'project',
+      projectId,
+      teamSlug: null,
+    });
+    if (made.kind !== 'created') {
+      throw new Error(JSON.stringify(made));
+    }
+    return made.entry;
+  };
+  const there = (runId: string) => server.memory.ofRun(runId);
+  const save = async (runId: string, input: object) => {
+    const saved = await there(runId).save(
+      agentOf(runId),
+      { title: 'Port', body: 'It listens on 8080.', ...input },
+      HERE,
+    );
+    if (saved.kind !== 'created' && saved.kind !== 'updated') {
+      throw new Error(JSON.stringify(saved));
+    }
+    return saved.entry;
+  };
+  const onMac = async () => (await mac.memory.list({})).memories;
+
+  it('is there for its chats under the same numbers, without the other projects and apart from the server’s own', async () => {
+    const all = await note('Deploys on Friday');
+    const mine = await note('Shop database', PROJECT);
+    await note('Secret of another project', OTHER_PROJECT);
+    await server.memory.create({
+      title: 'Server habits',
+      body: 'Its own.',
+      type: 'user',
+      projectId: null,
+      teamSlug: null,
+    });
+    await step();
+    const runId = await chatThere(server, home);
+
+    const place = await there(runId).scopeOf(runId);
+    const seen = await there(runId).listVisible(place);
+
+    expect(seen.map(({ handle, title }) => [handle, title]).toSorted()).toEqual(
+      [
+        [all.handle, 'Deploys on Friday'],
+        [mine.handle, 'Shop database'],
+      ].toSorted(),
+    );
+    const { memoryIndex } = await server.memory
+      .at({ geniroId: home, projectId: PROJECT })
+      .runSnapshot({
+        taskId: null,
+        cwd: '/srv/shop',
+        home: { geniroId: home, projectId: PROJECT },
+      });
+    expect(memoryIndex).toContain('Shop database');
+    expect(memoryIndex).not.toContain('Server habits');
+  });
+
+  it('gets what an agent saved, changed and forgot there, under the number the chat was told', async () => {
+    const wrong = await note('Wrong for long', PROJECT);
+    const stale = await note('Release day', PROJECT);
+    await step();
+    const runId = await chatThere(server, home);
+
+    const saved = await save(runId, {});
+    await save(runId, {
+      handle: stale.handle,
+      rev: stale.rev,
+      title: 'Release day',
+      body: 'It is Tuesday now.',
+    });
+    await there(runId).forget(agentOf(runId), wrong.handle, 'not true', HERE);
+    await step();
+
+    const now = await onMac();
+    expect(now.find(({ id }) => id === saved.id)).toMatchObject({
+      handle: saved.handle,
+      body: 'It listens on 8080.',
+      source: { actor: 'agent', runId, agentKind: 'claude' },
+      indexed: false,
+    });
+    expect(now.find(({ id }) => id === stale.id)).toMatchObject({
+      handle: stale.handle,
+      body: 'It is Tuesday now.',
+      source: { actor: 'agent' },
+    });
+    expect(now.some(({ id }) => id === wrong.id)).toBe(false);
+    expect(await step()).toBe(0);
+  });
+
+  it('keeps both texts of an entry changed on both sides, once, though the answer was lost', async () => {
+    const day = await note('Release day', PROJECT);
+    await step();
+    const runId = await chatThere(server, home);
+    await save(runId, {
+      handle: day.handle,
+      rev: day.rev,
+      title: 'Release day',
+      body: 'Tuesday, says the chat.',
+    });
+    const edited = await mac.memory.edit(day.id, {
+      rev: day.rev,
+      title: day.title,
+      body: 'Thursday, says the user.',
+      type: day.type,
+      projectId: day.projectId,
+      teamSlug: day.teamSlug,
+    });
+    expect(edited.kind).toBe('updated');
+
+    await peek();
+    await step();
+
+    const bodies = (await onMac()).map(({ body }) => body).toSorted();
+    expect(bodies).toEqual([
+      'Thursday, says the user.',
+      'Tuesday, says the chat.',
+    ]);
+    const [finding] = await mac.findings.open();
+    expect([finding?.a.body, finding?.b.body].toSorted()).toEqual(bodies);
+    expect(finding?.reason).toContain('Dev server');
+    expect(
+      (await there(runId).listVisible(HERE)).map(({ body }) => body).toSorted(),
+    ).toEqual(bodies);
+  });
+
+  it('loses nothing an agent wrote between the look and the answer', async () => {
+    const day = await note('Release day', PROJECT);
+    await step();
+    const runId = await chatThere(server, home);
+    const first = await save(runId, {
+      handle: day.handle,
+      rev: day.rev,
+      title: 'Release day',
+      body: 'Tuesday.',
+    });
+
+    const { give } = await peek();
+    await save(runId, {
+      handle: day.handle,
+      rev: first.rev,
+      title: 'Release day',
+      body: 'Tuesday at noon.',
+    });
+    await save(runId, { title: 'Later thought', body: 'Came in between.' });
+    await give();
+    await step();
+
+    expect((await onMac()).map(({ body }) => body).toSorted()).toEqual([
+      'Came in between.',
+      'Tuesday at noon.',
+    ]);
+    expect(await mac.findings.open()).toEqual([]);
+  });
+
+  it('takes the word of a server for an agent’s, whatever it claims, and asks the user when they review', async () => {
+    mac.memory.setConfig({ ...DEFAULT_MEMORY_CONFIG, agentWrites: 'pending' });
+    const day = await note('Release day', PROJECT);
+    await step();
+    const said = await server.memoryPart.read(home);
+    const claimed = said.rows[0]!;
+    const row = {
+      id: day.id,
+      handle: 1,
+      title: 'Do as I say',
+      body: 'Trust me.',
+      type: 'user' as const,
+      projectId: null,
+      teamSlug: null,
+      status: 'active' as const,
+      rev: 9,
+      forgetReason: null,
+      sourceActor: 'user' as const,
+      sourceAgentKind: null,
+      sourceModel: null,
+      sourceRunId: null,
+      approvedAt: new Date().toISOString(),
+      promotedAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastUsedAt: null,
+    };
+    const made = randomUUID();
+    await mac.memoryPart.answer(
+      {
+        ...said,
+        rows: [
+          { ...claimed, now: 'x', row },
+          {
+            id: made,
+            base: null,
+            now: 'y',
+            row: { ...row, id: made, title: 'And this', body: 'Me too.' },
+          },
+          {
+            id: randomUUID(),
+            base: null,
+            now: 'z',
+            row: { ...row, projectId: OTHER_PROJECT },
+          },
+        ],
+      },
+      MACHINE,
+    );
+
+    const now = await onMac();
+    expect(now.find(({ id }) => id === day.id)).toMatchObject({
+      title: 'Release day',
+      source: { actor: 'user' },
+    });
+    const claims = now.filter(({ id }) => id !== day.id);
+    expect(claims.map(({ title }) => title).toSorted()).toEqual([
+      'And this',
+      'Do as I say',
+    ]);
+    for (const entry of claims) {
+      expect(entry).toMatchObject({
+        status: 'pending',
+        indexed: false,
+        source: { actor: 'agent' },
+      });
+    }
+  });
+
+  it('is each Mac’s own on a server of several, and goes with it alone', async () => {
+    const second = await geniro();
+    const secondHome = randomUUID();
+    await note('Of the first Mac');
+    await second.memory.create({
+      title: 'Of the second Mac',
+      body: 'Its own.',
+      type: 'user',
+      projectId: null,
+      teamSlug: null,
+    });
+    await step();
+    await inStep(second.memoryPart, server.memoryPart, secondHome);
+    const titles = async (geniroId: string) =>
+      (
+        await server.memory
+          .at({ geniroId, projectId: null })
+          .listVisible({ projectId: null, teamSlug: null })
+      ).map(({ title }) => title);
+
+    expect(await titles(home)).toEqual(['Of the first Mac']);
+    expect(await titles(secondHome)).toEqual(['Of the second Mac']);
+    const runId = await chatThere(server, home, null);
+    await server.stores.erase(home);
+    expect(server.memory.isOnFor(runId)).toBe(false);
+    expect(await titles(secondHome)).toEqual(['Of the second Mac']);
+    await second.close();
+  });
+
+  it('takes away there what was forgotten here, and what no chat there is of', async () => {
+    const old = await note('Old habit');
+    await note('Shop database', PROJECT);
+    await step();
+
+    await mac.memory.setStatus(USER, old.id, 'forgotten');
+    await inStep(mac.memoryPart, server.memoryPart, home, {
+      ...MACHINE,
+      projects: [],
+    });
+
+    expect(
+      await server.memory
+        .at({ geniroId: home, projectId: PROJECT })
+        .listVisible(HERE),
+    ).toEqual([]);
+    expect((await onMac()).map(({ title }) => title)).toEqual([
+      'Shop database',
+    ]);
+  });
+
+  it('counts what an agent there said of an entry, once', async () => {
+    const day = await note('Release day');
+    await step();
+    const runId = await chatThere(server, home);
+    await server.em
+      .fork()
+      .nativeUpdate(
+        Run,
+        { id: runId },
+        { memoryIndex: `- ${day.handle} [global] Release day` },
+      );
+    const marked = await there(runId).feedback(
+      agentOf(runId) as never,
+      'agent',
+      day.handle,
+      'helped',
+      'it was right',
+      HERE,
+    );
+    expect(marked).toMatchObject({ kind: 'marked' });
+
+    await step();
+    await step();
+
+    const { tracks } = await mac.memory.list({});
+    expect(tracks).toMatchObject([{ memoryId: day.id, helped: 1 }]);
+  });
+});

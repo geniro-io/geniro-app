@@ -396,6 +396,10 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'boolean', nullable: true })
   nativeMemoryOff: boolean | null = null;
 
+  /** Whose chat this is when another Geniro of the user's started it here (`RunHome`, JSON); null for one of this Geniro's own. */
+  @Property({ type: 'text', nullable: true })
+  home: string | null = null;
+
   /**
    * How this team run's members mark their commits, resolved when it was
    * created (`CommitAttributionService.snapshot`: the project's, team's and

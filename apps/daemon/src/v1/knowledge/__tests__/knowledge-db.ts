@@ -14,6 +14,7 @@ import { MemoryMarkDao } from '../../memory/dao/memory-mark.dao';
 import { MemoryReviewFindingDao } from '../../memory/dao/memory-review-finding.dao';
 import { MemoryUsageDao } from '../../memory/dao/memory-usage.dao';
 import { Memory } from '../../memory/entity/memory.entity';
+import { MemoryHandleBlock } from '../../memory/entity/memory-handle-block.entity';
 import { MemoryService } from '../../memory/services/memory.service';
 import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { MemoryMarksService } from '../../memory/services/memory-marks.service';
@@ -49,6 +50,7 @@ export async function knowledgeDb(options: { configured?: boolean } = {}) {
         KnowledgeRevision,
         KnowledgeAddress,
         Memory,
+        MemoryHandleBlock,
         Run,
         RunGroup,
         NodeState,

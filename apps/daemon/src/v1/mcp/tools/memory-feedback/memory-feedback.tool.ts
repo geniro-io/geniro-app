@@ -22,13 +22,13 @@ export class MemoryFeedbackTool extends MemoryMcpTool {
 
   protected async answer(
     args: Record<string, unknown>,
-    { place, actor, memberId }: MemoryCallScope,
+    { memory, place, actor, memberId }: MemoryCallScope,
   ): Promise<McpToolResult> {
     const read = readMemoryFeedbackArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const outcome = await this.memory.feedback(
+    const outcome = await memory.feedback(
       actor,
       memberId,
       read.query.id,

@@ -71,6 +71,7 @@ import { registerSecret } from './v1/diagnostics/utils/redact';
 import { SinkLogger } from './v1/diagnostics/utils/sink-logger';
 import { KnowledgeTextIndexService } from './v1/knowledge/services/knowledge-text-index.service';
 import { MachineCopiesService } from './v1/machine-chats/services/machine-copies.service';
+import { HomeStores } from './v1/machine-sync/services/home-stores.service';
 import { MemoryReviewService } from './v1/memory/services/memory-review.service';
 import { MemoryTextIndexService } from './v1/memory/services/memory-text-index.service';
 import { MemoryUsageBackfillService } from './v1/memory/services/memory-usage-backfill.service';
@@ -389,6 +390,7 @@ bootstrapper.addExtension(
       // every run already in the database as this profile's.
       const profileId = await app.get(ProfileIdentityService).ownId();
       await app.get(MachineCopiesService).load();
+      await app.get(HomeStores).load();
 
       // Reconcile chat runs left `running` by a prior crash / SIGKILL. Runs HERE
       // (after the schema sync, before listen), in this explicit order. Nest's

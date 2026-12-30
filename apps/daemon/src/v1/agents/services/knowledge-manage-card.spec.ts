@@ -16,6 +16,7 @@ import { ResourceCardService } from './resource-card.service';
 const TEAM = `team:${SHARED_TEAM}`;
 const IN_A = `project:${PROJECT_A}`;
 const IN_B = `project:${PROJECT_B}`;
+const BY = { runId: 'run', memberId: 'agent' };
 const TEAM_IN_A = { projectId: PROJECT_A, teamSlug: SHARED_TEAM };
 const CHAT_IN_B = { projectId: PROJECT_B, teamSlug: null };
 
@@ -42,18 +43,22 @@ describe('KnowledgeManageCard', () => {
     return outcome.document;
   };
   const prepared = async (args: Partial<KnowledgeManageArgs>) => {
-    const answer = await card.prepare({
-      action: 'move',
-      documents: [],
-      scope: TEAM_IN_A,
-      ...args,
-    });
+    const answer = await card.prepare(
+      {
+        action: 'move',
+        documents: [],
+        scope: TEAM_IN_A,
+        ...args,
+      },
+      BY,
+    );
     if (!answer.ok) {
       throw new Error(`refused: ${answer.code} ${answer.message}`);
     }
     return answer.card;
   };
-  const write = (shown: HostResourceCard) => card.write(shown.plan);
+  const write = (shown: HostResourceCard) =>
+    card.write(shown.plan, { ...BY, requestId: 'card' });
   const shownText = (shown: HostResourceCard) => JSON.stringify(shown.input);
 
   beforeEach(async () => {
@@ -240,25 +245,34 @@ describe('KnowledgeManageCard', () => {
     await knowledge.setStatus(here.id, 'archived');
 
     expect(
-      await card.prepare({
-        action: 'archive',
-        documents: [{ handle: 'in-b' }],
-        scope: TEAM_IN_A,
-      }),
+      await card.prepare(
+        {
+          action: 'archive',
+          documents: [{ handle: 'in-b' }],
+          scope: TEAM_IN_A,
+        },
+        BY,
+      ),
     ).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(
-      await card.prepare({
-        action: 'archive',
-        documents: [{ handle: 'here', rev: 4, archived: true }],
-        scope: TEAM_IN_A,
-      }),
+      await card.prepare(
+        {
+          action: 'archive',
+          documents: [{ handle: 'here', rev: 4, archived: true }],
+          scope: TEAM_IN_A,
+        },
+        BY,
+      ),
     ).toMatchObject({ ok: false, code: 'KNOWLEDGE_STALE' });
     expect(
-      await card.prepare({
-        action: 'archive',
-        documents: [{ handle: 'here', archived: true }],
-        scope: TEAM_IN_A,
-      }),
+      await card.prepare(
+        {
+          action: 'archive',
+          documents: [{ handle: 'here', archived: true }],
+          scope: TEAM_IN_A,
+        },
+        BY,
+      ),
     ).toMatchObject({ ok: false, code: 'NOTHING_TO_DO' });
   });
 
@@ -267,11 +281,14 @@ describe('KnowledgeManageCard', () => {
     knowledge.setConfig({ enabled: true, agentWrites: 'off' });
 
     expect(
-      await card.prepare({
-        action: 'archive',
-        documents: [{ handle: 'read-only' }],
-        scope: CHAT_IN_B,
-      }),
+      await card.prepare(
+        {
+          action: 'archive',
+          documents: [{ handle: 'read-only' }],
+          scope: CHAT_IN_B,
+        },
+        BY,
+      ),
     ).toMatchObject({ ok: false, code: 'KNOWLEDGE_READ_ONLY' });
   });
 
@@ -499,12 +516,15 @@ describe('KnowledgeManageCard', () => {
     await create('guide', IN_B, 'Beta guide.');
     await create('guide', TEAM, 'Crew guide.');
 
-    const hidden = await card.prepare({
-      action: 'move',
-      documents: [{ handle: 'guide' }],
-      to: IN_B,
-      scope: { projectId: PROJECT_A, teamSlug: null },
-    });
+    const hidden = await card.prepare(
+      {
+        action: 'move',
+        documents: [{ handle: 'guide' }],
+        to: IN_B,
+        scope: { projectId: PROJECT_A, teamSlug: null },
+      },
+      BY,
+    );
     expect(hidden).toMatchObject({ ok: false, code: 'HANDLE_TAKEN' });
     expect(hidden.ok ? '' : hidden.message).not.toContain('guide-2');
     expect(hidden.ok ? '' : hidden.message).toContain(
@@ -512,12 +532,15 @@ describe('KnowledgeManageCard', () => {
     );
 
     await create('guide', IN_A, 'Alpha guide.');
-    const seen = await card.prepare({
-      action: 'move',
-      documents: [{ handle: 'guide' }],
-      to: TEAM,
-      scope: TEAM_IN_A,
-    });
+    const seen = await card.prepare(
+      {
+        action: 'move',
+        documents: [{ handle: 'guide' }],
+        to: TEAM,
+        scope: TEAM_IN_A,
+      },
+      BY,
+    );
     expect(seen).toMatchObject({ ok: false, code: 'HANDLE_TAKEN' });
     expect(seen.ok ? '' : seen.message).toMatch(
       /is taken in team `crew`.*guide-2/,

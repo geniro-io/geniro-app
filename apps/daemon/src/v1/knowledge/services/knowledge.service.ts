@@ -35,6 +35,7 @@ import type {
   RunPlaceFacts,
 } from '../../projects/projects.types';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
+import type { HomeStoreLookup, RunHome } from '../../runs/runs.types';
 import { KnowledgeDocumentDao } from '../dao/knowledge-document.dao';
 import { KnowledgeRevisionDao } from '../dao/knowledge-revision.dao';
 import { KnowledgeAddress } from '../entity/knowledge-address.entity';
@@ -121,6 +122,12 @@ import {
   knowledgeExportMarkdown,
 } from '../utils/knowledge-export';
 import { firstHeadOf } from '../utils/knowledge-outcome';
+import {
+  copyText,
+  revisionOf,
+  sourceOf,
+  stampSource,
+} from '../utils/knowledge-row';
 import {
   applyEdits,
   firstHiddenLine,
@@ -257,6 +264,7 @@ export class KnowledgeService implements OnModuleInit {
   private configured = false;
   private teamPlace: ((slug: string) => Promise<string | null>) | null = null;
   private teamTexts: KnowledgeTeamTexts | null = null;
+  private homes: HomeStoreLookup<KnowledgeService> | null = null;
   private instructionTexts: (() => string | null) | null = null;
   private writes: Promise<unknown> = Promise.resolve();
 
@@ -317,6 +325,15 @@ export class KnowledgeService implements OnModuleInit {
     return this.config.enabled && this.config.agentWrites !== 'off';
   }
 
+  get settings(): KnowledgeConfig {
+    return this.config;
+  }
+
+  /** Why this text may not be kept here, or null when it may. */
+  refusalOf(text: KnowledgeText): string | null {
+    return refuseInvalid(text)?.reason ?? null;
+  }
+
   setConfig(config: KnowledgeConfig): KnowledgeConfig {
     this.config = { ...config };
     this.configured = true;
@@ -330,6 +347,26 @@ export class KnowledgeService implements OnModuleInit {
    */
   useTeamPlace(lookup: (slug: string) => Promise<string | null>): void {
     this.teamPlace = lookup;
+  }
+
+  /** Registered where the stores of the user's other Geniros are kept. */
+  useHomes(homes: HomeStoreLookup<KnowledgeService>): void {
+    this.homes = homes;
+  }
+
+  /** The knowledge a run of `home` works with; null is a run of this Geniro's own. */
+  at(home: RunHome | null | undefined): KnowledgeService {
+    return home ? (this.homes?.at(home) ?? this) : this;
+  }
+
+  /** {@link at} for a run that is there. */
+  ofRun(runId: string): KnowledgeService {
+    return this.homes?.ofRun(runId) ?? this;
+  }
+
+  /** Whether the knowledge a run works with is there and switched on. */
+  isOnFor(runId: string): boolean {
+    return this.homes?.isGone(runId) !== true && this.ofRun(runId).enabled;
   }
 
   /** `place` with a team that is based on another put as that other one. */
@@ -1886,10 +1923,7 @@ export class KnowledgeService implements OnModuleInit {
    * Stages `row` as the last document to leave the address it stands under,
    * in the stead of an earlier one: an address has one last owner.
    */
-  private async leaveAddress(
-    row: KnowledgeDocument,
-    em: EntityManager,
-  ): Promise<void> {
+  async leaveAddress(row: KnowledgeDocument, em: EntityManager): Promise<void> {
     const { placeKey, handle } = row;
     const left =
       (await em.findOne(KnowledgeAddress, { placeKey, handle })) ??
@@ -2905,6 +2939,11 @@ export class KnowledgeService implements OnModuleInit {
     return null;
   }
 
+  /** Tells of a write made inside {@link inOrder}. */
+  announce(row: KnowledgeDocument, change: KnowledgeChange): void {
+    this.publish(row, change);
+  }
+
   private publish(row: KnowledgeDocument, change: KnowledgeChange): void {
     this.embeddings?.enqueue('knowledge', [row.id]);
     this.events.publish({
@@ -2946,6 +2985,11 @@ export class KnowledgeService implements OnModuleInit {
     em: EntityManager,
   ): Promise<KnowledgeDocumentDto> {
     return { ...(await this.toHeadDto(row, em)), body: row.body };
+  }
+
+  /** Runs `work` alone among this store's writes, as each of them runs. */
+  inOrder<T>(work: () => Promise<T>): Promise<T> {
+    return this.serialize(work);
   }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
@@ -3141,76 +3185,6 @@ function parseCursor(
   return split > 0 && Number.isFinite(updatedAt)
     ? { updatedAt, id: cursor.slice(split + 1) }
     : undefined;
-}
-
-function copyText(row: KnowledgeDocument, text: KnowledgeText): void {
-  row.title = text.title.trim();
-  row.whenToRead = text.whenToRead.trim();
-  row.body = text.body.trim();
-  row.bodyBytes = Buffer.byteLength(row.body, 'utf8');
-}
-
-/** Provenance as both rows carry it. */
-interface KnowledgeSourceColumns {
-  sourceActor: KnowledgeDocument['sourceActor'];
-  sourceRunId: string | null;
-  sourceAgentKind: KnowledgeDocument['sourceAgentKind'];
-  sourceModel: string | null;
-}
-
-function sourceOf(actor: KnowledgeActor): KnowledgeSourceColumns {
-  return !('runId' in actor)
-    ? {
-        sourceActor: actor.kind,
-        sourceRunId: null,
-        sourceAgentKind: null,
-        sourceModel: null,
-      }
-    : {
-        sourceActor: actor.kind,
-        sourceRunId: actor.runId,
-        sourceAgentKind: actor.agentKind,
-        sourceModel: actor.model,
-      };
-}
-
-function stampSource(
-  row: KnowledgeSourceColumns,
-  source: KnowledgeSourceColumns,
-): void {
-  row.sourceActor = source.sourceActor;
-  row.sourceRunId = source.sourceRunId;
-  row.sourceAgentKind = source.sourceAgentKind;
-  row.sourceModel = source.sourceModel;
-}
-
-function revisionOf(
-  base: { id: string; handle: string; rev: number; placeKey: string },
-  text: KnowledgeText,
-  actor: KnowledgeActor,
-  reason: string | null,
-  status: KnowledgeRevision['status'],
-  rev: number | null,
-  approved = false,
-): KnowledgeRevision {
-  const body = text.body.trim();
-  const revision = new KnowledgeRevision();
-  revision.documentId = base.id;
-  revision.handle = base.handle;
-  revision.baseRev = base.rev;
-  revision.placeKey = base.placeKey;
-  revision.status = status;
-  revision.rev = rev;
-  revision.title = text.title.trim();
-  revision.whenToRead = text.whenToRead.trim();
-  revision.body = body;
-  revision.bodyBytes = Buffer.byteLength(body, 'utf8');
-  revision.reason = reason;
-  revision.sourceMemberId = 'memberId' in actor ? actor.memberId : null;
-  revision.decidedAt = status === 'applied' ? new Date() : null;
-  revision.approvedAt = approved || actor.kind === 'user' ? new Date() : null;
-  Object.assign(revision, sourceOf(actor));
-  return revision;
 }
 
 function headOf(row: KnowledgeDocument): KnowledgeHead {

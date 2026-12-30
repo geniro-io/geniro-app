@@ -37,6 +37,7 @@ import {
   SHARED_TEAM,
 } from '../../knowledge/__tests__/knowledge-world';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { ownStore } from '../../machines/__tests__/own-store';
 import type { MemoryService } from '../../memory/services/memory.service';
 import { Project } from '../../projects/entity/project.entity';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -1878,8 +1879,8 @@ function setup(
     } as unknown as AnalysisReportsService,
     teamBuilders,
     opts.runWrites ?? new RunWriteQueue(),
-    (opts.memory ?? MEMORY_OFF) as unknown as MemoryService,
-    (opts.knowledge ?? KNOWLEDGE_OFF) as unknown as KnowledgeService,
+    ownStore(opts.memory ?? MEMORY_OFF) as unknown as MemoryService,
+    ownStore(opts.knowledge ?? KNOWLEDGE_OFF) as unknown as KnowledgeService,
     { ...NO_PROJECT, ...opts.projectScope } as unknown as ProjectScopeService,
     opts.holds ?? new RunHoldRegistry(),
     {

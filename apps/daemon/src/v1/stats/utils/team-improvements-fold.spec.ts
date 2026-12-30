@@ -12,7 +12,11 @@ import {
   type TeamAnalysisChat,
   type TeamImprovementsInput,
 } from './team-improvements-fold';
-import { foldOutcomes, type TeamStatsUsageRow } from './team-stats-fold';
+import {
+  foldOutcomes,
+  newestOutcomes,
+  type TeamStatsUsageRow,
+} from './team-stats-fold';
 
 /** A Wednesday; its week began on Monday, December 28. */
 const NOW = new Date(2026, 11, 30, 18);
@@ -231,6 +235,26 @@ describe('foldTeamImprovements', () => {
       expect(now.sentBack.value).toBeCloseTo(
         1 - foldOutcomes(outcomes).firstTimeShare!,
       );
+    });
+
+    it('counts a pull request two chats recorded once, with the spend of the chat that recorded it last', () => {
+      const first = outcome('first', daysAgo(3), 'changes_requested', 1);
+      const again = {
+        ...outcome('second', daysAgo(1), 'accepted'),
+        prNumber: first.prNumber,
+        prUrl: first.prUrl,
+      };
+      const { now } = fold({
+        threads: [chat('first', daysAgo(3)), chat('second', daysAgo(2))],
+        usage: [
+          spend('first', daysAgo(3), 100),
+          spend('second', daysAgo(2), 8),
+        ],
+        outcomes: newestOutcomes([first, again]),
+      });
+
+      expect(now.sentBack).toMatchObject({ part: 1, whole: 1 });
+      expect(now.cost).toMatchObject({ usd: 8, accepted: 1 });
     });
 
     it('counts a reopened stage against the week it was completed in, once however often it was reopened', () => {

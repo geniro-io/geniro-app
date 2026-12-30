@@ -153,6 +153,11 @@ export function formatPeriodDates(
   return `${full(from)} – ${full(to)}`;
 }
 
+/** A `YYYY-MM-DD` day as the instant it begins here, for what takes instants. */
+export function dayStart(day: string): string {
+  return `${day}T00:00:00`;
+}
+
 /** A per-day rate: one decimal, none when it is whole ("3.6", "2"). */
 export function formatRate(value: number): string {
   return String(Number(value.toFixed(1)));

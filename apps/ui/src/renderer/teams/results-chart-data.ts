@@ -40,6 +40,14 @@ export interface ResultSeries {
   color: string;
 }
 
+/** A part of a day's column that has a name of its own. */
+export interface ResultPart {
+  id: string;
+  label: string;
+  color: string;
+  value: number;
+}
+
 export interface ResultDay extends PlotDay {
   /** Null on a day whose replies reported none, which draws no column. */
   total: number | null;
@@ -47,18 +55,24 @@ export interface ResultDay extends PlotDay {
   totalText: string;
   /** By {@link ResultSeries} id. */
   values: Readonly<Record<string, number>>;
+  /** The day in words: every agent by name, those the column draws as Others too. */
+  parts: readonly ResultPart[];
 }
 
 export interface ResultChart {
   days: readonly ResultDay[];
   /** What the period holds something of, the bottom of a column first. */
   series: readonly ResultSeries[];
+  /** The parts the period holds, one table column each. */
+  named: readonly ResultSeries[];
   format: (value: number) => string;
   axis: (value: number) => string;
   ticks: DailyMetric['ticks'];
 }
 
-const OTHERS = 'others';
+/** Neither can be an agent's id, which holds letters, digits, - and _ only. */
+export const OTHERS = '+others';
+const UNASSIGNED = '+unassigned';
 /** Below this a rest is rounding, not somebody's part. */
 const ROUNDING = { cost: 0.005, time: 500 };
 
@@ -71,53 +85,78 @@ const usedOnly = (
 /**
  * Each day's money or time by agent: the dearest four of the team by all they
  * ever spent, so an agent keeps its colour in every period, and everything else
- * (agents no longer in the team included) as Others.
+ * (agents no longer in the team included) as Others, each still named in words.
  */
 function byAgent(
   results: TeamResultsDto,
   metric: 'cost' | 'time',
   nameOf: (memberId: string) => string | null,
-): Pick<ResultChart, 'days' | 'series'> {
+): Pick<ResultChart, 'days' | 'series' | 'named'> {
   const field = metric === 'cost' ? 'costUsd' : 'workedMs';
   const own = results.spenders
     .filter((memberId) => nameOf(memberId) !== null)
     .slice(0, MEMBER_SERIES.length);
+  const colorOf = new Map(
+    own.map((memberId, index) => [memberId, MEMBER_SERIES[index]!]),
+  );
+  const labelOf = (id: string): string =>
+    id === UNASSIGNED ? 'Unassigned' : (nameOf(id) ?? `${id} (removed)`);
+  const asSeries = (id: string): ResultSeries => ({
+    id,
+    label: labelOf(id),
+    color: colorOf.get(id) ?? OTHERS_SERIES,
+  });
   const textOf = (day: TeamResultsDay, total: number): string =>
     metric === 'cost'
       ? markEstimate(formatUsd(total), day.estimatedCostUsd)
       : formatDuration(total);
   const days = results.days.map((day): ResultDay => {
     const total = day[field] ?? (day.turns === 0 ? 0 : null);
-    const values: Record<string, number> = {};
-    let rest = total ?? 0;
-    for (const memberId of own) {
-      const value =
-        day.byMember.find((part) => part.memberId === memberId)?.[field] ?? 0;
-      values[memberId] = value;
-      rest -= value;
-    }
-    values[OTHERS] = rest > ROUNDING[metric] ? rest : 0;
+    const spent = new Map(
+      day.byMember.map((part) => [part.memberId, part[field] ?? 0]),
+    );
+    const aboveRounding = (value: number): number =>
+      value > ROUNDING[metric] ? value : 0;
+    const sumOf = (ids: Iterable<string>): number =>
+      [...ids].reduce((sum, id) => sum + (spent.get(id) ?? 0), 0);
+    spent.set(
+      UNASSIGNED,
+      aboveRounding((total ?? 0) - sumOf([...spent.keys()])),
+    );
+    const values: Record<string, number> = {
+      ...Object.fromEntries(own.map((id) => [id, spent.get(id) ?? 0])),
+      [OTHERS]: aboveRounding((total ?? 0) - sumOf(own)),
+    };
+    const rest = [...spent.keys()]
+      .filter((id) => !colorOf.has(id))
+      .sort((a, b) => spent.get(b)! - spent.get(a)!);
     return {
       date: day.day,
       label: formatDayLabel(day.day),
       total,
       totalText: total === null ? 'not measured' : textOf(day, total),
       values,
+      parts: [...own, ...rest]
+        .map((id) => ({ ...asSeries(id), value: spent.get(id) ?? 0 }))
+        .filter(({ value }) => value > 0),
     };
   });
   const series = usedOnly(
     [
-      ...own.map((memberId, index) => ({
-        id: memberId,
-        label: nameOf(memberId) ?? memberId,
-        color: MEMBER_SERIES[index]!,
-      })),
+      ...own.map(asSeries),
       { id: OTHERS, label: 'Others', color: OTHERS_SERIES },
     ],
     days,
   );
+  const inPeriod = new Set(
+    days.flatMap((day) => day.parts.map((part) => part.id)),
+  );
+  const named = [...new Set([...own, ...results.spenders, ...inPeriod])]
+    .filter((id) => inPeriod.has(id))
+    .map(asSeries);
   return {
     days,
+    named,
     series:
       own.length === 1 && series.length === 1
         ? [{ ...series[0]!, color: SINGLE_SERIES.bar }]
@@ -129,18 +168,24 @@ function byOutcome(
   results: TeamResultsDto,
   totalOf: (day: TeamResultsDay) => number,
   parts: readonly (ResultSeries & { of: (day: TeamResultsDay) => number })[],
-): Pick<ResultChart, 'days' | 'series'> {
+): Pick<ResultChart, 'days' | 'series' | 'named'> {
   const days = results.days.map((day): ResultDay => {
     const total = totalOf(day);
+    const counts = parts.map(({ of, ...part }) => ({
+      ...part,
+      value: of(day),
+    }));
     return {
       date: day.day,
       label: formatDayLabel(day.day),
       total,
       totalText: formatCount(total),
-      values: Object.fromEntries(parts.map((part) => [part.id, part.of(day)])),
+      values: Object.fromEntries(counts.map(({ id, value }) => [id, value])),
+      parts: counts.filter(({ value }) => value > 0),
     };
   });
-  return { days, series: usedOnly(parts, days) };
+  const series = usedOnly(parts, days);
+  return { days, series, named: series };
 }
 
 /** What the chart of a tile draws. */

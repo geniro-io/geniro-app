@@ -45,13 +45,31 @@ export const NO_OUTCOMES: TeamStatsDto['outcomes'] = {
 
 const NO_ENDINGS = { done: 0, partial: 0, failed: 0, abandoned: 0, none: 0 };
 
+/** The full read of a team none of whose chats was measured. */
+export const NO_STATS: TeamStatsDto = {
+  slug: 'dev-team',
+  from: '2026-12-01',
+  to: '2026-12-04',
+  runs: 0,
+  costUsd: null,
+  estimatedCostUsd: null,
+  turns: 0,
+  workedMs: null,
+  measuredWorkedMs: 0,
+  outcomes: NO_OUTCOMES,
+  days: [],
+  byMember: [],
+  metrics: NO_METRICS,
+};
+
 /** A period in which nothing happened, of a team that has worked before. */
 export const NO_RESULTS: TeamResultsDto = {
   slug: 'dev-team',
-  from: '2026-12-01T00:00:00.000Z',
-  to: '2026-12-04T12:00:00.000Z',
+  from: '2026-12-01',
+  to: '2026-12-04',
   step: 'day',
   everRan: true,
+  active: false,
   runs: 0,
   costUsd: null,
   estimatedCostUsd: null,
@@ -68,8 +86,14 @@ export const NO_RESULTS: TeamResultsDto = {
   toolCalls: 0,
   days: [],
   byMember: [],
+  scores: [],
   spenders: [],
-  countedSince: { pullRequests: null, goals: null, commits: null },
+  countedSince: {
+    pullRequests: null,
+    goals: null,
+    commits: null,
+    toolCalls: null,
+  },
 };
 
 function resultsDay(
@@ -110,7 +134,6 @@ function resultsMember(
     commits: 0,
     measuredRuns: 8,
     cleanRuns: 6,
-    score: null,
     ...over,
   };
 }
@@ -118,6 +141,7 @@ function resultsMember(
 /** Four days of a team of six agents that also had one it no longer has, and a stage it no longer has. */
 export const RESULTS: TeamResultsDto = {
   ...NO_RESULTS,
+  active: true,
   runs: 8,
   costUsd: 66,
   estimatedCostUsd: 6,
@@ -157,6 +181,7 @@ export const RESULTS: TeamResultsDto = {
       completed: 9,
       skipped: 0,
       reopened: 0,
+      reopenedShare: 0,
       avgMs: 11_880_000,
     },
     {
@@ -164,9 +189,17 @@ export const RESULTS: TeamResultsDto = {
       completed: 16,
       skipped: 2,
       reopened: 5,
+      reopenedShare: 0.25,
       avgMs: 3_840_000,
     },
-    { stageId: 'plan', completed: 20, skipped: 0, reopened: 1, avgMs: 840_000 },
+    {
+      stageId: 'plan',
+      completed: 20,
+      skipped: 0,
+      reopened: 1,
+      reopenedShare: 0.05,
+      avgMs: 840_000,
+    },
   ],
   calls: [
     {
@@ -219,11 +252,6 @@ export const RESULTS: TeamResultsDto = {
       commits: 1_318,
       measuredRuns: 536,
       cleanRuns: 320,
-      score: {
-        quality: 4,
-        filedAt: '2026-12-02T09:00:00.000Z',
-        summary: 'Careful with migrations.',
-      },
     }),
     resultsMember('grace', { costUsd: 15 }),
     resultsMember('margaret', { costUsd: 8 }),
@@ -231,10 +259,25 @@ export const RESULTS: TeamResultsDto = {
     resultsMember('ada', { costUsd: 4, measuredRuns: 0, cleanRuns: 0 }),
     resultsMember('edsger', { costUsd: 3 }),
   ],
+  scores: [
+    {
+      memberId: 'linus',
+      quality: 4,
+      filedAt: '2026-12-02T09:00:00.000Z',
+      summary: 'Careful with migrations.',
+    },
+    {
+      memberId: 'alan',
+      quality: 3,
+      filedAt: '2026-10-02T09:00:00.000Z',
+      summary: 'Good sources, thin conclusions.',
+    },
+  ],
   spenders: ['linus', 'edsger', 'grace', 'margaret', 'alan', 'ada'],
   countedSince: {
     pullRequests: null,
     goals: null,
-    commits: '2026-12-03T12:00:00.000Z',
+    commits: '2026-12-03',
+    toolCalls: null,
   },
 };

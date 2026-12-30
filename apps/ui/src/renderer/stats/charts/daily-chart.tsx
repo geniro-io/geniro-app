@@ -8,7 +8,6 @@ import {
 import { FigureBlock } from '../../components/figure-block';
 import { HelpHint } from '../../components/help-hint';
 import { SegmentedControl } from '../../components/ui/segmented-control';
-import { cn } from '../../components/ui/utils';
 import type { DayPoint } from '../chart-data';
 import {
   type DailyMetricId,
@@ -22,8 +21,7 @@ import { SERIES, SINGLE_SERIES } from './chart-theme';
 import {
   Bar,
   Column,
-  columnGap,
-  COLUMNS,
+  DayColumns,
   DayTable,
   LegendKey,
   NothingMeasured,
@@ -174,16 +172,15 @@ export function DailyChartCard({
               )}
             />
           ) : mirror ? (
-            <div
-              className={cn(COLUMNS, columnGap(days.length), 'items-stretch')}>
-              {days.map((day, index) => {
+            <DayColumns days={days} className="items-stretch">
+              {(day, index) => {
                 const top = ticks[2] ?? 1;
                 const added = ((day.linesAdded ?? 0) / top) * 50;
                 const removed = ((day.linesRemoved ?? 0) / top) * 50;
                 return (
                   <Column
-                    key={day.date}
                     day={day}
+                    label={`${day.label}: ${spec.tip(day)}`}
                     tip={
                       <Tip
                         title={day.label}
@@ -215,18 +212,18 @@ export function DailyChartCard({
                     </div>
                   </Column>
                 );
-              })}
-            </div>
+              }}
+            </DayColumns>
           ) : (
-            <div className={cn(COLUMNS, columnGap(days.length))}>
-              {days.map((day, index) => {
+            <DayColumns days={days}>
+              {(day, index) => {
                 const value = spec.valueOf(day);
                 const top = ticks[ticks.length - 1] ?? 1;
                 const height = value === null ? 0 : (value / top) * 100;
                 return (
                   <Column
-                    key={day.date}
                     day={day}
+                    label={`${day.label}: ${spec.tip(day)}`}
                     tip={
                       <Tip
                         title={day.label}
@@ -247,8 +244,8 @@ export function DailyChartCard({
                     )}
                   </Column>
                 );
-              })}
-            </div>
+              }}
+            </DayColumns>
           )}
         </Plot>
       )}
@@ -301,14 +298,14 @@ export function TokensChartCard({
           days={days}
           ticks={ticks}
           format={formatTokens}>
-          <div className={cn(COLUMNS, columnGap(days.length))}>
-            {days.map((day, index) => {
+          <DayColumns days={days}>
+            {(day, index) => {
               const input = ((day.inputTokens ?? 0) / top) * 100;
               const output = ((day.outputTokens ?? 0) / top) * 100;
               return (
                 <Column
-                  key={day.date}
                   day={day}
+                  label={`${day.label}: ${tokensTip(day)}`}
                   tip={
                     <Tip
                       title={day.label}
@@ -335,8 +332,8 @@ export function TokensChartCard({
                   )}
                 </Column>
               );
-            })}
-          </div>
+            }}
+          </DayColumns>
         </Plot>
       )}
     </FigureBlock>

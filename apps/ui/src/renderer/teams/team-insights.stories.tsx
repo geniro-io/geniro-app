@@ -69,6 +69,48 @@ export const ResultsNextPeriodLoading: Story = { args: { period: '90d' } };
 
 export const ResultsNoStages: Story = { args: { stages: [] } };
 
+const LONG_NAMES = [
+  'release-platform-compliance-project-quality-reviewer-01',
+  'release-platform-compliance-project-quality-reviewer-02',
+  'release-platform-compliance-project-quality-reviewer-03',
+  'release-platform-compliance-project-quality-reviewer-04',
+  'release-platform-compliance-project-quality-reviewer-05',
+];
+const LONG_NAMED = Object.keys(MEMBERS);
+
+export const ResultsLongNames: Story = {
+  args: {
+    memberOf: (id) => {
+      const at = LONG_NAMED.indexOf(id);
+      return at < 0 ? null : { name: LONG_NAMES[at]! };
+    },
+  },
+};
+
+/** One chat with no pull request and no goal, in a period that began before Geniro kept them. */
+export const ResultsMostlyEmpty: Story = {
+  args: {
+    read: readOf({
+      ...NO_RESULTS,
+      active: true,
+      runs: 1,
+      costUsd: 18,
+      turns: 2,
+      endings: { ...RESULTS.endings, done: 1, partial: 0, failed: 0, none: 0 },
+      days: RESULTS.days.slice(0, 2),
+      spenders: RESULTS.spenders,
+      toolCalls: 12,
+      countedSince: {
+        pullRequests: '2026-12-02',
+        goals: '2026-12-02',
+        commits: '2026-12-03',
+        toolCalls: '2026-12-03',
+      },
+    }),
+    stages: [],
+  },
+};
+
 export const ResultsNothingInPeriod: Story = {
   args: { read: readOf(NO_RESULTS) },
 };

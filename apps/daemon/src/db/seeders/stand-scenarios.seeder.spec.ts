@@ -68,6 +68,7 @@ import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { MemberCommit } from '../../v1/stats/entity/member-commit.entity';
+import { TeamRecommendation } from '../../v1/stats/entity/team-recommendation.entity';
 import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
@@ -968,6 +969,57 @@ describe('StandScenariosSeeder', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('team-analysis-runs', () => {
+    const OWN = { chatRunId: { $like: `${PREFIX}team-improvements-%` } };
+
+    it('gives the analysis team a history, a card that waits and one chat missing, and replaces only that', async () => {
+      const cardsOf = async () =>
+        (await db.em.fork().find(TeamRecommendation, OWN)).map((row) => [
+          row.chatRunId,
+          row.itemId,
+          row.outcome,
+        ]);
+      await db.em.fork().insertMany(TeamRecommendation, [
+        Object.assign(new TeamRecommendation(), {
+          slug: 'stand-analysis-team',
+          chatRunId: 'a-real-analysis',
+          chatKind: 'analysis',
+          cardSeq: 1,
+          filedAt: new Date(0),
+          itemId: 'W-1',
+          target: 'team',
+          territory: 'process',
+          kind: 'instructions',
+          location: 'lead',
+          title: 'Kept',
+          change: 'Kept',
+          rootCause: 'Kept',
+          minutesSaved: 1,
+          confidence: 1,
+          risk: 'low',
+        }),
+      ]);
+      await seed(['team-analysis-runs']);
+      const first = await cardsOf();
+      await seed(['team-analysis-runs']);
+
+      expect(await cardsOf()).toEqual(first);
+      const em = db.em.fork();
+      expect(
+        await em.count(TeamRecommendation, { chatRunId: 'a-real-analysis' }),
+      ).toBe(1);
+      const newest = `${PREFIX}team-improvements-analysis-newest`;
+      expect(
+        first.filter(([chat]) => chat === newest).map(([, , mark]) => mark),
+      ).toEqual([null, null, null]);
+      expect(
+        await em.count(Run, { analysisTeamSlug: 'stand-analysis-team' }),
+      ).toBe(new Set(first.map(([chat]) => chat)).size - 1);
+      // The chats an analysis can read stay those with a chat behind them.
+      expect(await em.count(Run, { teamId: 'stand-analysis-team' })).toBe(140);
     });
   });
 

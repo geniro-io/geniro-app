@@ -6,11 +6,14 @@ import { ControlRoom, FigureBlock } from '../components/figure-block';
 import { LoadingState } from '../components/load-state';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { cn } from '../components/ui/utils';
-import { SINGLE_SERIES } from '../stats/charts/chart-theme';
+import {
+  OTHERS_SERIES,
+  SINGLE_SERIES,
+  type TooltipRow,
+} from '../stats/charts/chart-theme';
 import {
   Column,
-  columnGap,
-  COLUMNS,
+  DayColumns,
   DayTable,
   LegendKey,
   NothingMeasured,
@@ -30,8 +33,39 @@ import {
   type ResultSeries,
 } from './results-chart-data';
 
-/** One height for every tile's chart and for its stand-in, so picking a tile moves nothing under it. */
-const BLOCK_HEIGHT = 'min-h-[309px] max-sm:min-h-[268px]';
+/**
+ * One height for every tile's chart and for its stand-in, so neither the first
+ * answer nor picking a tile moves anything under it: a legend of several lines
+ * takes its room from the plot.
+ */
+const BLOCK = 'flex min-h-[309px] flex-col max-sm:min-h-[292px]';
+
+/** A tip names this many parts of a day; the table holds the rest. */
+const TIP_PARTS = 10;
+
+function tipRows(
+  { parts }: ResultDay,
+  format: (value: number) => string,
+): TooltipRow[] {
+  const shown = parts.length > TIP_PARTS ? TIP_PARTS - 1 : parts.length;
+  const left = parts.slice(shown);
+  return [
+    ...parts.slice(0, shown).map(({ label, color, value }) => ({
+      label,
+      color,
+      value: format(value),
+    })),
+    ...(left.length === 0
+      ? []
+      : [
+          {
+            label: `${left.length} more`,
+            color: OTHERS_SERIES,
+            value: format(left.reduce((sum, { value }) => sum + value, 0)),
+          },
+        ]),
+  ];
+}
 
 /** A day's column cut into its parts. The room between them comes out of its own height, so the top still reads against the axis. */
 function Stack({
@@ -77,39 +111,45 @@ function StackedColumns({
   const top = ticks[ticks.length - 1] ?? 1;
   const { days, series, format } = chart;
   return (
-    <div className={cn(COLUMNS, columnGap(days.length))}>
-      {days.map((day, index) => (
-        <Column
-          key={day.date}
-          day={day}
-          className="justify-end"
-          tip={
-            <SideTip
-              title={`${week ? 'Week of ' : ''}${day.label} · ${day.totalText}`}
-              rows={series
-                .filter(({ id }) => (day.values[id] ?? 0) > 0)
-                .map(({ id, label, color }) => ({
-                  label,
-                  color,
-                  value: format(day.values[id] ?? 0),
-                }))}
-              index={index}
-              count={days.length}
-            />
-          }>
-          {day.total === null ? null : (
-            <Stack day={day} series={series} height={(day.total / top) * 100} />
-          )}
-        </Column>
-      ))}
-    </div>
+    <DayColumns days={days}>
+      {(day, index) => {
+        const title = `${week ? 'Week of ' : ''}${day.label} · ${day.totalText}`;
+        const rows = tipRows(day, format);
+        return (
+          <Column
+            day={day}
+            className="justify-end max-sm:static"
+            label={[
+              title,
+              ...rows.map(({ label, value }) => `${label} ${value}`),
+            ].join(', ')}
+            tip={
+              <SideTip
+                title={title}
+                rows={rows}
+                index={index}
+                count={days.length}
+              />
+            }>
+            {day.total === null ? null : (
+              <Stack
+                day={day}
+                series={series}
+                height={(day.total / top) * 100}
+              />
+            )}
+          </Column>
+        );
+      }}
+    </DayColumns>
   );
 }
 
 /**
  * The chart of the picked tile: a column per day (a week in a long period) cut
- * by agent for money and time, by how it ended for chats and pull requests.
- * Spent alone offers Total. A day nothing measured has no column.
+ * by agent for money and time, by how it ended for chats and pull requests; the
+ * tip and the table name every agent, those drawn as Others too. Spent alone
+ * offers Total. A day nothing measured has no column.
  */
 export function ResultsChart({
   results,
@@ -130,7 +170,7 @@ export function ResultsChart({
       <FigureBlock
         title={title}
         control={<ControlRoom />}
-        className={cn(BLOCK_HEIGHT, 'relative')}>
+        className={cn(BLOCK, 'relative')}>
         <LoadingState className="absolute inset-0">
           Loading results…
         </LoadingState>
@@ -138,7 +178,7 @@ export function ResultsChart({
     );
   }
   const chart = resultChartOf(metric, results, nameOf);
-  const { days, series } = chart;
+  const { days, series, named } = chart;
   const week = results.step === 'week';
   const per = week ? 'per week' : 'per day';
   const total = metric === 'cost' && pickedMode === 'total';
@@ -182,9 +222,9 @@ export function ResultsChart({
           />
         </>
       }
-      className={BLOCK_HEIGHT}>
+      className={BLOCK}>
       {ticks === null ? (
-        <NothingMeasured />
+        <NothingMeasured fill />
       ) : view === 'table' ? (
         <DayTable
           days={days}
@@ -203,12 +243,15 @@ export function ResultsChart({
                     cell: (day) =>
                       day.total === null ? NOT_MEASURED : day.totalText,
                   },
-                  ...(series.length < 2
+                  ...(named.length < 2
                     ? []
-                    : series.map(({ id, label }) => ({
+                    : named.map(({ id, label }) => ({
                         header: label,
                         cell: (day: ResultDay) =>
-                          chart.format(day.values[id] ?? 0),
+                          chart.format(
+                            day.parts.find((part) => part.id === id)?.value ??
+                              0,
+                          ),
                       }))),
                 ]
           }
@@ -229,7 +272,8 @@ export function ResultsChart({
             label={`${title} ${caption}`}
             days={days}
             ticks={ticks}
-            format={chart.axis}>
+            format={chart.axis}
+            fill>
             {total ? (
               <RunningTotal
                 values={running}

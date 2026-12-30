@@ -25,7 +25,6 @@ import {
 import { withoutStage } from '../stage-doc';
 import { StageSheet } from '../stage-sheet';
 import { addedHere, belowOf, layerOf, withLayer } from '../team-file';
-import { periodLabel } from '../team-insights';
 import {
   setsAnything,
   settingsAsleep,
@@ -241,8 +240,6 @@ export function useTeamSheet({
 
   const wholeStats =
     teamStats.data?.period === null ? teamStats.data.figures : null;
-  const periodStats =
-    teamStats.data?.period === resultsPeriod ? teamStats.data.figures : null;
   const selectedStats =
     selected === null
       ? null
@@ -307,16 +304,8 @@ export function useTeamSheet({
             memberId={selection.id}
             memberOf={memberOfTeam(open)}
             active={active}
-            row={
-              periodStats?.byMember.find(
-                (row) => row.memberId === selection.id,
-              ) ?? null
-            }
-            teamCostUsd={periodStats?.costUsd ?? null}
-            answered={periodStats !== null}
-            period={periodLabel(resultsPeriod)}
-            error={teamStats.error}
-            onRetry={teamStats.reload}
+            read={teamStats}
+            period={resultsPeriod}
             onClose={narrow ? closeSheetForPhone : () => setSelection(null)}
           />
         )}

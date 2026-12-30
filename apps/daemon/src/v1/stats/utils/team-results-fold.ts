@@ -2,9 +2,11 @@ import type {
   CallLedgerRow,
   ChatEndingsWire,
   GoalLedgerRow,
+  StageFiguresWire,
   StageLedgerRow,
   TeamResultsDayWire,
   TeamResultsMemberWire,
+  TeamResultsStageWire,
   TeamResultsWire,
   ThreadLedgerRow,
   ThreadOutcomeLedgerRow,
@@ -19,6 +21,7 @@ import {
   periodSteps,
   previousPeriod,
   type StatsPeriod,
+  usageWithin,
   withinPeriod,
 } from './stats-period';
 import {
@@ -34,6 +37,7 @@ import {
 } from './team-stats-fold';
 import { totalsByRun } from './team-versions-fold';
 import { foldPeriodMetrics, outcomeKindsOf } from './thread-metrics-fold';
+import { localDateKey } from './usage-fold';
 
 export interface TeamResultsInput
   extends
@@ -42,19 +46,19 @@ export interface TeamResultsInput
       'slug' | 'threads' | 'usage' | 'wallTurns' | 'polledKinds' | 'outcomes'
     >,
     Pick<MemberRunsInput, 'stageOwners'> {
-  /** The bounds the page asked for; none reads the whole history. */
-  asked: Partial<StatsPeriod>;
+  /** Where the period asked for begins; without it, the whole history. */
+  asked: Pick<Partial<StatsPeriod>, 'from'>;
   now: Date;
   goals: readonly GoalLedgerRow[];
   threadOutcomes: readonly ThreadOutcomeLedgerRow[];
   stages: readonly StageLedgerRow[];
   calls: readonly CallLedgerRow[];
-  /** Finished tool calls of the period, counted by the journal. */
+  /** Finished tool calls of the period, of those the journal still holds. */
   toolCalls: number;
   /** Each member's commits of the period. */
   commits: ReadonlyMap<string, number>;
-  /** Each member's newest analysis. */
-  scores: ReadonlyMap<string, NonNullable<TeamResultsMemberWire['score']>>;
+  /** Each member's newest analysis, whatever the period. */
+  scores: TeamResultsWire['scores'];
   countedSince: TeamResultsWire['countedSince'];
 }
 
@@ -67,14 +71,7 @@ export function foldTeamResults(input: TeamResultsInput): TeamResultsWire {
   const { threads, asked } = input;
   const usage = withWallTimes(input.usage, input.wallTurns);
   const floor = earliestOf(threads, usage);
-  const end =
-    asked.to === undefined || asked.to.getTime() > input.now.getTime()
-      ? input.now
-      : asked.to;
-  const period =
-    floor === null
-      ? { from: asked.from ?? end, to: end }
-      : clampedPeriod(asked.from, floor, end);
+  const period = coveredPeriod(asked, floor, input.now);
   const within = withinPeriod(period);
   const started = threads.filter((thread) => within(thread.occurredAt));
   const startedIds = new Set(started.map((thread) => thread.runId));
@@ -93,13 +90,15 @@ export function foldTeamResults(input: TeamResultsInput): TeamResultsWire {
     }),
   );
   const stats = foldTeamStats({ ...input, memberWork, period });
+  const stages = input.stages.filter((row) => within(row.occurredAt));
+  const calls = input.calls.filter((row) => within(row.occurredAt));
   const metrics = foldPeriodMetrics({
     runs: started,
     goals,
     threadOutcomes: input.threadOutcomes,
     toolCalls: [],
-    stages: input.stages.filter((row) => within(row.occurredAt)),
-    calls: input.calls.filter((row) => within(row.occurredAt)),
+    stages,
+    calls,
   });
 
   const totals = totalsByRun(usage, input.polledKinds);
@@ -112,15 +111,23 @@ export function foldTeamResults(input: TeamResultsInput): TeamResultsWire {
   const before =
     asked.from === undefined || floor === null
       ? null
-      : previousPeriod({ from: asked.from, to: end });
+      : previousPeriod({ from: asked.from, to: input.now });
 
   const { step, days, endings } = columnsOf(input, period, usage, started);
   return {
     slug: input.slug,
-    from: period.from.toISOString(),
-    to: period.to.toISOString(),
+    from: localDateKey(period.from),
+    to: localDateKey(period.to),
     step,
     everRan: threads.length > 0,
+    active:
+      started.length > 0 ||
+      usage.some(usageWithin(period)) ||
+      stats.outcomes.total > 0 ||
+      stages.length > 0 ||
+      calls.length > 0 ||
+      input.toolCalls > 0 ||
+      input.commits.size > 0,
     runs: stats.runs,
     costUsd: stats.costUsd,
     estimatedCostUsd: stats.estimatedCostUsd,
@@ -135,7 +142,7 @@ export function foldTeamResults(input: TeamResultsInput): TeamResultsWire {
     endings,
     goals: metrics.goals,
     outcomes: stats.outcomes,
-    stages: metrics.stages,
+    stages: withReopenedShare(metrics.stages, input.stages, within),
     calls: metrics.calls,
     toolCalls: input.toolCalls,
     days,
@@ -148,11 +155,70 @@ export function foldTeamResults(input: TeamResultsInput): TeamResultsWire {
       commits: member.commits,
       measuredRuns: member.work?.measuredRuns ?? 0,
       cleanRuns: member.work?.cleanRuns ?? 0,
-      score: input.scores.get(member.memberId) ?? null,
     })),
+    scores: input.scores,
     spenders: spendersOf(usage),
     countedSince: input.countedSince,
   };
+}
+
+/** What a team did from `asked` on, never before its first activity; a team with none covers what was asked. */
+export function coveredPeriod(
+  asked: Pick<Partial<StatsPeriod>, 'from'>,
+  floor: Date | null,
+  now: Date,
+): StatsPeriod {
+  return floor === null
+    ? { from: asked.from ?? now, to: now }
+    : clampedPeriod(asked.from, floor, now);
+}
+
+/** A stage completed or skipped in a chat, and whether that was undone since, whenever it was. */
+export interface StageEnd {
+  runId: string;
+  stageId: string;
+  at: Date;
+  reopened: boolean;
+}
+
+export function stageEnds(rows: readonly StageLedgerRow[]): StageEnd[] {
+  const ends: StageEnd[] = [];
+  const last = new Map<string, StageEnd>();
+  for (const row of [...rows].sort((a, b) => a.seq - b.seq)) {
+    const { runId, stageId } = row;
+    const key = `${runId}\u0000${stageId}`;
+    if (row.action === 'complete' || row.action === 'skip') {
+      const end = { runId, stageId, at: row.occurredAt, reopened: false };
+      ends.push(end);
+      last.set(key, end);
+    } else if (row.action === 'reopen') {
+      const end = last.get(key);
+      if (end !== undefined) {
+        end.reopened = true;
+        last.delete(key);
+      }
+    }
+  }
+  return ends;
+}
+
+/** Each stage's completions and skips of the period that were undone since, over all of them. */
+function withReopenedShare(
+  stages: readonly StageFiguresWire[],
+  rows: readonly StageLedgerRow[],
+  within: (at: Date) => boolean,
+): TeamResultsStageWire[] {
+  const ends = stageEnds(rows).filter((end) => within(end.at));
+  return stages.map((stage) => {
+    const own = ends.filter((end) => end.stageId === stage.stageId);
+    return {
+      ...stage,
+      reopenedShare:
+        own.length === 0
+          ? null
+          : own.filter((end) => end.reopened).length / own.length,
+    };
+  });
 }
 
 export function earliestOf(
@@ -197,7 +263,7 @@ function columnsOf(
   const { step, keys, keyOf } = periodSteps(period);
   const cells = foldTeamDays({
     threads: started,
-    usage: usage.filter((row) => within(row.occurredAt)),
+    usage: usage.filter(usageWithin(period)),
     outcomes: input.outcomes.filter((row) => within(row.occurredAt)),
     keyOf,
   });

@@ -1632,10 +1632,19 @@ export const TeamStatsMemberSchema = z
   .meta({ id: 'TeamStatsMember' });
 export type TeamStatsMemberWire = z.infer<typeof TeamStatsMemberSchema>;
 
+/** A day of a period by the calendar of the machine the daemon runs on, whatever a paired device's is. */
+const PeriodDaySchema = z
+  .string()
+  .describe('YYYY-MM-DD, the daemon’s local day');
+
 /** What one team's runs did, folded over every run the ledger holds for it — a deleted run's too. */
 export const TeamStatsWireSchema = z.object({
   slug: z.string(),
-  runs: z.number().describe('every thread row of the team'),
+  from: PeriodDaySchema.describe(
+    'the first day covered, never before the team’s first activity',
+  ),
+  to: PeriodDaySchema.describe('the last day covered'),
+  runs: z.number().describe('thread rows of the team that started in it'),
   costUsd: z.number().nullable().describe('null when no run reported a cost'),
   estimatedCostUsd: z
     .number()
@@ -1733,17 +1742,19 @@ export const TeamResultsMemberSchema = TeamStatsMemberSchema.pick({
       .describe(
         'of those, the ones where none of its work failed or was redone',
       ),
-    score: z
-      .object({
-        quality: z.number().nullable(),
-        filedAt: z.string(),
-        summary: z.string(),
-      })
-      .nullable()
-      .describe('its newest analysis, whatever the period; null with none'),
   })
   .meta({ id: 'TeamResultsMember' });
 export type TeamResultsMemberWire = z.infer<typeof TeamResultsMemberSchema>;
+
+export const TeamResultsStageSchema = StageFiguresSchema.extend({
+  reopenedShare: z
+    .number()
+    .nullable()
+    .describe(
+      'of its completions and skips of the period, the part reopened since, whenever that was; null with none',
+    ),
+}).meta({ id: 'TeamResultsStage' });
+export type TeamResultsStageWire = z.infer<typeof TeamResultsStageSchema>;
 
 const PerChatSchema = z
   .object({
@@ -1761,10 +1772,15 @@ const PerChatSchema = z
  */
 export const TeamResultsWireSchema = z.object({
   slug: z.string(),
-  from: z.string().describe('ISO-8601, never before the team’s first activity'),
-  to: z.string().describe('ISO-8601, exclusive'),
+  from: TeamStatsWireSchema.shape.from,
+  to: TeamStatsWireSchema.shape.to,
   step: z.enum(['day', 'week']).describe('what one entry of days covers'),
   everRan: z.boolean().describe('false for a team with no chat at all'),
+  active: z
+    .boolean()
+    .describe(
+      'false when nothing this reply counts happened in the period, an older chat’s work included',
+    ),
   runs: z.number().describe('chats that started in the period'),
   costUsd: TeamStatsWireSchema.shape.costUsd,
   estimatedCostUsd: TeamStatsWireSchema.shape.estimatedCostUsd,
@@ -1785,15 +1801,29 @@ export const TeamResultsWireSchema = z.object({
   endings: ChatEndingsSchema,
   goals: GoalFiguresSchema,
   outcomes: TeamStatsOutcomesSchema,
-  stages: z.array(StageFiguresSchema),
+  stages: z.array(TeamResultsStageSchema),
   calls: z
     .array(MemberCallSchema)
     .describe('one row per caller and callee, most calls first'),
-  toolCalls: z.number().describe('finished calls of every tool'),
+  toolCalls: z
+    .number()
+    .describe(
+      'finished calls of every tool still in the tool journal, which keeps them only as long as the user set',
+    ),
   days: z
     .array(TeamResultsDaySchema)
     .describe('oldest first, quiet ones included'),
   byMember: z.array(TeamResultsMemberSchema).describe('most expensive first'),
+  scores: z
+    .array(
+      z.object({
+        memberId: z.string(),
+        quality: z.number().nullable(),
+        filedAt: z.string(),
+        summary: z.string(),
+      }),
+    )
+    .describe('each member’s newest analysis, whatever the period'),
   spenders: z
     .array(z.string())
     .describe(
@@ -1801,12 +1831,13 @@ export const TeamResultsWireSchema = z.object({
     ),
   countedSince: z
     .object({
-      pullRequests: z.string().nullable(),
-      goals: z.string().nullable(),
-      commits: z.string().nullable(),
+      pullRequests: PeriodDaySchema.nullable(),
+      goals: PeriodDaySchema.nullable(),
+      commits: PeriodDaySchema.nullable(),
+      toolCalls: PeriodDaySchema.nullable(),
     })
     .describe(
-      'when this app recorded the first of each, of any team; what happened before was not counted',
+      'the first day this app holds each for, of any team; what happened before is not counted. Null with none',
     ),
 });
 // No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
@@ -1882,7 +1913,7 @@ const ChatRefSchema = z.object({
 
 export const TeamImprovementsAppliedSchema = z
   .object({
-    day: z.string().describe('YYYY-MM-DD, local'),
+    day: PeriodDaySchema,
     chats: z
       .array(ChatRefSchema)
       .describe('the analyses they came from, newest first'),
@@ -1922,7 +1953,7 @@ export const TeamImprovementsWireSchema = z.object({
   ),
   weeks: z.array(
     ImprovementMeasuresSchema.extend({
-      week: z.string().describe('YYYY-MM-DD, its first day in the period'),
+      week: PeriodDaySchema.describe('its first day in the period'),
       over: z.boolean().describe('false while the week still runs'),
     }).meta({ id: 'ImprovementWeek' }),
   ),

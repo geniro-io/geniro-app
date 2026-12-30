@@ -3,6 +3,7 @@ import type {
   RecommendationsTeamPopulation,
 } from '../../agents/chat.types';
 import { wallTurnKey } from '../../agents/dao/wall-turn.dao';
+import { pullRequestOutcomeKey } from '../../agents/utils/pull-request-ref';
 import { roundUsd } from '../../agents/utils/team-runs-fold';
 import {
   addPolledSpend,
@@ -22,7 +23,7 @@ import type {
 } from '../stats.types';
 import type { MemberWork } from './member-work-fold';
 import { isSpendWithoutTurn } from './polled-spend';
-import { type StatsPeriod, withinPeriod } from './stats-period';
+import { type StatsPeriod, usageWithin, withinPeriod } from './stats-period';
 import { totalsByRun, type UsageLedgerRow } from './team-versions-fold';
 import { localDateKey } from './usage-fold';
 
@@ -38,7 +39,7 @@ export interface TeamStatsInput {
   usage: readonly TeamStatsUsageRow[];
   /** The CLIs whose money is polled from the account (`pollsSpendFor`). */
   polledKinds: readonly string[];
-  /** The team's pull request outcomes, one per run and pull request. */
+  /** The team's pull request outcomes, one per pull request (`newestOutcomes`). */
   outcomes: readonly RunOutcomeLedgerRow[];
   /**
    * geniro's clock for turns no CLI timed, keyed by `wallTurnKey(runId, seq)` —
@@ -202,6 +203,48 @@ export function isDecided({
   );
 }
 
+/**
+ * One row per pull request, its newest: chats of one team may each have recorded
+ * a result for it. A round that sent it back in any of them stays counted.
+ */
+export function newestOutcomes(
+  outcomes: readonly RunOutcomeLedgerRow[],
+): RunOutcomeLedgerRow[] {
+  const byPullRequest = new Map<string, RunOutcomeLedgerRow[]>();
+  for (const outcome of outcomes) {
+    const key = pullRequestOutcomeKey({
+      owner: outcome.prOwner,
+      repo: outcome.prRepo,
+      number: outcome.prNumber,
+      url: outcome.prUrl,
+    });
+    byPullRequest.set(key, [...(byPullRequest.get(key) ?? []), outcome]);
+  }
+  return [...byPullRequest.values()].map((rows) => {
+    const newest = rows.reduce((last, row) =>
+      row.occurredAt.getTime() >= last.occurredAt.getTime() ? row : last,
+    );
+    const earlier = rows
+      .filter((row) => row !== newest)
+      .reduce(
+        (rounds, row) =>
+          rounds +
+          Math.max(
+            row.changesRequestedRounds ?? 0,
+            row.acceptance === 'changes_requested' ? 1 : 0,
+          ),
+        0,
+      );
+    return earlier === 0
+      ? newest
+      : {
+          ...newest,
+          changesRequestedRounds:
+            (newest.changesRequestedRounds ?? 0) + earlier,
+        };
+  });
+}
+
 /** A set of pull request outcomes counted, and how many were accepted at once. */
 export function foldOutcomes(
   outcomes: readonly RunOutcomeLedgerRow[],
@@ -253,13 +296,14 @@ export function sumRunTotals(runs: Iterable<ChatTotalsWire>): ChatTotalsWire {
 /** One team's statistics, folded over every row its runs left in the ledgers. */
 export function foldTeamStats(
   input: TeamStatsInput,
-): Omit<TeamStatsWire, 'metrics'> {
+): Omit<TeamStatsWire, 'metrics' | 'from' | 'to'> {
   const within = withinPeriod(input.period);
+  const counts = usageWithin(input.period);
   const started = input.threads.filter((row) => within(row.occurredAt));
   let measuredWorkedMs = 0;
   const measuredOf = new Map<TeamStatsUsageRow, number>();
   const usage = input.usage.flatMap((row) => {
-    if (!within(row.occurredAt)) {
+    if (!counts(row)) {
       return [];
     }
     const wall = input.wallTurns?.get(wallTurnKey(row.runId, row.seq));

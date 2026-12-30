@@ -424,6 +424,16 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
     return Number(row?.calls ?? 0);
   }
 
+  /** When the oldest tool call still in the journal finished, of any team; null while it holds none. */
+  async earliestToolCallAt(txEm?: EntityManager): Promise<Date | null> {
+    const row = await this.toolCallsIn({}, txEm)
+      .select('occurred_at')
+      .orderBy('occurred_at', 'asc')
+      .limit(1)
+      .executeTakeFirst();
+    return row === undefined ? null : new Date(Number(row.occurred_at));
+  }
+
   private toolCallsIn(scope: LedgerScope, txEm?: EntityManager) {
     let query = this.db(txEm)
       .selectFrom('tool_call_events')

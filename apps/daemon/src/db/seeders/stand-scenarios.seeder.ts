@@ -112,6 +112,7 @@ import {
   writeFinishedThread,
   writeFlaggedThread,
 } from './stand-seed-helpers';
+import { writeTeamImprovements } from './stand-team-improvements';
 import {
   RESULTS_TEAM,
   RESULTS_TEAM_ID,
@@ -367,6 +368,16 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       context.scenarios.includes('agent-authored')
     ) {
       await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
+    }
+    if (context.scenarios.includes('team-analysis-runs')) {
+      await writeTeamImprovements(em, {
+        slug: ANALYSIS_TEAM_ID,
+        team: ANALYSIS_TEAM,
+        cwd,
+        readRuns: Array.from({ length: 20 }, (_, n) =>
+          fixtureId(analysisRunId(n)),
+        ),
+      });
     }
     if (context.scenarios.includes('team-results')) {
       await writeTeamResults(em);
@@ -4585,11 +4596,15 @@ const ANALYSIS_TEAM = TeamSchema.parse({
 /** A run every hour for 140 hours, so a week's period holds more runs than any limit reads. */
 const ANALYSIS_RUN_COUNT = 140;
 
+function analysisRunId(n: number): string {
+  return `stand-analysis-run-${String(n).padStart(3, '0')}`;
+}
+
 /** Team runs spread over the last week, for the run-limit count of an analysis. */
 function writeTeamAnalysisRuns(em: EntityManager, cwd: string): void {
   for (let n = 0; n < ANALYSIS_RUN_COUNT; n += 1) {
     writeChat(em, {
-      id: `${STAND_PREFIX}analysis-run-${String(n).padStart(3, '0')}`,
+      id: analysisRunId(n),
       title: `Analysis team run ${n + 1}`,
       minutesAgo: 60 + n * 60,
       cwd,

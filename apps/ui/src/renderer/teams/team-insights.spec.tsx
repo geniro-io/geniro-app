@@ -45,6 +45,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
 });
 
 function readOf(
@@ -153,11 +154,99 @@ describe('TeamResults', () => {
 
     expect(legend()).toEqual(['Linus', 'Grace', 'Margaret', 'Alan', 'Others']);
     expect(columns()).toEqual([
-      ['linus', 'grace', 'others'],
+      ['linus', 'grace', '+others'],
       [],
       null,
-      ['linus', 'grace', 'margaret', 'alan', 'others'],
+      ['linus', 'grace', 'margaret', 'alan', '+others'],
     ]);
+  });
+
+  it('names every agent of a day in its tip and in the table, those drawn as Others too', () => {
+    const tips = (): string[] =>
+      [...container.querySelectorAll('[data-slot="daily-tip"]')].map(
+        (tip) => tip.textContent ?? '',
+      );
+    render(readOf(RESULTS));
+
+    expect(tips()[0]).toBe(
+      'Dec 1 · $18.00Linus$10.00Grace$5.00edsger (removed)$3.00',
+    );
+    expect(tips()[3]).toBe(
+      'Dec 4 · $48.00Linus$20.00Grace$10.00Margaret$8.00Alan$6.00Ada$4.00',
+    );
+    press(container.querySelector('button[aria-label="Show as a table"]'));
+    const table = container.querySelector('table[aria-label="Spent per day"]')!;
+    expect(
+      [...table.querySelectorAll('th')].map((cell) => cell.textContent),
+    ).toEqual([
+      'Day',
+      'Total',
+      'Linus',
+      'Grace',
+      'Margaret',
+      'Alan',
+      'edsger (removed)',
+      'Ada',
+    ]);
+    expect(
+      [...table.querySelectorAll('tbody tr:first-child td')].map(
+        (cell) => cell.textContent,
+      ),
+    ).toEqual([
+      'Dec 4',
+      '$48.00',
+      '$20.00',
+      '$10.00',
+      '$8.00',
+      '$6.00',
+      '$0.00',
+      '$4.00',
+    ]);
+  });
+
+  it('keeps an agent whose id is “others” apart from the rest of the team', () => {
+    render(
+      readOf({
+        ...RESULTS,
+        spenders: ['others', 'ada'],
+        days: RESULTS.days.slice(0, 1).map((day) => ({
+          ...day,
+          costUsd: 9,
+          byMember: [
+            { memberId: 'others', costUsd: 5, workedMs: 1 },
+            { memberId: 'gone', costUsd: 4, workedMs: 1 },
+          ],
+        })),
+      }),
+      { memberOf: (id) => (id === 'gone' ? null : { name: id }) },
+    );
+
+    expect(columns()).toEqual([['others', '+others']]);
+    expect(slot('daily-tip')?.textContent).toBe(
+      'Dec 1 · $9.00others$5.00gone (removed)$4.00',
+    );
+  });
+
+  it('counts the parts a tip has no room for', () => {
+    const many = Array.from({ length: 14 }, (_, index) => ({
+      memberId: `m${index}`,
+      costUsd: 1,
+      workedMs: 1,
+    }));
+    render(
+      readOf({
+        ...RESULTS,
+        spenders: many.map(({ memberId }) => memberId),
+        days: RESULTS.days
+          .slice(0, 1)
+          .map((day) => ({ ...day, costUsd: 14, byMember: many })),
+      }),
+      { memberOf: (id) => ({ name: id }) },
+    );
+
+    const lines = [...slot('daily-tip')!.querySelectorAll('li')];
+    expect(lines).toHaveLength(10);
+    expect(lines[9]!.textContent).toBe('5 more$5.00');
   });
 
   it('keeps an agent’s colour in a period where a dearer one did nothing', () => {
@@ -253,7 +342,7 @@ describe('TeamResults', () => {
       '0s',
       '0',
       '—',
-      '—',
+      '3',
     ]);
 
     press(slot('show-removed'));
@@ -270,22 +359,62 @@ describe('TeamResults', () => {
     render(readOf(RESULTS));
     expect(container.textContent).toContain('commits counted since Dec 3');
 
-    render(readOf({ ...RESULTS, from: '2026-12-03T12:00:00.000Z' }));
+    render(readOf({ ...RESULTS, from: '2026-12-03' }));
     expect(container.textContent).not.toContain('commits counted');
   });
 
   it('counts the pull requests that needed no approval, wait and were once sent back apart from the accepted ones', () => {
     render(readOf(RESULTS));
 
-    expect(outcome('Pull requests')).toBe(
-      'Pull requests1,449888 accepted477 needed no approval80 waiting4 sent back now112 were sent back at least once.',
+    expect(outcome('pull-requests')).toBe(
+      'Pull requests with a result1,449888 accepted477 needed no approval80 waiting4 sent back now112 were sent back at least once.',
     );
-    expect(outcome('Goals')).toBe(
+    expect(outcome('goals')).toBe(
       'Goals1,1901,100 reached50 open40 not reached',
     );
-    expect(outcome('Chats')).toBe(
-      'Chats85 done1 partial1 failed1 without a result',
+    expect(outcome('chats')).toBe(
+      'Chats85 done1 partial1 failed0 abandoned1 without a result',
     );
+  });
+
+  it('keeps every line of what came out whatever the counts are, and before the first answer', () => {
+    const lines = (): string[] =>
+      [...container.querySelectorAll('[data-outcome-row]')].map((line) =>
+        [
+          line.querySelectorAll('[data-slot="outcome-bar"]').length,
+          line.querySelectorAll('span[data-outcome]').length,
+        ].join(' '),
+      );
+    const notes = (): number =>
+      container.querySelectorAll('[data-slot="outcome-note"]').length;
+    render(readOf(RESULTS));
+    const full = [lines(), notes()];
+
+    render(readOf({ ...NO_RESULTS, active: true, runs: 1 }));
+    expect([lines(), notes()]).toEqual(full);
+    expect(outcome('pull-requests')).toContain('None in this period.');
+
+    render(readOf(null));
+    expect([lines(), notes()]).toEqual(full);
+  });
+
+  it('says since when pull requests and goals are counted, at zero too', () => {
+    render(
+      readOf({
+        ...NO_RESULTS,
+        active: true,
+        countedSince: {
+          ...NO_RESULTS.countedSince,
+          pullRequests: '2026-12-02',
+          goals: '2026-12-03',
+        },
+      }),
+    );
+
+    expect(outcome('pull-requests')).toContain(
+      'Pull requests with a resultsince Dec 20',
+    );
+    expect(outcome('goals')).toContain('Goalssince Dec 30');
   });
 
   it('times only the stages the team has now, in its order', () => {
@@ -297,13 +426,22 @@ describe('TeamResults', () => {
           'table[aria-label="Time per stage"] tbody tr',
         ),
       ].map((line) => line.textContent),
-    ).toEqual(['Plan14m5%', 'Build1h 4m28%']);
+    ).toEqual(['Plan14m5%', 'Build1h 4m25%']);
     expect(container.textContent).not.toContain('old');
+  });
 
-    render(readOf(RESULTS), { stages: [] });
+  it('still opens the history of stages a team has since dropped, and only then', () => {
+    const onOpen = vi.fn();
+    render(readOf(RESULTS), { stages: [], onOpen });
+
     expect(
       container.querySelector('table[aria-label="Time per stage"]'),
     ).toBeNull();
+    press(container.querySelector('[data-section-row="stage-times"]'));
+    expect(onOpen).toHaveBeenCalledWith('stage-times');
+
+    render(readOf({ ...RESULTS, stages: [] }), { stages: [] });
+    expect(row('stage-times')).toBe('');
   });
 
   it('states one figure per further page, its digits grouped', () => {
@@ -321,6 +459,43 @@ describe('TeamResults', () => {
 
     render(readOf({ ...quiet, goals: NO_METRICS.goals }));
     expect(row('calls')).toBe('Calls between agentsNot measured yet');
+  });
+
+  it('says from which day the tool log holds calls, never a zero for the days before', () => {
+    const since = { ...RESULTS.countedSince, toolCalls: '2026-12-03' };
+    render(readOf({ ...RESULTS, countedSince: since }));
+    expect(row('tools')).toBe('Tools and connections41,238 calls since Dec 3');
+
+    render(readOf({ ...RESULTS, toolCalls: 0, countedSince: since }));
+    expect(row('tools')).toBe('Tools and connectionsNone since Dec 3');
+  });
+
+  it('keeps the last period’s figures behind each “?” where a tile has no room for them', () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(700);
+    render(readOf(RESULTS));
+
+    expect(tile('Spent').textContent).toBe('Spent≈$66.00$3.18 a chat');
+    const behind = ['Spent', 'Worked', 'Pull requests'].map((name) => {
+      press(container.querySelector(`button[aria-label="About ${name}"]`));
+      return document.body.textContent ?? '';
+    });
+    expect(behind[0]).toContain('In the same time before it: $1.69 a chat.');
+    expect(behind[1]).toContain('In the same time before it: 25m a chat.');
+    expect(behind[2]).toContain('In the same time before it: 87% first time.');
+  });
+
+  it('shows the work of an older chat in a period where none started or answered', () => {
+    render(
+      readOf({
+        ...NO_RESULTS,
+        active: true,
+        toolCalls: 3,
+        stages: RESULTS.stages,
+      }),
+    );
+
+    expect(slot('empty-state')).toBeNull();
+    expect(row('tools')).toBe('Tools and connections3 calls');
   });
 
   it('holds every block’s place while the first read is on its way, never a dash', () => {
@@ -401,7 +576,7 @@ describe('ResultsReadTrouble', () => {
     expect(reload).toHaveBeenCalledOnce();
 
     expect(trouble(failed, '90d')).toBe(
-      'Could not read 90 days. These figures are for 30 days.Retry',
+      'Could not read 90 days. These figures are for 30 days, read at 10:42.Retry',
     );
   });
 

@@ -32342,7 +32342,7 @@ export interface TeamFiguresDto {
      */
     slug: string;
     /**
-     * every thread row of the team
+     * thread rows of the team that started in it
      * @type {number}
      * @memberof TeamFiguresDto
      */
@@ -33270,13 +33270,13 @@ export interface TeamResultsDto {
      */
     slug: string;
     /**
-     * ISO-8601, never before the team’s first activity
+     * the first day covered, never before the team’s first activity
      * @type {string}
      * @memberof TeamResultsDto
      */
     from: string;
     /**
-     * ISO-8601, exclusive
+     * the last day covered
      * @type {string}
      * @memberof TeamResultsDto
      */
@@ -33293,6 +33293,12 @@ export interface TeamResultsDto {
      * @memberof TeamResultsDto
      */
     everRan: boolean;
+    /**
+     * false when nothing this reply counts happened in the period, an older chat’s work included
+     * @type {boolean}
+     * @memberof TeamResultsDto
+     */
+    active: boolean;
     /**
      * chats that started in the period
      * @type {number}
@@ -33361,10 +33367,10 @@ export interface TeamResultsDto {
     outcomes: TeamStatsOutcomes;
     /**
      * 
-     * @type {Array<StageFigures>}
+     * @type {Array<TeamResultsStage>}
      * @memberof TeamResultsDto
      */
-    stages: Array<StageFigures>;
+    stages: Array<TeamResultsStage>;
     /**
      * one row per caller and callee, most calls first
      * @type {Array<MemberCall>}
@@ -33372,7 +33378,7 @@ export interface TeamResultsDto {
      */
     calls: Array<MemberCall>;
     /**
-     * finished calls of every tool
+     * finished calls of every tool still in the tool journal, which keeps them only as long as the user set
      * @type {number}
      * @memberof TeamResultsDto
      */
@@ -33389,6 +33395,12 @@ export interface TeamResultsDto {
      * @memberof TeamResultsDto
      */
     byMember: Array<TeamResultsMember>;
+    /**
+     * each member’s newest analysis, whatever the period
+     * @type {Array<TeamResultsDtoScoresInner>}
+     * @memberof TeamResultsDto
+     */
+    scores: Array<TeamResultsDtoScoresInner>;
     /**
      * every member by all it ever spent, most first: an order no period changes
      * @type {Array<string>}
@@ -33414,29 +33426,35 @@ export const TeamResultsDtoStepEnum = {
 export type TeamResultsDtoStepEnum = typeof TeamResultsDtoStepEnum[keyof typeof TeamResultsDtoStepEnum];
 
 /**
- * when this app recorded the first of each, of any team; what happened before was not counted
+ * the first day this app holds each for, of any team; what happened before is not counted. Null with none
  * @export
  * @interface TeamResultsDtoCountedSince
  */
 export interface TeamResultsDtoCountedSince {
     /**
-     * 
+     * YYYY-MM-DD, the daemon’s local day
      * @type {string}
      * @memberof TeamResultsDtoCountedSince
      */
     pullRequests: string | null;
     /**
-     * 
+     * YYYY-MM-DD, the daemon’s local day
      * @type {string}
      * @memberof TeamResultsDtoCountedSince
      */
     goals: string | null;
     /**
-     * 
+     * YYYY-MM-DD, the daemon’s local day
      * @type {string}
      * @memberof TeamResultsDtoCountedSince
      */
     commits: string | null;
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    toolCalls: string | null;
 }
 /**
  * all that the chats started in the period cost and worked, whenever they did, over the chats that reported it
@@ -33481,6 +33499,37 @@ export interface TeamResultsDtoPrevious {
      * @memberof TeamResultsDtoPrevious
      */
     firstTimeShare: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDtoScoresInner
+ */
+export interface TeamResultsDtoScoresInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    quality: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    filedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    summary: string;
 }
 /**
  * 
@@ -33536,37 +33585,49 @@ export interface TeamResultsMember {
      * @memberof TeamResultsMember
      */
     cleanRuns: number;
-    /**
-     * 
-     * @type {TeamResultsMemberScore}
-     * @memberof TeamResultsMember
-     */
-    score: TeamResultsMemberScore | null;
 }
 /**
  * 
  * @export
- * @interface TeamResultsMemberScore
+ * @interface TeamResultsStage
  */
-export interface TeamResultsMemberScore {
+export interface TeamResultsStage {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsStage
+     */
+    stageId: string;
     /**
      * 
      * @type {number}
-     * @memberof TeamResultsMemberScore
+     * @memberof TeamResultsStage
      */
-    quality: number | null;
+    completed: number;
     /**
      * 
-     * @type {string}
-     * @memberof TeamResultsMemberScore
+     * @type {number}
+     * @memberof TeamResultsStage
      */
-    filedAt: string;
+    skipped: number;
     /**
      * 
-     * @type {string}
-     * @memberof TeamResultsMemberScore
+     * @type {number}
+     * @memberof TeamResultsStage
      */
-    summary: string;
+    reopened: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    avgMs: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    reopenedShare: number | null;
 }
 /**
  * 
@@ -33673,7 +33734,19 @@ export interface TeamStatsDto {
      */
     slug: string;
     /**
-     * every thread row of the team
+     * the first day covered, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamStatsDto
+     */
+    from: string;
+    /**
+     * the last day covered
+     * @type {string}
+     * @memberof TeamStatsDto
+     */
+    to: string;
+    /**
+     * thread rows of the team that started in it
      * @type {number}
      * @memberof TeamStatsDto
      */

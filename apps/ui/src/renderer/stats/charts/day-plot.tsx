@@ -1,4 +1,5 @@
 import { Table2 } from 'lucide-react';
+import { createContext, useContext, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { type FigureColumn, FigureTable } from '../../components/figure-table';
@@ -7,11 +8,11 @@ import { Button } from '../../components/ui/button';
 import { PHONE_TOUCH_REACH_CLASS } from '../../components/ui/touch-reach';
 import { cn } from '../../components/ui/utils';
 import { useNarrowViewport } from '../../components/use-narrow-viewport';
-import { ChartTooltip, type TooltipRow } from './chart-theme';
+import { ChartTooltip, SeriesName, type TooltipRow } from './chart-theme';
 
 export const PLOT_HEIGHT = 'h-[190px] max-sm:h-[150px]';
-/** The row the columns of a plot stand in, with {@link columnGap}. */
-export const COLUMNS = 'absolute inset-0 flex items-end justify-between';
+/** The least a plot that takes the rest of its block shrinks to under a tall legend. */
+const FILLED_PLOT = 'min-h-[110px]';
 const TABLE_ROWS = 4;
 /** A table of more columns than this scrolls in itself rather than cutting their names. */
 const PLAIN_COLUMNS = 3;
@@ -36,7 +37,7 @@ function labelIndexes(count: number, most: number): number[] {
 }
 
 /** The gaps between a long period's days would alone be wider than the plot and push every column out of it. */
-export function columnGap(count: number): string {
+function columnGap(count: number): string {
   return count <= 45 ? 'gap-[2px]' : count <= 120 ? 'gap-px' : 'gap-0';
 }
 
@@ -73,7 +74,77 @@ export function Tip({
   );
 }
 
-/** A day's parts beside its column, so they never cover it. */
+/** Whether the column in it is the one Tab stops at. */
+const TabStopContext = createContext(false);
+
+const NEXT_COLUMN: Record<string, (from: number, last: number) => number> = {
+  ArrowLeft: (from) => Math.max(from - 1, 0),
+  ArrowRight: (from, last) => Math.min(from + 1, last),
+  Home: () => 0,
+  End: (_, last) => last,
+};
+
+/**
+ * The columns of a plot, one per day. Tab stops once, at the last day or the
+ * one last read; the arrows, Home and End go from day to day, each showing its tip.
+ */
+export function DayColumns<Day extends PlotDay>({
+  days,
+  className,
+  children,
+}: {
+  days: readonly Day[];
+  className?: string;
+  /** Draws one {@link Column}. */
+  children: (day: Day, index: number) => React.ReactNode;
+}): React.JSX.Element {
+  const [read, setRead] = useState<string | null>(null);
+  const last = days.length - 1;
+  const at = days.findIndex((day) => day.date === read);
+  const stop = at < 0 ? last : at;
+  return (
+    <div
+      className={cn(
+        'absolute inset-0 flex items-end justify-between',
+        columnGap(days.length),
+        className,
+      )}
+      onFocus={(event) =>
+        setRead(
+          event.target.closest<HTMLElement>('[data-day]')?.dataset.day ?? null,
+        )
+      }
+      onKeyDown={(event) => {
+        const next = NEXT_COLUMN[event.key];
+        if (
+          next === undefined ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        ) {
+          return;
+        }
+        event.preventDefault();
+        const column = event.currentTarget.children[next(stop, last)];
+        if (column instanceof HTMLElement) {
+          column.focus();
+        }
+      }}>
+      {days.map((day, index) => (
+        <TabStopContext.Provider key={day.date} value={index === stop}>
+          {children(day, index)}
+        </TabStopContext.Provider>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A day's parts beside its column, so they never cover it. A phone has no room
+ * beside every column: there they stand at the far side of the plot, which takes
+ * a {@link Column} with no position of its own (`max-sm:static`).
+ */
 export function SideTip({
   title,
   rows,
@@ -90,36 +161,44 @@ export function SideTip({
       role="tooltip"
       data-slot="daily-tip"
       className={cn(
-        'pointer-events-none absolute top-0 z-[3] hidden w-max max-w-[220px] group-hover/col:block group-focus/col:block max-sm:[&_*]:text-[13px]',
-        index < count / 2 ? 'left-full ml-[8px]' : 'right-full mr-[8px]',
+        'pointer-events-none absolute top-0 z-[3] hidden w-max max-w-[280px] group-hover/col:block group-focus/col:block max-sm:max-w-[calc(100vw-160px)] max-sm:[&_*]:text-[13px]',
+        index < count / 2
+          ? 'left-full ml-[8px] max-sm:right-0 max-sm:left-auto max-sm:ml-0'
+          : 'right-full mr-[8px] max-sm:right-auto max-sm:left-0 max-sm:mr-0',
       )}>
-      <ChartTooltip title={title} rows={rows} />
+      <ChartTooltip title={title} rows={rows} cutNames />
     </div>
   );
 }
 
 /**
- * One day's place in the plot. Its `tip` shows while the column is hovered, and
- * after a tap, which focuses it, since a phone has no hover.
+ * One day's place in the plot. Its `tip` shows while the column is hovered or
+ * focused, which a tap does too, since a phone has no hover.
  */
 export function Column({
   day,
+  label,
   tip,
   className,
   children,
 }: {
   day: PlotDay;
+  /** What the tip says, for a screen reader. */
+  label: string;
   tip: React.ReactNode;
   className?: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
+  const tabStop = useContext(TabStopContext);
   return (
     <div
       data-slot="daily-column"
       data-day={day.date}
-      tabIndex={-1}
+      role="img"
+      aria-label={label}
+      tabIndex={tabStop ? 0 : -1}
       className={cn(
-        'group/col relative flex h-full max-w-[24px] min-w-0 flex-1 flex-col outline-none',
+        'group/col relative flex h-full max-w-[24px] min-w-0 flex-1 flex-col rounded-[2px] focus-outline',
         className,
       )}>
       {children}
@@ -173,6 +252,7 @@ export function Plot({
   ticks,
   format,
   mirror = false,
+  fill = false,
   children,
 }: {
   label: string;
@@ -180,6 +260,8 @@ export function Plot({
   ticks: readonly number[];
   format: (value: number) => string;
   mirror?: boolean;
+  /** Takes the height its block has left instead of its own. */
+  fill?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const low = ticks[0] ?? 0;
@@ -189,6 +271,7 @@ export function Plot({
   const labelled = new Set(
     labelIndexes(days.length, phone ? PHONE_X_LABELS : X_LABELS),
   );
+  const height = fill ? FILLED_PLOT : PLOT_HEIGHT;
   const labelOf = (tick: number): string =>
     !mirror || tick === 0
       ? format(tick)
@@ -196,8 +279,12 @@ export function Plot({
         ? `+${format(tick)}`
         : `−${format(-tick)}`;
   return (
-    <div className="grid grid-cols-[40px_minmax(0,1fr)] gap-x-[8px] max-sm:grid-cols-[44px_minmax(0,1fr)]">
-      <div className={cn('relative', PLOT_HEIGHT)} aria-hidden="true">
+    <div
+      className={cn(
+        'grid grid-cols-[40px_minmax(0,1fr)] gap-x-[8px] max-sm:grid-cols-[44px_minmax(0,1fr)]',
+        fill && 'flex-1 grid-rows-[minmax(0,1fr)_auto]',
+      )}>
+      <div className={cn('relative', height)} aria-hidden="true">
         {ticks.map((tick) => (
           <span
             key={tick}
@@ -208,13 +295,9 @@ export function Plot({
         ))}
       </div>
       <div
-        role="img"
+        role="group"
         aria-label={label}
-        className={cn(
-          'relative',
-          PLOT_HEIGHT,
-          !mirror && 'border-b border-border',
-        )}>
+        className={cn('relative', height, !mirror && 'border-b border-border')}>
         {ticks.map((tick) =>
           !mirror && tick === low ? null : (
             <i
@@ -262,11 +345,15 @@ export function Plot({
 }
 
 /** In place of a plot no day of which was measured, at the plot's height. */
-export function NothingMeasured(): React.JSX.Element {
+export function NothingMeasured({
+  fill = false,
+}: {
+  fill?: boolean;
+}): React.JSX.Element {
   return (
     <EmptyState
       data-slot="daily-chart-empty"
-      className={cn('h-auto', PLOT_HEIGHT)}>
+      className={cn('h-auto', fill ? 'flex-1' : PLOT_HEIGHT)}>
       Nothing measured in this period.
     </EmptyState>
   );
@@ -416,7 +503,7 @@ export function DayTable<Day extends PlotDay>({
               ? `minmax(64px,1fr) repeat(${columns.length}, 112px)`
               : `minmax(0,1fr) repeat(${columns.length}, 80px)`
           }
-          {...(wide ? { className: 'min-w-max' } : {})}
+          {...(wide ? { className: 'min-w-max', wrapHeaders: true } : {})}
           columns={cells}
           rows={shown}
           rowKey={(day) => day.date}
@@ -448,13 +535,15 @@ export function LegendKey({
   color: string;
 }): React.JSX.Element {
   return (
-    <li className="flex items-center gap-[6px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+    <li className="flex max-w-[240px] min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground max-sm:max-w-[calc(50%-7px)] max-sm:text-[13px]">
       <span
         aria-hidden="true"
         style={{ backgroundColor: color }}
-        className="block size-[10px] rounded-[2px]"
+        className="block size-[10px] shrink-0 rounded-[2px]"
       />
-      {label}
+      <span className="min-w-0">
+        <SeriesName text={label} />
+      </span>
     </li>
   );
 }

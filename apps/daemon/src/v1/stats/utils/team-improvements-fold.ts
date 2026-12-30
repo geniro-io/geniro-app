@@ -13,14 +13,18 @@ import type {
   ThreadLedgerRow,
 } from '../stats.types';
 import {
-  clampedPeriod,
   periodSteps,
   previousPeriod,
   type StatsPeriod,
   withinPeriod,
 } from './stats-period';
 import { recommendationStatusOf } from './team-history-fold';
-import { earliestOf } from './team-results-fold';
+import {
+  coveredPeriod,
+  earliestOf,
+  type StageEnd,
+  stageEnds,
+} from './team-results-fold';
 import {
   foldOutcomes,
   isDecided,
@@ -46,8 +50,8 @@ export interface TeamAnalysisChat {
 export interface TeamImprovementsInput {
   slug: string;
   base: TeamImprovementsWire['base'];
-  /** The bounds the page asked for; none reads the whole history. */
-  asked: Partial<StatsPeriod>;
+  /** Where the period asked for begins; without it, the whole history. */
+  asked: Pick<Partial<StatsPeriod>, 'from'>;
   now: Date;
   /** Every chat of the team, a deleted one's row included. */
   threads: readonly ThreadLedgerRow[];
@@ -61,12 +65,6 @@ export interface TeamImprovementsInput {
   recommendations: readonly TeamRecommendationRow[];
   /** The analyses of that team that still exist, newest first. */
   analyses: readonly TeamAnalysisChat[];
-}
-
-interface StageEnd {
-  runId: string;
-  at: Date;
-  reopened: boolean;
 }
 
 interface AcceptedChat {
@@ -90,18 +88,11 @@ export function foldTeamImprovements(
 ): TeamImprovementsWire {
   const { threads, asked, now } = input;
   const floor = earliestOf(threads, input.usage);
-  const end =
-    asked.to === undefined || asked.to.getTime() > now.getTime()
-      ? now
-      : asked.to;
-  const period =
-    floor === null
-      ? { from: asked.from ?? end, to: end }
-      : clampedPeriod(asked.from, floor, end);
+  const period = coveredPeriod(asked, floor, now);
   const before =
     asked.from === undefined || floor === null
       ? null
-      : previousPeriod({ from: asked.from, to: end });
+      : previousPeriod({ from: asked.from, to: now });
 
   const ends = stageEnds(input.stages);
   const accepted = acceptedChats(
@@ -148,8 +139,8 @@ export function foldTeamImprovements(
   return {
     slug: input.slug,
     base: input.base,
-    from: period.from.toISOString(),
-    to: period.to.toISOString(),
+    from: localDateKey(period.from),
+    to: localDateKey(period.to),
     everRan: threads.length > 0,
     now: measuresOf(factsOf(withinPeriod(period)), FEW),
     previous:
@@ -275,27 +266,6 @@ function acceptedChats(
     });
   }
   return chats;
-}
-
-/** Every completion and skip of a stage, and whether it was undone since, whenever that was. */
-export function stageEnds(rows: readonly StageLedgerRow[]): StageEnd[] {
-  const ends: StageEnd[] = [];
-  const last = new Map<string, StageEnd>();
-  for (const row of [...rows].sort((a, b) => a.seq - b.seq)) {
-    const key = JSON.stringify([row.runId, row.stageId]);
-    if (row.action === 'complete' || row.action === 'skip') {
-      const end = { runId: row.runId, at: row.occurredAt, reopened: false };
-      ends.push(end);
-      last.set(key, end);
-    } else if (row.action === 'reopen') {
-      const end = last.get(key);
-      if (end !== undefined) {
-        end.reopened = true;
-        last.delete(key);
-      }
-    }
-  }
-  return ends;
 }
 
 const cardKeyOf = (row: TeamRecommendationRow): string =>

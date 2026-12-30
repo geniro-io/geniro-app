@@ -78,7 +78,7 @@ function Sparkline({
 }
 
 const heroTileVariants = cva(
-  'relative flex min-h-[92px] min-w-0 flex-col rounded-card px-[14px] py-[12px] text-left max-sm:min-h-[98px]',
+  'relative flex min-h-[94px] min-w-0 flex-col rounded-card px-[14px] py-[12px] text-left max-sm:min-h-[98px]',
   {
     variants: {
       selected: {
@@ -189,7 +189,7 @@ export function KpiTile({
         {unmeasured && reason !== null ? (
           <span
             data-slot="kpi-reason"
-            className="type-meta mt-[4px] text-hint max-sm:text-[13px]">
+            className="type-meta mt-[2px] text-hint max-sm:text-[13px]">
             {reason}
           </span>
         ) : footer === undefined ? (

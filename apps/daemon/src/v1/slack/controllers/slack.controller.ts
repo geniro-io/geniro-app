@@ -61,7 +61,7 @@ export class SlackController {
   @ApiOperation({ operationId: 'startSlackSetup' })
   @ZodResponse({ status: 200, type: SlackStatusDto })
   async startSetup(): Promise<SlackStatus> {
-    this.company.assertIdle();
+    this.company.giveWay();
     await this.setup.start();
     return this.status();
   }

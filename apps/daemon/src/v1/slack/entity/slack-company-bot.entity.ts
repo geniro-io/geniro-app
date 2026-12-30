@@ -41,6 +41,10 @@ export class SlackCompanyBot extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   botName: string | null = null;
 
+  /** The bot the connection still names, where that one was deleted in Slack and this app is made in its place. */
+  @Property({ type: 'string', nullable: true })
+  replaces: string | null = null;
+
   /** An admin was asked to approve it and has not answered. */
   @Property({ type: 'boolean' })
   asked = false;

@@ -1,4 +1,8 @@
 import type {
+  ImprovementMeasures,
+  ImprovementWeek,
+  TeamImprovementsApplied,
+  TeamImprovementsDto,
   TeamResultsDay,
   TeamResultsDto,
   TeamResultsMember,
@@ -280,4 +284,214 @@ export const RESULTS: TeamResultsDto = {
     commits: '2026-12-03',
     toolCalls: null,
   },
+};
+
+/** Four measures from what each counts; the money is dollars over accepted pull requests. */
+export function measuresOf(
+  {
+    sentBack,
+    reopened,
+    cost,
+    proven = [0, 0],
+  }: {
+    sentBack: [part: number, whole: number];
+    reopened: [part: number, whole: number];
+    cost: [usd: number, accepted: number];
+    proven?: [part: number, whole: number];
+  },
+  least = 10,
+): ImprovementMeasures {
+  const share = ([part, whole]: [number, number]) => ({
+    part,
+    whole,
+    value: whole === 0 ? null : part / whole,
+    few: whole < least,
+  });
+  const [usd, accepted] = cost;
+  return {
+    sentBack: share(sentBack),
+    reopened: share(reopened),
+    cost: {
+      usd,
+      accepted,
+      value: accepted === 0 ? null : usd / accepted,
+      estimated: false,
+      few: accepted < least,
+    },
+    proven: share(proven),
+  };
+}
+
+const IMPROVEMENT_WEEKS: ImprovementWeek[] = [
+  ['2026-10-05', 3, 12, 3.1],
+  ['2026-10-12', 4, 13, 3.4],
+  ['2026-10-19', 3, 12, 3.2],
+  ['2026-10-26', 2, 11, 3.3],
+  ['2026-11-02', 3, 13, 3.4],
+  ['2026-11-09', 2, 12, 3.2],
+  ['2026-11-16', 2, 14, 3.6],
+  ['2026-11-23', 2, 16, 3.8],
+  ['2026-11-30', 3, 15, 3.7],
+  ['2026-12-07', 1, 13, 3.9],
+  ['2026-12-14', 1, 14, 4.4],
+  ['2026-12-21', 2, 12, 4.2],
+  ['2026-12-28', 1, 4, 4.1],
+].map(([week, back, decided, price], index, all) => ({
+  week: week as string,
+  over: index < all.length - 1,
+  ...measuresOf(
+    {
+      sentBack: [back as number, decided as number],
+      reopened: [5 + (index % 4), 40],
+      cost: [
+        (price as number) * ((decided as number) - 1),
+        (decided as number) - 1,
+      ],
+    },
+    5,
+  ),
+}));
+
+export const APPLIED: TeamImprovementsApplied[] = [
+  {
+    day: '2026-12-12',
+    chats: [{ runId: 'analysis-3', gone: false, archivedAt: null }],
+    applied: 6,
+    offered: 7,
+    tasks: 0,
+    titles: [
+      'Reviewer opens the changed screen before approving',
+      'Shorter build notes',
+      'Name the stand in the report',
+      'One reviewer a pull request',
+      'Ask before a second round',
+      'Say what was not checked',
+    ],
+    before: {
+      chats: 47,
+      ...measuresOf({
+        sentBack: [7, 50],
+        reopened: [26, 160],
+        cost: [160, 42],
+      }),
+    },
+    after: {
+      chats: 36,
+      ...measuresOf({
+        sentBack: [5, 38],
+        reopened: [24, 126],
+        cost: [144, 33],
+      }),
+    },
+    enough: true,
+    open: true,
+    versions: 5,
+  },
+  {
+    day: '2026-11-21',
+    chats: [
+      { runId: 'analysis-2', gone: true, archivedAt: null },
+      {
+        runId: 'analysis-1',
+        gone: false,
+        archivedAt: '2026-11-25T10:00:00.000Z',
+      },
+    ],
+    applied: 4,
+    offered: 4,
+    tasks: 2,
+    titles: [
+      'Researcher answers with file and line',
+      'One question card, not three',
+      'Tests before the report',
+      'Lead checks the request first',
+    ],
+    before: {
+      chats: 42,
+      ...measuresOf({
+        sentBack: [8, 44],
+        reopened: [21, 140],
+        cost: [118, 36],
+      }),
+    },
+    after: {
+      chats: 47,
+      ...measuresOf({
+        sentBack: [7, 50],
+        reopened: [26, 160],
+        cost: [160, 42],
+      }),
+    },
+    enough: true,
+    open: false,
+    versions: 6,
+  },
+  {
+    day: '2026-11-20',
+    chats: [{ runId: 'analysis-0', gone: true, archivedAt: null }],
+    applied: 1,
+    offered: 3,
+    tasks: 0,
+    titles: ['Say when Build may be reopened'],
+    before: {
+      chats: 30,
+      ...measuresOf({ sentBack: [6, 28], reopened: [20, 90], cost: [70, 22] }),
+    },
+    after: {
+      chats: 4,
+      ...measuresOf({ sentBack: [0, 3], reopened: [1, 9], cost: [12, 3] }),
+    },
+    enough: false,
+    open: false,
+    versions: 1,
+  },
+];
+
+/** A team three months in, whose newest analysis waits for an answer. */
+export const IMPROVEMENTS: TeamImprovementsDto = {
+  slug: 'dev-team',
+  base: null,
+  from: '2026-10-02',
+  to: '2026-12-30',
+  everRan: true,
+  now: measuresOf({
+    sentBack: [27, 154],
+    reopened: [94, 522],
+    cost: [464.64, 128],
+  }),
+  previous: measuresOf({
+    sentBack: [30, 125],
+    reopened: [60, 400],
+    cost: [305, 100],
+  }),
+  weeks: IMPROVEMENT_WEEKS,
+  analysis: {
+    state: 'waiting',
+    runId: 'analysis-4',
+    archivedAt: null,
+    chats: 20,
+    at: '2026-12-28T10:00:00',
+  },
+  suggestions: [
+    {
+      itemId: 'W-1',
+      title: 'Ask the reviewer to test the empty state too',
+      target: 'team',
+      expected: 'fewer pull requests sent back',
+    },
+    {
+      itemId: 'K-1',
+      title: 'Move the release steps to a knowledge page',
+      target: 'knowledge',
+      expected: 'about $0.40 less a chat',
+    },
+    {
+      itemId: 'W-2',
+      title: 'Say when Build may be reopened',
+      target: 'team',
+      expected: 'about 6 min less a chat',
+    },
+  ],
+  since: { at: '2026-12-28T10:00:00', chats: 4, sentBack: 0 },
+  applied: APPLIED,
 };

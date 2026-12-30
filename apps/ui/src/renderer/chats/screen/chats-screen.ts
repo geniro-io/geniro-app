@@ -3,6 +3,7 @@ import type { BoardWait } from '../../command-center/board-attention';
 import type { InboxStore } from '../../command-center/inbox-store';
 import type { DaemonClient } from '../../daemon-client';
 import type { SettingsSection } from '../../settings/Settings';
+import type { TeamSection } from '../../teams/team-page';
 import type { AgentTerminal } from '../../terminal/use-terminal-tabs';
 import type { HostedThread, ThreadMessage } from '../hosted-thread';
 import type { KnowledgeOpenTarget } from '../knowledge-tool-row';
@@ -43,9 +44,10 @@ export interface ChatsScreenInput {
   onOpenKnowledge?: (target: KnowledgeOpenTarget) => void;
   /**
    * Take the app to the Teams screen with this library team open — a
-   * saved proposal card's "Open team". Absent, the card offers none.
+   * saved proposal card's "Open team" — on `section` of its page when named.
+   * Absent, the card offers none.
    */
-  onOpenTeam?: (slug: string) => void;
+  onOpenTeam?: (slug: string, section?: TeamSection) => void;
   /** Take the app to one saved agent, from a card that saved it; absent, the card offers none. */
   onOpenAgent?: (agentId: string) => void;
   /**

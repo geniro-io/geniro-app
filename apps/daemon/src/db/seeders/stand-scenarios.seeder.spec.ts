@@ -68,6 +68,7 @@ import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { MemberCommit } from '../../v1/stats/entity/member-commit.entity';
+import { TeamRecommendation } from '../../v1/stats/entity/team-recommendation.entity';
 import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
@@ -88,6 +89,11 @@ import type { TeamChangeLogService } from '../../v1/teams/services/team-change-l
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { readTeamSnapshot } from '../../v1/teams/utils/team-snapshot';
+import {
+  canonicalGraphJson,
+  canonicalGraphOf,
+  teamVersionOf,
+} from '../../v1/teams/utils/team-version';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
 import {
   ANSWERED_CARDS_RUN_ID,
@@ -95,6 +101,7 @@ import {
 } from './stand-answered-cards';
 import { WORKING_RUNS_PROFILE } from './stand-epics';
 import {
+  ANALYSIS_TEAM,
   ARTIFACT_LOOKS_RUN_ID,
   BUSY_TEAM_CALL_ROWS,
   GOALS_CONFIRM_RUN_ID,
@@ -110,6 +117,7 @@ import {
   standScenariosFrom,
   StandScenariosSeeder,
 } from './stand-scenarios.seeder';
+import { RESULTS_TEAM, RESULTS_TEAM_ID } from './stand-team-results';
 import { fixtureId } from './ui-fixtures.seeder';
 
 type Db = Awaited<ReturnType<typeof standFixtureDb>>;
@@ -971,6 +979,95 @@ describe('StandScenariosSeeder', () => {
       }
     });
   });
+
+  describe('team-analysis-runs', () => {
+    const OWN = {
+      slug: 'stand-analysis-team',
+      chatRunId: { $like: `${PREFIX}team-improvements-%` },
+    };
+
+    it('gives the analysis team a history, a card that waits and one chat missing, and replaces only that', async () => {
+      const cardsOf = async () =>
+        (await db.em.fork().find(TeamRecommendation, OWN)).map((row) => [
+          row.chatRunId,
+          row.itemId,
+          row.outcome,
+        ]);
+      await db.em.fork().insertMany(TeamRecommendation, [
+        Object.assign(new TeamRecommendation(), {
+          slug: 'stand-analysis-team',
+          chatRunId: 'a-real-analysis',
+          chatKind: 'analysis',
+          cardSeq: 1,
+          filedAt: new Date(0),
+          itemId: 'W-1',
+          target: 'team',
+          territory: 'process',
+          kind: 'instructions',
+          location: 'lead',
+          title: 'Kept',
+          change: 'Kept',
+          rootCause: 'Kept',
+          minutesSaved: 1,
+          confidence: 1,
+          risk: 'low',
+        }),
+      ]);
+      await seed(['team-analysis-runs']);
+      const first = await cardsOf();
+      await seed(['team-analysis-runs']);
+
+      expect(await cardsOf()).toEqual(first);
+      const em = db.em.fork();
+      expect(
+        await em.count(TeamRecommendation, { chatRunId: 'a-real-analysis' }),
+      ).toBe(1);
+      const newest = `${PREFIX}team-improvements-analysis-newest`;
+      expect(
+        first.filter(([chat]) => chat === newest).map(([, , mark]) => mark),
+      ).toEqual([null, null, null]);
+      expect(
+        await em.count(Run, { analysisTeamSlug: 'stand-analysis-team' }),
+      ).toBe(new Set(first.map(([chat]) => chat)).size - 1);
+      // The chats an analysis can read stay those with a chat behind them.
+      expect(await em.count(Run, { teamId: 'stand-analysis-team' })).toBe(140);
+    });
+  });
+
+  it.each([
+    {
+      scenario: 'team-results' as const,
+      slug: RESULTS_TEAM_ID,
+      team: RESULTS_TEAM,
+    },
+    {
+      scenario: 'team-analysis-runs' as const,
+      slug: 'stand-analysis-team',
+      team: ANALYSIS_TEAM,
+    },
+  ])(
+    'keeps when a real run first used a version $scenario writes too, however often it is seeded',
+    async ({ scenario, slug, team }) => {
+      const seenAt = new Date('2026-09-01T10:00:00Z');
+      await new TeamVersionDao(db.em.fork()).register(
+        slug,
+        teamVersionOf(team),
+        canonicalGraphJson(canonicalGraphOf(team)),
+        seenAt,
+      );
+      const versions = async () =>
+        (await new TeamVersionDao(db.em.fork()).graphsOf(slug)).map(
+          ({ version, firstSeenAt }) => [version, firstSeenAt],
+        );
+
+      await seed([scenario]);
+      const first = await versions();
+      await seed([scenario]);
+
+      expect(first).toContainEqual([teamVersionOf(team), seenAt]);
+      expect(await versions()).toEqual(first);
+    },
+  );
 
   describe('project folders', () => {
     it('makes the folder of every seeded board project on disk, inside the profile', async () => {

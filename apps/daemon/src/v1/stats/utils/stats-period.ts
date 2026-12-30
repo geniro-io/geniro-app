@@ -104,8 +104,11 @@ export function previousPeriod({ from, to }: StatsPeriod): StatsPeriod {
   return { from: back(from), to: back(to) };
 }
 
-/** The columns a period is drawn in, a quiet one included: its days, or its weeks from Monday once it is long. */
-export function periodSteps({ from, to }: StatsPeriod): {
+/** The columns a period is drawn in, a quiet one included: its days, or its weeks from Monday once it is long or when `always` says so. */
+export function periodSteps(
+  { from, to }: StatsPeriod,
+  always?: 'week',
+): {
   step: 'day' | 'week';
   /** The first day of each column, oldest first. */
   keys: string[];
@@ -113,7 +116,7 @@ export function periodSteps({ from, to }: StatsPeriod): {
   keyOf: (at: Date) => string;
 } {
   const days = eachLocalDay(from, to);
-  if (days.length <= DAILY_STEP_MAX_DAYS) {
+  if (always !== 'week' && days.length <= DAILY_STEP_MAX_DAYS) {
     return { step: 'day', keys: days, keyOf: localDateKey };
   }
   const columnOf = new Map<string, string>();

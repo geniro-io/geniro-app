@@ -70,6 +70,10 @@ describe('TeamStatsService (in-memory sqlite)', () => {
   let service: TeamStatsService;
   let liveChats: Set<string>;
   let followedAnalyses: Set<string>;
+  let teamAnalyses: Map<
+    string,
+    Awaited<ReturnType<RunDao['teamAnalysisFacts']>>
+  >;
   let changeLog: TeamChangeLogRecord[];
   let versionTable: TeamVersionsWire | Error;
 
@@ -126,6 +130,8 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         existingIds: (ids: readonly string[]) =>
           Promise.resolve(new Set(ids.filter((id) => liveChats.has(id)))),
         followedTeamAnalyses: () => Promise.resolve(followedAnalyses),
+        teamAnalysisFacts: (slug: string) =>
+          Promise.resolve(teamAnalyses.get(slug) ?? []),
       } as unknown as RunDao,
       {
         read: () =>
@@ -141,11 +147,13 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       {
         baseSlugOf: (slug: string) =>
           Promise.resolve(slug === 'dev-team-p1' ? 'dev-team' : null),
+        nameOf: () => Promise.resolve('Dev Team'),
       } as unknown as TeamStoreService,
     );
     changeLog = [];
     liveChats = new Set();
     followedAnalyses = new Set();
+    teamAnalyses = new Map();
     versionTable = {
       currentVersion: 'v2',
       versions: [
@@ -713,8 +721,9 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       runs: 2,
       costUsd: 9,
       workedMs: 61_000,
+      waitingSuggestions: 0,
     });
-    expect(figures).toEqual({
+    expect(figures).toMatchObject({
       slug: stats.slug,
       runs: stats.runs,
       costUsd: stats.costUsd,
@@ -728,6 +737,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       runs: 0,
       costUsd: null,
       workedMs: null,
+      waitingSuggestions: 0,
     });
   });
 
@@ -1724,6 +1734,115 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       expect((await service.read('dev-team')).outcomes).toEqual(all.outcomes);
     });
 
+    it('counts a pull request two chats recorded once on Improvements too, as Results does', async () => {
+      await teamRun('r1', 'dev-team', at(10));
+      await teamRun('r2', 'dev-team', at(28));
+      await activityDao.upsertRunOutcome(
+        outcome('r1', 1, 'changes_requested', at(11)),
+      );
+      for (const prNumber of [1, 2, 3]) {
+        await activityDao.upsertRunOutcome({
+          ...outcome('r2', prNumber, 'accepted', at(29)),
+          changesRequestedRounds: 0,
+        });
+      }
+
+      const { sentBack } = (await service.improvements('dev-team', 11)).now;
+      const { outcomes } = await service.results('dev-team', 11);
+
+      expect(sentBack).toMatchObject({ part: 1, whole: 3 });
+      expect(sentBack.value).toBeCloseTo(1 - outcomes.firstTimeShare!);
+    });
+
+    it('gives a based team its own chats’ figures under what was suggested to its base', async () => {
+      await teamRun('base-run', 'dev-team', at(28));
+      await activityDao.stampThreadVersion('child-run', at(27), {
+        slug: 'dev-team',
+        child: 'dev-team-p1',
+        version: 'v1',
+        inferred: false,
+      });
+      for (const [prNumber, runId] of ['base-run', 'child-run'].entries()) {
+        await activityDao.upsertRunOutcome({
+          ...outcome(runId, prNumber + 1, 'accepted', at(28)),
+          changesRequestedRounds: 0,
+        });
+      }
+      const waiting = {
+        slug: 'dev-team',
+        chatRunId: 'analysis',
+        chatKind: 'analysis' as const,
+        cardSeq: 5,
+        filedAt: at(26),
+        libraryVersion: 'v1',
+        itemId: 'W-1',
+        target: 'team',
+        territory: 'process',
+        kind: 'instructions',
+        location: 'reviewer',
+        title: 'Review the diff once',
+        change: 'x',
+        rootCause: 'y',
+        minutesSaved: 5,
+        costSavedUsd: null,
+        expectedOutcome: null,
+        confidence: 3,
+        risk: 'low',
+      };
+      const recommendations = new TeamRecommendationDao(orm.em.fork());
+      await recommendations.file([
+        waiting,
+        { ...waiting, chatRunId: 'older', itemId: 'W-9', filedAt: at(20) },
+      ]);
+      await recommendations.markSelected('older', 5, ['W-9'], at(20));
+      await recommendations.markOutcome(
+        'older',
+        5,
+        { itemId: 'W-9', outcome: 'applied', note: null },
+        { seq: 9, at: at(20) },
+      );
+      teamAnalyses.set('dev-team', [
+        {
+          id: 'analysis',
+          createdAt: at(26),
+          status: 'completed',
+          archivedAt: null,
+          analysisRuns: null,
+        },
+      ]);
+
+      const child = await service.improvements('dev-team-p1');
+
+      expect(child).toMatchObject({
+        base: { slug: 'dev-team', name: 'Dev Team' },
+        analysis: { state: 'waiting', runId: 'analysis' },
+        suggestions: [{ itemId: 'W-1', title: 'Review the diff once' }],
+        since: { chats: 1 },
+        applied: [{ day: '2026-10-20', after: { chats: 1 } }],
+      });
+      expect(child.now.sentBack.whole).toBe(1);
+      expect(await service.figures('dev-team-p1')).toMatchObject({
+        runs: 1,
+        waitingSuggestions: 1,
+      });
+      expect(await service.improvements('dev-team')).toMatchObject({
+        base: null,
+        now: { sentBack: { whole: 2 } },
+        since: { chats: 2 },
+      });
+
+      const waitingBeside = async (started: Date) => {
+        const chatRunId = `gone-${started.getTime()}`;
+        await activityDao.insertThreadOnce(chatRunId, started);
+        await recommendations.file([
+          { ...waiting, chatRunId, filedAt: at(29) },
+        ]);
+        return (await service.figures('dev-team')).waitingSuggestions;
+      };
+      expect(await waitingBeside(at(25))).toBe(1);
+      expect(await waitingBeside(at(27))).toBe(0);
+    });
+
     it('says a period is active when only an old chat’s tool finished in it, and quiet when nothing did', async () => {
       await teamRun('old', 'dev-team', at(2));
       await new MetricLedgerDao(orm.em.fork()).insertToolCall({
@@ -1911,6 +2030,16 @@ describe('TeamStatsService (in-memory sqlite)', () => {
           [1, 0],
           [3, 2 / 3],
         ]);
+      });
+
+      it('is the same share on Improvements', async () => {
+        const { now } = await service.improvements('dev-team', 2);
+        expect(now.reopened).toMatchObject({
+          part: 2,
+          whole: 3,
+          value: (await service.results('dev-team', 2)).stages[0]
+            ?.reopenedShare,
+        });
       });
 
       it('is counted the same way for the agent responsible', async () => {

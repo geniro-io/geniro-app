@@ -224,9 +224,9 @@ export function ShellPages({
                 }}
                 onOpenKnowledge={openKnowledge}
                 onOpenMemory={openMemory}
-                onOpenTeam={(slug) => {
+                onOpenTeam={(slug, section) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug, section });
                   setView('teams');
                 }}
                 onOpenAgent={(agentId) => {
@@ -281,7 +281,7 @@ export function ShellPages({
                 }}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
               />
@@ -402,7 +402,7 @@ export function ShellPages({
                 }}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
                 onNewAgent={(projectId) => {

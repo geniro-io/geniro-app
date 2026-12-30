@@ -7,6 +7,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { parseJsonColumn } from '../../agents/utils/json-util';
 import type { Run } from '../../runs/entity/run.entity';
+import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import { teamVersionOf } from '../../teams/utils/team-version';
 import { MemberAssessmentDao } from '../dao/member-assessment.dao';
@@ -22,6 +23,7 @@ import {
   filedRecommendationsOf,
   marksIn,
 } from '../utils/recommendation-ledger';
+import { TeamAnalysisEventBus } from './team-analysis-events.bus';
 
 /** One row of a chat, as the ledger reads it. */
 interface LedgerRow {
@@ -59,12 +61,21 @@ export class RecommendationLedgerService implements OnModuleInit {
     private readonly ledger: TeamRecommendationDao,
     private readonly assessments: MemberAssessmentDao,
     private readonly store: TeamStoreService,
+    private readonly analyses: TeamAnalysisEventBus,
   ) {}
 
   onModuleInit(): void {
     this.bus.all().subscribe((event) => {
       if (this.concerns(event)) {
         void this.enqueue(event.runId, () => this.recordLive(event));
+      }
+    });
+    this.bus.allRunCreated().subscribe(({ runId }) => {
+      void this.announceAnalysis(runId);
+    });
+    this.bus.allStatuses().subscribe(({ runId, status }) => {
+      if (status !== null && isTerminalRunStatus(status)) {
+        void this.announceAnalysis(runId);
       }
     });
     void this.sweepQuietly();
@@ -194,6 +205,22 @@ export class RecommendationLedgerService implements OnModuleInit {
         ? await this.libraryVersion(source.slug)
         : null,
     );
+    if (source.chatKind === 'analysis') {
+      this.analyses.publishChanged();
+    }
+  }
+
+  /** Says a team's analysis started or ended; any other run is passed over. */
+  private async announceAnalysis(runId: string): Promise<void> {
+    try {
+      if (await this.runDao.isTeamAnalysis(runId, this.em.fork())) {
+        this.analyses.publishChanged();
+      }
+    } catch (err) {
+      this.logger.warn(
+        `could not tell whether run ${runId} analyses a team: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   private async copy(

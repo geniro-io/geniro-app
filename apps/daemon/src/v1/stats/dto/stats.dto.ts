@@ -6,6 +6,7 @@ import { SLUG_RE } from '../../teams/teams.types';
 import {
   ScriptTurnsQuerySchema,
   TeamFiguresWireSchema,
+  TeamImprovementsWireSchema,
   TeamResultsWireSchema,
   TeamStatsWireSchema,
   TeamVersionReachSchema,
@@ -84,6 +85,11 @@ export class TeamStatsDto extends createZodDto(TeamStatsWireSchema) {}
 
 /** What one team did over a period — see {@link TeamResultsWireSchema}. */
 export class TeamResultsDto extends createZodDto(TeamResultsWireSchema) {}
+
+/** How one team's work goes and what its analyses changed — see {@link TeamImprovementsWireSchema}. */
+export class TeamImprovementsDto extends createZodDto(
+  TeamImprovementsWireSchema,
+) {}
 
 /** One team's runs, spend and worked time — see {@link TeamFiguresWireSchema}. */
 export class TeamFiguresDto extends createZodDto(TeamFiguresWireSchema) {}

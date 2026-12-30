@@ -189,6 +189,20 @@ export function foldTeamDays({
   return days;
 }
 
+/** Whether the user accepted a pull request or sent it back, and how often it was sent back is known. */
+export function isDecided({
+  acceptance,
+  changesRequestedRounds,
+}: Pick<
+  RunOutcomeLedgerRow,
+  'acceptance' | 'changesRequestedRounds'
+>): boolean {
+  return (
+    changesRequestedRounds !== null &&
+    (acceptance === 'accepted' || acceptance === 'changes_requested')
+  );
+}
+
 /**
  * One row per pull request, its newest: chats of one team may each have recorded
  * a result for it. A round that sent it back in any of them stays counted.
@@ -244,10 +258,7 @@ export function foldOutcomes(
     if (acceptance === 'changes_requested' || (rounds ?? 0) > 0) {
       sentBackOnce += 1;
     }
-    if (
-      rounds !== null &&
-      (acceptance === 'accepted' || acceptance === 'changes_requested')
-    ) {
+    if (isDecided({ acceptance, changesRequestedRounds: rounds })) {
       decided += 1;
       firstTime += acceptance === 'accepted' && rounds === 0 ? 1 : 0;
     }

@@ -1038,22 +1038,63 @@ describe('ChatListItem — the state glyph stays in the slot; an unread row wear
 });
 
 describe('ChatListItem — a finish that waits on the user’s decision', () => {
-  it('keeps the live glyph and words of a thread on a monitor and puts the flag after them', async () => {
+  const need = {
+    count: 1,
+    kind: 'decision' as const,
+    action: null,
+    word: 'Merge',
+    text: 'Merge #214 once the checks pass.',
+    still: null,
+  };
+  const badgeOf = (el: HTMLElement): HTMLElement | null =>
+    el.querySelector('[data-slot="chat-row-flag"]');
+
+  it('keeps the live glyph of a thread on a monitor and names the decision before its line, the word said once', async () => {
     const container = await mount(
       <ChatListItem
-        {...props({ status: 'monitoring', deciding: true, monitors: 1 })}
+        {...props({
+          status: 'monitoring',
+          deciding: true,
+          monitors: 1,
+          need,
+        })}
       />,
     );
     const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
+    const badge = badgeOf(container)!;
 
     expect(slot.getAttribute('data-status')).toBe('monitoring');
+    expect(badge.textContent).toBe('needs your decision: Merge');
+    expect(badge.nextElementSibling?.textContent).toBe(
+      '#214 once the checks pass.',
+    );
+    expect(container.querySelectorAll('[data-status="deciding"]')).toHaveLength(
+      1,
+    );
+  });
+
+  it('draws a finished thread with its own glyph and the flag in the badge alone', async () => {
+    const container = await mount(
+      <ChatListItem {...props({ deciding: true, need })} />,
+    );
+    const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
+
+    expect(slot.getAttribute('data-status')).toBe('completed');
     expect(slot.querySelector('[data-status="deciding"]')).toBeNull();
-    const flag = container.querySelector('[data-slot="chat-row-flag"]')!;
-    expect(flag.querySelector('[data-status="deciding"]')).not.toBeNull();
-    expect(flag.getAttribute('aria-label')).toBe('needs your decision');
-    expect(
-      container.querySelector('[data-slot="chat-row-sub"]')!.textContent,
-    ).toContain('on a monitor');
+    expect(badgeOf(container)!.textContent).toContain('Merge');
+  });
+
+  it('puts no badge on a thread that asks a question', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({
+          status: 'needs-input',
+          need: { ...need, kind: 'question', word: 'Answer' },
+        })}
+      />,
+    );
+
+    expect(badgeOf(container)).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@ import type * as environments from '../../../environments';
 import type { SyncedPart } from '../../machines/adapters/synced-part';
 import { putServer } from '../../mcp-registry/__tests__/mcp-registry-fixtures';
 import { Memory } from '../../memory/entity/memory.entity';
+import { Run } from '../../runs/entity/run.entity';
 import {
   agentOf,
   chatThere,
@@ -167,6 +168,39 @@ describe('what Macs share with a machine', () => {
     expect(
       (await mac.em.fork().find(Memory, {})).map(({ title }) => title),
     ).toContain('Port 5433 is taken');
+    await expect(intake.erase('key-after-coming-back')).resolves.toEqual({
+      unreturned: [],
+      left: [],
+    });
+    expect(server.stores.known()).toEqual([]);
+  });
+
+  it('keeps what an agent there said of a note until its Mac has it, when nothing else changed', async () => {
+    const home = randomUUID();
+    await share(home, 'key');
+    const { memories } = await mac.memory.list({});
+    const [{ id, handle }] = memories;
+    const chat = await chatThere(server, home);
+    await server.em
+      .fork()
+      .nativeUpdate(Run, { id: chat }, { memoryIndex: `- ${handle} [global]` });
+    await expect(
+      server.memory
+        .ofRun(chat)
+        .feedback(agentOf(chat), 'agent', handle, 'not_useful', 'CI is gone', {
+          projectId: PROJECT,
+          teamSlug: null,
+        }),
+    ).resolves.toMatchObject({ kind: 'marked' });
+
+    await expect(intake.erase('key')).resolves.toEqual({
+      unreturned: ['1 note rating'],
+      left: [],
+    });
+
+    await share(home, 'key-after-coming-back');
+    const { tracks } = await mac.memory.list({});
+    expect(tracks).toMatchObject([{ memoryId: id, notUseful: 1 }]);
     await expect(intake.erase('key-after-coming-back')).resolves.toEqual({
       unreturned: [],
       left: [],

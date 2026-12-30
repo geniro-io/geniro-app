@@ -154,9 +154,12 @@ export class MemoryPart extends SyncedPart<There, Given> {
   }
 
   override async unreturned(home: string): Promise<string[]> {
-    const { rows } = await this.read(home);
+    const { rows, marks } = await this.read(home);
     const changed = rows.filter(isChanged).length;
-    return changed === 0 ? [] : [counted(changed, 'note')];
+    return [
+      ...(changed === 0 ? [] : [counted(changed, 'note')]),
+      ...(marks.length === 0 ? [] : [counted(marks.length, 'note rating')]),
+    ];
   }
 
   async take(home: string, given: Given): Promise<void> {

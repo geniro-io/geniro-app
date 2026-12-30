@@ -799,7 +799,7 @@ export function Onboarding({
             {first ? null : (
               <Button
                 variant="ghost"
-                className="-ml-[8px] max-sm:h-touch max-sm:text-[15px]"
+                className="mr-auto -ml-[8px] max-sm:h-touch max-sm:text-[15px]"
                 disabled={blocked}
                 onClick={() => moveBy(-1)}>
                 <ChevronLeft aria-hidden="true" className="size-4" />

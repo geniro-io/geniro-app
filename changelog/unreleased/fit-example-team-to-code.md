@@ -12,3 +12,4 @@
 ### Fixed
 
 - **Setup:** running setup again and choosing Make a team opens the New team window at once, also when a team was left open on the Teams page
+- **Teams:** approving a new instruction for one project no longer switches on a model kept for another app, when the shared team has taken over an agent the project had added

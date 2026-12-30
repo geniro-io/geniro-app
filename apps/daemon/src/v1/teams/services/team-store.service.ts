@@ -1436,7 +1436,8 @@ export class TeamStoreService {
     if (changes.members === undefined) {
       return changes;
     }
-    const before = this.changesHere(files, slug);
+    const stored = this.changesOf(files, slug)?.definition.changes.members;
+    const here = this.changesHere(files, slug).members;
     const cliOf = new Map(
       base.members.map((member) => [member.id, member.agent]),
     );
@@ -1454,7 +1455,8 @@ export class TeamStoreService {
             id,
             cli === undefined
               ? change
-              : withForAgent(change, before.members?.[id], cli),
+              : // The base may run an added agent under another id than the file's.
+                withForAgent(change, stored?.[id] ?? here?.[id], cli),
           ];
         }),
       ),

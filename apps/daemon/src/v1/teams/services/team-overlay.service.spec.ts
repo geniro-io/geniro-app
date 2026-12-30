@@ -523,6 +523,53 @@ describe('TeamOverlayService', () => {
     ).toMatchObject({ ok: false, code: 'TEAM_OVERLAY_INVALID' });
   });
 
+  it('keeps the settings of an agent the shared team has taken over asleep when a card only adds a block', async () => {
+    const { id: _, ...agent } = member('helper');
+    const helper = await store.agents.create({ agent });
+    await based('dev-web', 'p1', {
+      add: [{ id: 'helper', uses: helper.id }],
+      members: { helper: { settings: { model: 'opus' } } },
+    });
+    projects.get('p1')!.teamSlug = 'dev-web';
+    await store.agents.save(helper.id, {
+      agent: { ...agent, agent: 'codex' },
+    });
+    const { document } = (await store.files()).teams.get('dev')!;
+    if (document.kind !== 'own') {
+      throw new Error('not a team of its own');
+    }
+    await store.saveDefinition('dev', {
+      ...document.definition,
+      members: [
+        ...document.definition.members,
+        { id: 'writer', uses: helper.id },
+      ],
+    });
+    const modelOf = (team: Team): string | undefined =>
+      team.members.find(({ id }) => id === 'writer')!.model;
+    expect(
+      modelOf((await service.effectiveBySlug('dev', 'p1')).team),
+    ).toBeUndefined();
+
+    const { team } = await store.get('dev');
+    const stored = (await service.storedOverlay('dev', 'p1'))!;
+    const prepared = await service.prepareChange('dev', team, 'p1', {
+      ...stored.overlay,
+      instructionBlocks: [
+        { id: 'repo', title: 'Repo', text: 'Test.', audience: 'everyone' },
+      ],
+    });
+    if (!prepared.ok) {
+      throw new Error(prepared.message);
+    }
+    expect(modelOf(prepared.effective)).toBeUndefined();
+    await service.writeOverlay('dev', 'p1', prepared.overlay, stored.hash);
+
+    const after = (await service.effectiveBySlug('dev', 'p1')).team;
+    expect(modelOf(after)).toBeUndefined();
+    expect(after).toEqual(prepared.effective);
+  });
+
   it('shows on the card the very file the approval writes, a new one and a changed one alike', async () => {
     await store.create(teamOf([member('other')]), 'dev-geniro');
     const { team } = await store.get('dev');

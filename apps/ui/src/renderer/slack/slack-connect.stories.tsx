@@ -14,7 +14,7 @@ const API = {
   connectSlack: never,
   startSlackSetup: never,
   finishSlackSetup: never,
-  settleSlackSignOut: never,
+  retrySlackSignOut: never,
   cancelSlackSetup: never,
 } as unknown as SlackConnectApi;
 
@@ -56,6 +56,7 @@ const STATES: Record<string, SlackStatusDto> = {
   unrevoked: statusWith({
     phase: SlackSetupPhase.Unrevoked,
     created: true,
+    appUrl: 'https://api.slack.com/apps/A1',
   }),
   approval: statusWith({
     phase: SlackSetupPhase.Approval,

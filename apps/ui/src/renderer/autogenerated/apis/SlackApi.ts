@@ -18,7 +18,6 @@ import type {
   SaveSlackTokensDto,
   SlackChannelsDto,
   SlackCodeDto,
-  SlackSignOutDto,
   SlackStatusDto,
 } from '../models/index';
 
@@ -28,10 +27,6 @@ export interface SlackApiConnectSlackRequest {
 
 export interface SlackApiFinishSlackSetupRequest {
     slackCodeDto: SlackCodeDto;
-}
-
-export interface SlackApiSettleSlackSignOutRequest {
-    slackSignOutDto: SlackSignOutDto;
 }
 
 /**
@@ -283,19 +278,10 @@ export class SlackApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async settleSlackSignOutRaw(requestParameters: SlackApiSettleSlackSignOutRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
-        if (requestParameters['slackSignOutDto'] == null) {
-            throw new runtime.RequiredError(
-                'slackSignOutDto',
-                'Required parameter "slackSignOutDto" was null or undefined when calling settleSlackSignOut().'
-            );
-        }
-
+    async retrySlackSignOutRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
@@ -313,7 +299,6 @@ export class SlackApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
-            body: requestParameters['slackSignOutDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);
@@ -322,8 +307,8 @@ export class SlackApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async settleSlackSignOut(requestParameters: SlackApiSettleSlackSignOutRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
-        const response = await this.settleSlackSignOutRaw(requestParameters, initOverrides);
+    async retrySlackSignOut(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
+        const response = await this.retrySlackSignOutRaw(initOverrides);
         return await response.value();
     }
 

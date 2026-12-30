@@ -50,7 +50,7 @@ const api = {
   connectSlack: vi.fn(),
   startSlackSetup: vi.fn(),
   finishSlackSetup: vi.fn(),
-  settleSlackSignOut: vi.fn(),
+  retrySlackSignOut: vi.fn(),
   cancelSlackSetup: vi.fn(),
 };
 const onStatus = vi.fn();
@@ -154,19 +154,22 @@ describe('a new app with one command', () => {
     expect(api.startSlackSetup).toHaveBeenCalledOnce();
   });
 
-  it('says that nothing is connected while Slack did not sign its tool out, and asks what to do', async () => {
-    await mount()(during({ phase: SlackSetupPhase.Unrevoked, created: true }));
-    expect(shown()).toContain('nothing is connected yet');
-    expect(shown()).toContain('for 15 minutes and then deletes the only copy');
-    expect(buttons('Set up by hand')).toHaveLength(0);
+  it('leaves only Try again while Slack did not sign its tool out, and says what comes of the app', async () => {
+    const render = mount();
+    const unrevoked = { phase: SlackSetupPhase.Unrevoked, created: true };
+    await render(
+      during({ ...unrevoked, appUrl: 'https://api.slack.com/apps/A1' }),
+    );
+    expect(shown()).toContain('the bot is not connected');
+    expect(shown()).toContain('for 15 minutes, then deletes the sign-in');
+    expect(shown()).toContain('connect the app that was made under');
+    const foot = buttons('Try again')[0]!.parentElement!;
+    expect(foot.querySelectorAll('button, a')).toHaveLength(1);
     await press('Try again');
-    expect(api.settleSlackSignOut).toHaveBeenLastCalledWith({
-      slackSignOutDto: { again: true },
-    });
-    await press('Delete it and go on');
-    expect(api.settleSlackSignOut).toHaveBeenLastCalledWith({
-      slackSignOutDto: { again: false },
-    });
+    expect(api.retrySlackSignOut).toHaveBeenCalledOnce();
+
+    await render(during(unrevoked));
+    expect(shown()).not.toContain('the app that was made');
   });
 
   it('says what to do while an admin has to approve the app', async () => {

@@ -29338,19 +29338,6 @@ export const SlackSetupPhase = {
 } as const;
 export type SlackSetupPhase = typeof SlackSetupPhase[keyof typeof SlackSetupPhase];
 
-/**
- * 
- * @export
- * @interface SlackSignOutDto
- */
-export interface SlackSignOutDto {
-    /**
-     * Ask Slack once more; false deletes the sign-in and goes on
-     * @type {boolean}
-     * @memberof SlackSignOutDto
-     */
-    again: boolean;
-}
 
 /**
  * 

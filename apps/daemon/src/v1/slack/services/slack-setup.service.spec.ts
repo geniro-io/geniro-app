@@ -24,7 +24,7 @@ import {
 } from '../__tests__/slack-world';
 import type { SlackSetupPhase } from '../slack.types';
 import { SlackCliService } from './slack-cli.service';
-import { SIGN_OUT_EVERY_MS, SIGN_OUT_TRIES } from './slack-setup.service';
+import { SIGN_OUT_EVERY_MS, SIGN_OUT_FOR_MS } from './slack-setup.service';
 
 freshWorld();
 
@@ -196,31 +196,36 @@ describe('the setup through Slack’s command-line tool', () => {
     expect((await built.connection.status()).state).toBe('none');
     expect(keychain.items.size).toBe(0);
     expect(slack.asked.get('auth.test')).toBeUndefined();
+    expect(built.setup.current()?.appUrl).toBe('https://api.slack.com/apps/A1');
     await built.setup.start();
     expect(built.setup.current()?.phase).toBe('unrevoked');
 
-    built.setup.settleSignOut(true);
+    built.setup.retrySignOut();
     await until(built, 'finishing');
     await until(built, 'unrevoked');
     tool.goes('');
-    built.setup.settleSignOut(true);
+    built.setup.retrySignOut();
     await connected(built);
     expect(tool.signedOut()).toBe(true);
     expect((await built.connection.status()).owner?.userId).toBe(OWNER);
     await gone();
-    expect(() => built.setup.settleSignOut(true)).toThrow('Nothing is left');
+    expect(() => built.setup.retrySignOut()).toThrow('Nothing is left');
   });
 
-  it('goes on without Slack’s word only when the user says so, with no copy of the sign-in left', async () => {
+  it('still takes the sign-in back after the setup was given up, and connects nothing then', async () => {
     tool.goes('unrevoked');
     const built = await commanded();
     built.setup.submit(CODE);
     await until(built, 'unrevoked');
+    built.setup.cancel();
+    expect(tool.signedOut()).toBe(false);
     expect(existsSync(tool.folder)).toBe(true);
-    built.setup.settleSignOut(false);
-    await connected(built);
-    expect(built.setup.current()).toBeNull();
+    tool.goes('');
+    built.setup.retrySignOut();
     await gone();
+    expect(tool.signedOut()).toBe(true);
+    expect(built.setup.current()).toBeNull();
+    expect((await built.connection.status()).state).toBe('none');
   });
 
   it('leaves alone an app the user connected by hand meanwhile', async () => {
@@ -230,7 +235,7 @@ describe('the setup through Slack’s command-line tool', () => {
     await until(built, 'unrevoked');
     await built.connection.connect(OTHER_TOKENS);
     tool.goes('');
-    built.setup.settleSignOut(true);
+    built.setup.retrySignOut();
     await failedWith('connected in another way', built);
     expect((await built.connection.status()).botName).toBe('geniro2');
   });
@@ -241,7 +246,7 @@ describe('the setup through Slack’s command-line tool', () => {
     built.setup.submit(CODE);
     await until(built, 'unrevoked');
     tool.goes('');
-    built.setup.settleSignOut(true);
+    built.setup.retrySignOut();
     await failedWith('You may not add apps', built);
     expect(tool.signedOut()).toBe(true);
   });
@@ -251,16 +256,19 @@ describe('the setup through Slack’s command-line tool', () => {
     const asked = vi
       .spyOn(SlackCliService.prototype, 'signOut')
       .mockResolvedValue(false);
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
       built.setup.submit(CODE);
       await until(built, 'unrevoked');
       expect(asked).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(SIGN_OUT_FOR_MS / 2);
+      built.setup.retrySignOut();
+      await until(built, 'unrevoked');
+      expect(existsSync(tool.folder)).toBe(true);
       await vi.advanceTimersByTimeAsync(
-        SIGN_OUT_EVERY_MS * (SIGN_OUT_TRIES - 1),
+        SIGN_OUT_FOR_MS / 2 + SIGN_OUT_EVERY_MS,
       );
       await failedWith('never said that its tool is signed out', built);
-      expect(asked).toHaveBeenCalledTimes(SIGN_OUT_TRIES);
     } finally {
       vi.useRealTimers();
       asked.mockRestore();
@@ -302,7 +310,7 @@ describe('the setup through Slack’s command-line tool', () => {
     built.setup.onApplicationBootstrap();
     await until(built, 'unrevoked');
     tool.goes('');
-    built.setup.settleSignOut(true);
+    built.setup.retrySignOut();
     await gone();
     expect(built.setup.current()).toBeNull();
     expect(tool.calls()).toEqual([

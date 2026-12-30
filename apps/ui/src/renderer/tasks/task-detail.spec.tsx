@@ -115,7 +115,9 @@ function detailWith({
   epic = null,
   banner,
   teams = [],
+  popup,
 }: {
+  popup?: boolean;
   epic?: TaskDto | null;
   banner?: React.ReactNode;
   onSave?: ReturnType<typeof saveSpy>;
@@ -131,6 +133,7 @@ function detailWith({
     root!.render(
       <TaskDetail
         task={task(over)}
+        popup={popup}
         onClose={onClose}
         onSave={onSave}
         projectFolder={projectFolder}
@@ -890,19 +893,19 @@ describe('TaskDetail — on a phone', () => {
 });
 
 describe('TaskDetail — page or popup', () => {
-  afterEach(() => {
-    localStorage.clear();
-  });
+  const dialog = (): Element | null =>
+    document.body.querySelector('[role="dialog"]');
 
-  it('remembers the popup for the next card, until the page is chosen again', () => {
+  it('is a page unless a popup was asked for, and offers no way to switch from its own menu', () => {
     detailWith({});
-    pickFromMore('Open in a popup');
+    expect(dialog()).toBeNull();
+    act(() => {
+      moreButton().click();
+    });
+    expect(menuRow('Open in a popup')).toBeNull();
 
-    detailWith({ task: { id: 'another' } });
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-
-    pickFromMore('Open as a page');
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    detailWith({ popup: true });
+    expect(dialog()).not.toBeNull();
   });
 });
 

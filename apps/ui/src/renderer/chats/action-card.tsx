@@ -211,6 +211,7 @@ export function ActionCard({
       <TranscriptCardHeader
         icon={<Icon aria-hidden="true" />}
         title={entry.action.label}
+        wraps
         meta={
           entry.action.agentLabel === null ? undefined : (
             <ActionPublisher

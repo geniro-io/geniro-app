@@ -28,7 +28,7 @@ alwaysApply: false
 
 ## The box in an open chat
 
-- It is the new chat's box: + at the left, the model and the context ring at the right. On a phone the empty box is one line without the model, which + then offers as Model and permissions; typing brings it back (`composer-model-slot.tsx`).
+- It is the new chat's box: + at the left, the model and the context ring at the right. On a phone the box is one line without the model while nothing is typed **or attached**, and + offers the model as Model and permissions meanwhile (`composer-model-slot.tsx`); either one gives the field a row of its own, or its hint is squeezed between the buttons and wraps. A phone's placeholder stays one line beside the context ring, Send or Queue and Stop at 360px.
 
 ## Who a new chat starts with
 

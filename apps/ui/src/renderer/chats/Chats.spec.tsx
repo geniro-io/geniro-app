@@ -9856,6 +9856,79 @@ describe('Chats team runs', () => {
     expect(pill()).not.toContain('On a monitor');
   });
 
+  it('lists the monitor a team waits on over the message box while it runs, with its agent and Stop', async () => {
+    const monitor: OpenMonitor = {
+      id: 'm13',
+      description: 'The new beta is out',
+      command: 'gh run watch',
+      memberId: 'orch',
+      callId: null,
+      startedAt: '2026-12-17T10:00:00.000Z',
+      endsAt: '2026-12-17T11:00:00.000Z',
+    };
+    teamApi.listTeamRuns.mockResolvedValue([
+      { ...wfRun, status: 'completed', rootsWorking: 0, monitorsOpen: 1 },
+    ]);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({
+      team: {
+        name: 'Review team',
+        members: [
+          {
+            id: 'orch',
+            name: 'Orchestrator',
+            agent: 'claude',
+            approval: 'auto',
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [monitor],
+    });
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const chip = (): Element | null =>
+      container.querySelector(
+        '[data-slot="composer-shelf"] [data-slot="running-monitors"]',
+      );
+    expect(
+      container.querySelector('[data-slot="thread-status"]')?.textContent,
+    ).toContain('On a monitor');
+    expect(chip()).not.toBeNull();
+
+    await act(async () => {
+      chip()!
+        .querySelector('button')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    const row = document.querySelector('[data-slot="monitor-row"]');
+    expect(row?.textContent).toContain('The new beta is out');
+    expect(row?.querySelector('[data-slot="monitor-agent"]')?.textContent).toBe(
+      'Orchestrator',
+    );
+    expect(row?.querySelector('[data-slot="monitor-stop"]')).not.toBeNull();
+
+    api.readRunState.mockResolvedValue(emptyRunState());
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await act(async () => {
+      emitRunStatus({
+        runId: 'w1',
+        status: null,
+        monitorsOpen: 0,
+        monitorsChangedAt: 1,
+      });
+      await vi.advanceTimersByTimeAsync(REREAD_DELAY_MS);
+    });
+    expect(chip()).toBeNull();
+    expect(
+      container.querySelector('[data-slot="thread-status"]')?.textContent,
+    ).not.toContain('On a monitor');
+  });
+
   it('says a lead’s script is running only while the thread’s status does not say it waits', async () => {
     const step = (seq: number, payload: Record<string, unknown>): ChatItem => ({
       ...wfItem(seq, 'tool_call', 'orch'),
@@ -10714,9 +10787,9 @@ describe('Chats team runs', () => {
           startedAt: Date.now() - 60_000,
         },
       ],
-      thread: 'Waiting on a command',
+      thread: '1 command running',
       lead: 'Done',
-      agent: 'Waiting on a command',
+      agent: '1 command running',
     },
   ])(
     'states a call that $state by the same words in the thread, its lead’s card and the agent’s row',
@@ -20668,7 +20741,7 @@ describe('Chats run composer chips', () => {
     const chip = container.querySelector<HTMLButtonElement>(
       '[data-slot="chat-actions"] [data-slot="action-chip"]',
     );
-    expect(chip?.textContent).toBe('PR merged· Engineer');
+    expect(chip?.textContent).toBe('PR merged ·\u00a0Engineer');
     await act(async () => chip!.click());
 
     expect(teamApi.pressTeamAction).toHaveBeenCalledWith({
@@ -35537,6 +35610,7 @@ describe('Chats — what the list on show leaves out', () => {
           projectColor: null,
           options: [],
           urgent: true,
+          still: null,
           behind: [],
         },
         counts: { needsYou: 1, questions: 1 },
@@ -36339,6 +36413,60 @@ describe('Chats — one hosted conversation', () => {
         .getAttribute('data-look'),
     ).toBe('line');
     expect(container.querySelector('textarea')!.rows).toBe(1);
+  });
+
+  it('keeps the way to a running monitor on a phone while a question waits in the manager chat', async () => {
+    const watching: OpenMonitor = {
+      id: 'thread-1',
+      description: 'CI on #42',
+      command: 'gh pr checks --watch',
+      memberId: null,
+      callId: null,
+      startedAt: '2026-12-17T10:00:00.000Z',
+      endsAt: '2026-12-17T11:00:00.000Z',
+    };
+    const shelfLeaves = async (
+      monitors: readonly OpenMonitor[],
+    ): Promise<boolean> => {
+      api.listRunItems.mockResolvedValue([
+        hostedRow(msg(1, 'user', 'what changed?')),
+        approval('h1', 2, 'thread_question#1'),
+      ]);
+      const { client } = makeClient();
+      stubManagerEvents(client);
+      const container = await mount(client, undefined, {
+        hosted: hostedThread({
+          commandCenterManager: true,
+          compact: true,
+          shelf: true,
+          shelfRoster: {
+            ownName: 'Manager',
+            monitors: [
+              {
+                id: 'run-a',
+                name: 'Fix the login redirect',
+                monitors,
+                onStop: () => undefined,
+              },
+            ],
+            refreshMonitors: () => undefined,
+            pullRequests: [],
+            refreshPullRequests: () => undefined,
+          },
+        }),
+      });
+      const lines = container.querySelector('[data-slot="composer-lines"]')!;
+      expect(lines.nextElementSibling?.hasAttribute('data-request-open')).toBe(
+        true,
+      );
+      const hidden = [...lines.classList]
+        .map((name) => /data-request-open\]\]:\[&_(.+)\]:hidden$/.exec(name))
+        .find((match) => match !== null)![1]!;
+      return lines.querySelector(hidden) !== null;
+    };
+
+    expect(await shelfLeaves([])).toBe(true);
+    expect(await shelfLeaves([watching])).toBe(false);
   });
 
   it('draws the composer shelf in a compact chat whose surface asks for it, its threads’ monitors grouped after its own', async () => {

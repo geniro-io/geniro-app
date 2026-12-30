@@ -171,6 +171,7 @@ describe('standScenariosFrom', () => {
       'crowded-threads',
       'pinned-cards',
       'question-above-page',
+      'tall-cards',
       'artifact-looks',
       'file-links',
       'long-lists',

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
@@ -224,58 +224,40 @@ describe('WorkingThreadsCard', () => {
     expect(slot(stack, 'avatar-stack-rest')!.textContent).toBe('+2');
   });
 
-  describe('on a phone-width window', () => {
-    beforeEach(() => {
-      window.matchMedia = vi.fn(
-        (query: string) =>
-          ({
-            matches: query === '(max-width: 639px)',
-            addEventListener: vi.fn(),
-            removeEventListener: vi.fn(),
-          }) as unknown as MediaQueryList,
-      );
-    });
-
-    afterEach(() => {
-      Reflect.deleteProperty(window, 'matchMedia');
-    });
-
-    it('gives the title, labels and message the whole row and draws the crew on the time’s line', async () => {
-      const el = render([
-        thread({
-          runId: 'a',
-          lastMessage: 'Rebased on main',
-          identity: {
-            face: {
-              kind: 'team',
-              people: [
-                { key: 'senior', name: 'Tony Stark', avatar: null },
-                { key: 'middle', name: 'Peter Parker', avatar: null },
-              ],
-              total: 4,
-            },
-            agentLabel: 'dev-team',
-            isTeam: true,
+  it('gives the title, labels and message the whole row, the crew leading the time’s line, on a desktop as on a phone', async () => {
+    const el = render([
+      thread({
+        runId: 'a',
+        lastMessage: 'Rebased on main',
+        identity: {
+          face: {
+            kind: 'team',
+            people: [
+              { key: 'senior', name: 'Tony Stark', avatar: null },
+              { key: 'middle', name: 'Peter Parker', avatar: null },
+            ],
+            total: 4,
           },
-        }),
-      ]);
+        },
+      }),
+    ]);
 
-      await openPanel(el);
+    await openPanel(el);
 
-      const row = rowsOf(el)[0]!;
-      const head = slot(row, 'working-thread-head')!;
-      const meta = slot(row, 'working-thread-meta')!;
-      const faces = row.querySelectorAll('[data-slot="working-thread-face"]');
-      expect(faces).toHaveLength(1);
-      expect(meta.contains(faces[0]!)).toBe(true);
-      expect(meta.firstElementChild).toBe(faces[0]);
-      expect(
-        slot(faces[0] as HTMLElement, 'avatar-stack')!.children,
-      ).toHaveLength(3);
-      const column = head.firstElementChild!;
-      expect(column.contains(slot(row, 'working-thread-title'))).toBe(true);
-      expect(column.contains(slot(row, 'working-thread-rail'))).toBe(true);
-    });
+    const row = rowsOf(el)[0]!;
+    const faces = row.querySelectorAll('[data-slot="working-thread-face"]');
+    expect(faces).toHaveLength(1);
+    expect(slot(row, 'working-thread-meta')!.firstElementChild).toBe(faces[0]);
+    expect(slot(row, 'working-thread-head')!.childElementCount).toBe(1);
+  });
+
+  it('names a thread’s title in its tip in the same words, so the tip shows only for one that is cut', async () => {
+    const el = render([thread({ runId: 'a' })], { onOpenThread: vi.fn() });
+
+    await openPanel(el);
+
+    const title = slot(rowsOf(el)[0]!, 'working-thread-title')!;
+    expect(title.title).toBe(title.textContent);
   });
 
   it('folds a long title onto a second line and runs the labels on, with the time on a line of its own', async () => {

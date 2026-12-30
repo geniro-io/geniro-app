@@ -176,7 +176,8 @@ export function ThreadTranscript({
     processes;
   const { openSubagentDetail } = threadWork;
   const { docked, dockShown, renderSignInsCard } = signInParts;
-  const { standingFlag, activeDecision, decisionShown } = threadNotices;
+  const { standingFlag, activeDecision, activeStill, decisionShown } =
+    threadNotices;
   const { pluginStrip, composerLine, composerShelf } = shelf;
   const { composerAlert } = threadComposer;
   return (
@@ -464,7 +465,7 @@ export function ThreadTranscript({
         <div
           data-slot="composer-lines"
           style={DOCK_COLUMN_GUTTER}
-          className="flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-request-open]]:[&_[data-slot=composer-shelf]]:hidden">
+          className="flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-request-open]]:[&_[data-slot=composer-shelf]:not(:has([data-slot=running-monitors]))]:hidden">
           {activeRun !== null && activeDecision !== null && decisionShown ? (
             <EpicThreadAsk
               runId={activeRun.id}
@@ -472,6 +473,7 @@ export function ThreadTranscript({
               fallback={
                 <DecisionStrip
                   needsYou={activeDecision.text}
+                  still={activeStill}
                   onDismiss={
                     onDismissDecision === undefined
                       ? undefined

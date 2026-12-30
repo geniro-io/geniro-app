@@ -4,13 +4,18 @@ import { agentShortName } from '../../agent-identity';
 import { ExportDialog } from '../../agents/export-dialog';
 import { AnalyzeThreadDialog } from '../../chats/analyze-thread-dialog';
 import { ConfirmDialog } from '../../components/confirm-dialog';
+import { FloatingStatusCard } from '../../components/floating-status';
 import { SideSheetHost } from '../../components/side-sheet';
 import { Button } from '../../components/ui/button';
 import { DialogTakesBackContext } from '../../components/ui/dialog';
 import { useReadNow } from '../../components/use-read-now';
 import { currentRunSettings } from '../../run-settings';
 import { PeriodControl } from '../../stats/period-control';
-import { dayRangeTitle, formatPeriodDates } from '../../stats/stats-format';
+import {
+  dayRangeTitle,
+  dayStart,
+  formatPeriodDates,
+} from '../../stats/stats-format';
 import { LiveTeamPart, memberNamesOf } from '../live-team-part';
 import { StagePreviewDialog } from '../stage-preview-dialog';
 import { TeamAnalysisChooser } from '../team-analysis-chooser';
@@ -43,6 +48,18 @@ import type { TeamPageStatePart } from './use-team-page-state';
 import type { TeamReadBackPart } from './use-team-read-back';
 import type { TeamSavingPart } from './use-team-saving';
 import { useTeamSheet } from './use-team-sheet';
+
+function periodDatesOf(
+  { from, to }: { from: string; to: string },
+  sinceStart: boolean,
+): { words: string; title: string } {
+  const first = dayStart(from);
+  const last = dayStart(to);
+  return {
+    words: formatPeriodDates(first, last, sinceStart),
+    title: dayRangeTitle(first, last),
+  };
+}
 
 /** The page of one team. */
 export function OpenTeamPage({
@@ -250,18 +267,14 @@ export function OpenTeamPage({
   const { sheet } = sheetParts;
   /** The pages of Results that cover a period; what agents read first is as it is now. */
   const periodic = inResults && section !== 'first-read';
-  const covered = periodic ? teamResults.data : null;
+  /** The one read the page on screen draws, so its dates and its trouble are those of its figures. */
+  const shownRead = section === 'tools' ? teamStats : teamResults;
+  const covered =
+    periodic && shownRead.data?.period !== null ? shownRead.data : null;
   const resultsDates =
     covered === null
       ? null
-      : {
-          words: formatPeriodDates(
-            covered.figures.from,
-            covered.figures.to,
-            covered.period === 'all',
-          ),
-          title: dayRangeTitle(covered.figures.from, covered.figures.to),
-        };
+      : periodDatesOf(covered.figures, covered.period === 'all');
 
   return (
     <>
@@ -298,10 +311,9 @@ export function OpenTeamPage({
           <>
             {statuses}
             {periodic ? (
-              <ResultsReadTrouble
-                read={section === 'tools' ? teamStats : teamResults}
-                period={resultsPeriod}
-              />
+              <FloatingStatusCard>
+                <ResultsReadTrouble read={shownRead} period={resultsPeriod} />
+              </FloatingStatusCard>
             ) : null}
           </>
         }

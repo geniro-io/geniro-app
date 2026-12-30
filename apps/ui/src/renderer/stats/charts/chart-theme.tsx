@@ -186,18 +186,24 @@ export interface TooltipRow {
 export function ChartTooltip({
   title,
   rows,
+  wrapNames = false,
 }: {
   title: string;
   rows: readonly TooltipRow[];
+  /** A name past the panel's width goes on a second line. */
+  wrapNames?: boolean;
 }): React.JSX.Element {
   return (
     <div className="pointer-events-none rounded-lg border border-border/60 bg-popover px-3 py-2 shadow-panel-lg">
       <p className="text-xs font-medium text-popover-foreground">{title}</p>
       <ul className="mt-1.5 flex flex-col gap-1 empty:hidden">
-        {rows.map((row) => (
+        {rows.map((row, index) => (
           <li
-            key={row.label}
-            className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            key={`${index}:${row.label}`}
+            className={cn(
+              'flex items-center gap-x-2 text-xs text-muted-foreground',
+              !wrapNames && 'flex-wrap',
+            )}>
             {row.color ? (
               <span
                 aria-hidden="true"
@@ -205,10 +211,17 @@ export function ChartTooltip({
                 style={{ backgroundColor: row.color }}
               />
             ) : null}
-            <span className="flex-1 whitespace-nowrap">{row.label}</span>
             <span
               className={cn(
-                'shrink-0 pl-3 font-medium tabular-nums',
+                'flex-1',
+                wrapNames ? 'min-w-0 wrap-anywhere' : 'whitespace-nowrap',
+              )}>
+              {row.label}
+            </span>
+            <span
+              className={cn(
+                'shrink-0 font-medium tabular-nums',
+                wrapNames ? 'pl-1' : 'pl-3',
                 row.unmeasured ? 'text-muted-foreground' : 'text-foreground',
               )}>
               {row.unmeasured ? NOT_MEASURED : row.value}

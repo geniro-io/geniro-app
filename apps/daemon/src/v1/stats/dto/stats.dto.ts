@@ -69,6 +69,16 @@ export const teamStatsParamsSchema = z.object({
 });
 export class TeamStatsParamsDto extends createZodDto(teamStatsParamsSchema) {}
 
+/**
+ * How many days back a team's figures reach, today included, by the daemon's own
+ * calendar: a paired phone in another timezone asks for the same days the columns
+ * are filed under. Left out, the whole history.
+ */
+export const teamPeriodQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(3_660).optional(),
+});
+export class TeamPeriodQueryDto extends createZodDto(teamPeriodQuerySchema) {}
+
 /** One team's runs, spend, outcomes and members — see {@link TeamStatsWireSchema}. */
 export class TeamStatsDto extends createZodDto(TeamStatsWireSchema) {}
 

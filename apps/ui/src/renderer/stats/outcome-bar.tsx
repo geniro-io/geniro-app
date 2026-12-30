@@ -1,6 +1,7 @@
 import { Ban, Check, type LucideIcon, Minus, X } from 'lucide-react';
 
 import { Row } from '../components/ui/row';
+import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
 import { OUTCOME_TONES } from './charts/chart-theme';
 import { formatCount } from './stats-format';
@@ -63,17 +64,30 @@ export function chatEndingParts({
   ];
 }
 
-/** What a count is made of: one bar cut into its parts, and each part in words. */
+/**
+ * What a count is made of: one bar cut into its parts, and each part in words.
+ * `steady` keeps one height whatever the counts are, and while they are on
+ * their way: every part is named, a zero one too, in two columns or on one line.
+ */
 export function OutcomeBar({
   parts,
+  steady = false,
+  loading = false,
 }: {
   parts: readonly OutcomePart[];
+  steady?: boolean;
+  loading?: boolean;
 }): React.JSX.Element {
-  return (
+  const body = (
     <>
       <div
         data-slot="outcome-bar"
-        className="mb-[10px] flex h-[10px] gap-[2px] overflow-hidden rounded-[5px]">
+        className={cn(
+          'mb-[10px] flex h-[10px] gap-[2px] overflow-hidden rounded-[5px]',
+          steady &&
+            parts.every((part) => part.count === 0) &&
+            'bg-foreground/5',
+        )}>
         {parts
           .filter((part) => part.count > 0)
           .map((part) => (
@@ -90,9 +104,13 @@ export function OutcomeBar({
       </div>
       <Row
         gap={2.5}
-        className="flex-wrap gap-y-[4px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+        className={cn(
+          'flex-wrap gap-y-[4px] text-[12px] text-muted-foreground max-sm:text-[13px]',
+          steady &&
+            'grid grid-cols-[auto_auto] justify-start gap-x-[20px] whitespace-nowrap @[540px]:flex @[540px]:flex-nowrap @[540px]:gap-x-[10px]',
+        )}>
         {parts
-          .filter((part) => part.optional !== true || part.count > 0)
+          .filter((part) => steady || part.optional !== true || part.count > 0)
           .map((part) => (
             <span
               key={part.id}
@@ -102,10 +120,16 @@ export function OutcomeBar({
                 aria-hidden="true"
                 className={cn('size-[12px]', part.glyph)}
               />
-              {formatCount(part.count)} {part.label}
+              {loading ? (
+                <Skeleton className="w-[16px]" />
+              ) : (
+                formatCount(part.count)
+              )}{' '}
+              {part.label}
             </span>
           ))}
       </Row>
     </>
   );
+  return steady ? <div className="@container">{body}</div> : body;
 }

@@ -7,6 +7,7 @@ import {
 import { HelpHint } from '../components/help-hint';
 import { KpiTile } from '../components/kpi-tile';
 import {
+  dayStart,
   formatCount,
   formatDuration,
   formatPercent,
@@ -31,9 +32,9 @@ export function countedLater(
   what: keyof TeamResultsDto['countedSince'],
 ): string | null {
   const since = results.countedSince[what];
-  return since === null || Date.parse(since) <= Date.parse(results.from)
+  return since === null || since <= results.from
     ? null
-    : formatPeriodDates(since, results.to, true);
+    : formatPeriodDates(dayStart(since), dayStart(results.to), true);
 }
 
 function tilesOf(
@@ -43,14 +44,25 @@ function tilesOf(
   const { perChat, previous, outcomes } = results;
   const was = (value: string | null): string =>
     compact || value === null ? '' : `, was ${value}`;
+  const before = (value: string | null): React.JSX.Element | null =>
+    compact && value !== null ? (
+      <p>In the same time before it: {value}.</p>
+    ) : null;
+  const aChatBefore = (
+    value: number | null | undefined,
+    format: (value: number) => string,
+  ): React.JSX.Element | null =>
+    before(
+      value === null || value === undefined ? null : `${format(value)} a chat`,
+    );
   const aChat = (
     now: number | null,
-    before: number | null | undefined,
+    earlier: number | null | undefined,
     format: (value: number) => string,
   ): string | null =>
     now === null
       ? null
-      : `${format(now)} a chat${was(before === null || before === undefined ? null : format(before))}`;
+      : `${format(now)} a chat${was(earlier === null || earlier === undefined ? null : format(earlier))}`;
   const share = outcomes.firstTimeShare;
   const shareWas = previous?.firstTimeShare ?? null;
   const estimate = costEstimateTitle(results.costUsd, results.estimatedCostUsd);
@@ -72,6 +84,7 @@ function tilesOf(
             What the agents spent in this period. The price of a chat is all it
             ever cost, for the chats started in it.
           </p>
+          {aChatBefore(previous?.perChat.costUsd, formatUsd)}
           {estimate === undefined ? null : <p>{estimate}</p>}
         </>
       ),
@@ -91,6 +104,7 @@ function tilesOf(
             The working time of every agent added up. Agents that work at once
             each count, so a day can hold more than 24 hours.
           </p>
+          {aChatBefore(previous?.perChat.workedMs, formatDuration)}
           {results.measuredWorkedMs === 0 ? null : (
             <p>
               {formatDuration(results.measuredWorkedMs)} of it Geniro measured
@@ -114,10 +128,19 @@ function tilesOf(
       help: (
         <>
           <p>
-            Pull requests of the team’s chats, on the day of their newest
-            result. First time: accepted and never sent back, out of those you
-            accepted or sent back.
+            Pull requests an agent of the team recorded a result for, each once,
+            on the day of its newest result. One without a result is only in
+            Usage.
           </p>
+          <p>
+            First time: accepted and never sent back, out of those you accepted
+            or sent back.
+          </p>
+          {before(
+            shareWas === null
+              ? null
+              : `${formatPercent(shareWas * 100)} first time`,
+          )}
           {since === null ? null : <p>Counted {since}.</p>}
         </>
       ),
@@ -136,7 +159,7 @@ export function ResultsTiles({
   results: TeamResultsDto | null;
   metric: ResultMetric;
   onMetric: (metric: ResultMetric) => void;
-  /** Too narrow for the last period beside this one. */
+  /** Too narrow for the last period beside this one, which then stands behind the "?". */
   compact: boolean;
 }): React.JSX.Element {
   const tiles = results === null ? null : tilesOf(results, compact);

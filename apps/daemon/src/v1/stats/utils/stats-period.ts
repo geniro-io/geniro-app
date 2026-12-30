@@ -1,5 +1,7 @@
 import { BadRequestException } from '@packages/common';
 
+import type { UsageEvent } from '../entity/usage-event.entity';
+import { isPolledSpendRow } from './polled-spend';
 import { eachLocalDay, localDateKey } from './usage-fold';
 
 /** A half-open period: `from` inclusive, `to` exclusive. */
@@ -40,6 +42,18 @@ export function askedPeriod(
   };
 }
 
+/** The last `days` days by this machine's calendar, today among them; every day there is without a number. */
+export function lastDays(
+  days: number | undefined,
+  now: Date,
+): Partial<StatsPeriod> {
+  return days === undefined ? {} : { from: midnight(now, 1 - days) };
+}
+
+function midnight(at: Date, plusDays = 0): Date {
+  return new Date(at.getFullYear(), at.getMonth(), at.getDate() + plusDays);
+}
+
 /**
  * The period a ledger can answer for: never before its first row, which bounds
  * the columns a reply carries. A start past the end describes a period the
@@ -62,6 +76,21 @@ export function withinPeriod(
   const from = period?.from?.getTime() ?? Number.NEGATIVE_INFINITY;
   const to = period?.to?.getTime() ?? Number.POSITIVE_INFINITY;
   return (at) => at.getTime() >= from && at.getTime() < to;
+}
+
+/** Whether money or a turn is in the period. A bill is known by its day alone and dated at that day's noon, so it belongs to a period that holds any part of the day. */
+export function usageWithin(
+  period: Partial<StatsPeriod> | undefined,
+): (row: Pick<UsageEvent, 'seq' | 'occurredAt'>) => boolean {
+  const { from, to } = period ?? {};
+  const within = withinPeriod(period);
+  const onDays = withinPeriod({
+    ...(from === undefined ? {} : { from: midnight(from) }),
+    ...(to === undefined
+      ? {}
+      : { to: midnight(new Date(to.getTime() - 1), 1) }),
+  });
+  return (row) => (isPolledSpendRow(row) ? onDays : within)(row.occurredAt);
 }
 
 /** The period of the same length that ends where this one begins, moved by whole local days so a day begun is compared with as much of an earlier one. */

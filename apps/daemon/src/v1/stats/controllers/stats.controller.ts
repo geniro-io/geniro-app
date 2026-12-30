@@ -28,6 +28,7 @@ import {
   ScriptTurnsDto,
   ScriptTurnsQueryDto,
   TeamFiguresDto,
+  TeamPeriodQueryDto,
   TeamResultsDto,
   TeamStatsDto,
   TeamStatsParamsDto,
@@ -133,9 +134,9 @@ export class StatsController {
   @ZodResponse({ status: 200, type: TeamStatsDto })
   readTeamStats(
     @Param() params: TeamStatsParamsDto,
-    @Query() query: UsageStatsQueryDto,
+    @Query() query: TeamPeriodQueryDto,
   ): Promise<TeamStatsWire> {
-    return this.teamStats.read(params.slug, query.from, query.to);
+    return this.teamStats.read(params.slug, query.days);
   }
 
   @Get('teams/:slug/results')
@@ -143,9 +144,9 @@ export class StatsController {
   @ZodResponse({ status: 200, type: TeamResultsDto })
   readTeamResults(
     @Param() params: TeamStatsParamsDto,
-    @Query() query: UsageStatsQueryDto,
+    @Query() query: TeamPeriodQueryDto,
   ): Promise<TeamResultsWire> {
-    return this.teamStats.results(params.slug, query.from, query.to);
+    return this.teamStats.results(params.slug, query.days);
   }
 
   @Get('teams/:slug/figures')

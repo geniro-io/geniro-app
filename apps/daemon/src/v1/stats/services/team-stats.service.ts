@@ -39,24 +39,24 @@ import {
   foldMemberWork,
   memberRunCells,
 } from '../utils/member-work-fold';
-import {
-  askedPeriod,
-  type StatsPeriod,
-  withinPeriod,
-} from '../utils/stats-period';
+import { lastDays, withinPeriod } from '../utils/stats-period';
 import { recommendationStatusOf } from '../utils/team-history-fold';
 import {
+  coveredPeriod,
+  earliestOf,
   foldTeamResults,
   type TeamResultsInput,
 } from '../utils/team-results-fold';
 import {
   foldTeamPopulation,
   foldTeamStats,
+  newestOutcomes,
   sumRunTotals,
   withWallTimes,
 } from '../utils/team-stats-fold';
 import { totalsByRun } from '../utils/team-versions-fold';
 import { foldPeriodMetrics } from '../utils/thread-metrics-fold';
+import { localDateKey } from '../utils/usage-fold';
 import { TeamVersionsService } from './team-versions.service';
 
 /** A team's recorded versions as numbered by the versions table. */
@@ -168,7 +168,7 @@ export class TeamStatsService {
       threadOutcomes,
       stages,
       calls,
-      outcomes,
+      outcomes: newestOutcomes(outcomes),
       usage: await this.usageDao.rowsByRuns(runIds, em),
       wallTurns: await this.wallTurns.turnsOfRuns(runIds, em),
       polledKinds: [...adapters.keys()].filter((kind) =>
@@ -182,30 +182,31 @@ export class TeamStatsService {
    * only the pages behind it show, whose reads take the tool journal and every
    * recorded version apart.
    */
-  async results(
-    asked: string,
-    fromIso?: string,
-    toIso?: string,
-  ): Promise<TeamResultsWire> {
-    const period = askedPeriod(fromIso, toIso);
+  async results(asked: string, days?: number): Promise<TeamResultsWire> {
+    const now = new Date();
+    const period = lastDays(days, now);
     const em = this.em.fork();
     const ledger = await this.ledgerOf(asked, em);
     const { place, threads } = ledger;
     const assessments = await this.assessments.rowsOf(place.team, em);
-    const [toolCalls, pullRequests, goals, commits] = await Promise.all([
+    const [toolCalls, ...since] = await Promise.all([
       this.ledger.toolCallCount(
         { teamSlug: place.team, child: place.child, ...period },
         em,
       ),
-      this.activityDao.earliestOccurredAt(['run_outcome'], em),
+      this.activityDao.outcomesCountedSince(em),
       this.goals.earliestAt(em),
       this.commits.earliestAt(em),
+      this.ledger.earliestToolCallAt(em),
     ]);
+    const [pullRequests, goals, commits, heldToolCalls] = since.map((at) =>
+      at === null ? null : localDateKey(at),
+    );
     return foldTeamResults({
       ...ledger,
       slug: asked,
       asked: period,
-      now: new Date(),
+      now,
       stageOwners: stageOwnersOf(
         await this.stageOwnersByVersion(place.team, threads, em),
         threads,
@@ -217,38 +218,36 @@ export class TeamStatsService {
         place.child,
         period,
       ),
-      scores: new Map(
-        assessments.map(({ memberId, quality, filedAt, summary }) => [
-          memberId,
-          { quality, filedAt: filedAt.toISOString(), summary },
-        ]),
-      ),
+      scores: [
+        ...new Map(assessments.map((row) => [row.memberId, row])).values(),
+      ].map(({ memberId, quality, filedAt, summary }) => ({
+        memberId,
+        quality,
+        filedAt: filedAt.toISOString(),
+        summary,
+      })),
       countedSince: {
-        pullRequests: pullRequests?.toISOString() ?? null,
-        goals: goals?.toISOString() ?? null,
-        commits: commits?.toISOString() ?? null,
+        pullRequests: pullRequests ?? null,
+        goals: goals ?? null,
+        commits: commits ?? null,
+        toolCalls: heldToolCalls ?? null,
       },
     });
   }
 
   /** Every figure of the team, of a period or of its whole history. An agent's changes between versions and its analyses are never cut to the period. */
-  async read(
-    asked: string,
-    fromIso?: string,
-    toIso?: string,
-  ): Promise<TeamStatsWire> {
-    const period = askedPeriod(fromIso, toIso);
+  async read(asked: string, days?: number): Promise<TeamStatsWire> {
+    const now = new Date();
+    const period = lastDays(days, now);
     const em = this.em.fork();
     const ledger = await this.ledgerOf(asked, em);
     const { place, threads, usage, wallTurns, polledKinds, stages, calls } =
       ledger;
     const slug = place.team;
-    const whole = period.from === undefined && period.to === undefined;
-    const toolCallsOf = async (scope: Partial<StatsPeriod>) =>
-      ledger.ofThese(
-        await this.ledger.toolCallTallies({ teamSlug: slug, ...scope }, em),
-      );
-    const toolCalls = await toolCallsOf(period);
+    const whole = days === undefined;
+    const toolCalls = ledger.ofThese(
+      await this.ledger.toolCallTallies({ teamSlug: slug, ...period }, em),
+    );
     const slice = eventLoopSlicer();
     const timed = withWallTimes(usage, wallTurns);
     await slice();
@@ -307,8 +306,11 @@ export class TeamStatsService {
       period,
     });
     await slice();
+    const covered = coveredPeriod(period, earliestOf(threads, usage), now);
     return {
       ...figures,
+      from: localDateKey(covered.from),
+      to: localDateKey(covered.to),
       metrics: foldPeriodMetrics({
         runs: started,
         goals,

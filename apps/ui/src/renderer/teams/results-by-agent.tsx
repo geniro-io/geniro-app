@@ -38,7 +38,6 @@ function idle(memberId: string): TeamResultsMember {
     commits: 0,
     measuredRuns: 0,
     cleanRuns: 0,
-    score: null,
   };
 }
 
@@ -110,6 +109,9 @@ export function ResultsByAgent({
       </FigureBlock>
     );
   }
+  const scoreOf = new Map(
+    results.scores.map((score) => [score.memberId, score]),
+  );
   const known = new Set(results.byMember.map((row) => row.memberId));
   const current = [
     ...results.byMember.filter((row) => memberOf(row.memberId) !== null),
@@ -187,13 +189,15 @@ export function ResultsByAgent({
           header: 'Score of 5',
           align: 'end',
           cell: (row) => {
-            const quality = row.score?.quality ?? null;
+            const quality = scoreOf.get(row.memberId)?.quality ?? null;
             return quality === null ? NOT_MEASURED : String(quality);
           },
-          title: (row) =>
-            row.score === null
+          title: (row) => {
+            const score = scoreOf.get(row.memberId);
+            return score === undefined
               ? 'No analysis has judged its work yet.'
-              : `Quality of its work, judged ${formatUpdated(row.score.filedAt)}: ${row.score.summary}`,
+              : `Quality of its work, judged ${formatUpdated(score.filedAt)}: ${score.summary}`;
+          },
         },
       ];
   const commitsSince =

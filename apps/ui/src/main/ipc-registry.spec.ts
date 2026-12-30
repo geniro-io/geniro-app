@@ -298,6 +298,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'renameMachine',
   'forgetUnendedSignIn',
   'openMachine',
+  'removeOldRemoteDevices',
 ];
 
 /** Refused to a paired phone, answered to a session handed out over SSH. */
@@ -314,6 +315,7 @@ const OWNER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'removeStorageWorktree',
   'clearBrowserCache',
   'restartDaemon',
+  'removeOldRemoteDevices',
 ];
 
 describe('the registry registerIpc builds', () => {

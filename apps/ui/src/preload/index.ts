@@ -592,6 +592,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.revokeRemoteDevice, deviceId) as ReturnType<
       GeniroApi['revokeRemoteDevice']
     >,
+  removeOldRemoteDevices: (deviceIds) =>
+    ipcRenderer.invoke(IPC.removeOldRemoteDevices, deviceIds) as ReturnType<
+      GeniroApi['removeOldRemoteDevices']
+    >,
   startRemoteTunnel: () =>
     ipcRenderer.invoke(IPC.startRemoteTunnel) as ReturnType<
       GeniroApi['startRemoteTunnel']

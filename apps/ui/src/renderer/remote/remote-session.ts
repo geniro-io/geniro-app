@@ -3,9 +3,14 @@ import {
   type PairingRefusal,
   REMOTE_CSRF_HEADER,
   REMOTE_ROUTE_PAIR,
+  REMOTE_ROUTE_PAIR_DEVICE,
   REMOTE_ROUTE_SESSION,
+  type RemoteDevice,
+  type RemotePairedState,
   type RemoteSessionState,
 } from '../../shared/remote';
+import { setTwelveHourClock } from '../clock';
+import { hostText } from './host-name';
 
 /**
  * Is this browser allowed in?
@@ -134,8 +139,28 @@ export async function macAnswers(): Promise<boolean> {
 const PAIRING_TRANSPORT_FAILURE_MESSAGE =
   'Your Mac isn’t answering. Is it on the same Wi-Fi?';
 
+/** What proves the person stands at the Mac: the digits they typed, or the key of the QR code they scanned. */
+export type PairingProof = { code: string } | { key: string };
+
+/** Long enough for a slow mobile network through a public link; past it the screen says so and can be used again. */
+const PAIRING_ANSWER_TIMEOUT_MS = 15_000;
+
+function postToGateway(route: string, body: unknown): Promise<Response> {
+  return fetch(route, {
+    method: 'POST',
+    signal: AbortSignal.timeout(PAIRING_ANSWER_TIMEOUT_MS),
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      [REMOTE_CSRF_HEADER]: '1',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 /**
- * Try a pairing code.
+ * Try a pairing code, or a scanned key. A success names the paired devices
+ * this one may turn out to be, and the Mac's time zone to show them in.
  *
  * A wrong code and a lockout are both told apart only by the SERVER's own
  * wording (`PairingRefusal.message`) — this function never writes that prose
@@ -144,18 +169,51 @@ const PAIRING_TRANSPORT_FAILURE_MESSAGE =
  * readable body) is the one case with no server sentence to relay, so it
  * gets the single generic message above.
  */
-export async function submitPairingCode(
-  code: string,
-): Promise<{ ok: true } | ({ ok: false } & PairingRefusal)> {
+export async function submitPairing(
+  proof: PairingProof,
+): Promise<
+  | { ok: true; similar: RemoteDevice[]; timeZone?: string }
+  | ({ ok: false } & PairingRefusal)
+> {
   try {
-    const response = await fetch(REMOTE_ROUTE_PAIR, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        [REMOTE_CSRF_HEADER]: '1',
-      },
-      body: JSON.stringify({ code }),
+    const response = await postToGateway(REMOTE_ROUTE_PAIR, proof);
+    if (response.ok) {
+      const state = (await response
+        .json()
+        .catch(() => null)) as Partial<RemotePairedState> | null;
+      if (state?.twelveHourClock !== undefined) {
+        setTwelveHourClock(state.twelveHourClock);
+      }
+      return {
+        ok: true,
+        similar: state?.similar ?? [],
+        timeZone: state?.timeZone,
+      };
+    }
+    const body = (await response
+      .json()
+      .catch(() => null)) as Partial<PairingRefusal> | null;
+    return {
+      ok: false,
+      message: hostText(body?.message ?? PAIRING_TRANSPORT_FAILURE_MESSAGE),
+      retryAfterMs: body?.retryAfterMs,
+    };
+  } catch {
+    return { ok: false, message: PAIRING_TRANSPORT_FAILURE_MESSAGE };
+  }
+}
+
+/**
+ * Say which listed device this one is, or null for a new one. `final` tells a
+ * refusal, after which nothing can be picked, from a Mac that did not answer or
+ * could not save the answer: there the same pick can be tried again.
+ */
+export async function answerSameDevice(
+  deviceId: string | null,
+): Promise<{ ok: true } | { ok: false; final: boolean; message: string }> {
+  try {
+    const response = await postToGateway(REMOTE_ROUTE_PAIR_DEVICE, {
+      deviceId,
     });
     if (response.ok) {
       return { ok: true };
@@ -165,10 +223,14 @@ export async function submitPairingCode(
       .catch(() => null)) as Partial<PairingRefusal> | null;
     return {
       ok: false,
-      message: body?.message ?? PAIRING_TRANSPORT_FAILURE_MESSAGE,
-      retryAfterMs: body?.retryAfterMs,
+      final: response.status < 500,
+      message: hostText(body?.message ?? 'Your Mac did not take the answer.'),
     };
   } catch {
-    return { ok: false, message: PAIRING_TRANSPORT_FAILURE_MESSAGE };
+    return {
+      ok: false,
+      final: false,
+      message: PAIRING_TRANSPORT_FAILURE_MESSAGE,
+    };
   }
 }

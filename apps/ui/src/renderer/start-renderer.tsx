@@ -6,6 +6,7 @@ import {
   parsePluginPictureHash,
 } from '../shared/artifact-preview-route';
 import { parseBrowserWindowHash } from '../shared/browser-window-route';
+import { parsePairKeyHash } from '../shared/remote';
 import { renderLoadedApp } from './boot-app';
 import { ErrorBoundary } from './components/error-boundary';
 import { PairingScreen } from './components/pairing-screen';
@@ -41,6 +42,21 @@ function applyStoredTheme(): void {
 }
 
 /**
+ * The key a scanned QR code put in the address, taken out of it at once: the
+ * address bar, the history and whatever reads the address later never hold it.
+ */
+function takeScannedKey(
+  address = `${window.location.pathname}${window.location.search}`,
+): string | null {
+  const key = isRemoteRuntime() ? parsePairKeyHash(window.location.hash) : null;
+  if (key === null) {
+    return null;
+  }
+  window.history.replaceState(null, '', address);
+  return key === '' ? null : key;
+}
+
+/**
  * FIRST statement, ahead of everything that could read `window.geniro` —
  * including `./App`, which is deliberately imported DYNAMICALLY inside
  * `renderApp` below rather than statically up here.
@@ -58,6 +74,7 @@ function applyStoredTheme(): void {
  * `import('./App')`.
  */
 export function startRenderer(): void {
+  let scannedKey = takeScannedKey();
   installRemoteBridge();
   shrinkPageForKeyboard();
 
@@ -85,17 +102,31 @@ export function startRenderer(): void {
       ? null
       : parsePluginPictureHash(window.location.hash);
 
+    let pairingShown = false;
+    let signedIn = false;
+
     function showPairing(): void {
+      pairingShown = true;
+      const key = scannedKey;
+      scannedKey = null;
       root.render(
         <StrictMode>
           <ErrorBoundary>
-            <PairingScreen onPaired={renderApp} />
+            <PairingScreen
+              key={key ?? 'number'}
+              onPaired={() => {
+                signedIn = true;
+                renderApp();
+              }}
+              scannedKey={key}
+            />
           </ErrorBoundary>
         </StrictMode>,
       );
     }
 
     function renderApp(): void {
+      pairingShown = false;
       if (artifactPreview !== null) {
         setThemePreference(artifactPreview.theme);
         void renderLoadedApp(root, () =>
@@ -141,11 +172,31 @@ export function startRenderer(): void {
       // already let in before it can show anything else. A Mac that gives no
       // answer signs nobody out: the app says so and keeps trying, and hears
       // from the event stream if this browser turns out not to be paired.
-      onRemotePairingLost(showPairing);
+      onRemotePairingLost(() => {
+        signedIn = false;
+        showPairing();
+      });
+      // Scanned while this address is open already, the code changes the
+      // fragment alone and loads nothing. One that comes before the Mac said
+      // whether this browser is signed in waits for that answer.
+      window.addEventListener('hashchange', ({ oldURL }) => {
+        const key = takeScannedKey(oldURL);
+        if (key === null || signedIn) {
+          return;
+        }
+        scannedKey = key;
+        if (pairingShown) {
+          showPairing();
+        }
+      });
       void readPairing().then((pairing) => {
         if (pairing === 'unpaired') {
           showPairing();
           return;
+        }
+        if (pairing === 'paired') {
+          signedIn = true;
+          scannedKey = null;
         }
         renderApp();
       });

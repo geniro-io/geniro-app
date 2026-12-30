@@ -6,14 +6,17 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { MACHINE_ROUTE_IDENTITY } from '../../shared/machines';
 import {
   REMOTE_CSRF_HEADER,
   REMOTE_ROUTE_BRIDGE,
+  REMOTE_ROUTE_PAIR,
+  REMOTE_ROUTE_PAIR_DEVICE,
   REMOTE_SESSION_COOKIE,
+  type RemotePairedState,
 } from '../../shared/remote';
 import {
   ALLOW_REMOTELY,
@@ -112,8 +115,9 @@ async function serverGateway(
   });
   const ipcRegistry = new IpcRegistry();
   const behind = { daemon: await echoDaemon() };
+  const pairing = new Pairing();
   const gateway = new RemoteGateway({
-    pairing: new Pairing(),
+    pairing,
     deviceRegistry,
     ipcRegistry,
     daemonHandle: () => behind.daemon,
@@ -132,7 +136,7 @@ async function serverGateway(
   if (port === null) {
     throw new Error('the gateway has no port');
   }
-  return { port, deviceRegistry, ipcRegistry, behind };
+  return { port, deviceRegistry, ipcRegistry, behind, pairing };
 }
 
 /** The way a Mac takes to a server, without the SSH in between. */
@@ -327,6 +331,44 @@ describe('a server gateway', () => {
     // The owner's other Geniro passes on what a phone paired with it asks for.
     const passedOn = await seen('mac', 'remote');
     expect(passedOn.daemon['x-geniro-via']).toBe('remote');
+  });
+
+  it('never offers a device that pairs the record of an owner, and refuses it when asked by hand', async () => {
+    const { port, deviceRegistry, pairing } = await serverGateway();
+    const browser = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+    const owner = deviceRegistry.add({
+      token: 'mac',
+      label: 'Macintosh',
+      owner: true,
+    });
+    const paired = deviceRegistry.add({ token: 'browser', label: browser });
+    const post = async (path: string, body: object, token = '') =>
+      ask(port, path, {
+        method: 'POST',
+        headers: {
+          host: 'geniro.example.net',
+          'user-agent': browser,
+          [REMOTE_CSRF_HEADER]: '1',
+          cookie: cookie(token),
+        },
+        body: JSON.stringify(body),
+      });
+    const minted = vi.spyOn(pairing, 'mintSessionToken');
+
+    const answer = await post(REMOTE_ROUTE_PAIR, {
+      code: pairing.currentCode(),
+    });
+    const { deviceId, similar } = JSON.parse(answer.body) as RemotePairedState;
+    const token = minted.mock.results[0]!.value as string;
+
+    expect(similar.map(({ id }) => id)).toEqual([paired.id]);
+    expect(
+      (await post(REMOTE_ROUTE_PAIR_DEVICE, { deviceId: owner.id }, token))
+        .status,
+    ).toBe(409);
+    const at = { host: 'geniro.example.net', home: true };
+    expect(deviceRegistry.signedIn(token, at)?.id).toBe(deviceId);
+    expect(deviceRegistry.signedIn(token, at)?.owner).toBeUndefined();
   });
 
   it('gives what the owner’s other Geniro passes on for a phone the rights of a phone', async () => {

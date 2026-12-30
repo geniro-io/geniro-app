@@ -1,22 +1,27 @@
 import * as React from 'react';
 
-import { PAIRING_CODE_LENGTH } from '../../shared/remote';
+import { PAIRING_CODE_LENGTH, type RemoteDevice } from '../../shared/remote';
 import { serverName } from '../remote/host-name';
-import { submitPairingCode } from '../remote/remote-session';
+import { type PairingProof, submitPairing } from '../remote/remote-session';
 import {
   type LiveValue,
   useLiveValue,
   useLiveValueFact,
   useOwnLiveValue,
 } from './live-value';
-import { Logo } from './logo';
+import { PairingPage } from './pairing-page';
+import { distinctDevices } from './same-device';
+import { SameDeviceScreen } from './same-device-screen';
 import { Button } from './ui/button';
 import { FieldError } from './ui/input';
+import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
 
 export interface PairingScreenProps {
-  /** Fires once the gateway accepts the code — the caller re-renders into the app. */
+  /** Fires once this device is let in and the question about it is over — the caller re-renders into the app. */
   onPaired: () => void;
+  /** The one-time key of a scanned QR code, tried at once in place of the number. */
+  scannedKey?: string | null;
 }
 
 /**
@@ -51,9 +56,13 @@ function formatRetryAfter(ms: number): string {
  */
 export function PairingScreen({
   onPaired,
+  scannedKey = null,
 }: PairingScreenProps): React.JSX.Element {
   const code = useOwnLiveValue('');
   const [submitting, setSubmitting] = React.useState(false);
+  const [scanned, setScanned] = React.useState(scannedKey !== null);
+  const [similar, setSimilar] = React.useState<readonly RemoteDevice[]>([]);
+  const [timeZone, setTimeZone] = React.useState<string>();
   const [error, setError] = React.useState<string | null>(null);
   const [lockedForMs, setLockedForMs] = React.useState<number | null>(null);
 
@@ -77,15 +86,37 @@ export function PairingScreen({
     ) {
       return;
     }
+    submit({ code: code.get() });
+  }
+
+  const shown = React.useRef(false);
+  React.useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  function submit(proof: PairingProof): void {
     setSubmitting(true);
     setError(null);
     setLockedForMs(null);
-    void submitPairingCode(code.get()).then((result) => {
-      setSubmitting(false);
-      if (result.ok) {
-        onPaired();
+    void submitPairing(proof).then((result) => {
+      if (!shown.current) {
         return;
       }
+      setSubmitting(false);
+      if (result.ok) {
+        const choices = distinctDevices(result.similar, result.timeZone);
+        if (choices.length === 0) {
+          onPaired();
+          return;
+        }
+        setSimilar(choices);
+        setTimeZone(result.timeZone);
+        return;
+      }
+      setScanned(false);
       // The server's own wording for a wrong code or a lockout — never
       // rewritten here, since only the gateway knows which refusal this is
       // and how many attempts remain. `retryAfterMs` is set only on a
@@ -100,6 +131,26 @@ export function PairingScreen({
     });
   }
 
+  const triedKey = React.useRef(false);
+  React.useEffect(() => {
+    if (scannedKey !== null && !triedKey.current) {
+      triedKey.current = true;
+      submit({ key: scannedKey });
+    }
+  });
+
+  if (similar.length > 0) {
+    return (
+      <SameDeviceScreen
+        devices={similar}
+        timeZone={timeZone}
+        onDone={onPaired}
+      />
+    );
+  }
+  if (scanned) {
+    return <ScannedView />;
+  }
   return (
     <PairingView
       code={code}
@@ -113,6 +164,15 @@ export function PairingScreen({
       }}
       onSubmit={handleSubmit}
     />
+  );
+}
+
+/** While the key of a scanned code is on its way: there is nothing to type. */
+export function ScannedView(): React.JSX.Element {
+  return (
+    <PairingPage title="Connect to your Mac" lead="Signing this device in…">
+      <Spinner className="mt-[22px] size-[20px] self-center text-muted-foreground" />
+    </PairingPage>
   );
 }
 
@@ -135,6 +195,7 @@ function CodeField({
   onCodeChange: (value: string) => void;
 }): React.JSX.Element {
   const value = useLiveValue(code);
+  const wrong = invalid && value !== '';
   const [focused, setFocused] = React.useState(false);
   const next = Math.min(value.length, PAIRING_CODE_LENGTH - 1);
   return (
@@ -146,7 +207,7 @@ function CodeField({
         autoComplete="one-time-code"
         autoFocus
         readOnly={readOnly}
-        aria-invalid={invalid || undefined}
+        aria-invalid={wrong || undefined}
         aria-describedby="pairing-error"
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -173,9 +234,9 @@ function CodeField({
             className={cn(
               'flex h-[56px] min-w-0 flex-1 items-center justify-center rounded-xl bg-card text-[24px] font-semibold tabular-nums shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-fast ease-standard',
               index === GROUP && 'ml-[8px]',
-              invalid && 'shadow-[inset_0_0_0_1.5px_var(--destructive)]',
+              wrong && 'shadow-[inset_0_0_0_1.5px_var(--destructive)]',
               focused &&
-                !invalid &&
+                !wrong &&
                 index === next &&
                 'shadow-[inset_0_0_0_1.5px_var(--muted-foreground)]',
             )}>
@@ -232,53 +293,45 @@ export function PairingView({
   }, []);
 
   return (
-    <div className="flex min-h-full w-full flex-col items-center bg-background px-[24px] pt-[calc(env(safe-area-inset-top)+48px)] pb-[24px] text-center sm:justify-center sm:pt-[24px] [@media(max-height:480px)]:pt-[calc(env(safe-area-inset-top)+12px)]">
-      <div className="flex w-full max-w-[340px] flex-col">
-        <Logo
-          size="nav"
-          className="h-[40px] self-center [@media(max-height:480px)]:h-[24px]"
+    <PairingPage
+      title="Connect to your Mac"
+      lead={
+        serverName() === null ? (
+          'On the Mac open Settings, then Phone access. Scan the code there, or type the number.'
+        ) : (
+          <>
+            Run <code>geniro pair</code> there and type the number it prints.
+          </>
+        )
+      }>
+      <form
+        ref={formRef}
+        className="mt-[22px] flex flex-col [@media(max-height:480px)]:mt-[14px]"
+        onSubmit={onSubmit}>
+        <label htmlFor="pairing-code" className="sr-only">
+          Number from your Mac
+        </label>
+        <CodeField
+          code={code}
+          readOnly={submitting}
+          invalid={error !== null}
+          onCodeChange={onCodeChange}
         />
-        <h1 className="type-phone-title m-0 mt-[28px] [@media(max-height:480px)]:mt-[10px]">
-          Connect to your Mac
-        </h1>
-        <p className="m-0 mt-[6px] text-[15px] leading-[1.45] text-muted-foreground">
-          {serverName() === null ? (
-            'On the Mac open Settings, then Phone access. Type the number you see there.'
-          ) : (
-            <>
-              Run <code>geniro pair</code> there and type the number it prints.
-            </>
-          )}
-        </p>
-        <form
-          ref={formRef}
-          className="mt-[22px] flex flex-col [@media(max-height:480px)]:mt-[14px]"
-          onSubmit={onSubmit}>
-          <label htmlFor="pairing-code" className="sr-only">
-            Number from your Mac
-          </label>
-          <CodeField
-            code={code}
-            readOnly={submitting}
-            invalid={error !== null}
-            onCodeChange={onCodeChange}
-          />
-          <FieldError
-            id="pairing-error"
-            className="mt-[8px] min-h-[20px] text-[13px] leading-[20px]">
-            {error}
-          </FieldError>
-          <Button
-            type="submit"
-            size="touch"
-            disabled={!complete || submitting || locked}
-            busy={submitting}
-            busyLabel="Connecting…"
-            className="mt-[10px]">
-            Connect
-          </Button>
-        </form>
-      </div>
-    </div>
+        <FieldError
+          id="pairing-error"
+          className="mt-[8px] min-h-[20px] text-[13px] leading-[20px]">
+          {error}
+        </FieldError>
+        <Button
+          type="submit"
+          size="touch"
+          disabled={!complete || submitting || locked}
+          busy={submitting}
+          busyLabel="Connecting…"
+          className="mt-[10px]">
+          Connect
+        </Button>
+      </form>
+    </PairingPage>
   );
 }

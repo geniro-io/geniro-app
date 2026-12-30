@@ -1090,11 +1090,6 @@ describe('registerIpc line-measurement flush', () => {
 });
 
 describe('registerIpc remote-access channels', () => {
-  // Annotated, and carrying a real device: with `devices: []` the entries are
-  // inferred `never` (which is a type error the moment a field is read) and
-  // the redaction loop below runs zero times — so the tokenHash pin would
-  // have passed against any redactor at all, including one that blanked
-  // nothing.
   const rawState: RemoteAccessState = {
     enabled: true,
     listening: true,
@@ -1102,18 +1097,17 @@ describe('registerIpc remote-access channels', () => {
     hostUrl: 'http://geniro-mac.local:47616',
     addressUrl: 'http://192.168.1.42:47616',
     pairingCode: '482917',
+    pairingKey: 'q'.repeat(22),
     pairingCodeExpiresAt: '2026-09-21T12:30:00.000Z',
     devices: [
       {
         id: 'device-1',
-        tokenHash: 'a'.repeat(64),
         label: 'iPhone',
         pairedAt: '2026-09-21T12:00:00.000Z',
         lastSeenAt: '2026-09-21T12:25:00.000Z',
       },
       {
         id: 'device-2',
-        tokenHash: 'b'.repeat(64),
         label: 'iPad',
         pairedAt: '2026-09-20T09:00:00.000Z',
         lastSeenAt: '2026-09-21T11:00:00.000Z',
@@ -1127,6 +1121,7 @@ describe('registerIpc remote-access channels', () => {
     regenerateCode: vi.fn(() => rawState),
     revokeDevice: vi.fn(() => rawState),
     isOwnerDevice: (id: string) => id === 'the-owner',
+    removeOldDevices: vi.fn(() => rawState),
     sync: vi.fn(async () => undefined),
   };
   let registry: ReturnType<typeof registerIpc>;
@@ -1162,7 +1157,7 @@ describe('registerIpc remote-access channels', () => {
     }
   });
 
-  it('shows a server’s owner the code for their phone, and never a token hash', () => {
+  it('shows a server’s owner the code for their phone, and never the key of the QR code', () => {
     const { policy } = registry.get(IPC.getRemoteAccess)!;
     const shown = (
       policy.remote === 'allow'
@@ -1172,9 +1167,7 @@ describe('registerIpc remote-access channels', () => {
 
     expect(shown.pairingCode).toBe(rawState.pairingCode);
     expect(shown.pairingCodeExpiresAt).toBe(rawState.pairingCodeExpiresAt);
-    expect(shown.devices.map(({ tokenHash }) => tokenHash)).toEqual(
-      rawState.devices.map(() => ''),
-    );
+    expect(shown.pairingKey).toBeNull();
   });
 
   it('refuses a paired phone the end of the owner’s session, not of another phone’s', () => {
@@ -1210,7 +1203,7 @@ describe('registerIpc remote-access channels', () => {
   // another device and enrol it without ever touching the Mac. This is what
   // the LAN gateway's bridge applies before a remote reply leaves the
   // process; see `remote-routes.ts`'s `bridge()`.
-  it('blanks pairingCode/pairingCodeExpiresAt for all three channels, over the remote policy', () => {
+  it('blanks the pairing code and the QR code’s key for all three channels, over the remote policy', () => {
     for (const channel of [
       IPC.getRemoteAccess,
       IPC.regenerateRemotePairingCode,
@@ -1228,23 +1221,22 @@ describe('registerIpc remote-access channels', () => {
         owner: false,
       }) as typeof rawState;
       expect(redacted.pairingCode).toBeNull();
+      expect(redacted.pairingKey).toBeNull();
       expect(redacted.pairingCodeExpiresAt).toBeNull();
-      // The device LIST still crosses — a paired caller is meant to see which
-      // devices are enrolled — but each `tokenHash` is blanked: it is a
-      // credential digest, nothing renders it, and it buys a remote reader
-      // nothing the rest of the row does not already say.
-      expect(redacted.devices).toHaveLength(rawState.devices.length);
-      for (const [index, device] of redacted.devices.entries()) {
-        const raw = rawState.devices[index]!;
-        expect(device.tokenHash).toBe('');
-        expect(device.id).toBe(raw.id);
-        expect(device.label).toBe(raw.label);
-        expect(device.pairedAt).toBe(raw.pairedAt);
-        expect(device.lastSeenAt).toBe(raw.lastSeenAt);
-      }
+      expect(redacted.devices).toEqual(rawState.devices);
       // And nothing else about the state is withheld.
       expect(redacted.hostUrl).toBe(rawState.hostUrl);
     }
+  });
+
+  it('removes several old devices for the Mac’s own window alone', async () => {
+    expect(registry.get(IPC.removeOldRemoteDevices)?.policy.remote).toBe(
+      'deny',
+    );
+    expect(await handler(IPC.removeOldRemoteDevices)({}, ['a'])).toEqual(
+      rawState,
+    );
+    expect(remoteAccess.removeOldDevices).toHaveBeenCalledWith(['a']);
   });
 
   // A phone must not choose what command an upload runs, nor let agents

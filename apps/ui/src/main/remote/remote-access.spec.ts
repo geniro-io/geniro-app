@@ -57,6 +57,7 @@ function makeFakeGateway(
     hostUrl: null,
     addressUrl: null,
     pairingCode: listening ? pairing.currentCode() : null,
+    pairingKey: listening ? pairing.currentKey() : null,
     pairingCodeExpiresAt: null,
     devices: deviceRegistry.list(),
     unavailableReason: listening ? null : 'not listening',
@@ -284,6 +285,24 @@ describe('RemoteAccess.revokeDevice', () => {
 
     expect(after.pairingCode).not.toBe(before);
     expect(remoteAccess.state().pairingCode).toBe(after.pairingCode);
+  });
+});
+
+describe('RemoteAccess.pairOverSsh', () => {
+  it('keeps one session an access and leaves the code a phone is typing', async () => {
+    const { remoteAccess } = makeHarness(true);
+    await remoteAccess.sync();
+    const { pairingCode } = remoteAccess.state();
+
+    remoteAccess.pairOverSsh('Mac', 'key-1');
+    expect(remoteAccess.state().pairingCode).toBe(pairingCode);
+    remoteAccess.pairOverSsh('Mac again', 'key-1');
+    remoteAccess.pairOverSsh('Another', 'key-2');
+
+    expect(remoteAccess.owners()).toEqual([
+      expect.objectContaining({ accessId: 'key-2', label: 'Another' }),
+      expect.objectContaining({ accessId: 'key-1', label: 'Mac again' }),
+    ]);
   });
 });
 

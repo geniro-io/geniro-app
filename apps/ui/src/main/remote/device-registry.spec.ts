@@ -1,12 +1,25 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { RemoteDevice } from '../../shared/remote';
 import { DeviceRegistry } from './device-registry';
+import {
+  DEVICE_MAX_PUBLIC_SIGN_INS,
+  DEVICE_USED_EVERY_MS,
+} from './remote.types';
+
+const HOME = { host: 'mac.local', home: true };
+const LINK = { host: 'one-two.trycloudflare.com', home: false };
 
 let dir: string;
 let filePath: string;
@@ -23,21 +36,22 @@ function registryAt(now?: () => string): DeviceRegistry {
 describe('DeviceRegistry', () => {
   it('adds a device and hashes the token rather than storing it', () => {
     const registry = registryAt();
-    const device = registry.add({ token: 'raw-token', label: 'iPhone' });
+    registry.add({ token: 'raw-token', label: 'iPhone' });
 
-    expect(device.tokenHash).toBe(
+    const onDisk = readFileSync(filePath, 'utf8');
+    expect(onDisk).toContain(
       createHash('sha256').update('raw-token').digest('hex'),
     );
-    const onDisk = readFileSync(filePath, 'utf8');
     expect(onDisk).not.toContain('raw-token');
   });
 
-  it('writes the file atomically at mode 0600', () => {
+  it('writes its files atomically at mode 0600', () => {
     const registry = registryAt();
     registry.add({ token: 'raw-token', label: 'iPhone' });
 
-    const mode = statSync(filePath).mode & 0o777;
-    expect(mode).toBe(0o600);
+    for (const name of ['remote-devices.json', 'remote-sign-ins.json']) {
+      expect(statSync(join(dir, name)).mode & 0o777).toBe(0o600);
+    }
   });
 
   it('trims the label', () => {
@@ -67,7 +81,7 @@ describe('DeviceRegistry', () => {
     const device = registry.add({ token: 't', label: 'iPhone' });
     expect(device.pairedAt).toBe(pairedAt);
 
-    registry.touch(device.id);
+    registry.touch('t');
 
     const [reread] = registry.list();
     expect(reread).toBeDefined();
@@ -75,7 +89,7 @@ describe('DeviceRegistry', () => {
     expect(reread?.lastSeenAt).toBe(touchedAt);
   });
 
-  it('touch is a no-op for an unknown id', () => {
+  it('touch is a no-op for an unknown token', () => {
     const registry = registryAt();
     registry.add({ token: 't', label: 'iPhone' });
     expect(() => registry.touch('does-not-exist')).not.toThrow();
@@ -86,17 +100,254 @@ describe('DeviceRegistry', () => {
     const registry = registryAt();
     const device = registry.add({ token: 't', label: 'iPhone' });
 
-    expect(registry.revoke('does-not-exist')).toBe(false);
-    expect(registry.revoke(device.id)).toBe(true);
+    expect(registry.revoke(['does-not-exist'])).toBe(false);
+    expect(registry.revoke([device.id])).toBe(true);
     expect(registry.list()).toHaveLength(0);
   });
 
-  it('findByToken hashes the presented token and matches by hash', () => {
+  it('signs a token in on its own address alone', () => {
     const registry = registryAt();
-    const device = registry.add({ token: 'the-real-token', label: 'iPhone' });
+    const device = registry.add({
+      token: 'the-real-token',
+      label: 'iPhone',
+      address: HOME,
+    });
 
-    expect(registry.findByToken('the-real-token')?.id).toBe(device.id);
-    expect(registry.findByToken('wrong-token')).toBeNull();
+    expect(registry.signedIn('the-real-token', HOME)?.id).toBe(device.id);
+    expect(registry.signedIn('wrong-token', HOME)).toBeNull();
+    expect(
+      registry.signedIn('the-real-token', { host: '10.0.0.7', home: true }),
+    ).toBeNull();
+    expect(registry.signedIn('the-real-token', LINK)).toBeNull();
+  });
+
+  it('keeps every device of an older file, and binds its sign-in to the first home address it is used on', () => {
+    const old = ['one', 'two'].map((id) => ({
+      id,
+      tokenHash: createHash('sha256').update(id).digest('hex'),
+      label: 'iPhone',
+      pairedAt: '2024-01-01T00:00:00.000Z',
+      lastSeenAt: '2024-02-01T00:00:00.000Z',
+    }));
+    writeFileSync(filePath, JSON.stringify(old), 'utf8');
+    const registry = registryAt();
+
+    expect(registry.signedIn('one', LINK)).toBeNull();
+    expect(registry.signedIn('one', HOME)?.id).toBe('one');
+    expect(
+      registry.signedIn('one', { host: '10.0.0.7', home: true }),
+    ).toBeNull();
+    expect(registry.signedIn('one', HOME)?.id).toBe('one');
+    expect(registry.list()).toEqual(
+      old.map(({ tokenHash: _hash, ...device }) => device),
+    );
+  });
+
+  it('keeps the sign-in at home through any number of links, and the links it used last', () => {
+    let clock = 0;
+    const registry = registryAt(() => new Date((clock += 1000)).toISOString());
+    const on = (link: number) => ({
+      host: `link-${link}.trycloudflare.com`,
+      home: false,
+    });
+    const home = registry.add({
+      token: 'home',
+      label: 'iPhone',
+      address: HOME,
+    });
+    const last = DEVICE_MAX_PUBLIC_SIGN_INS + 2;
+    for (let link = 0; link <= last; link += 1) {
+      const token = `link-${link}`;
+      registry.add({ token, label: 'iPhone', address: on(link) });
+      expect(registry.join(token, home.id)).toBe(true);
+    }
+
+    expect(registry.list()).toHaveLength(1);
+    expect(registry.signedIn('home', HOME)?.id).toBe(home.id);
+    expect(registry.signedIn(`link-${last}`, on(last))?.id).toBe(home.id);
+    expect(registry.signedIn('link-0', on(0))).toBeNull();
+  });
+
+  it('moves the sign-in that joins, and leaves the others of its row where they are', () => {
+    const registry = registryAt();
+    const other = { host: '10.0.0.7', home: true };
+    const [first, second] = ['first', 'second'].map((token) =>
+      registry.add({ token, label: 'iPhone', address: HOME }),
+    );
+    registry.add({ token: 'guest', label: 'iPhone', address: other });
+    registry.join('guest', first!.id);
+
+    expect(registry.join('first', second!.id)).toBe(true);
+
+    expect(registry.signedIn('first', HOME)?.id).toBe(second!.id);
+    expect(registry.signedIn('guest', other)?.id).toBe(first!.id);
+  });
+
+  it('joins no phone to an owner’s record, nor an owner to a phone’s, and keeps who the owner is', () => {
+    const registry = registryAt();
+    const owner = registry.add({
+      token: 'mac',
+      label: 'Macintosh',
+      owner: true,
+      accessId: 'key-1',
+    });
+    const phone = registry.add({
+      token: 'phone',
+      label: 'iPhone',
+      address: HOME,
+    });
+
+    expect(registry.join('phone', owner.id)).toBe(false);
+    expect(registry.join('mac', phone.id)).toBe(false);
+
+    expect(registry.signedIn('phone', HOME)).toEqual(phone);
+    expect(registry.signedIn('mac', HOME)).toMatchObject({
+      id: owner.id,
+      owner: true,
+      accessId: 'key-1',
+    });
+  });
+
+  it('writes a use down once a minute, however many requests come', () => {
+    let now = 0;
+    const registry = registryAt(() => new Date(now).toISOString());
+    registry.add({ token: 't', label: 'iPhone' });
+    const usedAt = (): number => Date.parse(registry.list()[0]!.lastSeenAt);
+
+    now = DEVICE_USED_EVERY_MS - 1;
+    registry.touch('t');
+    expect(usedAt()).toBe(0);
+    now = DEVICE_USED_EVERY_MS;
+    registry.touch('t');
+    expect(usedAt()).toBe(DEVICE_USED_EVERY_MS);
+  });
+
+  it('changes nothing when the details beside the list cannot be written', () => {
+    const registry = registryAt();
+    const [one, two] = ['one', 'two'].map((token) =>
+      registry.add({ token, label: 'iPhone', address: HOME }),
+    );
+    mkdirSync(join(dir, 'remote-sign-ins.json.tmp'));
+
+    expect(() => registry.join('one', two!.id)).toThrow();
+    expect(registry.signedIn('one', HOME)?.id).toBe(one!.id);
+  });
+
+  it('removes none of several devices when the file cannot be written', () => {
+    const registry = registryAt();
+    const ids = ['a', 'b'].map(
+      (token) => registry.add({ token, label: 'iPhone' }).id,
+    );
+    mkdirSync(`${filePath}.tmp`);
+
+    expect(() => registry.revoke(ids)).toThrow();
+    expect(registry.list()).toHaveLength(2);
+  });
+
+  describe('a version from before a device held several sign-ins, put back', () => {
+    const KEYS = ['id', 'tokenHash', 'label', 'pairedAt', 'lastSeenAt'];
+    type Row = Record<string, unknown>;
+
+    /** What it reads: the rows whose every key it knows is there, and those keys alone. */
+    const readBefore = (): Row[] =>
+      (JSON.parse(readFileSync(filePath, 'utf8')) as Row[])
+        .filter((row) => KEYS.every((key) => typeof row[key] === 'string'))
+        .map((row) => Object.fromEntries(KEYS.map((key) => [key, row[key]])));
+    const writeBefore = (rows: Row[]): void =>
+      writeFileSync(filePath, JSON.stringify(rows), 'utf8');
+    const row = (id: string): Row => ({
+      id,
+      tokenHash: createHash('sha256').update(id).digest('hex'),
+      label: 'iPhone',
+      pairedAt: '2024-01-01T00:00:00.000Z',
+      lastSeenAt: '2024-02-01T00:00:00.000Z',
+    });
+
+    it('lets every phone in, and the devices outlive its writes and its removals', () => {
+      writeBefore([row('one'), row('two'), row('three')]);
+      const registry = registryAt();
+      registry.signedIn('one', HOME);
+      registry.add({ token: 'link', label: 'iPhone', address: LINK });
+      registry.join('link', 'two');
+
+      const hash = (token: string): string =>
+        createHash('sha256').update(token).digest('hex');
+      expect(readBefore().map((entry) => entry.tokenHash)).toEqual(
+        expect.arrayContaining(['one', 'two', 'three', 'link'].map(hash)),
+      );
+
+      writeBefore([
+        row('added-there'),
+        ...readBefore().filter((entry) => entry.id !== 'three'),
+      ]);
+
+      const back = registryAt();
+      const ids = back.list().map(({ id }) => id);
+      expect(ids).toEqual(
+        expect.arrayContaining(['one', 'two', 'added-there']),
+      );
+      expect(ids).not.toContain('three');
+      expect(back.signedIn('one', HOME)?.id).toBe('one');
+      expect(back.signedIn('two', HOME)?.id).toBe('two');
+      expect(back.signedIn('added-there', HOME)?.id).toBe('added-there');
+      expect(back.signedIn('three', HOME)).toBeNull();
+      expect(back.signedIn('link', LINK)?.id).toBe('two');
+      expect(back.signedIn('link', HOME)).toBeNull();
+      expect(
+        back.signedIn('link', { ...LINK, host: 'other.trycloudflare.com' }),
+      ).toBeNull();
+
+      back.touch('added-there');
+      expect(registryAt().signedIn('link', LINK)?.id).toBe('two');
+    });
+
+    it('brings back no sign-in on a link that was removed there', () => {
+      const registry = registryAt();
+      const link = registry.add({
+        token: 'link',
+        label: 'iPhone',
+        address: LINK,
+      });
+      registry.add({ token: 'home', label: 'iPhone', address: HOME });
+
+      writeBefore(readBefore().filter((entry) => entry.id !== link.id));
+
+      const back = registryAt();
+      expect(back.signedIn('link', LINK)).toBeNull();
+      expect(back.list()).toHaveLength(1);
+      back.revoke(back.list().map(({ id }) => id));
+      expect(back.list()).toHaveLength(0);
+    });
+
+    it.each([
+      ['is gone', null],
+      ['is damaged', '{ not json'],
+      ['names no address one can read', 'bad-host'],
+    ])(
+      'keeps every phone at home when what it could not drop %s',
+      (_how, content) => {
+        const { id } = registryAt().add({
+          token: 'home',
+          label: 'iPhone',
+          address: HOME,
+        });
+        writeBefore(readBefore());
+        const details = join(dir, 'remote-sign-ins.json');
+        if (content === null) {
+          rmSync(details);
+        } else {
+          writeFileSync(
+            details,
+            content === 'bad-host'
+              ? JSON.stringify({ [id]: { device: id, host: 7 } })
+              : content,
+            'utf8',
+          );
+        }
+
+        expect(registryAt().signedIn('home', HOME)?.id).toBe(id);
+      },
+    );
   });
 
   it('reads an unreadable file as empty rather than throwing', () => {
@@ -112,7 +363,7 @@ describe('DeviceRegistry', () => {
   });
 
   it('salvages entry by entry: one malformed device costs only itself', () => {
-    const good: RemoteDevice = {
+    const good = {
       id: 'good-id',
       tokenHash: 'a'.repeat(64),
       label: 'Good phone',
@@ -134,14 +385,14 @@ describe('DeviceRegistry', () => {
   });
 
   it('de-duplicates ids on read, keeping the first occurrence', () => {
-    const first: RemoteDevice = {
+    const first = {
       id: 'dup',
       tokenHash: 'a'.repeat(64),
       label: 'First',
       pairedAt: '2024-01-01T00:00:00.000Z',
       lastSeenAt: '2024-01-01T00:00:00.000Z',
     };
-    const second: RemoteDevice = { ...first, label: 'Second' };
+    const second = { ...first, label: 'Second' };
     writeFileSync(filePath, JSON.stringify([first, second]), 'utf8');
 
     const registry = registryAt();

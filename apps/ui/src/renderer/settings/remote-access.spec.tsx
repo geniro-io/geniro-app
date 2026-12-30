@@ -59,6 +59,8 @@ function qrPathFor(value: string): string {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const KEY = 'q'.repeat(22);
+
 const OFF: RemoteAccessState = {
   enabled: false,
   listening: false,
@@ -66,6 +68,7 @@ const OFF: RemoteAccessState = {
   hostUrl: null,
   addressUrl: null,
   pairingCode: null,
+  pairingKey: null,
   pairingCodeExpiresAt: null,
   devices: [],
   unavailableReason: null,
@@ -85,13 +88,13 @@ const LISTENING: RemoteAccessState = {
   hostUrl: 'http://geniro-mac.local:47616',
   addressUrl: 'http://192.168.1.42:47616',
   pairingCode: '482917',
+  pairingKey: KEY,
   // Ahead of the clock, as main always answers — it mints a fresh code on any
   // read past the expiry — so the page's expiry re-read is not due mid-test.
   pairingCodeExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
   devices: [
     {
       id: 'device-1',
-      tokenHash: 'hash-1',
       label: 'iPhone — Safari',
       pairedAt: '2026-09-20T12:00:00.000Z',
       lastSeenAt: '2026-09-21T11:00:00.000Z',
@@ -106,6 +109,7 @@ const geniro = {
   updateSettings: vi.fn(),
   regenerateRemotePairingCode: vi.fn(),
   revokeRemoteDevice: vi.fn(),
+  removeOldRemoteDevices: vi.fn(),
   startRemoteTunnel: vi.fn(),
   stopRemoteTunnel: vi.fn(),
 };
@@ -185,8 +189,8 @@ describe('RemoteAccess', () => {
     expect(qr.getAttribute('aria-label')).toBe(
       'Scan to open Geniro on your phone',
     );
-    const primaryPath = qrPathFor('http://geniro-mac.local:47616');
-    const fallbackPath = qrPathFor('http://192.168.1.42:47616');
+    const primaryPath = qrPathFor(`http://geniro-mac.local:47616/#pair=${KEY}`);
+    const fallbackPath = qrPathFor(`http://192.168.1.42:47616/#pair=${KEY}`);
     expect(qr.querySelector('path')!.getAttribute('d')).toBe(primaryPath);
     expect(qr.querySelector('path')!.getAttribute('d')).not.toBe(fallbackPath);
     expect(container.textContent).toContain('482 917');
@@ -283,6 +287,7 @@ describe('RemoteAccess', () => {
     const REDACTED = {
       ...LISTENING,
       pairingCode: null,
+      pairingKey: null,
       pairingCodeExpiresAt: null,
     };
     geniro.getRemoteAccess.mockResolvedValue(REDACTED);
@@ -348,6 +353,7 @@ describe('RemoteAccess', () => {
     geniro.getRemoteAccess.mockResolvedValue({
       ...LISTENING,
       pairingCode: null,
+      pairingKey: null,
       pairingCodeExpiresAt: null,
     });
     await mount();
@@ -490,6 +496,101 @@ describe('RemoteAccess — the paired devices', () => {
     expect(container.textContent).not.toContain('482 917');
     expect(container.textContent).not.toContain('482917');
     expect(container.querySelector('svg[role="img"]')).toBeNull();
+  });
+});
+
+describe('RemoteAccess — the old devices', () => {
+  const DAY_MS = 24 * 60 * 60_000;
+  const used = (id: string, days: number) => ({
+    id,
+    label: `Phone ${id}`,
+    pairedAt: new Date(Date.now() - 30 * DAY_MS).toISOString(),
+    lastSeenAt: new Date(Date.now() - days * DAY_MS).toISOString(),
+  });
+  const WITH_OLD: RemoteAccessState = {
+    ...LISTENING,
+    devices: [used('a', 1), used('b', 8), used('c', 20)],
+  };
+  const removeOld = (): HTMLButtonElement | undefined =>
+    [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Remove old…',
+    );
+
+  it('lists what was not used for a week, and removes exactly that once confirmed', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
+    geniro.removeOldRemoteDevices.mockResolvedValue({
+      ...LISTENING,
+      devices: [used('a', 1)],
+    });
+    await mount();
+    await act(async () => removeOld()!.click());
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Phone b');
+    expect(dialog.textContent).toContain('Phone c');
+    expect(dialog.textContent).not.toContain('Phone a');
+    expect(geniro.removeOldRemoteDevices).not.toHaveBeenCalled();
+    await act(async () =>
+      [...dialog.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Remove')!
+        .click(),
+    );
+
+    expect(geniro.removeOldRemoteDevices).toHaveBeenCalledWith(['b', 'c']);
+    expect(removeOld()).toBeUndefined();
+  });
+
+  it('takes the question back when another device turns old under it', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
+    await mount();
+    await act(async () => removeOld()!.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...LISTENING,
+      devices: [...WITH_OLD.devices, used('d', 7)],
+    });
+    await act(async () => window.dispatchEvent(new Event('focus')));
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]')).toBeNull(),
+    );
+    expect(geniro.removeOldRemoteDevices).not.toHaveBeenCalled();
+  });
+
+  it('is offered to a server’s owner, whose own session is never old', async () => {
+    const mac = {
+      ...used('mac', 30),
+      label: 'Ann’s Mac',
+      owner: true as const,
+    };
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...WITH_OLD,
+      devices: [...WITH_OLD.devices, mac],
+    });
+    await mount({ remote: true });
+    await act(async () => removeOld()!.click());
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Phone b');
+    expect(dialog.textContent).not.toContain('Ann’s Mac');
+  });
+
+  it('is not offered on a paired device, nor with nothing old', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
+    page.guest = true;
+    await mount({ remote: true });
+    expect(removeOld()).toBeUndefined();
+    page.guest = false;
+    await act(async () => root?.unmount());
+    container.remove();
+
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...LISTENING,
+      devices: [used('a', 1)],
+    });
+    await mount();
+    expect(removeOld()).toBeUndefined();
   });
 });
 
@@ -723,8 +824,30 @@ describe('RemoteAccess — the public address', () => {
     )!;
     // Pins WHICH url is encoded — the tunnel's, never the `.local` one.
     expect(publicQr.querySelector('path')!.getAttribute('d')).toBe(
-      qrPathFor('https://keyword-portsmouth.trycloudflare.com'),
+      qrPathFor(`https://keyword-portsmouth.trycloudflare.com/#pair=${KEY}`),
     );
+  });
+
+  it('shows and copies every address without the key the codes carry', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(OPEN);
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await mount();
+    for (const button of container.querySelectorAll('button')) {
+      if (button.getAttribute('aria-label')?.startsWith('Copy')) {
+        await act(async () => button.click());
+      }
+    }
+
+    expect(writeText.mock.calls.flat()).toEqual([
+      LISTENING.hostUrl,
+      LISTENING.addressUrl,
+      OPEN.tunnel.url,
+    ]);
+    expect(container.innerHTML).not.toContain(KEY);
   });
 
   it('warns, beside the address, when this Mac could not verify it', async () => {
@@ -948,7 +1071,6 @@ describe('RemoteAccess — staying current without a press', () => {
       ...LISTENING.devices,
       {
         id: 'device-2',
-        tokenHash: 'hash-2',
         label: 'Pixel — Chrome',
         pairedAt: '2026-09-21T11:30:00.000Z',
         lastSeenAt: '2026-09-21T11:30:00.000Z',

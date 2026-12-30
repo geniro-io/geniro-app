@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { createLiveValue } from './live-value';
-import { PairingScreen, PairingView } from './pairing-screen';
+import { PairingScreen, PairingView, ScannedView } from './pairing-screen';
 
 const meta = {
   title: 'Components/PairingScreen',
@@ -83,6 +83,11 @@ export const TooManyAttempts: Story = {
       onSubmit={noop}
     />
   ),
+};
+
+/** A scanned code on its way: nothing to type. */
+export const Scanned: Story = {
+  render: () => <ScannedView />,
 };
 
 /** A phone's width. */

@@ -40,6 +40,8 @@ export interface NewChatSend {
   /** The box its message is in. */
   box: string;
   place: NewChatPlace;
+  /** Files of this Mac attached to the message, by their paths in its text. */
+  files: readonly string[];
   refusal: NewChatRefusal;
 }
 

@@ -173,6 +173,7 @@ const api = vi.hoisted(() => ({
   listCallMessages: vi.fn(),
   readLocalImage: vi.fn(),
   sendChatMessage: vi.fn(),
+  copyChatFile: vi.fn(),
   answerWithImages: vi.fn(),
   sendCardVerdict: vi.fn(),
   cancelChat: vi.fn(),
@@ -38770,6 +38771,54 @@ describe('Chats — a chat on a server of the user’s own', () => {
     });
     await clickEl(container.querySelector('button[aria-label="New chat"]')!);
     expect(modelTrigger(container).textContent).not.toContain('Dev server');
+  });
+
+  it('sends along a file attached before the server was chosen, after a reload too, and no path that was only typed', async () => {
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    api.copyChatFile.mockImplementation(
+      async ({
+        copyChatFileDto: { path },
+      }: {
+        copyChatFileDto: { path: string };
+      }) => ({
+        path: `/uploads/${path.split('/').at(-1)}`,
+      }),
+    );
+    window.geniro.filePath = () => '/docs/plan.pdf';
+    const first = await mountAmid(dev);
+    await act(async () => {
+      typeIntoComposer(first, 'I read /docs/typed.txt, see ');
+    });
+    document.execCommand = vi.fn((_command, _ui, value) => {
+      typeIntoComposer(first, `I read /docs/typed.txt, see ${value}`);
+      return true;
+    });
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: { files: [new File(['x'], 'plan.pdf')] },
+    });
+    await act(async () => {
+      first.querySelector('textarea')!.dispatchEvent(paste);
+    });
+    act(() => roots.pop()!.unmount());
+
+    const container = await mountAmid(dev);
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await clickEl(composerButton(container, 'Send')!);
+
+    expect(
+      api.copyChatFile.mock.calls.map(
+        ([{ copyChatFileDto }]) => copyChatFileDto,
+      ),
+    ).toEqual([{ path: '/docs/plan.pdf' }]);
+    expect(api.sendChatMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sendMessageDto: expect.objectContaining({
+          text: 'I read /docs/typed.txt, see /uploads/plan.pdf',
+        }),
+      }),
+    );
   });
 
   it('starts nothing and keeps the message when the question about settings files is closed', async () => {

@@ -169,6 +169,30 @@ export function useComposerDrafts({
       ).path,
     [],
   );
+  /** The same for a file of this Mac that a draft kept by its path. */
+  const copyFile = useLatestCallback(
+    async (path: string): Promise<string> =>
+      (
+        await chatApi.copyChatFile(
+          { copyChatFileDto: { path } },
+          { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
+        )
+      ).path,
+    [],
+  );
+  /** The box holds the text with their paths by now. */
+  const keepAttached = useLatestCallback(
+    (owner: string, paths: readonly string[]): void => {
+      const draft = draftsRef.current.get(owner);
+      if (draft !== undefined) {
+        draftsRef.current.set(owner, {
+          ...draft,
+          files: [...(draft.files ?? []), ...paths],
+        });
+      }
+    },
+    [],
+  );
   /** The visible composer's folder is on another machine, where a path of this one names nothing. */
   const foldersAwayRef = useRef(false);
   const fileAttach = useFileAttach({
@@ -188,6 +212,7 @@ export function useComposerDrafts({
         images: draft?.images ?? [],
       });
     },
+    keep: keepAttached,
   });
   const dictationScope = useId();
   const mountedRef = useRef(false);
@@ -245,6 +270,10 @@ export function useComposerDrafts({
     mobileComposeOpen,
     attachBusy,
     uploadFile,
+    copyFile,
+    keepAttached,
+    keepPasted: (paths: readonly string[]): void =>
+      keepAttached(composerOwnerRef.current, paths),
     fileAttach,
     foldersAwayRef,
     dictationScope,

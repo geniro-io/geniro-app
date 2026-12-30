@@ -168,6 +168,7 @@ export function NewChatPane({
                 attachments={attachments.attachments}
                 onRemoveAttachment={attachments.remove}
                 onAttachFiles={fileAttach.attach}
+                onPathsPasted={composerDrafts.keepPasted}
                 add={
                   <ComposerAddButton
                     onFiles={fileAttach.attach}

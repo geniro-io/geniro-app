@@ -50,7 +50,8 @@ export function readAsBase64(file: File): Promise<string> {
  * `![name](path)`. Anything ELSE the clipboard carries as a file already IS a
  * path, so `insertPastedFilePaths` writes that path verbatim — a `.pdf`, a
  * `.csv`, a source file — which is exactly what a description wants, since the
- * agent that reads it can open the thing.
+ * agent that reads it can open the thing. It joins the card's files too: only
+ * those go along to an agent on another computer.
  *
  * The reference is a PATH in both cases rather than an inline `data:` URL, and
  * that is the decision the rest follows from: a description is a brief an AGENT
@@ -66,6 +67,7 @@ export function useDescriptionPaste({
   taskId,
   tasksApi,
   onFieldGone,
+  onFiles,
 }: {
   taskId: string;
   tasksApi: DaemonApis['tasks'] | null;
@@ -74,6 +76,8 @@ export function useDescriptionPaste({
    * and the text it was pasted behind.
    */
   onFieldGone: (reference: string, before: string) => void;
+  /** Files whose paths were pasted into the text: they are the card's from now on. */
+  onFiles?: (paths: readonly string[]) => void;
 }): {
   /** Attach to the textarea. Returns whether it swallowed the paste. */
   onPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => void;
@@ -95,8 +99,10 @@ export function useDescriptionPaste({
       if (image === undefined) {
         // Not an image: any other pasted file becomes its own absolute path,
         // and a paste carrying no file at all falls through to the browser.
-        if (insertPastedFilePaths(data)) {
+        const paths = insertPastedFilePaths(data);
+        if (paths.length > 0) {
           event.preventDefault();
+          onFiles?.(paths);
         }
         return;
       }
@@ -152,7 +158,7 @@ export function useDescriptionPaste({
           setUploading(false);
         });
     },
-    [taskId, tasksApi],
+    [taskId, tasksApi, onFiles],
   );
 
   const dismissError = useLatestCallback(() => {
@@ -231,7 +237,9 @@ export function stripStagedImages(description: string): string {
  * that interleaves sentences and screenshots is written — and the board writes
  * the bytes and repoints the reference once the card exists (`createTask`).
  */
-export function useStagedDescriptionPaste(): {
+export function useStagedDescriptionPaste(
+  onFiles: (paths: readonly string[]) => void,
+): {
   onPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => void;
   /** Every picture staged since the last reset, referenced or not. */
   staged: readonly StagedImage[];
@@ -253,8 +261,10 @@ export function useStagedDescriptionPaste(): {
         IMAGE_TYPES.has(file.type),
       );
       if (image === undefined) {
-        if (insertPastedFilePaths(data)) {
+        const paths = insertPastedFilePaths(data);
+        if (paths.length > 0) {
           event.preventDefault();
+          onFiles(paths);
         }
         return;
       }

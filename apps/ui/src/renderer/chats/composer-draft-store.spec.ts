@@ -45,6 +45,22 @@ describe('unsent drafts kept past a reload', () => {
     expect(after.sendAttempts.of('__new__')).toBeNull();
   });
 
+  it('keeps which files were attached to a draft, and only while its text names them', () => {
+    const plan = '/Users/me/plan.pdf';
+    const { drafts } = createComposerDraftStore(null);
+    drafts.set('new', { ...draft(`See ${plan}`), files: [plan] });
+    drafts.set('other', draft(`I read ${plan} myself`));
+    drafts.set('new', draft(`See ${plan} first`));
+
+    const after = createComposerDraftStore(null);
+    expect(after.drafts.get('new')?.files).toEqual([plan]);
+    expect(after.drafts.get('other')?.files ?? []).toEqual([]);
+
+    after.drafts.set('new', draft('See'));
+    after.drafts.set('new', draft(`See ${plan}`));
+    expect(after.drafts.get('new')?.files).toEqual([]);
+  });
+
   it('says which box it could not save when storage is full', () => {
     const store = createComposerDraftStore(null);
     store.drafts.set('saved', draft('fits'));

@@ -6833,6 +6833,19 @@ export interface ContextServer {
 /**
  * 
  * @export
+ * @interface CopyChatFileDto
+ */
+export interface CopyChatFileDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyChatFileDto
+     */
+    path: string;
+}
+/**
+ * 
+ * @export
  * @interface CopyPageDto
  */
 export interface CopyPageDto {

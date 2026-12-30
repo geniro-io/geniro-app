@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { basename, join, sep } from 'node:path';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join, sep } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
@@ -66,12 +66,7 @@ export class ChatUploadStoreService {
       );
     }
     if (bytes.byteLength > CHAT_UPLOAD_MAX_BYTES) {
-      throw new BadRequestException(
-        'UPLOAD_TOO_LARGE',
-        `a file may be at most ${Math.floor(
-          CHAT_UPLOAD_MAX_BYTES / 1024 / 1024,
-        )}MB`,
-      );
+      throw tooLarge();
     }
     // Control characters out (a NUL makes the write throw), separators out by
     // taking the basename, then cut to the 255 BYTES a file name may hold.
@@ -90,6 +85,25 @@ export class ChatUploadStoreService {
     const path = join(dir, safeName);
     await writeFile(path, bytes);
     return { path, name: safeName, bytes: bytes.byteLength };
+  }
+
+  /**
+   * The same for a file of this Mac attached to a draft that then went to an
+   * agent on another computer: its bytes as they are now, by the path the draft
+   * kept.
+   */
+  async storeCopy(path: string): Promise<ChatUploadWire> {
+    const found = isAbsolute(path) ? await stat(path).catch(() => null) : null;
+    if (found === null || !found.isFile()) {
+      throw new BadRequestException(
+        'UPLOAD_GONE',
+        'the file is not there any more',
+      );
+    }
+    if (found.size > CHAT_UPLOAD_MAX_BYTES) {
+      throw tooLarge();
+    }
+    return this.store(basename(path), await readFile(path, 'base64'));
   }
 
   /**
@@ -120,6 +134,13 @@ export class ChatUploadStoreService {
     );
     return ids.size;
   }
+}
+
+function tooLarge(): BadRequestException {
+  return new BadRequestException(
+    'UPLOAD_TOO_LARGE',
+    `a file may be at most ${Math.floor(CHAT_UPLOAD_MAX_BYTES / 1024 / 1024)}MB`,
+  );
 }
 
 function escapeRegExp(text: string): string {

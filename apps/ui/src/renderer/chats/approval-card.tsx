@@ -1118,7 +1118,7 @@ function QuestionCard({
     }
     const pathed = elsewhere
       ? carried.length > 0
-      : insertPastedFilePaths(event.clipboardData);
+      : insertPastedFilePaths(event.clipboardData).length > 0;
     if (staged || pathed) {
       event.preventDefault();
     }

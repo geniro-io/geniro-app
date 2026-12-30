@@ -1,33 +1,21 @@
-const KEPT = 200;
-
-/** The files this window put into a message as their paths here, by that path. */
-const attached = new Map<string, File>();
-
-export function rememberAttached(path: string, file: File): void {
-  attached.delete(path);
-  attached.set(path, file);
-  if (attached.size > KEPT) {
-    attached.delete(attached.keys().next().value!);
-  }
-}
-
 /**
- * `text` for an agent on another computer: every file attached here before its
- * place was chosen goes along. A path the user typed stays as typed.
+ * `text` for an agent on another computer: each file its draft holds as attached
+ * stands where that computer can open it. A path nobody attached stays as typed.
  */
-export async function uploadAttached(
+export async function carryAttached(
   text: string,
-  upload: (file: File) => Promise<string>,
+  files: readonly string[],
+  carry: (path: string) => Promise<string>,
 ): Promise<string> {
   let carried = text;
-  const named = [...attached]
-    .filter(([path]) => text.includes(path))
-    // The longest first: one path may begin another.
-    .toSorted(([a], [b]) => b.length - a.length);
-  for (const [path, file] of named) {
-    const there = await upload(file).catch((error: unknown) => {
+  // The longest first: one path may begin another.
+  for (const path of files.toSorted((a, b) => b.length - a.length)) {
+    if (!carried.includes(path)) {
+      continue;
+    }
+    const there = await carry(path).catch((error: unknown) => {
       throw new Error(
-        `${file.name} could not be sent along: ${error instanceof Error ? error.message : String(error)}`,
+        `${path.split('/').at(-1)} could not be sent along: ${error instanceof Error ? error.message : String(error)}`,
         { cause: error },
       );
     });

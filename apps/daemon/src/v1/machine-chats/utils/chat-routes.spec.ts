@@ -20,7 +20,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   AgentActivityController: 'read',
   AgentOptionsController: 'set',
   ChatSearchController: 'searchAllChats',
-  ChatController: 'sweepArchived readAppProcesses uploadFile',
+  ChatController: 'sweepArchived readAppProcesses uploadFile copyFile',
   GeniroToolsController: 'set',
   KeptSessionsController: 'getConfig setConfig',
   McpController:

@@ -441,6 +441,7 @@ export function TaskDetail({
     tasksApi,
     onFieldGone: (reference, before) =>
       void bodyEditor.placeLate(reference, before),
+    onFiles: (paths) => void onAttachFiles?.(paths),
   });
   const cutsWorktrees = useCutsWorktrees(
     tasksApi,

@@ -1,7 +1,6 @@
 import { createContext, useRef, useState } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
-import { rememberAttached } from './attached-files';
 import type { PickedImageOptions } from './use-attachments';
 
 /**
@@ -65,6 +64,8 @@ export interface FileAttachTarget {
    * screen would be sent from the wrong conversation.
    */
   deliver: (owner: string, paths: readonly string[]) => void;
+  /** Records files that stay on this Mac as attached to the draft their paths were just added to. */
+  keep?: (owner: string, paths: readonly string[]) => void;
 }
 
 /**
@@ -160,16 +161,13 @@ export function useFileAttach(target: FileAttachTarget): {
     }
     const paths = rest.flatMap((file) => {
       const path = current.resolvePath(file);
-      if (path === null || path === '') {
-        return [];
-      }
-      rememberAttached(path, file);
-      return [path];
+      return path === null || path === '' ? [] : [path];
     });
     if (paths.length < rest.length) {
       setError('some of those files have no path on this Mac');
     }
     current.deliver(owner, paths);
+    current.keep?.(owner, paths);
   }, []);
 
   const clearError = useLatestCallback((): void => setError(null), []);

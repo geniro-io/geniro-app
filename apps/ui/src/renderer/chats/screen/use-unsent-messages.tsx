@@ -69,6 +69,7 @@ export function useUnsentMessages({
     composerOwnerRef,
     composerMemory,
     mountedRef,
+    keepAttached,
   } = composerDrafts;
   const { sendAttempts, pendingSends, setSendFailure } = choices;
 
@@ -305,10 +306,15 @@ export function useUnsentMessages({
   const moveDraft = useLatestCallback(
     (from: string, to: string): void => {
       const onScreen = composerOwnerRef.current;
+      const held = draftsRef.current.get(from);
       const draft =
         onScreen === from
-          ? { text: composerText.get(), images: attachmentsRef.current }
-          : draftsRef.current.get(from);
+          ? {
+              text: composerText.get(),
+              images: attachmentsRef.current,
+              files: held?.files,
+            }
+          : held;
       draftsRef.current.delete(from);
       if (onScreen === from) {
         showDraft(undefined);
@@ -318,6 +324,7 @@ export function useUnsentMessages({
       }
       if (onScreen === to) {
         showDraft(draft);
+        keepAttached(to, draft.files ?? []);
       } else {
         draftsRef.current.set(to, draft);
       }
@@ -517,7 +524,11 @@ export function useUnsentMessages({
       if (!whole) {
         newChatVisitRef.current += 1;
         send.box = `${NEW_CHAT_DRAFT}:${newChatVisitRef.current}`;
-        draftsRef.current.set(send.box, { text: typed, images });
+        draftsRef.current.set(send.box, {
+          text: typed,
+          images,
+          files: send.files,
+        });
         sendAttempts.handOver(box, send.box);
         if (box !== NEW_CHAT_DRAFT && draftsRef.current.has(box)) {
           keepUnsent({ box, place, reason: null });

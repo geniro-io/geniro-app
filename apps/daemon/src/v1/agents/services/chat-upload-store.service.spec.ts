@@ -35,6 +35,20 @@ describe('ChatUploadStoreService', () => {
     expect(first.path).not.toBe(second.path);
   });
 
+  it('takes a file of this Mac by its path as it is now, and says when it cannot', async () => {
+    const own = join(tempDir('desk-'), 'plan.pdf');
+    writeFileSync(own, 'first');
+    writeFileSync(own, 'second');
+
+    const stored = await store.storeCopy(own);
+    expect(stored.path).not.toBe(own);
+    expect(readFileSync(stored.path, 'utf8')).toBe('second');
+
+    for (const none of [`${own}.gone`, dirname(own), 'plan.pdf']) {
+      await expect(store.storeCopy(none)).rejects.toThrow('not there');
+    }
+  });
+
   it('cannot be named out of its directory', async () => {
     const stored = await store.store(
       '../../etc/passwd',

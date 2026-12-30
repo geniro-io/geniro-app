@@ -10,7 +10,6 @@ import {
   type Server as HttpServer,
 } from 'node:http';
 import type * as Net from 'node:net';
-import type * as Os from 'node:os';
 import {
   type AddressInfo,
   connect,
@@ -19,6 +18,7 @@ import {
   type Server as TcpServer,
   type Socket,
 } from 'node:net';
+import type * as Os from 'node:os';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

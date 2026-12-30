@@ -1,17 +1,15 @@
 import { expect, it, vi } from 'vitest';
 
-import { rememberAttached, uploadAttached } from './attached-files';
+import { carryAttached } from './attached-files';
 
-const there = (file: File): Promise<string> =>
-  Promise.resolve(`/srv/uploads/${file.name}`);
+const there = (path: string): Promise<string> =>
+  Promise.resolve(`/srv/uploads/${path.split('/').at(-1)}`);
 
 it('sends along what was attached and leaves a typed path as typed', async () => {
-  rememberAttached('/Users/me/plan', new File(['a'], 'plan'));
-  rememberAttached('/Users/me/plan.pdf', new File(['b'], 'plan.pdf'));
-
   expect(
-    await uploadAttached(
+    await carryAttached(
       'Read /Users/me/plan.pdf, /Users/me/plan and /Users/me/typed.txt',
+      ['/Users/me/plan', '/Users/me/plan.pdf'],
       there,
     ),
   ).toBe(
@@ -19,13 +17,10 @@ it('sends along what was attached and leaves a typed path as typed', async () =>
   );
 });
 
-it('uploads nothing the text names no more, and says which file failed', async () => {
-  rememberAttached('/Users/me/gone.txt', new File(['a'], 'gone.txt'));
-  const upload = vi.fn(() => Promise.reject(new Error('too large')));
+it('says which file failed', async () => {
+  const carry = vi.fn(() => Promise.reject(new Error('too large')));
 
-  expect(await uploadAttached('Never mind', upload)).toBe('Never mind');
-  expect(upload).not.toHaveBeenCalled();
   await expect(
-    uploadAttached('See /Users/me/gone.txt', upload),
+    carryAttached('See /Users/me/gone.txt', ['/Users/me/gone.txt'], carry),
   ).rejects.toThrow('gone.txt could not be sent along: too large');
 });

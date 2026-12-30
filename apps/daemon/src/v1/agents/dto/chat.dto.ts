@@ -839,6 +839,11 @@ export class AttachmentDataDto extends createZodDto(
   }),
 ) {}
 
+/** One file of this Mac a draft holds as attached, by its path. */
+export class CopyChatFileDto extends createZodDto(
+  z.object({ path: z.string().min(1).max(4_096) }),
+) {}
+
 /**
  * One file a phone attaches through the composer's paperclip — its own name and
  * its bytes, base64 in JSON like every other body here.

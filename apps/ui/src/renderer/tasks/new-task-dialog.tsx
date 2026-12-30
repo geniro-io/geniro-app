@@ -268,7 +268,10 @@ export function NewTaskDialog({
   const [uploads, setUploads] = useState<File[]>([]);
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const paste = useStagedDescriptionPaste();
+  const addFiles = useLatestCallback((paths: readonly string[]): void => {
+    setFiles((current) => [...new Set([...current, ...paths])]);
+  }, []);
+  const paste = useStagedDescriptionPaste(addFiles);
   const { reset: resetPaste } = paste;
   // Every opening is a card of its own: words said for the last one never land in this one.
   const dialogId = useId();
@@ -476,9 +479,7 @@ export function NewTaskDialog({
       attachments={
         <TaskAttachments
           files={[...files.map(stagedFile), ...uploads.map(stagedUpload)]}
-          onAttach={(paths) => {
-            setFiles((current) => [...new Set([...current, ...paths])]);
-          }}
+          onAttach={addFiles}
           onUpload={(picked) => {
             setUploads((current) => [...current, ...picked]);
           }}

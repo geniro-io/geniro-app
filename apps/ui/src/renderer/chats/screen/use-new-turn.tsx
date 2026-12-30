@@ -14,7 +14,7 @@ import { isRemoteRuntime } from '../../remote/remote-session';
 import { currentRunSettings } from '../../run-settings';
 import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
-import { uploadAttached } from '../attached-files';
+import { carryAttached } from '../attached-files';
 import { StartPutOff } from '../machine-files-question';
 import { readRunById } from '../read-run';
 import { isSentAs, newestSeqOf, transcriptHolds } from '../send-attempts';
@@ -98,7 +98,8 @@ export function useNewTurn({
 }) {
   const { hosted } = screen;
   const { teamApi, chatApi, sendTracer, apis } = shell;
-  const { composerText, attachments, attachBusy, uploadFile } = composerDrafts;
+  const { composerText, attachments, attachBusy, copyFile, draftsRef } =
+    composerDrafts;
   const {
     replyTo,
     sendAttempts,
@@ -414,15 +415,17 @@ export function useNewTurn({
       return;
     }
     const draft = { typed, text, sentKeys };
+    const files = draftsRef.current.get(NEW_CHAT_DRAFT)?.files ?? [];
     /** What the agent is sent: on a server, with the files attached before it was chosen. */
     const carried = (): Promise<string> =>
       placing.location === null
         ? Promise.resolve(text)
-        : uploadAttached(text, uploadFile);
+        : carryAttached(text, files, copyFile);
     const staged = attachments.attachments;
     const sent: NewChatSend = {
       box: NEW_CHAT_DRAFT,
       place: later.current.newChatPlace(),
+      files,
       refusal: BRANCH_REFUSED,
     };
     newChatSendRef.current = sent;

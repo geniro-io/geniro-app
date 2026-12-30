@@ -43,7 +43,10 @@ interface Harness {
   state: () => { error: string | null; uploading: boolean };
 }
 
-function mount(tasksApi: DaemonApis['tasks'] | null): Harness {
+function mount(
+  tasksApi: DaemonApis['tasks'] | null,
+  onFiles = vi.fn(),
+): Harness {
   root = openRoot().root;
   let latest: ReturnType<typeof useDescriptionPaste> | null = null;
   function Probe(): null {
@@ -51,6 +54,7 @@ function mount(tasksApi: DaemonApis['tasks'] | null): Harness {
       onFieldGone: () => undefined,
       taskId: 't1',
       tasksApi,
+      onFiles,
     });
     return null;
   }
@@ -264,7 +268,7 @@ describe('useDescriptionPaste', () => {
     expect(api.addTaskAttachment).not.toHaveBeenCalled();
   });
 
-  it('writes a NON-image file as its own path, uploading nothing', () => {
+  it('writes a NON-image file as its own path and gives it to the card, uploading nothing', () => {
     // That file already IS a path, and the agent reading the description can
     // open it — the composer's own rule.
     const exec = stubExecCommand(true);
@@ -274,7 +278,8 @@ describe('useDescriptionPaste', () => {
     const api = {
       addTaskAttachment: vi.fn(),
     } as unknown as DaemonApis['tasks'];
-    const harness = mount(api);
+    const onFiles = vi.fn();
+    const harness = mount(api, onFiles);
 
     const pdf = new File([new Uint8Array([1])], 'spec.pdf', {
       type: 'application/pdf',
@@ -283,6 +288,7 @@ describe('useDescriptionPaste', () => {
 
     expect(result.defaultPrevented).toBe(true);
     expect(exec).toHaveBeenCalledWith('insertText', false, '/docs/spec.pdf');
+    expect(onFiles).toHaveBeenCalledWith(['/docs/spec.pdf']);
     expect(api.addTaskAttachment).not.toHaveBeenCalled();
   });
 });
@@ -319,6 +325,17 @@ describe('staged picture references', () => {
  * edit": the dialog took a file's path and nothing else.
  */
 describe('useStagedDescriptionPaste', () => {
+  const stagedFiles = vi.fn();
+
+  it('gives a NON-image file to the card to be made, beside its path in the text', () => {
+    stubExecCommand(true);
+    window.geniro = createPreloadStub({ filePath: () => '/docs/spec.pdf' });
+
+    mountStaged().paste(clipboard(new File(['x'], 'spec.pdf')));
+
+    expect(stagedFiles).toHaveBeenCalledWith(['/docs/spec.pdf']);
+  });
+
   function mountStaged(): {
     paste: (data: DataTransfer) => { defaultPrevented: boolean };
     state: () => ReturnType<typeof useStagedDescriptionPaste>;
@@ -326,7 +343,7 @@ describe('useStagedDescriptionPaste', () => {
     root = openRoot().root;
     let latest: ReturnType<typeof useStagedDescriptionPaste> | null = null;
     function Probe(): null {
-      latest = useStagedDescriptionPaste();
+      latest = useStagedDescriptionPaste(stagedFiles);
       return null;
     }
     act(() => {

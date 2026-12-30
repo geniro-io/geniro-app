@@ -112,6 +112,7 @@ export function MessageComposer({
   attachments,
   onRemoveAttachment,
   onAttachFiles,
+  onPathsPasted,
   add,
   onPasteImages,
   text,
@@ -127,6 +128,8 @@ export function MessageComposer({
   attachments: StagedAttachment[];
   onRemoveAttachment: (key: string) => void;
   onAttachFiles: (files: File[]) => void;
+  /** Files whose paths a paste has just written into the field. */
+  onPathsPasted?: (paths: readonly string[]) => void;
   /** Stands in the paperclip's place: a "+" that also picks files. */
   add?: ReactNode;
   onPasteImages: (data: DataTransfer | null) => boolean;
@@ -195,10 +198,11 @@ export function MessageComposer({
     if (carried.length > 0) {
       onAttachFiles(carried);
     }
-    const pathed = onMachine
-      ? carried.length > 0
-      : insertPastedFilePaths(event.clipboardData);
-    if (staged || pathed) {
+    const pasted = onMachine ? [] : insertPastedFilePaths(event.clipboardData);
+    if (pasted.length > 0) {
+      onPathsPasted?.(pasted);
+    }
+    if (staged || carried.length > 0 || pasted.length > 0) {
       event.preventDefault();
     }
   };

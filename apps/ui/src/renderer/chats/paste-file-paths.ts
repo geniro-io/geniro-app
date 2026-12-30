@@ -1,5 +1,3 @@
-import { rememberAttached } from './attached-files';
-
 /**
  * A pasted FILE is its PATH, not its name.
  *
@@ -37,17 +35,14 @@ export function filePathsFromClipboard(
 ): string[] {
   return pastedFilesOf(data).flatMap((file) => {
     const path = resolve(file);
-    if (path === null || path === '') {
-      return [];
-    }
-    rememberAttached(path, file);
-    return [path];
+    return path === null || path === '' ? [] : [path];
   });
 }
 
 /**
- * Write the paths of any pasted files into the focused field. Returns whether
- * anything was written, which is what tells the caller to swallow the paste.
+ * Write the paths of any pasted files into the focused field. Answers with what
+ * was written: any tells the caller to swallow the paste, and each is a file the
+ * user attached.
  *
  * `execCommand` rather than a state update: it inserts at the caret, keeps the
  * field's own undo stack, and fires the `input` event a controlled value is
@@ -57,10 +52,10 @@ export function filePathsFromClipboard(
 export function insertPastedFilePaths(
   data: DataTransfer | null,
   resolve: FilePathResolver = preloadResolver,
-): boolean {
+): string[] {
   const paths = filePathsFromClipboard(data, resolve);
-  return (
-    paths.length > 0 &&
+  return paths.length > 0 &&
     document.execCommand('insertText', false, paths.join(' '))
-  );
+    ? paths
+    : [];
 }

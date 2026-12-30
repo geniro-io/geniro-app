@@ -40,7 +40,11 @@ import {
  *
  * `systemAnalysisMs` is for starting a system analysis, which reads the whole
  * period's history before it answers; under the renderer's own
- * `SYSTEM_ANALYSIS_TIMEOUT_MS`. No other route gets more than the ordinary
+ * `SYSTEM_ANALYSIS_TIMEOUT_MS`.
+ *
+ * `suggestedReplyMs` is for asking a suggested reply, whose thinking answer the
+ * daemon waits a minute for; under the renderer's own
+ * `SUGGESTED_REPLY_TIMEOUT_MS`. No other route gets more than the ordinary
  * window.
  */
 export interface DaemonResponseTimeouts {
@@ -49,6 +53,7 @@ export interface DaemonResponseTimeouts {
   pluginRunMs: number;
   pluginPressMs: number;
   systemAnalysisMs: number;
+  suggestedReplyMs: number;
 }
 
 export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
@@ -57,6 +62,7 @@ export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
   pluginRunMs: 255_000,
   pluginPressMs: 60.5 * 60_000,
   systemAnalysisMs: 180_000,
+  suggestedReplyMs: 75_000,
 };
 
 const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
@@ -65,6 +71,7 @@ const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
   [/^\/v1\/plugins\/[^/]+\/(?:buttons\/[^/]+\/press|check)$/, 'pluginPressMs'],
   [/^\/v1\/plugin-messages\/[^/]+\/items\/[^/]+\/press$/, 'pluginPressMs'],
   [/^\/v1\/system-analyses$/, 'systemAnalysisMs'],
+  [/^\/v1\/chats\/[^/]+\/suggested-reply$/, 'suggestedReplyMs'],
 ];
 
 /** The response window of one request: the ordinary one, or its route's own. */

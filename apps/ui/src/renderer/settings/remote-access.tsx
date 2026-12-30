@@ -223,10 +223,12 @@ function PairCard({
       {other === null ? null : (
         <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-[4px] px-[14px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
           The address does not open? Try
-          <span className="type-mono break-all max-sm:text-[13px]">
-            {bareAddress(other)}
+          <span className="flex min-w-0 items-center gap-[4px]">
+            <span className="type-mono break-all max-sm:text-[13px]">
+              {bareAddress(other)}
+            </span>
+            <CopyButton text={other} label="Copy the other address" />
           </span>
-          <CopyButton text={other} label="Copy the other address" />
         </p>
       )}
     </SettingsGroup>

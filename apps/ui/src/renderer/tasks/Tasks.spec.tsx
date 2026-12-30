@@ -1621,12 +1621,27 @@ describe('how the tasks are displayed', () => {
     const el = await board();
     const date = (): string | null | undefined =>
       cardNode(el).querySelector('[data-slot="row-created"]')?.textContent;
+    const name = (): string | null => cardNode(el).getAttribute('aria-label');
     expect(date()).toBe('Jan 5, 2025');
+    expect(name()).toContain('created Jan 5, 2025');
 
     await openDisplay(el);
     await pressButton('Created');
 
     expect(date()).toBeUndefined();
+    expect(name()).not.toContain('created');
+  });
+
+  it('says the due date a row shows, overdue too, until Due date is put away', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ dueDate: '2025-03-01' })]);
+    const el = await board();
+    const name = (): string | null => cardNode(el).getAttribute('aria-label');
+    expect(name()).toContain('— due Mar 1, 2025, overdue —');
+
+    await openDisplay(el);
+    await pressButton('Due date');
+
+    expect(name()).not.toContain('— due');
   });
 
   it('puts a calendar on the due date of a row, and none on its creation date', async () => {
@@ -2344,6 +2359,21 @@ describe('on a phone', () => {
     const filled = await board();
     await openPage(filled, 'initiatives');
     expect(offers(filled)).toBe(1);
+  });
+
+  it('holds no line under the title with every property put away, until Reset', async () => {
+    boards({ p1: [card({ createdAt: '2025-01-05T12:00:00.000Z' })] });
+    const el = await board();
+    const under = (): Element => cardNode(el).lastElementChild!;
+
+    await openDisplay(el);
+    for (const property of ['ID', 'Priority', 'Due date', 'Created']) {
+      await pressButton(property);
+    }
+    expect(under().childElementCount).toBe(0);
+
+    await pressButton('Reset');
+    expect(under().textContent).toContain('Jan 5, 2025');
   });
 
   it('gives a crowded row another line rather than cutting the project name', async () => {

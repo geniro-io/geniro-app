@@ -6,7 +6,7 @@ import { SectionNavContext } from './section-nav';
 import { cn } from './ui/utils';
 
 /** Each page draws its own header, so the keyboard is handed to the tabs of the page that comes up. */
-function focusTabOnShow(view: AppView): void {
+export function focusTabOnShow(view: AppView): void {
   requestAnimationFrame(() => {
     [...document.querySelectorAll<HTMLElement>(`[data-section-tab="${view}"]`)]
       .find((tab) => tab.checkVisibility?.() !== false)

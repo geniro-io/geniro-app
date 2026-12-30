@@ -10,7 +10,7 @@ import {
   groupingOf,
 } from './board-display';
 import { type RowState, RowStateMark, rowStateWords } from './board-state';
-import { shortDay } from './due-date';
+import { dueDateView, shortDay } from './due-date';
 import { doneWords } from './epic-look';
 import { PriorityGlyph } from './priority-glyph';
 import { taskIdentifier } from './task-identifier';
@@ -128,6 +128,7 @@ export const TaskRow = memo(function TaskRow({
         {created}
       </span>
     );
+  const due = has('due') ? dueDateView(task.dueDate, undefined, quiet) : null;
   const glyphs = (
     <>
       {by === 'status' ? null : <StatusGlyph status={task.status} />}
@@ -138,7 +139,13 @@ export const TaskRow = memo(function TaskRow({
     type: 'button' as const,
     'data-task-id': task.id,
     'data-board-row': true,
-    'aria-label': taskWords(task, taskKey, rowState, project),
+    'aria-label': [
+      taskWords(task, taskKey, rowState, project),
+      due === null ? null : `due ${due.label}${due.overdue ? ', overdue' : ''}`,
+      created === null ? null : `created ${created}`,
+    ]
+      .filter((part) => part !== null)
+      .join(' — '),
     onClick: () => onOpen(task.id),
     onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) =>
       onKeyDown?.(event, task.id),
@@ -177,10 +184,12 @@ export const TaskRow = memo(function TaskRow({
           ) : has('labels') && task.labels[0] !== undefined ? (
             <LabelPill label={task.labels[0]} />
           ) : null}
-          <span className="ml-auto flex shrink-0 items-center gap-[8px] empty:hidden">
-            {has('due') ? <DueMark task={task} withIcon /> : null}
-            {createdMark}
-          </span>
+          {created !== null || (has('due') && task.dueDate !== null) ? (
+            <span className="ml-auto flex shrink-0 items-center gap-[8px]">
+              {has('due') ? <DueMark task={task} withIcon /> : null}
+              {createdMark}
+            </span>
+          ) : null}
         </span>
       </button>
     );
@@ -228,11 +237,11 @@ export const TaskRow = memo(function TaskRow({
         </span>
         <EpicProgress task={task} />
       </span>
-      <span className="flex min-w-0 shrink-0 items-center gap-[6px]">
+      <span className="flex min-w-0 items-center gap-[6px]">
         {has('labels') ? (
           <span
             className={cn(
-              'flex min-w-0',
+              'flex min-w-0 shrink-0',
               project === null
                 ? '@max-[560px]/board:hidden'
                 : '@max-[760px]/board:hidden',
@@ -250,8 +259,17 @@ export const TaskRow = memo(function TaskRow({
             }
           />
         ) : null}
-        {project === null ? null : <ProjectPill project={project} />}
-        <RowStateMark state={state} taskKey={taskKey} />
+        {project === null ? null : (
+          <ProjectPill
+            project={project}
+            className="min-w-[40px] shrink-[100]"
+          />
+        )}
+        {state === null ? null : (
+          <span className="flex shrink-0">
+            <RowStateMark state={state} taskKey={taskKey} />
+          </span>
+        )}
         {has('due') ? (
           <DueMark task={task} withIcon className="min-w-[46px] justify-end" />
         ) : null}

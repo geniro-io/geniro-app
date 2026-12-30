@@ -160,7 +160,7 @@ export const TaskRow = memo(function TaskRow({
             {task.title}
           </span>
         </span>
-        <span className="flex w-full min-w-0 items-center gap-[8px] text-[13px] whitespace-nowrap text-muted-foreground empty:hidden">
+        <span className="flex w-full min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px] text-[13px] whitespace-nowrap text-muted-foreground empty:hidden">
           {has('priority') ? (
             <PriorityGlyph priority={task.priority} showNone />
           ) : null}
@@ -173,15 +173,9 @@ export const TaskRow = memo(function TaskRow({
             <RowStateMark state={state} taskKey={taskKey} />
           )}
           {project !== null ? (
-            <ProjectPill
-              project={project}
-              className="min-w-[40px] shrink-[100]"
-            />
+            <ProjectPill project={project} />
           ) : has('labels') && task.labels[0] !== undefined ? (
-            <LabelPill
-              label={task.labels[0]}
-              className="min-w-[40px] shrink-[100]"
-            />
+            <LabelPill label={task.labels[0]} />
           ) : null}
           <span className="ml-auto flex shrink-0 items-center gap-[8px] empty:hidden">
             {has('due') ? <DueMark task={task} withIcon /> : null}

@@ -2346,6 +2346,15 @@ describe('on a phone', () => {
     expect(offers(filled)).toBe(1);
   });
 
+  it('gives a crowded row another line rather than cutting the project name', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({ p1: [card()], p2: [card({ id: 'far', projectId: 'p2' })] });
+    const pill = (await board()).querySelector('[data-slot="project-pill"]');
+
+    expect(pill?.parentElement?.classList).toContain('flex-wrap');
+    expect(pill?.className).not.toMatch(/shrink-\[/);
+  });
+
   it('reaches the other projects, the views and the filter', async () => {
     mocks.listProjects.mockResolvedValue([project, other]);
     boards({

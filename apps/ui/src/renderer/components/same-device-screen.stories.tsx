@@ -58,7 +58,7 @@ export const NoAnswer: Story = {
 export const TooLate: Story = {
   args: {
     failure: {
-      message: 'It is too late to pick. This one is listed as a new device.',
+      message: 'Too late to pick: it is listed as a new device.',
       final: true,
     },
   },

@@ -76,7 +76,7 @@ export function SameDeviceView({
   return (
     <PairingPage
       title={`Is this your ${kind}?`}
-      lead="Tap it if you see it here, and your Mac keeps one entry for it.">
+      lead="Tap it below, and your Mac keeps one entry for it.">
       <ul className="m-0 mt-[22px] flex list-none flex-col gap-[8px] p-0">
         {devices.map((device) => (
           <li key={device.id}>
@@ -100,13 +100,14 @@ export function SameDeviceView({
           </li>
         ))}
       </ul>
-      <FieldError className="mt-[8px] min-h-[40px] text-[13px] leading-[20px]">
+      <FieldError className="mt-[8px] min-h-[20px] text-[13px] leading-[20px]">
         {failure?.message}
       </FieldError>
       <Button
         type="button"
         variant={closed ? 'default' : 'ghost'}
         size="touch"
+        className="mt-[10px]"
         disabled={picked !== null}
         onClick={onNew}>
         {closed ? 'Continue' : 'No, it is a new device'}

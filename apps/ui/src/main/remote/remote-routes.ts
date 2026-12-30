@@ -302,8 +302,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
           return admit(req, req.address);
         }
         const refusal: PairingRefusal = {
-          message:
-            'That code was used or replaced. Scan the new one, or type the number.',
+          message: 'That code no longer works. Scan the new one.',
         };
         return { status: 401, body: refusal };
       }
@@ -354,8 +353,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         !deps.deviceRegistry.join(id, answer)
       ) {
         const refusal: PairingRefusal = {
-          message:
-            'It is too late to pick. This one is listed as a new device.',
+          message: 'Too late to pick: it is listed as a new device.',
         };
         return { status: 409, body: refusal };
       }

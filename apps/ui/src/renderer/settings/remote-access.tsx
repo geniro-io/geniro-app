@@ -497,7 +497,7 @@ function RemoveOldDevices({
           </p>
           <ul
             data-slot="old-devices"
-            className="scroll-y-visible m-0 mt-[10px] flex max-h-[220px] list-none flex-col gap-[6px] overflow-y-auto p-0">
+            className="scroll-y-visible m-0 mt-[10px] flex max-h-[220px] list-none flex-col gap-[6px] overflow-y-auto p-0 pr-[12px]">
             {devices.map((device) => (
               <li key={device.id} className="flex items-baseline gap-[12px]">
                 <RowText className="flex-1 text-foreground">

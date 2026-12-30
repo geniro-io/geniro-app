@@ -165,7 +165,9 @@ export function useSuggestedReply({
     const timer = setTimeout(() => {
       askedAt.current = visit;
       const asked = answer.current;
-      const waited = { signal: AbortSignal.timeout(SUGGESTED_REPLY_TIMEOUT_MS) };
+      const waited = {
+        signal: AbortSignal.timeout(SUGGESTED_REPLY_TIMEOUT_MS),
+      };
       void api.suggestReply({ runId }, waited).then(
         ({ id, text }) => {
           if (answer.current !== asked) {

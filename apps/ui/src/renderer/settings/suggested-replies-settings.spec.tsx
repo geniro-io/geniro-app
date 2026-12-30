@@ -37,16 +37,14 @@ const CAPABILITIES = {
     ['claude', 'Claude', 'haiku', true, ['fastMode']],
     ['codex', 'Codex', 'gpt-6-luna', true, ['service_tier']],
     ['cursor-agent', 'Cursor', null, false, []],
-  ].map(
-    ([agent, name, lightModel, answersOneOff, oneOffParameters]) => ({
-      agent,
-      displayName: name,
-      shortName: name,
-      lightModel,
-      answersOneOff,
-      oneOffParameters,
-    }),
-  ),
+  ].map(([agent, name, lightModel, answersOneOff, oneOffParameters]) => ({
+    agent,
+    displayName: name,
+    shortName: name,
+    lightModel,
+    answersOneOff,
+    oneOffParameters,
+  })),
   configDirs: [{ agent: 'claude', unavailableReason: null }],
 } as unknown as CapabilitiesDto;
 

@@ -395,7 +395,10 @@ describe('responseTimeoutFor', () => {
     expect(ask).toBeGreaterThan(60_000);
     expect(ask).toBeLessThan(SUGGESTED_REPLY_TIMEOUT_MS);
     expect(
-      responseTimeoutFor('POST', '/v1/chats/run-1/suggested-reply/sr_1/outcome'),
+      responseTimeoutFor(
+        'POST',
+        '/v1/chats/run-1/suggested-reply/sr_1/outcome',
+      ),
     ).toBe(DAEMON_RESPONSE_TIMEOUTS.ordinaryMs);
   });
 

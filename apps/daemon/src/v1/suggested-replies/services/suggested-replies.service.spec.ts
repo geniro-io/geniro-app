@@ -187,10 +187,7 @@ describe('suggested replies (in-memory sqlite)', () => {
             ? null
             : 'cannot',
       }),
-      askPlain: (
-        input: AgentPlainAskInput,
-        options?: AgentCommandOptions,
-      ) => {
+      askPlain: (input: AgentPlainAskInput, options?: AgentCommandOptions) => {
         asked.push({ agent, ...input, ...options });
         return reply();
       },
@@ -680,7 +677,9 @@ describe('suggested replies (in-memory sqlite)', () => {
 
   describe('how the chosen writer runs', () => {
     it('asks with the effort, parameters and account chosen, and gives that answer longer', async () => {
-      config.set(tuned({ effort: 'high', modelParameters: { fastMode: 'on' } }));
+      config.set(
+        tuned({ effort: 'high', modelParameters: { fastMode: 'on' } }),
+      );
       await replies.suggest('run-1');
       expect(asked[0]).toMatchObject({
         effort: 'high',

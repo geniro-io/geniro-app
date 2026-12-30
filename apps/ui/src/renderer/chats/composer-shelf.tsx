@@ -508,16 +508,11 @@ export function FolderChangesChip({
   ) {
     return null;
   }
-  const lead = reading.approximate
-    ? 'About '
-    : reading.partial
-      ? 'At least '
-      : '';
   const lines =
     figures === null ? null : linesPhrase(figures.added, figures.removed);
   const parts =
     reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
-  const label = `${changesSentence(figures, lead, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
+  const label = `${changesSentence(figures, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"
@@ -552,7 +547,6 @@ export function FolderChangesChip({
 
 function changesSentence(
   figures: ChangesSummary | null,
-  lead: string,
   reading: ChangesReading,
 ): string {
   const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
@@ -565,7 +559,13 @@ function changesSentence(
   if (figures === null) {
     return `The changes of this chat’s ${requests} are not counted`;
   }
-  const count = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
+  const { partial, approximate } = reading;
+  const lead = approximate ? 'About ' : partial ? 'At least ' : '';
+  const files = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
+  const count =
+    partial && approximate
+      ? `The total is unknown: ${files} read so far,`
+      : `${lead}${files}`;
   if (reading.pullRequests > 0) {
     const where =
       reading.folders > 0
@@ -573,9 +573,9 @@ function changesSentence(
         : reading.pullRequests === 1
           ? `in this chat’s ${requests}`
           : `in this chat’s ${reading.pullRequests} ${requests}`;
-    return `${lead}${count} changed ${where}`;
+    return `${count} changed ${where}`;
   }
-  return `${lead}${count} changed since this chat started`;
+  return `${count} changed since this chat started`;
 }
 
 function linesPhrase(

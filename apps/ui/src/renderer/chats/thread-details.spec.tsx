@@ -260,6 +260,29 @@ describe('ThreadDetails', () => {
     expect(row(el, 'details-changes')!.textContent).toContain('Review waiting');
   });
 
+  it('says the total is unknown, in words that fit the row, while a folder is unread and files may count twice', () => {
+    const el = mount(
+      <ThreadDetails
+        {...props({
+          changes: {
+            ...props().changes,
+            reading: {
+              ...CHANGED,
+              partial: true,
+              approximate: true,
+              note: 'Git gave no answer about large.',
+            },
+          },
+        })}
+      />,
+    );
+
+    expect(row(el, 'details-changes')!.textContent).toBe(
+      'ChangesTotal unknown',
+    );
+    expect(row(el, 'details-changes')!.title).toContain('about large');
+  });
+
   it('says the time and cost', () => {
     const button = row(
       render({

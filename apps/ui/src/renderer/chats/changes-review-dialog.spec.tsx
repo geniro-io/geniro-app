@@ -35,6 +35,7 @@ import {
 import {
   type ChangesPlan,
   changesPlanOf,
+  changesReadingOf,
   type PullRequestRoot,
   pullRequestRootKey,
 } from './use-changes-source';
@@ -1841,28 +1842,34 @@ describe('ChangesReviewDialog — what the list is measured against', () => {
     'says above the files why the count may be too high, on a phone too (phone: %s)',
     async (phone) => {
       stubViewport(phone);
-      await mount(
-        screen({
-          plan: changesPlanOf({
-            folders: [
-              {
-                folder: FOLDER,
-                primary: true,
-                changes: [FILE_A],
-                upstreamBase: null,
-                pullRequest: null,
-                mayRepeat: ['fix/one'],
-              },
-            ],
-            pullRequests: [],
-            byKey: new Map(),
-          }),
-        }),
-      );
+      const plan = changesPlanOf({
+        folders: [
+          {
+            folder: FOLDER,
+            primary: true,
+            changes: [FILE_A],
+            upstreamBase: null,
+            pullRequest: null,
+            mayRepeat: ['fix/one'],
+          },
+        ],
+        pullRequests: [],
+        byKey: new Map(),
+      });
+      await mount(screen({ plan }));
 
       expect(
         document.querySelector('[data-slot="review-figures"]')!.textContent,
       ).toBe('≈1 file');
+
+      const reading = changesReadingOf({
+        plan,
+        incomplete: 'Git gave no answer about large.',
+      });
+      await update(screen({ plan, reading }));
+      expect(
+        document.querySelector('[data-slot="review-figures"]')!.textContent,
+      ).toBe('1 file read · total unknown');
       const why = document.querySelector('[data-slot="review-may-repeat"]')!;
       expect(why.textContent).toContain('some files may be counted twice');
       expect(

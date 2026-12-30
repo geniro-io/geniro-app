@@ -495,6 +495,8 @@ export function ThreadDetails({
                   'Review waiting'
                 ) : reading.summary === null && reading.merged === null ? (
                   'Not counted'
+                ) : reading.partial && reading.approximate ? (
+                  'Total unknown'
                 ) : (
                   <ChangesFigures reading={reading} />
                 )}

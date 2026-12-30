@@ -84,6 +84,7 @@ function SlackIntegration({
           <KeepsFocus
             shows={[
               status.state === SlackState.None,
+              status.state === SlackState.Failed,
               ...status.company.left.map(({ id }) => id),
             ].join()}>
             {status.state === SlackState.None ? (

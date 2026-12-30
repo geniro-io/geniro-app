@@ -322,6 +322,24 @@ describe('Settings → Integrations', () => {
     );
   });
 
+  it('keeps the keyboard on the page once Connect again went through', async () => {
+    slack.slackStatus.mockResolvedValue(
+      throughCompany({ state: SlackState.Failed, accessEnded: true }),
+    );
+    await mount();
+    await press('Connect again');
+    const pressed = [...document.body.querySelectorAll('button')].find(
+      ({ textContent }) => textContent === 'Open Slack',
+    )!;
+    pressed.focus();
+
+    slack.slackStatus.mockResolvedValue(throughCompany());
+    act(announce);
+    await settle();
+    expect(pressed.isConnected).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('says that the company’s app still controls the bot, and tries again at a press', async () => {
     slack.slackStatus.mockResolvedValue(
       slackStatus({

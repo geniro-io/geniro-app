@@ -32,7 +32,7 @@ vi.mock('./projects/use-project-queues', () => ({
     ids: readonly string[],
   ) => {
     hooks.queueIds.push(ids);
-    return hooks.queues;
+    return { queues: hooks.queues };
   },
 }));
 

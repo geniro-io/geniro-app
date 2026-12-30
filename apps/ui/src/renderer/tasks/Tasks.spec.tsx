@@ -233,6 +233,7 @@ const queueIdle = (): void => {
     running: 0,
     waiting: 0,
     eligible: [],
+    queued: [],
     blocked: [],
     working: [],
   });
@@ -664,6 +665,25 @@ describe('a project’s board', () => {
     expect(mocks.rearmProjectAutopilot).toHaveBeenCalledWith({
       projectId: 'p1',
     });
+  });
+
+  it('says the waiting tasks could not be read, and reads them again on Retry', async () => {
+    mocks.readProjectQueue.mockRejectedValue(
+      new Error('daemon GET /v1/projects/p1/queue failed (503): busy'),
+    );
+    const el = await board();
+    await press(
+      el.querySelector<HTMLElement>('header [aria-label^="Autopilot"]')!,
+    );
+    const said = (): string =>
+      document.body.querySelector('[role="alert"]')?.textContent ?? '';
+    expect(said()).toContain('Couldn’t load the waiting tasks');
+
+    queueIdle();
+    await pressButton('Retry');
+
+    expect(said()).toBe('');
+    expect(document.body.textContent).toContain('No tasks are waiting');
   });
 
   it('says why a card the autopilot skips cannot start, on its row and its page', async () => {

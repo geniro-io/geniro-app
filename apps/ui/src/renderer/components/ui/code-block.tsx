@@ -147,7 +147,7 @@ export function CodeBlock({
           label="Copy code"
           className={cn(
             PHONE_TOUCH_REACH_CLASS,
-            'absolute top-1 right-1 bg-muted opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 max-sm:top-0 max-sm:right-[6px] max-sm:opacity-100',
+            'absolute top-1 right-1 bg-muted opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 focus-visible:outline-offset-[-2px] max-sm:top-0 max-sm:right-[6px] max-sm:opacity-100',
           )}
         />
       </div>

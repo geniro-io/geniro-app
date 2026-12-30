@@ -226,12 +226,12 @@ export function TaskAttachments({
           <Button
             variant={compact ? 'ghost' : 'secondary'}
             size={compact ? 'icon' : 'default'}
+            className={cn(
+              'focus-visible:outline-offset-[-2px]',
+              compact && PHONE_TOUCH_REACH_CLASS,
+            )}
             {...(compact
-              ? {
-                  'aria-label': 'Attach files',
-                  title: 'Attach files',
-                  className: PHONE_TOUCH_REACH_CLASS,
-                }
+              ? { 'aria-label': 'Attach files', title: 'Attach files' }
               : {})}
             busy={uploading !== null || attaching > 0}
             onClick={() => {

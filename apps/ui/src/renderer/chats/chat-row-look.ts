@@ -9,7 +9,7 @@ export const LIST_SECTION_CLASS =
 export const CHAT_ROW_LINE_CLASS = 'relative min-h-[20px] max-sm:min-h-[22px]';
 
 export const CHAT_ROW_GLYPH_CLASS =
-  'relative flex w-[14px] shrink-0 items-center justify-center max-sm:w-[18px] max-sm:[&_svg]:size-[16px]';
+  'relative flex w-[14px] shrink-0 items-center justify-center max-sm:w-[18px] max-sm:[&_svg]:size-[16px] max-sm:[&_[data-slot=spinner]]:size-[16px]';
 
 export const CHAT_ROW_TITLE_CLASS =
   'text-[13px]/[18px] font-medium text-foreground max-sm:text-[17px]/[22px]';

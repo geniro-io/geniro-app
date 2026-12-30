@@ -1,0 +1,7 @@
+[Unit]
+Description=Update of Geniro to the version of its Mac
+
+[Service]
+Type=oneshot
+ExecStart=/opt/geniro/current/update.sh
+TimeoutStartSec=20min

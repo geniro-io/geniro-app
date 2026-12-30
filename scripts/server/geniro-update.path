@@ -1,0 +1,8 @@
+[Unit]
+Description=Updates Geniro when its Mac has a newer one
+
+[Path]
+PathExists=/var/lib/geniro/ask/version
+
+[Install]
+WantedBy=multi-user.target

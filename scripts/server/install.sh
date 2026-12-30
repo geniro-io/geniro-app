@@ -190,6 +190,23 @@ if [ -n "$own_id" ] && [ "$new_id" != "$own_id" ]; then
   exit 1
 fi
 confirmed=yes
+
+# Its Mac may ask for a newer version from now on. Whoever turned that off finds it off.
+state="$root/var/lib/geniro"
+as_root mkdir -p "$state/ask"
+as_root chown "$user" "$state/ask"
+as_root chmod 700 "$state/ask"
+for part in service path; do
+  if [ "$part" = path ] && [ -e "$root/etc/systemd/system/geniro-update.path" ]; then
+    offered=before
+  fi
+  as_root cp "$here/geniro-update.$part" "$root/etc/systemd/system/geniro-update.$part"
+done
+as_root systemctl daemon-reload
+if [ -z "${offered:-}" ]; then
+  as_root systemctl enable --quiet --now geniro-update.path
+fi
+
 for old in "$target"/*; do
   case "$old" in
     "$next" | "$target/current") ;;

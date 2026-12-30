@@ -29,6 +29,12 @@ const control: ServerControl = {
     env: {},
     unavailableReason: null,
   }),
+  updates: {
+    follow: async (version, { atOnce, again }) => ({
+      state: atOnce && !again ? 'running' : 'busy',
+      problem: version,
+    }),
+  },
   pair: (label) => ({
     geniroId: 'g-1',
     protocol: 1,
@@ -144,6 +150,17 @@ describe('the control socket', () => {
     await expect(
       askControl(path, 'GET', '/launch?run=r-1&session=s-1'),
     ).resolves.toMatchObject({ args: ['r-1', 'null', 's-1'] });
+  });
+
+  it('passes on which version the Mac runs, and whether it can wait', async () => {
+    const path = controlSocketPath(dataDir());
+    servers.push(await serveControl(path, control));
+    await expect(
+      askControl(path, 'POST', '/update?version=2.0.0&at-once='),
+    ).resolves.toEqual({ state: 'running', problem: '2.0.0' });
+    await expect(
+      askControl(path, 'POST', '/update?version=2.0.0'),
+    ).resolves.toEqual({ state: 'busy', problem: '2.0.0' });
   });
 
   it('makes a key with a name and a right, and nothing with anything else', async () => {

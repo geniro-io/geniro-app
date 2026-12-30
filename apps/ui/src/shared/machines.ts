@@ -102,6 +102,7 @@ export type MachineStatus =
   | 'ready'
   | 'no-answer'
   | 'needs-update'
+  | 'updating'
   | 'app-needs-update'
   | 'other-geniro';
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { MachineIdentity, MachinePairing } from '../../shared/machines';
+import { serverUpdateSchema } from '../../shared/server-update';
 
 /** Everything another machine says is checked here: its text never becomes a command, a file name or a header. */
 const identitySchema = z.object({
@@ -96,6 +97,7 @@ function reading<T>(schema: z.ZodType<T>): (text: string) => T {
 }
 
 export const readIdentity = reading(identitySchema);
+export const readUpdate = reading(serverUpdateSchema);
 export const readStatus = reading(statusSchema);
 export const readPairing = reading(pairingSchema);
 export const readAccepted = reading(acceptedSchema);

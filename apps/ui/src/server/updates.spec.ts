@@ -1,0 +1,110 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { beforeEach, expect, it } from 'vitest';
+
+import { ServerUpdates } from './updates';
+
+const BY_ITSELF = { atOnce: false, again: false };
+let dir: string;
+let now: number;
+let isBusy: boolean;
+/** What the root service does the moment it is asked; null when it is off. */
+let root: (() => void) | null;
+
+const asked = () => join(dir, 'ask', 'version');
+const says = (version: string, state: string, problem = '') =>
+  writeFileSync(
+    join(dir, 'update.json'),
+    JSON.stringify({
+      version,
+      state,
+      problem,
+      at: new Date(now).toISOString(),
+    }),
+  );
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'geniro-updates-'));
+  mkdirSync(join(dir, 'ask'));
+  now = Date.parse('2026-12-30T10:00:00Z');
+  isBusy = false;
+  root = () => {
+    const version = readFileSync(asked(), 'utf8');
+    rmSync(asked());
+    says(version, 'running');
+  };
+});
+
+const updates = () =>
+  new ServerUpdates({
+    version: '1.0.0',
+    dir,
+    isBusy: async () => isBusy,
+    now: () => now,
+    wait: async (ms) => {
+      now += ms;
+      root?.();
+    },
+  });
+
+it('hands a newer version over once, however often the Mac asks while it comes in', async () => {
+  expect(await updates().follow('2.0.0', BY_ITSELF)).toMatchObject({
+    state: 'running',
+  });
+  root = null;
+  expect(await updates().follow('2.0.0', BY_ITSELF)).toMatchObject({
+    state: 'running',
+  });
+  expect(existsSync(asked())).toBe(false);
+});
+
+it('waits for an agent at work, unless the Mac cannot go on without the update', async () => {
+  isBusy = true;
+  expect((await updates().follow('2.0.0', BY_ITSELF)).state).toBe('busy');
+  expect(existsSync(join(dir, 'update.json'))).toBe(false);
+  expect(
+    (await updates().follow('2.0.0', { atOnce: true, again: false })).state,
+  ).toBe('running');
+});
+
+it('tries a version that failed no second time by itself, a newer one or a press does', async () => {
+  says('2.0.0', 'failed', 'It did not start.');
+  expect(await updates().follow('2.0.0', BY_ITSELF)).toEqual({
+    state: 'failed',
+    problem: 'It did not start.',
+  });
+  expect((await updates().follow('2.0.1', BY_ITSELF)).state).toBe('running');
+
+  says('2.0.0', 'failed');
+  expect(
+    (await updates().follow('2.0.0', { atOnce: false, again: true })).state,
+  ).toBe('running');
+});
+
+it('calls an update that never ended a failure', async () => {
+  says('2.0.0', 'running');
+  now += 60 * 60_000;
+  expect((await updates().follow('2.0.0', BY_ITSELF)).state).toBe('failed');
+});
+
+it('goes to no version but a newer one, and leaves no wish behind where updates are off', async () => {
+  expect((await updates().follow('1.0.0', BY_ITSELF)).state).toBe('current');
+  expect((await updates().follow('0.9.0', BY_ITSELF)).state).toBe('current');
+  await expect(updates().follow('2.0.0; reboot', BY_ITSELF)).rejects.toThrow(
+    'Not a version',
+  );
+  root = null;
+  expect((await updates().follow('2.0.0', BY_ITSELF)).state).toBe('off');
+  expect(existsSync(asked())).toBe(false);
+  rmSync(join(dir, 'ask'), { recursive: true });
+  expect((await updates().follow('2.0.0', BY_ITSELF)).state).toBe('off');
+});

@@ -55,9 +55,13 @@ import { holdDataDir } from './data-lock';
 import { adoptUserShell, serverDataDir, serverVersion } from './electron';
 import { gitIdentityMissing } from './git-identity';
 import { OwnIdentity } from './own-identity';
+import { ServerUpdates } from './updates';
 
 /** The daemon's own exit code for data it could not update; systemd does not restart on it. */
 export const MIGRATION_EXIT_CODE = 78;
+
+/** TWIN: `state` in `scripts/server/install.sh`. */
+const UPDATES_DIR = '/var/lib/geniro';
 
 /** How often a daemon that gave up is started again: nobody is here to press Retry. */
 const DAEMON_WATCH_MS = 60_000;
@@ -311,6 +315,11 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
           )}`,
         ),
       ),
+    updates: new ServerUpdates({
+      version: serverVersion(),
+      dir: UPDATES_DIR,
+      isBusy: () => supervisor.isServingWork(),
+    }),
     pair: (label, asked) => {
       const access = joining.accessOf(asked);
       const identified = identity();
@@ -422,7 +431,7 @@ function updateState(): UpdateState {
     phase: 'idle',
     version: null,
     progress: null,
-    message: 'Update it with the install command, on the server itself.',
+    message: 'It follows the version of Geniro on your Mac.',
     failedPhase: null,
     currentVersion: serverVersion(),
     canInstall: false,
@@ -444,7 +453,7 @@ const refuseNow = (): never => {
   throw new Error(NOT_ON_A_SERVER);
 };
 
-/** A server is updated by its owner, over SSH: nothing here looks for or installs a release. */
+/** A server follows its Mac (`updates.ts`): nothing here looks for a release. */
 const noUpdates = {
   start: () => undefined,
   channelChanged: () => undefined,

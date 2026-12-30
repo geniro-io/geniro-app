@@ -44,6 +44,7 @@ echo "$2" >> "$MACHINE/loaded"`,
     echo "$1 $(cat "$package/VERSION")" >> "$MACHINE/starts"
     grep -q migrates "$package/behaviour" && echo 2 > "$MACHINE/data" || true ;;
   stop) rm -f "$MACHINE/running" ;;
+  enable) echo "$*" >> "$MACHINE/enabled" ;;
 esac`,
 };
 
@@ -89,11 +90,20 @@ function machine() {
   const target = join(dir, 'root', 'opt', 'geniro');
   let system = '/usr/bin:/bin';
 
-  const install = (version, behaviour, { root = false } = {}) => {
+  const env = (root) => ({
+    PATH: `${tools}:${system}`,
+    HOME: dir,
+    MACHINE: dir,
+    MACHINE_UID: root ? '0' : '1000',
+    GENIRO_INSTALL_ROOT: join(dir, 'root'),
+    GENIRO_INSTALL_TRIES: '2',
+  });
+  /** An archive as it is unpacked; `install-release.sh` finds the ones packed here. */
+  const pack = (version, behaviour) => {
     const archive = join(dir, `geniro-server-${version}`);
     mkdirSync(join(archive, 'bin'), { recursive: true });
     mkdirSync(join(archive, 'node', 'bin'), { recursive: true });
-    for (const file of ['install.sh', 'server.env.example']) {
+    for (const file of ['install.sh', 'update.sh', 'geniro-update.service', 'geniro-update.path', 'server.env.example']) {
       cpSync(join(SERVER, file), join(archive, file));
     }
     writeFileSync(join(archive, 'geniro.service'), `# unit of ${version}\nUser=@USER@\n`);
@@ -102,23 +112,44 @@ function machine() {
     writeFileSync(join(archive, 'behaviour'), behaviour);
     program(join(archive, 'node', 'bin', 'node'), `exec '${process.execPath}' "$@"`);
     program(join(archive, 'bin', 'geniro'), GENIRO);
-    const { status, stdout, stderr } = spawnSync(join(archive, 'install.sh'), {
+    program(
+      join(archive, 'install-release.sh'),
+      `echo "$GENIRO_VERSION" >> "$MACHINE/fetched"
+next="$MACHINE/geniro-server-\${GENIRO_VERSION#v}"
+[ -d "$next" ] || { echo "error: no release \\"$GENIRO_VERSION\\" was found." >&2; exit 1; }
+exec "$next/install.sh"`,
+    );
+    return archive;
+  };
+  const install = (version, behaviour, { root = false } = {}) => {
+    const { status, stdout, stderr } = spawnSync(join(pack(version, behaviour), 'install.sh'), {
       encoding: 'utf8',
-      env: {
-        PATH: `${tools}:${system}`,
-        HOME: dir,
-        MACHINE: dir,
-        MACHINE_UID: root ? '0' : '1000',
-        GENIRO_INSTALL_ROOT: join(dir, 'root'),
-        GENIRO_INSTALL_TRIES: '2',
-      },
+      env: env(root),
     });
     return { status, said: `${stdout}${stderr}` };
+  };
+  const state = join(dir, 'root/var/lib/geniro');
+  /** What the root service does once `text` was written where the service of the user asks. */
+  const update = (text) => {
+    writeFileSync(join(state, 'ask/version'), text);
+    const { status, stderr } = spawnSync(join(target, 'current/update.sh'), {
+      encoding: 'utf8',
+      env: env(true),
+    });
+    return {
+      status,
+      said: stderr,
+      answer: existsSync(join(state, 'update.json')) ? JSON.parse(readFileSync(join(state, 'update.json'), 'utf8')) : null,
+    };
   };
   const current = () =>
     readFileSync(join(readlinkSync(join(target, 'current')), 'VERSION'), 'utf8');
   return {
+    pack,
     install,
+    update,
+    isAsked: () => existsSync(join(state, 'ask/version')),
+    fetched: () => (existsSync(join(dir, 'fetched')) ? readFileSync(join(dir, 'fetched'), 'utf8').trim().split('\n') : []),
     current,
     kept: () => readdirSync(target).filter((name) => /^\d/.test(name)).length,
     unit: () =>
@@ -267,10 +298,72 @@ describe('installing Geniro on a server', () => {
     assert.match(box.loaded().join(), /etc\/apparmor\.d\/bwrap-userns-restrict$/);
   });
 
+  it('offers updates from its Mac once, and leaves them off for whoever turned them off', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    box.install('2.0.0', 'healthy');
+    assert.deepEqual(
+      box.read('enabled').trim().split('\n').filter((line) => line.includes('update')),
+      ['enable --quiet --now geniro-update.path'],
+    );
+  });
+
   it('does not call a first install done when nothing answers', () => {
     const { status, said } = machine().install('1.0.0', 'sick');
 
     assert.equal(status, 1);
     assert.match(said, /did not start/);
   });
+});
+
+describe('an update its Mac asked for', () => {
+  const updated = (from = '1.0.0') => {
+    const box = machine();
+    box.install(from, 'healthy');
+    return box;
+  };
+
+  it('has the syntax of the plain shell', () => {
+    execFileSync('sh', ['-n', join(SERVER, 'update.sh')]);
+  });
+
+  it('installs that very version and says so', () => {
+    const box = updated('1.0.0-beta.9');
+    box.pack('1.0.0-beta.10', 'healthy');
+    const { status, answer, said } = box.update('1.0.0-beta.10');
+
+    assert.equal(status, 0, said);
+    assert.equal(box.current(), '1.0.0-beta.10');
+    assert.deepEqual(box.fetched(), ['v1.0.0-beta.10']);
+    assert.deepEqual([answer.version, answer.state], ['1.0.0-beta.10', 'done']);
+    assert.equal(box.isAsked(), false);
+  });
+
+  it('puts the version before back when the new one does not start, and says why', () => {
+    const box = updated();
+    box.pack('2.0.0', 'sick');
+    const { status, answer } = box.update('2.0.0');
+
+    assert.equal(status, 1);
+    assert.equal(box.runs(), '1.0.0');
+    assert.equal(answer.state, 'failed');
+    assert.match(answer.problem, /^Geniro 2\.0\.0 did not start\..*The version before runs again\.$/);
+  });
+
+  it('says that the version is not published, in words a line of JSON can hold', () => {
+    const { answer } = updated().update('2.0.0');
+    assert.deepEqual([answer.state, answer.problem], ['failed', 'no release v2.0.0 was found.']);
+  });
+
+  for (const asked of ['1.0.0', '0.9.9', '1.0.0-beta.2', '2.0.0; reboot', '2.0.0\n3.0.0', '../2.0.0', '2.0.0-rc.1', '']) {
+    it(`takes nothing but a newer version from the user it runs as: ${JSON.stringify(asked)}`, () => {
+      const box = updated();
+      const { status, answer } = box.update(asked);
+
+      assert.equal(status, 0);
+      assert.equal(answer, null);
+      assert.deepEqual(box.fetched(), []);
+      assert.equal(box.isAsked(), false);
+    });
+  }
 });

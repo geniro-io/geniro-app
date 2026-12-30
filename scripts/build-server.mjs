@@ -138,11 +138,12 @@ for (const part of ['server', 'renderer']) {
 addClient(join(staging, 'client'));
 mkdirSync(join(staging, 'bin'));
 cpSync(join(root, 'scripts', 'server', 'geniro'), join(staging, 'bin', 'geniro'));
-for (const file of ['install.sh', 'geniro.service', 'server.env.example']) {
+for (const file of ['install.sh', 'update.sh', 'geniro.service', 'geniro-update.service', 'geniro-update.path', 'server.env.example']) {
   cpSync(join(root, 'scripts', 'server', file), join(staging, file));
 }
+cpSync(join(root, 'scripts', 'install.sh'), join(staging, 'install-release.sh'));
 cpSync(join(root, 'LICENSE'), join(staging, 'LICENSE'));
-for (const file of ['bin/geniro', 'install.sh']) {
+for (const file of ['bin/geniro', 'install.sh', 'update.sh']) {
   chmodSync(join(staging, file), 0o755);
 }
 writeFileSync(join(staging, 'VERSION'), version);

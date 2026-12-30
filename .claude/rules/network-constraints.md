@@ -154,6 +154,7 @@ User decisions 2026-12-28 and 2026-12-29. Mechanics: `apps/ui/src/main/AGENTS.md
   - **An address the user typed.** Their own `ssh`, keys and configuration, of which Geniro reads, writes and keeps nothing.
 - For a line alone Geniro reads two things of the user's ssh: `ssh -G` and the lists of known hosts it names, to find under which address the Mac has met that host key. Nothing is written there.
 - `geniro connect` tries the whole way in on the server itself first, and prints no line where sshd refuses. Of `authorized_keys` it writes its own lines alone.
+- The server updates itself, as its Mac asks for the Mac's own version (user request): the published installer and archive of that release, checked against its checksum, fetched by the server alone. Its root service `geniro-update` takes a version from the user Geniro runs as and nothing else, judges again that it is a newer release (`scripts/server/update.sh`), and never goes back to an older one. Whoever disabled it stays without it.
 - With no machine added nothing is run or checked.
 - The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
 - Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.

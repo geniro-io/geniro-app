@@ -15,6 +15,7 @@ import {
 import type { AccessKeysService } from '../main/remote/access-keys.service';
 import type { MachinePairing, MachineServiceStatus } from '../shared/machines';
 import type { AskedAccess, Joining } from './connect/joining';
+import type { ServerUpdates } from './updates';
 
 /** A chat of this machine, or one conversation of it. */
 export interface AskedConversation {
@@ -30,6 +31,7 @@ export interface ServerControl {
   code: () => { code: string; expiresAt: string | null };
   /** The CLI that carries a chat on, with the sign-in it needs: for whoever may open this socket. */
   launch: (chat: AskedConversation) => Promise<ConversationLaunch>;
+  updates: Pick<ServerUpdates, 'follow'>;
   /** A session for the app that asked over SSH. */
   pair: (label: string, asked: AskedAccess) => MachinePairing;
   keys: Pick<AccessKeysService, 'state' | 'create' | 'revoke'>;
@@ -73,6 +75,11 @@ const ROUTES: Record<string, ControlRoute> = {
       runId: asked.get('run') ?? '',
       memberId: asked.get('member'),
       sessionId: asked.get('session'),
+    }),
+  'POST /update': (control, asked) =>
+    control.updates.follow(asked.get('version') ?? '', {
+      atOnce: asked.has('at-once'),
+      again: asked.has('again'),
     }),
   'POST /connect': (control, asked) =>
     control.joining.connect(

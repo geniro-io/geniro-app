@@ -69,6 +69,9 @@ function world(machines: Machine[] = [BOX]) {
     opened: [] as string[],
     closed: [] as string[],
     commands: [] as string[],
+    /** What the machine says when it is asked to update. */
+    update: { state: 'off' } as { state: string; problem?: string },
+    updatesAsked: [] as string[],
     /** Ports of the machine's own that were asked for. */
     dialled: [] as number[],
     tunnels: 0,
@@ -128,6 +131,11 @@ function world(machines: Machine[] = [BOX]) {
     accessId: access.by === 'geniro-key' ? access.keyId : null,
     asks: (problem, command) => new MachineError(problem, `there: ${command}`),
     run: async (command) => {
+      if (command.startsWith('geniro update')) {
+        answer();
+        state.updatesAsked.push(command);
+        return JSON.stringify({ problem: null, ...state.update });
+      }
       state.commands.push(command);
       await at(command.startsWith('geniro pair') ? 'pair' : 'status');
       const identity = answer();
@@ -763,6 +771,73 @@ describe('MachinesService', () => {
       expect(state).toMatchObject({ openTunnels: 0, openRelays: 0 });
     },
   );
+
+  it('has the machine follow the version of this app, and says so until it answers with it', async () => {
+    const { state, service } = world();
+    state.update = { state: 'running' };
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(state.updatesAsked).toEqual(['geniro update 2.0.0 --json']);
+    expect(service.list()[0]).toMatchObject({
+      status: 'updating',
+      version: '1.0.0',
+      problem: null,
+    });
+    const before = state.there!;
+    state.there = null;
+    state.dropTunnel();
+    await vi.advanceTimersByTimeAsync(3 * CHECK_EVERY_MS);
+    expect(service.list()[0]?.status).toBe('updating');
+
+    state.there = { ...before, version: '2.0.0' };
+    await vi.advanceTimersByTimeAsync(5 * CHECK_EVERY_MS);
+    const asked = state.updatesAsked.length;
+    expect(service.list()[0]).toMatchObject({
+      status: 'ready',
+      version: '2.0.0',
+    });
+    await vi.advanceTimersByTimeAsync(10 * CHECK_EVERY_MS);
+    expect(state.updatesAsked).toHaveLength(asked);
+    service.stop();
+  });
+
+  it('says once why a machine was not updated, with the command that does it, and goes on with it', async () => {
+    const { state, service } = world();
+    state.update = { state: 'failed', problem: 'It did not start.' };
+    service.start();
+    await vi.advanceTimersByTimeAsync(10 * CHECK_EVERY_MS);
+
+    expect(state.updatesAsked).toHaveLength(1);
+    expect(service.list()[0]).toMatchObject({
+      status: 'ready',
+      problem: 'Geniro there was not updated to 2.0.0: It did not start.',
+      fix: expect.stringContaining('GENIRO_VERSION=v2.0.0') as unknown,
+    });
+    expect(service.links()).toMatchObject([{ state: 'ready' }]);
+    service.stop();
+  });
+
+  it('lets the agents of a machine end first, and does not wait where it cannot work with it', async () => {
+    const { state, service } = world();
+    state.update = { state: 'busy' };
+    service.start();
+    await vi.advanceTimersByTimeAsync(4 * CHECK_EVERY_MS);
+    expect(state.updatesAsked).toEqual(['geniro update 2.0.0 --json']);
+    expect(service.list()[0]?.status).toBe('ready');
+    service.stop();
+
+    const other = world();
+    other.state.there = { ...other.state.there!, protocol: 0 };
+    other.state.update = { state: 'running' };
+    other.service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.state.updatesAsked).toEqual([
+      'geniro update 2.0.0 --json --at-once',
+    ]);
+    expect(other.service.list()[0]?.status).toBe('updating');
+    other.service.stop();
+  });
 
   it('reaches a port of the machine while its own Geniro answers there, and ends with the reason otherwise', async () => {
     const { state, service } = world();

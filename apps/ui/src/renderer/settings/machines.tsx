@@ -53,6 +53,7 @@ const STATUS: Record<MachineStatus, { tone: StatusTone; word: string }> = {
   ready: { tone: 'ok', word: 'Ready' },
   'no-answer': { tone: 'unknown', word: 'No answer' },
   'needs-update': { tone: 'warn', word: 'Needs update' },
+  updating: { tone: 'info', word: 'Updating' },
   'app-needs-update': { tone: 'warn', word: 'Update this app' },
   'other-geniro': { tone: 'bad', word: 'Another Geniro' },
 };

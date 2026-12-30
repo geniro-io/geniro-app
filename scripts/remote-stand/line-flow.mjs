@@ -63,6 +63,28 @@ exec cat "/srv/release/\${url##*/}" > "$out"
   );
 }
 
+/** Publishes the installed Geniro once more as `version`; `isBroken` one never starts. */
+async function publishAs(there, version, { isBroken = false } = {}) {
+  const name = basename(archive, '.tar.gz').replace(
+    /server-.+-linux/,
+    `server-${version}-linux`,
+  );
+  await there(
+    `set -e
+name=${name}
+rm -rf /srv/pack && mkdir -p "/srv/pack/$name"
+cp -R /opt/geniro/current/. "/srv/pack/$name"
+cd "/srv/pack/$name"
+sed -i "s/$(sed 's/[.]/[.]/g' VERSION)/${version}/g" ui/out/server/index.js
+grep -q '${version}' ui/out/server/index.js
+printf %s '${version}' > VERSION
+${isBroken ? "printf '#!/bin/sh\\nexit 1\\n' > bin/geniro" : ':'}
+cd /srv/pack && tar -czf "/srv/release/$name.tar.gz" "$name"
+cd /srv/release && sha256sum "$name.tar.gz" >> SHA256SUMS.txt
+printf '{"assets":[{"browser_download_url":"https://github.com/geniro-io/geniro-app/releases/download/v${version}/%s.tar.gz"}]}' "$name" > 'v${version}'`,
+  );
+}
+
 function macApp() {
   const { launchId, profile } = JSON.parse(
     script('boot.mjs', WORKTREE, '--built', '--fresh', '--remote-access'),
@@ -225,6 +247,50 @@ async function scenario([server]) {
   assert.doesNotMatch(await keys(), /geniro-once/);
   console.log(refused.replace(/^/gm, '    '));
   await there('rm /etc/ssh/sshd_config.d/only-root.conf; systemctl reload ssh');
+
+  step(
+    'it brings in the version its Mac asks for, with nobody there to type a password',
+  );
+  const update = async (version) =>
+    JSON.parse(
+      await there(
+        `runuser -l geniro -c 'geniro update ${version} --json --at-once'`,
+      ),
+    );
+  const running = async () =>
+    JSON.parse(
+      await there(
+        "runuser -l geniro -c 'geniro status --json' 2>/dev/null || echo '{}'",
+      ),
+    );
+  assert.equal(
+    await there(
+      "runuser -l geniro -c 'sudo -n true' 2>/dev/null && echo may || echo may-not",
+    ),
+    'may-not',
+  );
+  await publishAs(there, '9.9.8');
+  assert.deepEqual(await update('9.9.8'), { state: 'running', problem: null });
+  await until(
+    'the new version to answer',
+    async () => (await running()).identity?.version === '9.9.8',
+  );
+  await until('the Mac to be back with it', () => {
+    const [{ status, version }] = mac.list();
+    return status === 'ready' && version === '9.9.8';
+  });
+  assert.equal((await update('9.9.8')).state, 'current');
+
+  step('one that does not start gives way to the one before, and says so');
+  await publishAs(there, '9.9.9', { isBroken: true });
+  assert.equal((await update('9.9.9')).state, 'running');
+  const failed = await until('the update to fail', async () => {
+    const said = await update('9.9.9').catch(() => null);
+    return said?.state === 'failed' && said;
+  });
+  console.log(`    ${failed.problem}`);
+  assert.match(failed.problem, /The version before runs again/);
+  assert.equal((await running()).identity.version, '9.9.8');
 
   if (values.keep) {
     return;

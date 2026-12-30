@@ -14,6 +14,7 @@ import type {
   CreatedAccessKey,
 } from '../shared/access-keys';
 import type { MachineServiceStatus } from '../shared/machines';
+import type { ServerUpdate } from '../shared/server-update';
 import { loadServerEnv, readServerConfig, serverEnvFile } from './config';
 import { MAC_KEY_ENV } from './connect/authorized-keys';
 import {
@@ -33,6 +34,8 @@ const CONNECT_TIMEOUT_MS = 90_000;
 const MAX_HANDED_IN_CHARS = 2_000;
 /** A vendor is told that a sign-in ended, and one that is renewing now is waited for. */
 const ERASE_TIMEOUT_MS = 45_000;
+/** The root service takes what it is asked, or is off. */
+const UPDATE_TIMEOUT_MS = 20_000;
 /** As `geniro devices` and Geniro on the Mac write it. */
 const MAC_ID = /^(?:[0-9a-f]{16}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
@@ -43,6 +46,7 @@ const HELP = `geniro ${serverVersion()} — Geniro on this machine, without a wi
   geniro devices           the Macs it lets in; geniro devices remove <name or id> shuts one out
                            geniro devices done <sign-in> takes off the list one its vendor did not end
   geniro status [--json]   whether it runs, its version and its address here
+  geniro update <version>  bring that newer version in; Geniro on your Mac asks for its own by itself
   geniro continue <chat>   go on with a chat of this machine in the agent's own app, here
   geniro pair              a code to type on a phone or in a browser
   geniro serve             run in the foreground; the service does this
@@ -70,6 +74,7 @@ async function main(argv: readonly string[]): Promise<void> {
       right: { type: 'string', default: 'read' },
       member: { type: 'string' },
       session: { type: 'string' },
+      'at-once': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -121,6 +126,9 @@ async function main(argv: readonly string[]): Promise<void> {
       );
       return;
     }
+    case 'update':
+      await update(socket, words[0] ?? '', values);
+      return;
     case 'continue':
       process.exitCode = await continueChat(socket, words[0] ?? '', values);
       return;
@@ -145,6 +153,38 @@ async function main(argv: readonly string[]): Promise<void> {
     default:
       throw new Error(`unknown command: ${command}\n\n${HELP}`);
   }
+}
+
+const UPDATE_WORDS: Record<ServerUpdate['state'], string> = {
+  running: 'Updating. See how it goes: sudo journalctl -fu geniro-update',
+  busy: 'An agent works now. Try later, or cut it off: --at-once',
+  failed: 'It could not be updated.',
+  current: 'It runs this version or a newer one already.',
+  off: 'Updates are turned off here. Turn them on: sudo systemctl enable --now geniro-update.path',
+};
+
+async function update(
+  socket: string,
+  version: string,
+  options: { json: boolean; 'at-once': boolean },
+): Promise<void> {
+  const asked = new URLSearchParams({
+    version: version.replace(/^v/, ''),
+    ...(options['at-once'] ? { 'at-once': '' } : {}),
+    // A person at the terminal means it; the Mac asks for the same one over and over.
+    ...(options.json ? {} : { again: '' }),
+  });
+  const answer = (await askControl(
+    socket,
+    'POST',
+    `/update?${asked}`,
+    UPDATE_TIMEOUT_MS,
+  )) as ServerUpdate;
+  process.stdout.write(
+    options.json
+      ? `${JSON.stringify(answer)}\n`
+      : `${UPDATE_WORDS[answer.state]}${answer.problem === null ? '' : ` ${answer.problem}`}\n`,
+  );
 }
 
 /** The agent's own app in this terminal, until it ends; its exit code. TWIN: `continueArgs` in `apps/daemon/src/v1/handoff/services/handoff.service.ts`. */

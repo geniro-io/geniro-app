@@ -18,6 +18,7 @@ import {
   readStatus,
 } from './machine-answers';
 import type { MachineRelay, MachineRelayDeps } from './machine-relay';
+import { MachineUpdate } from './machine-update';
 import {
   MachineError,
   type MachineWay,
@@ -78,7 +79,7 @@ export interface ConnectionDeps extends ConnectionHost {
 }
 
 interface Live {
-  status: MachineStatus;
+  status: Exclude<MachineStatus, 'updating'>;
   version: string | null;
   problem: string | null;
   fix: string | null;
@@ -112,6 +113,7 @@ export async function askStatus(
 /** The life of the connection to one machine: its tunnel, its session and what it last said. */
 export class MachineConnection {
   private readonly now: () => number;
+  private readonly update: MachineUpdate;
   private given: string | null = null;
   private readonly live: Live = {
     status: 'unchecked',
@@ -138,10 +140,32 @@ export class MachineConnection {
     private readonly deps: ConnectionDeps,
   ) {
     this.now = deps.now ?? Date.now;
+    this.update = new MachineUpdate({
+      way: deps.way,
+      appVersion: deps.appVersion,
+      signal: this.live.work.signal,
+      changed: deps.changed,
+      log: (message) => deps.log(`machine ${machine.id}: ${message}`),
+      now: this.now,
+    });
   }
 
   view(): Omit<MachineView, keyof Machine> {
-    return publicPart(this.live);
+    const shown = publicPart(this.live);
+    if (this.update.isRunning()) {
+      return {
+        ...shown,
+        status: 'updating',
+        problem: null,
+        fix: null,
+        silentSince: null,
+      };
+    }
+    const failed = this.update.failed();
+    return failed !== null &&
+      (shown.problem === null || shown.status === 'needs-update')
+      ? { ...shown, ...failed }
+      : shown;
   }
 
   /** What the daemon starts and follows chats there by. */
@@ -470,6 +494,9 @@ export class MachineConnection {
         version: identity.version,
         silentSince: null,
       });
+      if (refusal.status !== 'other-geniro') {
+        this.update.follow(identity.version, { atOnce: true });
+      }
       return false;
     }
     if (answered) {
@@ -482,6 +509,9 @@ export class MachineConnection {
         silentSince: null,
       });
     }
+    this.update.follow(identity.version, {
+      atOnce: this.live.apart?.status === 'needs-update',
+    });
     return true;
   }
 
@@ -500,7 +530,7 @@ export class MachineConnection {
     if (protocol < MACHINE_PROTOCOL) {
       return {
         status: 'needs-update',
-        ...this.update(),
+        ...this.updateByHand(),
       };
     }
     if (protocol > MACHINE_PROTOCOL) {
@@ -518,10 +548,10 @@ export class MachineConnection {
     return this.live.version !== null &&
       isNewerVersion(this.live.version, this.deps.appVersion)
       ? { status: 'app-needs-update', problem: APP_TOO_OLD, fix: null }
-      : { status: 'needs-update', ...this.update() };
+      : { status: 'needs-update', ...this.updateByHand() };
   }
 
-  private update(): Pick<Live, 'problem' | 'fix'> {
+  private updateByHand(): Pick<Live, 'problem' | 'fix'> {
     const install = serverInstallCommand(this.deps.appVersion);
     if (install === null) {
       return {

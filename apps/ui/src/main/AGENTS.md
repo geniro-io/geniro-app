@@ -131,6 +131,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - Each window has a partition of its own, no preload and no way to open a window but through the shared guards: it is a page of another computer, never this app's renderer.
 - A session is an owner's device of that server, made over SSH when there is none that still counts. The window's is the cookie of the machine's own partition (`persist:machine-<id>`), cleared when the machine is removed; the daemon gets it in memory, for the chats that run there, and only while a machine answers.
 - Only a protocol outside what this app speaks makes a machine `needs-update`; a different version opens.
+- A machine behind this app is asked to update (`machine-update.ts`): by the machine's own word it comes in, waits for an agent at work, failed once, or is off. The Mac keeps none of it, so nothing is asked of a machine twice that it already refused.
 
 ## Geniro without a window
 
@@ -140,6 +141,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - What the daemon is told of the settings comes from one module for both (`settings-pushes.ts`), and the work with no window open from another (_Background loops_).
 - No board may ever be open on a server, so there `BackgroundWork` also collects the worktree of a card just finished, and all of them by the hour. On a Mac the open board and a launch do.
 - `connect/`: `geniro connect`, `accept` and `devices`. The service alone writes `authorized_keys`, through `control.ts`. One line at a time, kept in memory: a restart closes it. The service signs a removed Mac out as well as taking its key.
+- `updates.ts` asks the root service of `scripts/server/` for a newer version and never touches the program itself; the two agree on a file each (`/var/lib/geniro`).
 - `data-lock.ts` holds `<data>/server.lock` for the life of the process, taken before anything there is read or written: a second Geniro names the folder and leaves. The lock is SQLite's, so a killed process leaves none behind.
 - `server/imports.spec.ts` walks what the server imports and fails on a name `server/electron.ts` lacks.
 - Every channel keeps its `RemotePolicy`. `denyGuests` marks one refused to a paired device and answered to the owner of a server; `denyRemotely` stays refused to both. An owner never makes a request valid that its schema refuses.

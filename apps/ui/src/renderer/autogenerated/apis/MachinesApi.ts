@@ -17,6 +17,7 @@ import * as runtime from '../runtime';
 import type {
   AskedOfChatDto,
   BroughtCode,
+  ChatPlaceDto,
   CopyPageDto,
   CopyRequestDto,
   FinishedChatsDto,
@@ -64,6 +65,10 @@ export interface MachinesApiReadChatCopyRequest {
 export interface MachinesApiReadChatCopyFileRequest {
     runId: string;
     path: string;
+}
+
+export interface MachinesApiReadChatPlaceRequest {
+    runId: string;
 }
 
 export interface MachinesApiSetMachineLinksRequest {
@@ -548,6 +553,51 @@ export class MachinesApi extends runtime.BaseAPI {
      */
     async readChatCopyFile(requestParameters: MachinesApiReadChatCopyFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.readChatCopyFileRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
+    async readChatPlaceRaw(requestParameters: MachinesApiReadChatPlaceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ChatPlaceDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling readChatPlace().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machines/chats/{runId}`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readChatPlace(requestParameters: MachinesApiReadChatPlaceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChatPlaceDto> {
+        const response = await this.readChatPlaceRaw(requestParameters, initOverrides);
+        return await response.value();
     }
 
     /**

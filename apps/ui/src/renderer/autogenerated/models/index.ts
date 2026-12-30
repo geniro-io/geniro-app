@@ -4910,6 +4910,19 @@ export interface ChatMetricsDto {
 /**
  * 
  * @export
+ * @interface ChatPlaceDto
+ */
+export interface ChatPlaceDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatPlaceDto
+     */
+    machineId: string | null;
+}
+/**
+ * 
+ * @export
  * @interface ChatSearchHit
  */
 export interface ChatSearchHit {

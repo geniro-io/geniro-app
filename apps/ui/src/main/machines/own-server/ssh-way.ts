@@ -183,7 +183,7 @@ export class SshWay implements MachineWay {
                 dialled.connect(path);
               }
             },
-            (error: Error) => dialled.destroy(error),
+            (error: unknown) => dialled.destroy(error as Error),
           );
           return dialled;
         },

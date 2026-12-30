@@ -611,7 +611,8 @@ describe('RemoteAccess — the public address', () => {
       provider: 'cloudflared',
       url: null,
       error: null,
-      detail: 'lookup argotunnel.com on 100.95.0.253:53: i/o timeout',
+      detail:
+        'cloudflared: lookup argotunnel.com on 100.95.0.253:53: i/o timeout',
       unchecked: false,
     },
   };
@@ -619,7 +620,7 @@ describe('RemoteAccess — the public address', () => {
   /** The panel's one button, whichever of its states it is in. */
   function tunnelButton(): HTMLButtonElement {
     const button = [...container.querySelectorAll('button')].find((el) =>
-      /Get a link|Close the link|Cancel/.test(el.textContent ?? ''),
+      /Get a link|Close the link|Cancel|Try again/.test(el.textContent ?? ''),
     );
     if (!button) {
       throw new Error('expected the tunnel button to be rendered');
@@ -696,7 +697,7 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
-  it('shows the tunnel client’s own words when it refuses', async () => {
+  it('shows the tunnel client’s own words when it refuses, and tries again on the press', async () => {
     geniro.getRemoteAccess.mockResolvedValue({
       ...LISTENING,
       tunnel: {
@@ -713,6 +714,11 @@ describe('RemoteAccess — the public address', () => {
     // The failure the user can act on is the CLIENT's, not a generic one —
     // an expired authtoken names its own fix.
     expect(container.textContent).toContain('authentication failed');
+
+    geniro.startRemoteTunnel.mockResolvedValue(OPEN);
+    expect(tunnelButton().textContent).toBe('Try again');
+    await act(async () => tunnelButton().click());
+    expect(geniro.startRemoteTunnel).toHaveBeenCalledOnce();
   });
 
   it('cancels a wait through the closing channel', async () => {
@@ -751,6 +757,17 @@ describe('RemoteAccess — the public address', () => {
         await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS * 3);
       });
       expect(geniro.getRemoteAccess.mock.calls.length).toBeGreaterThan(before);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_WINDOW_MS);
+      });
+      geniro.getRemoteAccess.mockResolvedValue(OPEN);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
+      });
+      expect(container.textContent).toContain(
+        'keyword-portsmouth.trycloudflare.com',
+      );
     } finally {
       vi.useRealTimers();
     }

@@ -1,0 +1,4 @@
+### Fixed
+
+- **Phone access:** a link outside your Wi-Fi is no longer thrown away after 5 minutes when Cloudflare is slow to publish it; Geniro waits up to 30 minutes, shows how long it has taken, and then says what failed with a Try again button
+- A phone access page left open keeps showing how the link is coming along, however long that takes

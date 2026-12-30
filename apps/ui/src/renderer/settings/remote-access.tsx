@@ -315,6 +315,7 @@ function TunnelPanel({
   pending: TunnelPress | null;
 }): React.JSX.Element {
   const open = tunnel.status === 'open';
+  const failure = tunnel.status === 'error' ? tunnel.error : null;
   const closing = pending === 'close';
   const connecting =
     !open && (tunnel.status === 'starting' || pending === 'open');
@@ -334,11 +335,15 @@ function TunnelPanel({
       }
       onClick={open || connecting ? onClose : onOpen}>
       {connecting ? <Spinner className="size-3.5 text-current" /> : null}
-      {connecting ? 'Cancel' : open ? 'Close the link' : 'Get a link'}
+      {connecting
+        ? 'Cancel'
+        : open
+          ? 'Close the link'
+          : failure === null
+            ? 'Get a link'
+            : 'Try again'}
     </Button>
   );
-  const failure = tunnel.status === 'error' ? tunnel.error : null;
-
   return (
     <SettingsGroup title="From anywhere">
       <SettingsPanel>
@@ -348,9 +353,7 @@ function TunnelPanel({
           description={
             connecting ? (
               <span data-slot="tunnel-detail">
-                {tunnel.detail
-                  ? `${tunnel.provider}: ${tunnel.detail}`
-                  : 'Getting a link…'}
+                {tunnel.detail ?? 'Getting a link…'}
               </span>
             ) : open ? (
               `Open through ${tunnel.provider ?? 'a tunnel'}, until you close it.`
@@ -554,8 +557,8 @@ export function RemoteAccess({
   // `REMOTE_ACCESS_POLL_MS` for what changes behind its back. A focus or a
   // reveal re-reads at once and restarts the bounded window; a hidden window
   // stops the poll outright rather than ticking to no purpose. A tunnel that
-  // starts or stops connecting restarts it too: the wait can run for minutes,
-  // and pairing follows it.
+  // is connecting is read until it settles, however long that takes, and the
+  // window starts over then: pairing follows it.
   const tunnelConnecting = state?.tunnel.status === 'starting';
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -573,7 +576,10 @@ export function RemoteAccess({
         return;
       }
       timer = setInterval(() => {
-        if (!visible() || (Date.now() >= until && !unconfirmed)) {
+        if (
+          !visible() ||
+          (Date.now() >= until && !unconfirmed && !tunnelConnecting)
+        ) {
           stop();
           return;
         }

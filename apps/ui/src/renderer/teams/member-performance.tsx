@@ -278,7 +278,7 @@ function ReadingTile({
       data-slot="member-reading"
       data-reading={reading.key}
       title={reading.title}
-      className="flex min-w-0 flex-col gap-[2px] bg-card px-[12px] py-[10px]">
+      className="flex min-w-0 flex-col gap-[2px] bg-card px-[12px] py-[10px] max-sm:px-[10px]">
       <dt className="truncate text-[12px] leading-[16px] text-muted-foreground">
         {reading.label}
       </dt>

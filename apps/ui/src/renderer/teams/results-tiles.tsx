@@ -45,9 +45,7 @@ function tilesOf(
   const was = (value: string | null): string =>
     compact || value === null ? '' : `, was ${value}`;
   const before = (value: string | null): React.JSX.Element | null =>
-    compact && value !== null ? (
-      <p>In the same time before it: {value}.</p>
-    ) : null;
+    compact && value !== null ? <p>The period before: {value}.</p> : null;
   const aChatBefore = (
     value: number | null | undefined,
     format: (value: number) => string,

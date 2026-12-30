@@ -17,4 +17,4 @@ Agents open pull requests from your own account. Geniro uses the logins that Git
 - **Signing out** asks first, because it signs `gh` or `glab` out in Terminal too, and names the projects left without their account.
 - **What a chosen account does not reach:** an SSH host alias such as `git@github-work:…`, and an address with a token in it, go on as they are, and the project's row says so. The author of a commit stays the one your git settings name.
 
-On a [paired phone](your-phone.md) you can sign in by the code, install the tools, see every account and choose one for a project. Signing out and pasting an access token stay on your Mac.
+On a [paired phone](your-phone.md) you can sign in by the code, install the tools, see every account and choose one for a project. Signing out and pasting an access token stay on your Mac. **Run task** on the phone warns only about a folder a chat already works in, because your Mac tells a phone nothing about any other.

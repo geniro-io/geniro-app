@@ -376,6 +376,16 @@ describe('Settings: GitHub and GitLab', () => {
       expect(text()).toContain('alex.rivera · used by Handbook');
     });
 
+    it('names no part of who follows the default on a paired phone, which cannot tell them all', async () => {
+      runtime.remote = true;
+      await open(fakeCodeApi(BOTH).api, PROJECTS);
+      expect(text()).not.toContain('Storefront');
+      expect(text()).toContain('arivera-acmeUsed by Recipes');
+      await press('Actions for arivera-acme');
+      await press('Use by default');
+      expect(text()).toContain('Projects that choose no account will use');
+    });
+
     it('warns that a chosen account can’t change workflow files, and signs in again', async () => {
       await open(fakeCodeApi(BOTH).api, PROJECTS);
       expect(text()).toContain('Can’t change GitHub Actions files');

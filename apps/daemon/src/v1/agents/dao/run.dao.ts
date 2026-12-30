@@ -367,10 +367,13 @@ export class RunDao extends BaseDao<Run> {
     page: RunListPage,
     txEm?: EntityManager,
   ): Promise<Run[]> {
-    const { before, byActivity, runId, runIds, limit, active } = page;
+    const { before, byActivity, runId, cwd, runIds, limit, active } = page;
     const narrowed: FilterQuery<Run>[] = [where];
     if (runId !== undefined) {
       narrowed.push({ id: runId });
+    }
+    if (cwd !== undefined) {
+      narrowed.push({ cwd });
     }
     if (runIds !== undefined) {
       if (runIds.length === 0) {

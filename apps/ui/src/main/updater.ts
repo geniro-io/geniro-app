@@ -34,7 +34,7 @@ import {
   isPrerelease,
   normalizeVersion,
 } from '../shared/version';
-import { fetchText, parseChecksums } from './download';
+import { DownloadHttpError, fetchText, parseChecksums } from './download';
 
 /**
  * The release LIST, not `/releases/latest`.
@@ -53,12 +53,16 @@ import { fetchText, parseChecksums } from './download';
  * pre-releases on the same feed, and an app reading only the newest ten would
  * find no stable at all once ten betas stood above it. It costs the same single request against
  * the same 60/hour unauthenticated budget, which every anonymous caller behind
- * one public address shares; see {@link latestFromChecksums} for when it is spent.
+ * one public address shares; see {@link stableFromFiles} and
+ * {@link betaFromFiles} for when it is spent.
  */
 const RELEASES_API =
   'https://api.github.com/repos/geniro-io/geniro-app/releases?per_page=100';
 /** Release files, which GitHub serves outside the API's request limit. */
 const RELEASE_FILES = 'https://github.com/geniro-io/geniro-app/releases';
+/** GitHub's own feed of the newest tags, outside the API's limit too. */
+const TAG_FEED = `${RELEASE_FILES}.atom`;
+const TAG_FEED_ID = /<id>tag:github\.com,2008:Repository\/\d+\/(v[^<]+)<\/id>/g;
 const CHECKSUMS_NAME = 'SHA256SUMS.txt';
 /** What every stable release publishes about the betas it contains (`scripts/release/release-json.mjs`). */
 const RELEASE_JSON_NAME = 'release.json';
@@ -223,27 +227,40 @@ function installable(release: FeedRelease): LatestRelease | null {
   };
 }
 
-/** The highest beta a stable release contains, read off its `release.json`; null when it names none or cannot be read. */
-async function containedBeta(url: string): Promise<string | null> {
+/** A file of a release; null when the release has none by that name, and a throw when that cannot be told. */
+async function readReleaseFile(url: string): Promise<string | null> {
   try {
-    const parsed: unknown = JSON.parse(
-      await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS)),
-    );
-    const contains =
-      typeof parsed === 'object' && parsed !== null
-        ? (parsed as { containsBeta?: unknown }).containsBeta
-        : null;
-    return typeof contains === 'string' ? normalizeVersion(contains) : null;
-  } catch {
+    return await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS));
+  } catch (err) {
+    if (err instanceof DownloadHttpError && err.status === 404) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/** The highest beta a stable release contains, read off its `release.json`; null when it contains none, and a throw when that cannot be told. */
+async function containedBeta(url: string): Promise<string | null> {
+  const text = await readReleaseFile(url);
+  if (text === null) {
     return null;
   }
+  const contains = (JSON.parse(text) as { containsBeta?: unknown } | null)
+    ?.containsBeta;
+  const version =
+    typeof contains === 'string' ? normalizeVersion(contains) : null;
+  if (version === null && contains !== null) {
+    throw new Error(`${url} does not say which beta it contains`);
+  }
+  return version;
 }
 
 /**
  * Whether a stable release may replace the beta this app runs. A stable cut on
  * main can carry a beta's number or a higher one without holding the beta's
  * changes (a hotfix beside develop), so only a stable whose `release.json`
- * names a contained beta at or above the running one is taken.
+ * names a contained beta at or above the running one is taken. Throws when that
+ * file cannot be read: "not contained" would pass for "nothing newer".
  */
 async function containsRunningBeta(
   releaseJsonUrl: string | null,
@@ -256,54 +273,111 @@ async function containsRunningBeta(
   return contains !== null && compareVersions(contains, current) >= 0;
 }
 
+/** A release read off its own checksum file; null when it published none. */
+async function releaseFromChecksums(
+  version: string,
+): Promise<LatestRelease | null> {
+  const folder = `${RELEASE_FILES}/download/v${version}/`;
+  const url = `${folder}${CHECKSUMS_NAME}`;
+  const text = await readReleaseFile(url);
+  if (text === null) {
+    return null;
+  }
+  const zip = [...parseChecksums(text).keys()].find(
+    (name) => name.includes(`-${version}-`) && name.endsWith('-mac.zip'),
+  );
+  if (zip === undefined) {
+    throw new Error(`${url} names no macOS archive`);
+  }
+  return {
+    version,
+    zip: { name: zip, url: `${folder}${zip}`, size: null },
+    checksums: { name: CHECKSUMS_NAME, url, size: null },
+  };
+}
+
+/** Whether the app may move to this newer release: any, but for a stable that does not contain the beta it runs. */
+async function mayReplace(version: string, current: string): Promise<boolean> {
+  return (
+    !isPrerelease(current) ||
+    isPrerelease(version) ||
+    (await containsRunningBeta(
+      `${RELEASE_FILES}/download/v${version}/${RELEASE_JSON_NAME}`,
+      current,
+    ))
+  );
+}
+
+interface FilesAnswer {
+  version: string;
+  release: LatestRelease | null;
+}
+
 /**
- * The latest stable read off its own checksum file, for when the API refuses:
- * the redirect of `latest/download` names the version and the file names the
- * archive. `release` is null when this app runs a beta that stable is newer
+ * The latest stable without the API: the redirect of `latest/download` names
+ * the version. `release` is null when this app runs a beta that stable is newer
  * than but does not contain; the whole answer is null when it cannot be read.
  */
-async function latestFromChecksums(
-  current: string,
-): Promise<{ version: string; release: LatestRelease | null } | null> {
-  try {
-    const redirect = await fetch(
-      `${RELEASE_FILES}/latest/download/${CHECKSUMS_NAME}`,
-      {
-        redirect: 'manual',
-        headers: { 'User-Agent': 'geniro-app' },
-        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
-      },
-    );
-    const url = redirect.headers.get('location') ?? '';
-    const version = TAGGED_CHECKSUMS.exec(url)?.[1];
-    if (version === undefined) {
-      return null;
-    }
-    const folder = url.slice(0, url.lastIndexOf('/') + 1);
-    if (
-      isPrerelease(current) &&
-      isNewerVersion(version, current) &&
-      !(await containsRunningBeta(`${folder}${RELEASE_JSON_NAME}`, current))
-    ) {
+async function stableFromFiles(current: string): Promise<FilesAnswer | null> {
+  const redirect = await fetch(
+    `${RELEASE_FILES}/latest/download/${CHECKSUMS_NAME}`,
+    {
+      redirect: 'manual',
+      headers: { 'User-Agent': 'geniro-app' },
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    },
+  );
+  const version = TAGGED_CHECKSUMS.exec(
+    redirect.headers.get('location') ?? '',
+  )?.[1];
+  if (version === undefined) {
+    return null;
+  }
+  if (
+    isNewerVersion(version, current) &&
+    !(await mayReplace(version, current))
+  ) {
+    return { version, release: null };
+  }
+  const release = await releaseFromChecksums(version);
+  return release === null ? null : { version, release };
+}
+
+/**
+ * The newest release Beta may take without the API. The feed also lists tags
+ * whose release is a draft or was deleted, so only a version whose files answer
+ * counts. Null when the feed ends before a version this app already has: what
+ * lies past it is not known.
+ */
+async function betaFromFiles(current: string): Promise<FilesAnswer | null> {
+  const feed = await fetchText(TAG_FEED, AbortSignal.timeout(CHECK_TIMEOUT_MS));
+  const versions = [...feed.matchAll(TAG_FEED_ID)]
+    .map((match) => normalizeVersion(match[1]!))
+    .filter((version) => version !== null)
+    .sort((a, b) => compareVersions(b, a));
+  for (const version of versions) {
+    if (!isNewerVersion(version, current)) {
       return { version, release: null };
     }
-    const names = parseChecksums(
-      await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS)),
-    ).keys();
-    const zip = [...names].find(
-      (name) => name.includes(`-${version}-`) && name.endsWith('-mac.zip'),
-    );
-    if (zip === undefined) {
-      return null;
+    if (await mayReplace(version, current)) {
+      const release = await releaseFromChecksums(version);
+      if (release !== null) {
+        return { version, release };
+      }
     }
-    return {
-      version,
-      release: {
-        version,
-        zip: { name: zip, url: `${folder}${zip}`, size: null },
-        checksums: { name: CHECKSUMS_NAME, url, size: null },
-      },
-    };
+  }
+  return null;
+}
+
+/** What the release files on github.com say, for when the API refuses; null when they cannot be read. */
+async function latestFromFiles({
+  channel,
+  current,
+}: ReleaseQuery): Promise<FilesAnswer | null> {
+  try {
+    return await (channel === 'beta'
+      ? betaFromFiles(current)
+      : stableFromFiles(current));
   } catch {
     return null;
   }
@@ -370,15 +444,8 @@ export async function fetchLatestRelease({
   const runningBeta = isPrerelease(current);
   if (!res.ok) {
     if (res.status === 403 || res.status === 429) {
-      const latest = await latestFromChecksums(current);
-      // The checksum file names stables only, so on Beta "nothing newer" there
-      // says nothing about a newer beta.
-      const answers =
-        latest !== null &&
-        (channel === 'stable' ||
-          (latest.release !== null &&
-            isNewerVersion(latest.release.version, current)));
-      if (latest !== null && answers) {
+      const latest = await latestFromFiles({ channel, current });
+      if (latest !== null) {
         return {
           ok: true,
           release: latest.release,
@@ -417,6 +484,7 @@ export async function fetchLatestRelease({
   // it contains the beta; one that does not is passed over on both questions
   // below, so it is neither offered nor reported as pending.
   const passedOver = new Set<string>();
+  let unread: unknown = null;
   let reads = 0;
   for (const release of feed) {
     if (
@@ -430,7 +498,10 @@ export async function fetchLatestRelease({
       release.assets.find((a) => a.name === RELEASE_JSON_NAME)?.url ?? null;
     const contained =
       reads < MAX_CONTAINMENT_READS &&
-      (await containsRunningBeta(url, current));
+      (await containsRunningBeta(url, current).catch((err: unknown) => {
+        unread ??= err;
+        return false;
+      }));
     if (url !== null) {
       reads += 1;
     }
@@ -463,6 +534,12 @@ export async function fetchLatestRelease({
     };
   }
   const release = installables.find((r) => !passedOver.has(r.version)) ?? null;
+  if (
+    unread !== null &&
+    (release === null || !isNewerVersion(release.version, current))
+  ) {
+    return { ok: false, error: feedFailure(unread), cause: unread };
+  }
   return {
     ok: true,
     release,

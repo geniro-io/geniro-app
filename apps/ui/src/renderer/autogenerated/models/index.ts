@@ -2535,6 +2535,12 @@ export interface AppSettingsSnapshotDtoSettings {
     keptSessionLimit: number | null;
     /**
      * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    agentsAtOnce: number | null;
+    /**
+     * 
      * @type {AppSettingsSnapshotDtoSettingsSemanticSearch}
      * @memberof AppSettingsSnapshotDtoSettings
      */
@@ -7371,12 +7377,6 @@ export interface CreateTeamOfAgentsDtoOwnTeamDefinition {
      * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
      */
     description?: string;
-    /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
-     */
-    maxActiveTurns?: number;
     /**
      * 
      * @type {Array<InstructionBlock>}
@@ -26485,12 +26485,6 @@ export interface SaveTeamDefinitionDtoOwnTeamDefinition {
      */
     description?: string;
     /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
-     */
-    maxActiveTurns?: number;
-    /**
      * 
      * @type {Array<InstructionBlock>}
      * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
@@ -31969,12 +31963,6 @@ export interface Team {
      * @memberof Team
      */
     description?: string;
-    /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof Team
-     */
-    maxActiveTurns?: number;
     /**
      * 
      * @type {Array<TeamMember>}

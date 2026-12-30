@@ -431,6 +431,7 @@ import {
   servedWorkedMs,
 } from '../../agents/utils/wall-worked';
 import { refuseWithheldCommand } from '../../agents/utils/withheld-commands';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -1007,6 +1008,8 @@ interface ReviewDelivery {
 
 /** How a follow-up reaches a team run that is still being walked. */
 interface LiveRunControl {
+  /** Follow the user's limit of agents working at once, moved while the run is live. */
+  resizeTurnCap(): void;
   /**
    * Hand the message to the agents the trigger feeds. Null once the run has
    * finished, which leaves the caller to walk it again from the trigger.
@@ -1468,8 +1471,23 @@ export class TeamExecutorService
     @Optional() private readonly goals?: GoalsService,
     /** News of the thread's pull requests, drained at a lead's turn. Optional for the positional specs. */
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
+    /** The user's limit of agents working at once. Optional for the positional specs. */
+    @Optional() private readonly appSettings?: AppSettingsSnapshotService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
+    this.appSettings?.onValues(() => {
+      for (const run of this.liveRuns.values()) {
+        run.resizeTurnCap();
+      }
+    });
+  }
+
+  /** How many callee turns of one run work at once: `Settings.agentsAtOnce`, never above this machine's ceiling. */
+  private turnCap(): number {
+    return Math.min(
+      this.appSettings?.read()?.settings.agentsAtOnce ?? this.parallelism,
+      this.parallelism,
+    );
   }
 
   /**
@@ -1541,7 +1559,7 @@ export class TeamExecutorService
    * - Pass members: those past the cap stay queued, and each settling member
    *   re-enters schedule(), which launches them as slots free up.
    * - Callee turns: a gate SEPARATE from the pass's pool (`activeTurns`, at
-   *   most `Team.maxActiveTurns`), because a sync caller keeps its pass
+   *   most {@link turnCap}), because a sync caller keeps its pass
    *   slot while blocked on its callee, so one shared pool would deadlock
    *   sync callers (every slot held by a caller, none left for their callees).
    *
@@ -7639,16 +7657,12 @@ export class TeamExecutorService
      */
     const callsBySessionKey = new Map<string, Set<string>>();
     /**
-     * The run's cap on callee turns working at once (`Team.maxActiveTurns`,
-     * never above this machine's ceiling), at every call depth. Only a FRESH
-     * turn waits for room; see `utils/turn-semaphore.ts` for why a blocked
-     * turn stops counting and a resumed one or a wake never queues.
+     * The run's cap on callee turns working at once ({@link turnCap}), at
+     * every call depth. Only a FRESH turn waits for room; see
+     * `utils/turn-semaphore.ts` for why a blocked turn stops counting and a
+     * resumed one or a wake never queues.
      */
-    const turnCap = Math.min(
-      team.maxActiveTurns ?? this.parallelism,
-      this.parallelism,
-    );
-    const activeTurns = createTurnSemaphore(turnCap);
+    const activeTurns = createTurnSemaphore(this.turnCap());
     /** Each counted callee turn's slot, by the conversation it speaks in. */
     const turnSlots = new Map<string, TurnSlot>();
     /**
@@ -13333,6 +13347,7 @@ export class TeamExecutorService
           const queued = new AbortController();
           queuedStarts.set(callId, queued);
           const working = activeTurns.active();
+          const cap = this.turnCap();
           enqueue(async () => {
             // TWIN PARSER: `apps/ui/src/renderer/chats/transcript-groups.ts`
             // reads `queuedCall` onto the call block, which then draws a call
@@ -13342,8 +13357,8 @@ export class TeamExecutorService
             await persistItem(callee.id, 'system', null, {
               callId,
               severity: 'info',
-              queuedCall: { cap: turnCap },
-              message: `Queued — ${working} agent turn(s) of this run are already working, at its cap of ${turnCap}. ${callee.name ?? callee.id} starts as soon as one of them finishes or waits.`,
+              queuedCall: { cap },
+              message: `Queued — ${working} agent turn(s) of this run are already working, at its cap of ${cap}. ${callee.name ?? callee.id} starts as soon as one of them finishes or waits.`,
             }).catch(() => {});
           });
           this.callBroker.noteCalleeQueued(runId, callId, true);
@@ -14938,6 +14953,7 @@ export class TeamExecutorService
       });
     }
     liveControl = {
+      resizeTurnCap: () => activeTurns.resize(this.turnCap()),
       deliver: deliverFollowUp,
       deliverToCall,
       joinThreadMessage,

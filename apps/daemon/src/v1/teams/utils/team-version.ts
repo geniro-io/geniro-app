@@ -15,13 +15,14 @@ import {
 
 /**
  * The part of a team that decides how a run executes: the members, the trigger, the instruction blocks and the stage graph, each
- * list in its authored order (member and block order shape every prompt), and
- * the active-turn cap. The team's own name, description, lessons setting and
+ * list in its authored order (member and block order shape every prompt). The
+ * team's own name, description, lessons setting and
  * commit marking, and its members' avatars and commit addresses, are left out,
  * so editing them never makes a new version.
  */
 export interface CanonicalTeam {
-  maxActiveTurns: number | null;
+  /** Teams hold no limit of their own; kept so a version recorded without one keeps its hash. */
+  maxActiveTurns: null;
   /** Every team runs with one lead; kept so a version recorded with `mode: lead` keeps its hash. */
   mode: 'lead';
   members: Team['members'];
@@ -74,7 +75,6 @@ export function withVersionedPartOf(current: Team, recorded: Team): Team {
     ]),
   );
   const versioned: VersionedTeam = {
-    maxActiveTurns: recorded.maxActiveTurns,
     members: recorded.members.map((member) => ({
       ...splitMember(member).versioned,
       ...kept.get(member.id),
@@ -93,7 +93,7 @@ export function withVersionedPartOf(current: Team, recorded: Team): Team {
  */
 export function canonicalGraphOf(team: Team): CanonicalTeam {
   return {
-    maxActiveTurns: team.maxActiveTurns ?? null,
+    maxActiveTurns: null,
     mode: 'lead',
     members: team.members.map((member) => splitMember(member).versioned),
     triggers: team.triggers,
@@ -162,11 +162,10 @@ export function teamOfCanonical(json: string): Team | null {
   if (parsed === null || typeof parsed !== 'object') {
     return null;
   }
-  const { maxActiveTurns, ...rest } = parsed as Record<string, unknown>;
   const document = {
-    ...rest,
+    ...(parsed as Record<string, unknown>),
+    maxActiveTurns: undefined,
     name: 'version',
-    ...(typeof maxActiveTurns === 'number' ? { maxActiveTurns } : {}),
   };
   if (isLegacyTeamGraph(document)) {
     const legacy = teamFromLegacyDocument(document);
@@ -174,6 +173,12 @@ export function teamOfCanonical(json: string): Team | null {
   }
   const result = TeamSchema.safeParse(document);
   return result.success ? result.data : null;
+}
+
+/** The limit of agents at once a version recorded while teams held one of their own, for its diff alone. */
+export function recordedTurnCap(json: string): { maxActiveTurns?: number } {
+  const { maxActiveTurns } = JSON.parse(json) as { maxActiveTurns?: unknown };
+  return typeof maxActiveTurns === 'number' ? { maxActiveTurns } : {};
 }
 
 /** Whether a stored canonical team was recorded while teams were node graphs. */
@@ -194,12 +199,12 @@ export function canonicalGraphYaml(json: string): string | null {
   if (team === null) {
     return null;
   }
-  const { maxActiveTurns, members, triggers, instructionBlocks, stages } = team;
+  const { members, triggers, instructionBlocks, stages } = team;
   // The JSON round trip drops undefined fields, as the library writer does.
   return new Document(
     JSON.parse(
       JSON.stringify({
-        maxActiveTurns,
+        ...recordedTurnCap(json),
         members,
         triggers,
         instructionBlocks,

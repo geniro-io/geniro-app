@@ -301,6 +301,9 @@ export const MAX_KEPT_SESSION_IDLE_MINUTES = 180;
 export const MIN_KEPT_SESSION_LIMIT = 2;
 export const MAX_KEPT_SESSION_LIMIT = 64;
 
+/** TWIN: `MAX_AGENTS_AT_ONCE` in `apps/daemon/src/v1/app-settings/app-settings.types.ts`. */
+export const MAX_AGENTS_AT_ONCE = 64;
+
 /** The onboarding steps, in the order they are walked. */
 export const ONBOARDING_STEP_IDS = ['agents', 'settings', 'start'] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
@@ -1013,6 +1016,13 @@ export interface Settings {
    */
   keptSessionLimit: number | null;
   /**
+   * How many called agents of one chat work at the same time, whichever team
+   * runs it, or null for no limit but what this Mac runs. The daemon reads it
+   * from its copy of the settings (`app-settings-push.ts`), at once in chats
+   * already at work too.
+   */
+  agentsAtOnce: number | null;
+  /**
    * Whether geniro sends failed checks and conflicts of the pull requests its
    * threads open back to their agents. `offSince` is when it was last switched
    * off and `followSince` when this Geniro first ran; both are main's alone.
@@ -1335,6 +1345,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastSeenChangelogVersion: null,
   keptSessionIdleMinutes: DEFAULT_KEPT_SESSION_IDLE_MINUTES,
   keptSessionLimit: null,
+  agentsAtOnce: null,
   pullRequests: DEFAULT_PULL_REQUEST_FIXES,
   preventSleepWhileWorking: true,
   agentOptions: {},

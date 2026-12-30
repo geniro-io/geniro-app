@@ -9,6 +9,7 @@ import { ValueRowFact, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
 import { approvalWords, connectionsWords } from '../teams/member-words';
 import { configDirName } from './settings-attention';
+import { MarkdownContent } from './markdown-content';
 import { savedAgentFace } from './target-list';
 import {
   savedAgentJob,
@@ -159,9 +160,10 @@ export function AgentPreviewHead({
         </RowText>
       </Row>
       {about === '' ? null : (
-        <p className="type-description break-words whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
-          {about}
-        </p>
+        <MarkdownContent
+          content={about}
+          className="text-[12.5px] leading-[1.45] text-muted-foreground [overflow-wrap:anywhere]"
+        />
       )}
     </div>
   );

@@ -1,3 +1,5 @@
+import { plainMarkdownText } from '../chats/brief-text';
+
 const NAME_SEPARATOR = ' · ';
 
 /** An agent's stored name as its two fields: "Nick Fury · Manager". */
@@ -9,8 +11,9 @@ export interface NameParts {
 
 /** The start of a role, which stands for a job title the name does not give. */
 export function firstPhrase(role: string | undefined): string {
-  return (role ?? '')
+  return plainMarkdownText(role ?? '')
     .trim()
+    .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
     .split(/[.;:\n]| [—–-] /)[0]!
     .trim();
 }
@@ -21,7 +24,9 @@ export function roleBeyond(
   job: string,
 ): string | null {
   const text = (role ?? '').trim();
-  return text === '' || text.replace(/\.$/, '') === job ? null : text;
+  return text === '' || plainMarkdownText(text).replace(/\.$/, '') === job
+    ? null
+    : text;
 }
 
 /** Split at the first separator, so a job title may hold one of its own. */

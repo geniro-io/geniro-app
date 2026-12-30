@@ -21,6 +21,16 @@ describe('personOf', () => {
     ).toMatchObject({ job: 'Leads the task', mark: ' · lead' });
   });
 
+  it('takes a job title from a markdown role as plain words', () => {
+    expect(personOf('Ada', '**Leads** the task.', false).job).toBe(
+      'Leads the task',
+    );
+    expect(personOf('Ada', '- **Reviews** a diff', false).job).toBe(
+      'Reviews a diff',
+    );
+    expect(roleBeyond('**Leads** the task.', 'Leads the task')).toBeNull();
+  });
+
   it('marks a lead that has no role', () => {
     expect(personOf('Ada', undefined, true)).toMatchObject({
       job: '',

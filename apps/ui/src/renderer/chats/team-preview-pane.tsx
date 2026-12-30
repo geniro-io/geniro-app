@@ -6,7 +6,9 @@ import { MemberAvatar } from '../components/member-avatar';
 import { Row, RowText } from '../components/ui/row';
 import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
+import { plainPreview } from './brief-text';
 import { PANEL_HEADING_CLASS } from './composer-panel';
+import { MarkdownContent } from './markdown-content';
 import type { TargetTeam } from './target-select';
 import { rootAgentOf } from './team-root';
 
@@ -110,7 +112,7 @@ function MemberLine({ member }: { member: TeamMember }): React.JSX.Element {
         <RowText className="type-body font-medium">{member.name}</RowText>
         {member.role === undefined || member.role === '' ? null : (
           <RowText className="type-description text-muted-foreground">
-            {member.role}
+            {plainPreview(member.role)}
           </RowText>
         )}
       </span>
@@ -143,14 +145,12 @@ function TeamDescription({
     return null;
   }
   return (
-    <p
-      data-slot="team-preview-description"
-      className={cn(
-        INSET,
-        'type-description break-words whitespace-pre-line text-muted-foreground',
-      )}>
-      {description}
-    </p>
+    <div data-slot="team-preview-description" className={INSET}>
+      <MarkdownContent
+        content={description}
+        className="text-[12.5px] leading-[1.45] text-muted-foreground"
+      />
+    </div>
   );
 }
 

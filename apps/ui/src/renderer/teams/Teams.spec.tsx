@@ -6241,3 +6241,39 @@ describe('Teams — agents a team is made of', () => {
     });
   });
 });
+
+describe('Teams — a markdown description', () => {
+  const MARKDOWN = 'Ships things.\n\n- **Manager** coordinates.\n- **QA** checks.';
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('is drawn on the team page as a list with bold names, never its markers', async () => {
+    diskFile({ ...WITH_QA, description: MARKDOWN });
+    await openBuilder();
+
+    const description = container.querySelector(
+      '[data-slot="team-description"]',
+    )!;
+    expect(description.querySelectorAll('li')).toHaveLength(2);
+    expect(description.querySelector('strong')?.textContent).toBe('Manager');
+    expect(description.textContent).not.toContain('**');
+  });
+
+  it('is found by the words its card shows', async () => {
+    listTeams.mockImplementation(async () => [
+      { ...summary('dev-team', 'Dev Team'), description: MARKDOWN },
+    ]);
+    await paint(true);
+    const box = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search teams"]',
+    )!;
+
+    await type(box, 'Manager coordinates');
+    expect(container.querySelector('[data-slot="library-card"]')).not.toBeNull();
+
+    await type(box, 'Nothing like that');
+    expect(container.querySelector('[data-slot="library-card"]')).toBeNull();
+  });
+});

@@ -6,6 +6,7 @@ import { MemberAvatar } from '../components/member-avatar';
 import { Menu, type MenuGroup } from '../components/ui/menu';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { plainPreview } from './brief-text';
 import { ComposerPanel, menuGroupsToSections } from './composer-panel';
 import {
   DETAILS_ICON_CLASS,
@@ -56,7 +57,7 @@ export function AddAgentButton({
       items: found.map((entry) => ({
         value: entry.id,
         label: entry.agent.name,
-        subLabel: entry.agent.role,
+        subLabel: plainPreview(entry.agent.role ?? ''),
         icon: (
           <MemberAvatar
             name={entry.agent.name}

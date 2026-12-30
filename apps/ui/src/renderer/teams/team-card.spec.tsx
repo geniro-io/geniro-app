@@ -9,6 +9,7 @@ import {
   type PracticeSampleItems,
 } from '../practice/practice-sample-context';
 import { TeamCard } from './team-card';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -250,5 +251,27 @@ describe('TeamCard — delete held', () => {
       row.click();
     });
     expect(onDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe('TeamCard — a markdown description', () => {
+  const MARKDOWN = 'Ships things.\n\n- **Manager** coordinates.\n- **QA** checks.';
+  const WORDS = 'Ships things. Manager coordinates. QA checks.';
+
+  it('reads as plain words in the card caption and its tooltip', () => {
+    render({ ...SUMMARY, description: MARKDOWN });
+    const caption = container.querySelector(
+      '[data-slot="library-card-description"]',
+    )!;
+    expect(caption.textContent).toBe(WORDS);
+    expect(caption.getAttribute('title')).toBe(WORDS);
+  });
+
+  it('reads as plain words in a phone row', () => {
+    stubPhoneViewport();
+    render({ ...SUMMARY, description: MARKDOWN });
+    expect(container.textContent).toContain(WORDS);
+    expect(container.textContent).not.toContain('**');
+    vi.unstubAllGlobals();
   });
 });

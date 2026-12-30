@@ -99,6 +99,7 @@ import {
   PressActionDto,
   PressSurfaceDto,
   ReadLocalImageSizesDto,
+  ReadRunProcessesQueryDto,
   RenameRunDto,
   RetriedDto,
   RetryChatDto,
@@ -535,8 +536,11 @@ export class ChatController {
   @Get(':runId/processes')
   @ApiOperation({ operationId: 'readRunProcesses' })
   @ZodResponse({ status: 200, type: RunProcessesDto })
-  readProcesses(@Param('runId') runId: string): Promise<RunProcessesWire> {
-    return this.processes.read(runId);
+  readProcesses(
+    @Param('runId') runId: string,
+    @Query() query: ReadRunProcessesQueryDto,
+  ): Promise<RunProcessesWire> {
+    return this.processes.read(runId, query.fresh);
   }
 
   @Post(':runId/processes/stop')

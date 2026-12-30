@@ -690,7 +690,7 @@ export class RemoteGateway {
       const { answer, runLeft } = await answerRemotely(() =>
         this.routes.bridge(routeReq),
       );
-      this.writeResult(res, answer);
+      this.writeResult(res, answer, req);
       runLeft();
       return;
     }
@@ -722,15 +722,32 @@ export class RemoteGateway {
     };
   }
 
-  private writeResult(res: ServerResponse, result: RouteResult): void {
+  /** Compressed for the request that asked, when one is given and it accepts that. */
+  private writeResult(
+    res: ServerResponse,
+    result: RouteResult,
+    asked?: IncomingMessage,
+  ): void {
+    const body = Buffer.from(JSON.stringify(result.body));
     const headers: Record<string, string> = {
       'content-type': 'application/json',
+      'content-length': String(body.length),
     };
     if (result.setCookie) {
       headers['set-cookie'] = result.setCookie;
     }
-    res.writeHead(result.status, headers);
-    res.end(JSON.stringify(result.body));
+    const encoding = asked
+      ? negotiateEncoding(asked.headers['accept-encoding'])
+      : null;
+    if (encoding === null || !isCompressible(headers)) {
+      res.writeHead(result.status, headers);
+      res.end(body);
+      return;
+    }
+    res.writeHead(result.status, encodedHeaders(headers, encoding));
+    const compressor = createCompressor(encoding);
+    pipeline(compressor, res).catch(() => res.destroy());
+    compressor.end(body);
   }
 
   private serveStatic(

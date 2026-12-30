@@ -7,8 +7,11 @@ const run = (over: Partial<RunDto>): RunDto =>
   ({ agentKind: 'claude', chatTeamSize: null, ...over }) as RunDto;
 
 describe('attachedThreadLabel', () => {
-  it('names a saved agent’s thread and a based team as the daemon does, never by an id', () => {
-    const teams = [{ slug: 'dev-team', name: 'Dev Team' }];
+  it('names a saved agent’s thread and a project’s team as the library shows it, never by an id', () => {
+    const teams = [
+      { slug: 'dev-team', name: 'Dev Team' },
+      { slug: 'dev-team-shop', name: 'Dev Team for Shop' },
+    ];
 
     expect(
       attachedThreadLabel(
@@ -21,12 +24,13 @@ describe('attachedThreadLabel', () => {
       attachedThreadLabel(
         run({
           teamId: 'dev-team',
+          teamChild: 'dev-team-shop',
           teamOrigin: null,
           workerName: 'Dev Team · Shop',
         }),
         teams,
         [],
       ),
-    ).toBe('Dev Team · Shop');
+    ).toBe('Dev Team for Shop');
   });
 });

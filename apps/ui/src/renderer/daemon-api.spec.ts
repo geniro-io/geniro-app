@@ -3,7 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../shared/contracts';
 import { requestAgentVocabulary } from './chats/agent-vocabulary-request';
 import {
+  SEND_TIMED_OUT,
+  SEND_UNREACHABLE,
+  sendFailureOf,
+} from './chats/send-failure';
+import {
   createDaemonApis,
+  daemonAnswerLost,
   daemonErrorCode,
   daemonErrorDetail,
   daemonErrorStatus,
@@ -462,6 +468,116 @@ describe('describeDaemonError on a Mac-only action a paired phone pressed', () =
     });
 
     expect(describeDaemonError(err)).toBe('That can only be done on your Mac.');
+  });
+});
+
+describe('a message whose answer is lost on a slow link', () => {
+  /** WebKit's word for a request its own timeout cut, where Chromium says `TimeoutError`. */
+  const webkitAbort = () => new DOMException('Fetch is aborted', 'AbortError');
+
+  function cutBody(signal: AbortSignal): ReadableStream<Uint8Array> {
+    return new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(webkitAbort()));
+      },
+    });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    [
+      'before its headers',
+      (signal: AbortSignal) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(webkitAbort()));
+        }),
+    ],
+    [
+      'after its headers, in the body',
+      (signal: AbortSignal) =>
+        Promise.resolve(
+          new Response(cutBody(signal), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+    ],
+  ])(
+    'reads as timed out, never as “Fetch is aborted”, when an iPhone gives up %s',
+    async (_when, answer) => {
+      const clock = new AbortController();
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_url: string, init: RequestInit) => answer(init.signal!)),
+      );
+
+      const sent = createDaemonApis(handle)
+        .chats.sendChatMessage({
+          runId: 'r1',
+          sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+        })
+        .catch((caught: unknown) => caught);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+      clock.abort(new DOMException('signal timed out', 'TimeoutError'));
+      const err = await sent;
+
+      expect(daemonAnswerLost(err)).toBe(true);
+      expect(sendFailureOf(err).message).toBe(SEND_TIMED_OUT.box);
+    },
+  );
+
+  it.each([
+    ['the phone’s gateway', 502, 'daemon unreachable'],
+    ['a dropped socket', 502, ''],
+    ['a tunnel', 504, '<html>gateway timeout</html>'],
+  ])(
+    'says Geniro could not be reached when %s answers in the daemon’s place',
+    async (_who, status, body) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => Promise.resolve(new Response(body, { status }))),
+      );
+
+      const err = await createDaemonApis(handle)
+        .chats.sendChatMessage({
+          runId: 'r1',
+          sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(daemonAnswerLost(err)).toBe(true);
+      expect(sendFailureOf(err).message).toBe(SEND_UNREACHABLE.box);
+    },
+  );
+
+  it('reads as lost when the connection drops in the body', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start: (controller) =>
+                controller.error(new TypeError('Load failed')),
+            }),
+            { status: 201, headers: { 'content-type': 'application/json' } },
+          ),
+        ),
+      ),
+    );
+
+    const err = await createDaemonApis(handle)
+      .chats.sendChatMessage({
+        runId: 'r1',
+        sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(daemonAnswerLost(err)).toBe(true);
   });
 });
 

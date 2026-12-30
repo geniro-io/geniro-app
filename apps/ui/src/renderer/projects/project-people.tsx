@@ -7,7 +7,6 @@ import { ErrorText } from '../components/error-text';
 import { AddPersonCard, PersonGrid } from '../components/person-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Input } from '../components/ui/input';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import {
@@ -106,7 +105,7 @@ export function ProjectAgentPeople({
   );
 }
 
-/** A team of the project's own, based on the shared one that works there. */
+/** Asks before the shared team that works in a project starts to run differently there. */
 export function MakeProjectTeamDialog({
   open,
   base,
@@ -124,23 +123,24 @@ export function MakeProjectTeamDialog({
   onClose: () => void;
   onMade: () => void;
 }): React.JSX.Element {
-  const [name, setName] = useState('');
   const [making, setMaking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
     if (open) {
-      setName(`${base.name} · ${projectName}`);
       setFailed(null);
       setMaking(false);
     }
-  }, [open, base.name, projectName]);
+  }, [open]);
   const make = useLatestCallback(async (): Promise<void> => {
     setMaking(true);
     setFailed(null);
     try {
       await api.createBasedTeam({
         slug: base.slug,
-        createBasedTeamDto: { name: name.trim(), projectId },
+        createBasedTeamDto: {
+          name: `${base.name} · ${projectName}`,
+          projectId,
+        },
       });
       announceTeamsChanged();
       onMade();
@@ -148,33 +148,21 @@ export function MakeProjectTeamDialog({
       setFailed(describeDaemonError(err));
       setMaking(false);
     }
-  }, [api, base.slug, name, projectId, onMade]);
+  }, [api, base.slug, base.name, projectName, projectId, onMade]);
   return (
     <Dialog
       open={open}
       onClose={onClose}
       closeHeld={making}
-      title={`New team based on ${base.name}`}>
+      title={`Set up ${base.name} for ${projectName}`}>
       <form
         className="flex flex-col gap-[12px]"
         onSubmit={(event) => {
           event.preventDefault();
-          if (name.trim() !== '') {
-            void make();
-          }
+          void make();
         }}>
-        <label className="flex flex-col gap-[4px]">
-          <span className="text-[12px] font-medium max-sm:text-[13px]">
-            Name
-          </span>
-          <Input
-            value={name}
-            maxLength={80}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <p className="text-[12px] text-muted-foreground max-sm:text-[13px]">
-          {`It lives in ${projectName}, keeps only what differs and follows every other change to ${base.name}.`}
+        <p className="m-0 type-description text-muted-foreground">
+          {`In ${projectName} you can then give ${base.name} other accounts, models or instructions. Everything else stays as it is and keeps following ${base.name}.`}
         </p>
         {failed === null ? null : <ErrorText>{failed}</ErrorText>}
         <div className="flex justify-end gap-[8px]">
@@ -185,8 +173,8 @@ export function MakeProjectTeamDialog({
             onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" busy={making} disabled={name.trim() === ''}>
-            Create
+          <Button type="submit" busy={making}>
+            Set up
           </Button>
         </div>
       </form>

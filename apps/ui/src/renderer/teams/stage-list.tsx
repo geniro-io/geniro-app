@@ -220,7 +220,6 @@ export function StageList({
   selectedId = null,
   problems,
   warningStageIds,
-  based = false,
   onPickTrigger,
   onOpenStage,
   onAddStage,
@@ -233,11 +232,8 @@ export function StageList({
   /** Why a stage is not saved, by its id. */
   problems?: ReadonlyMap<string, StageIssue>;
   warningStageIds?: ReadonlySet<string>;
-  /** The stages are the base team's: one naming only agents this team left out says so. */
-  based?: boolean;
   onPickTrigger: (memberId: string) => void;
   onOpenStage: (stageId: string) => void;
-  /** Absent for a team that takes its stages from another. */
   onAddStage?: () => void;
   onMove?: (stageId: string, to: number) => void;
 }): React.JSX.Element {
@@ -384,11 +380,7 @@ export function StageList({
               </span>
               <span className={OWNERS}>
                 {owners.length === 0 ? (
-                  <span className="text-hint max-sm:text-[13px]">
-                    {based && stage.responsible !== undefined
-                      ? 'No one here gets it'
-                      : 'Nobody'}
-                  </span>
+                  <span className="text-hint max-sm:text-[13px]">Nobody</span>
                 ) : (
                   <>
                     <AvatarStack

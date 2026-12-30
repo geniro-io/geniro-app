@@ -68,7 +68,7 @@ const CONTEXT: RunCommitMembers = {
     },
     'dev-team',
   ),
-  addressTemplates: ['{member}.{team}@agents.geniro.invalid'],
+  addressTemplates: ['{member}.{team}@agents.geniro.io'],
 };
 
 function byMember(memberId: string, index: number): CommitEntry {

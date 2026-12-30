@@ -1,4 +1,4 @@
-import { clockOf } from '../clock';
+import { clockOf, clockWord } from '../clock';
 
 /**
  * Compact "last activity" label for the chat list: "just now", "5m", "3h",
@@ -8,6 +8,7 @@ import { clockOf } from '../clock';
 export function formatRelativeTime(
   iso: string,
   now: number = Date.now(),
+  timeZone?: string,
 ): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) {
@@ -29,11 +30,15 @@ export function formatRelativeTime(
   if (days < 7) {
     return `${days}d`;
   }
-  return formatShortDate(iso, now);
+  return formatShortDate(iso, now, timeZone);
 }
 
-export function formatAgo(iso: string, now: number = Date.now()): string {
-  const relative = formatRelativeTime(iso, now);
+export function formatAgo(
+  iso: string,
+  now: number = Date.now(),
+  timeZone?: string,
+): string {
+  const relative = formatRelativeTime(iso, now, timeZone);
   return /^\d+[mhd]$/.test(relative) ? `${relative} ago` : relative;
 }
 
@@ -51,11 +56,38 @@ const shortDateWithYear = lazyFormatter({
   year: 'numeric',
 });
 
-/** A day as "Jul 12", with its year when it is not this one: "Jul 12, 2025". Empty when unparseable. */
-export function formatShortDate(iso: string, now: number = Date.now()): string {
+/** Reads a time in another machine's zone; one this browser does not know is read in its own. */
+function inZone(
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat('en-US', { ...options, timeZone });
+  } catch {
+    return new Intl.DateTimeFormat('en-US', options);
+  }
+}
+
+/**
+ * A day as "Jul 12", with its year when it is not this one: "Jul 12, 2025".
+ * Empty when unparseable. In `timeZone` when given, else in this machine's.
+ */
+export function formatShortDate(
+  iso: string,
+  now: number = Date.now(),
+  timeZone?: string,
+): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
     return '';
+  }
+  if (timeZone !== undefined) {
+    const year = inZone(timeZone, { year: 'numeric' });
+    return inZone(timeZone, {
+      month: 'short',
+      day: 'numeric',
+      ...(year.format(date) === year.format(now) ? {} : { year: 'numeric' }),
+    }).format(date);
   }
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
   return (sameYear ? shortDate() : shortDateWithYear()).format(date);
@@ -115,11 +147,23 @@ export function formatClockTime(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : clockOf(date);
 }
 
-/** "14:07" today, "Dec 24, 14:07" on another day. Empty when unparseable. */
+/** "14:07" today, "Dec 24, 14:07" on another day. Empty when unparseable. In `timeZone` when given. */
 export function formatDayAndClock(
   iso: string,
   now: number = Date.now(),
+  timeZone?: string,
 ): string {
+  if (timeZone !== undefined && !Number.isNaN(Date.parse(iso))) {
+    const time = inZone(timeZone, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    const day = formatShortDate(iso, now, timeZone);
+    const today = formatShortDate(new Date(now).toISOString(), now, timeZone);
+    const words = clockWord(time.format(new Date(iso)));
+    return day === today ? words : `${day}, ${words}`;
+  }
   const clock = formatClockTime(iso);
   return clock === '' ||
     new Date(iso).toDateString() === new Date(now).toDateString()

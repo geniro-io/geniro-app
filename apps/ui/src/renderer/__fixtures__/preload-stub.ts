@@ -123,6 +123,7 @@ const REMOTE_ACCESS_OFF: RemoteAccessState = {
   hostUrl: null,
   addressUrl: null,
   pairingCode: null,
+  pairingKey: null,
   pairingCodeExpiresAt: null,
   devices: [],
   unavailableReason: null,
@@ -709,6 +710,10 @@ export function createPreloadStub(
     },
     revokeRemoteDevice: (): Promise<RemoteAccessState> => {
       note('revokeRemoteDevice');
+      return Promise.resolve(REMOTE_ACCESS_OFF);
+    },
+    removeOldRemoteDevices: (): Promise<RemoteAccessState> => {
+      note('removeOldRemoteDevices');
       return Promise.resolve(REMOTE_ACCESS_OFF);
     },
     startRemoteTunnel: (): Promise<RemoteAccessState> => {

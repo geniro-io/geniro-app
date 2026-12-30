@@ -34,6 +34,7 @@ import {
   TRANSCRIPT_SCROLL_CLASS,
   TranscriptRow,
 } from '../transcript-row';
+import { useDockFade } from '../use-dock-fade';
 import { WaitingMessagesStrip } from '../waiting-messages-strip';
 import type { ChatsScreen } from './chats-screen';
 import type { CallRevealPart } from './use-call-reveal';
@@ -176,6 +177,7 @@ export function ThreadTranscript({
     processes;
   const { openSubagentDetail } = threadWork;
   const { docked, dockShown, renderSignInsCard } = signInParts;
+  const dockLeft = useDockFade(docked, activeRunId);
   const { standingFlag, activeDecision, activeStill, decisionShown } =
     threadNotices;
   const { pluginStrip, composerLine, composerShelf } = shelf;
@@ -533,6 +535,7 @@ export function ThreadTranscript({
               askerOf={dockAskerOf}
               reveal={dockReveal}
               onRevealed={dockRevealed}
+              onLeave={dockLeft}
             />
           </ComposerPicturesContext.Provider>
         ) : null}

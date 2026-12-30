@@ -35640,7 +35640,7 @@ describe('commit marking', () => {
 
     expect(claude.starts[0]!.input.env).toEqual({
       __GENIRO_COMMIT_TRAILERS:
-        'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <orch.dev-team@agents.geniro.invalid>',
+        'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <orch.dev-team@agents.geniro.io>',
     });
     expect(runDao.runs.get(run.id)?.commitIdentity).toContain('"coauthor"');
 
@@ -35655,7 +35655,7 @@ describe('commit marking', () => {
 
     expect(claude.starts[1]!.input.env).toEqual({
       __GENIRO_COMMIT_TRAILERS:
-        'Co-authored-by: Peter Parker (Dev Team) <helper.dev-team@agents.geniro.invalid>',
+        'Co-authored-by: Peter Parker (Dev Team) <helper.dev-team@agents.geniro.io>',
     });
   });
 
@@ -35687,7 +35687,7 @@ describe('commit marking', () => {
     await drain();
     expect(claude.starts.at(-1)!.input.env).toEqual({
       GIT_AUTHOR_NAME: 'Tony Stark · Senior Engineer (Dev Team)',
-      GIT_AUTHOR_EMAIL: 'orch.dev-team@agents.geniro.invalid',
+      GIT_AUTHOR_EMAIL: 'orch.dev-team@agents.geniro.io',
     });
   });
 });

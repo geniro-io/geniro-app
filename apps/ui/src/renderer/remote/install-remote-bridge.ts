@@ -734,6 +734,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.revokeRemoteDevice, [deviceId]) as ReturnType<
         GeniroApi['revokeRemoteDevice']
       >,
+    removeOldRemoteDevices: (deviceIds) =>
+      invoke(IPC.removeOldRemoteDevices, [deviceIds]) as ReturnType<
+        GeniroApi['removeOldRemoteDevices']
+      >,
     // Proxied like every other channel rather than refused here, and that is
     // deliberate: both are `denyRemotely` in `ipc.ts`, so the REGISTRY is what
     // refuses them and the phone gets the typed `RemoteRefusal` the shim

@@ -3,12 +3,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { submitPairingCodeMock } = vi.hoisted(() => ({
-  submitPairingCodeMock: vi.fn(),
+const { submitPairingMock, answerSameDeviceMock } = vi.hoisted(() => ({
+  submitPairingMock: vi.fn(),
+  answerSameDeviceMock: vi.fn(),
 }));
 
 vi.mock('../remote/remote-session', () => ({
-  submitPairingCode: submitPairingCodeMock,
+  submitPairing: submitPairingMock,
+  answerSameDevice: answerSameDeviceMock,
 }));
 
 import { PairingScreen } from './pairing-screen';
@@ -35,7 +37,8 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  submitPairingCodeMock.mockReset();
+  submitPairingMock.mockReset();
+  answerSameDeviceMock.mockReset();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -46,9 +49,12 @@ afterEach(() => {
   container.remove();
 });
 
-function render(onPaired: () => void = vi.fn()): void {
+function render(
+  onPaired: () => void = vi.fn(),
+  scannedKey: string | null = null,
+): void {
   act(() => {
-    root.render(<PairingScreen onPaired={onPaired} />);
+    root.render(<PairingScreen onPaired={onPaired} scannedKey={scannedKey} />);
   });
 }
 
@@ -120,7 +126,7 @@ describe('PairingScreen', () => {
   });
 
   it('takes the number as the Mac shows it, and what is typed after a refused one starts the next', async () => {
-    submitPairingCodeMock.mockResolvedValue({ ok: false, message: 'Old.' });
+    submitPairingMock.mockResolvedValue({ ok: false, message: 'Old.' });
     render();
     typeCode('123 456');
     expect(codeInput().value).toBe('123456');
@@ -137,7 +143,7 @@ describe('PairingScreen', () => {
   });
 
   it('submits the code and calls onPaired on success', async () => {
-    submitPairingCodeMock.mockResolvedValue({ ok: true });
+    submitPairingMock.mockResolvedValue({ ok: true, similar: [] });
     const onPaired = vi.fn();
     render(onPaired);
     typeCode('123456');
@@ -147,12 +153,12 @@ describe('PairingScreen', () => {
       await Promise.resolve();
     });
 
-    expect(submitPairingCodeMock).toHaveBeenCalledWith('123456');
+    expect(submitPairingMock).toHaveBeenCalledWith({ code: '123456' });
     expect(onPaired).toHaveBeenCalledTimes(1);
   });
 
   it('shows the server’s own refusal message and stays on the screen', async () => {
-    submitPairingCodeMock.mockResolvedValue({
+    submitPairingMock.mockResolvedValue({
       ok: false,
       message: 'Wrong code. 3 attempts left.',
     });
@@ -171,7 +177,7 @@ describe('PairingScreen', () => {
   });
 
   it('appends when a lockout may be retried, from retryAfterMs', async () => {
-    submitPairingCodeMock.mockResolvedValue({
+    submitPairingMock.mockResolvedValue({
       ok: false,
       message: 'Too many tries.',
       retryAfterMs: 125_000,
@@ -189,7 +195,7 @@ describe('PairingScreen', () => {
   });
 
   it('holds the button while a lockout stands, until the code is edited', async () => {
-    submitPairingCodeMock.mockResolvedValue({
+    submitPairingMock.mockResolvedValue({
       ok: false,
       message: 'Too many tries.',
       retryAfterMs: 30_000,
@@ -203,7 +209,7 @@ describe('PairingScreen', () => {
     });
     expect(submitButton().disabled).toBe(true);
     submitForm();
-    expect(submitPairingCodeMock).toHaveBeenCalledTimes(1);
+    expect(submitPairingMock).toHaveBeenCalledTimes(1);
 
     typeCode('00000');
     typeCode('000001');
@@ -213,7 +219,7 @@ describe('PairingScreen', () => {
   it('lets the button go once the lockout runs out', async () => {
     vi.useFakeTimers();
     try {
-      submitPairingCodeMock.mockResolvedValue({
+      submitPairingMock.mockResolvedValue({
         ok: false,
         message: 'Too many tries.',
         retryAfterMs: 30_000,
@@ -240,8 +246,9 @@ describe('PairingScreen', () => {
   });
 
   it('disables the form while the request is in flight, and re-enables it after', async () => {
-    let resolveCall: (value: { ok: true }) => void = () => undefined;
-    submitPairingCodeMock.mockReturnValue(
+    let resolveCall: (value: { ok: true; similar: [] }) => void = () =>
+      undefined;
+    submitPairingMock.mockReturnValue(
       new Promise((resolve) => {
         resolveCall = resolve;
       }),
@@ -257,7 +264,7 @@ describe('PairingScreen', () => {
     expect(codeInput().readOnly).toBe(true);
 
     await act(async () => {
-      resolveCall({ ok: true });
+      resolveCall({ ok: true, similar: [] });
       await Promise.resolve();
     });
   });
@@ -268,7 +275,7 @@ describe('PairingScreen', () => {
 
     submitForm();
 
-    expect(submitPairingCodeMock).not.toHaveBeenCalled();
+    expect(submitPairingMock).not.toHaveBeenCalled();
   });
 
   it('reserves the error line before any refusal, so an error never moves the button', () => {
@@ -280,7 +287,7 @@ describe('PairingScreen', () => {
   });
 
   it('clears a previous refusal as soon as the user edits the code again', async () => {
-    submitPairingCodeMock.mockResolvedValue({
+    submitPairingMock.mockResolvedValue({
       ok: false,
       message: 'Wrong code.',
     });
@@ -300,9 +307,168 @@ describe('PairingScreen', () => {
   });
 });
 
+describe('PairingScreen — a scanned code', () => {
+  const settle = (): Promise<void> => act(async () => undefined);
+
+  it('signs the phone in without the number', async () => {
+    submitPairingMock.mockResolvedValue({ ok: true, similar: [] });
+    const onPaired = vi.fn();
+    render(onPaired, 'scanned-key');
+    expect(container.querySelector('#pairing-code')).toBeNull();
+    await settle();
+
+    expect(submitPairingMock).toHaveBeenCalledExactlyOnceWith({
+      key: 'scanned-key',
+    });
+    expect(onPaired).toHaveBeenCalledOnce();
+  });
+
+  it('takes no answer to a scan that a newer one replaced', async () => {
+    const { promise, resolve } = Promise.withResolvers<{
+      ok: true;
+      similar: [];
+    }>();
+    submitPairingMock.mockReturnValueOnce(promise);
+    submitPairingMock.mockReturnValueOnce(Promise.withResolvers().promise);
+    const onPaired = vi.fn();
+    for (const key of ['first', 'second']) {
+      act(() => {
+        root.render(
+          <PairingScreen key={key} onPaired={onPaired} scannedKey={key} />,
+        );
+      });
+    }
+
+    resolve({ ok: true, similar: [] });
+    await settle();
+
+    expect(submitPairingMock).toHaveBeenCalledTimes(2);
+    expect(onPaired).not.toHaveBeenCalled();
+  });
+
+  it('asks for the number with the reason once the code no longer works', async () => {
+    submitPairingMock.mockResolvedValue({ ok: false, message: 'Used.' });
+    const onPaired = vi.fn();
+    render(onPaired, 'scanned-key');
+    await settle();
+
+    expect(codeInput().readOnly).toBe(false);
+    expect(container.textContent).toContain('Used.');
+    expect(submitPairingMock).toHaveBeenCalledOnce();
+    expect(onPaired).not.toHaveBeenCalled();
+  });
+});
+
+describe('PairingScreen — which device this is', () => {
+  const device = (id: string, pairedAt = '2026-12-01T10:00:00.000Z') => ({
+    id,
+    label: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)',
+    pairedAt,
+    lastSeenAt: '2026-12-24T10:00:00.000Z',
+  });
+  const buttons = (): HTMLButtonElement[] => [
+    ...container.querySelectorAll('button'),
+  ];
+  const onPaired = vi.fn();
+
+  beforeEach(async () => {
+    onPaired.mockReset();
+    submitPairingMock.mockResolvedValue({
+      ok: true,
+      similar: [device('one'), device('two', '2026-12-01T10:01:00.000Z')],
+    });
+    render(onPaired, 'scanned-key');
+    await act(async () => undefined);
+  });
+
+  it('tells two phones paired on one day apart', () => {
+    const [one, two] = buttons().map((button) => button.textContent);
+    expect(one).not.toBe(two);
+  });
+
+  it('shows the times of the Mac’s own zone, wherever the phone is', async () => {
+    submitPairingMock.mockResolvedValue({
+      ok: true,
+      similar: [
+        {
+          ...device('one', '2025-12-29T13:45:00.000Z'),
+          lastSeenAt: '2025-12-30T23:00:00.000Z',
+        },
+      ],
+      timeZone: 'Asia/Tbilisi',
+    });
+    act(() => root.render(null));
+    render(onPaired, 'scanned-key');
+    await act(async () => undefined);
+
+    expect(container.textContent).toContain('Used Dec 31, 2025');
+    expect(container.textContent).toContain('Paired Dec 29, 2025, 17:45');
+  });
+
+  it('offers none of the phones that read the same, and opens the app when that is all of them', async () => {
+    const twins = [device('three'), device('four')];
+    const show = async (similar: object[]): Promise<void> => {
+      submitPairingMock.mockResolvedValue({ ok: true, similar });
+      act(() => root.render(null));
+      render(onPaired, 'scanned-key');
+      await act(async () => undefined);
+    };
+
+    await show([...twins, device('two', '2026-12-01T10:01:00.000Z')]);
+    expect(buttons()).toHaveLength(2);
+    expect(onPaired).not.toHaveBeenCalled();
+
+    await show(twins);
+    expect(onPaired).toHaveBeenCalledOnce();
+  });
+
+  it('asks before the app opens, and opens it as the picked device', async () => {
+    expect(onPaired).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Is this your iPhone?');
+    answerSameDeviceMock.mockResolvedValue({ ok: true });
+    await act(async () => buttons()[1]!.click());
+
+    expect(answerSameDeviceMock).toHaveBeenCalledExactlyOnceWith('two');
+    expect(onPaired).toHaveBeenCalledOnce();
+  });
+
+  it('opens the app at once for a new device', async () => {
+    answerSameDeviceMock.mockResolvedValue({ ok: true });
+    await act(async () => buttons().at(-1)!.click());
+
+    expect(answerSameDeviceMock).toHaveBeenCalledExactlyOnceWith(null);
+    expect(onPaired).toHaveBeenCalledOnce();
+  });
+
+  it('lets a pick the Mac never got be tried again, and one it refused only be left', async () => {
+    answerSameDeviceMock.mockResolvedValue({
+      ok: false,
+      final: false,
+      message: 'No answer.',
+    });
+    await act(async () => buttons()[0]!.click());
+    expect(container.textContent).toContain('No answer.');
+    expect(buttons()[0]!.disabled).toBe(false);
+
+    answerSameDeviceMock.mockResolvedValue({
+      ok: false,
+      final: true,
+      message: 'Too late.',
+    });
+    await act(async () => buttons()[0]!.click());
+    expect(container.textContent).toContain('Too late.');
+    expect(buttons()[0]!.disabled).toBe(true);
+    expect(onPaired).not.toHaveBeenCalled();
+
+    await act(async () => buttons().at(-1)!.click());
+    expect(onPaired).toHaveBeenCalledOnce();
+    expect(answerSameDeviceMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('PairingScreen — typing the code redraws the field, not the card', () => {
   it('leaves the button alone while the digits are typed, and submits the typed code', async () => {
-    submitPairingCodeMock.mockResolvedValue({ ok: true });
+    submitPairingMock.mockResolvedValue({ ok: true, similar: [] });
     const onPaired = vi.fn();
     act(() => {
       root.render(<PairingScreen onPaired={onPaired} />);
@@ -332,6 +498,6 @@ describe('PairingScreen — typing the code redraws the field, not the card', ()
       );
       await Promise.resolve();
     });
-    expect(submitPairingCodeMock).toHaveBeenCalledWith('123456');
+    expect(submitPairingMock).toHaveBeenCalledWith({ code: '123456' });
   });
 });

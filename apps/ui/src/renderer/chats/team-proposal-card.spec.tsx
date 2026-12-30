@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { openFold, verdictOf } from '../__tests__/receipt';
 import {
   type AvatarCropUploader,
@@ -14,6 +15,8 @@ import {
   BILLING_OVERLAY,
   MOVE_TO_PROJECT_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
+  OVERLAY_PARTLY_STATED_PROPOSAL,
+  OVERLAY_VIEW_PROPOSAL,
   PICTURE_PROPOSAL,
   PROPOSED_PICTURE_ID,
   RECORDED_NEW_PROPOSAL,
@@ -383,8 +386,133 @@ describe('TeamProposalCard', () => {
     expect(el.textContent).toContain(
       'Approving changes Review Pair · Billing; the shared team stays as it is.',
     );
-    expect(el.textContent).toContain('Review Pair stays as it is');
+    expect(el.textContent).toContain('Only in Billing');
     expect(el.textContent).not.toContain('Replaces Review Pair');
+  });
+
+  type OverlayCard = { overlay: { view: Record<string, unknown> } };
+  const withView = (part: Record<string, unknown>): object => {
+    const proposal = OVERLAY_VIEW_PROPOSAL as OverlayCard;
+    return {
+      ...proposal,
+      overlay: {
+        ...proposal.overlay,
+        view: { ...proposal.overlay.view, ...part },
+      },
+    };
+  };
+
+  it('states a project team’s change by block and agent, each text whole', () => {
+    const el = render(card({ input: OVERLAY_VIEW_PROPOSAL }));
+    expect(
+      changeRow(el, 'block:project:p-billing:repository').textContent,
+    ).toContain('Types and lint: `pnpm check-types && pnpm lint`');
+    expect(changeRow(el, 'member:reviewer').textContent).toContain(
+      'Check that every schema change comes with a migration',
+    );
+    expect(
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('2 changes');
+  });
+
+  it('keeps the file’s whole diff one press under the summary, a line the summary leaves out included', () => {
+    const el = render(card({ input: OVERLAY_PARTLY_STATED_PROPOSAL }));
+    const exact = el.querySelector('[data-slot="team-proposal-file"]')!;
+    expect(
+      el.querySelector('[data-slot="team-change-list"]')?.textContent,
+    ).not.toContain('autoCompactPercent');
+    expect(exact.textContent).toBe('Exact file changes+13−1');
+
+    click(exact.querySelector('button')!);
+
+    expect(exact.textContent).toContain('+          autoCompactPercent: 90');
+  });
+
+  it('breaks instruction text between words, in the summary and in the file’s diff', () => {
+    const el = render(card({ input: OVERLAY_VIEW_PROPOSAL }));
+    click(el.querySelector('[data-slot="team-proposal-file"] button')!);
+
+    expect(el.querySelectorAll('[data-slot="unified-diff"]')).toHaveLength(1);
+    expect(el.querySelectorAll('[data-slot="diff"]')).not.toHaveLength(0);
+    expect(el.querySelectorAll('.break-all')).toHaveLength(0);
+  });
+
+  it('opens on the file’s diff when the summary has nothing to say', () => {
+    const { diff } = OVERLAY_ONLY_PROPOSAL as { diff: object };
+    const el = render(card({ input: withView({ diff }) }));
+    expect(
+      el.querySelector('[data-slot="unified-diff"]')?.textContent,
+    ).toContain('+      title: How this repository works');
+    expect(
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('');
+  });
+
+  it('shows its whole title on a phone, where one line would cut the team’s name', () => {
+    stubPhoneViewport();
+    try {
+      const el = render(card({ input: OVERLAY_VIEW_PROPOSAL }));
+      const header = el.querySelector(
+        '[data-slot="transcript-card-header"] [data-slot="row-text"]',
+      )!;
+      expect(header.classList).toContain('whitespace-normal');
+      expect(el.querySelector('[data-slot="team-proposal-count"]')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('counts only what the pick would write', () => {
+    const { overlay } = OVERLAY_VIEW_PROPOSAL as OverlayCard;
+    const el = render(
+      card({
+        input: { ...(RECORDED_REPLACE_PROPOSAL as object), onlyHere: overlay },
+      }),
+    );
+    const count = (): string | null | undefined =>
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent;
+    const shared = count();
+    expect(shared).not.toBe('2 changes');
+    const pick = el.querySelector<HTMLElement>('[role="switch"]')!;
+
+    click(pick);
+    expect(count()).toBe('2 changes');
+    click(pick);
+    expect(count()).toBe(shared);
+  });
+
+  it('falls back to the whole file diff when the stated change does not read', () => {
+    const el = render(card({ input: withView({ diff: 'gone' }) }));
+    expect(
+      el.querySelector('[data-slot="unified-diff"]')?.textContent,
+    ).toContain('+      title: How this repository works');
+  });
+
+  it('holds Approve over a control character a stated change decodes', () => {
+    const { diff } = (OVERLAY_VIEW_PROPOSAL as OverlayCard).overlay.view;
+    const el = render(
+      card({
+        input: withView({
+          diff: {
+            ...(diff as object),
+            changedMembers: [
+              {
+                id: 'reviewer',
+                fields: [
+                  {
+                    field: 'instructions',
+                    before: '(unset)',
+                    after: '"Check\\u0007 it."',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    expect(buttonNamed(el, 'Approve')!.disabled).toBe(true);
+    expect(buttonNamed(el, 'Decline')!.disabled).toBe(false);
   });
 
   it('names every team a change reaches, and keeps it to the project’s own team when picked', () => {
@@ -802,6 +930,7 @@ describe('TeamProposalCard', () => {
           onOpenProject,
         }),
       );
+      expect(el.textContent?.match(/Billing/g)).toHaveLength(1);
       openFold(el);
       expect(verdictOf(el).dataset.outcome).toBe('yes');
       expect(verdictOf(el).textContent).toContain(

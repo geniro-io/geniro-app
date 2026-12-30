@@ -8,6 +8,7 @@ import {
 import { resolveBinary } from '../resolve-binary';
 import {
   TUNNEL_ANSWER_GAP_MS,
+  TUNNEL_BACKUP_AFTER_MS,
   TUNNEL_CONNECT_WAIT_MS,
   TUNNEL_EXPIRED_AFTER_MS,
   TUNNEL_EXPIRY_CONFIRM_MS,
@@ -49,15 +50,17 @@ interface TunnelProvider {
    */
   url: RegExp;
   /**
-   * For a client that prints its URL before the URL answers: its line for
-   * holding a connection to the provider. Such a client's address is also
-   * checked through the public address until it answers, since a connection
-   * says nothing about the name being in DNS or routed by the edge. Without
-   * one, the URL line means it works.
+   * For a client that prints its URL before it is connected: its line for
+   * holding a connection to the provider. Without one, the URL line says it is
+   * connected. Either way the address opens only once it answers through the
+   * public route: a connection says nothing about the name being in DNS or
+   * routed by the edge.
    */
   connected?: RegExp;
   /** The client's own complaint about why it has no connection yet, group 1. */
   complaint?: RegExp;
+  /** What the user should know about an address this client opened. */
+  note?: string;
   /**
    * The client's own readiness endpoint, which answers 200 only while the
    * client holds a connection to the provider: `address` captures (group 1)
@@ -69,17 +72,14 @@ interface TunnelProvider {
 }
 
 /**
- * In PREFERENCE order, and the order is the whole of the choice.
+ * In PREFERENCE order. A press starts the first one installed; the next one is
+ * started beside it only when that one fails or its address is late
+ * ({@link TUNNEL_BACKUP_AFTER_MS}), and whichever answers first is kept.
  *
- * Measured on a machine carrying both: cloudflared's quick tunnel answered
- * with a public URL in about five seconds having never been configured — no
- * account, no login, an empty `~/.cloudflared` — while ngrok answered in about
- * one second but only because an authtoken was already on disk, which a fresh
- * user of geniro has no reason to have. cloudflared also serves the address
- * without ngrok's browser interstitial, and does not put the user's public IP
- * in the hostname the way `9b36-37-99-2-231.ngrok-free.app` does.
- *
- * ngrok stays as the fallback because it is what people already have.
+ * cloudflared leads because its quick tunnel needs no account and no
+ * configuration, has no page of its own in front of the address and does not
+ * put the user's public IP in the name. ngrok needs an authtoken already on
+ * disk and has both, but its names answer about a second after the start.
  */
 const PROVIDERS: readonly TunnelProvider[] = [
   {
@@ -124,6 +124,9 @@ const PROVIDERS: readonly TunnelProvider[] = [
       'json',
     ],
     url: /"url":"(https:\/\/[^"]+)"/i,
+    complaint:
+      /"msg":"(?:failed to reconnect session|command failed)".*"err":"((?:[^"\\]|\\")+)/,
+    note: 'This link runs through your ngrok account. A browser may show an ngrok warning first: press Visit Site there. The link itself may contain your public IP address.',
   },
 ];
 
@@ -197,6 +200,59 @@ export interface RemoteTunnelOptions {
   probeReady?: (url: string) => Promise<boolean>;
 }
 
+interface InstalledProvider {
+  provider: TunnelProvider;
+  bin: string;
+}
+
+interface TunnelClient {
+  /** The address it printed, which the guard admits while it is checked. */
+  url: string | null;
+  /** The latest checks of its address could not be run on this Mac. */
+  uncheckable: boolean;
+  stopTimers(): void;
+}
+
+/** One press for an address, shared by every client started for it. */
+interface TunnelStart {
+  port: number;
+  settled: boolean;
+  first: TunnelProvider;
+  firstError: string | null;
+  /** What the first client's wait is for. */
+  firstWait: () => string | null;
+  /** Installed, and not started for this press yet. */
+  spare: InstalledProvider | null;
+  backup: { provider: TunnelProvider; error: string | null } | null;
+  finish(next: RemoteTunnelState): void;
+}
+
+function failed(
+  provider: TunnelProviderId | null,
+  error: string,
+): RemoteTunnelState {
+  return {
+    status: 'error',
+    provider,
+    url: null,
+    error,
+    detail: null,
+    unchecked: false,
+  };
+}
+
+function waitDetailOf(start: TunnelStart): string | null {
+  if (start.backup === null) {
+    return start.firstWait();
+  }
+  if (start.backup.error !== null) {
+    return start.firstWait() ?? `Waiting for ${start.first.company}…`;
+  }
+  return start.firstError === null
+    ? `${start.first.company} is slow, so Geniro is trying ${start.backup.provider.label} too…`
+    : `${start.first.company} gave no link, so Geniro is trying ${start.backup.provider.label}…`;
+}
+
 /** End a client; resolves once it has exited or been SIGKILLed. Never throws. */
 async function reap(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) {
@@ -254,7 +310,8 @@ export async function probeReady(url: string): Promise<boolean> {
  * kernel.
  */
 export class RemoteTunnel {
-  private child: ChildProcess | null = null;
+  /** The clients still wanted. */
+  private readonly clients = new Map<ChildProcess, TunnelClient>();
   private current: RemoteTunnelState = TUNNEL_OFF;
   /** An in-flight `start()`, so two presses cannot open two clients. */
   private starting: Promise<RemoteTunnelState> | null = null;
@@ -267,13 +324,8 @@ export class RemoteTunnel {
     ((url: string) => Promise<PublicProbeOutcome>) | null;
   private readonly uncheckedAfterMs: number;
   private readonly log: TunnelLog;
-  /** The address a starting client printed, admitted by the guard so the public check can reach the gateway. */
-  private pendingUrl: string | null = null;
-  /** The last address the client printed, so a failure's words can be logged without it. */
-  private seenUrl: string | null = null;
   private readonly livenessPollMs: number;
   private readonly probeReadyFn: (url: string) => Promise<boolean>;
-  private liveness: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: RemoteTunnelOptions = {}) {
     this.spawnProcess = options.spawnProcess ?? spawn;
@@ -296,7 +348,7 @@ export class RemoteTunnel {
 
   /**
    * The hosts the gateway must admit for this tunnel: its zone's pattern while
-   * open, and only the exact address it printed while that address is checked
+   * open, and only the exact address each client printed while it is checked
    * through the public route.
    *
    * Answered from the live state rather than the last URL seen, so a tunnel
@@ -309,8 +361,10 @@ export class RemoteTunnel {
       const pattern = tunnelHostPattern(this.current.url);
       return pattern ? [pattern] : [];
     }
-    if (this.current.status === 'starting' && this.pendingUrl) {
-      return [new URL(this.pendingUrl).hostname.toLowerCase()];
+    if (this.current.status === 'starting') {
+      return [...this.clients.values()].flatMap(({ url }) =>
+        url === null ? [] : [new URL(url).hostname.toLowerCase()],
+      );
     }
     return [];
   }
@@ -329,377 +383,448 @@ export class RemoteTunnel {
   }
 
   /**
-   * Kill the client. Idempotent, and never throws: this is called from app
+   * Kill every client. Idempotent, and never throws: this is called from app
    * teardown, where a failure to reap a child must not stop the quit.
    */
   async stop(): Promise<RemoteTunnelState> {
-    const child = this.child;
+    const children = [...this.clients.keys()];
     const provider = this.current.provider;
-    this.child = null;
-    this.pendingUrl = null;
+    for (const child of children) {
+      this.release(child);
+    }
     this.current = TUNNEL_OFF;
-    this.stopLiveness();
-    if (child) {
+    if (children.length > 0) {
       this.log('info', 'Public address closed', {
         source: 'tunnel',
         provider: provider ?? 'unknown',
       });
-      await reap(child);
+      await Promise.all(children.map(reap));
     }
     return this.current;
   }
 
   private async run(port: number): Promise<RemoteTunnelState> {
-    const provider = this.pickProvider();
-    if (!provider) {
-      this.current = {
-        status: 'error',
-        provider: null,
-        url: null,
-        error:
-          'No tunnel client found. Install one with `brew install cloudflared` (no account needed) or `brew install ngrok`.',
-        detail: null,
-        unchecked: false,
-      };
+    const [first, spare] = this.installedProviders();
+    if (!first) {
+      this.current = failed(
+        null,
+        'No tunnel client found. Install one with `brew install cloudflared` (no account needed) or `brew install ngrok`.',
+      );
       return this.current;
     }
-
-    const { provider: chosen, bin } = provider;
     this.current = {
       status: 'starting',
-      provider: chosen.id,
+      provider: first.provider.id,
       url: null,
       error: null,
       detail: null,
       unchecked: false,
     };
+    return new Promise<RemoteTunnelState>((resolve) => {
+      const start: TunnelStart = {
+        port,
+        settled: false,
+        first: first.provider,
+        firstError: null,
+        firstWait: () => null,
+        spare: spare ?? null,
+        backup: null,
+        finish: (next) => {
+          if (start.settled) {
+            return;
+          }
+          start.settled = true;
+          this.current = next;
+          resolve(next);
+        },
+      };
+      this.launch(start, first);
+    });
+  }
 
-    const child = this.spawnProcess(bin, chosen.args(port), {
+  /** Whether the client was still wanted; from here on nothing it says counts. */
+  private release(child: ChildProcess): boolean {
+    this.clients.get(child)?.stopTimers();
+    return this.clients.delete(child);
+  }
+
+  private showWait(start: TunnelStart): void {
+    if (!start.settled) {
+      this.current = {
+        ...this.current,
+        detail: waitDetailOf(start),
+        error: start.backup?.error ?? null,
+      };
+    }
+  }
+
+  /** Starts the next installed client for this press; false when none is left. */
+  private startBackup(start: TunnelStart): boolean {
+    const { spare } = start;
+    if (spare === null) {
+      return false;
+    }
+    start.spare = null;
+    start.backup = { provider: spare.provider, error: null };
+    this.launch(start, spare);
+    this.showWait(start);
+    return true;
+  }
+
+  private launch(
+    start: TunnelStart,
+    { provider: chosen, bin }: InstalledProvider,
+  ): void {
+    const child = this.spawnProcess(bin, chosen.args(start.port), {
       // The client talks to the provider and to loopback; it needs nothing
       // from this app's environment, and `GENIRO_`-prefixed config is the
       // daemon's business rather than a third party's.
       env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    this.child = child;
-    this.seenUrl = null;
     this.log('info', 'Public address starting', {
       source: 'tunnel',
       provider: chosen.id,
     });
     const probePublic = this.probePublicFn ?? createPublicProbe();
 
-    return new Promise<RemoteTunnelState>((resolve) => {
-      // The tail of what the client said, so a failure is reported in its own
-      // words rather than as a bare exit code the user can do nothing with.
-      const output: string[] = [];
-      let settled = false;
-      let watching = false;
-      let publicUrl: string | null = null;
-      let urlAt: number | null = null;
-      let connected = !chosen.connected;
-      let answering = !chosen.connected;
-      let unpublished = false;
-      let onPublished = (): void => undefined;
-      let uncheckedRun = 0;
-      let uncheckedSince: number | null = null;
-      let shownUnchecked = false;
-      let complaint: string | null = null;
-      let probeTimer: ReturnType<typeof setTimeout> | undefined;
-      const finish = (next: RemoteTunnelState): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        clearTimeout(timer);
-        clearTimeout(probeTimer);
-        if (this.child === child) {
-          this.pendingUrl = null;
-        }
-        this.current = next;
-        resolve(next);
-      };
+    // The tail of what the client said, so a failure is reported in its own
+    // words rather than as a bare exit code the user can do nothing with.
+    const output: string[] = [];
+    let watching = false;
+    let publicUrl: string | null = null;
+    let urlAt: number | null = null;
+    let connected = false;
+    let answering = false;
+    let unpublished = false;
+    let onPublished = (): void => undefined;
+    let uncheckedRun = 0;
+    let uncheckedSince: number | null = null;
+    let shownUnchecked = false;
+    let complaint: string | null = null;
+    let probeTimer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let backupTimer: ReturnType<typeof setTimeout> | undefined;
+    const stopWaiting = (): void => {
+      clearTimeout(backupTimer);
+      clearTimeout(timer);
+      clearTimeout(probeTimer);
+    };
+    let stopLiveness = (): void => undefined;
+    const client: TunnelClient = {
+      url: null,
+      uncheckable: false,
+      stopTimers: () => {
+        stopWaiting();
+        stopLiveness();
+      },
+    };
+    this.clients.set(child, client);
 
-      // Written on EVERY new URL rather than only the first, because ngrok was
-      // measured handing out a new URL on a mid-session reconnect: the mask
-      // still admits it, but a screen showing the old address would send the
-      // user to a name nothing answers on.
-      const openIfServing = (): void => {
-        if (
-          this.child !== child ||
-          publicUrl === null ||
-          !connected ||
-          (!answering && !shownUnchecked)
-        ) {
-          return;
-        }
-        if (!settled) {
-          this.log(
-            'info',
-            urlAt === null
-              ? 'Public address open'
-              : answering
-                ? 'Public address answers'
-                : 'Public address shown unchecked: this Mac could not check it',
-            urlAt === null
-              ? { source: 'tunnel', provider: chosen.id }
-              : {
-                  source: 'tunnel',
-                  provider: chosen.id,
-                  secondsSinceAddress: String(
-                    Math.round((Date.now() - urlAt) / 100) / 10,
-                  ),
-                },
-          );
-        }
-        this.current = {
-          status: 'open',
-          provider: chosen.id,
-          url: publicUrl,
-          error: null,
-          detail: null,
-          unchecked: !answering,
-        };
-        finish(this.current);
+    // Written on EVERY new URL rather than only the first, because ngrok was
+    // measured handing out a new URL on a mid-session reconnect: the mask
+    // still admits it, but a screen showing the old address would send the
+    // user to a name nothing answers on.
+    const openIfServing = (): void => {
+      if (
+        !this.clients.has(child) ||
+        publicUrl === null ||
+        urlAt === null ||
+        !connected ||
+        (!answering && !shownUnchecked)
+      ) {
+        return;
+      }
+      if (!start.settled) {
+        this.log(
+          'info',
+          answering
+            ? 'Public address answers'
+            : 'Public address shown unchecked: this Mac could not check it',
+          {
+            source: 'tunnel',
+            provider: chosen.id,
+            secondsSinceAddress: String(
+              Math.round((Date.now() - urlAt) / 100) / 10,
+            ),
+          },
+        );
+      }
+      stopWaiting();
+      this.current = {
+        status: 'open',
+        provider: chosen.id,
+        url: publicUrl,
+        error: null,
+        detail: chosen.note ?? null,
+        unchecked: !answering,
       };
+      start.finish(this.current);
+      for (const other of [...this.clients.keys()]) {
+        if (other !== child) {
+          this.release(other);
+          void reap(other);
+        }
+      }
+    };
 
-      const waitDetail = (): string | null => {
-        if (!connected) {
-          return complaint === null ? null : `${chosen.label}: ${complaint}`;
-        }
-        if (!unpublished || urlAt === null) {
-          return CHECKING;
-        }
-        const minutes = Math.floor((Date.now() - urlAt) / 60_000);
-        return minutes < 1
-          ? `Waiting for ${chosen.company} to publish the link…`
-          : `Waiting for ${chosen.company}: ${String(minutes)}\u00a0min so far, up to ${wholeMinutes(TUNNEL_PUBLISH_WAIT_MS)}. You can leave this page.`;
-      };
+    const waitDetail = (): string | null => {
+      if (!connected) {
+        return complaint === null ? null : `${chosen.label}: ${complaint}`;
+      }
+      if (!unpublished || urlAt === null) {
+        return CHECKING;
+      }
+      const minutes = Math.floor((Date.now() - urlAt) / 60_000);
+      return minutes < 1
+        ? `Waiting for ${chosen.company} to publish the link…`
+        : `Waiting for ${chosen.company}: ${String(minutes)}\u00a0min so far, up to ${wholeMinutes(TUNNEL_PUBLISH_WAIT_MS)}. You can leave this page.`;
+    };
 
-      const showWait = (): void => {
-        if (this.child === child && this.current.status === 'starting') {
-          this.current = { ...this.current, detail: waitDetail() };
-        }
-      };
+    if (chosen === start.first) {
+      start.firstWait = waitDetail;
+    }
 
-      const markConnected = (): void => {
-        connected = true;
-        showWait();
-        openIfServing();
-      };
+    const markConnected = (): void => {
+      connected = true;
+      this.showWait(start);
+      openIfServing();
+    };
 
-      const checkPublic = (): void => {
-        if (settled || this.child !== child || publicUrl === null) {
-          return;
-        }
-        void probePublic(publicUrl)
-          .catch((): PublicProbeOutcome => 'cannot-check')
-          .then((outcome) => {
-            if (settled || this.child !== child) {
-              return;
-            }
-            if (outcome === 'answers') {
-              answering = true;
-              openIfServing();
-              return;
-            }
-            // Strict while the check runs and the address does not answer;
-            // only a long run of checks that could not run at all shows the
-            // address unchecked.
-            if (outcome === 'cannot-check') {
-              uncheckedRun += 1;
-              uncheckedSince ??= Date.now();
-            } else {
-              uncheckedRun = 0;
-              uncheckedSince = null;
-              const published = unpublished && outcome !== 'unpublished';
-              unpublished = outcome === 'unpublished';
-              if (published) {
-                onPublished();
-              }
-            }
-            showWait();
-            if (
-              uncheckedRun >= TUNNEL_UNCHECKED_MIN_RESULTS &&
-              uncheckedSince !== null &&
-              Date.now() - uncheckedSince >= this.uncheckedAfterMs
-            ) {
-              shownUnchecked = true;
-              openIfServing();
-              if (settled) {
-                return;
-              }
-            }
-            probeTimer = setTimeout(checkPublic, this.publicProbeIntervalMs);
-            probeTimer.unref?.();
-          });
-      };
-
-      const awaitConnection = (): void => {
-        const startedAt = Date.now();
-        const leftToPublish = (): number =>
-          startedAt + TUNNEL_PUBLISH_WAIT_MS - Date.now();
-        const giveUp = (): void => {
-          const minutes = wholeMinutes(Date.now() - startedAt);
-          fail(
-            answering
-              ? `The link opens, but ${chosen.label} never reported its connection within ${minutes} minutes. Try again.`
-              : !connected
-                ? `${chosen.label} could not connect within ${minutes} minutes: ${complaint ?? 'it reported no error'}. Try again.`
-                : unpublished
-                  ? `${chosen.company} did not publish the link within ${minutes} minutes. Try again later.`
-                  : `The link did not answer within ${minutes} minutes, though ${chosen.label} connected. Try again.`,
-            true,
-          );
-        };
-        const wait = (ms: number): void => {
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            if (connected && unpublished && leftToPublish() > 0) {
-              wait(leftToPublish());
-              return;
-            }
-            giveUp();
-          }, ms);
-          timer.unref?.();
-        };
-        onPublished = () => wait(Math.min(this.connectWaitMs, leftToPublish()));
-        wait(this.connectWaitMs);
-        checkPublic();
-      };
-
-      const readLine = (line: string): void => {
-        const readiness = chosen.readiness?.address.exec(line)?.[1];
-        if (readiness && chosen.readiness && !watching) {
-          watching = true;
-          this.watchLiveness(
-            child,
-            chosen,
-            `http://${readiness}${chosen.readiness.path}`,
-            markConnected,
-          );
-        }
-        const said = chosen.complaint?.exec(line)?.[1];
-        if (said) {
-          complaint = said;
-          showWait();
-        }
-        if (chosen.connected?.test(line)) {
-          markConnected();
-        }
-        const found = chosen.url.exec(line);
-        const url = found?.[1] ?? found?.[0];
-        if (!url) {
-          return;
-        }
-        const first = publicUrl === null;
-        publicUrl = url;
-        this.seenUrl = url;
-        if (chosen.connected && this.current.status === 'starting') {
-          this.pendingUrl = url;
-        }
-        if (first && chosen.connected) {
-          urlAt = Date.now();
-          uncheckedSince = urlAt;
-          showWait();
-          awaitConnection();
-        }
-        openIfServing();
-      };
-
-      // One reader per stream. A pipe read can end mid-line, so lines are
-      // matched whole: a URL or readiness line split across two reads would
-      // otherwise go unseen.
-      const readStream = (): ((chunk: Buffer) => void) => {
-        let partial = '';
-        return (chunk) => {
-          // Output a stopped or replaced client still had buffered must not
-          // reopen the state or start a watcher for it.
-          if (this.child !== child) {
+    const checkPublic = (): void => {
+      if (start.settled || !this.clients.has(child) || publicUrl === null) {
+        return;
+      }
+      const asked = publicUrl;
+      void probePublic(asked)
+        .catch((): PublicProbeOutcome => 'cannot-check')
+        .then((outcome) => {
+          if (start.settled || !this.clients.has(child)) {
             return;
           }
-          const text = chunk.toString();
-          output.push(text);
-          if (output.length > TUNNEL_OUTPUT_KEPT) {
-            output.shift();
+          if (publicUrl !== asked) {
+            checkPublic();
+            return;
           }
-          const lines = (partial + text).split('\n');
-          partial = lines.pop() ?? '';
-          for (const line of lines) {
-            readLine(line);
+          if (outcome === 'answers') {
+            answering = true;
+            openIfServing();
+            return;
           }
-        };
-      };
-      child.stdout?.on('data', readStream());
-      child.stderr?.on('data', readStream());
+          // Strict while the check runs and the address does not answer;
+          // only a long run of checks that could not run at all shows the
+          // address unchecked.
+          if (outcome === 'cannot-check') {
+            uncheckedRun += 1;
+            uncheckedSince ??= Date.now();
+          } else {
+            uncheckedRun = 0;
+            uncheckedSince = null;
+            const published = unpublished && outcome !== 'unpublished';
+            unpublished = outcome === 'unpublished';
+            if (published) {
+              onPublished();
+            }
+          }
+          client.uncheckable = uncheckedRun >= TUNNEL_UNCHECKED_MIN_RESULTS;
+          this.showWait(start);
+          // Never while another client may still open an address that answers.
+          shownUnchecked =
+            [...this.clients.values()].every((one) => one.uncheckable) &&
+            uncheckedSince !== null &&
+            Date.now() - uncheckedSince >= this.uncheckedAfterMs;
+          if (shownUnchecked) {
+            openIfServing();
+            if (start.settled) {
+              return;
+            }
+          }
+          probeTimer = setTimeout(checkPublic, this.publicProbeIntervalMs);
+          probeTimer.unref?.();
+        });
+    };
 
-      // Settles a start that is still waiting, with whatever state `end`
-      // left: an error, or `off` when `stop()` got there first.
-      const fail = (reason: string, reapClient = false): void => {
-        this.end(child, chosen, reason, reapClient);
-        finish(this.current);
-      };
-
-      child.once('error', (err: Error) => {
-        fail(`${chosen.label} could not be started: ${err.message}`);
-      });
-      // Reached after an address was handed out too: the client died, so the
-      // address it served is dead with it.
-      child.once('exit', (code, signal) => {
+    const awaitConnection = (): void => {
+      const startedAt = Date.now();
+      const leftToPublish = (): number =>
+        startedAt + TUNNEL_PUBLISH_WAIT_MS - Date.now();
+      const giveUp = (): void => {
+        const minutes = wholeMinutes(Date.now() - startedAt);
+        const tryAgain = chosen === start.first ? ' Try again.' : '';
         fail(
-          `${chosen.label} stopped (${signal ?? `exit ${String(code)}`}): ${
-            output.join('').trim().split('\n').slice(-3).join(' ') ||
-            'it printed nothing'
-          }`,
-        );
-      });
-
-      let timer = setTimeout(() => {
-        fail(
-          `${chosen.label} did not report an address within ${String(
-            Math.round(this.urlWaitMs / 1000),
-          )}s.`,
+          answering
+            ? `The link opens, but ${chosen.label} never reported its connection within ${minutes} minutes.${tryAgain}`
+            : !connected
+              ? `${chosen.label} could not connect within ${minutes} minutes: ${complaint ?? 'it reported no error'}.${tryAgain}`
+              : unpublished
+                ? `${chosen.company} did not publish the link within ${minutes} minutes.${chosen === start.first ? ' Try again later.' : ''}`
+                : `The link did not answer within ${minutes} minutes, though ${chosen.label} connected.${tryAgain}`,
           true,
         );
-      }, this.urlWaitMs);
-      timer.unref?.();
+      };
+      const wait = (ms: number): void => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (connected && unpublished && leftToPublish() > 0) {
+            wait(leftToPublish());
+            return;
+          }
+          giveUp();
+        }, ms);
+        timer.unref?.();
+      };
+      onPublished = () => wait(Math.min(this.connectWaitMs, leftToPublish()));
+      wait(this.connectWaitMs);
+      checkPublic();
+    };
+
+    const readLine = (line: string): void => {
+      const readiness = chosen.readiness?.address.exec(line)?.[1];
+      if (readiness && chosen.readiness && !watching) {
+        watching = true;
+        stopLiveness = this.watchLiveness(
+          start,
+          child,
+          chosen,
+          `http://${readiness}${chosen.readiness.path}`,
+          markConnected,
+          fail,
+        );
+      }
+      const said = chosen.complaint?.exec(line)?.[1];
+      if (said) {
+        complaint = said.replaceAll('\\"', '"');
+        this.showWait(start);
+      }
+      if (chosen.connected?.test(line)) {
+        markConnected();
+      }
+      const found = chosen.url.exec(line);
+      const url = found?.[1] ?? found?.[0];
+      if (!url) {
+        return;
+      }
+      const first = publicUrl === null;
+      publicUrl = url;
+      client.url = url;
+      connected ||= !chosen.connected;
+      if (first) {
+        urlAt = Date.now();
+        uncheckedSince = urlAt;
+        this.showWait(start);
+        awaitConnection();
+      }
+      openIfServing();
+    };
+
+    // One reader per stream. A pipe read can end mid-line, so lines are
+    // matched whole: a URL or readiness line split across two reads would
+    // otherwise go unseen.
+    const readStream = (): ((chunk: Buffer) => void) => {
+      let partial = '';
+      return (chunk) => {
+        // Output a stopped or replaced client still had buffered must not
+        // reopen the state or start a watcher for it.
+        if (!this.clients.has(child)) {
+          return;
+        }
+        const text = chunk.toString();
+        output.push(text);
+        if (output.length > TUNNEL_OUTPUT_KEPT) {
+          output.shift();
+        }
+        const lines = (partial + text).split('\n');
+        partial = lines.pop() ?? '';
+        for (const line of lines) {
+          readLine(line);
+        }
+      };
+    };
+    child.stdout?.on('data', readStream());
+    child.stderr?.on('data', readStream());
+
+    const fail = (reason: string, reapClient = false): void => {
+      if (!this.release(child)) {
+        // Reaped: by a stop, which ends the press, or beside a client still
+        // trying, which goes on with it.
+        if (this.clients.size === 0) {
+          start.finish(this.current);
+        }
+        return;
+      }
+      this.log('warn', 'Public address failed', {
+        source: 'tunnel',
+        provider: chosen.id,
+        reason: withoutAddresses(reason, publicUrl),
+      });
+      if (reapClient) {
+        void reap(child);
+      }
+      this.clientFailed(start, chosen, reason);
+    };
+
+    child.once('error', (err: Error) => {
+      fail(`${chosen.label} could not be started: ${err.message}`);
     });
+    // Reached after an address was handed out too: the client died, so the
+    // address it served is dead with it.
+    child.once('exit', (code, signal) => {
+      const said = output.join('').trim().split('\n').slice(-3).join(' ');
+      fail(
+        publicUrl === null && complaint !== null
+          ? `${chosen.label} could not start: ${complaint}`
+          : `${chosen.label} stopped (${signal ?? `exit ${String(code)}`}): ${
+              said || 'it printed nothing'
+            }`,
+      );
+    });
+
+    timer = setTimeout(() => {
+      fail(
+        `${chosen.label} did not report an address within ${String(
+          Math.round(this.urlWaitMs / 1000),
+        )}s.`,
+        true,
+      );
+    }, this.urlWaitMs);
+    timer.unref?.();
+    if (chosen === start.first) {
+      backupTimer = setTimeout(
+        () => this.startBackup(start),
+        TUNNEL_BACKUP_AFTER_MS,
+      );
+      backupTimer.unref?.();
+    }
   }
 
-  /**
-   * The one way a tunnel ends on its own: release `child`, stop watching it
-   * and report `error`. A no-op once `child` is no longer the current client —
-   * `stop()` lets go of the child before reaping it, so its own exit, a late
-   * probe or late output can never overwrite the state that came after.
-   */
-  private end(
-    child: ChildProcess,
+  /** Ends the press, or the open address, unless another client may still open one. */
+  private clientFailed(
+    start: TunnelStart,
     provider: TunnelProvider,
     error: string,
-    reapClient: boolean,
   ): void {
-    if (this.child !== child) {
+    if (start.settled) {
+      this.current = failed(provider.id, error);
       return;
     }
-    this.child = null;
-    this.pendingUrl = null;
-    this.stopLiveness();
-    this.log('warn', 'Public address failed', {
-      source: 'tunnel',
-      provider: provider.id,
-      reason: withoutAddresses(error, this.seenUrl),
-    });
-    this.current = {
-      status: 'error',
-      provider: provider.id,
-      url: null,
-      error,
-      detail: null,
-      unchecked: false,
-    };
-    if (reapClient) {
-      void reap(child);
+    if (provider === start.first) {
+      start.firstError = error;
+    } else if (start.backup !== null) {
+      start.backup.error = error;
     }
+    if (this.startBackup(start)) {
+      return;
+    }
+    if (this.clients.size > 0) {
+      this.showWait(start);
+      return;
+    }
+    start.finish(
+      failed(
+        start.first.id,
+        [start.firstError, start.backup?.error].filter(Boolean).join('\n'),
+      ),
+    );
   }
 
   /**
@@ -714,12 +839,13 @@ export class RemoteTunnel {
    * {@link TUNNEL_ANSWER_GAP_MS} of each other, report it.
    */
   private watchLiveness(
+    start: TunnelStart,
     child: ChildProcess,
     provider: TunnelProvider,
     readinessUrl: string,
     onConnected: () => void,
-  ): void {
-    this.stopLiveness();
+    fail: (reason: string, reapClient: boolean) => void,
+  ): () => void {
     let connectedAt = Date.now();
     let failingSince = Date.now();
     let last: { at: number; ready: boolean } | null = null;
@@ -735,13 +861,13 @@ export class RemoteTunnel {
           probing = false;
           // A probe answered after the client was stopped or replaced decides
           // nothing.
-          if (this.child !== child) {
+          if (!this.clients.has(child)) {
             return;
           }
           // Before the first connection there is none to lose, so the expiry
           // clock has not started. Also opens a client whose log line for
           // connecting no longer reads as expected.
-          if (this.current.status === 'starting') {
+          if (!start.settled) {
             connectedAt = Date.now();
             failingSince = connectedAt;
             if (ready) {
@@ -768,9 +894,7 @@ export class RemoteTunnel {
           ) {
             return;
           }
-          this.end(
-            child,
-            provider,
+          fail(
             `The public address expired: ${provider.label} had no connection for over ${String(
               Math.round(TUNNEL_EXPIRED_AFTER_MS / 60_000),
             )} minutes (this Mac slept or went offline). Try again for a new one.`,
@@ -779,23 +903,13 @@ export class RemoteTunnel {
         });
     }, this.livenessPollMs);
     timer.unref?.();
-    this.liveness = timer;
+    return () => clearInterval(timer);
   }
 
-  private stopLiveness(): void {
-    if (this.liveness) {
-      clearInterval(this.liveness);
-      this.liveness = null;
-    }
-  }
-
-  private pickProvider(): { provider: TunnelProvider; bin: string } | null {
-    for (const provider of PROVIDERS) {
+  private installedProviders(): InstalledProvider[] {
+    return PROVIDERS.flatMap((provider) => {
       const bin = this.resolveBin(provider.bin);
-      if (bin) {
-        return { provider, bin };
-      }
-    }
-    return null;
+      return bin ? [{ provider, bin }] : [];
+    });
   }
 }

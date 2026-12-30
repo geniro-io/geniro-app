@@ -201,7 +201,14 @@ const {
   listAgentModels,
   openProject,
   listMemories,
+  startCliLogin,
 } = vi.hoisted(() => ({
+  startCliLogin: vi.fn(async () => ({
+    id: 's1',
+    status: 'waiting',
+    url: null,
+    message: null,
+  })),
   saveTeamDefinition: vi.fn(),
   saveTeamChanges: vi.fn(),
   placeTeam: vi.fn(),
@@ -328,6 +335,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       unarchiveChat,
     }),
     capabilities: { getCapabilities },
+    cliAuth: { startCliLogin, getCliLogin: vi.fn(() => new Promise(() => {})) },
     stats: {
       readTeamVersions,
       restoreTeamVersion,
@@ -2178,8 +2186,7 @@ describe('Teams — the members', () => {
     });
   });
 
-  it('keeps the model on a card whose sign-in could not be checked, and says a sign-out instead of it', async () => {
-    let loggedIn: boolean | null = null;
+  function claudeSignedIn(loggedIn: boolean | null): void {
     window.geniro = createPreloadStub({
       detectClis: async () => [
         {
@@ -2196,6 +2203,28 @@ describe('Teams — the members', () => {
         },
       ],
     });
+  }
+
+  it('opens a signed-out agent from the warning on its card, and signs in only from the button in its panel', async () => {
+    claudeSignedIn(false);
+    await openBuilder();
+
+    await act(async () =>
+      memberRowOf('Lead')!
+        .querySelector<HTMLButtonElement>('[data-slot="member-problem"]')!
+        .click(),
+    );
+    expect(
+      container.querySelector('[data-slot="member-sheet"]'),
+    ).not.toBeNull();
+    expect(startCliLogin).not.toHaveBeenCalled();
+
+    await press('Sign in to claude');
+    expect(startCliLogin).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the model on a card whose sign-in could not be checked, and says a sign-out instead of it', async () => {
+    claudeSignedIn(null);
     const foot = (): string =>
       container.querySelector('[data-slot="person-foot"]')?.textContent ?? '';
     await openBuilder();
@@ -2207,12 +2236,12 @@ describe('Teams — the members', () => {
         ?.textContent,
     ).toContain('Sign in to claude');
 
-    loggedIn = false;
+    claudeSignedIn(false);
     act(() => root.unmount());
     root = createRoot(container);
     await openBuilder();
 
-    expect(foot()).toContain('Sign in to claude');
+    expect(foot()).toContain('Signed out of claude');
     expect(foot()).not.toContain('Default model');
   });
 

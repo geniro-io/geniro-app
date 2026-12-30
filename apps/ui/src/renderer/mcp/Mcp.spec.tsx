@@ -660,7 +660,7 @@ describe('Signing in', () => {
     expect(buttonIn(cardOf('sentry'), 'Sign in')).toBeDefined();
   });
 
-  it('leaves the cards as soon as the list says the server is signed in, without waiting on the sign-in to report', async () => {
+  it('leaves the cards as soon as the list says the server is signed in, without waiting on the sign-in to report, and starts none by itself once it is signed out again', async () => {
     api.signInMcpRegistryServer.mockResolvedValue({
       signInId: 'sign-1',
       authorizeUrl: 'https://auth.example.test/authorize',
@@ -693,6 +693,13 @@ describe('Signing in', () => {
       ),
     ).toBeNull();
     expect(tileOf('sentry').textContent).toContain('Fixed');
+
+    api.getMcpRegistryOverview.mockResolvedValue(listOf(...LIST));
+    await emit({ scope: 'global', reason: 'changed' });
+
+    expect(buttonIn(cardOf('sentry'), 'Sign in')).toBeDefined();
+    expect(api.signInMcpRegistryServer).toHaveBeenCalledOnce();
+    expect(window.open).toHaveBeenCalledOnce();
   });
 
   it('asks for the client ID in its own window when the provider wants one', async () => {

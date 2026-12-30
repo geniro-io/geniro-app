@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- **Needs you:** archiving several chats in a row offers Undo for each of them, not only for the first
+- **Needs you:** archiving a second chat right after the first keeps its Undo on screen; the first one is brought back from **Archive** in the chat list

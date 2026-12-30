@@ -134,8 +134,8 @@ async function projectFor(
 
 /**
  * Makes the folder a project of the team, opens that project's chat and sends
- * it the brief; answers the chat's id. The reading asks before every write and
- * command, whatever mode these chats keep. `attempt` keeps what is already made,
+ * it the brief; answers the chat's id. The reading runs in `ask`, whatever mode
+ * these chats keep. `attempt` keeps what is already made,
  * so a press after a failure repeats none of it. Rejects with the words to show.
  */
 export async function startFitting(

@@ -192,15 +192,19 @@ describe('what a paired phone may read of the Mac’s folders', () => {
 
   it('gives no text of a folder the thread does not hold, whatever file and version are named', async () => {
     const base = initGitRepo(other);
-    writeFileSync(join(other, 'README.md'), 'secret of another project\n');
-    writeFileSync(join(repo, 'README.md'), 'mine\n');
+    // The same change in both, so the version named is one the other folder holds too.
+    for (const dir of [repo, other]) {
+      writeFileSync(join(dir, 'README.md'), 'mine\n');
+    }
     const own = fileIn(await listed(), 'README.md');
 
+    expect((await textOf(own)).diff).toContain('+mine');
     expect(await textOf(own, other)).toEqual({
       path: 'README.md',
       status: 'modified',
       unread: 'changed',
     });
+    writeFileSync(join(other, 'README.md'), 'secret of another project\n');
     // Nor by the shape an older client sent, which named the folder and the base itself.
     const asBefore = await bridge(IPC.getChangeTexts, {
       dir: other,

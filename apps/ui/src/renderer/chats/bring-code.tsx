@@ -144,6 +144,11 @@ export function BroughtLine({
             {`Left as they are on ${code.mac}: ${last.left.slice(0, NAMED).join(', ')}${hidden > 0 ? ` and ${hidden} more` : ''}`}
           </span>
         )}
+        {last.originals ? (
+          <span className="wrap-anywhere">
+            {`Something else was written in their place meanwhile. The files that were there are kept in ${last.originals}`}
+          </span>
+        ) : null}
       </div>
       {last.canUndo ? (
         <Button

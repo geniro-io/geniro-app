@@ -11,6 +11,7 @@ const BROUGHT: BroughtCode = {
   nothingNew: false,
   branchOnly: false,
   canUndo: true,
+  originals: null,
   undone: false,
   at: '2026-12-30T10:00:00.000Z',
 };
@@ -62,6 +63,20 @@ export const SomeLeft: Story = {
           '.env',
         ],
         leftCount: 3,
+      },
+    },
+  },
+};
+
+export const OriginalsKept: Story = {
+  args: {
+    code: {
+      ...CODE,
+      last: {
+        ...BROUGHT,
+        left: ['docs/plan.md'],
+        leftCount: 1,
+        originals: '/Users/me/Projects/shelf/.geniro-kept-3f0f6c1e',
       },
     },
   },

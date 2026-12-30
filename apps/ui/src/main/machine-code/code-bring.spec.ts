@@ -7,17 +7,45 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import type * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ userData: '' }));
+const mocks = vi.hoisted(() => ({
+  userData: '',
+  /** Called right before a file is put where nothing stood. */
+  beforeLink: (_place: string): void => undefined,
+  afterGit: (_args: readonly string[]): void => undefined,
+}));
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
 }));
+vi.mock('./code-git', async (importOriginal) => {
+  const real = await importOriginal<typeof codeGit>();
+  return {
+    ...real,
+    runGit: async (...asked: Parameters<typeof real.runGit>) => {
+      const said = await real.runGit(...asked);
+      mocks.afterGit(asked[0]);
+      return said;
+    },
+  };
+});
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof fsPromises>();
+  return {
+    ...real,
+    link: async (from: string, to: string) => {
+      mocks.beforeLink(to);
+      return real.link(from, to);
+    },
+  };
+});
 
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
 import { moveBranch } from './code-bring';
+import type * as codeGit from './code-git';
 
 /** Dozens of git processes on both sides. */
 const TIMEOUT_MS = 30_000;
@@ -32,6 +60,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  mocks.beforeLink = () => undefined;
   two.close();
 });
 
@@ -355,6 +384,134 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
       chmodSync(join(two.mac, 'apps/ui'), 0o755);
     }
     expect(git(two.mac, 'status', '--porcelain')).toBe('');
+  });
+
+  describe('when somebody writes both names of a rename at that very moment', () => {
+    const KEPT = `.geniro-kept-${RUN.slice(0, 8)}`;
+    const collide = async () => {
+      two.clone();
+      const { cwd, place } = await two.send();
+      two.write('a.txt', 'agent', cwd);
+      git(cwd, 'mv', 'gone.txt', 'new.txt');
+      mocks.beforeLink = (path) => {
+        mocks.beforeLink = () => undefined;
+        expect(path).toBe(join(two.mac, 'new.txt'));
+        two.write('new.txt', 'editor');
+        two.write('gone.txt', 'editor');
+      };
+      return { cwd, place, brought: await two.bring(place) };
+    };
+
+    it('keeps the original, names it, and tells what was written', async () => {
+      const { brought } = await collide();
+
+      expect(brought).toMatchObject({
+        files: 1,
+        left: ['gone.txt', 'new.txt'],
+        originals: join(two.mac, KEPT),
+        canUndo: true,
+      });
+      expect(read(two.mac, 'gone.txt')).toBe('editor');
+      expect(read(two.mac, 'new.txt')).toBe('editor');
+      expect(read(two.mac, KEPT, 'gone.txt')).toBe('gone');
+      expect(existsSync(join(two.mac, `.geniro-${RUN}`))).toBe(false);
+    });
+
+    it('takes the rest back, and never the original aside', async () => {
+      await collide();
+
+      expect(await two.undo()).toMatchObject({
+        files: 1,
+        left: ['gone.txt', 'new.txt'],
+      });
+
+      expect(read(two.mac, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+      expect(read(two.mac, 'gone.txt')).toBe('editor');
+      expect(read(two.mac, KEPT, 'gone.txt')).toBe('gone');
+    });
+  });
+
+  it('puts back what was set aside when it was cut off, before anything else', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('a.txt', 'agent', cwd);
+    await two.bring(place);
+    const notes = join(two.data, 'machine-code', `${RUN}.git`, 'geniro.json');
+    const noted = JSON.parse(readFileSync(notes, 'utf8')) as {
+      undo: { units: unknown[] };
+    };
+    writeFileSync(
+      notes,
+      JSON.stringify({
+        ...noted,
+        brought: null,
+        undo: { ...noted.undo, brought: null, isOpen: true },
+      }),
+    );
+    rmSync(join(two.mac, 'gone.txt'));
+    two.write(
+      `.geniro-${RUN}/old/gone.txt`,
+      'gone, with a change of the user’s',
+    );
+    two.write('b.txt', 'agent', cwd);
+
+    expect(await two.bring(place)).toMatchObject({ files: 1, left: [] });
+
+    expect(read(two.mac, 'gone.txt')).toBe('gone, with a change of the user’s');
+    expect(await two.undo()).toMatchObject({ files: 2, left: [] });
+    expect(read(two.mac, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+    expect(existsSync(join(two.mac, 'b.txt'))).toBe(false);
+  });
+
+  it('offers Undo again for what could not be put back', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('a.txt', 'agent', cwd);
+    two.write('apps/ui/page.txt', 'agent', cwd);
+    await two.bring(place);
+    chmodSync(join(two.mac, 'apps/ui'), 0o555);
+    try {
+      expect(await two.undo()).toMatchObject({
+        files: 1,
+        left: ['apps/ui/page.txt'],
+        canUndo: true,
+      });
+    } finally {
+      chmodSync(join(two.mac, 'apps/ui'), 0o755);
+    }
+    expect(await two.undo()).toMatchObject({ files: 1, canUndo: false });
+    expect(git(two.mac, 'status', '--porcelain')).toBe('');
+  });
+
+  it('writes nothing once the chat’s folder leads elsewhere in the same checkout', async () => {
+    two.clone();
+    const { cwd, place } = await two.send({ folder: join(two.mac, 'apps') });
+    two.write('x.txt', 'agent', cwd);
+    renameSync(join(two.mac, 'apps'), join(two.mac, 'moved'));
+    two.write('other/x.txt', 'x');
+    symlinkSync(join(two.mac, 'other'), join(two.mac, 'apps'));
+
+    await expect(two.bring(place, join(two.mac, 'apps'))).rejects.toThrow(
+      'another one stands there',
+    );
+    expect(git(two.mac, 'branch', '--list', 'geniro/*')).toBe('');
+  });
+
+  it('makes no branch in a repository that came to its place meanwhile', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('a.txt', 'agent', cwd);
+    const moved = join(two.root, 'moved');
+    mocks.afterGit = (args) => {
+      if (args.includes('refs/geniro/tip') && args.includes('fetch')) {
+        mocks.afterGit = () => undefined;
+        renameSync(two.mac, moved);
+        git(two.root, 'clone', '-q', 'shelf.git', two.mac);
+      }
+    };
+
+    await expect(two.bring(place)).rejects.toThrow('another one stands there');
+    expect(git(two.mac, 'branch', '--list', 'geniro/*')).toBe('');
   });
 
   it('can be taken back when it was cut off half way', async () => {

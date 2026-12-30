@@ -3764,6 +3764,12 @@ export interface BroughtCode {
      */
     canUndo: boolean;
     /**
+     * 
+     * @type {string}
+     * @memberof BroughtCode
+     */
+    originals: string | null;
+    /**
      * It was taken out of the folder again
      * @type {boolean}
      * @memberof BroughtCode

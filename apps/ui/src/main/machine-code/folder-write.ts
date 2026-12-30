@@ -5,13 +5,14 @@ import {
   link,
   lstat,
   mkdir,
+  readdir,
   readlink,
   rename,
   rm,
   rmdir,
   symlink,
 } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 import { runGit } from './code-git';
 import { folderConfig, inFolder, snapshotOf } from './code-snapshot';
@@ -25,13 +26,33 @@ import {
 } from './folder-changes';
 
 export interface WriteDeps {
-  /** A name in the folder's top for what is on its way; gone when this is done. */
-  side: string;
+  aside: Aside;
   /** Throws once the folder is not the one this is for any more. */
   confirm: () => void;
   /** Everything is at hand and nothing is written yet: what is about to happen is noted down here. */
   before: () => Promise<void>;
 }
+
+/** Names in the folder's top that a writing uses. */
+export interface Aside {
+  /** For what is on its way; gone when this is done. */
+  side: string;
+  /** For the originals nobody could put back: Geniro never deletes it. */
+  kept: string;
+}
+
+export interface Written {
+  /** The units that stand in the folder whole. */
+  made: Unit[];
+  /** Units that stand there in part: somebody was quicker while they were taken back. */
+  stuck: Unit[];
+  /** The folder with the originals of the stuck ones; null when each is back in its place. */
+  originals: string | null;
+}
+
+const NOTHING_WRITTEN: Written = { made: [], stuck: [], originals: null };
+/** The originals set aside, under their own paths, so they find their way back after any end of this. */
+const OLD = 'old';
 
 /**
  * Makes the changes in the folder, each unit whole or not at all, and answers
@@ -44,10 +65,10 @@ export async function writeUnits(
   store: CodeStore,
   tree: string,
   units: readonly Unit[],
-  { side, confirm, before }: WriteDeps,
-): Promise<Unit[]> {
+  { aside, confirm, before }: WriteDeps,
+): Promise<Written> {
   if (units.length === 0) {
-    return [];
+    return NOTHING_WRITTEN;
   }
   const changes = units.flat();
   const staged = await stage(target, store, tree, changes);
@@ -69,16 +90,14 @@ export async function writeUnits(
     );
   const ready = units.filter(isStill);
   if (ready.length === 0) {
-    return [];
+    return NOTHING_WRITTEN;
   }
   confirm();
   await before();
-  const dir = join(target.root, side);
-  const made: Unit[] = [];
+  const dir = join(target.root, aside.side);
+  const brought = new Map<string, string>();
   try {
-    await rm(dir, { recursive: true, force: true });
-    await mkdir(dir, { mode: 0o700 });
-    const brought = new Map<string, string>();
+    await mkdir(join(dir, OLD), { recursive: true, mode: 0o700 });
     for (const { path, becomes } of ready.flat()) {
       if (becomes !== null) {
         const file = join(dir, `new-${brought.size}`);
@@ -86,20 +105,83 @@ export async function writeUnits(
         brought.set(path, file);
       }
     }
-    for (const unit of ready) {
-      if (
-        isStill(unit) &&
-        isSame(confirm) &&
-        (await make(target.root, dir, unit, brought))
-      ) {
-        made.push(unit);
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
+  }
+  const made: Unit[] = [];
+  const stuck: Unit[] = [];
+  for (const unit of ready) {
+    if (holds(() => isStill(unit)) && holds(confirm)) {
+      const outcome = await make(target.root, dir, unit, brought);
+      if (outcome !== 'left') {
+        (outcome === 'made' ? made : stuck).push(unit);
       }
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-    await rm(staged, { recursive: true, force: true });
   }
-  return made;
+  const originals = await putBackAside(target.root, aside).catch(() => dir);
+  await rm(staged, { recursive: true, force: true }).catch(() => undefined);
+  return { made, stuck, originals };
+}
+
+/**
+ * What a writing left aside goes to its place, or, where something else stands
+ * now, into a folder of its own that stays. Answers with that folder.
+ */
+export async function putBackAside(
+  root: string,
+  { side, kept }: Aside,
+): Promise<string | null> {
+  const dir = join(root, side);
+  const old = join(dir, OLD);
+  const files = await readdir(old, { withFileTypes: true, recursive: true })
+    .then((entries) => entries.filter((entry) => !entry.isDirectory()))
+    .catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    });
+  let originals: string | null = null;
+  for (const { parentPath, name } of files) {
+    const file = join(parentPath, name);
+    const path = relative(old, file);
+    const isBack =
+      leadsThere(root, path, []) &&
+      (await putNew(file, join(root, path)).then(
+        () => true,
+        () => false,
+      ));
+    if (isBack) {
+      continue;
+    }
+    originals = join(root, kept);
+    await keepIn(originals, path, file);
+  }
+  await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  return originals;
+}
+
+async function keepIn(
+  folder: string,
+  path: string,
+  file: string,
+): Promise<void> {
+  for (let at = 1; ; at += 1) {
+    const place = join(folder, at === 1 ? path : `${path}.${at}`);
+    const isKept = await putNew(file, place).then(
+      () => true,
+      (error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          return false;
+        }
+        throw error;
+      },
+    );
+    if (isKept) {
+      return;
+    }
+  }
 }
 
 /** The changed files as this folder's own rules would write them, somewhere aside. */
@@ -127,27 +209,31 @@ async function stage(
   return staged;
 }
 
-/** One unit; false when it could not be made, and then the folder is as it was. */
+/** One unit: whole, or taken back and `left`, or `stuck` when somebody else stands in the way of that. */
 async function make(
   root: string,
   dir: string,
   unit: Unit,
   brought: ReadonlyMap<string, string>,
-): Promise<boolean> {
+): Promise<'made' | 'left' | 'stuck'> {
   const [only] = unit;
   if (unit.length === 1 && only?.was && only.becomes) {
     return rename(brought.get(only.path)!, join(root, only.path)).then(
-      () => true,
-      () => false,
+      () => 'made',
+      () => 'left',
     );
   }
+  const old = (path: string): string => join(dir, OLD, path);
   const back: (() => Promise<void>)[] = [];
   try {
-    for (const [at, { path, was }] of unit.entries()) {
+    for (const { path, was } of unit) {
       if (was !== null) {
-        const aside = join(dir, `old-${at}`);
-        await rename(join(root, path), aside);
-        back.unshift(() => putNew(aside, join(root, path)));
+        await mkdir(dirname(old(path)), { recursive: true });
+        await rename(join(root, path), old(path));
+        back.unshift(async () => {
+          await putNew(old(path), join(root, path));
+          await rm(old(path), { force: true });
+        });
       }
     }
     await dropEmpty(root, unit);
@@ -158,19 +244,28 @@ async function make(
           throw new Error(`something stands in the way of ${path}`);
         }
         await putNew(brought.get(path)!, place);
-        back.unshift(() => rm(place, { force: true }));
+        const put = stampOf(root, path, unit);
+        back.unshift(async () => {
+          if (stampOf(root, path, unit) !== put) {
+            throw new Error(`${path} was changed`);
+          }
+          await rm(place, { force: true });
+        });
       }
     }
-    for (const at of unit.keys()) {
-      await rm(join(dir, `old-${at}`), { force: true });
-    }
-    return true;
   } catch {
+    let isBack = true;
     for (const step of back) {
-      await step();
+      await step().catch(() => {
+        isBack = false;
+      });
     }
-    return false;
+    return isBack ? 'left' : 'stuck';
   }
+  for (const { path } of unit) {
+    await rm(old(path), { force: true }).catch(() => undefined);
+  }
+  return 'made';
 }
 
 /** Puts a file where nothing stands; whatever came there first stays. */
@@ -271,10 +366,10 @@ function leadsThere(root: string, path: string, unit: Unit): boolean {
   return true;
 }
 
-function isSame(confirm: () => void): boolean {
+/** Whether it says so, or says nothing against it; an answer nobody can give is a no. */
+function holds(check: () => boolean | void): boolean {
   try {
-    confirm();
-    return true;
+    return check() !== false;
   } catch {
     return false;
   }

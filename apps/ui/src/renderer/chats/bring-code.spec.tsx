@@ -23,6 +23,7 @@ const BROUGHT: BroughtCode = {
   nothingNew: false,
   branchOnly: false,
   canUndo: true,
+  originals: null,
   undone: false,
   at: '2026-12-30T10:00:00.000Z',
 };
@@ -108,6 +109,19 @@ describe('bringing a chat’s work to this Mac', () => {
     await press(container, 'Undo');
     expect(container.textContent).toContain('Undone: 4 files put back');
     expect(container.textContent).not.toContain('a.ts');
+  });
+
+  it('names where the user’s own files wait when they could not go back', async () => {
+    api.bringMachineChat.mockResolvedValueOnce({
+      ...BROUGHT,
+      originals: '/Users/me/shelf/.geniro-kept-3f0f6c1e',
+    });
+    const container = await mount();
+    await press(container, 'Bring to this Mac');
+
+    expect(container.textContent).toContain(
+      'kept in /Users/me/shelf/.geniro-kept-3f0f6c1e',
+    );
   });
 
   it('shows why it could not, and what came before once the changes open again', async () => {

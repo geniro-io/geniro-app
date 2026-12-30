@@ -150,6 +150,12 @@ export const BroughtCodeSchema = z
       .boolean()
       .describe('git here is too old to put it into the folder'),
     canUndo: z.boolean(),
+    originals: z
+      .string()
+      .nullable()
+      .describe(
+        'The folder with files of the user’s that could not be put back to their places',
+      ),
     undone: z.boolean().describe('It was taken out of the folder again'),
     at: z.string(),
   })

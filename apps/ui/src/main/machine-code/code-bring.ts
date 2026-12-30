@@ -14,6 +14,7 @@ import {
   type CodeFolder,
   codeFolderOf,
   CodeStore,
+  leadsInto,
   takeBundle,
 } from './code-store';
 import {
@@ -25,7 +26,12 @@ import {
   type ReadPieceInput,
 } from './code-wire';
 import { changesOf, planChanges, treeWith, type Unit } from './folder-changes';
-import { turnedRound, writeUnits } from './folder-write';
+import {
+  type Aside,
+  putBackAside,
+  turnedRound,
+  writeUnits,
+} from './folder-write';
 import { codeRoot, putPiece } from './pieces';
 import { Turns } from './turns';
 
@@ -52,13 +58,20 @@ const keptSchema = z.object({
   branch: z.object({ name: z.string(), tip: z.string() }).nullable(),
   /** What the last bringing did to the user's folder, noted down before the first file is written. */
   undo: z
-    .object({ units: z.array(unitSchema), brought: broughtSchema })
+    .object({
+      units: z.array(unitSchema),
+      brought: broughtSchema,
+      /** The bringing did not come to its end: which of the units it made is not known. */
+      isOpen: z.boolean().optional(),
+    })
     .nullable(),
 });
 type Kept = z.infer<typeof keptSchema>;
 
 /** Two chats may have been started in one folder: only one of them writes at a time. */
 const folders = new Turns();
+/** Two presses for one chat: the second begins with what the first one left. */
+const chats = new Turns();
 
 export interface BringRequest {
   runId: string;
@@ -83,6 +96,8 @@ export interface BroughtCode {
   /** The work is on the branch alone: git here cannot put two versions together. */
   branchOnly: boolean;
   canUndo: boolean;
+  /** Where the user's own files wait that could not be put back to their places; null when there are none. */
+  originals: string | null;
 }
 
 /** The repository of Geniro's own that remembers what of a chat was brought to this Mac. */
@@ -99,7 +114,14 @@ export async function forgetBrought(runId: string): Promise<void> {
  * folder the chat was started in. What the user changed meanwhile is put
  * together with it, or stays the user's and is named.
  */
-export async function bringChat(
+export function bringChat(
+  request: BringRequest,
+  ask: AskMachine,
+): Promise<BroughtCode> {
+  return chats.run(request.runId, () => bring(request, ask));
+}
+
+async function bring(
   { runId, folder, checkout, place }: BringRequest,
   ask: AskMachine,
 ): Promise<BroughtCode> {
@@ -141,22 +163,44 @@ export async function bringChat(
   }
   return folders.run(target.root, async () => {
     confirm();
-    const branch = await keepBranch(target, store, runId, tip, kept.branch);
+    const aside = asideOf(runId);
+    const found = await putBackAside(target.root, aside);
+    const branch = await keepBranch(target, store, runId, tip, {
+      kept: kept.branch,
+      confirm,
+    });
     const onBranch: Kept = { ...kept, branch };
     await keep(store, onBranch);
     const plan = await planChanges(target, store, taken, tip);
     if (plan === null) {
-      return { ...said(onBranch, 0, stays), branchOnly: true };
+      return {
+        ...said(onBranch, 0, stays),
+        branchOnly: true,
+        originals: found,
+      };
     }
-    const made = await writeUnits(target, store, plan.tree, plan.units, {
-      side: sideOf(runId),
-      confirm,
-      before: () =>
-        keep(store, {
-          ...onBranch,
-          undo: { units: plan.units, brought: kept.brought },
-        }),
-    }).catch(async (error: unknown) => {
+    const undoing = (units: readonly Unit[]): NonNullable<Kept['undo']> =>
+      kept.undo?.isOpen === true
+        ? {
+            units: together(kept.undo.units, units),
+            brought: kept.undo.brought,
+          }
+        : { units: [...units], brought: kept.brought };
+    const { made, stuck, originals } = await writeUnits(
+      target,
+      store,
+      plan.tree,
+      plan.units,
+      {
+        aside,
+        confirm,
+        before: () =>
+          keep(store, {
+            ...onBranch,
+            undo: { ...undoing(plan.units), isOpen: true },
+          }),
+      },
+    ).catch(async (error: unknown) => {
       await keep(store, onBranch);
       throw new Error(
         `Nothing was changed in ${target.root}${branch === null ? '' : `, and the work is on the branch ${branch.name}`}: ${error instanceof Error ? error.message : String(error)}`,
@@ -176,21 +220,35 @@ export async function bringChat(
       },
       branch,
       undo:
-        made.length === 0 ? kept.undo : { units: made, brought: kept.brought },
+        made.length + stuck.length === 0
+          ? kept.undo
+          : undoing([...made, ...stuck]),
     };
     await keep(store, next);
     const differs = new Set(
       (await changesOf(store, plan.tree, tip)).map(({ path }) => path),
     );
-    return said(next, made.flat().length, [
-      ...left.filter((path) => differs.has(path)).toSorted(),
-      ...stays,
-    ]);
+    const partly = new Set(stuck.flat().map(({ path }) => path));
+    return {
+      ...said(next, made.flat().length, [
+        ...left
+          .filter((path) => differs.has(path) || partly.has(path))
+          .toSorted(),
+        ...stays,
+      ]),
+      originals: originals ?? found,
+    };
   });
 }
 
 /** Takes out of the folder what the last bringing put there: the files that are still just as it left them. */
-export async function undoBring({
+export function undoBring(
+  request: Omit<BringRequest, 'place'>,
+): Promise<BroughtCode> {
+  return chats.run(request.runId, () => undo(request));
+}
+
+async function undo({
   runId,
   folder,
   checkout,
@@ -200,14 +258,17 @@ export async function undoBring({
     folder,
     checkout,
   );
-  const { undo } = kept;
-  if (undo === null) {
+  const { undo: last } = kept;
+  if (last === null) {
     throw new Error('There is nothing left to take back');
   }
   return folders.run(target.root, async () => {
-    const { tree, back, left } = await turnedRound(target, store, undo.units);
-    const made = await writeUnits(target, store, tree, back, {
-      side: sideOf(runId),
+    confirm();
+    const aside = asideOf(runId);
+    const found = await putBackAside(target.root, aside);
+    const { tree, back, left } = await turnedRound(target, store, last.units);
+    const { made, originals } = await writeUnits(target, store, tree, back, {
+      aside,
       confirm,
       before: async () => undefined,
     }).catch((error: unknown) => {
@@ -217,15 +278,26 @@ export async function undoBring({
       );
     });
     const written = new Set(made);
-    const next: Kept = { ...kept, brought: undo.brought, undo: null };
+    const failed = back.filter((unit) => !written.has(unit));
+    const next: Kept = {
+      ...kept,
+      brought: last.brought,
+      undo:
+        failed.length === 0
+          ? null
+          : { units: failed.map(turned), brought: last.brought },
+    };
     await keep(store, next);
-    return said(
-      next,
-      made.flat().length,
-      [...left, ...back.filter((unit) => !written.has(unit))]
-        .flatMap((unit) => unit.map(({ path }) => path))
-        .toSorted(),
-    );
+    return {
+      ...said(
+        next,
+        made.flat().length,
+        [...left, ...failed]
+          .flatMap((unit) => unit.map(({ path }) => path))
+          .toSorted(),
+      ),
+      originals: originals ?? found,
+    };
   });
 }
 
@@ -256,9 +328,37 @@ async function isAlike(
   return (await store.treeOf(one)) === (await store.treeOf(other));
 }
 
-/** Where files wait in the user's folder for the moment they are put in place. */
-function sideOf(runId: string): string {
-  return `.geniro-${runId}`;
+/** Names in the user's folder for the moment files are put in place. */
+function asideOf(runId: string): Aside {
+  return {
+    side: `.geniro-${runId}`,
+    kept: `.geniro-kept-${runId.slice(0, 8)}`,
+  };
+}
+
+function turned(unit: Unit): Unit {
+  return unit.map(({ path, was, becomes }) => ({
+    path,
+    was: becomes,
+    becomes: was,
+  }));
+}
+
+/** What two bringings did, one after the other, as one to take back. */
+function together(first: readonly Unit[], then: readonly Unit[]): Unit[] {
+  const before = new Map(first.flat().map((change) => [change.path, change]));
+  const again = new Set(then.flat().map(({ path }) => path));
+  return [
+    ...first
+      .map((unit) => unit.filter(({ path }) => !again.has(path)))
+      .filter((unit) => unit.length > 0),
+    ...then.map((unit) =>
+      unit.map((change) => ({
+        ...change,
+        was: (before.get(change.path) ?? change).was,
+      })),
+    ),
+  ];
 }
 
 function said({ branch, undo }: Kept, files: number, left: string[]) {
@@ -270,6 +370,7 @@ function said({ branch, undo }: Kept, files: number, left: string[]) {
     nothingNew: false,
     branchOnly: false,
     canUndo: undo !== null,
+    originals: null,
   };
 }
 
@@ -285,15 +386,13 @@ async function openStore(
 }> {
   const target = await codeFolderOf(folder);
   const confirm = (): void => {
-    if (checkoutIdOf(target) !== checkout) {
+    if (!leadsInto(target, folder) || checkoutIdOf(target) !== checkout) {
       throw new Error(
         `${folder} is not the folder this chat was started in: another one stands there now`,
       );
     }
   };
   confirm();
-  // Left by a bringing that was cut off; what it held is in the store too.
-  await rm(join(target.root, sideOf(runId)), { recursive: true, force: true });
   await mkdir(codeRoot(), { recursive: true, mode: 0o700 });
   const store = await CodeStore.open(storeDir(runId), target);
   const stored = await readFile(join(store.dir, 'geniro.json'), 'utf8').catch(
@@ -379,7 +478,7 @@ async function keepBranch(
   store: CodeStore,
   runId: string,
   tip: string,
-  kept: Kept['branch'],
+  { kept, confirm }: { kept: Kept['branch']; confirm: () => void },
 ): Promise<Kept['branch']> {
   if (repository === null) {
     return null;
@@ -391,6 +490,7 @@ async function keepBranch(
     ),
   );
   await store.git(['update-ref', 'refs/geniro/tip', tip]);
+  confirm();
   await runGit(
     [
       'fetch',
@@ -416,6 +516,7 @@ async function keepBranch(
     }
     const isOurs =
       stands === null || (kept?.name === name && kept.tip === stands);
+    confirm();
     if (
       isOurs &&
       !taken.has(ref) &&

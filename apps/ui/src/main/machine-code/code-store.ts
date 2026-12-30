@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
@@ -53,10 +53,18 @@ export async function codeFolderOf(folder: string): Promise<CodeFolder> {
 }
 
 /** Tells the very folder and repository from others that come to stand at the same path. */
-export function checkoutIdOf({ root, repository }: CodeFolder): string {
-  return [root, ...(repository === null ? [] : [repository.commonDir])]
-    .map((path) => statSync(path, { bigint: true }).ino)
-    .join(':');
+export function checkoutIdOf({ root, inside, repository }: CodeFolder): string {
+  return [
+    ...[root, ...(repository === null ? [] : [repository.commonDir])].map(
+      (path) => statSync(path, { bigint: true }).ino,
+    ),
+    ...(inside === '' ? [] : [inside]),
+  ].join(':');
+}
+
+/** Whether the folder a chat was started in is still the same one in that checkout, not a link to another. */
+export function leadsInto({ root, inside }: CodeFolder, folder: string) {
+  return realpathSync(folder) === join(realpathSync(root), inside);
 }
 
 /** The project's own folder, whichever of its worktrees was named: one answer about its files serves them all. */

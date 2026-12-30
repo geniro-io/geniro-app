@@ -81,6 +81,7 @@ export const BROUGHT = {
   nothingNew: false,
   branchOnly: false,
   canUndo: true,
+  originals: null,
 };
 
 /**

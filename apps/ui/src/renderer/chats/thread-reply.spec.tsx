@@ -1158,6 +1158,31 @@ describe('a reply that did not go out, after the page is reloaded', () => {
     expect(sender.send.mock.calls[0]![1]).toMatchObject({ text: 'Sent' });
   });
 
+  it('keeps the picture of a reply whose words were changed while it was on its way', async () => {
+    let land = (): void => undefined;
+    const sender = fakeSender(
+      () =>
+        new Promise<void>((resolve) => {
+          land = resolve;
+        }),
+    );
+    act(() => root.render(card(sender, null, 'r-reworded-meanwhile')));
+    openReply();
+    type('Look at this');
+    await attach('png');
+    await send();
+    type('Look at the button here');
+
+    await act(async () => {
+      land();
+    });
+    await flush();
+
+    expect(field()?.value).toBe('Look at the button here');
+    expect(pictures()).toBe(1);
+    expect(sender.send).toHaveBeenCalledTimes(1);
+  });
+
   it('does not take another tab’s edit for what was typed while its own reply was on its way', async () => {
     let land = (): void => undefined;
     const sender = fakeSender(

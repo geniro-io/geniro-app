@@ -132,6 +132,30 @@ export const FinishedRunWithNamedProcesses: Story = {
   },
 };
 
+export const FinishedChatWithProcessesLeftRunning: Story = {
+  args: {
+    leftRunning: {
+      check: 'read',
+      ended: [
+        'pnpm › vite.js in /Users/me/projects/shop, port 5180, pid 4510',
+        'next-server in /Users/me/projects/admin, port 3000, pid 4532',
+      ],
+    },
+  },
+};
+
+export const CheckingForProcesses: Story = {
+  args: { leftRunning: { check: 'checking', ended: [] } },
+};
+
+export const ProcessesUnread: Story = {
+  args: { leftRunning: { check: 'unread', ended: [] } },
+};
+
+export const TooManyProcessesToEnd: Story = {
+  args: { leftRunning: { check: 'kept', ended: [] } },
+};
+
 export const WithExtractLessons: Story = {
   args: {
     lessons: { state: 'answered', estimate: LESSONS },

@@ -23,6 +23,7 @@ import {
 import { RunDao } from '../dao/run.dao';
 import { asAgentWrote } from '../utils/command-shell';
 import { maskedCommand } from '../utils/command-text';
+import { readProcessPlaces } from '../utils/process-places';
 import {
   listProcessUsage,
   type OwnedProcess,
@@ -31,6 +32,7 @@ import {
   processTreeOf,
   type ProcessUsageRow,
 } from '../utils/process-usage';
+import { capSelection } from '../utils/run-process-scan';
 import {
   callConversationOf,
   parseSessionKey,
@@ -52,6 +54,7 @@ function roundCpu(value: number): number {
 /** Test seams — the production factory passes none. */
 export interface RunProcessesOptions {
   listUsage?: () => Promise<ProcessUsageRow[] | null>;
+  readPlaces?: typeof readProcessPlaces;
   selfPid?: number;
 }
 
@@ -79,6 +82,7 @@ export interface RunProcessesOptions {
 @Injectable()
 export class RunProcessesService {
   private readonly listUsage: () => Promise<ProcessUsageRow[] | null>;
+  private readonly readPlaces: typeof readProcessPlaces;
   private readonly selfPid: number;
 
   constructor(
@@ -91,6 +95,7 @@ export class RunProcessesService {
     options: RunProcessesOptions = {},
   ) {
     this.listUsage = options.listUsage ?? listProcessUsage;
+    this.readPlaces = options.readPlaces ?? readProcessPlaces;
     this.selfPid = options.selfPid ?? process.pid;
   }
 
@@ -369,7 +374,11 @@ export class RunProcessesService {
     return this.selfPid;
   }
 
-  async read(runId: string): Promise<RunProcessesWire> {
+  /**
+   * `fresh` reads the table anew, as an archive will, and where each process
+   * runs, for a caller about to say what it ends.
+   */
+  async read(runId: string, fresh = false): Promise<RunProcessesWire> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
       throw new NotFoundException('RUN_NOT_FOUND', `no run: ${runId}`);
@@ -377,7 +386,10 @@ export class RunProcessesService {
     const sampledAt = new Date().toISOString();
     const roots = this.sessions.processRoots(runId);
     // Read even with no kept CLI: what its agents detached outlives them.
-    const [rows, tagged] = await Promise.all([this.listUsage(), this.tagged()]);
+    const [rows, attributed] = await Promise.all([
+      this.listUsage(),
+      this.attribution.attribute(fresh ? 'fresh' : 'readout'),
+    ]);
     if (rows === null) {
       return emptyReading(sampledAt, PS_UNREADABLE);
     }
@@ -393,8 +405,9 @@ export class RunProcessesService {
         monitor.processes.map((proc) => proc.pid),
       ),
     ]);
+    const owned = attributed?.get(runId) ?? [];
     const detachedPids = new Set(
-      [...(tagged.get(runId) ?? [])].filter((pid) => !inTrees.has(pid)),
+      owned.map((proc) => proc.pid).filter((pid) => !inTrees.has(pid)),
     );
     const detached = processSetTree(rows, detachedPids).map(toWire);
     const all = [
@@ -407,6 +420,17 @@ export class RunProcessesService {
       trees,
       detached,
       monitors,
+      onArchive:
+        attributed === null
+          ? 'unread'
+          : capSelection(owned).overCap === null
+            ? 'ended'
+            : 'kept',
+      places: fresh
+        ? [...(await this.readPlaces(all.map((proc) => proc.pid)))].map(
+            ([pid, place]) => ({ pid, ...place }),
+          )
+        : [],
       processes: all.length,
       cpuPercent: roundCpu(all.reduce((sum, proc) => sum + proc.cpuPercent, 0)),
       rssBytes: all.reduce((sum, proc) => sum + proc.rssBytes, 0),
@@ -482,6 +506,8 @@ function emptyReading(
     trees: [],
     detached: [],
     monitors: [],
+    onArchive: 'unread',
+    places: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,

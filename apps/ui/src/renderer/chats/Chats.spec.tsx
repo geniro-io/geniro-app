@@ -17,6 +17,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_VOICE_INPUT,
   type GeniroApi,
+  type GitChanges,
   type GitInfo,
   HISTORY_PAGE_SIZES,
   IPC,
@@ -55,6 +56,7 @@ import type {
   CommandCenterCard,
   ItemDto as ChatItem,
   ItemKind,
+  LocalImageSize,
   NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
@@ -168,6 +170,7 @@ const api = vi.hoisted(() => ({
   readChatAttachment: vi.fn(),
   listCallMessages: vi.fn(),
   readLocalImage: vi.fn(),
+  readLocalImageSizes: vi.fn(),
   sendChatMessage: vi.fn(),
   answerWithImages: vi.fn(),
   sendCardVerdict: vi.fn(),
@@ -1413,6 +1416,7 @@ const retractNotification = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
   forgetReadingPlaces();
+  api.readLocalImageSizes.mockResolvedValue({ images: [] });
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   // jsdom lays nothing out: every transcript stands in sight unless a test covers it.
   document.elementFromPoint = () =>
@@ -1904,6 +1908,10 @@ async function pickScope(
     await clickEl(listButton(container));
   }
 }
+
+/** Main's answer for a thread whose own folder holds `result`. */
+const holding = (result: GitChanges) =>
+  vi.fn(async () => [{ folder: '/proj', result }]);
 
 describe('Chats transcript — no sideways scroll', () => {
   it('states overflow-x-hidden rather than inheriting a horizontal scroller', async () => {
@@ -7226,7 +7234,7 @@ describe('Chats — the changes chip', () => {
         ],
       },
     ]);
-    const getChangesSince = vi.fn(async () => ({
+    const getThreadChanges = holding({
       changes: [
         {
           path: 'mine.ts',
@@ -7243,8 +7251,8 @@ describe('Chats — the changes chip', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
-    window.geniro.getChangesSince = getChangesSince;
+    });
+    window.geniro.getThreadChanges = getThreadChanges;
     window.geniro.getPullRequestsByRef = vi.fn(
       async (refs: PullRequestRef[]): Promise<PullRequestRefResult[]> =>
         refs.map((ref) => ({
@@ -7274,14 +7282,18 @@ describe('Chats — the changes chip', () => {
       await Promise.resolve();
     });
 
-    expect(getChangesSince).toHaveBeenLastCalledWith('/proj', startSha, false, [
-      {
-        repository: 'acme/platform',
-        headRefName: 'feature/top',
-        headRefOid: undefined,
-        baseRefName: 'feature/stack',
-      },
-    ]);
+    expect(getThreadChanges).toHaveBeenLastCalledWith({
+      runId: 'r1',
+      pullRequests: [
+        {
+          repository: 'acme/platform',
+          headRefName: 'feature/top',
+          headRefOid: undefined,
+          baseRefName: 'feature/stack',
+          state: 'open',
+        },
+      ],
+    });
     expect(
       container.querySelector('[data-slot="folder-changes-chip"]')?.textContent,
     ).toContain('1+ file');
@@ -7338,7 +7350,7 @@ describe('Chats — the changes chip', () => {
         ...run,
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => goneFolder);
+    window.geniro.getThreadChanges = holding(goneFolder);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7357,7 +7369,10 @@ describe('Chats — the changes chip', () => {
     async (_when, run) => {
       window.geniro.getPullRequestsByRef = vi.fn(
         async (refs: PullRequestRef[]) =>
-          refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+          refs.map((ref) => ({
+            ref,
+            pullRequest: { ...mergedInfo, state: 'open' as const },
+          })),
       );
       const getPullRequestChanges = vi.fn(
         async (refs: readonly PullRequestRef[]) =>
@@ -7409,6 +7424,58 @@ describe('Chats — the changes chip', () => {
     },
   );
 
+  it('names a merged pull request on the chip of a thread with nothing else, and reads its files only once it is asked for', async () => {
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn();
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    });
+    window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+    );
+    const getPullRequestChanges = vi.fn(
+      async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [
+            {
+              path: 'src/from-the-host.ts',
+              status: 'modified' as const,
+              oldPath: null,
+              diff: '@@ -1 +1 @@\n-const a = 1;\n+const a = 2;',
+              added: 1,
+              removed: 1,
+            },
+          ],
+          truncated: false,
+          unavailableReason: null,
+        })),
+    );
+    window.geniro.getPullRequestChanges = getPullRequestChanges;
+
+    const container = await openMergedThread();
+
+    expect(chipOf(container)?.textContent).toBe('ChangesMerged · 1');
+    await act(async () => {
+      chipOf(container)?.click();
+    });
+    const screen = document.querySelector('[role="dialog"]');
+    expect(screen?.textContent).toContain(
+      'Nothing changed outside the merged pull requests.',
+    );
+    expect(getPullRequestChanges).not.toHaveBeenCalled();
+
+    await clickEl(
+      screen!.querySelector('[data-slot="settled-pull-requests"]')!,
+    );
+
+    expect(getPullRequestChanges).toHaveBeenCalledWith([
+      expect.objectContaining({ number: 87 }),
+    ]);
+    expect(screen?.textContent).toContain('from-the-host.ts');
+    expect(screen?.textContent).toContain('Gone worktree');
+  });
+
   it('keeps the chip without figures when the host cannot answer, and says why on it and on the screen', async () => {
     const access = {
       reason: 'signed-out' as const,
@@ -7455,7 +7522,10 @@ describe('Chats — the changes chip', () => {
 
   it('reads from the host only the pull request no folder holds, and adds the folder’s own changes beside it', async () => {
     window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
-      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+      refs.map((ref) => ({
+        ref,
+        pullRequest: { ...mergedInfo, state: 'open' as const },
+      })),
     );
     const getPullRequestChanges = vi.fn(async () => []);
     window.geniro.getPullRequestChanges = getPullRequestChanges;
@@ -7481,7 +7551,7 @@ describe('Chats — the changes chip', () => {
         pullRequests: [mergedRow],
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => local);
+    window.geniro.getThreadChanges = holding(local);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7523,7 +7593,7 @@ describe('Chats — the changes chip', () => {
         pullRequests: [mergedRow],
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: null,
       pullRequest: { repository: 'acme/platform', headRefName: 'feature/top' },
@@ -7537,7 +7607,7 @@ describe('Chats — the changes chip', () => {
           removed: 1,
         },
       ],
-    }));
+    });
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7579,7 +7649,7 @@ describe('Chats — the changes chip', () => {
             : [],
         ),
     );
-    window.geniro.getChangesSince = vi.fn(async () => goneFolder);
+    window.geniro.getThreadChanges = holding(goneFolder);
     window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
       refs.map((ref) => ({
         ref,
@@ -7603,10 +7673,10 @@ describe('Chats — the changes chip', () => {
 
   it('draws no chip for a thread with no pull request and no changes, and no Changes row in its Details', async () => {
     window.geniro.getPullRequestsByRef = vi.fn(async () => []);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: null,
-    }));
+    });
 
     const container = await openMergedThread({
       cwd: '/proj',
@@ -7637,12 +7707,15 @@ describe('Chats — the changes chip', () => {
             : [],
         ),
     );
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: 'Not a git repository.',
-    }));
+    });
     const getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
-      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+      refs.map((ref) => ({
+        ref,
+        pullRequest: { ...mergedInfo, state: 'open' as const },
+      })),
     );
     window.geniro.getPullRequestsByRef = getPullRequestsByRef;
     const { client } = makeClient();
@@ -9090,7 +9163,26 @@ describe('Chats — what the transcript says the agent is doing', () => {
     answer(emptyRunState());
   });
 
-  it('reads the pictures of a thread’s newest messages before its first frame, and draws each at its own size', async () => {
+  const sizesOf = (
+    images: Partial<LocalImageSize>[],
+  ): { images: LocalImageSize[] } => ({
+    images: images.map((image) => ({
+      path: '/tmp/shot.png',
+      width: null,
+      height: null,
+      refusal: null,
+      ...image,
+    })),
+  });
+
+  it('knows the size of a thread’s pictures before its first frame, and draws the text without waiting for the pictures', async () => {
+    let sizes: (answer: { images: LocalImageSize[] }) => void = () => undefined;
+    api.readLocalImageSizes.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          sizes = resolve;
+        }),
+    );
     let answer: (image: { mediaType: string; data: string }) => void = () =>
       undefined;
     api.readLocalImage.mockImplementation(
@@ -9110,21 +9202,31 @@ describe('Chats — what the transcript says the agent is doing', () => {
     expect(
       container.querySelector('[data-slot="thread-loading"]'),
     ).not.toBeNull();
+    expect(api.readLocalImage).not.toHaveBeenCalled();
 
-    await act(async () => {
-      answer({
-        mediaType: 'image/png',
-        data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=',
-      });
-    });
+    await act(async () => sizes(sizesOf([{ width: 300, height: 200 }])));
 
     expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
-    const image = container.querySelector<HTMLImageElement>(
-      'img[data-slot="markdown-image"]',
-    );
-    expect(image?.getAttribute('width')).toBe('300');
-    expect(image?.getAttribute('height')).toBe('200');
-    expect(image?.closest('[data-slot="picture-frame"]')).toBeNull();
+    expect(container.textContent).toContain('Here it is:');
+    const image = (): HTMLImageElement =>
+      container.querySelector('img[data-slot="markdown-image"]')!;
+    const box = (): (string | null)[] => [
+      image().className,
+      image().getAttribute('width'),
+      image().getAttribute('height'),
+    ];
+    const waiting = box();
+    expect(waiting.slice(1)).toEqual(['300', '200']);
+    expect(
+      container.querySelector('[data-slot="picture-place"]'),
+    ).not.toBeNull();
+
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=';
+    await act(async () => answer({ mediaType: 'image/png', data }));
+
+    expect(container.querySelector('[data-slot="picture-place"]')).toBeNull();
+    expect(image().src).toBe(`data:image/png;base64,${data}`);
+    expect(box()).toEqual(waiting);
     expect(api.readLocalImage).toHaveBeenCalledTimes(1);
   });
 
@@ -9136,7 +9238,7 @@ describe('Chats — what the transcript says the agent is doing', () => {
     const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
     api.listChats.mockResolvedValue([run1, run2]);
     const asked = msg(1, 'user', 'show me');
-    const shown = msg(2, 'assistant', 'Here: ![shot](/tmp/shot.png)');
+    const shown = msg(2, 'assistant', 'Here: ![shot](/tmp/landed.png)');
     api.listRunItems.mockResolvedValue([asked]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
@@ -9156,14 +9258,14 @@ describe('Chats — what the transcript says the agent is doing', () => {
   });
 
   it('says in one line which pictures of an opened thread are gone, and offers Retry for one the daemon did not answer', async () => {
-    api.readLocalImage.mockImplementation(({ path }: { path: string }) =>
-      Promise.reject(
-        new Error(
-          path === '/tmp/gone.png'
-            ? 'daemon GET /v1/chats/r1/image failed (404): {"code":"IMAGE_NOT_FOUND"}'
-            : 'daemon GET /v1/chats/r1/image failed: network',
-        ),
-      ),
+    api.readLocalImageSizes.mockResolvedValue(
+      sizesOf([
+        { path: '/tmp/gone.png', refusal: 'IMAGE_NOT_FOUND' },
+        { path: '/tmp/later.png', width: 300, height: 200 },
+      ]),
+    );
+    api.readLocalImage.mockRejectedValue(
+      new Error('daemon GET /v1/chats/r1/image failed: network'),
     );
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'show me'),
@@ -9181,8 +9283,8 @@ describe('Chats — what the transcript says the agent is doing', () => {
     expect(later?.querySelector('button')).not.toBeNull();
   });
 
-  it('opens a busy thread once its pictures had their time, however many rows land meanwhile', async () => {
-    api.readLocalImage.mockImplementation(() => new Promise(() => {}));
+  it('opens a busy thread once its pictures’ sizes had their time, however many rows land meanwhile', async () => {
+    api.readLocalImageSizes.mockImplementation(() => new Promise(() => {}));
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'show me'),
       msg(2, 'assistant', 'Here it is: ![shot](/tmp/shot.png)'),
@@ -33375,7 +33477,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
   it('opens the review screen from the Changes row of a phone’s Details', async () => {
     stubNarrowMatchMedia(true);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       changes: [
         {
           path: 'src/a.ts',
@@ -33392,7 +33494,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
+    });
     api.listChats.mockResolvedValue([
       { ...run1, cwd: '/proj', startSha: 'e'.repeat(40) },
     ]);
@@ -33412,7 +33514,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
   it('closes the review screen when another screen is chosen, so it never stands over that screen', async () => {
     stubNarrowMatchMedia(true);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       changes: [
         {
           path: 'src/a.ts',
@@ -33429,7 +33531,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
+    });
     api.listChats.mockResolvedValue([
       { ...run1, cwd: '/proj', startSha: 'e'.repeat(40) },
     ]);

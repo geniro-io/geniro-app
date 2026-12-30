@@ -6,6 +6,10 @@ export const TOUCH_REACH_CLASS =
 export const PHONE_TOUCH_REACH_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:min-w-touch max-sm:after:-translate-1/2';
 
+/** On a phone a control filling a row whose neighbours are presses of their own, such as a diff line's +: the box is 44px wide, grows back over the row's start and never leaves the control's height or passes its end. */
+export const PHONE_TOUCH_REACH_LINE_CLASS =
+  'relative max-sm:after:absolute max-sm:after:inset-y-0 max-sm:after:right-0 max-sm:after:w-touch';
+
 /** From `sm` up an invisible 24px box stretches a 16px control's press target, so the drawn control keeps its size. */
 export const DESKTOP_REACH_CLASS =
   'relative sm:after:absolute sm:after:inset-x-0 sm:after:-inset-y-[4px]';

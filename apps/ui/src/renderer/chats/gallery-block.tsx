@@ -13,7 +13,9 @@ import {
 } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
 import { UnreadPictureFace } from '../components/unread-picture';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useReadAgain } from '../components/use-retried-read';
+import { useSeen } from '../components/use-seen';
 import type { GallerySpec } from './gallery-payload';
 import { LocalImageLoaderContext, refusalFor } from './local-image-loader';
 import { useThreadFlag } from './thread-ui-memory';
@@ -47,7 +49,8 @@ type GalleryTile =
  */
 
 /**
- * Loading is SEQUENTIAL, and only while the card is open.
+ * Loading is SEQUENTIAL, only while the card is open, and only of the pictures
+ * something has `want`ed: a tile near the screen, or the open viewer.
  *
  * Each picture arrives as a `data:` URL and is held for as long as the card is
  * mounted, because the full-screen viewer needs the same bytes the tile shows —
@@ -64,6 +67,7 @@ function useGalleryImages(
   tiles: Map<string, GalleryTile>;
   loaderMissing: boolean;
   retry: () => void;
+  want: (path: string) => void;
 } {
   const load = useContext(LocalImageLoaderContext);
   const [resolved, setResolved] = useState<Map<string, GalleryTile>>(new Map());
@@ -83,6 +87,12 @@ function useGalleryImages(
   // stretch, when the effect re-runs while the card is still on screen.
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
+  const wantedRef = useRef(new Set<string>());
+  const walkOnRef = useRef<() => void>(() => undefined);
+  const want = useLatestCallback((path: string): void => {
+    wantedRef.current.add(path);
+    walkOnRef.current();
+  }, []);
   const { attempt, retry } = useReadAgain(
     enabled &&
       load !== null &&
@@ -100,6 +110,7 @@ function useGalleryImages(
       // keeping 24 of them is memory nobody can see being spent. The cost is
       // that reopening reads them again, which is the trade this makes.
       setResolved((prev) => (prev.size === 0 ? prev : new Map()));
+      wantedRef.current.clear();
       return;
     }
     if (load === null) {
@@ -131,17 +142,22 @@ function useGalleryImages(
           )
         : prev,
     );
-    void (async () => {
-      for (const path of pathsRef.current) {
-        if (!live) {
-          return;
-        }
+    let walking = false;
+    const walk = async (): Promise<void> => {
+      if (walking) {
+        return;
+      }
+      walking = true;
+      while (live) {
         // Anything already read in THIS open stretch is skipped — an effect
         // re-run while the card is still open must not re-read what it already
         // has. A reopen is a different matter: the map was released, so nothing
-        // is skipped and the set is read again.
-        if (attempted.has(path)) {
-          continue;
+        // is skipped and what is wanted is read again.
+        const path = pathsRef.current.find(
+          (each) => wantedRef.current.has(each) && !attempted.has(each),
+        );
+        if (path === undefined) {
+          break;
         }
         attempted.add(path);
         // The FIRST door, the same one a markdown image passes through — the
@@ -174,13 +190,38 @@ function useGalleryImages(
           }
         }
       }
-    })();
+      walking = false;
+    };
+    walkOnRef.current = () => void walk();
+    void walk();
     return () => {
       live = false;
     };
   }, [key, enabled, load, attempt]);
 
-  return { tiles: resolved, loaderMissing: load === null, retry };
+  return { tiles: resolved, loaderMissing: load === null, retry, want };
+}
+
+/** One card of the strip, which says once that it has come near the screen. */
+function StripItem({
+  onNear,
+  children,
+}: {
+  onNear: () => void;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const { ref, seen } = useSeen<HTMLLIElement>(true, true);
+  const near = useLatestCallback(onNear, []);
+  useEffect(() => {
+    if (seen) {
+      near();
+    }
+  }, [seen, near]);
+  return (
+    <li ref={ref} className="m-0 w-[156px] shrink-0 snap-start">
+      {children}
+    </li>
+  );
 }
 
 /**
@@ -247,6 +288,7 @@ export function GalleryCard({
     tiles: resolved,
     loaderMissing,
     retry,
+    want,
   } = useGalleryImages(paths, open);
   const stripRef = useRef<HTMLUListElement>(null);
   const scroll = useStripScroll(stripRef, open);
@@ -258,20 +300,37 @@ export function GalleryCard({
   const activeTile = active === null ? undefined : resolved.get(active.path);
   const activeUrl = activeTile?.kind === 'ready' ? activeTile.url : null;
 
-  // Which pictures can actually be SHOWN — the viewer is only rendered while it
-  // holds a drawable image, so stepping onto one that failed or has not arrived
-  // yet would drop the dialog out from under the reader with nothing said.
-  // Navigation therefore walks this list rather than the raw index, skipping a
-  // dead tile exactly as the strip refuses to open one. The list grows as the
-  // sequential walk lands, so a neighbour that is merely slow becomes reachable
-  // rather than staying skipped.
-  const viewable = gallery.images.flatMap((image, index) =>
-    resolved.get(image.path)?.kind === 'ready' ? [index] : [],
+  // The viewer is only rendered while it holds a drawable image, so a step goes
+  // to the nearest picture that can be shown, over one that could not be read
+  // exactly as the strip refuses to open it. That neighbour is read as soon as
+  // the viewer stands beside it; until it is there the arrow waits, disabled.
+  const neighbour = (step: 1 | -1): number | undefined => {
+    if (viewing === null) {
+      return undefined;
+    }
+    for (let at = viewing + step; at >= 0 && at < count; at += step) {
+      const kind = resolved.get(paths[at]!)?.kind;
+      if (kind !== 'failed' && kind !== 'refused') {
+        return at;
+      }
+    }
+    return undefined;
+  };
+  const beside = [neighbour(-1), neighbour(1)];
+  const [prevIndex, nextIndex] = beside.map((at) =>
+    at !== undefined && resolved.get(paths[at]!)?.kind === 'ready'
+      ? at
+      : undefined,
   );
-  const place = viewing === null ? -1 : viewable.indexOf(viewing);
-  const prevIndex = place > 0 ? viewable[place - 1] : undefined;
-  const nextIndex =
-    place >= 0 && place < viewable.length - 1 ? viewable[place + 1] : undefined;
+  const besidePaths = beside
+    .flatMap((at) => (at === undefined ? [] : [paths[at]!]))
+    .join('\n');
+  useEffect(() => {
+    besidePaths
+      .split('\n')
+      .filter((path) => path !== '')
+      .forEach(want);
+  }, [besidePaths, want]);
 
   return (
     <TranscriptCard
@@ -308,9 +367,9 @@ export function GalleryCard({
               const failed = tile?.kind === 'failed' ? tile : null;
               const unread = failed !== null || tile?.kind === 'refused';
               return (
-                <li
+                <StripItem
                   key={`${image.path}-${index}`}
-                  className="m-0 w-[156px] shrink-0 snap-start">
+                  onNear={() => want(image.path)}>
                   <figure
                     data-slot="gallery-item"
                     className="m-0 flex flex-col">
@@ -400,7 +459,7 @@ export function GalleryCard({
                       </figcaption>
                     )}
                   </figure>
-                </li>
+                </StripItem>
               );
             })}
           </ul>

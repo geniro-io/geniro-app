@@ -241,6 +241,21 @@ describe('createDaemonApis', () => {
     );
   });
 
+  it('reads rows in one request, pictures in them or not: only a page about to be drawn asks for their sizes', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          items: [{ kind: 'message', payload: { text: '![a](/tmp/a.png)' } }],
+          anchors: [],
+        }),
+    });
+
+    await createDaemonApis(handle).chats.listRunItems({ runId: 'r1' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('throws the uniform error shape with the response detail', async () => {
     stubFetch({
       ok: false,

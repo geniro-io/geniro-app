@@ -5,7 +5,6 @@ import {
   buildChangesTree,
   type ChangeTreeNode,
   inTreeOrder,
-  summarizeChanges,
 } from './changes-tree';
 
 const change = (
@@ -108,35 +107,6 @@ describe('buildChangesTree', () => {
       'a.ts',
       'z.ts',
     ]);
-  });
-});
-
-describe('summarizeChanges', () => {
-  it('agrees with the tree’s own roll-up, which is the point of it', () => {
-    // The header chip states these figures and the tree states them again on
-    // its root row, inches apart, about one read. Two arithmetics is how they
-    // would come to disagree, so this pins that they do not.
-    const changes = [
-      change('apps/a/one.ts', 10, 2),
-      change('apps/b/two.ts', 5, 3),
-    ];
-    const apps = dirAt(buildChangesTree(changes), 'apps');
-    expect(summarizeChanges(changes)).toEqual({
-      files: apps.files,
-      added: apps.added,
-      removed: apps.removed,
-    });
-  });
-
-  it('totals what WAS measured, and answers null only when nothing was', () => {
-    expect(
-      summarizeChanges([change('a.ts', 7, 1), change('b.png', null, null)]),
-    ).toEqual({ files: 2, added: 7, removed: 1 });
-    expect(summarizeChanges([change('b.png', null, null)])).toEqual({
-      files: 1,
-      added: null,
-      removed: null,
-    });
   });
 });
 

@@ -10,7 +10,8 @@ import {
   runGit,
   withFakeGit,
 } from './__tests__/git-changes-repo';
-import { countDiffLines, readChangesTotals } from './git-changes';
+import { readChangesTotals } from './git-changes';
+import { countDiffLines } from './git-patch';
 
 vi.setConfig({ testTimeout: 30_000 });
 

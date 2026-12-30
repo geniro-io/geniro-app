@@ -3666,9 +3666,10 @@ describe('App — a task’s own address', () => {
       await flush();
       expect(onScreen()).toBe('Task: Delta #/tasks/p1/t4');
 
+      // The menu left an entry of its own: the app steps back once more, over it.
       await back();
-      // The Back that pops the closed menu's entry goes one step further by itself.
       await waitUntil(() => onScreen() === INITIATIVE);
+      expect(onScreen()).toBe(INITIATIVE);
     });
 
     it('leaves the initiative it opened on Initiatives after a chain of links', async () => {
@@ -5853,10 +5854,10 @@ describe('App — the menu bar’s Claude Code commands', () => {
           onClose={() => setOpen(false)}
           folder="/work/shop"
           startSha={null}
-          baseSha={null}
           threadId="run-1"
           plan={plan}
           truncated={false}
+          unreadFolders={[]}
           unavailableReason={null}
           error={null}
           loading={false}

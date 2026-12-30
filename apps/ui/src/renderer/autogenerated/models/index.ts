@@ -14665,6 +14665,50 @@ export interface LocalImageDto {
 /**
  * 
  * @export
+ * @interface LocalImageSize
+ */
+export interface LocalImageSize {
+    /**
+     * the reference exactly as the agent wrote it
+     * @type {string}
+     * @memberof LocalImageSize
+     */
+    path: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalImageSize
+     */
+    width: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalImageSize
+     */
+    height: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalImageSize
+     */
+    refusal: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface LocalImageSizesDto
+ */
+export interface LocalImageSizesDto {
+    /**
+     * 
+     * @type {Array<LocalImageSize>}
+     * @memberof LocalImageSizesDto
+     */
+    images: Array<LocalImageSize>;
+}
+/**
+ * 
+ * @export
  * @interface LoginCodeBodyDto
  */
 export interface LoginCodeBodyDto {
@@ -22448,6 +22492,19 @@ export interface QueuedTask {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface ReadLocalImageSizesDto
+ */
+export interface ReadLocalImageSizesDto {
+    /**
+     * image references as the agent wrote them
+     * @type {Array<string>}
+     * @memberof ReadLocalImageSizesDto
+     */
+    paths: Array<string>;
+}
 /**
  * 
  * @export

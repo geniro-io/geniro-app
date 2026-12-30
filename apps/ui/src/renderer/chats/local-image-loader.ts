@@ -42,19 +42,19 @@ export const LocalImageLoaderContext = createContext<LocalImageLoader | null>(
 
 /** What the open run already knows of a picture. */
 export interface KnownImage {
-  /** Its `data:` URL, or null when the daemon refused the file. */
+  /** Its `data:` URL, or null while its bytes were not read. */
   url: string | null;
   /** Why the daemon refused it, said beside its path. */
   refusal: string | null;
-  /** Read only after the thread was drawn, so it keeps the preview frame it was first drawn in. */
-  framed: boolean;
+  /** Its pixel size, or null when it came only with the bytes, after the picture was drawn in the preview frame. */
+  size: { width: number; height: number } | null;
 }
 
 /**
- * The pictures the open run has read, by the path the agent wrote. One read
- * before the thread's first frame is drawn at its own size from the start;
- * any other keeps the preview frame, drawn again or not, until the thread is
- * opened anew. Null outside a provider.
+ * What the open run knows of its pictures, by the path the agent wrote. One
+ * whose size came with its row (`picture-sizes.ts`) is drawn at that size from
+ * the start, its bytes read or not; any other keeps the preview frame, drawn
+ * again or not, until the thread is opened anew. Null outside a provider.
  */
 export const KnownImageContext = createContext<
   ((path: string) => KnownImage | null) | null

@@ -87,7 +87,7 @@ function tilesOf(
           chats whose replies reported it
           {activity.threadsWithWorkedTime === 0
             ? ''
-            : ` (${plural(activity.threadsWithWorkedTime, 'chat', 'chats', formatCount)})`}
+            : ` (${plural(activity.threadsWithWorkedTime, 'chat', 'chats')})`}
           ; time spent waiting on you is left out, and an agent app that reports
           no timing is not counted.
         </p>

@@ -39,12 +39,11 @@ export function useTeamOutline({
     savedAgents,
     teamMemories,
     memoryQuery,
-    teamStats,
     teamFigures,
   } = teamFacts;
   const { problems, members } = savingParts;
   const { addAgent } = editParts;
-  const { stages, handlerKnown } = issueParts;
+  const { handlerKnown } = issueParts;
 
   const toFix = (count: number): React.ReactNode => (
     <span className="text-destructive">{`${count} to fix`}</span>
@@ -140,14 +139,6 @@ export function useTeamOutline({
       const member = stageMembers(open).find(({ id }) => id === memberId);
       return member ?? null;
     };
-  const stageTitleOf = (stageId: string): string =>
-    stages.find((stage) => stage.id === stageId)?.title ?? stageId;
-  const statsReading = {
-    stats: teamStats.data,
-    loading: teamStats.loading,
-    error: teamStats.error,
-    onRetry: teamStats.reload,
-  };
 
   const leadName =
     handlerKnown === null
@@ -172,9 +163,7 @@ export function useTeamOutline({
     instructionWords,
     notesWords,
     home,
-    statsReading,
     memberOfTeam,
-    stageTitleOf,
   };
 }
 

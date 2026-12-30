@@ -277,6 +277,8 @@ export interface BoardApi {
    * `error`, over the cards already drawn.
    */
   tasksError: string | null;
+  /** Why the last read of the cards failed, also over cards read before; null once one answers. */
+  readError: string | null;
   /** Every project's cards, each project's in its manual order; empty until the first answer. */
   tasks: TaskDto[];
   /**
@@ -401,6 +403,7 @@ export function useBoard(
   const [heldCards, setHeldCards] = useState<TaskDto[] | null>(null);
   const [reading, setReading] = useState(false);
   const [tasksError, setTasksError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const tasks = heldCards ?? NO_TASKS;
   const queues = useProjectQueues(
     apis,
@@ -538,6 +541,7 @@ export function useBoard(
     if (!apis) {
       setHeldCards(null);
       setTasksError(null);
+      setReadError(null);
       setReading(false);
       return;
     }
@@ -559,6 +563,7 @@ export function useBoard(
           return;
         }
         setTasksError(null);
+        setReadError(null);
         settleFailure(['board'], null);
         setHeldCards(
           rows.map((row) => withEditsInFlight(row, editsInFlight.current)),
@@ -569,6 +574,7 @@ export function useBoard(
           return;
         }
         setReading(false);
+        setReadError(describeDaemonError(err));
         if (answeredBoard.current === null) {
           setTasksError(describeDaemonError(err));
         } else {
@@ -1290,6 +1296,7 @@ export function useBoard(
     projectsLoaded,
     projectsError,
     tasksError,
+    readError,
     tasks,
     queues,
     loading:

@@ -75,11 +75,6 @@ export const LongMessages: Story = {
   decorators: [withRead(() => Promise.resolve(LONG_MESSAGES))],
 };
 
-export const Folded: Story = {
-  args: { folded: true },
-  decorators: [withRead(() => Promise.resolve(MESSAGES))],
-};
-
 export const NothingBeforeQuestion: Story = {
   decorators: [withRead(() => Promise.resolve([]))],
 };

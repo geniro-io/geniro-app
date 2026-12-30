@@ -2622,6 +2622,61 @@ describe("a question the thread asked, on the thread's own card", () => {
     ]);
     expect(el.querySelector('iframe')).toBeNull();
   });
+
+  it('holds its page in one block with the answer, and is a plain line without one or skipped', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.resolve([PLAN]),
+    });
+    const draw = async (
+      pages: number,
+      verdict = true,
+    ): Promise<HTMLElement> => {
+      const el = render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ApprovalCard
+            toolName="ask_user_question"
+            input={{ questions: QUESTIONS }}
+            questions={QUESTIONS}
+            verdict={verdict}
+            answer={verdict ? 'Yes' : null}
+            onRespond={vi.fn()}
+            runId="thread-1"
+            attached={{
+              attachments: [
+                {
+                  kind: 'artifact' as const,
+                  artifactId: 'plan',
+                  title: 'Plan',
+                  version: 1,
+                },
+              ].slice(0, pages),
+            }}
+          />
+        </ThreadContextReaderContext.Provider>,
+      );
+      await flush();
+      return el.querySelector<HTMLElement>('[data-slot="question-card"]')!;
+    };
+
+    const withPage = await draw(1);
+    expect(
+      withPage.querySelectorAll('[data-slot="question-attachment"]'),
+    ).toHaveLength(1);
+    expect(withPage.className).not.toContain('bg-transparent');
+
+    expect((await draw(0)).className).toContain('bg-transparent');
+
+    const skipped = await draw(1, false);
+    expect(skipped.className).toContain('bg-transparent');
+    expect(
+      skipped.querySelector('[data-slot="question-attachment"]'),
+    ).toBeNull();
+    pressFold(skipped);
+    await flush();
+    expect(
+      skipped.querySelectorAll('[data-slot="question-attachment"]'),
+    ).toHaveLength(1);
+  });
 });
 
 describe('ApprovalCard in the gallery layout', () => {

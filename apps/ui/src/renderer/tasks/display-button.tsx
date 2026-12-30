@@ -2,9 +2,11 @@ import {
   ArrowDownWideNarrow,
   Group,
   NotebookPen,
+  PictureInPicture2,
   Rows3,
   SquareKanban,
 } from 'lucide-react';
+import { useId } from 'react';
 
 import {
   DisplayPanelButton,
@@ -13,6 +15,7 @@ import {
 } from '../components/display-panel';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import {
   type BoardDisplay,
@@ -26,7 +29,12 @@ import {
   orderingsOf,
   PROPERTIES,
 } from './board-display';
-import { PanelGroup, PanelRow, PanelRows } from './board-panel';
+import {
+  PanelControlRow,
+  PanelGroup,
+  PanelRow,
+  PanelRows,
+} from './board-panel';
 
 export interface DisplayButtonProps {
   display: BoardDisplay;
@@ -35,6 +43,9 @@ export interface DisplayButtonProps {
   listOnly: boolean;
   /** Every project is listed: no order by hand. */
   allProjects?: boolean;
+  /** A task opens in a popup instead of as a page. */
+  popup: boolean;
+  onPopup: (popup: boolean) => void;
   onOpenInstructions: () => void;
 }
 
@@ -52,9 +63,12 @@ function DisplayPanel({
   onDisplay,
   listOnly,
   allProjects = false,
+  popup,
+  onPopup,
   onOpenInstructions,
   onClose,
 }: DisplayButtonProps & { onClose: () => void }): React.JSX.Element {
+  const popupSwitch = useId();
   const { page, open, back, rootRef } = usePanelPages<
     'grouping' | 'ordering'
   >();
@@ -152,7 +166,7 @@ function DisplayPanel({
                       })
                     }
                     className={cn(
-                      'h-[26px] cursor-pointer rounded-full px-[10px] text-[12.5px] ring-1 transition-colors duration-fast ring-inset focus-outline max-sm:h-touch max-sm:px-[13px] max-sm:text-[15px]',
+                      'h-[26px] cursor-pointer rounded-full px-[10px] text-[12.5px] ring-1 transition-colors duration-fast ring-inset focus-outline max-sm:h-touch max-sm:min-w-touch max-sm:px-[13px] max-sm:text-[15px]',
                       on
                         ? 'bg-secondary text-foreground ring-transparent'
                         : 'text-hint ring-border is-hover:text-foreground',
@@ -164,6 +178,18 @@ function DisplayPanel({
           </div>
         </PanelGroup>
         <PanelGroup>
+          {listOnly ? null : (
+            <PanelControlRow
+              icon={<PictureInPicture2 />}
+              label="Open in a popup"
+              htmlFor={popupSwitch}>
+              <Switch
+                id={popupSwitch}
+                checked={popup}
+                onCheckedChange={onPopup}
+              />
+            </PanelControlRow>
+          )}
           <PanelRow
             icon={<NotebookPen />}
             label="Task instructions…"

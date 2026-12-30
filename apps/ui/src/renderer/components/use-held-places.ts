@@ -13,6 +13,7 @@ interface Held<Place> {
 /**
  * Keeps a list's rows where the user reads and presses them: a state that
  * lands meanwhile moves neither the row under a mouse nor one that was pressed.
+ * `hold` is for a row the user switched, on it or away from it.
  * `places` says where each row belongs now, by the id in its
  * `data-server-id`; another `view` (a filter, a search) is drawn afresh.
  */
@@ -21,6 +22,7 @@ export function useHeldPlaces<Place>(
   view: string,
 ): {
   placeOf: (id: string) => Place | undefined;
+  hold: (id: string) => void;
   list: Pick<
     React.ComponentProps<'div'>,
     'onPointerEnter' | 'onPointerLeave' | 'onClickCapture'
@@ -47,8 +49,15 @@ export function useHeldPlaces<Place>(
     held.pressed.get(id) ??
     held.hovered?.get(id) ??
     places.get(id);
+  const keep = (kind: 'pressed' | 'switched', id: string): void => {
+    const place = placeOf(id);
+    if (place !== undefined) {
+      setHeld((was) => ({ ...was, [kind]: new Map(was[kind]).set(id, place) }));
+    }
+  };
   return {
     placeOf,
+    hold: (id) => keep('switched', id),
     list: {
       onPointerEnter: (event) => {
         if (event.pointerType === 'mouse') {
@@ -65,16 +74,9 @@ export function useHeldPlaces<Place>(
         const target = event.target instanceof Element ? event.target : null;
         const id =
           target?.closest<HTMLElement>('[data-server-id]')?.dataset.serverId;
-        const place = id === undefined ? undefined : placeOf(id);
-        if (id === undefined || place === undefined) {
-          return;
+        if (id !== undefined) {
+          keep('pressed', id);
         }
-        const kind =
-          target?.closest('[role="switch"]') === null ? 'pressed' : 'switched';
-        setHeld((was) => ({
-          ...was,
-          [kind]: new Map(was[kind]).set(id, place),
-        }));
       },
     },
   };

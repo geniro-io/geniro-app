@@ -21,7 +21,9 @@ vi.mock('electron', () => ({
 }));
 
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
+import { codeFolderOf } from './code-store';
 import { placeSchema } from './code-wire';
+import { localFilesOf, localFilesSchema } from './local-files';
 
 /** Dozens of git processes on both sides. */
 const TIMEOUT_MS = 30_000;
@@ -275,6 +277,77 @@ describe(
 
       expect(read(cwd, 'apps/[id] copy/.env')).toBe('KEY=2');
       expect(git(cwd, 'diff', '--cached', '--name-only')).toBe('made.txt');
+    });
+
+    it('finds them in a folder git ignores whole and in one without git, and says which are too large', async () => {
+      two.clone();
+      two.write('.gitignore', 'config/\nnode_modules/\n');
+      two.commit('ignore');
+      two.write('config/deep/.env.local', 'KEY=1');
+      two.write('config/other.txt', 'other');
+      two.write('node_modules/x/.env', 'KEY=2');
+      two.write('.env', '');
+      truncateSync(join(two.mac, '.env'), 21 * 1024 * 1024);
+      const notes = join(two.root, 'notes');
+      two.write('apps/api/.env.local', 'KEY=3', notes);
+      two.write('node_modules/x/.env', 'KEY=4', notes);
+      two.mayTake = true;
+
+      expect(await localFilesOf(await codeFolderOf(two.mac))).toEqual({
+        files: ['config/deep/.env.local'],
+        over: ['.env'],
+      });
+      const placed = await two.send();
+      expect(placed.left).toEqual(['.env']);
+      expect(read(placed.cwd, 'config/deep/.env.local')).toBe('KEY=1');
+      const other = await two.send({ folder: notes, runId: OTHER_RUN });
+      expect(read(other.cwd, 'apps/api/.env.local')).toBe('KEY=3');
+      expect(other.settings).toEqual(['apps/api/.env.local']);
+    });
+
+    it('is refused by the server when more settings files come than may', () => {
+      const file = { mode: 0o600, data: 'A'.repeat(16 * 1024 * 1024) };
+
+      expect(
+        localFilesSchema.safeParse([{ ...file, path: '.env' }]).success,
+      ).toBe(true);
+      expect(
+        localFilesSchema.safeParse([
+          { ...file, path: '.env' },
+          { ...file, path: 'a/.env' },
+        ]).success,
+      ).toBe(false);
+    });
+
+    it('leaves nothing on either side of a start that broke off a day ago', async () => {
+      two.clone();
+      const cut = join(two.data, 'machine-code', OTHER_RUN);
+      const kept = join(two.data, 'machine-code', `${OTHER_RUN}.git`);
+      for (const dir of [cut, kept]) {
+        mkdirSync(dir, { recursive: true });
+      }
+      two.write('.env', 'KEY=1');
+      two.mayTake = true;
+      await two.send();
+      expect(existsSync(cut)).toBe(true);
+      const longAgo = Date.now() / 1000 - 25 * 60 * 60;
+      for (const dir of [cut, kept]) {
+        utimesSync(dir, longAgo, longAgo);
+      }
+
+      await two.send();
+
+      expect(existsSync(cut)).toBe(false);
+      expect(existsSync(kept)).toBe(true);
+    });
+
+    it('counts what is staged into what a chat can take along', async () => {
+      two.clone();
+      two.write('build.img', '');
+      truncateSync(join(two.mac, 'build.img'), 501 * 1024 * 1024);
+      git(two.mac, 'add', 'build.img');
+
+      await expect(two.send()).rejects.toThrow('build.img, 501 MB');
     });
 
     it('keeps those files out of the branch and of what comes back when git stops ignoring them', async () => {

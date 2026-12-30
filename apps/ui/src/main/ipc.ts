@@ -1559,7 +1559,7 @@ export function registerIpc({
     const project = projectRootOf(folder);
     return {
       project,
-      files: await localFilesOf(folder),
+      files: (await localFilesOf(folder)).files,
       allowed: readSettings().machineFiles[project] ?? null,
     };
   });

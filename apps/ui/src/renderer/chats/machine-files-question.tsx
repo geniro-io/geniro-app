@@ -69,7 +69,7 @@ export function MachineFilesQuestionProvider({
         busy={answering}
         error={error}
         phoneSheet
-        title={`Take the settings files to ${asked?.machine ?? 'the machine'}?`}
+        title="Let settings files go to your servers?"
         confirmLabel="Take them"
         confirmVariant="default"
         busyLabel="Saving…"
@@ -91,7 +91,9 @@ export function MachineFilesQuestionProvider({
           ) : null}
         </ul>
         <p className="m-0">
-          Geniro remembers this for the project. Change it in{' '}
+          The answer is for this project, on {asked?.machine ?? 'this server'}{' '}
+          and every other server you add, and for such files you make later.
+          Change it in{' '}
           <span className="whitespace-nowrap">Settings → Machines</span>.
         </p>
       </ConfirmDialog>

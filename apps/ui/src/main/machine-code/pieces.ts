@@ -1,9 +1,14 @@
-import { mkdir, open, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { app } from 'electron';
 
 import { MAX_CODE_BYTES, PIECE_BYTES } from './code-wire';
+
+export const TOO_MUCH_CODE =
+  'There is more code here than the 2 GB a chat can take along';
+/** What a start or a bringing left half way is of no use to anybody after this. */
+const OLD_MS = 24 * 60 * 60_000;
 
 /** Where code on its way to or from another machine of the user's stands. */
 export function codeRoot(): string {
@@ -17,6 +22,18 @@ export function codeDir(runId: string): string {
 
 export async function forgetCode(runId: string): Promise<void> {
   await rm(codeDir(runId), { recursive: true, force: true });
+}
+
+/** Clears away what is still on its way since yesterday: its sender went silent. */
+export async function forgetOldCode(now = Date.now()): Promise<void> {
+  for (const name of await readdir(codeRoot()).catch(() => [])) {
+    const path = join(codeRoot(), name);
+    const isOnItsWay = /^(?:out-\w+|[0-9a-f-]{36})$/u.test(name);
+    const at = isOnItsWay ? await stat(path).catch(() => null) : null;
+    if (at !== null && now - at.mtimeMs > OLD_MS) {
+      await rm(path, { recursive: true, force: true });
+    }
+  }
 }
 
 /** Adds one piece where the last one ended; the first starts the file anew. */
@@ -34,7 +51,7 @@ export async function putPiece(
       throw new Error('a part of the code got lost on its way');
     }
     if (offset + data.length > MAX_CODE_BYTES) {
-      throw new Error('there is more code than a chat can take along');
+      throw new Error(TOO_MUCH_CODE);
     }
     await file.write(data, 0, data.length, offset);
   } finally {

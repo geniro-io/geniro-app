@@ -63,7 +63,10 @@ it('asks before the first chat of a project, and starts it whatever the answer',
   });
   await send();
   expect(document.body.textContent).toContain(
-    'Take the settings files to Home server?',
+    'Let settings files go to your servers?',
+  );
+  expect(document.body.textContent).toContain(
+    'every other server you add, and for such files you make later',
   );
   expect(started).not.toHaveBeenCalled();
 

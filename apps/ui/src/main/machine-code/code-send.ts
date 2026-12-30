@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { MACHINE_IPC } from '../../shared/contracts';
@@ -21,6 +28,7 @@ import {
   type ChatPlaceInput,
   type CodePlace,
   type CodeProject,
+  MAX_CODE_BYTES,
   MAX_COMMITS_NAMED,
   type PieceInput,
   placedSchema,
@@ -28,7 +36,7 @@ import {
   type PrepareInput,
 } from './code-wire';
 import { localFilesOf, readLocalFiles } from './local-files';
-import { codeRoot, eachPiece } from './pieces';
+import { codeRoot, eachPiece, forgetOldCode, TOO_MUCH_CODE } from './pieces';
 
 /** A first chat may have a whole repository to clone there. Under the daemon's own `PLACE_TIMEOUT_MS`. */
 const PLACE_TIMEOUT_MS = 14 * 60_000;
@@ -76,6 +84,7 @@ export async function sendChat(
   deps: SendDeps,
 ): Promise<SentChat> {
   await mkdir(codeRoot(), { recursive: true, mode: 0o700 });
+  await forgetOldCode();
   const dir = await mkdtemp(join(codeRoot(), 'out-'));
   try {
     const from = await codeFolderOf(folder).catch((error: unknown) => {
@@ -206,12 +215,16 @@ async function packFor(
   const { have } = preparedSchema.parse(
     await ask(MACHINE_IPC.prepareChat, [input], PLACE_TIMEOUT_MS),
   );
-  return store.bundle(
+  const isMore = await store.bundle(
     file,
     { head, ...(work === null ? {} : { work }) },
     await store.knows(have),
     neverSentOf(from.root),
   );
+  if (isMore && (await stat(file)).size > MAX_CODE_BYTES) {
+    throw new Error(TOO_MUCH_CODE);
+  }
+  return isMore;
 }
 
 /** The commits at `origin` that what is not pushed stands on. */
@@ -250,17 +263,20 @@ async function sendLocalFiles(
   dir: string,
   { ask, mayTake }: SendDeps,
 ): Promise<{ sent: ReadonlySet<string>; left: string[] }> {
-  const paths = await localFilesOf(from);
-  if (paths.length === 0 || !mayTake(projectRootOf(from))) {
-    return { sent: new Set(), left: paths };
+  const found = await localFilesOf(from);
+  if (found.files.length === 0 || !mayTake(projectRootOf(from))) {
+    return { sent: new Set(), left: [...found.files, ...found.over] };
   }
-  const { files, left } = await readLocalFiles(from.root, paths);
+  const { files, left } = await readLocalFiles(from.root, found.files);
   if (files.length > 0) {
     const path = join(dir, 'files');
     await writeFile(path, JSON.stringify(files), { mode: 0o600 });
     await sendPart(ask, runId, 'files', path);
   }
-  return { sent: new Set(files.map((file) => file.path)), left };
+  return {
+    sent: new Set(files.map((file) => file.path)),
+    left: [...left, ...found.over],
+  };
 }
 
 async function sendPart(

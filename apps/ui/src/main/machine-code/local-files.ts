@@ -4,6 +4,7 @@ import {
   chmod,
   lstat,
   mkdir,
+  readdir,
   readFile,
   writeFile,
 } from 'node:fs/promises';
@@ -34,29 +35,90 @@ export function isLocalFile(path: string): boolean {
   return ENV_FILE.test(name) && !ENV_SAMPLE.test(name);
 }
 
+/** Under these no program looks for settings of the user's. */
+const NOT_SETTINGS = ['.git', 'node_modules'];
+
+export interface LocalFiles {
+  /** What goes along when the user says so. */
+  files: string[];
+  /** What stays even then: more than goes beside a chat's code, or no plain file. */
+  over: string[];
+}
+
 /** The files of the folder that a chat on another machine starts without unless the user lets them go. */
 export async function localFilesOf({
   root,
   repository,
-}: CodeFolder): Promise<string[]> {
-  if (repository === null) {
-    return existsSync(join(root, '.env')) ? ['.env'] : [];
-  }
-  const list = (...more: string[]) =>
-    runGit(['ls-files', '--others', '-z', ...more], {
-      cwd: root,
-      config: READ_CONFIG,
-    }).then(splitZ);
-  const includePath = join(root, WORKTREE_INCLUDE_FILE);
-  const [fresh, ignored, named] = await Promise.all([
-    list('--exclude-standard'),
-    list('--ignored', '--exclude-standard', '--directory'),
-    existsSync(includePath) ? listWorktreeIncludePaths(root, includePath) : [],
-  ]);
+}: CodeFolder): Promise<LocalFiles> {
   const isNeverSent = neverSentOf(root);
-  return [...new Set([...[...fresh, ...ignored].filter(isLocalFile), ...named])]
+  const found = (
+    repository === null ? await envFilesUnder(root) : await unknownToGit(root)
+  )
     .filter((path) => !isNeverSent(path))
     .toSorted();
+  const answer: LocalFiles = { files: [], over: [] };
+  let room = MAX_FILES_BYTES;
+  for (const path of found) {
+    const stands = await lstat(join(root, path)).catch(() => null);
+    if (
+      stands?.isFile() === true &&
+      stands.size <= room &&
+      answer.files.length < MAX_FILES
+    ) {
+      room -= stands.size;
+      answer.files.push(path);
+    } else {
+      answer.over.push(path);
+    }
+  }
+  return answer;
+}
+
+async function unknownToGit(root: string): Promise<string[]> {
+  const list = (...more: string[]) =>
+    runGit(
+      [
+        'ls-files',
+        '--others',
+        '-z',
+        ...more,
+        '--exclude-standard',
+        '--',
+        ':(glob)**/.env',
+        ':(glob)**/.env.*',
+        ...NOT_SETTINGS.map((name) => `:(exclude,glob)**/${name}/**`),
+      ],
+      { cwd: root, config: READ_CONFIG },
+    ).then(splitZ);
+  const includePath = join(root, WORKTREE_INCLUDE_FILE);
+  const [fresh, ignored, named] = await Promise.all([
+    list(),
+    list('--ignored'),
+    existsSync(includePath) ? listWorktreeIncludePaths(root, includePath) : [],
+  ]);
+  return [
+    ...new Set([...[...fresh, ...ignored].filter(isLocalFile), ...named]),
+  ];
+}
+
+/** The same without git: a folder with a repository of its own is not part of this one. */
+async function envFilesUnder(root: string, inside = ''): Promise<string[]> {
+  const entries = await readdir(join(root, inside), {
+    withFileTypes: true,
+  }).catch(() => []);
+  if (inside !== '' && entries.some(({ name }) => name === '.git')) {
+    return [];
+  }
+  const found: string[] = [];
+  for (const entry of entries) {
+    const path = inside === '' ? entry.name : `${inside}/${entry.name}`;
+    if (entry.isDirectory() && !NOT_SETTINGS.includes(entry.name)) {
+      found.push(...(await envFilesUnder(root, path)));
+    } else if (!entry.isDirectory() && isLocalFile(path)) {
+      found.push(path);
+    }
+  }
+  return found;
 }
 
 const localFileSchema = z.strictObject({
@@ -80,10 +142,18 @@ const localFileSchema = z.strictObject({
   mode: z.number().int().min(0).max(0o777),
   data: z.base64(),
 });
-export const localFilesSchema = z.array(localFileSchema).max(MAX_FILES);
+export const localFilesSchema = z
+  .array(localFileSchema)
+  .max(MAX_FILES)
+  .refine(
+    (files) =>
+      files.reduce((all, { data }) => all + (data.length * 3) / 4, 0) <=
+      MAX_FILES_BYTES + 2 * MAX_FILES,
+    'more settings files than go beside a chat',
+  );
 export type LocalFile = z.infer<typeof localFileSchema>;
 
-/** Reads them to send; what is too much or no plain file is left out and named. */
+/** Reads them to send; one that went or grew meanwhile is left out and named. */
 export async function readLocalFiles(
   root: string,
   paths: readonly string[],
@@ -93,19 +163,19 @@ export async function readLocalFiles(
   let room = MAX_FILES_BYTES;
   for (const path of paths) {
     const found = await lstat(join(root, path)).catch(() => null);
-    if (
-      found?.isFile() !== true ||
-      found.size > room ||
-      files.length === MAX_FILES
-    ) {
+    const data =
+      found?.isFile() === true && found.size <= room
+        ? await readFile(join(root, path))
+        : null;
+    if (found === null || data === null || data.length > room) {
       left.push(path);
       continue;
     }
-    room -= found.size;
+    room -= data.length;
     files.push({
       path,
       mode: found.mode & 0o777,
-      data: await readFile(join(root, path), 'base64'),
+      data: data.toString('base64'),
     });
   }
   return { files, left };

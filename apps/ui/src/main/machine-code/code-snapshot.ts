@@ -119,14 +119,20 @@ export async function snapshotOf(
       ...untracked.filter((path) => !path.endsWith('/')),
     ]),
   ].filter((path) => !stays.has(path));
-  await refuseTooMuch(cwd, taken);
+  const head = folder.repository?.head ?? null;
+  const added =
+    head === null
+      ? []
+      : splitZ(
+          await git(['diff-index', '--cached', '--name-only', '-z', head]),
+        );
+  await refuseTooMuch(cwd, [...new Set([...taken, ...added])]);
   if (taken.length > 0) {
     await git(
       ['update-index', '--add', '--remove', '--replace', '-z', '--stdin'],
       `${taken.join('\0')}\0`,
     );
   }
-  const head = folder.repository?.head ?? null;
   await asCommitted(
     git,
     head,

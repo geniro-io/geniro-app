@@ -13,7 +13,7 @@ import {
   pieceSchema,
   readPieceSchema,
 } from './code-wire';
-import { codeDir, putPiece, readPiece } from './pieces';
+import { codeDir, forgetOldCode, putPiece, readPiece } from './pieces';
 
 /** What the machine a chat works on does with its code, asked by the Geniro the chat was started in. */
 
@@ -23,6 +23,9 @@ const HISTORIES = 500;
 /** One piece of what that Geniro sends for the chat. */
 export async function putChatCode(input: unknown): Promise<void> {
   const { runId, part, offset, data } = pieceSchema.parse(input);
+  if (offset === 0) {
+    await forgetOldCode();
+  }
   await putPiece(codeDir(runId), part, offset, Buffer.from(data, 'base64'));
 }
 

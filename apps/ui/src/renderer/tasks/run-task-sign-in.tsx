@@ -28,6 +28,7 @@ import {
 import { useProjectCode } from '../code-accounts/use-project-code';
 import { ActionMenu } from '../components/action-menu';
 import { Button } from '../components/ui/button';
+import { NoticeLine } from './checkout-notes';
 
 export interface RunTaskSignIn {
   /** The one line that says a pull request cannot be opened, with the press that fixes it. */
@@ -250,7 +251,7 @@ function UseAnother({
   );
 }
 
-/** The one line under a run's fields, with its one press. */
+/** One line of the Run notice, with its one press. */
 function Warning({
   children,
   error = null,
@@ -264,16 +265,13 @@ function Warning({
     <div
       role="status"
       data-slot="run-task-sign-in"
-      className="flex items-start gap-[6px] max-sm:[&_[data-slot=button]]:h-touch">
-      <span className="flex h-[28px] shrink-0 items-center text-attention max-sm:h-touch">
-        <TriangleAlert className="size-[13px]" aria-hidden />
-      </span>
-      <p className="flex min-h-[28px] min-w-0 flex-1 flex-col justify-center max-sm:min-h-touch">
-        <span className="wrap-anywhere">{children}</span>
-        {error === null ? null : (
-          <span className="wrap-anywhere text-destructive">{error}</span>
-        )}
-      </p>
+      className="flex items-center gap-[10px] max-sm:[&_[data-slot=button]]:h-touch">
+      <div className="min-w-0 flex-1">
+        <NoticeLine icon={TriangleAlert} iconClassName="text-attention">
+          <p>{children}</p>
+          {error === null ? null : <p className="text-destructive">{error}</p>}
+        </NoticeLine>
+      </div>
       {action}
     </div>
   );

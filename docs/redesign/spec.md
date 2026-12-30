@@ -461,7 +461,7 @@ The owner asked for a board close to Linear and picked its layout (option C) out
 - **Phone**: statuses are groups of one list instead of the chip strip (replaces `tk-phone`), and the line under the header is gone.
 - Labels and Label instructions became one Types and labels dialog, under Display. The runner's chip left the header for the project's page.
 
-Still the reference: a task full screen on a phone with its Task and Result tabs, the New task composer, the Autopilot popover's content and states, Run task, and the theme's colours and sizes.
+Still the reference: a task full screen on a phone with its Task and Result tabs, the New task composer, the Autopilot popover's content and states, Run task (redrawn on 2026-12-30, below), and the theme's colours and sizes.
 
 ### Follow-up 2026-12-28 — a menu for each section and every project in one list (user decision)
 
@@ -493,6 +493,15 @@ The team's defaults, which the owner was told about and has not decided:
 - **Counts** stand once: on the page's row, and on a folded section for what it hides.
 - **Keyboard:** Tab walks every row, Enter and Space press, → opens a section, ← folds it, and ← on a page goes to its section.
 - **Tabs in the header** (owner, 2026-12-30): every page of Tasks and Agents also draws its section's pages as tabs under its header, at every width and whether the menu is folded or not. A task's, an initiative's, a schedule's, a team's or a document's page keeps its breadcrumb and has no tabs.
+
+### Follow-up 2026-12-30 — the Run task window is one field (user decision)
+
+The user asked for this window to look better and picked, out of two drawn, one field. Where they differ, it replaces `shots/step-7/sp-run-task.png`, which draws who, where and the note apart:
+
+- The title, then one field. Who works and where stand inside the field's box at its foot, one line on a Mac and two on a phone: words, not controls.
+- The task's key stands in the window's header beside "Run task", and the field has no label above it.
+- Warnings stand inside the box, over that line. The box has one height, known as the window opens (taller for a task that works in the project folder), so nothing that arrives moves Run.
+- The full path and the branch are in the tooltip of the place; the advice for a main branch is behind a "?".
 
 ## Step 8 — Projects (decided 2026-11-29)
 

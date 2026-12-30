@@ -318,7 +318,8 @@ export function describeSaveFailure(err: unknown, what: string): string {
   return `Couldn’t save ${what} — ${reason}. Your edits are kept; try again.`;
 }
 
-function saveFailureReason(err: unknown): string {
+/** Why a write failed, in a person's words. */
+export function saveFailureReason(err: unknown): string {
   const coded = SAVE_REASON_BY_CODE.get(daemonErrorCode(err) ?? '');
   if (coded !== undefined) {
     return coded;

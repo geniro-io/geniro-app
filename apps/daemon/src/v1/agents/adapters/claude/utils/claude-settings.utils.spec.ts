@@ -82,6 +82,15 @@ describe('claudeSettingsArgs', () => {
     expect(settingsOf(claudeSettingsArgs({ codeMode: false }))).toEqual(REFUSE);
   });
 
+  it('switches every account connector off by the CLI’s own key, and leaves the key out otherwise', () => {
+    expect(
+      settingsOf(claudeSettingsArgs({ accountConnectorsOff: true })),
+    ).toEqual({ ...REFUSE, disableClaudeAiConnectors: true });
+    expect(
+      settingsOf(claudeSettingsArgs({ accountConnectorsOff: false })),
+    ).toEqual(REFUSE);
+  });
+
   it('names each switched-off server in deniedMcpServers, in the CLI’s own shape', () => {
     expect(
       settingsOf(

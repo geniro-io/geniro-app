@@ -271,6 +271,44 @@ describe('CodexAdapter config', () => {
 });
 
 describe('the turn', () => {
+  it.each([
+    ['a new thread', undefined, 'thread/start'],
+    ['a resumed one', THREAD, 'thread/resume'],
+  ])(
+    'keeps the Apps out of %s even when codex cannot read its own config',
+    (_which, resumeSessionId, method) => {
+      const frames: {
+        id?: number;
+        method?: string;
+        params?: Record<string, unknown>;
+      }[] = [];
+      const driver = adapterWith().driver({
+        prompt: 'x',
+        cwd: '/repo',
+        mcpDisabled: ['codex_apps'],
+        ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
+      });
+      driver.onStdinReady?.({
+        write: (payload) => {
+          frames.push(JSON.parse(payload) as (typeof frames)[number]);
+          return true;
+        },
+        emit: () => undefined,
+      });
+      const read = frames.find((frame) => frame.method === 'config/read')!;
+
+      const events = driver.onMessage({
+        id: read.id,
+        error: { code: -32603, message: 'boom' },
+      });
+
+      expect(
+        frames.find((frame) => frame.method === method)?.params?.config,
+      ).toMatchObject({ 'features.apps': false });
+      expect(events).toEqual([]);
+    },
+  );
+
   it('spawns the app-server, with the compaction threshold as the one flag', () => {
     const adapter = adapterWith();
     expect(adapter.args({ prompt: 'x', cwd: '/repo' })).toEqual(['app-server']);
@@ -1022,6 +1060,23 @@ describe('listings', () => {
           signInUnavailableReason: CODEX_BUILTIN_SIGN_IN_REASON,
         },
       ],
+    });
+  });
+
+  it('keeps the Apps off for every agent out of the listing, which starts what it lists', async () => {
+    const { groupSpawnFn, calls } = appServerSpawn((method) =>
+      method === 'thread/start'
+        ? { result: { thread: { id: 'T-list' } } }
+        : method === 'mcpServerStatus/list'
+          ? { result: { data: [], nextCursor: null } }
+          : { result: {} },
+    );
+    await adapterWith({ groupSpawnFn }).listMcpServers({
+      cwd: '/repo',
+      accountsOff: { all: false, names: ['codex_apps'] },
+    });
+    expect(paramsSentFor(calls[0]!.stdin, 'thread/start')).toMatchObject({
+      config: { 'features.apps': false },
     });
   });
 

@@ -8,6 +8,7 @@ import {
   CLAUDE_DENIED_MCP_SERVER_NAME_FIELD,
   CLAUDE_DENIED_MCP_SERVERS_KEY,
   CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY,
+  CLAUDE_DISABLE_CONNECTORS_KEY,
   CLAUDE_ENABLED_PLUGINS_KEY,
   CLAUDE_FAST_MODE_PARAMETER_ID,
   CLAUDE_HOOKS_SETTING_KEY,
@@ -41,6 +42,8 @@ export interface ClaudeTurnSettings {
    * written, and allows nothing.
    */
   allowedMcpServers?: readonly ClaudeAllowedMcpServer[];
+  /** No claude.ai connector at all (`CLAUDE_DISABLE_CONNECTORS_KEY`). */
+  accountConnectorsOff?: boolean;
   blockEveryTool?: boolean;
   /** The plugins this process runs without (`answeringPluginsOn`). */
   pluginsOff?: readonly string[];
@@ -91,6 +94,9 @@ export function claudeSettingsArgs(settings: ClaudeTurnSettings): string[] {
           ? { [CLAUDE_ALLOWED_MCP_SERVER_NAME_FIELD]: entry.serverName }
           : { [CLAUDE_ALLOWED_MCP_SERVER_URL_FIELD]: entry.serverUrl },
     );
+  }
+  if (settings.accountConnectorsOff === true) {
+    value[CLAUDE_DISABLE_CONNECTORS_KEY] = true;
   }
   if (settings.pluginsOff && settings.pluginsOff.length > 0) {
     value[CLAUDE_ENABLED_PLUGINS_KEY] = Object.fromEntries(

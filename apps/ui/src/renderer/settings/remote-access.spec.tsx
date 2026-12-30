@@ -801,10 +801,13 @@ describe('RemoteAccess — the public address', () => {
       `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
     )!;
     expect(row.textContent).not.toContain('authentication failed');
-    expect(
-      container.querySelector('[data-slot="tunnel-backup-failed"]')
-        ?.textContent,
-    ).toBe('ngrok could not start: authentication failed');
+    const refusal = container.querySelector(
+      '[data-slot="tunnel-backup-failed"]',
+    );
+    expect(refusal?.textContent).toBe(
+      'ngrok could not start: authentication failed',
+    );
+    expect(refusal?.classList).toContain('text-attention');
     expect(tunnelButton().textContent).toBe('Cancel');
   });
 

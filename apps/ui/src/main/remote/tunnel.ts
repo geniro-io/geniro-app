@@ -50,11 +50,11 @@ interface TunnelProvider {
    */
   url: RegExp;
   /**
-   * For a client that prints its URL before the URL answers: its line for
-   * holding a connection to the provider. Such a client's address is also
-   * checked through the public address until it answers, since a connection
-   * says nothing about the name being in DNS or routed by the edge. Without
-   * one, the URL line means it works.
+   * For a client that prints its URL before it is connected: its line for
+   * holding a connection to the provider. Without one, the URL line says it is
+   * connected. Either way the address opens only once it answers through the
+   * public route: a connection says nothing about the name being in DNS or
+   * routed by the edge.
    */
   connected?: RegExp;
   /** The client's own complaint about why it has no connection yet, group 1. */
@@ -74,7 +74,7 @@ interface TunnelProvider {
 /**
  * In PREFERENCE order. A press starts the first one installed; the next one is
  * started beside it only when that one fails or its address is late
- * ({@link TUNNEL_BACKUP_AFTER_MS}), and whichever opens first is kept.
+ * ({@link TUNNEL_BACKUP_AFTER_MS}), and whichever answers first is kept.
  *
  * cloudflared leads because its quick tunnel needs no account and no
  * configuration, has no page of its own in front of the address and does not
@@ -205,6 +205,12 @@ interface InstalledProvider {
   bin: string;
 }
 
+interface TunnelClient {
+  /** The address it printed, which the guard admits while it is checked. */
+  url: string | null;
+  stopTimers(): void;
+}
+
 /** One press for an address, shared by every client started for it. */
 interface TunnelStart {
   port: number;
@@ -234,8 +240,11 @@ function failed(
 }
 
 function waitDetailOf(start: TunnelStart): string | null {
-  if (start.backup === null || start.backup.error !== null) {
+  if (start.backup === null) {
     return start.firstWait();
+  }
+  if (start.backup.error !== null) {
+    return start.firstWait() ?? `Waiting for ${start.first.company}…`;
   }
   return start.firstError === null
     ? `${start.first.company} is slow, so Geniro is trying ${start.backup.provider.label} too…`
@@ -299,8 +308,8 @@ export async function probeReady(url: string): Promise<boolean> {
  * kernel.
  */
 export class RemoteTunnel {
-  /** The clients still wanted, each with what stops its timers. */
-  private readonly clients = new Map<ChildProcess, () => void>();
+  /** The clients still wanted. */
+  private readonly clients = new Map<ChildProcess, TunnelClient>();
   private current: RemoteTunnelState = TUNNEL_OFF;
   /** An in-flight `start()`, so two presses cannot open two clients. */
   private starting: Promise<RemoteTunnelState> | null = null;
@@ -313,8 +322,6 @@ export class RemoteTunnel {
     ((url: string) => Promise<PublicProbeOutcome>) | null;
   private readonly uncheckedAfterMs: number;
   private readonly log: TunnelLog;
-  /** The address a starting client printed, admitted by the guard so the public check can reach the gateway. */
-  private pendingUrl: string | null = null;
   private readonly livenessPollMs: number;
   private readonly probeReadyFn: (url: string) => Promise<boolean>;
 
@@ -339,7 +346,7 @@ export class RemoteTunnel {
 
   /**
    * The hosts the gateway must admit for this tunnel: its zone's pattern while
-   * open, and only the exact address it printed while that address is checked
+   * open, and only the exact address each client printed while it is checked
    * through the public route.
    *
    * Answered from the live state rather than the last URL seen, so a tunnel
@@ -352,8 +359,10 @@ export class RemoteTunnel {
       const pattern = tunnelHostPattern(this.current.url);
       return pattern ? [pattern] : [];
     }
-    if (this.current.status === 'starting' && this.pendingUrl) {
-      return [new URL(this.pendingUrl).hostname.toLowerCase()];
+    if (this.current.status === 'starting') {
+      return [...this.clients.values()].flatMap(({ url }) =>
+        url === null ? [] : [new URL(url).hostname.toLowerCase()],
+      );
     }
     return [];
   }
@@ -433,7 +442,7 @@ export class RemoteTunnel {
 
   /** Whether the client was still wanted; from here on nothing it says counts. */
   private release(child: ChildProcess): boolean {
-    this.clients.get(child)?.();
+    this.clients.get(child)?.stopTimers();
     return this.clients.delete(child);
   }
 
@@ -483,8 +492,8 @@ export class RemoteTunnel {
     let watching = false;
     let publicUrl: string | null = null;
     let urlAt: number | null = null;
-    let connected = !chosen.connected;
-    let answering = !chosen.connected;
+    let connected = false;
+    let answering = false;
     let unpublished = false;
     let onPublished = (): void => undefined;
     let uncheckedRun = 0;
@@ -493,18 +502,22 @@ export class RemoteTunnel {
     let complaint: string | null = null;
     let probeTimer: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let backupTimer: ReturnType<typeof setTimeout> | undefined;
+    let backupDue = false;
     const stopWaiting = (): void => {
+      clearTimeout(backupTimer);
       clearTimeout(timer);
       clearTimeout(probeTimer);
     };
     let stopLiveness = (): void => undefined;
-    this.clients.set(child, () => {
-      stopWaiting();
-      stopLiveness();
-      if (chosen.connected) {
-        this.pendingUrl = null;
-      }
-    });
+    const client: TunnelClient = {
+      url: null,
+      stopTimers: () => {
+        stopWaiting();
+        stopLiveness();
+      },
+    };
+    this.clients.set(child, client);
 
     // Written on EVERY new URL rather than only the first, because ngrok was
     // measured handing out a new URL on a mid-session reconnect: the mask
@@ -514,6 +527,7 @@ export class RemoteTunnel {
       if (
         !this.clients.has(child) ||
         publicUrl === null ||
+        urlAt === null ||
         !connected ||
         (!answering && !shownUnchecked)
       ) {
@@ -522,24 +536,19 @@ export class RemoteTunnel {
       if (!start.settled) {
         this.log(
           'info',
-          urlAt === null
-            ? 'Public address open'
-            : answering
-              ? 'Public address answers'
-              : 'Public address shown unchecked: this Mac could not check it',
-          urlAt === null
-            ? { source: 'tunnel', provider: chosen.id }
-            : {
-                source: 'tunnel',
-                provider: chosen.id,
-                secondsSinceAddress: String(
-                  Math.round((Date.now() - urlAt) / 100) / 10,
-                ),
-              },
+          answering
+            ? 'Public address answers'
+            : 'Public address shown unchecked: this Mac could not check it',
+          {
+            source: 'tunnel',
+            provider: chosen.id,
+            secondsSinceAddress: String(
+              Math.round((Date.now() - urlAt) / 100) / 10,
+            ),
+          },
         );
       }
       stopWaiting();
-      this.pendingUrl = null;
       this.current = {
         status: 'open',
         provider: chosen.id,
@@ -574,6 +583,15 @@ export class RemoteTunnel {
       start.firstWait = waitDetail;
     }
 
+    // Not beside a connected client this Mac cannot check: its address is
+    // about to be shown with a warning, and this Mac could not check the next
+    // client's either.
+    const startBackupIfDue = (): void => {
+      if (backupDue && !(connected && uncheckedRun > 0)) {
+        this.startBackup(start);
+      }
+    };
+
     const markConnected = (): void => {
       connected = true;
       this.showWait(start);
@@ -584,10 +602,15 @@ export class RemoteTunnel {
       if (start.settled || !this.clients.has(child) || publicUrl === null) {
         return;
       }
-      void probePublic(publicUrl)
+      const asked = publicUrl;
+      void probePublic(asked)
         .catch((): PublicProbeOutcome => 'cannot-check')
         .then((outcome) => {
           if (start.settled || !this.clients.has(child)) {
+            return;
+          }
+          if (publicUrl !== asked) {
+            checkPublic();
             return;
           }
           if (outcome === 'answers') {
@@ -609,15 +632,12 @@ export class RemoteTunnel {
             if (published) {
               onPublished();
             }
-            if (
-              urlAt !== null &&
-              Date.now() - urlAt >= TUNNEL_BACKUP_AFTER_MS
-            ) {
-              this.startBackup(start);
-            }
           }
+          startBackupIfDue();
           this.showWait(start);
+          // Never while another client may still open an address that answers.
           if (
+            this.clients.size === 1 &&
             uncheckedRun >= TUNNEL_UNCHECKED_MIN_RESULTS &&
             uncheckedSince !== null &&
             Date.now() - uncheckedSince >= this.uncheckedAfterMs
@@ -639,14 +659,15 @@ export class RemoteTunnel {
         startedAt + TUNNEL_PUBLISH_WAIT_MS - Date.now();
       const giveUp = (): void => {
         const minutes = wholeMinutes(Date.now() - startedAt);
+        const tryAgain = chosen === start.first ? ' Try again.' : '';
         fail(
           answering
-            ? `The link opens, but ${chosen.label} never reported its connection within ${minutes} minutes. Try again.`
+            ? `The link opens, but ${chosen.label} never reported its connection within ${minutes} minutes.${tryAgain}`
             : !connected
-              ? `${chosen.label} could not connect within ${minutes} minutes: ${complaint ?? 'it reported no error'}. Try again.`
+              ? `${chosen.label} could not connect within ${minutes} minutes: ${complaint ?? 'it reported no error'}.${tryAgain}`
               : unpublished
-                ? `${chosen.company} did not publish the link within ${minutes} minutes. Try again later.`
-                : `The link did not answer within ${minutes} minutes, though ${chosen.label} connected. Try again.`,
+                ? `${chosen.company} did not publish the link within ${minutes} minutes.${chosen === start.first ? ' Try again later.' : ''}`
+                : `The link did not answer within ${minutes} minutes, though ${chosen.label} connected.${tryAgain}`,
           true,
         );
       };
@@ -694,10 +715,9 @@ export class RemoteTunnel {
       }
       const first = publicUrl === null;
       publicUrl = url;
-      if (chosen.connected && !start.settled) {
-        this.pendingUrl = url;
-      }
-      if (first && chosen.connected) {
+      client.url = url;
+      connected ||= !chosen.connected;
+      if (first) {
         urlAt = Date.now();
         uncheckedSince = urlAt;
         this.showWait(start);
@@ -773,6 +793,13 @@ export class RemoteTunnel {
       );
     }, this.urlWaitMs);
     timer.unref?.();
+    if (chosen === start.first) {
+      backupTimer = setTimeout(() => {
+        backupDue = true;
+        startBackupIfDue();
+      }, TUNNEL_BACKUP_AFTER_MS);
+      backupTimer.unref?.();
+    }
   }
 
   /** Ends the press, or the open address, unless another client may still open one. */

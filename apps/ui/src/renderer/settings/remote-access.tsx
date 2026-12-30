@@ -295,6 +295,26 @@ function RemoteLinkRow({
   );
 }
 
+function TunnelWarning({
+  slot,
+  children,
+}: {
+  slot: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <p
+      data-slot={slot}
+      className="m-0 flex items-start gap-[6px] text-[12.5px] text-attention max-sm:text-[13px]">
+      <TriangleAlert
+        aria-hidden="true"
+        className="mt-[2px] size-3.5 shrink-0"
+      />
+      <span className="min-w-0 wrap-anywhere">{children}</span>
+    </p>
+  );
+}
+
 /**
  * The public address, and the one press that opens or closes it.
  *
@@ -385,11 +405,9 @@ function TunnelPanel({
         )}
         {tunnel.status === 'starting' && tunnel.error !== null ? (
           <SettingsPanelRow layout="block">
-            <p
-              data-slot="tunnel-backup-failed"
-              className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere text-muted-foreground max-sm:text-[13px]">
+            <TunnelWarning slot="tunnel-backup-failed">
               {tunnel.error}
-            </p>
+            </TunnelWarning>
           </SettingsPanelRow>
         ) : null}
         {open && tunnel.url ? (
@@ -416,16 +434,10 @@ function TunnelPanel({
                 </p>
               )}
               {tunnel.unchecked ? (
-                <p
-                  data-slot="tunnel-unchecked"
-                  className="m-0 flex items-start gap-[6px] text-[12.5px] text-attention max-sm:text-[13px]">
-                  <TriangleAlert
-                    aria-hidden="true"
-                    className="mt-[2px] size-3.5 shrink-0"
-                  />
+                <TunnelWarning slot="tunnel-unchecked">
                   This Mac could not check the link. If it does not open on your
                   phone, close it and get a new one.
-                </p>
+                </TunnelWarning>
               ) : null}
             </div>
           </div>

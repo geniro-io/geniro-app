@@ -266,7 +266,7 @@ function StageCard({
   placed,
   columns,
   members,
-  nextLabels,
+  nextNumbers,
   hasWarning = false,
   hasError = false,
   onOpen,
@@ -274,8 +274,8 @@ function StageCard({
   placed: PlacedStage;
   columns: readonly (readonly PlacedStage[])[];
   members: readonly JourneyMember[];
-  /** "N Title" of each stage this one leads to. */
-  nextLabels: readonly string[];
+  /** The numbers of the stages this one leads to. */
+  nextNumbers: readonly string[];
   hasWarning?: boolean;
   /** The stage holds something a save would refuse. */
   hasError?: boolean;
@@ -283,6 +283,7 @@ function StageCard({
 }): React.JSX.Element {
   const { stage } = placed;
   const owners = responsibleOf(stage, members);
+  const noGoal = stage.goal.trim() === '';
   return (
     <button
       type="button"
@@ -293,7 +294,7 @@ function StageCard({
       className={ROW}
       onClick={onOpen}>
       <PathRail first={false} last={false} split="row" />
-      <span className={rowVariants({ gap: 3 })}>
+      <span className={cn(rowVariants({ gap: 3 }), 'items-start')}>
         <ChainNode branch={placed.branches > 1}>
           <StageNumber
             className={cn(
@@ -305,37 +306,40 @@ function StageCard({
             {shortNumber(placed)}
           </StageNumber>
         </ChainNode>
-        <span className="min-w-0 flex-1 truncate text-[13px] max-sm:text-[15px]">
+        <span className="min-w-0 flex-1 truncate text-[13px] leading-[22px] max-sm:line-clamp-3 max-sm:text-[15px] max-sm:wrap-anywhere max-sm:whitespace-normal">
           {stageTitle(stage)}
         </span>
-        {stage.goal.trim() === '' ? (
-          <span className="shrink-0 text-[12.5px] text-attention">
-            No goal yet
-          </span>
-        ) : nextLabels.length > 1 ? (
-          <span className="min-w-0 shrink truncate text-[12.5px] text-hint tabular-nums max-sm:hidden">
-            {`then ${nextLabels.join(' or ')}`}
-          </span>
-        ) : null}
-        {owners.length === 0 ? (
-          <span className="shrink-0 text-[12.5px] text-hint">Nobody</span>
-        ) : (
-          <AvatarStack
-            size={24}
-            max={3}
-            ringClassName="ring-card"
-            people={owners.map((owner) => ({
-              key: owner.id,
-              name: owner.name,
-              avatar: owner.avatar,
-            }))}
+        <span className="flex h-[22px] shrink-0 items-center gap-[12px]">
+          {owners.length === 0 ? (
+            <span className="text-[12.5px] text-hint">Nobody</span>
+          ) : (
+            <AvatarStack
+              size={24}
+              max={3}
+              ringClassName="ring-card"
+              people={owners.map((owner) => ({
+                key: owner.id,
+                name: owner.name,
+                avatar: owner.avatar,
+              }))}
+            />
+          )}
+          <ChevronRight
+            aria-hidden="true"
+            className="size-[14px] shrink-0 text-hint"
           />
-        )}
-        <ChevronRight
-          aria-hidden="true"
-          className="size-[14px] shrink-0 text-hint"
-        />
+        </span>
       </span>
+      {noGoal || nextNumbers.length > 1 ? (
+        <span
+          data-slot="stage-next"
+          className={cn(
+            'pl-[calc(var(--node-column)+12px)] text-[12.5px] tabular-nums max-sm:text-[13px]',
+            noGoal ? 'text-attention' : 'text-muted-foreground',
+          )}>
+          {noGoal ? 'No goal yet' : `Then ${nextNumbers.join(' or ')}`}
+        </span>
+      ) : null}
       {hasWarning ? (
         <span className="pl-[calc(var(--node-column)+12px)] text-[12px] max-sm:text-[13px] text-attention">
           One of its agents is no longer in the team
@@ -407,10 +411,10 @@ export function StageJourney({
 }): React.JSX.Element {
   const columns = layoutStages(stages);
   const placed = inListOrder(columns);
-  const nextLabelsOf = (stage: TeamStage): string[] =>
+  const nextNumbersOf = (stage: TeamStage): string[] =>
     placed
       .filter((entry) => stage.next?.includes(entry.stage.id))
-      .map((entry) => `${shortNumber(entry)} ${stageTitle(entry.stage)}`);
+      .map(shortNumber);
   return (
     <div data-slot="stage-journey" className="flex flex-col">
       <SettingsList
@@ -434,7 +438,7 @@ export function StageJourney({
               placed={entry}
               columns={columns}
               members={members}
-              nextLabels={nextLabelsOf(entry.stage)}
+              nextNumbers={nextNumbersOf(entry.stage)}
               hasWarning={warningStageIds?.has(entry.stage.id) ?? false}
               hasError={errorStageIds?.has(entry.stage.id) ?? false}
               onOpen={() => onOpenStage(entry.stage.id)}

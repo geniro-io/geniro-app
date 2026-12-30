@@ -155,9 +155,8 @@ describe('StageJourney', () => {
           row.getAttribute('data-stage-id'),
       ),
     ).toEqual(['1triage', '2build', '3answer', '4close']);
-    expect(stageRow('triage').textContent).toContain(
-      'then 2 build or 3 answer',
-    );
+    expect(stageRow('triage').textContent).toContain('Then 2 or 3');
+    expect(stageRow('build').textContent).not.toContain('Then');
   });
 
   it('branches a fork’s alternatives off the rail and keeps the stages around them on it', () => {

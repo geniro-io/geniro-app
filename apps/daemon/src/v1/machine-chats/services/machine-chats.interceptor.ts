@@ -52,7 +52,7 @@ export class MachineChatsInterceptor implements NestInterceptor {
       return next.handle();
     }
     const request = context.switchToHttp().getRequest<FastifyRequest>();
-    const { runId } = (request.params ?? {}) as { runId?: string };
+    const runId = runIdOf(request);
     const machineId = machineIdOf(
       (request.query as { location?: string } | undefined)?.location,
     );
@@ -156,6 +156,17 @@ export class MachineChatsInterceptor implements NestInterceptor {
     void reply.status(answer.statusCode ?? 200).send(answer);
     return of(undefined);
   }
+}
+
+/** The chat a request is about: most name it in the address, a few beside other things. */
+function runIdOf({ params, query, body }: FastifyRequest): string | undefined {
+  for (const part of [params, query, body]) {
+    const { runId } = (part ?? {}) as { runId?: unknown };
+    if (typeof runId === 'string') {
+      return runId;
+    }
+  }
+  return undefined;
 }
 
 /** The machine's answer, or this Mac's own when there is none. */

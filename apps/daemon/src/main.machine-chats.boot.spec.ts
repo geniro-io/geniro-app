@@ -273,6 +273,49 @@ afterAllDaemon(async () => {
 });
 
 describe('a chat of this Mac on the user’s server', () => {
+  it('has the pull requests of a chat followed on the server, where its agent is woken, and a merge on this Mac told there', async () => {
+    const url = 'https://github.com/acme/shelf/pull/7';
+    const runId = await start(`OPEN ${url}`);
+    await settled(runId);
+    const [listed] = await vi.waitFor(async () => {
+      const { status, body } = await ask(
+        mac,
+        'GET',
+        `/v1/pull-requests/follows?runId=${runId}`,
+      );
+      expect(status, JSON.stringify(body)).toBe(200);
+      expect(body.follows).toHaveLength(1);
+      return body.follows;
+    });
+    expect(listed).toMatchObject({ url, fix: { on: true } });
+
+    const switched = await ask(mac, 'PUT', '/v1/pull-requests/follows/fix', {
+      runId,
+      url,
+      on: false,
+    });
+    expect(switched.status, JSON.stringify(switched.body)).toBe(200);
+    const there = await ask(
+      server,
+      'GET',
+      `/v1/pull-requests/follows?runId=${runId}`,
+    );
+    expect(there.body.follows).toMatchObject([{ fix: { on: false } }]);
+
+    const merged = await ask(mac, 'POST', '/v1/pull-requests/follows/merged', {
+      runId,
+      url,
+      how: 'squashed',
+      base: 'main',
+      skippedReview: false,
+    });
+    expect(merged.status, JSON.stringify(merged.body)).toBe(204);
+    await same(runId);
+    expect(JSON.stringify(itemsOf('server', runId))).toContain(
+      'pullRequestMerged',
+    );
+  });
+
   it('takes the way to a server from Electron main alone, not from a window or a phone', async () => {
     const elsewhere = [{ ...gateway.link(), port: 9 }];
     for (const headers of [

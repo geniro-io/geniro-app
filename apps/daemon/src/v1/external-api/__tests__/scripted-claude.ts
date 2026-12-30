@@ -3,8 +3,8 @@ import { chmodSync, writeFileSync } from 'node:fs';
 /**
  * A claude that does what its prompt says, one word first: `ASK` puts a
  * question, `RUN <command>` asks to run it, `WORK <file>` works until that file
- * is there, `FAIL` fails, `TOOL <name> <arguments>` calls a tool of Geniro's
- * and answers what it said, anything else is answered. Each prompt it is handed
+ * is there, `FAIL` fails, `OPEN <url>` opens a pull request, `TOOL <name>
+ * <arguments>` calls a tool of Geniro's and answers what it said, anything else is answered. Each prompt it is handed
  * goes to `log`, one JSON string a line.
  */
 export function writeScriptedClaude(path: string, log: string): void {
@@ -63,6 +63,11 @@ const work = (text) => {
       headers: { ...headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: JSON.parse(given || '{}') } }),
     }).then((answer) => answer.text()).then((said) => end('Tool said: ' + said), (why) => end(String(why), true));
+  } else if (word === 'OPEN') {
+    const id = 'toolu_' + randomUUID();
+    speak([{ type: 'tool_use', id, name: 'Bash', input: { command: 'gh pr create --fill' } }]);
+    send({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: rest, is_error: false }] } });
+    end('Opened ' + rest);
   } else if (word === 'FAIL') {
     end('It broke', true);
   } else {

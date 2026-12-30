@@ -147,7 +147,7 @@ export interface MachineFiles {
 /** Projects whose answer about {@link MachineFiles} is kept. */
 export const MAX_MACHINE_FILE_ANSWERS = 500;
 
-/** What is asked about a chat's folder and its pull requests, each of the machine the chat runs on: the folder is there, and so is the login the pull request was opened with. */
+/** What is asked about a chat's folder, of the machine that holds it. Its pull requests stand on the internet: this Mac reads and merges them under its own login. */
 export const FOLDER_METHODS = [
   'getGitInfo',
   'getGitStamp',
@@ -157,9 +157,6 @@ export const FOLDER_METHODS = [
   'listCommits',
   'listWorktrees',
   'readFileLines',
-  'getPullRequestsByRef',
-  'getPullRequestChanges',
-  'getPullRequestCommits',
 ] as const;
 export type FolderMethod = (typeof FOLDER_METHODS)[number];
 

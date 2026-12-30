@@ -18,25 +18,23 @@ const ref: PullRequestRef = {
 };
 const REFS = [ref];
 const COMMITS = { kind: 'pull-request', ref } as const;
+const READ = { ref, truncated: false, unavailableReason: null };
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe('a pull request of a chat on the user’s server', () => {
-  it('shows its files and commits though this Mac may not read it', async () => {
+  it('is read under this Mac’s login, whatever the server may read', async () => {
     const refused = vi.fn(() => Promise.reject(new Error('no access')));
-    const callMachine = vi.fn((_id: string, method: string) =>
-      Promise.resolve(
-        method === 'getPullRequestChanges'
-          ? [{ ref, files: [], truncated: false, unavailableReason: null }]
-          : [{ ref, commits: [], truncated: false, unavailableReason: null }],
-      ),
-    );
     window.geniro = createPreloadStub({
-      getPullRequestChanges: refused,
-      getPullRequestCommits: refused,
-      callMachine: callMachine as unknown as typeof window.geniro.callMachine,
+      getPullRequestChanges: async () => [
+        { ...READ, changes: [] },
+      ],
+      getPullRequestCommits: async () => [
+        { ...READ, commits: [] },
+      ],
+      callMachine: refused as unknown as typeof window.geniro.callMachine,
     });
     const seen: { files?: number; failed?: number; commits?: unknown } = {};
     const Probe = (): null => {

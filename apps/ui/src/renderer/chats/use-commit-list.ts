@@ -43,7 +43,7 @@ function ask(source: CommitSource, host: FolderHost): Promise<Answer> {
   if (source.kind === 'folder') {
     return host.listCommits(source.folder, source.baseSha);
   }
-  return host.getPullRequestCommits([source.ref]).then(
+  return window.geniro.getPullRequestCommits([source.ref]).then(
     ([answer]) =>
       answer ?? {
         commits: [],

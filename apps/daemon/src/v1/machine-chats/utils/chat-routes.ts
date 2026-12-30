@@ -89,7 +89,11 @@ const MARKS: Marks = {
   BackgroundJobsController: [['here', 'list']],
   PluginsController: [['here', 'forRun run press preview check picture']],
   PluginMessagesController: [['here', 'press start']],
-  PullRequestFollowsController: [['here', 'list setFix send report merged']],
+  PullRequestFollowsController: [
+    ['read', 'list'],
+    ['act', 'setFix send merged'],
+    ['here', 'report'],
+  ],
   HandoffController: [
     ['act', 'resolve'],
     ['here', 'launch'],

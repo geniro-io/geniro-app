@@ -652,6 +652,69 @@ describe('messaging a call’s callee directly', () => {
     expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);
   });
 
+  it('keeps the words typed into the editor of a waiting message when its turn comes, and sends them once saved', async () => {
+    let release!: () => void;
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockResolvedValue(undefined);
+    render(<Harness block={blockOf()} send={send} />);
+    openBox();
+    await pressEnter(type('first'));
+    await pressEnter(type('second'));
+    await flush();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Edit queued message 2"]',
+        )!
+        .click(),
+    );
+    const editor = (): HTMLTextAreaElement | null =>
+      container.querySelector('[data-slot="queued-rows"] textarea');
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(editor(), 'second, reworded');
+      editor()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      release();
+    });
+    await flush();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(editor()?.value).toBe('second, reworded');
+    expect(
+      container.querySelector('[data-slot="queued-rows"]')!.textContent,
+    ).toContain('sends on Save or Cancel');
+    expect(
+      container
+        .querySelector('[data-slot="queue-summary"]')!
+        .getAttribute('title'),
+    ).toBe(
+      '1 message queued — the next goes out as soon as you save or cancel your edit',
+    );
+
+    act(() =>
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Save')!
+        .click(),
+    );
+    await flush();
+    expect(send.mock.calls.map(([, text]) => text)).toEqual([
+      'first',
+      'second, reworded',
+    ]);
+  });
+
   it('retries a refusal the callee may clear, and delivers', async () => {
     vi.useFakeTimers();
     const send = vi

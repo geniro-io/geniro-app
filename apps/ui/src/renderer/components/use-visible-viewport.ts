@@ -53,11 +53,16 @@ export const VISIBLE_VIEWPORT_BOX =
 /**
  * The app's own page on a phone while a chat's field is typed in, over the same
  * visible part, so the chat's header stays on screen on iOS too. What is left
- * of the tab bar at its foot falls under the keyboard. A finger scrolls what is
- * in the page, never the page.
+ * of the tab bar at its foot falls under the keyboard.
+ *
+ * It scrolls by one pixel, or iOS scrolls its document under the keyboard,
+ * header and all: with a swipe nothing here scrolls, and with one on the
+ * messages too, since the caret of a field outside any scroller gets a system
+ * layer that covers the window.
  */
 const VISIBLE_VIEWPORT_PAGE =
-  'max-sm:relative max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(100%,calc(var(--visible-viewport-height,100%)+max(0px,var(--tab-bar-height)-var(--page-taken,0px))))] max-sm:touch-pinch-zoom';
+  'max-sm:relative max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(100%,calc(var(--visible-viewport-height,100%)+max(0px,var(--tab-bar-height)-var(--page-taken,0px))))] ' +
+  'max-sm:overflow-x-hidden max-sm:overflow-y-auto max-sm:overscroll-none max-sm:[scrollbar-width:none] max-sm:after:pointer-events-none max-sm:after:absolute max-sm:after:top-0 max-sm:after:left-0 max-sm:after:h-[calc(100%+1px)] max-sm:after:w-px';
 
 const CHAT_FIELD =
   '[data-slot="composer-field"], [data-slot="pinned-request-cards"] *';

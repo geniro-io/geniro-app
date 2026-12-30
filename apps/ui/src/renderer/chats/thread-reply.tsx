@@ -598,14 +598,19 @@ export function ThreadReplyComposer({
         ...(images.length === 0 ? {} : { images }),
       });
       countSent();
-      // What was typed or attached while it was on its way stays, as the draft. Read from its record, not this box: the send can outlive the card.
+      // What was attached while it was on its way stays, as the draft, and a reply changed meanwhile stays whole. Read from its record, not this box: the send can outlive the card.
       const landed = ownUnsentReplyOf(runId);
       if (landed?.clientMessageId === clientMessageId) {
+        const unchanged =
+          landed.text === sent &&
+          keys.every((key) => landed.pictures.some((held) => held.key === key));
         draftPictures.set(
           runId,
-          landed.pictures.filter((picture) => !keys.includes(picture.key)),
+          unchanged
+            ? landed.pictures.filter((picture) => !keys.includes(picture.key))
+            : landed.pictures,
         );
-        if (landed.text !== sent) {
+        if (!unchanged) {
           storeDraft(runId, landed.text);
         } else if (storedDraft(runId) === sent) {
           storeDraft(runId, '');

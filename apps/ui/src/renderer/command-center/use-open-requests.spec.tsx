@@ -492,6 +492,7 @@ describe('useOpenRequests', () => {
           requestId: 'req-run-1',
           questions: question,
           verdict: null,
+          answer: null,
           expired: closed,
         });
         held.current = useHeldAnswer({

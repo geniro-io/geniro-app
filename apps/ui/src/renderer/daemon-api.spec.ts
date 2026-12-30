@@ -137,15 +137,24 @@ describe('createDaemonApis', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('takes an answer without content, for which Chromium still gives a body', async () => {
-    const answer = new Response('');
-    Object.defineProperty(answer, 'status', { value: 204 });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer));
-    expect(answer.body).not.toBeNull();
-    await expect(
-      createDaemonApis(handle).slack.disconnectSlack(),
-    ).resolves.toBeUndefined();
-  });
+  it.each([204, 205, 304])(
+    'reads a %i by its status, though Chromium gives it a body',
+    async (status) => {
+      const answer = new Response('');
+      Object.defineProperties(answer, {
+        status: { value: status },
+        ok: { value: status < 300 },
+      });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer));
+      expect(answer.body).not.toBeNull();
+
+      await expect(
+        createDaemonApis(handle)
+          .schedules.deleteSchedule({ scheduleId: 's1' })
+          .then(() => status, daemonErrorStatus),
+      ).resolves.toBe(status);
+    },
+  );
 
   it('builds a new client for a new launch token', () => {
     expect(createDaemonApis({ ...handle, token: 'next' })).not.toBe(
@@ -563,6 +572,26 @@ describe('a message whose answer is lost on a slow link', () => {
       expect(sendFailureOf(err).message).toBe(SEND_UNREACHABLE.box);
     },
   );
+
+  it('takes an answer the daemon confirmed with no content as sent, once', async () => {
+    const fetchMock = vi.fn(() => {
+      const confirmed = new Response(null, { status: 204 });
+      Object.defineProperties(confirmed, {
+        body: { value: new ReadableStream() },
+        arrayBuffer: { value: () => Promise.resolve(new ArrayBuffer(0)) },
+      });
+      return Promise.resolve(confirmed);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createDaemonApis(handle).chats.answerWithImages({
+      runId: 'r1',
+      requestId: 'q1',
+      answerWithImagesDto: { answer: 'UTC', images: [] },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 
   it('reads as lost when the connection drops in the body', async () => {
     vi.stubGlobal(

@@ -906,8 +906,7 @@ const memberRowOf = (name: string): HTMLElement | null =>
 
 /** Opens one of the team's settings rows. */
 async function openSection(
-  section:
-    'instructions' | 'knowledge' | 'memory' | 'stats' | 'first-read' | 'based',
+  section: 'instructions' | 'knowledge' | 'memory' | 'stats' | 'first-read',
 ): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
     `[data-section-row="${section}"]`,
@@ -5162,7 +5161,7 @@ describe('Teams — Edit team while the team cannot be written', () => {
     diskFile();
     await openBuilder();
     await startTurn();
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(nameField(), 'Renamed');
 
     expect(saveButton().disabled).toBe(true);
@@ -5182,7 +5181,7 @@ describe('Teams — Edit team while the team cannot be written', () => {
     const file = diskFile();
     await openBuilder();
     file.write(WITH_QA);
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(nameField(), 'Renamed');
     await press('Save');
 
@@ -5215,11 +5214,28 @@ describe('Teams — Edit team over a file saved elsewhere', () => {
     client = fakeClient();
   });
 
+  it('says a refused Save once, with no Retry the window does not have', async () => {
+    diskFile();
+    saveTeamDefinition.mockRejectedValueOnce(new Error('disk full'));
+    await openBuilder();
+    await press('Edit name and description');
+    await type(field('#team-name'), 'Renamed');
+    await press('Save');
+
+    expect(
+      document.body.textContent.split('Couldn’t save the team'),
+    ).toHaveLength(2);
+    expect(field('#team-name').form!.textContent).not.toContain('Retry');
+
+    await press('Save');
+    expect(field('#team-name')).toBeNull();
+  });
+
   it('reloads from the dialog, keeping the typed name and the description saved elsewhere', async () => {
     const file = diskFile();
     await openBuilder();
     file.write({ ...WITH_QA, description: 'Theirs' });
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(field('#team-name'), 'Renamed');
     await press('Save');
 
@@ -5243,7 +5259,7 @@ describe('Teams — Edit team over a file saved elsewhere', () => {
     const file = diskFile();
     await openBuilder();
     file.write({ ...EMPTY, name: 'Their name' });
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(field('#team-name'), 'Renamed');
     await press('Save');
     await pressInDialog('Reload');
@@ -5271,7 +5287,7 @@ describe('Teams — Edit team over a file saved elsewhere', () => {
       }
       return file.read();
     });
-    await menuRow('Edit name and description');
+    await press('Edit name and description');
     await type(field('#team-name'), 'Renamed');
     await press('Save');
 
@@ -5924,7 +5940,7 @@ describe('Teams — a team based on another', () => {
       hash: 'saved-1',
     }));
     await openBuilder();
-    await menuRow('Edit name');
+    await press('Edit name');
     await type(document.querySelector('#team-name'), 'Web crew');
     await press('Save');
 
@@ -6268,5 +6284,200 @@ describe('Teams — agents a team is made of', () => {
         handle: 'release-steps-2',
       },
     });
+  });
+});
+
+describe('Teams — a markdown description', () => {
+  const MARKDOWN =
+    'Ships things.\n\n- **Manager** coordinates.\n- **QA** checks.';
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('is drawn on the team page as a list with bold names, never its markers', async () => {
+    diskFile({ ...WITH_QA, description: MARKDOWN });
+    await openBuilder();
+
+    const description = container.querySelector(
+      '[data-slot="team-description"]',
+    )!;
+    expect(description.querySelectorAll('li')).toHaveLength(2);
+    expect(description.querySelector('strong')?.textContent).toBe('Manager');
+    expect(description.textContent).not.toContain('**');
+  });
+
+  it('is found by the words its card shows', async () => {
+    listTeams.mockImplementation(async () => [
+      { ...summary('dev-team', 'Dev Team'), description: MARKDOWN },
+    ]);
+    await paint(true);
+    const box = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search teams"]',
+    )!;
+
+    await type(box, 'Manager coordinates');
+    expect(
+      container.querySelector('[data-slot="library-card"]'),
+    ).not.toBeNull();
+
+    await type(box, 'Nothing like that');
+    expect(container.querySelector('[data-slot="library-card"]')).toBeNull();
+  });
+
+  it("is found by a link's address as well as its label", async () => {
+    listTeams.mockImplementation(async () => [
+      {
+        ...summary('dev-team', 'Dev Team'),
+        description: 'See [the runbook](https://example.com/on-call)',
+      },
+    ]);
+    await paint(true);
+    const box = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search teams"]',
+    )!;
+
+    for (const query of ['example.com/on-call', 'the runbook']) {
+      await type(box, query);
+      expect(
+        container.querySelector('[data-slot="library-card"]'),
+      ).not.toBeNull();
+    }
+  });
+});
+
+describe('Teams — the name over the description', () => {
+  const nameOf = (): HTMLElement | null =>
+    container.querySelector('[data-slot="team-name"]');
+  const pencil = (): HTMLButtonElement | null =>
+    document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Edit name and description"]',
+    );
+  const menuLabels = async (): Promise<string[]> => {
+    await press('Team actions');
+    return [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].map((option) => option.textContent?.trim() ?? '');
+  };
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('stands over the description with a pencil that opens both, with no menu row for it', async () => {
+    diskFile({ ...WITH_QA, description: 'Ships it.' });
+    await openBuilder();
+
+    expect(nameOf()?.textContent).toBe('Dev Team');
+    const row = nameOf()!.parentElement!;
+    expect(row.querySelector('button')).toBe(pencil());
+    expect(
+      row.compareDocumentPosition(
+        container.querySelector('[data-slot="team-description"]')!,
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(await menuLabels()).not.toContain('Edit name and description');
+  });
+
+  it('keeps the name and pencil when the team has no description', async () => {
+    diskFile(WITH_QA);
+    await openBuilder();
+
+    expect(nameOf()?.textContent).toBe('Dev Team');
+    await press('Edit name and description');
+    expect(
+      document.querySelector<HTMLTextAreaElement>('#team-description'),
+    ).not.toBeNull();
+  });
+
+  it('puts the pencil in a phone’s header and leaves the name to it', async () => {
+    stubPhoneViewport();
+    diskFile({ ...WITH_QA, description: 'Ships it.' });
+    await openBuilder();
+
+    expect(nameOf()).toBeNull();
+    expect(pencil()).not.toBeNull();
+    expect(pencil()!.closest('header')).not.toBeNull();
+  });
+});
+
+describe('Teams — who follows a team', () => {
+  const followers: LibraryPlace[] = [
+    { kind: 'team', id: 'web', name: 'Web crew', projectId: 'p1' },
+  ];
+  const row = (): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('[data-section-row="based"]')!;
+  const panel = (): HTMLElement | null =>
+    document.querySelector('[role="dialog"][aria-label="Followed by"]');
+
+  async function openFollowedBy(): Promise<void> {
+    diskFile(WITH_QA);
+    await openBuilder();
+    await act(async () => row().click());
+  }
+
+  beforeEach(() => {
+    client = fakeClient();
+    listTeamPlaces.mockImplementation(async ({ slug }: { slug: string }) => ({
+      places: slug === 'dev-team' ? followers : [],
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lists them over the team’s own page, not on one of its own', async () => {
+    await openFollowedBy();
+
+    expect(panel()!.textContent).toContain('Web crew');
+    expect(panel()!.textContent).toContain(
+      'They follow every change made here',
+    );
+    expect(row().getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('[data-slot="team-name"]')).not.toBeNull();
+  });
+
+  it('opens a follower from its row and closes', async () => {
+    await openFollowedBy();
+    await act(async () =>
+      panel()!.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click(),
+    );
+
+    expect(getTeam).toHaveBeenLastCalledWith({ slug: 'web' });
+    expect(panel()).toBeNull();
+  });
+
+  it('asks for a copy’s name from the panel', async () => {
+    await openFollowedBy();
+    await press('Make a copy that follows it');
+
+    expect(panel()).toBeNull();
+    expect(document.querySelector('#based-name')).not.toBeNull();
+  });
+
+  it('closes on Escape', async () => {
+    await openFollowedBy();
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(panel()).toBeNull();
+    expect(row().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('comes up as a bottom sheet on a phone', async () => {
+    stubPhoneViewport();
+    await openFollowedBy();
+
+    expect(
+      document.querySelector('[data-slot="bottom-sheet"]')?.textContent,
+    ).toContain('Web crew');
   });
 });

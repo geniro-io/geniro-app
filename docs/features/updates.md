@@ -11,7 +11,7 @@ Geniro updates itself from its own public release page, and tells you what chang
 
 Geniro checks for a new version when it starts and every few minutes after (switch **Check automatically** off to check only when you press **Check now**). It never installs by itself: you press **Update now**, then **Restart to update** in the title bar, which opens a small card: the version that is ready, how many chats are working and what the restart does to them, with **Restart now** and **Later**. **Settings → General** opens the same card. When the count cannot be read, the card says only that chats at work stop and go on. Agents cut off by the restart carry on by themselves, and a message you sent just before it is given to the agent again, with its pictures, unless the agent's own session is sure to hold it; the agent is told it may have seen it. A paired phone shows where the update stands and may press **Check now**; the update itself is installed on the Mac, and the phone says so: _Restart Geniro on your Mac to install it._
 
-GitHub limits how often one internet address may ask it for releases, which an office or a VPN can use up. Stable can still be checked then; Beta cannot, so **Check now** says the check was refused instead of calling you up to date.
+GitHub limits how often one internet address may ask it for releases, which an office, a VPN or another program on your Mac can use up. Geniro then reads the same releases from GitHub's public download pages, on Stable and on Beta alike. Only when those cannot be read either does **Check now** say the check was refused, instead of calling you up to date.
 
 ## Leaving the beta
 

@@ -241,9 +241,7 @@ function Tiles({
                   reach="words">
                   <p>{HELP[id]}</p>
                   {now.few ? null : <p>Counted now: {now.of}.</p>}
-                  {was === null ? null : (
-                    <p>“{was}”: in the same time before it.</p>
-                  )}
+                  {before === null ? null : <p>The period before: {before}.</p>}
                 </HelpHint>
               }
               selected={metric === id}

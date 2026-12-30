@@ -114,6 +114,41 @@ export async function withStands(wanted, keep, use) {
   }
 }
 
+/** Asks on the machine itself: the daemon as Geniro does, the gateway as an owner's window does. */
+const ASK = `
+let text = '';
+process.stdin.on('data', (chunk) => { text += chunk; }).on('end', async () => {
+  const { gateway, session, method, path, body } = JSON.parse(text);
+  const daemon = JSON.parse(require('fs').readFileSync(process.env.HOME + '/.local/share/geniro/daemon.json', 'utf8'));
+  const response = await fetch('http://127.0.0.1:' + (gateway ? 47617 : daemon.port) + path, {
+    method,
+    headers: {
+      ...(gateway ? { cookie: 'geniro_remote=' + session, 'x-geniro-remote': '1' } : { authorization: 'Bearer ' + daemon.token }),
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  console.log(JSON.stringify({ status: response.status, text: await response.text() }));
+});`;
+
+/** Asks a server through its own shell; a refusal is an error. */
+export function askerOf(there) {
+  return async (request) => {
+    const { status, text } = JSON.parse(
+      await there(
+        `node -e '${ASK.replaceAll("'", `'\\''`)}'`,
+        JSON.stringify(request),
+      ),
+    );
+    if (status >= 300) {
+      throw new Error(
+        `${request.method} ${request.path} answered ${status}: ${text}`,
+      );
+    }
+    return text === '' ? null : JSON.parse(text);
+  };
+}
+
 /** Has a server's agents answered by its stand model. */
 export async function playModel(there) {
   await there(

@@ -2,7 +2,8 @@
 /**
  * A chat of the Mac on a server of the user's own, with the real app on both
  * ends: it starts there with the code this folder holds, is followed, answered
- * and read here, its work is brought back, is only read while the server is away, catches up, and is put away
+ * and read here, its agent works with the board, the threads and the browser of
+ * the Mac, its work is brought back, is only read while the server is away, catches up, and is put away
  * on both. Only the model is played (`fake-model.mjs`); the Mac's own agent
  * apps are stubs that fail every turn, so an answer can only be the server's.
  *
@@ -18,7 +19,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { playModel, repository, until, withStands } from './own-stands.mjs';
+import {
+  askerOf,
+  playModel,
+  repository,
+  until,
+  withStands,
+} from './own-stands.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -228,6 +235,83 @@ async function scenario([{ line, there }]) {
     /nothing answered/.test(tab()?.error?.description ?? ''),
   );
 
+  step(
+    'its agent uses the board, a thread, an agent and the browser of the Mac',
+  );
+  const shelf = await mac.ask('POST', '/v1/projects', {
+    name: 'Shelf',
+    folder,
+  });
+  assert.equal(shelf.status, 201, JSON.stringify(shelf.body));
+  const neighbour = await mac.ask('POST', '/v1/chats', {
+    runId: randomUUID(),
+    agentKind: 'claude',
+    cwd: folder,
+    approval: 'auto',
+  });
+  await there(
+    `nohup setsid /opt/geniro/current/node/bin/node -e 'require("http").createServer((q, r) => r.end("<title>" + require("os").hostname() + " " + q.url + "</title>")).listen(4322, "::1")' >/dev/null 2>&1 &`,
+  );
+  const code = `const card = await geniro.create_task({ project: 'Shelf', type: 'task', title: 'Paint the shelf' });
+const told = await geniro.message_thread({ thread: '${neighbour.body.id}', message: 'The shelf is painted' });
+const page = await geniro.browser_open({ url: 'http://localhost:4322/paint', name: 'Paint' });
+return JSON.stringify([card, told, page]);`;
+  await say(
+    id,
+    `@@ execute ${JSON.stringify({ description: 'Use what the Mac has', code })}`,
+  );
+  await until('the card on the board of the Mac', async () =>
+    JSON.stringify((await mac.ask('GET', '/v1/tasks')).body).includes(
+      'Paint the shelf',
+    ),
+  );
+  await until('the neighbour to have the message', async () =>
+    JSON.stringify(await rowsHere(neighbour.body.id)).includes(
+      'The shelf is painted',
+    ),
+  );
+  await until('the page it opened', () =>
+    mac
+      .page(`window.geniro.browserState('${id}')`)
+      .tabs.some(({ title }) => title === `${name} /paint`),
+  );
+  await settled(id);
+  await same();
+  const onServer = askerOf(there);
+  assert.ok(
+    !JSON.stringify(
+      await onServer({ method: 'GET', path: '/v1/tasks' }),
+    ).includes('Paint the shelf'),
+    'the card is on the board of the server',
+  );
+
+  step('a chat begun in the window of the server is in the list here too');
+  const own = await onServer({
+    method: 'POST',
+    path: '/v1/chats',
+    body: {
+      runId: randomUUID(),
+      agentKind: 'claude',
+      cwd: '/home/geniro/work',
+      approval: 'auto',
+    },
+  });
+  await onServer({
+    method: 'POST',
+    path: `/v1/chats/${own.id}/messages`,
+    body: { text: '@@ say Begun there.', clientMessageId: randomUUID() },
+  });
+  await until('it to be listed with its rows', async () =>
+    JSON.stringify(await rowsHere(own.id).catch(() => null)).includes(
+      'Begun there.',
+    ),
+  );
+  assert.equal((await rowOf(own.id)).location, place.location);
+  assert.equal((await say(own.id, '@@ say And here.')).status, 201);
+  await until('the answer to what was said here', async () =>
+    JSON.stringify(await thereRows(own.id)).includes('And here.'),
+  );
+
   step('the server goes away: the chat is read, and nothing is taken');
   await there('sudo systemctl stop geniro');
   await placeIn('no-answer');
@@ -314,17 +398,13 @@ async function scenario([{ line, there }]) {
   step(
     'a task whose agent works there starts from the commit here, without what is not committed',
   );
-  const project = await mac.ask('POST', '/v1/projects', {
-    name: 'Shelf',
-    folder,
-  });
   const agent = await mac.ask('POST', '/v1/agent-library', {
     location: place.location,
     agent: { name: 'Grace · Reviewer', agent: 'claude', approval: 'auto' },
   });
   assert.equal(agent.status, 201, JSON.stringify(agent.body));
   const task = await mac.ask('POST', '/v1/tasks', {
-    projectId: project.body.id,
+    projectId: shelf.body.id,
     title: 'Write the guide',
     description: '@@ say The guide is written.',
     agentId: agent.body.id,

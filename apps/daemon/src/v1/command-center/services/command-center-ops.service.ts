@@ -189,8 +189,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       seen.add(thread.runId);
       const newsSince = new Date();
       await this.roster.clearAnnounced(managerRunId, [thread.runId], newsSince);
-      // No message of a thread on another machine reaches this one, so what it
-      // answers is heard at its next finish.
+      // A thread on another machine may answer while this Mac is away, so what it
+      // says is heard at its next finish too.
       const watched =
         watch ??
         (input.expect_reply && this.machineActs.isElsewhere(thread.runId)

@@ -2,7 +2,10 @@ import {
   type PairingRefusal,
   REMOTE_CSRF_HEADER,
   REMOTE_ROUTE_PAIR,
+  REMOTE_ROUTE_PAIR_DEVICE,
   REMOTE_ROUTE_SESSION,
+  type RemoteDevice,
+  type RemotePairedState,
   type RemoteSessionState,
 } from '../../shared/remote';
 
@@ -120,8 +123,24 @@ export async function macAnswers(): Promise<boolean> {
 const PAIRING_TRANSPORT_FAILURE_MESSAGE =
   'Your Mac isn’t answering. Is it on the same Wi-Fi?';
 
+/** What proves the person stands at the Mac: the digits they typed, or the key of the QR code they scanned. */
+export type PairingProof = { code: string } | { key: string };
+
+function postToGateway(route: string, body: unknown): Promise<Response> {
+  return fetch(route, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      [REMOTE_CSRF_HEADER]: '1',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 /**
- * Try a pairing code.
+ * Try a pairing code, or a scanned key. A success names the paired devices
+ * this one may turn out to be.
  *
  * A wrong code and a lockout are both told apart only by the SERVER's own
  * wording (`PairingRefusal.message`) — this function never writes that prose
@@ -130,21 +149,18 @@ const PAIRING_TRANSPORT_FAILURE_MESSAGE =
  * readable body) is the one case with no server sentence to relay, so it
  * gets the single generic message above.
  */
-export async function submitPairingCode(
-  code: string,
-): Promise<{ ok: true } | ({ ok: false } & PairingRefusal)> {
+export async function submitPairing(
+  proof: PairingProof,
+): Promise<
+  { ok: true; similar: RemoteDevice[] } | ({ ok: false } & PairingRefusal)
+> {
   try {
-    const response = await fetch(REMOTE_ROUTE_PAIR, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        [REMOTE_CSRF_HEADER]: '1',
-      },
-      body: JSON.stringify({ code }),
-    });
+    const response = await postToGateway(REMOTE_ROUTE_PAIR, proof);
     if (response.ok) {
-      return { ok: true };
+      const state = (await response
+        .json()
+        .catch(() => null)) as Partial<RemotePairedState> | null;
+      return { ok: true, similar: state?.similar ?? [] };
     }
     const body = (await response
       .json()
@@ -156,5 +172,37 @@ export async function submitPairingCode(
     };
   } catch {
     return { ok: false, message: PAIRING_TRANSPORT_FAILURE_MESSAGE };
+  }
+}
+
+/**
+ * Say which listed device this one is, or null for a new one. `final` tells a
+ * refusal, after which this device stays listed as a new one, from a Mac that
+ * did not answer.
+ */
+export async function answerSameDevice(
+  deviceId: string | null,
+): Promise<{ ok: true } | { ok: false; final: boolean; message: string }> {
+  try {
+    const response = await postToGateway(REMOTE_ROUTE_PAIR_DEVICE, {
+      deviceId,
+    });
+    if (response.ok) {
+      return { ok: true };
+    }
+    const body = (await response
+      .json()
+      .catch(() => null)) as Partial<PairingRefusal> | null;
+    return {
+      ok: false,
+      final: true,
+      message: body?.message ?? 'Your Mac did not take the answer.',
+    };
+  } catch {
+    return {
+      ok: false,
+      final: false,
+      message: PAIRING_TRANSPORT_FAILURE_MESSAGE,
+    };
   }
 }

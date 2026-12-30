@@ -33,26 +33,51 @@ export const REMOTE_CSRF_HEADER = 'x-geniro-remote';
 export const REMOTE_ROUTE_PREFIX = '/__geniro';
 export const REMOTE_ROUTE_SESSION = `${REMOTE_ROUTE_PREFIX}/session`;
 export const REMOTE_ROUTE_PAIR = `${REMOTE_ROUTE_PREFIX}/pair`;
+export const REMOTE_ROUTE_PAIR_DEVICE = `${REMOTE_ROUTE_PAIR}/device`;
 export const REMOTE_ROUTE_BRIDGE = `${REMOTE_ROUTE_PREFIX}/bridge`;
 export const REMOTE_ROUTE_EVENTS = `${REMOTE_ROUTE_PREFIX}/events`;
 
 /** The `REMOTE_ROUTE_EVENTS` event carrying `{phase}`, what `onDaemonStarting` tells a Mac window. */
 export const REMOTE_EVENT_DAEMON_STARTING = 'daemon-starting';
 
-/** One device that has paired, as the registry stores it. */
+/** One device that has paired, as every screen sees it. Its sign-ins stay in main's registry. */
 export interface RemoteDevice {
-  /** Opaque id, minted with the device's session token. */
+  /** Opaque id, minted when the device first paired. */
   id: string;
-  /**
-   * The session token's hash, never the token. The file sits in userData
-   * beside `daemon.json`, and a readable token is a standing key to the whole
-   * daemon; a hash cannot be replayed.
-   */
-  tokenHash: string;
   /** What the device called itself — its user agent, trimmed. */
   label: string;
   pairedAt: string;
   lastSeenAt: string;
+}
+
+/** How long a paired device goes unused before Settings offers to remove it with the other old ones. */
+export const REMOTE_DEVICE_OLD_AFTER_MS = 7 * 24 * 60 * 60_000;
+
+export function isOldRemoteDevice(
+  device: RemoteDevice,
+  now: number = Date.now(),
+): boolean {
+  return now - Date.parse(device.lastSeenAt) >= REMOTE_DEVICE_OLD_AFTER_MS;
+}
+
+const PAIR_KEY_HASH = '#pair=';
+
+/**
+ * What the Mac's QR code encodes: the address and the one-time key that signs
+ * in the phone that scans it. The key travels in the fragment, which a browser
+ * never sends to a server, a tunnel's included.
+ */
+export function pairKeyUrl(url: string, key: string): string {
+  return `${url.replace(/\/$/, '')}/${PAIR_KEY_HASH}${key}`;
+}
+
+/** The key a scanned address carries; null when its fragment is none, '' when it is damaged. */
+export function parsePairKeyHash(hash: string): string | null {
+  if (!hash.startsWith(PAIR_KEY_HASH)) {
+    return null;
+  }
+  const key = hash.slice(PAIR_KEY_HASH.length);
+  return /^[\w-]+$/.test(key) ? key : '';
 }
 
 /**
@@ -127,8 +152,10 @@ export interface RemoteAccessState {
   addressUrl: string | null;
   /** The code a new device must type, and when it rotates. */
   pairingCode: string | null;
+  /** The one-time key of the QR code, replaced together with the code. Only the Mac's own window gets it. */
+  pairingKey: string | null;
   pairingCodeExpiresAt: string | null;
-  /** Devices that have paired, newest first. */
+  /** Devices that have paired, the one that signed in last first. */
   devices: RemoteDevice[];
   /** Why nothing is listening, when that is the case. */
   unavailableReason: string | null;
@@ -150,6 +177,12 @@ export type RemoteGatewayState = Omit<RemoteAccessState, 'tunnel'>;
 export interface RemoteSessionState {
   paired: boolean;
   deviceId: string | null;
+}
+
+/** The answer to a pairing that succeeded. */
+export interface RemotePairedState extends RemoteSessionState {
+  /** Devices of the same kind this one may turn out to be, the last used first; empty when there is nothing to ask. */
+  similar: RemoteDevice[];
 }
 
 /**

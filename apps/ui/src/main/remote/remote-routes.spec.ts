@@ -6,7 +6,7 @@ import type { IpcMainInvokeEvent } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IPC } from '../../shared/contracts';
-import { REMOTE_CSRF_HEADER, REMOTE_SESSION_COOKIE } from '../../shared/remote';
+import { REMOTE_CSRF_HEADER } from '../../shared/remote';
 import { REMOTE_REFUSED_SETTINGS_KEYS } from '../app-settings';
 import {
   ALLOW_REMOTELY,
@@ -21,13 +21,17 @@ import {
   createRemoteRoutes,
   type RemoteRoutesDeps,
   type RouteRequest,
+  type SignedIn,
   type SseResponse,
 } from './remote-routes';
+
+const HOME = { host: '192.168.1.42', home: true };
 
 function makeReq(overrides: Partial<RouteRequest> = {}): RouteRequest {
   return {
     headers: {},
-    cookies: {},
+    signedIn: null,
+    address: HOME,
     remoteAddress: '192.168.1.50',
     userAgent: 'iPhone Safari',
     body: undefined,
@@ -43,7 +47,14 @@ function makeDeps(): RemoteRoutesDeps & { registryDir: string } {
   });
   const ipcRegistry = new IpcRegistry();
   const events = new RemoteEvents();
-  return { pairing, deviceRegistry, ipcRegistry, events, registryDir };
+  return {
+    pairing,
+    deviceRegistry,
+    ipcRegistry,
+    events,
+    disconnectDevice: vi.fn(),
+    registryDir,
+  };
 }
 
 /** Pairs a device and returns the raw token a client would carry as its cookie. */
@@ -58,6 +69,14 @@ function pairADevice(deps: RemoteRoutesDeps): string {
     throw new Error('pair() did not return a session cookie');
   }
   return token;
+}
+
+function signedInAs(deps: RemoteRoutesDeps, token: string): SignedIn {
+  const device = deps.deviceRegistry.signedIn(token, HOME);
+  if (device === null) {
+    throw new Error('expected the token to be signed in');
+  }
+  return { device, token };
 }
 
 describe('createRemoteRoutes: session', () => {
@@ -83,21 +102,13 @@ describe('createRemoteRoutes: session', () => {
 
     const routes = createRemoteRoutes(deps);
     const result = routes.session(
-      makeReq({ cookies: { [REMOTE_SESSION_COOKIE]: token } }),
+      makeReq({ signedIn: signedInAs(deps, token) }),
     );
 
     expect(result.status).toBe(200);
     const body = result.body as { paired: boolean; deviceId: string | null };
     expect(body.paired).toBe(true);
     expect(body.deviceId).toBe(before.id);
-  });
-
-  it('answers unpaired for a cookie naming no device (revoked, forged, or stale)', () => {
-    const routes = createRemoteRoutes(deps);
-    const result = routes.session(
-      makeReq({ cookies: { [REMOTE_SESSION_COOKIE]: 'not-a-real-token' } }),
-    );
-    expect(result.body).toEqual({ paired: false, deviceId: null });
   });
 });
 
@@ -181,7 +192,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         body: { channel: 'test:channel', args: [] },
       }),
     );
@@ -195,7 +206,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         headers: { [REMOTE_CSRF_HEADER]: '1' },
         body: { channel: 'does:not-exist', args: [] },
       }),
@@ -216,7 +227,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         headers: { [REMOTE_CSRF_HEADER]: '1' },
         body: { channel: 'danger:channel', args: [] },
       }),
@@ -248,7 +259,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         headers: { [REMOTE_CSRF_HEADER]: '1' },
         body: {
           channel: 'settings:update',
@@ -283,7 +294,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         headers: { [REMOTE_CSRF_HEADER]: '1' },
         body: {
           channel: IPC.patchSettings,
@@ -319,7 +330,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         headers: { [REMOTE_CSRF_HEADER]: '1' },
         body: { channel: 'settings:update', args: [{ theme: 'dark' }] },
       }),
@@ -340,7 +351,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         headers: { [REMOTE_CSRF_HEADER]: '1' },
         body: { channel: 'math:add', args: [2, 3] },
       }),
@@ -361,7 +372,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         headers: { [REMOTE_CSRF_HEADER]: '1' },
         body: { channel: 'reads:sender', args: [] },
       }),
@@ -385,7 +396,7 @@ describe('createRemoteRoutes: bridge', () => {
 
     const result = await routes.bridge(
       makeReq({
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: signedInAs(deps, token),
         headers: { [REMOTE_CSRF_HEADER]: '1' },
         body: { channel: 'always:throws', args: [] },
       }),
@@ -467,10 +478,7 @@ describe('createRemoteRoutes: events', () => {
     const routes = createRemoteRoutes(deps);
     const res = fakeSseResponse();
 
-    routes.events(
-      makeReq({ cookies: { [REMOTE_SESSION_COOKIE]: token } }),
-      res,
-    );
+    routes.events(makeReq({ signedIn: signedInAs(deps, token) }), res);
 
     expect(res.status).toBe(200);
     expect(res.headers?.['content-type']).toBe('text/event-stream');
@@ -490,10 +498,7 @@ describe('createRemoteRoutes: events', () => {
     const token = pairADevice(deps);
     const routes = createRemoteRoutes(deps);
     const res = fakeSseResponse();
-    routes.events(
-      makeReq({ cookies: { [REMOTE_SESSION_COOKIE]: token } }),
-      res,
-    );
+    routes.events(makeReq({ signedIn: signedInAs(deps, token) }), res);
 
     deps.events.daemonStarting('starting');
     expect(res.writes).toEqual([
@@ -514,10 +519,7 @@ describe('createRemoteRoutes: events', () => {
     const routes = createRemoteRoutes(deps);
     const res = fakeSseResponse();
 
-    routes.events(
-      makeReq({ cookies: { [REMOTE_SESSION_COOKIE]: token } }),
-      res,
-    );
+    routes.events(makeReq({ signedIn: signedInAs(deps, token) }), res);
     vi.advanceTimersByTime(15_000);
     expect(res.writes).toHaveLength(1);
 

@@ -11,10 +11,10 @@ import {
   REMOTE_ROUTE_BRIDGE,
   REMOTE_ROUTE_EVENTS,
   REMOTE_ROUTE_PAIR,
+  REMOTE_ROUTE_PAIR_DEVICE,
   REMOTE_ROUTE_PREFIX,
   REMOTE_ROUTE_SESSION,
   REMOTE_SESSION_COOKIE,
-  type RemoteDevice,
   type RemoteGatewayState,
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
@@ -37,8 +37,8 @@ import {
   proxyUpgrade,
   responseTimeoutFor,
 } from './daemon-proxy';
-import type { DeviceRegistry } from './device-registry';
-import { isAllowedHost } from './host-guard';
+import type { DeviceRegistry, SignInAddress } from './device-registry';
+import { hostnameOf, isAllowedHost } from './host-guard';
 import { buildRemoteLinks, readBonjourName } from './net-links';
 import type { Pairing } from './pairing';
 import { REMOTE_PREFERRED_PORT } from './remote.types';
@@ -49,6 +49,7 @@ import {
   readJsonBody,
   type RouteRequest,
   type RouteResult,
+  type SignedIn,
 } from './remote-routes';
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -156,6 +157,12 @@ export interface GatewayOptions {
    * is exactly as narrow as it was before this existed.
    */
   extraAllowedHosts?: () => readonly string[];
+  /**
+   * The exact public host open now, or null. {@link extraAllowedHosts} admits
+   * the provider's whole zone, so that a page is served; a device signs in on
+   * this one name alone.
+   */
+  publicHost?: () => string | null;
   /** What the event streams of paired devices are told; defaults to a fresh one. */
   events?: RemoteEvents;
 }
@@ -198,6 +205,7 @@ export class RemoteGateway {
       deviceRegistry: options.deviceRegistry,
       ipcRegistry: options.ipcRegistry,
       events: this.events,
+      disconnectDevice: (deviceId) => this.disconnectDevice(deviceId),
     });
   }
 
@@ -305,6 +313,7 @@ export class RemoteGateway {
       hostUrl: links.hostUrl,
       addressUrl: links.addressUrl,
       pairingCode: listening ? this.options.pairing.currentCode() : null,
+      pairingKey: listening ? this.options.pairing.currentKey() : null,
       pairingCodeExpiresAt: listening
         ? isoOrNull(this.options.pairing.codeExpiresAt())
         : null,
@@ -355,7 +364,7 @@ export class RemoteGateway {
     return {
       port,
       allowedHostNames: [
-        ...(this.options.allowedHostNames ?? [hostname()]),
+        ...this.homeHostNames(),
         ...(this.options.extraAllowedHosts?.() ?? []),
       ],
     };
@@ -425,8 +434,8 @@ export class RemoteGateway {
       socket.destroy();
       return;
     }
-    const device = this.pairedDevice(req);
-    if (!device) {
+    const signedIn = this.signedIn(req);
+    if (signedIn === null) {
       socket.destroy();
       return;
     }
@@ -439,25 +448,42 @@ export class RemoteGateway {
     // Tagged with the DEVICE rather than the cookie, because a revoke names a
     // device id. The pair's own teardown destroys this socket on every path,
     // so its `close` is the one place the record can be retired.
-    this.upgrades.set(socket, { deviceId: device.id, upgrade });
+    this.upgrades.set(socket, { deviceId: signedIn.device.id, upgrade });
     socket.once('close', () => this.upgrades.delete(socket));
   }
 
   /**
-   * The paired device this request's cookie names, or `null`.
+   * The paired device this request comes from, or `null`.
    *
-   * THE authorization question, asked at one seam and on every surface.
-   * It used to be asked inside `createRemoteRoutes` alone, which guarded the
-   * bridge and the event stream and left the two that actually matter — the
-   * daemon proxy and the `/ws` upgrade — open to anyone on the network, with
-   * the daemon's own bearer token injected on their behalf.
+   * THE authorization question, asked here alone for every surface: the
+   * gateway's own routes, the daemon proxy and the `/ws` upgrade.
    */
-  private pairedDevice(req: IncomingMessage): RemoteDevice | null {
+  private signedIn(req: IncomingMessage): SignedIn | null {
     const token = parseCookies(req.headers.cookie)[REMOTE_SESSION_COOKIE];
-    if (token === undefined || token === '') {
+    const address = this.signInAddress(req);
+    if (token === undefined || token === '' || address === null) {
       return null;
     }
-    return this.options.deviceRegistry.findByToken(token);
+    const device = this.options.deviceRegistry.signedIn(token, address);
+    return device === null ? null : { device, token };
+  }
+
+  /** Where the request came to, or null for a public name that is not the link open now. */
+  private signInAddress(req: IncomingMessage): SignInAddress | null {
+    const host = hostnameOf(req.headers.host);
+    const port = this.port();
+    if (host === null || port === null) {
+      return null;
+    }
+    const allowedHostNames = this.homeHostNames();
+    if (isAllowedHost(req.headers.host, { port, allowedHostNames })) {
+      return { host, home: true };
+    }
+    return host === this.options.publicHost?.() ? { host, home: false } : null;
+  }
+
+  private homeHostNames(): readonly string[] {
+    return this.options.allowedHostNames ?? [hostname()];
   }
 
   /**
@@ -555,7 +581,7 @@ export class RemoteGateway {
       // published page's own audio or video (`isArtifactMediaRequest`) and a
       // plugin's page (`isPluginPageRequest`), reach the daemon without the
       // token and are gated by the page's own key there.
-      const paired = this.pairedDevice(req) !== null;
+      const paired = this.signedIn(req) !== null;
       if (
         !paired &&
         !isArtifactMediaRequest(req.method, url) &&
@@ -598,6 +624,10 @@ export class RemoteGateway {
       this.writeResult(res, this.routes.pair(routeReq));
       return;
     }
+    if (url.pathname === REMOTE_ROUTE_PAIR_DEVICE && req.method === 'POST') {
+      this.writeResult(res, this.routes.sameDevice(routeReq));
+      return;
+    }
     if (url.pathname === REMOTE_ROUTE_BRIDGE && req.method === 'POST') {
       const { answer, runLeft } = await answerRemotely(() =>
         this.routes.bridge(routeReq),
@@ -622,7 +652,8 @@ export class RemoteGateway {
     const userAgent = req.headers['user-agent'];
     return {
       headers: req.headers,
-      cookies: parseCookies(req.headers.cookie),
+      signedIn: this.signedIn(req),
+      address: this.signInAddress(req),
       remoteAddress: req.socket.remoteAddress ?? 'unknown',
       userAgent: typeof userAgent === 'string' ? userAgent : undefined,
       body,

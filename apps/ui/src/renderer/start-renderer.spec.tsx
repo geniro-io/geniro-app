@@ -62,15 +62,29 @@ vi.mock('./remote/install-remote-bridge', () => ({
   },
 }));
 
-function containsType(node: unknown, type: unknown): boolean {
+interface RenderedElement {
+  type: unknown;
+  props: { children?: unknown; scannedKey?: unknown };
+}
+
+function elementOf(node: unknown, type: unknown): RenderedElement | null {
   if (Array.isArray(node)) {
-    return node.some((child) => containsType(child, type));
+    return node.reduce<RenderedElement | null>(
+      (found, child) => found ?? elementOf(child, type),
+      null,
+    );
   }
   if (node === null || typeof node !== 'object' || !('props' in node)) {
-    return false;
+    return null;
   }
-  const element = node as { type: unknown; props: { children?: unknown } };
-  return element.type === type || containsType(element.props.children, type);
+  const element = node as RenderedElement;
+  return element.type === type
+    ? element
+    : elementOf(element.props.children, type);
+}
+
+function containsType(node: unknown, type: unknown): boolean {
+  return elementOf(node, type) !== null;
 }
 
 function stubMatchMedia(dark: boolean): void {
@@ -253,6 +267,32 @@ describe('startRenderer', () => {
     expect(containsType(render.mock.calls.at(-1)?.[0], PairingScreen)).toBe(
       true,
     );
+  });
+
+  it('takes a scanned key out of the address before anything reads it, and hands it to the pairing screen of an unpaired phone alone', async () => {
+    mocks.remote = true;
+    mocks.getSettings.mockReturnValue(new Promise(() => {}));
+    onTestFinished(() => {
+      mocks.remote = false;
+      mocks.pairing = 'paired';
+    });
+    const keyShown = async (pairing: string): Promise<unknown> => {
+      mocks.pairing = pairing;
+      const render = vi.fn();
+      mocks.createRoot.mockImplementation(() => ({ render, unmount: vi.fn() }));
+      window.location.hash = `#pair=${'k'.repeat(22)}`;
+      startRenderer();
+      expect(window.location.href).not.toContain('pair');
+      await vi.waitFor(() => expect(render).toHaveBeenCalled());
+      if (pairing !== 'unpaired') {
+        mocks.pairingLost?.();
+      }
+      return elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props
+        .scannedKey;
+    };
+
+    expect(await keyShown('unpaired')).toBe('k'.repeat(22));
+    expect(await keyShown('paired')).toBeNull();
   });
 
   for (const { pairing, screen, asksForCode } of [

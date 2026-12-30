@@ -57,6 +57,7 @@ function makeFakeGateway(
     hostUrl: null,
     addressUrl: null,
     pairingCode: listening ? pairing.currentCode() : null,
+    pairingKey: listening ? pairing.currentKey() : null,
     pairingCodeExpiresAt: null,
     devices: deviceRegistry.list(),
     unavailableReason: listening ? null : 'not listening',

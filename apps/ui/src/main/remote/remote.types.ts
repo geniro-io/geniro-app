@@ -172,3 +172,18 @@ export const PAIRING_MAX_TRACKED_ADDRESSES = 256;
  * that settings page, for as long as the app runs.
  */
 export const PAIRING_CODE_TTL_MS = 10 * 60_000;
+
+/** The size of the QR code's one-time key: 128 bits. */
+export const PAIRING_KEY_BYTES = 16;
+
+/** How long after pairing a device may say that it is one already listed. */
+export const PAIRING_SAME_DEVICE_MS = 5 * 60_000;
+
+/** How many listed devices that question offers. */
+export const PAIRING_SAME_DEVICE_OFFERED = 3;
+
+/**
+ * How many sign-ins one device keeps, the least recently used going first:
+ * each public link is a new address, so each adds one.
+ */
+export const DEVICE_MAX_SIGN_INS = 20;

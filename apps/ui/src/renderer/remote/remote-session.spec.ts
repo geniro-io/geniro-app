@@ -11,7 +11,7 @@ import {
   macAnswers,
   readPairing,
   readSession,
-  submitPairingCode,
+  submitPairing,
 } from './remote-session';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -116,7 +116,7 @@ describe('readSession', () => {
   });
 });
 
-describe('submitPairingCode', () => {
+describe('submitPairing', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -124,10 +124,13 @@ describe('submitPairingCode', () => {
   it('posts the code with the CSRF header and reports success', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue(jsonResponse(200, { ok: true }));
+      .mockResolvedValue(jsonResponse(200, { paired: true, similar: [] }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(submitPairingCode('123456')).resolves.toEqual({ ok: true });
+    await expect(submitPairing({ code: '123456' })).resolves.toEqual({
+      ok: true,
+      similar: [],
+    });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(REMOTE_ROUTE_PAIR);
@@ -153,7 +156,7 @@ describe('submitPairingCode', () => {
       ),
     );
 
-    await expect(submitPairingCode('000000')).resolves.toEqual({
+    await expect(submitPairing({ code: '000000' })).resolves.toEqual({
       ok: false,
       message: 'Incorrect code.',
     });
@@ -170,7 +173,7 @@ describe('submitPairingCode', () => {
       ),
     );
 
-    await expect(submitPairingCode('000000')).resolves.toEqual({
+    await expect(submitPairing({ code: '000000' })).resolves.toEqual({
       ok: false,
       message: 'Too many attempts — try again later.',
       retryAfterMs: 240_000,
@@ -183,7 +186,7 @@ describe('submitPairingCode', () => {
       vi.fn().mockRejectedValue(new Error('network down')),
     );
 
-    const result = await submitPairingCode('123456');
+    const result = await submitPairing({ code: '123456' });
     expect(result.ok).toBe(false);
     expect((result as { message: string }).message.length).toBeGreaterThan(0);
   });
@@ -191,7 +194,7 @@ describe('submitPairingCode', () => {
   it('falls back to a transport message when the refusal body has no message', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(500, {})));
 
-    const result = await submitPairingCode('123456');
+    const result = await submitPairing({ code: '123456' });
     expect(result.ok).toBe(false);
     expect((result as { message: string }).message.length).toBeGreaterThan(0);
   });

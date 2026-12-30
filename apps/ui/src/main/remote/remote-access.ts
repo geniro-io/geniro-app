@@ -7,9 +7,10 @@ import type {
   DaemonStartPhase,
   Settings,
 } from '../../shared/contracts';
-import type {
-  RemoteAccessState,
-  RemoteGatewayState,
+import {
+  isOldRemoteDevice,
+  type RemoteAccessState,
+  type RemoteGatewayState,
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
 import { readSettings } from '../settings';
@@ -120,6 +121,12 @@ export class RemoteAccess {
         // fresh per request: closing the tunnel narrows the guard back in the
         // same instant rather than at the next launch.
         extraAllowedHosts: () => this.tunnel.allowedHosts(),
+        publicHost: () => {
+          const { status, url } = this.tunnel.state();
+          return status === 'open' && url !== null
+            ? new URL(url).hostname
+            : null;
+        },
         events: this.events,
         ...options.gatewayOverrides,
       });
@@ -250,8 +257,27 @@ export class RemoteAccess {
    * answering approvals over the socket it already had.
    */
   revokeDevice(deviceId: string): RemoteAccessState {
-    this.deviceRegistry.revoke(deviceId);
-    this.gateway.disconnectDevice(deviceId);
+    return this.revokeDevices([deviceId]);
+  }
+
+  /** Revokes those of the named devices that are still unused: one that came back since is kept. */
+  removeOldDevices(deviceIds: readonly string[]): RemoteAccessState {
+    return this.revokeDevices(
+      this.deviceRegistry
+        .list()
+        .filter(
+          (device) =>
+            deviceIds.includes(device.id) && isOldRemoteDevice(device),
+        )
+        .map(({ id }) => id),
+    );
+  }
+
+  private revokeDevices(deviceIds: readonly string[]): RemoteAccessState {
+    for (const deviceId of deviceIds) {
+      this.deviceRegistry.revoke(deviceId);
+      this.gateway.disconnectDevice(deviceId);
+    }
     this.pairing.rotate();
     return this.state();
   }

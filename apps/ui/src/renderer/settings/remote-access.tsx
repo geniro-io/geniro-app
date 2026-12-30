@@ -1,7 +1,12 @@
 import { TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import type { RemoteAccessState } from '../../shared/remote';
+import { deviceName } from '../../shared/device-name';
+import {
+  isOldRemoteDevice,
+  pairKeyUrl,
+  type RemoteAccessState,
+} from '../../shared/remote';
 import { formatAgo } from '../chats/relative-time';
 import { clockOf } from '../clock';
 import { ConfirmActionButton } from '../components/confirm-action-button';
@@ -28,7 +33,6 @@ import {
   REMOTE_ACCESS_SETTINGS,
   REMOTE_ACCESS_STATE_LINE,
 } from './catalog/remote-access';
-import { deviceName } from './device-name';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 
@@ -73,6 +77,8 @@ const OFF_UNCONFIRMED =
 const ON_AFTER_ALL = 'Your Mac answers again: phone access is on.';
 const LINK_ON_MAC = 'Get a link in Geniro on your Mac.';
 const DEVICES_SHOWN = 5;
+/** Large enough that the key the code carries makes no module smaller than a bare address did. */
+const PAIR_QR_SIZE = 168;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
 
 type TunnelPress = 'open' | 'close';
@@ -107,22 +113,37 @@ function bareAddress(url: string): string {
   return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
 
-function Step({
-  number,
+/** The code to scan at `url`. On the Mac it signs the phone in; a paired device is never sent the key. */
+function PairQr({
+  url,
+  pairingKey,
+  label,
+}: {
+  url: string;
+  pairingKey: string | null;
+  label: string;
+}): React.JSX.Element {
+  return (
+    <span className="flex shrink-0 justify-center">
+      <QrCode
+        value={pairingKey === null ? url : pairKeyUrl(url, pairingKey)}
+        size={PAIR_QR_SIZE}
+        label={label}
+      />
+    </span>
+  );
+}
+
+/** One line of the way in without the camera, its button at the right. */
+function TypedStep({
   children,
   action,
 }: {
-  number: number;
   children: React.ReactNode;
   action: React.ReactNode;
 }): React.JSX.Element {
   return (
     <li className="flex min-w-0 items-start gap-[10px]">
-      <span
-        aria-hidden="true"
-        className="flex size-[20px] shrink-0 items-center justify-center rounded-full bg-accent text-[12px] font-medium text-muted-foreground tabular-nums">
-        {number}
-      </span>
       <div className="flex min-w-0 flex-1 flex-col gap-[2px] text-[13px] leading-[20px]">
         {children}
       </div>
@@ -131,7 +152,7 @@ function Step({
   );
 }
 
-/** The Mac's card for pairing one more device: the code to scan with its address, and the number to type. */
+/** The Mac's card for pairing one more device: the code to scan, or the address to open and the number to type. */
 function PairCard({
   state,
   regenerating,
@@ -153,17 +174,22 @@ function PairCard({
       <SettingsPanel>
         <div className="flex items-center gap-[20px] px-[16px] py-[16px] max-sm:flex-col max-sm:items-stretch">
           {url === null ? null : (
-            <span className="flex shrink-0 justify-center">
-              <QrCode
-                value={url}
-                size={112}
-                label="Scan to open Geniro on your phone"
-              />
-            </span>
+            <PairQr
+              url={url}
+              pairingKey={state.pairingKey}
+              label="Scan to open Geniro on your phone"
+            />
           )}
-          <ol className="m-0 flex min-w-0 flex-1 list-none flex-col gap-[14px] p-0">
-            <Step
-              number={1}
+          <ul className="m-0 flex min-w-0 flex-1 list-none flex-col gap-[14px] p-0">
+            <li className="flex min-w-0 flex-col gap-[2px] text-[13px] leading-[20px]">
+              <span className="font-medium">
+                Point the phone’s camera at the code
+              </span>
+              <span className="text-[12.5px] text-muted-foreground">
+                It signs in the one phone that scans it. No number needed.
+              </span>
+            </li>
+            <TypedStep
               action={
                 url === null ? null : (
                   <CopyButton text={url} label="Copy the address" />
@@ -173,28 +199,29 @@ function PairCard({
                 <span>Looking for this Mac’s address…</span>
               ) : (
                 <>
-                  <span>Point the phone’s camera at the code, or open</span>
+                  <span className="text-muted-foreground">Or open</span>
                   <span className="type-mono font-medium break-all">
                     {bareAddress(url)}
                   </span>
                 </>
               )}
-            </Step>
-            <Step
-              number={2}
+            </TypedStep>
+            <TypedStep
               action={
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   className="-mr-[8px] max-sm:h-touch"
-                  title="Replace the number with a new one now."
+                  title="Replace the code and the number with new ones now."
                   busy={regenerating}
                   onClick={onRegenerate}>
                   New number
                 </Button>
               }>
-              <span>Type this number on the phone</span>
+              <span className="text-muted-foreground">
+                and type this number there
+              </span>
               {state.pairingCode === null ? (
                 <span className="text-muted-foreground">No number yet</span>
               ) : (
@@ -207,8 +234,8 @@ function PairCard({
                   Changes at {clockOf(new Date(state.pairingCodeExpiresAt))}
                 </span>
               )}
-            </Step>
-          </ol>
+            </TypedStep>
+          </ul>
         </div>
       </SettingsPanel>
       {other === null ? null : (
@@ -306,12 +333,14 @@ function RemoteLinkRow({
  */
 function TunnelPanel({
   tunnel,
+  pairingKey,
   remote,
   onOpen,
   onClose,
   pending,
 }: {
   tunnel: RemoteAccessState['tunnel'];
+  pairingKey: string | null;
   /** A paired device: the Mac refuses it both presses, so it gets neither. */
   remote: boolean;
   onOpen: () => void;
@@ -385,13 +414,11 @@ function TunnelPanel({
         )}
         {open && tunnel.url ? (
           <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
-            <span className="flex shrink-0 justify-center">
-              <QrCode
-                value={tunnel.url}
-                size={112}
-                label="Scan to open the link on your phone"
-              />
-            </span>
+            <PairQr
+              url={tunnel.url}
+              pairingKey={pairingKey}
+              label="Scan to open the link on your phone"
+            />
             <div className="flex min-w-0 flex-1 flex-col gap-[8px]">
               <div className="flex min-w-0 items-center gap-[8px]">
                 <span className="type-mono min-w-0 flex-1 font-medium break-all">
@@ -456,13 +483,57 @@ function DeviceRow({
         disabled={revoking}
         subject={device.id}
         question={`Remove ${here ? 'this device' : name}?`}
-        description="It loses Geniro at once. To come back it has to pair again with a new number."
+        description="It loses Geniro at once. To come back it has to pair again."
         confirmLabel="Remove"
         busyLabel="Removing…"
         onConfirm={() => onRevoke(device.id)}>
         Remove
       </ConfirmActionButton>
     </li>
+  );
+}
+
+/** Removes every device nobody has used for a week, after showing which. */
+function RemoveOldDevices({
+  devices,
+  onRemove,
+}: {
+  devices: RemoteAccessState['devices'];
+  onRemove: (deviceIds: string[]) => Promise<void>;
+}): React.JSX.Element {
+  const count = devices.length;
+  return (
+    <ConfirmActionButton
+      variant="ghost"
+      title="Remove the devices nobody has used for a week."
+      question={`Remove ${count} old ${count === 1 ? 'device' : 'devices'}?`}
+      description={
+        <>
+          <p className="m-0">
+            Not used for 7 days or more. To come back, a device has to pair
+            again.
+          </p>
+          <ul
+            data-slot="old-devices"
+            className="scroll-y-visible m-0 mt-[10px] flex max-h-[220px] list-none flex-col gap-[6px] overflow-y-auto p-0">
+            {devices.map((device) => (
+              <li key={device.id} className="flex items-baseline gap-[12px]">
+                <RowText className="flex-1 text-foreground">
+                  {deviceName(device.label)}
+                </RowText>
+                <span className="shrink-0 tabular-nums">
+                  {`used ${formatAgo(device.lastSeenAt)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      }
+      confirmLabel="Remove"
+      busyLabel="Removing…"
+      onConfirm={() => onRemove(devices.map(({ id }) => id))}>
+      Remove old…
+    </ConfirmActionButton>
   );
 }
 
@@ -817,6 +888,19 @@ export function RemoteAccess({
       });
   }, []);
 
+  const onRemoveOld = async (deviceIds: string[]): Promise<void> => {
+    beginPress();
+    const next = await window.geniro.removeOldRemoteDevices(deviceIds);
+    if (mountedRef.current) {
+      setState(next);
+    }
+  };
+  const oldDevices = remote
+    ? NO_DEVICES
+    : (state?.devices ?? NO_DEVICES).filter((device) =>
+        isOldRemoteDevice(device),
+      );
+
   const {
     shown: shownDevices,
     expanded: devicesExpanded,
@@ -846,6 +930,11 @@ export function RemoteAccess({
         settingId={REMOTE_ACCESS_SETTINGS.devices.id}
         count={
           state.devices.length > DEVICES_SHOWN ? state.devices.length : null
+        }
+        actions={
+          oldDevices.length === 0 ? null : (
+            <RemoveOldDevices devices={oldDevices} onRemove={onRemoveOld} />
+          )
         }>
         {state.devices.length === 0 ? (
           <SettingsPanel>
@@ -973,6 +1062,7 @@ export function RemoteAccess({
               <TunnelPanel
                 remote={remote}
                 tunnel={state.tunnel}
+                pairingKey={state.pairingKey}
                 pending={tunnelPending}
                 onOpen={() =>
                   runTunnel('open', () => window.geniro.startRemoteTunnel())

@@ -5,8 +5,11 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { RemoteDevice } from '../../shared/remote';
 import { DeviceRegistry } from './device-registry';
+import { DEVICE_MAX_SIGN_INS } from './remote.types';
+
+const HOME = { host: 'mac.local', home: true };
+const LINK = { host: 'one-two.trycloudflare.com', home: false };
 
 let dir: string;
 let filePath: string;
@@ -23,12 +26,12 @@ function registryAt(now?: () => string): DeviceRegistry {
 describe('DeviceRegistry', () => {
   it('adds a device and hashes the token rather than storing it', () => {
     const registry = registryAt();
-    const device = registry.add({ token: 'raw-token', label: 'iPhone' });
+    registry.add({ token: 'raw-token', label: 'iPhone' });
 
-    expect(device.tokenHash).toBe(
+    const onDisk = readFileSync(filePath, 'utf8');
+    expect(onDisk).toContain(
       createHash('sha256').update('raw-token').digest('hex'),
     );
-    const onDisk = readFileSync(filePath, 'utf8');
     expect(onDisk).not.toContain('raw-token');
   });
 
@@ -67,7 +70,7 @@ describe('DeviceRegistry', () => {
     const device = registry.add({ token: 't', label: 'iPhone' });
     expect(device.pairedAt).toBe(pairedAt);
 
-    registry.touch(device.id);
+    registry.touch('t');
 
     const [reread] = registry.list();
     expect(reread).toBeDefined();
@@ -75,7 +78,7 @@ describe('DeviceRegistry', () => {
     expect(reread?.lastSeenAt).toBe(touchedAt);
   });
 
-  it('touch is a no-op for an unknown id', () => {
+  it('touch is a no-op for an unknown token', () => {
     const registry = registryAt();
     registry.add({ token: 't', label: 'iPhone' });
     expect(() => registry.touch('does-not-exist')).not.toThrow();
@@ -91,12 +94,72 @@ describe('DeviceRegistry', () => {
     expect(registry.list()).toHaveLength(0);
   });
 
-  it('findByToken hashes the presented token and matches by hash', () => {
+  it('signs a token in on its own address alone', () => {
     const registry = registryAt();
-    const device = registry.add({ token: 'the-real-token', label: 'iPhone' });
+    const device = registry.add({
+      token: 'the-real-token',
+      label: 'iPhone',
+      host: 'mac.local',
+    });
 
-    expect(registry.findByToken('the-real-token')?.id).toBe(device.id);
-    expect(registry.findByToken('wrong-token')).toBeNull();
+    expect(registry.signedIn('the-real-token', HOME)?.id).toBe(device.id);
+    expect(registry.signedIn('wrong-token', HOME)).toBeNull();
+    expect(
+      registry.signedIn('the-real-token', { host: '10.0.0.7', home: true }),
+    ).toBeNull();
+    expect(registry.signedIn('the-real-token', LINK)).toBeNull();
+  });
+
+  it('keeps every device of an older file, and binds its sign-in to the first home address it is used on', () => {
+    const old = ['one', 'two'].map((id) => ({
+      id,
+      tokenHash: createHash('sha256').update(id).digest('hex'),
+      label: 'iPhone',
+      pairedAt: '2024-01-01T00:00:00.000Z',
+      lastSeenAt: '2024-02-01T00:00:00.000Z',
+    }));
+    writeFileSync(filePath, JSON.stringify(old), 'utf8');
+    const registry = registryAt();
+
+    expect(registry.signedIn('one', LINK)).toBeNull();
+    expect(registry.signedIn('one', HOME)?.id).toBe('one');
+    expect(
+      registry.signedIn('one', { host: '10.0.0.7', home: true }),
+    ).toBeNull();
+    expect(registry.signedIn('one', HOME)?.id).toBe('one');
+    expect(registry.list()).toEqual(
+      old.map(({ tokenHash: _hash, ...device }) => device),
+    );
+  });
+
+  it('keeps the sign-ins a joined device uses once it holds more than its share', () => {
+    let clock = 0;
+    const registry = registryAt(() => new Date((clock += 1000)).toISOString());
+    const home = registry.add({
+      token: 'home',
+      label: 'iPhone',
+      host: 'mac.local',
+    });
+    for (let link = 0; link < DEVICE_MAX_SIGN_INS + 3; link += 1) {
+      const host = `link-${link}.trycloudflare.com`;
+      const added = registry.add({
+        token: `link-${link}`,
+        label: 'iPhone',
+        host,
+      });
+      registry.touch('home');
+      expect(registry.join(added.id, home.id)).toBe(true);
+    }
+
+    const last = DEVICE_MAX_SIGN_INS + 2;
+    const on = (link: number) => ({
+      host: `link-${link}.trycloudflare.com`,
+      home: false,
+    });
+    expect(registry.list()).toHaveLength(1);
+    expect(registry.signedIn('home', HOME)?.id).toBe(home.id);
+    expect(registry.signedIn(`link-${last}`, on(last))?.id).toBe(home.id);
+    expect(registry.signedIn('link-0', on(0))).toBeNull();
   });
 
   it('reads an unreadable file as empty rather than throwing', () => {
@@ -112,7 +175,7 @@ describe('DeviceRegistry', () => {
   });
 
   it('salvages entry by entry: one malformed device costs only itself', () => {
-    const good: RemoteDevice = {
+    const good = {
       id: 'good-id',
       tokenHash: 'a'.repeat(64),
       label: 'Good phone',
@@ -134,14 +197,14 @@ describe('DeviceRegistry', () => {
   });
 
   it('de-duplicates ids on read, keeping the first occurrence', () => {
-    const first: RemoteDevice = {
+    const first = {
       id: 'dup',
       tokenHash: 'a'.repeat(64),
       label: 'First',
       pairedAt: '2024-01-01T00:00:00.000Z',
       lastSeenAt: '2024-01-01T00:00:00.000Z',
     };
-    const second: RemoteDevice = { ...first, label: 'Second' };
+    const second = { ...first, label: 'Second' };
     writeFileSync(filePath, JSON.stringify([first, second]), 'utf8');
 
     const registry = registryAt();

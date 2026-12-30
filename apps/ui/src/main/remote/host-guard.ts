@@ -83,6 +83,13 @@ function parseHostHeader(hostHeader: string): ParsedHost | null {
   return { hostname: value.toLowerCase(), isIpv6Literal: false, port: null };
 }
 
+/** The name or address a Host header asks for, without its port; null when it is none. */
+export function hostnameOf(hostHeader: string | undefined): string | null {
+  return hostHeader === undefined
+    ? null
+    : (parseHostHeader(hostHeader)?.hostname ?? null);
+}
+
 function isPrivateIpv4Literal(hostname: string): boolean {
   if (!IPV4_LITERAL.test(hostname)) {
     return false;

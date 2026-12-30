@@ -416,7 +416,10 @@ describe('foldTeamImprovements', () => {
         analyses: [analysis('new', 'failed'), analysis('older')],
       });
 
-      expect(started.analysis).toMatchObject({ state: 'running', runId: 'new' });
+      expect(started.analysis).toMatchObject({
+        state: 'running',
+        runId: 'new',
+      });
       expect(started.suggestions).toEqual([]);
       expect(endedWithout.analysis.state).toBe('idle');
       expect(endedWithout.suggestions).toEqual([]);
@@ -498,8 +501,8 @@ describe('foldTeamImprovements', () => {
         tasks: 1,
         titles: ['Open the screen', 'Test the empty state'],
         chats: [
-          { runId: 'third', exists: true },
-          { runId: 'second', exists: false },
+          { runId: 'third', gone: false },
+          { runId: 'second', gone: true },
         ],
         enough: true,
         otherVersions: 1,

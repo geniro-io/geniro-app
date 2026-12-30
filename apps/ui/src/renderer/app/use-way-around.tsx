@@ -101,7 +101,7 @@ export function useWayAround({
         } else if (at.view === 'agents' && at.id !== shownAgentId) {
           setAgentRequest(at.id);
         } else if (at.view === 'teams' && at.id !== shownTeamSlug) {
-          setTeamRequest(at.id);
+          setTeamRequest({ slug: at.id });
         } else if (at.view === 'scheduled') {
           setScheduleRequest({ scheduleId: at.id });
         } else if (at.view === 'knowledge') {

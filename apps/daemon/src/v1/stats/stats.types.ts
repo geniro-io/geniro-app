@@ -1907,7 +1907,7 @@ const ImprovementWindowSchema = ImprovementMeasuresSchema.extend({
 
 const ChatRefSchema = z.object({
   runId: z.string(),
-  exists: z.boolean(),
+  gone: z.boolean().describe('deleted since'),
   archivedAt: z.string().nullable(),
 });
 

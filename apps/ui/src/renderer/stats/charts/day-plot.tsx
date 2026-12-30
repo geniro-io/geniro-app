@@ -1,4 +1,4 @@
-import { Table2 } from 'lucide-react';
+import { Check, Table2 } from 'lucide-react';
 import { createContext, useContext, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
@@ -7,6 +7,7 @@ import { useShowAll } from '../../components/show-all';
 import { Button } from '../../components/ui/button';
 import { PHONE_TOUCH_REACH_CLASS } from '../../components/ui/touch-reach';
 import { cn } from '../../components/ui/utils';
+import { useElementSize } from '../../components/use-element-size';
 import { useNarrowViewport } from '../../components/use-narrow-viewport';
 import { ChartTooltip, SeriesName, type TooltipRow } from './chart-theme';
 
@@ -36,9 +37,99 @@ function labelIndexes(count: number, most: number): number[] {
   return [...new Set(indexes)];
 }
 
+/** A day something happened on, drawn as a dashed line after the column it fell in. */
+export interface PlotMark {
+  /** The column's day. */
+  date: string;
+  label: string;
+  /** The label where the full one has no room. */
+  short: string;
+}
+
+/** The room over a plot its marks' labels stand in. */
+const MARK_ROOM = 22;
+const COLUMN_WIDTH = 24;
+/** The least a label takes, with the space after it. */
+const MARK_LABEL = { label: 88, short: 40 } as const;
+
 /** The gaps between a long period's days would alone be wider than the plot and push every column out of it. */
 function columnGap(count: number): string {
   return count <= 45 ? 'gap-[2px]' : count <= 120 ? 'gap-px' : 'gap-0';
+}
+
+/**
+ * A plot's marks, laid in the same grid as its columns. The labels are all in
+ * full, all short or none: whichever the closest two leave room for. The tips
+ * and the table name every one of them.
+ */
+function PlotMarks({
+  days,
+  marks,
+}: {
+  days: readonly PlotDay[];
+  marks: readonly PlotMark[];
+}): React.JSX.Element {
+  const [measure, { width }] = useElementSize();
+  const last = days.length - 1;
+  const pitch = last < 1 ? width : (width - COLUMN_WIDTH) / last;
+  const markOf = new Map(marks.map((mark) => [mark.date, mark]));
+  const at = days.flatMap((day, index) =>
+    markOf.has(day.date) ? [index] : [],
+  );
+  /** A label with no room after its line stands before it. */
+  const flips = (index: number, words: keyof typeof MARK_LABEL): boolean =>
+    (last - index) * pitch < MARK_LABEL[words];
+  const fits = (words: keyof typeof MARK_LABEL): boolean => {
+    let taken = 0;
+    return at.every((index) => {
+      const start =
+        index * pitch - (flips(index, words) ? MARK_LABEL[words] : 0);
+      const free = start >= taken;
+      taken = start + MARK_LABEL[words];
+      return free;
+    });
+  };
+  const words =
+    width === 0 || fits('label') ? 'label' : fits('short') ? 'short' : null;
+  const offset = Math.min(5, Math.max(1, (pitch - COLUMN_WIDTH) / 2));
+  return (
+    <div
+      ref={measure}
+      aria-hidden="true"
+      data-slot="plot-marks"
+      style={{ top: -MARK_ROOM }}
+      className={cn(
+        'pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex justify-between',
+        columnGap(days.length),
+      )}>
+      {days.map((day, index) => {
+        const mark = markOf.get(day.date);
+        return (
+          <span
+            key={day.date}
+            className="relative h-full max-w-[24px] min-w-0 flex-1">
+            {mark === undefined ? null : (
+              <span
+                data-slot="plot-mark"
+                style={{ right: -offset }}
+                className="absolute inset-y-0 border-l border-dashed border-muted-foreground/70">
+                {words === null ? null : (
+                  <span
+                    className={cn(
+                      'absolute top-0 flex items-center gap-[4px] text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground tabular-nums max-sm:text-[13px]',
+                      flips(index, words) ? 'right-[6px]' : 'left-[6px]',
+                    )}>
+                    <Check aria-hidden="true" className="size-[12px]" />
+                    {mark[words]}
+                  </span>
+                )}
+              </span>
+            )}
+          </span>
+        );
+      })}
+    </div>
+  );
 }
 
 /** A day's figures above its column. */
@@ -253,6 +344,7 @@ export function Plot({
   format,
   mirror = false,
   fill = false,
+  marks,
   children,
 }: {
   label: string;
@@ -262,6 +354,8 @@ export function Plot({
   mirror?: boolean;
   /** Takes the height its block has left instead of its own. */
   fill?: boolean;
+  /** Days marked over the plot; with none of them it still keeps their labels' room. */
+  marks?: readonly PlotMark[];
   children: React.ReactNode;
 }): React.JSX.Element {
   const low = ticks[0] ?? 0;
@@ -283,7 +377,8 @@ export function Plot({
       className={cn(
         'grid grid-cols-[40px_minmax(0,1fr)] gap-x-[8px] max-sm:grid-cols-[44px_minmax(0,1fr)]',
         fill && 'flex-1 grid-rows-[minmax(0,1fr)_auto]',
-      )}>
+      )}
+      style={marks === undefined ? undefined : { paddingTop: MARK_ROOM }}>
       <div className={cn('relative', height)} aria-hidden="true">
         {ticks.map((tick) => (
           <span
@@ -312,6 +407,9 @@ export function Plot({
           ),
         )}
         {children}
+        {marks === undefined || marks.length === 0 ? null : (
+          <PlotMarks days={days} marks={marks} />
+        )}
       </div>
       <span />
       <div

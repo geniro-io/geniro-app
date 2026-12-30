@@ -419,7 +419,7 @@ function appliedDays(
           .reverse()
           .map((runId) => ({
             runId,
-            exists: chatOf.has(runId),
+            gone: !chatOf.has(runId),
             archivedAt: chatOf.get(runId)?.archivedAt?.toISOString() ?? null,
           })),
         applied: applied.length,

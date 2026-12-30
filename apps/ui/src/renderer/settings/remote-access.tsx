@@ -154,7 +154,7 @@ function PairCard({
       title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
       settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}>
       <SettingsPanel>
-        <div className="flex items-center gap-[20px] px-[16px] py-[16px] max-sm:flex-col max-sm:items-stretch">
+        <div className="flex items-center gap-[20px] px-[16px] py-[16px] @max-[480px]:flex-col @max-[480px]:items-stretch">
           {url === null ? null : (
             <PairQr
               url={url}
@@ -395,7 +395,7 @@ function TunnelPanel({
           </SettingsPanelRow>
         )}
         {open && tunnel.url ? (
-          <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
+          <div className="flex items-center gap-[20px] px-[16px] py-[14px] @max-[480px]:flex-col @max-[480px]:items-stretch">
             <PairQr
               url={tunnel.url}
               pairingKey={pairingKey}

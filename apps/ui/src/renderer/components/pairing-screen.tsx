@@ -173,6 +173,7 @@ function CodeField({
   onCodeChange: (value: string) => void;
 }): React.JSX.Element {
   const value = useLiveValue(code);
+  const wrong = invalid && value !== '';
   const [focused, setFocused] = React.useState(false);
   const next = Math.min(value.length, PAIRING_CODE_LENGTH - 1);
   return (
@@ -184,7 +185,7 @@ function CodeField({
         autoComplete="one-time-code"
         autoFocus
         readOnly={readOnly}
-        aria-invalid={invalid || undefined}
+        aria-invalid={wrong || undefined}
         aria-describedby="pairing-error"
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -211,9 +212,9 @@ function CodeField({
             className={cn(
               'flex h-[56px] min-w-0 flex-1 items-center justify-center rounded-xl bg-card text-[24px] font-semibold tabular-nums shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-fast ease-standard',
               index === GROUP && 'ml-[8px]',
-              invalid && 'shadow-[inset_0_0_0_1.5px_var(--destructive)]',
+              wrong && 'shadow-[inset_0_0_0_1.5px_var(--destructive)]',
               focused &&
-                !invalid &&
+                !wrong &&
                 index === next &&
                 'shadow-[inset_0_0_0_1.5px_var(--muted-foreground)]',
             )}>

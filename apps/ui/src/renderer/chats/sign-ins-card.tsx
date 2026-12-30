@@ -123,6 +123,14 @@ export function SignInsCard({
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const [registryOpen, setRegistryOpen] = useState<string | null>(null);
+  if (
+    registryOpen !== null &&
+    !rows.some(
+      (row) => row.kind === 'registry' && row.server.id === registryOpen,
+    )
+  ) {
+    setRegistryOpen(null);
+  }
   const { checking, failed, recheck } = useSavedLoginRecheck();
   const busy = loginUnderWay(login);
   const running = loginBesideAccount(login.login);

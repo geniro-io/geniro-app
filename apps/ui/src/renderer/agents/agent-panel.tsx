@@ -417,7 +417,7 @@ export function AgentPanel({
 
   const toolsRow = (
     <MemberMcpRow
-      title={`Connections — ${member.name}`}
+      whose={member.name}
       mcp={mcp}
       open={mcpOpen}
       onOpenChange={setMcpOpen}

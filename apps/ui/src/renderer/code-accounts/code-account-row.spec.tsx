@@ -213,6 +213,7 @@ describe('CodeAccountRow', () => {
           accounts: [
             githubAccount('alex-rivera', { active: true }),
             githubAccount('arivera-acme', { inFile: true }),
+            githubAccount('refused', { inFile: true, state: 'signed-out' }),
           ],
         },
       }),
@@ -220,7 +221,9 @@ describe('CodeAccountRow', () => {
     onPick.mockClear();
     await openMenu();
     expect(items().join('\n')).toContain('arivera-acmeKept in a file');
+    expect(items().join('\n')).toContain('refusedKept in a file');
     await pick('arivera-acme');
+    await pick('refused');
     expect(onPick).not.toHaveBeenCalled();
   });
 

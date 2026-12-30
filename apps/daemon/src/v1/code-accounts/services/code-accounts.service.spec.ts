@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { fakeAccounts, fakeTools } from '../__tests__/fake-tools';
 
@@ -58,6 +58,25 @@ describe('CodeAccountsService: GitHub', () => {
         state: 'signed-in',
         workflowScope: true,
       },
+    ]);
+  });
+
+  it('says that a login GitHub refuses stands in a file, so it is not offered as a choice', async () => {
+    const { tools } = fakeTools(
+      ({ line }) =>
+        line.startsWith('auth status --hostname')
+          ? { code: 1, stderr: `github.com\n${refused('alex-rivera', true)}` }
+          : undefined,
+      ({ line }) =>
+        line.startsWith('api user')
+          ? { code: 1, stderr: 'gh: Bad credentials (HTTP 401)' }
+          : undefined,
+      ({ tool }) => (tool === 'glab' ? NO_GITLAB : undefined),
+    );
+    const { accounts, github } = fakeAccounts(tools);
+    vi.spyOn(github, 'keepsInFile').mockResolvedValue(true);
+    expect((await accounts.list()).github.accounts).toMatchObject([
+      { state: 'signed-out', inFile: true },
     ]);
   });
 

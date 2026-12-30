@@ -839,6 +839,8 @@ function hasFilenameControlCharacters(value: string): boolean {
 /** A directory a git command may run in. */
 export const gitDirSchema = absolutePath;
 
+export const projectCodeOnBranchSchema = z.boolean().optional();
+
 /**
  * Where the folder picker OPENS: the folder the field already holds, or
  * nothing. It only positions a native dialog, so the handler IGNORES a value

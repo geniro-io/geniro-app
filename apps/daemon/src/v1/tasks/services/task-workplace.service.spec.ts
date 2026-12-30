@@ -23,10 +23,12 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { RunDao } from '../../agents/dao/run.dao';
+import type * as repositoryRoot from '../../agents/utils/repository-root';
 import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -36,6 +38,20 @@ import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import { TaskWorkplaceService } from './task-workplace.service';
+
+/** What happens on the disk once a folder's branch was read. */
+const disk = vi.hoisted(() => ({ onceRead: (_folder: string): void => {} }));
+vi.mock('../../agents/utils/repository-root', async (importOriginal) => {
+  const actual = await importOriginal<typeof repositoryRoot>();
+  return {
+    ...actual,
+    checkoutStateOf: async (folder: string) => {
+      const state = await actual.checkoutStateOf(folder);
+      disk.onceRead(folder);
+      return state;
+    },
+  };
+});
 
 describe('TaskWorkplaceService', () => {
   let orm: MikroORM;
@@ -289,6 +305,27 @@ describe('TaskWorkplaceService', () => {
         alias,
       ).read(card.id),
     ).toMatchObject({ existing: { folder: copy } });
+  });
+
+  it('names no copy when it is removed while it is read', async () => {
+    const card = await cardIn();
+    const copy = linkTree(
+      join(worktrees, card.id),
+      'ref: refs/heads/geniro/task\n',
+    );
+    disk.onceRead = (folder) => {
+      if (folder === copy) {
+        rmSync(copy, { recursive: true });
+      }
+    };
+    try {
+      expect(await service.read(card.id)).toMatchObject({
+        place: 'worktree',
+        existing: null,
+      });
+    } finally {
+      disk.onceRead = () => {};
+    }
   });
 
   it('names no copy where the next run cuts a new one, or works in the folder itself', async () => {

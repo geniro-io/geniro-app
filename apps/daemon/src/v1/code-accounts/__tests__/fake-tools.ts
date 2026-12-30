@@ -62,6 +62,7 @@ export function fakeTools(...answers: Answer[]): {
 /** The list and the sign-in over `tools`, with no account chosen anywhere. */
 export function fakeAccounts(tools: CodeToolsService): {
   accounts: CodeAccountsService;
+  github: GithubAccountService;
   signIns: CodeSignInService;
   prepared: string[];
 } {
@@ -82,6 +83,7 @@ export function fakeAccounts(tools: CodeToolsService): {
   );
   return {
     accounts,
+    github,
     signIns: new CodeSignInService(tools, accounts, github),
     prepared,
   };

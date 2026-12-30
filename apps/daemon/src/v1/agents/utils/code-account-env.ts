@@ -160,9 +160,11 @@ export function codeAccountFiles(
         '\thelper =',
         `\thelper = ${gitValue(helper)}`,
         `\thelper = ${gitValue(QUIT_HELPER)}`,
-        // Asks the helper first: git would else send a login from ~/.netrc.
+        // Each alone keeps git from sending a login out of ~/.netrc: the second
+        // where git is older than 2.46 or a repository turns the first off.
         `[http "${host}"]`,
         '\tproactiveAuth = basic',
+        '\temptyAuth = true',
       ]),
       // An SSH key is an account of its own, so its addresses go over https too.
       `[url "${HTTPS}"]`,

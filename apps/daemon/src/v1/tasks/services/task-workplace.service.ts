@@ -99,9 +99,11 @@ export class TaskWorkplaceService {
       return null;
     }
     const { branch } = await checkoutStateOf(copy);
-    return branch === null
+    // A finished card's copy may be removed meanwhile.
+    const real = await realpath(copy).catch(() => null);
+    return branch === null || real === null
       ? null
-      : { folder: await realpath(copy), worktreeOf, branch };
+      : { folder: real, worktreeOf, branch };
   }
 
   async read(taskId: string): Promise<TaskWorkplaceWire> {

@@ -170,6 +170,7 @@ export function RunTaskDialog({
     open && task !== null && !leavesNoPullRequest(found)
       ? (found?.existing?.folder ?? where)
       : null,
+    found !== null && (found.existing !== null || found.place === 'checkout'),
     refusedHere || uncheckedWhy !== null || checking,
     { own: projectGithubAccount, choose: onChooseAccount },
   );

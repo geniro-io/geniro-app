@@ -104,6 +104,7 @@ import {
   onboardingInputSchema,
   openTerminalSchema,
   pickFolderStartSchema,
+  projectCodeOnBranchSchema,
   pullRequestChangesRefsSchema,
   pullRequestMergeRequestSchema,
   pullRequestRefSchema,
@@ -983,8 +984,14 @@ export function registerIpc(
       return held ? null : NO_THREADS_FOLDER;
     },
   } satisfies RemotePolicy;
-  handle(IPC.readProjectCode, anyThreadsFolder, (_event, dir: unknown) =>
-    readProjectCode(gitDirSchema.parse(dir)),
+  handle(
+    IPC.readProjectCode,
+    anyThreadsFolder,
+    (_event, dir: unknown, onBranch: unknown) =>
+      readProjectCode(
+        gitDirSchema.parse(dir),
+        projectCodeOnBranchSchema.parse(onBranch),
+      ),
   );
   handle(
     IPC.getGitInfo,

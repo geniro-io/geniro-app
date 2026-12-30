@@ -3041,8 +3041,11 @@ export interface GeniroApi {
   askMicrophoneAccess(): Promise<MicrophoneAccess>;
   /** Open the macOS Microphone privacy pane. */
   openMicrophoneSettings(): Promise<void>;
-  /** Read where a project's code lives. A paired device may ask only of a thread's folder. */
-  readProjectCode(dir: string): Promise<ProjectCode>;
+  /**
+   * Read where a project's code lives; `onBranch` when work goes on in `dir` on
+   * its checked-out branch. A paired device may ask only of a thread's folder.
+   */
+  readProjectCode(dir: string, onBranch?: boolean): Promise<ProjectCode>;
   /**
    * Read a folder's git state (repo? branch? branches? dirty?). A paired device
    * may ask only of a thread's folder, and hears nothing of the repository's

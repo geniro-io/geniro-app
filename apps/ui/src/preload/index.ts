@@ -288,8 +288,8 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.openMicrophoneSettings) as ReturnType<
       GeniroApi['openMicrophoneSettings']
     >,
-  readProjectCode: (dir) =>
-    ipcRenderer.invoke(IPC.readProjectCode, dir) as ReturnType<
+  readProjectCode: (dir, onBranch) =>
+    ipcRenderer.invoke(IPC.readProjectCode, dir, onBranch) as ReturnType<
       GeniroApi['readProjectCode']
     >,
   getGitInfo: (dir) =>

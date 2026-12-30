@@ -28,24 +28,47 @@ async function git(dir: string, args: readonly string[]): Promise<string> {
   return stdout.trim();
 }
 
-export async function readProjectCode(dir: string): Promise<ProjectCode> {
+/** What the checked-out branch itself pushes to: a remote's name or an address; empty when nothing names one. */
+async function branchPushRemote(dir: string): Promise<string> {
+  try {
+    const head = await git(dir, ['symbolic-ref', '-q', 'HEAD']);
+    return await git(dir, [
+      'for-each-ref',
+      '--format=%(push:remotename)',
+      head,
+    ]);
+  } catch {
+    return '';
+  }
+}
+
+/** `onBranch`: work goes on in `dir` on its checked-out branch, whose own push remote then decides. */
+export async function readProjectCode(
+  dir: string,
+  onBranch = false,
+): Promise<ProjectCode> {
   let addresses: string[];
   try {
     const remotes = (await git(dir, ['remote'])).split('\n');
     // Exits 1 where it is not set.
+    const ofBranch = onBranch ? await branchPushRemote(dir) : '';
     const chosen = await git(dir, ['config', 'remote.pushDefault']).catch(
       () => '',
     );
     const remote =
-      [chosen, 'origin'].find((name) => remotes.includes(name)) ??
+      [ofBranch, chosen, 'origin'].find((name) => remotes.includes(name)) ??
       remotes[0] ??
       '';
-    if (remote === '') {
+    const isAddress =
+      !remotes.includes(ofBranch) && parseGitRemote(ofBranch) !== null;
+    if (remote === '' && !isAddress) {
       return { place: 'local' };
     }
-    addresses = (
-      await git(dir, ['remote', 'get-url', '--push', '--all', '--', remote])
-    ).split('\n');
+    addresses = isAddress
+      ? [ofBranch]
+      : (
+          await git(dir, ['remote', 'get-url', '--push', '--all', '--', remote])
+        ).split('\n');
   } catch (err) {
     const { stderr } = err as { stderr?: unknown };
     return {

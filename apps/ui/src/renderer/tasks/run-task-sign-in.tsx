@@ -28,6 +28,7 @@ import {
 import { useProjectCode } from '../code-accounts/use-project-code';
 import { ActionMenu } from '../components/action-menu';
 import { Button } from '../components/ui/button';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { NoticeLine } from './checkout-notes';
 
@@ -53,6 +54,8 @@ export function useRunTaskSignIn(
   api: CodeAccountsClient | null,
   /** Null while the dialog is closed, and where the agent opens no pull request. */
   folder: string | null,
+  /** The run works in that folder on its checked-out branch, not in a new copy. */
+  onBranch: boolean,
   /** Holds the warning back while the dialog says something more pressing. */
   quiet: boolean,
   /** The GitHub account the task's project chose, and what chooses another for it: it answers what refused it. */
@@ -61,7 +64,7 @@ export function useRunTaskSignIn(
     choose: (login: string) => Promise<string | null>;
   },
 ): RunTaskSignIn {
-  const read = useProjectCode(folder);
+  const read = useProjectCode(folder, onBranch);
   const server = read?.place === 'host' ? read.host : null;
   const code = useCodeAccounts(api, server !== null);
   const signing = useCodeSignIn(api, code.refresh);
@@ -209,7 +212,11 @@ export function useRunTaskSignIn(
   };
 }
 
-/** Switches the project to an account that can push: the only one at once, one of several from a menu. */
+/**
+ * Switches the project to an account that can push: the only one at once, one
+ * of several from a menu. A phone's row cannot hold a whole login, so there
+ * the menu shows even a single one before it is taken.
+ */
 function UseAnother({
   able,
   busy,
@@ -220,9 +227,11 @@ function UseAnother({
   onUse: (login: string) => void;
 }): React.JSX.Element {
   const press = useRef<HTMLButtonElement>(null);
+  const phone = useNarrowViewport();
   const [open, setOpen] = useState(false);
-  const only = able.length === 1 ? able[0] : undefined;
-  const words = only === undefined ? 'Change account' : `Use ${only}`;
+  const only = able.length === 1 && !phone ? able[0] : undefined;
+  const words =
+    only !== undefined ? `Use ${only}` : phone ? 'Change' : 'Change account';
   return (
     <>
       <Button
@@ -230,11 +239,15 @@ function UseAnother({
         type="button"
         variant="secondary"
         size="sm"
-        className="max-w-[45%] focus-outline-inset"
+        className="max-w-[45%] focus-outline-inset max-sm:max-w-none"
         title={words}
         busy={busy}
         {...(only === undefined
-          ? { 'aria-haspopup': 'menu' as const, 'aria-expanded': open }
+          ? {
+              'aria-label': 'Change account',
+              'aria-haspopup': 'menu' as const,
+              'aria-expanded': open,
+            }
           : {})}
         onClick={() =>
           only === undefined ? setOpen((was) => !was) : onUse(only)

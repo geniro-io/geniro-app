@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   chmodSync,
   existsSync,
@@ -8,6 +9,8 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import {
@@ -65,6 +68,8 @@ let signedIn: Set<string>;
 let inFile: Set<string>;
 let version: string;
 let ghPath: string | null;
+/** Which questions about a token `gh` leaves unanswered: of the Keychain alone, or of the user's own settings. */
+let unanswered: 'keychain' | 'settings' | null;
 /** A `gh` from before tokens were renewed. */
 let oldFlags: boolean;
 let calls: ToolCall[];
@@ -81,6 +86,7 @@ beforeEach(async () => {
   version = 'gh version 2.108.0 (2026-12-16)';
   ghPath = '/opt/tools/gh';
   oldFlags = false;
+  unanswered = null;
   orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
@@ -103,13 +109,24 @@ beforeEach(async () => {
       if (login === undefined) {
         return undefined;
       }
+      if (
+        unanswered ===
+        (env?.GH_CONFIG_DIR === undefined ? 'settings' : 'keychain')
+      ) {
+        return { code: null, timedOut: true };
+      }
       if (oldFlags && line.endsWith('--no-refresh')) {
         return { code: 1, stderr: 'unknown flag: --no-refresh' };
       }
       const found =
         signedIn.has(login) ||
         (env?.GH_CONFIG_DIR === undefined && inFile.has(login));
-      return { code: found ? 0 : 1 };
+      return found
+        ? {}
+        : {
+            code: 1,
+            stderr: `no oauth token found for github.com account ${login}`,
+          };
     },
     ({ tool, line }) =>
       line.startsWith('auth status')
@@ -374,6 +391,29 @@ describe('an account that cannot be used', () => {
     expect(await service.defaultLogin()).toBe('alex-rivera');
   });
 
+  it.each<[string, () => void]>([
+    ['does not say what the Keychain holds', () => (unanswered = 'keychain')],
+    [
+      'does not say what its own file holds',
+      () => {
+        signedIn.delete('alex-rivera');
+        unanswered = 'settings';
+      },
+    ],
+    ['is gone', () => (ghPath = null)],
+  ])(
+    'is not chosen anew while gh %s, and the choice made before stays',
+    async (_case, happens) => {
+      await service.setDefaultLogin('arivera-acme');
+      happens();
+      await expect(checkChoice('alex-rivera')).rejects.toThrow('Try again');
+      await expect(service.setDefaultLogin('alex-rivera')).rejects.toThrow(
+        'Try again',
+      );
+      expect(await service.defaultLogin()).toBe('arivera-acme');
+    },
+  );
+
   it('is looked for without renewing its token, also by a gh that knows no such flag', async () => {
     expect((await service.prepare('arivera-acme')).problem).toBeNull();
     const asked = (): string[] =>
@@ -619,6 +659,9 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
     return {
       git,
       run,
+      root,
+      folder,
+      env,
       signOut: () => rmSync(join(keychain, 'arivera-acme')),
       renewed: () => existsSync(join(root, 'renewed')),
     };
@@ -655,6 +698,60 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
       ]),
     ).toBe('basic\n');
   });
+
+  it.each([
+    ['', ''],
+    [
+      ', also where its repository turns off asking first',
+      '\tproactiveAuth = none\n',
+    ],
+  ])(
+    'sends no login of ~/.netrc where gh gives none%s',
+    async (_case, ofRepository) => {
+      const sent: string[] = [];
+      const server = createServer(({ headers }, response) => {
+        const [, login = ''] = headers.authorization?.split(' ') ?? [];
+        sent.push(Buffer.from(login, 'base64').toString());
+        response
+          .writeHead(401, { 'www-authenticate': 'Basic realm="GitHub"' })
+          .end();
+      });
+      server.listen(0, 'localhost');
+      await once(server, 'listening');
+      const host = `localhost:${(server.address() as AddressInfo).port}`;
+      const address = `http://${host}/acme/storefront.git`;
+      const { root, folder, env } = world(
+        `[http "${address}"]\n${ofRepository}`,
+        { answers: false },
+      );
+      writeFileSync(
+        join(root, '.netrc'),
+        'machine localhost login somebody-else password theirs\n',
+        { mode: 0o600 },
+      );
+      const config = join(folder, 'gitconfig');
+      writeFileSync(
+        config,
+        readFileSync(config, 'utf8')
+          .replaceAll('https://', 'http://')
+          .replaceAll('github.com', host),
+      );
+      const listing = (extra: Record<string, string>): Promise<boolean> =>
+        new Promise((resolve) => {
+          execFile(
+            'git',
+            ['ls-remote', address],
+            { cwd: root, env: { ...env, ...extra } },
+            (error) => resolve(error === null),
+          );
+        });
+      expect(await listing(codeAccountEnv({ folder }, env))).toBe(false);
+      expect(sent.join()).not.toContain('theirs');
+      await listing({});
+      expect(sent.join()).toContain('theirs');
+      server.close();
+    },
+  );
 
   it('asks gh for the login in place of every helper the user has, and keeps the user’s own settings', () => {
     const { git, renewed } = world(

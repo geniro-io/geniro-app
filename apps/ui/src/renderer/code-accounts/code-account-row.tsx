@@ -66,10 +66,10 @@ function accountItem(
   repository: string | null,
 ): MenuItem {
   const words: Pick<MenuItem, 'subLabel' | 'subTone'> =
-    state === 'signed-out'
-      ? { subLabel: 'Signed out', subTone: 'attention' }
-      : inFile && !isDefault
-        ? { subLabel: IN_FILE }
+    inFile && !isDefault
+      ? { subLabel: IN_FILE }
+      : state === 'signed-out'
+        ? { subLabel: 'Signed out', subTone: 'attention' }
         : repository === null
           ? {}
           : accessWords(access, repository);

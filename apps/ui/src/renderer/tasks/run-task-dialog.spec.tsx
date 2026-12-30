@@ -28,6 +28,7 @@ import {
   READY,
   session,
 } from '../code-accounts/__tests__/fake-code-api';
+import { narrowViewportQuery } from '../components/use-narrow-viewport';
 import type * as RemoteSession from '../remote/remote-session';
 import { aTask } from './__tests__/fixtures';
 import { RunTaskDialog } from './run-task-dialog';
@@ -523,7 +524,7 @@ describe('RunTaskDialog where the code host has no login', () => {
   const onRun = vi.fn();
   const choose = vi.fn<(login: string) => Promise<string | null>>();
   const openOver = async (
-    code: ProjectCode,
+    code: ProjectCode | ((onBranch: boolean) => ProjectCode),
     accounts: CodeAccountsDto,
     place?: TaskStartPlace,
     {
@@ -536,7 +537,8 @@ describe('RunTaskDialog where the code host has no login', () => {
     } = {},
   ) => {
     window.geniro = createPreloadStub({
-      readProjectCode: async () => code,
+      readProjectCode: async (_folder, onBranch = false) =>
+        typeof code === 'function' ? code(onBranch) : code,
       ...(place === undefined
         ? {}
         : { getTaskStartPlace: async () => ({ ok: true, place }) }),
@@ -620,6 +622,23 @@ describe('RunTaskDialog where the code host has no login', () => {
       expect(document.body.textContent).toContain('The project is gone.');
     });
 
+    it('changes nothing on a phone before its menu has shown the whole login', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === narrowViewportQuery(),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      choose.mockResolvedValueOnce(null);
+      await openOver(GITHUB, TWO, undefined, {
+        access: access('no', 'yes'),
+        onChooseAccount: choose,
+      });
+      await act(async () => button('Change')!.click());
+      expect(choose).not.toHaveBeenCalled();
+      await act(async () => button('arivera-acme')!.click());
+      expect(choose).toHaveBeenCalledWith('arivera-acme');
+    });
+
     it('offers to add an account where none can push', async () => {
       const { api } = await openOver(GITHUB, TWO, undefined, {
         access: access('no', 'no'),
@@ -700,6 +719,42 @@ describe('RunTaskDialog where the code host has no login', () => {
       expect(api.installCodeTool).toHaveBeenCalledWith({ tool: 'gh' });
     });
   });
+
+  it.each<[string, Partial<TaskStartPlace>, boolean]>([
+    ['a new copy, whatever branch the folder is on', {}, false],
+    ['the folder itself', { place: 'checkout' }, true],
+    [
+      'the copy it already has',
+      {
+        existing: {
+          folder: '/data/worktrees/t1',
+          worktreeOf: '/code/web',
+          branch: 'geniro/task-t1',
+        },
+      },
+      true,
+    ],
+  ])(
+    'asks where the checked-out branch pushes only for work on it: %s',
+    async (_case, place, asksTheBranch) => {
+      await openOver(
+        (onBranch) => (onBranch ? GITHUB : { place: 'local' }),
+        SIGNED_OUT,
+        {
+          place: 'worktree',
+          folder: '/code/web',
+          repository: true,
+          branch: 'feature',
+          mainBranch: false,
+          workingThreads: [],
+          changedFiles: 0,
+          existing: null,
+          ...place,
+        },
+      );
+      expect(warned()).toBe(asksTheBranch);
+    },
+  );
 
   it('ends the sign-in when the dialog closes', async () => {
     const { api, draw } = await openOver(GITHUB, SIGNED_OUT);

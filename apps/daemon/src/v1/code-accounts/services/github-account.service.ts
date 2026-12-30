@@ -30,6 +30,8 @@ const ACCESS_FRESH_MS = 5 * 60_000;
 /** An answer GitHub did not give is asked for again sooner. */
 const UNREAD_FRESH_MS = 30_000;
 const NO_ACCESS = /HTTP 40[34]/u;
+/** What `gh` says of an account it holds no token for; any other failure leaves that untold. */
+const NO_TOKEN = /no oauth token found/iu;
 const PRIVATE_FILE = 0o600;
 const PRIVATE_PROGRAM = 0o700;
 
@@ -71,7 +73,7 @@ export class GithubAccountService implements OnModuleInit {
       prepare: (login) => this.prepare(login),
     });
     this.projectChanges.useAccountCheck((login) =>
-      this.refuseLoginInFile(login),
+      this.refuseUnfitLogin(login),
     );
   }
 
@@ -95,7 +97,7 @@ export class GithubAccountService implements OnModuleInit {
 
   async setDefaultLogin(login: string | null): Promise<void> {
     if (login !== null) {
-      await this.refuseLoginInFile(login);
+      await this.refuseUnfitLogin(login);
     }
     await mkdir(this.folder, { recursive: true, mode: 0o700 });
     await atomicWrite(
@@ -105,18 +107,31 @@ export class GithubAccountService implements OnModuleInit {
     );
   }
 
-  /** Whether `gh` keeps the login in a file, where an account's folder does not find it (`holdsToken`). */
-  async keepsInFile(login: string): Promise<boolean> {
-    return (
-      this.tools.find('gh') !== null &&
-      !(await this.holdsToken(login, await this.noAccountFolder())) &&
-      (await this.holdsToken(login))
+  /** Whether `gh` keeps the login in a file, where an account's folder does not find it (`holdsToken`); null when `gh` could not say. */
+  async keepsInFile(login: string): Promise<boolean | null> {
+    if (this.tools.find('gh') === null) {
+      return null;
+    }
+    const inKeychain = await this.holdsToken(
+      login,
+      await this.noAccountFolder(),
     );
+    if (inKeychain !== false) {
+      return inKeychain === null ? null : false;
+    }
+    return this.holdsToken(login);
   }
 
-  /** Refuses to choose an account whose processes GitHub would refuse. */
-  private async refuseLoginInFile(login: string): Promise<void> {
-    if (await this.keepsInFile(login)) {
+  /** Refuses to choose an account whose processes GitHub would refuse, or one that could not be checked. */
+  private async refuseUnfitLogin(login: string): Promise<void> {
+    const inFile = await this.keepsInFile(login);
+    if (inFile === null) {
+      throw new BadRequestException(
+        'CODE_ACCOUNT_UNCHECKED',
+        `gh didn’t say where it keeps the login of ${login}, so nothing was changed. Try again.`,
+      );
+    }
+    if (inFile) {
       throw new BadRequestException(
         'CODE_ACCOUNT_IN_FILE',
         `gh keeps the login of ${login} in a file, not in the Keychain, so Geniro can’t choose it. Sign in to it again in Settings → GitHub and GitLab.`,
@@ -259,16 +274,20 @@ export class GithubAccountService implements OnModuleInit {
    * no account, it finds one in the Keychain alone, which is all an account's
    * folder has: one kept in the user's own settings file would pass there and
    * be missing here, and `gh` would then answer with the active account's.
+   * Null when it did not answer.
    */
-  private async holdsToken(login: string, settings?: string): Promise<boolean> {
-    const { code } = await this.tools.readLogin(
+  private async holdsToken(
+    login: string,
+    settings?: string,
+  ): Promise<boolean | null> {
+    const { code, stderr } = await this.tools.readLogin(
       ['auth', 'token', '--hostname', GITHUB_HOST, '--user', login],
       {
         discardStdout: true,
         ...(settings === undefined ? {} : { env: { GH_CONFIG_DIR: settings } }),
       },
     );
-    return code === 0;
+    return code === 0 ? true : NO_TOKEN.test(stderr) ? false : null;
   }
 
   private async noAccountFolder(): Promise<string> {

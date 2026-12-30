@@ -135,8 +135,9 @@ export class CodeAccountsService {
           listed.map(async (account) => ({
             ...account,
             inFile:
-              account.state !== 'signed-out' &&
-              (await this.github.keepsInFile(account.login).catch(() => false)),
+              (await this.github
+                .keepsInFile(account.login)
+                .catch(() => null)) === true,
           })),
         )),
       defaultLogin: chosen ?? null,

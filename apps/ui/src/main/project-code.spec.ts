@@ -83,6 +83,43 @@ describe('where a project keeps its code', () => {
     });
   });
 
+  it('goes by the push remote of a branch only where work goes on there, since a new copy gets a branch of its own', async () => {
+    repository('https://github.com/acme/web.git');
+    runGit(dir, ['checkout', '-q', '-b', 'fix/one']);
+    runGit(dir, [
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@t',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'one',
+    ]);
+    runGit(dir, ['remote', 'add', 'mine', 'https://github.com/sam/web.git']);
+    runGit(dir, ['remote', 'add', 'fork', 'https://github.com/kim/web.git']);
+    runGit(dir, ['config', 'remote.pushDefault', 'mine']);
+    const pushesTo = (remote: string): string =>
+      runGit(dir, ['config', 'branch.fix/one.pushRemote', remote]);
+    pushesTo('fork');
+    expect(await readProjectCode(dir, true)).toMatchObject({
+      repository: 'kim/web',
+    });
+    // `gh pr checkout` writes an address there.
+    pushesTo('https://github.com/lee/web.git');
+    expect(await readProjectCode(dir, true)).toMatchObject({
+      repository: 'lee/web',
+    });
+    expect(await readProjectCode(dir)).toMatchObject({
+      repository: 'sam/web',
+    });
+    runGit(dir, ['checkout', '-q', '--detach']);
+    expect(await readProjectCode(dir, true)).toMatchObject({
+      repository: 'sam/web',
+    });
+  });
+
   it('tells a repository without a server, a plain folder and a folder that is gone apart', async () => {
     expect(await readProjectCode(dir)).toEqual({ place: 'no-repository' });
     repository();

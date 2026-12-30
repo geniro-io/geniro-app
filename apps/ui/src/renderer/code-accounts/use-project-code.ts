@@ -5,34 +5,38 @@ import type { ProjectCode } from '../../shared/contracts';
 /** What each folder last read as, so a page opened again draws the same rows at once. */
 const known = new Map<string, ProjectCode>();
 
-/** Where a folder's code lives; null until its first read. */
-export function useProjectCode(folder: string | null): ProjectCode | null {
+/** Where a folder's code lives; null until its first read. `onBranch`: agents work in it on its checked-out branch. */
+export function useProjectCode(
+  folder: string | null,
+  onBranch = false,
+): ProjectCode | null {
+  const asked = folder === null ? null : `${onBranch}\n${folder}`;
   const [read, setRead] = useState<{
-    folder: string;
+    asked: string;
     code: ProjectCode;
   } | null>(null);
   useEffect(() => {
-    if (folder === null) {
+    if (folder === null || asked === null) {
       setRead(null);
       return undefined;
     }
     let live = true;
     void window.geniro
-      .readProjectCode(folder)
+      .readProjectCode(folder, onBranch)
       .catch((): ProjectCode => ({ place: 'unread' }))
       .then((code) => {
-        known.set(folder, code);
+        known.set(asked, code);
         if (live) {
-          setRead({ folder, code });
+          setRead({ asked, code });
         }
       });
     return () => {
       live = false;
     };
-  }, [folder]);
-  return folder === null
+  }, [folder, onBranch, asked]);
+  return asked === null
     ? null
-    : read?.folder === folder
+    : read?.asked === asked
       ? read.code
-      : (known.get(folder) ?? null);
+      : (known.get(asked) ?? null);
 }

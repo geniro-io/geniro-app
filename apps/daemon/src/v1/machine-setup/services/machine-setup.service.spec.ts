@@ -6,6 +6,10 @@ import { z } from 'zod';
 
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { isInstalled } from '../../agents/utils/installed-agent';
+import type {
+  MachineSync,
+  SyncLine,
+} from '../../machine-sync/services/machine-sync.service';
 import {
   type LoginOffer,
   type LoginStanding,
@@ -237,6 +241,12 @@ describe('MachineSetup', () => {
   let setup: MachineSetup;
   let browser: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>;
   let signedOut: Set<AgentKind>;
+  const sync = {
+    lines: [] as SyncLine[],
+    again: vi.fn(async () => undefined),
+    onChanged: () => () => undefined,
+    linesOf: () => sync.lines,
+  };
 
   const connect = (...ids: string[]): void =>
     links.set({
@@ -276,6 +286,8 @@ describe('MachineSetup', () => {
       ['two', new Server()],
     ]);
     signedOut = new Set();
+    sync.lines = [];
+    sync.again.mockClear();
     login = new SharedLogin();
     links = new MachineLinks();
     browser = vi.fn(async () => undefined);
@@ -309,6 +321,7 @@ describe('MachineSetup', () => {
           }),
         }),
       } as unknown as AgentAdapterRegistry,
+      sync as unknown as MachineSync,
       browser,
     );
     setup.onApplicationBootstrap();
@@ -348,6 +361,44 @@ describe('MachineSetup', () => {
       actions: [{ kind: 'sign-in' }],
     });
     expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('lists what is kept in step before the sign-ins, names what stays, and looks again on a press', async () => {
+    const line: SyncLine = {
+      id: 'memory',
+      title: 'Memory and knowledge',
+      state: 'done',
+      holds: ['12 notes', '3 documents'],
+      stayed: ['One thing works only here.'],
+      problem: null,
+    };
+    sync.lines = [
+      line,
+      { ...line, id: 'mcp-servers', state: 'failed', problem: 'It broke.' },
+    ];
+    connect('one');
+    await settled('one');
+    expect(Object.keys(rows('one'))).toEqual([
+      'agents',
+      'owner',
+      'memory',
+      'mcp-servers',
+      'claude',
+      AgentKind.Grok,
+    ]);
+    expect(rows('one').memory).toMatchObject({
+      state: 'done',
+      note: '12 notes, 3 documents',
+      stays: ['One thing works only here.'],
+      actions: [],
+    });
+    expect(rows('one')['mcp-servers']).toMatchObject({
+      note: 'It broke.',
+      actions: [{ kind: 'retry' }],
+    });
+    sync.again.mockClear();
+    setup.press('one', { row: 'mcp-servers', kind: 'retry' });
+    expect(sync.again).toHaveBeenCalledExactlyOnceWith('one');
   });
 
   it('lists every step from the start, and sets nothing up anew when the server is back', async () => {

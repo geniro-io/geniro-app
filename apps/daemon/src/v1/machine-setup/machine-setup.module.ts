@@ -8,6 +8,7 @@ import { ProcessRegistry } from '../agents/services/process-registry';
 import { runManagedCommand } from '../agents/utils/managed-command';
 import { secretsPlaceOf } from '../agents/utils/secrets-place';
 import { AuthModule } from '../auth/auth.module';
+import { MachineSyncModule } from '../machine-sync/machine-sync.module';
 import { MachinesModule } from '../machines/machines.module';
 import { vendorProgram } from '../machines/utils/stand-vendors';
 import { ghRunner, GithubMachineLogin } from './adapters/github-login';
@@ -28,7 +29,7 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
 
 /** Gets a machine of the user's ready for their chats, and the side of that machine which takes the sign-ins. */
 @Module({
-  imports: [MachinesModule, AgentsModule, AuthModule],
+  imports: [MachinesModule, MachineSyncModule, AgentsModule, AuthModule],
   controllers: [MachineSetupController, MachineIntakeController],
   providers: [
     DesktopOnlyGuard,

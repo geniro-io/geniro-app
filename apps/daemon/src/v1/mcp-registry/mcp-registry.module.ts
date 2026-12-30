@@ -5,6 +5,7 @@ import { AgentsModule } from '../agents/agents.module';
 import { ProcessRegistry } from '../agents/services/process-registry';
 import { secretsPlaceOf } from '../agents/utils/secrets-place';
 import { AppSettingsModule } from '../app-settings/app-settings.module';
+import { MachinesModule } from '../machines/machines.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { McpOAuthCallbackController } from './controllers/mcp-oauth-callback.controller';
 import { McpRegistryController } from './controllers/mcp-registry.controller';
@@ -27,6 +28,7 @@ import { McpServerListsStore } from './services/mcp-server-lists.store';
 import { McpServerProcesses } from './services/mcp-server-processes.service';
 import { McpServerRuntime } from './services/mcp-server-runtime.service';
 import { McpServerStoreService } from './services/mcp-server-store.service';
+import { McpTravel } from './services/mcp-travel.service';
 
 /**
  * Geniro's own MCP server registry (`v1/mcp-registry`): server files in
@@ -36,7 +38,7 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
  * `McpGatewayDirectory`). Nothing in `v1/agents` imports it.
  */
 @Module({
-  imports: [AgentsModule, ProjectsModule, AppSettingsModule],
+  imports: [AgentsModule, ProjectsModule, AppSettingsModule, MachinesModule],
   controllers: [McpRegistryController, McpOAuthCallbackController],
   providers: [
     DesktopOnlyGuard,
@@ -65,6 +67,7 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
     McpRegistryService,
     McpGatewayService,
     McpAgentToolsService,
+    McpTravel,
     SaveMcpServerCard,
     DeleteMcpServerCard,
     SwitchMcpServerCard,
@@ -76,6 +79,8 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
     McpServerProcesses,
     // For `v1/mcp`'s `read_mcp_servers` and `check_mcp_server`.
     McpAgentToolsService,
+    // For `v1/machine-sync`.
+    McpTravel,
   ],
 })
 export class McpRegistryModule {}

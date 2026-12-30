@@ -97,6 +97,16 @@ export class McpServerStoreService {
   }
 }
 
+/** The list of the servers a Mac gave its chats here, whatever their project. */
+export function listOfMac(geniroId: string): string {
+  return `mac-${geniroId}`;
+}
+
+/** Whether a list is every chat's, not one project's: this Geniro's own, or a Mac's. */
+export function isForEveryProject(list: string | null): boolean {
+  return list === null || list.startsWith('mac-');
+}
+
 /** A server id: `global/<name>` or `project/<projectId>/<name>`. */
 export function mcpServerId(projectId: string | null, name: string): string {
   return projectId === null ? `global/${name}` : `project/${projectId}/${name}`;

@@ -15,6 +15,7 @@ import {
   McpGatewayDirectory,
   type McpGatewayTurnQuery,
 } from '../../agents/services/mcp-gateway-directory';
+import type { RunHomes } from '../../machines/services/run-homes.registry';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import {
   freePort,
@@ -149,6 +150,7 @@ function harness(
     runtime,
     projects,
     cliCopiesAsMoved(store, Object.keys(folders), redefined),
+    { of: () => null } as unknown as RunHomes,
   );
   gateway.onModuleInit();
   return {

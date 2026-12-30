@@ -70,6 +70,8 @@ interface Machine {
   /** Asked for while one runs: it may have passed what changed since. */
   next: Round | null;
   soon: NodeJS.Timeout | null;
+  /** For what was given there and ends by itself. */
+  later: NodeJS.Timeout | null;
 }
 
 /**
@@ -84,6 +86,8 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly machines = new Map<string, Machine>();
   private readonly listeners = new Set<() => void>();
   private readonly stops: (() => void)[] = [];
+  /** What the listeners last heard: most looks change nothing. */
+  private said = '';
 
   constructor(
     private readonly em: EntityManager,
@@ -109,10 +113,8 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     for (const stop of this.stops) {
       stop();
     }
-    for (const { soon } of this.machines.values()) {
-      if (soon !== null) {
-        clearTimeout(soon);
-      }
+    for (const machine of this.machines.values()) {
+      stopWaiting(machine);
     }
   }
 
@@ -121,8 +123,11 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     return () => this.listeners.delete(listener);
   }
 
-  isRunning(machineId: string): boolean {
-    return (this.machines.get(machineId)?.running ?? null) !== null;
+  /** The machine says a chat there wrote something of the Mac `home`. */
+  async changedThere(machineId: string, home: string): Promise<void> {
+    if (home === (await this.profile.ownId())) {
+      this.soon(machineId);
+    }
   }
 
   linesOf(machineId: string): SyncLine[] {
@@ -190,11 +195,9 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
 
   private linksChanged(): void {
     const known = new Set(this.links.all().map(({ id }) => id));
-    for (const [id, { soon }] of this.machines) {
+    for (const [id, machine] of this.machines) {
       if (!known.has(id)) {
-        if (soon !== null) {
-          clearTimeout(soon);
-        }
+        stopWaiting(machine);
         this.machines.delete(id);
       }
     }
@@ -225,6 +228,7 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       running: null,
       next: null,
       soon: null,
+      later: null,
     };
     this.machines.set(machineId, machine);
     return machine;
@@ -264,9 +268,12 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     try {
       const home = await this.profile.ownId();
       const about = await this.describe(link, machine);
+      let again: number | null = null;
       for (const part of this.parts) {
-        await this.lookAt(part, link, home, about, states);
+        const at = await this.lookAt(part, link, home, about, states);
+        again = at === null ? again : Math.min(again ?? at, at);
       }
+      this.lookAgainAt(again, link.id, machine);
     } catch (error) {
       this.logger.warn(`a machine was not looked at: ${wordsOf(error)}`);
     }
@@ -278,12 +285,13 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     home: string,
     about: SyncedMachine,
     states: Map<string, PartState>,
-  ): Promise<void> {
+  ): Promise<number | null> {
     const before = states.get(part.id) ?? NOT_YET;
     if (before.state !== 'done') {
       states.set(part.id, { ...before, state: 'working' });
       this.announce();
     }
+    let next: number | null = null;
     const path = `/v1/machine-sync/homes/${home}/${part.id}`;
     try {
       const there = part.thereSchema.parse(
@@ -294,7 +302,8 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
           timeoutMs: REQUEST_TIMEOUT_MS,
         }),
       );
-      const { gives, holds, stayed } = await part.answer(there, about);
+      const { gives, holds, stayed, again } = await part.answer(there, about);
+      next = again ?? null;
       for (const given of gives) {
         await this.client.json(link, {
           method: 'PUT',
@@ -326,6 +335,25 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       });
     }
     this.announce();
+    return next;
+  }
+
+  private lookAgainAt(
+    at: number | null,
+    machineId: string,
+    machine: Machine,
+  ): void {
+    if (machine.later !== null) {
+      clearTimeout(machine.later);
+    }
+    machine.later =
+      at === null
+        ? null
+        : setTimeout(
+            () => this.soon(machineId),
+            Math.min(Math.max(at - Date.now(), 0), LOOK_AGAIN_MS),
+          );
+    machine.later?.unref();
   }
 
   private async describe(
@@ -356,12 +384,28 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
         .map((project) => ({ id: project.id, name: project.name }))
         .toSorted((a, b) => a.id.localeCompare(b.id)),
       teams: [...teams].filter((slug) => slug !== null).toSorted(),
+      chats: places.length,
     };
   }
 
   private announce(): void {
+    const now = JSON.stringify(
+      [...this.machines.keys()].map((id) => [id, this.linesOf(id)]),
+    );
+    if (now === this.said) {
+      return;
+    }
+    this.said = now;
     for (const listener of this.listeners) {
       listener();
+    }
+  }
+}
+
+function stopWaiting({ soon, later }: Machine): void {
+  for (const timer of [soon, later]) {
+    if (timer !== null) {
+      clearTimeout(timer);
     }
   }
 }

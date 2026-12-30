@@ -42,6 +42,7 @@ import {
   McpServerListsStore,
 } from './mcp-server-lists.store';
 import {
+  isForEveryProject,
   mcpServerId,
   McpServerStoreService,
   type StoredMcpServer,
@@ -431,8 +432,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       definition: stored.hash,
       key: `${revision}\u0000${folder}`,
       secrets,
-      command:
-        projectId === null ? inOwnFolder(command, this.store.npxDir) : command,
+      command: isForEveryProject(projectId)
+        ? inOwnFolder(command, this.store.npxDir)
+        : command,
     };
   }
 

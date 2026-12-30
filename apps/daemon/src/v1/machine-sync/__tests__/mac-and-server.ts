@@ -26,6 +26,7 @@ import type {
   SyncedPart,
 } from '../../machines/adapters/synced-part';
 import { RunHomes } from '../../machines/services/run-homes.registry';
+import { registryOf } from '../../mcp-registry/__tests__/registry-of';
 import { MemoryDao } from '../../memory/dao/memory.dao';
 import { MemoryMarkDao } from '../../memory/dao/memory-mark.dao';
 import { MemoryReviewFindingDao } from '../../memory/dao/memory-review-finding.dao';
@@ -56,11 +57,12 @@ import { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { KnowledgePart } from '../parts/knowledge.part';
+import { McpServersPart } from '../parts/mcp-servers.part';
 import { MemoryPart } from '../parts/memory.part';
 import { HomeStores } from '../services/home-stores.service';
 
-export const PROJECT = 'project-of-the-chat';
-export const OTHER_PROJECT = 'another-project';
+export const PROJECT = '0f8fad5b-d9cb-469f-a165-70867728950e';
+export const OTHER_PROJECT = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 /** One Geniro with its memory and its knowledge, as the app boots them. */
 export async function geniro() {
@@ -147,6 +149,7 @@ export async function geniro() {
     tempDir('homes-'),
   );
   await stores.load();
+  const mcp = registryOf(homes);
   return {
     em,
     memory,
@@ -183,7 +186,10 @@ export async function geniro() {
       ),
       knowledgeEvents,
     ),
+    mcp,
+    mcpPart: new McpServersPart(stores, mcp.travel),
     close: async () => {
+      mcp.close();
       await stores.onModuleDestroy();
       await orm.close(true);
     },
@@ -197,6 +203,7 @@ export const MACHINE: SyncedMachine = {
   name: 'Dev server',
   projects: [{ id: PROJECT, name: 'Shop' }],
   teams: [],
+  chats: 1,
 };
 
 /** What passes between the two, as JSON does. */

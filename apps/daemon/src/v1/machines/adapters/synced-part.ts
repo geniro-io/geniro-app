@@ -10,6 +10,8 @@ export interface SyncedMachine {
   /** The projects of this Mac its chats there are of, and the one about to start. */
   readonly projects: readonly { id: string; name: string }[];
   readonly teams: readonly string[];
+  /** How many chats of this Mac's are there, the one about to start among them. */
+  readonly chats: number;
 }
 
 export interface SyncAnswer<Given> {
@@ -19,6 +21,8 @@ export interface SyncAnswer<Given> {
   readonly holds: string | null;
   /** What stayed on this Mac, each with why, in a sentence. */
   readonly stayed: readonly string[];
+  /** When to look again though nothing changed, epoch ms: something given ends. */
+  readonly again?: number | null;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { MachineSync } from '../../machine-sync/services/machine-sync.service';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import type { MachineClient } from '../../machines/services/machine-client.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
@@ -29,6 +30,7 @@ it('finds a server ready again after an update nobody announced', async () => {
     new MachineRuns(),
     {} as AgentEventBus,
     {} as MachineCopiesService,
+    {} as MachineSync,
   );
   links.onChanged(() => sockets.sync());
   links.set({

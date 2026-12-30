@@ -7,6 +7,7 @@ import type {
   RunStatusEvent,
 } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { MachineSync } from '../../machine-sync/services/machine-sync.service';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import {
   MachineClient,
@@ -49,6 +50,7 @@ export class MachineSocketsService {
     private readonly runs: MachineRuns,
     private readonly bus: AgentEventBus,
     private readonly copies: MachineCopiesService,
+    private readonly kept: MachineSync,
   ) {}
 
   /** Opens and drops connections to match the machines there are and the chats on them. */
@@ -194,6 +196,9 @@ export class MachineSocketsService {
           void this.copies.catchUp(id, true);
         }
       }
+    });
+    socket.on('home_changed', ({ home }: { home: string }) => {
+      void this.kept.changedThere(link.id, home);
     });
     socket.on('run_deleted', ({ runId }: { runId: string }) => {
       if (ofCopy(runId)) {

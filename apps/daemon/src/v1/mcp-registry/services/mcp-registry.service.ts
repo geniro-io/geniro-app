@@ -51,6 +51,7 @@ import {
   type McpServerState,
 } from './mcp-server-runtime.service';
 import {
+  isForEveryProject,
   mcpServerId,
   McpServerStoreService,
   type StoredMcpServer,
@@ -898,7 +899,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return {
       id,
       checking,
-      scope: projectId === null ? 'global' : 'project',
+      scope: isForEveryProject(projectId) ? 'global' : 'project',
       projectId,
       name: stored.key,
       kind: server?.kind ?? null,

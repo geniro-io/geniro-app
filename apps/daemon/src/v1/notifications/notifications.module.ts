@@ -12,6 +12,7 @@ import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { LessonsModule } from '../lessons/lessons.module';
 import { MachineChatsModule } from '../machine-chats/machine-chats.module';
 import { MachineSetupModule } from '../machine-setup/machine-setup.module';
+import { MachineSyncModule } from '../machine-sync/machine-sync.module';
 import { McpRegistryModule } from '../mcp-registry/mcp-registry.module';
 import { MemoryModule } from '../memory/memory.module';
 import { PluginsModule } from '../plugins/plugins.module';
@@ -67,6 +68,7 @@ import { WsPresenceService } from './services/ws-presence.service';
     LessonsModule,
     MachineChatsModule,
     MachineSetupModule,
+    MachineSyncModule,
     BackgroundJobsModule,
     SystemAnalysisModule,
     CommandCenterModule,

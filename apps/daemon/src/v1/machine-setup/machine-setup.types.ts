@@ -27,6 +27,9 @@ export const SetupRowSchema = z
     title: z.string(),
     state: SetupRowStateSchema,
     note: z.string().nullable().describe('Why it stands so, in a sentence'),
+    stays: z
+      .array(z.string())
+      .describe('What of it stays on this Mac, each with why'),
     fix: z.string().nullable().describe('A command for the user to run'),
     page: z
       .string()

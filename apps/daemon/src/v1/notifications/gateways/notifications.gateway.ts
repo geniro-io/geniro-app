@@ -49,6 +49,7 @@ import { LessonsEventBus } from '../../lessons/services/lessons-events.bus';
 import { MachineForwardService } from '../../machine-chats/services/machine-forward.service';
 import { MachineSocketsService } from '../../machine-chats/services/machine-sockets.service';
 import { MachineSetup } from '../../machine-setup/services/machine-setup.service';
+import { HomeStores } from '../../machine-sync/services/home-stores.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { McpRegistryEventBus } from '../../mcp-registry/services/mcp-registry-events.bus';
@@ -233,6 +234,7 @@ export class NotificationsGateway
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
   private stopMachineSetupChanged?: () => void;
+  private stopHomeChanged?: () => void;
   private stopStandingsChanged?: () => void;
   private stopAppSettingsChanged?: () => void;
   private stopSuggestedRepliesChanged?: () => void;
@@ -283,6 +285,7 @@ export class NotificationsGateway
     @Optional() private readonly machineChats?: MachineForwardService,
     @Optional() private readonly machineLinks?: MachineLinks,
     @Optional() private readonly machineSetup?: MachineSetup,
+    @Optional() private readonly homeStores?: HomeStores,
   ) {}
 
   afterInit(server: Server): void {
@@ -779,6 +782,16 @@ export class NotificationsGateway
         );
       }
     });
+    // TWIN PARSER: `MachineSocketsService`, on the Mac whose id it names.
+    this.stopHomeChanged = this.homeStores?.onChanged((home) => {
+      try {
+        server.emit('home_changed', { home });
+      } catch (err) {
+        this.logger.error(
+          `failed to broadcast home_changed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
     // No payload: a paired device re-reads the settings it draws, the theme
     // first, since no Electron push reaches it.
     //
@@ -902,6 +915,7 @@ export class NotificationsGateway
     this.groupsSubscription?.unsubscribe();
     this.stopSignInsChanged?.();
     this.stopMachineSetupChanged?.();
+    this.stopHomeChanged?.();
     this.stopStandingsChanged?.();
     this.stopAppSettingsChanged?.();
     this.stopSuggestedRepliesChanged?.();

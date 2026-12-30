@@ -12,6 +12,10 @@ import { SYSTEM_LOCALE_ENV } from '../../agents/utils/child-locale';
 import { isInstalled } from '../../agents/utils/installed-agent';
 import { type LoginSession, LoginSessionSchema } from '../../auth/auth.types';
 import {
+  MachineSync,
+  type SyncLine,
+} from '../../machine-sync/services/machine-sync.service';
+import {
   LoginNotAllowedError,
   type LoginOffer,
   type MachineLogin,
@@ -116,7 +120,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly turns = new Map<string, Promise<unknown>>();
   /** Sign-ins whose browser trip failed: the next one waits for a press. */
   private readonly unfinished = new Set<string>();
-  private stopListening?: () => void;
+  private readonly stops: (() => void)[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -124,17 +128,23 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly client: MachineClient,
     private readonly logins: MachineLogins,
     private readonly adapters: AgentAdapterRegistry,
+    private readonly sync: MachineSync,
     @Inject(PAGE_OPENER) private readonly openPage: PageOpener,
   ) {}
 
   onApplicationBootstrap(): void {
-    this.stopListening = this.links.onChanged(() => this.linksChanged());
+    this.stops.push(
+      this.links.onChanged(() => this.linksChanged()),
+      this.sync.onChanged(() => this.announce()),
+    );
     this.timer = setInterval(() => this.lookAgain(), LOOK_AGAIN_MS);
     this.timer.unref();
   }
 
   onModuleDestroy(): void {
-    this.stopListening?.();
+    for (const stop of this.stops) {
+      stop();
+    }
     if (this.timer !== null) {
       clearInterval(this.timer);
     }
@@ -150,23 +160,35 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
 
   read(): MachineSetups {
     const known = this.logins.all();
-    const order = [AGENTS_ROW, OWNER_ROW, ...known.map(idOf)];
     return {
       vendors: known.flatMap(({ login }) =>
         login === null ? [] : [{ id: login.id, ...login.vendor }],
       ),
       machines: this.links.all().map(({ id }) => {
         const setup = this.setups.get(id);
+        const lines = this.sync.linesOf(id);
+        const rowsOf = (ids: string[]) =>
+          ids.flatMap((row) => setup?.rows.get(row) ?? []);
         return {
           machineId: id,
-          running: (setup?.running ?? null) !== null,
-          rows: order.flatMap((row) => setup?.rows.get(row) ?? []),
+          running:
+            (setup?.running ?? null) !== null ||
+            lines.some(({ state }) => state === 'working'),
+          rows: [
+            ...rowsOf([AGENTS_ROW, OWNER_ROW]),
+            ...lines.map(rowOfLine),
+            ...rowsOf(known.map(idOf)),
+          ],
         };
       }),
     };
   }
 
   press(machineId: string, { row, kind }: SetupPress): void {
+    if (this.sync.linesOf(machineId).some(({ id }) => id === row)) {
+      void this.sync.again(machineId);
+      return;
+    }
     const setup = this.setups.get(machineId);
     if (setup === undefined || !setup.rows.has(row)) {
       throw new NotFoundException(
@@ -374,6 +396,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     if (missing.length > 0) {
       await this.detect(link);
+      void this.sync.again(link.id);
     }
     this.show(
       setup,
@@ -874,11 +897,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     row: Partial<SetupRow> & Pick<SetupRow, 'id' | 'title' | 'state'>,
   ): void {
     const next: SetupRow = {
-      note: null,
-      fix: null,
-      page: null,
-      asksCode: false,
-      actions: [],
+      ...BLANK,
       ...row,
     };
     if (JSON.stringify(setup.rows.get(row.id)) !== JSON.stringify(next)) {
@@ -892,6 +911,34 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       listener();
     }
   }
+}
+
+const BLANK: Omit<SetupRow, 'id' | 'title' | 'state'> = {
+  note: null,
+  stays: [],
+  fix: null,
+  page: null,
+  asksCode: false,
+  actions: [],
+};
+
+function rowOfLine({
+  id,
+  title,
+  state,
+  holds,
+  stayed,
+  problem,
+}: SyncLine): SetupRow {
+  return {
+    ...BLANK,
+    id,
+    title,
+    state,
+    note: problem ?? (holds.join(', ') || null),
+    stays: stayed,
+    actions: state === 'failed' ? [RETRY] : [],
+  };
 }
 
 function idOf(known: KnownLogin): string {
@@ -934,14 +981,11 @@ function waitsFor(
 
 function ownRow(id: string, title: string): SetupRow {
   return {
+    ...BLANK,
     id,
     title,
     state: 'done',
     note: 'Signed in on this server.',
-    fix: null,
-    page: null,
-    asksCode: false,
-    actions: [],
   };
 }
 

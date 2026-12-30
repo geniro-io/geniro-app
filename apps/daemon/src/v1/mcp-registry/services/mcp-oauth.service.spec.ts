@@ -21,6 +21,7 @@ import {
 import type { KeychainCommandRunner } from '../../agents/utils/keychain-store';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
+import type { RunHomes } from '../../machines/services/run-homes.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectsService } from '../../projects/services/projects.service';
@@ -138,6 +139,7 @@ function harness(
     runtime,
     projects,
     discovery,
+    { of: () => null } as unknown as RunHomes,
   );
   gateway.onModuleInit();
   return { store, keychain, pool, oauth, registry, gateway, events };

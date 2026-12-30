@@ -70,6 +70,7 @@ const wait = (key: string, chatRunId: string | null): InboxWait => ({
   title: key,
   line: `${key} line`,
   at: null,
+  still: null,
 });
 
 const TWO: InboxViewOverrides = {
@@ -176,5 +177,29 @@ describe('WaitingStatus', () => {
     );
     act(() => phone.click());
     expect(onJump).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WaitingStatus on a thread that is still working', () => {
+  it('says so before what is to be decided', () => {
+    const view = render({
+      ...needs(1),
+      waits: [
+        {
+          ...wait('finished:t1', 't1'),
+          kind: 'decision',
+          line: 'Try the build.',
+          still: {
+            status: 'running',
+            words: 'Still working',
+            short: 'Still working',
+          },
+        },
+      ],
+    });
+
+    act(() => button(view)?.click());
+
+    expect(rows()[0]?.textContent).toContain('Still working · Try the build.');
   });
 });

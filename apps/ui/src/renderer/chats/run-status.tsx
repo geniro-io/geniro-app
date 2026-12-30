@@ -272,9 +272,10 @@ export function displayRunStatus({
   subagentsOut?: boolean;
   /**
    * At least one monitor this run started is still running, so the agent waits
-   * on its output. Ranked under every other live reading and read only over a
-   * `completed` row, like {@link shellsRunning}; withheld from the reading the
-   * turn-end notification fires on for the same reason.
+   * on its output. Read only over a `completed` row and ranked above
+   * {@link shellsRunning}, since a command left running is not waited on;
+   * withheld from the reading the turn-end notification fires on for the same
+   * reason.
    */
   monitorsRunning?: boolean;
   /**
@@ -350,11 +351,11 @@ export function displayRunStatus({
   if (scriptWaiting && status === 'completed') {
     return 'held';
   }
-  if (shellsRunning && status === 'completed') {
-    return 'held';
-  }
   if (monitorsRunning && status === 'completed') {
     return 'monitoring';
+  }
+  if (shellsRunning && status === 'completed') {
+    return 'held';
   }
   if (monitorStopped && status === 'completed') {
     return 'monitor-stopped';
@@ -574,6 +575,8 @@ export interface ThreadWaits {
   unit?: RunDto['holdingUnit'];
   /** The geniro tools whose results a handed-back script still waits for. */
   scripts?: readonly string[] | null;
+  /** Its turn is over and unheld, so its commands run on with nothing waiting. */
+  turnOver?: boolean;
 }
 
 /** {@link ThreadWaits} off the run row, for every surface that says a thread's status. */
@@ -586,6 +589,7 @@ export function threadWaitsOf(
         | 'monitorsOpen'
         | 'subagentsOut'
         | 'callsWaiting'
+        | 'holdingFor'
         | 'holdingUnit'
         | 'scriptWaits'
       >
@@ -601,6 +605,10 @@ export function threadWaitsOf(
     waitsFor: run.callsWaiting,
     unit: run.holdingUnit,
     scripts: run.scriptWaits,
+    turnOver:
+      run.status === 'completed' &&
+      (run.holdingFor ?? 0) === 0 &&
+      run.callsWaiting !== 'commands',
   };
 }
 
@@ -628,6 +636,26 @@ export interface ThreadStatusReading extends ThreadWaits {
   activity?: string | null;
 }
 
+/** How many commands a finished thread left running, when that is all that holds it. */
+export function leftCommandsOf({
+  status,
+  turnOver = false,
+  commands = 0,
+  waitsFor = null,
+  scripts = null,
+}: ThreadStatusReading): number {
+  return status === 'held' &&
+    turnOver &&
+    waitsFor !== 'agents' &&
+    waitsFor !== 'usage-limit' &&
+    (scripts ?? []).length === 0
+    ? (commands ?? 0)
+    : 0;
+}
+
+const commandsCount = (count: number): string =>
+  `${count} command${count === 1 ? '' : 's'}`;
+
 /**
  * A status in words — the chat header's pill, the command center's chip and every
  * agent's row (`agent-standing.ts`) say this, so one state never reads two ways
@@ -635,17 +663,22 @@ export interface ThreadStatusReading extends ThreadWaits {
  * chat list row says the same {@link awaitingPhrase} and {@link monitoringPhrase}
  * lower-cased under its glyph.
  */
-export function threadStatusPhrase({
-  status,
-  awaiting = null,
-  commands = 0,
-  monitors = 0,
-  subagents = 0,
-  waitsFor = null,
-  unit = null,
-  activity = null,
-  scripts = null,
-}: ThreadStatusReading): string {
+export function threadStatusPhrase(reading: ThreadStatusReading): string {
+  const {
+    status,
+    awaiting = null,
+    commands = 0,
+    monitors = 0,
+    subagents = 0,
+    waitsFor = null,
+    unit = null,
+    activity = null,
+    scripts = null,
+  } = reading;
+  const left = leftCommandsOf(reading);
+  if (left > 0) {
+    return `${commandsCount(left)} running`;
+  }
   switch (status) {
     case 'needs-input':
       return capitalised(awaitingPhrase(awaiting ?? 'question'));
@@ -768,6 +801,10 @@ export function rowStateOf(
   if (phrase === null) {
     return null;
   }
+  const left = leftCommandsOf(reading);
+  if (left > 0) {
+    return { word: commandsCount(left), text: phrase };
+  }
   const sentence = capitalised(
     phrase.startsWith('on ') ? `waiting ${phrase}` : phrase,
   );
@@ -781,7 +818,7 @@ export function rowStateOf(
   };
 }
 
-function uncapitalised(text: string): string {
+export function uncapitalised(text: string): string {
   return text.length === 0 ? text : text[0]!.toLowerCase() + text.slice(1);
 }
 

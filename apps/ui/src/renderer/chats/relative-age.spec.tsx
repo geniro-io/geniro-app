@@ -128,6 +128,7 @@ const PARTS: [
           projectColor: null,
           options: [],
           urgent: true,
+          still: null,
           behind: [],
         },
         counts: { needsYou: 1, questions: 1 },

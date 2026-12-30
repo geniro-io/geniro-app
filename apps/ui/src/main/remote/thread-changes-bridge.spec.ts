@@ -21,7 +21,6 @@ import {
 } from '../../shared/contracts';
 import {
   REMOTE_CSRF_HEADER,
-  REMOTE_SESSION_COOKIE,
   type RemoteBridgeResponse,
 } from '../../shared/remote';
 import {
@@ -127,10 +126,14 @@ beforeEach(async () => {
     deviceRegistry,
     ipcRegistry: registerIpc(supervisor, {} as never, {} as never, {} as never),
     events: new RemoteEvents(),
+    twelveHourClock: () => true,
+    disconnectDevice: () => undefined,
   });
+  const address = { host: '192.168.1.42', home: true };
   const request = {
     headers: { [REMOTE_CSRF_HEADER]: '1' },
-    cookies: {},
+    signedIn: null,
+    address,
     remoteAddress: '192.168.1.50',
     userAgent: 'iPhone Safari',
   };
@@ -139,11 +142,12 @@ beforeEach(async () => {
     body: { code: pairing.currentCode() },
   });
   const token = /geniro_remote=([^;]+)/.exec(paired.setCookie ?? '')![1]!;
+  const device = deviceRegistry.signedIn(token, address)!;
   bridge = async (channel, ...args) =>
     (
       await routes.bridge({
         ...request,
-        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        signedIn: { device, token },
         body: { channel, args },
       })
     ).body as RemoteBridgeResponse;

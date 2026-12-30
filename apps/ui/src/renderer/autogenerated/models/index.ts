@@ -3,6 +3,195 @@
 /**
  * 
  * @export
+ * @interface AccountConnection
+ */
+export interface AccountConnection {
+    /**
+     * As the agent app names it; what a switch sends
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    name: string;
+    /**
+     * The same name without the account before it
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    label: string;
+    /**
+     * Switched off by itself for every agent
+     * @type {boolean}
+     * @memberof AccountConnection
+     */
+    off: boolean;
+    /**
+     * Health as the CLI reported it; `pending` is a configured but unapproved server, `loading` one the CLI was still dialling when it answered, `disabled` one switched off in the CLI’s own config, `needs_auth` an OAuth server nobody has signed in to yet
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    status: AccountConnectionStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    detail: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AccountConnectionStatusEnum = {
+    Connected: 'connected',
+    Failed: 'failed',
+    Pending: 'pending',
+    Loading: 'loading',
+    Disabled: 'disabled',
+    NeedsAuth: 'needs_auth',
+    Unknown: 'unknown'
+} as const;
+export type AccountConnectionStatusEnum = typeof AccountConnectionStatusEnum[keyof typeof AccountConnectionStatusEnum];
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionGroup
+ */
+export interface AccountConnectionGroup {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionGroup
+     */
+    agent: AgentKind;
+    /**
+     * The account in the user’s words
+     * @type {string}
+     * @memberof AccountConnectionGroup
+     */
+    account: string;
+    /**
+     * The account’s connections share one switch, so there is one entry and no switch for all
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    single: boolean;
+    /**
+     * Every connection is off for every agent, one connected later included
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    allOff: boolean;
+    /**
+     * 
+     * @type {Array<AccountConnection>}
+     * @memberof AccountConnectionGroup
+     */
+    connections: Array<AccountConnection>;
+    /**
+     * Whether a turn or a listing has said what is connected; false, the list may miss some
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    read: boolean;
+    /**
+     * The agent app is still being asked; ask again
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    pending: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionGroup
+     */
+    unavailableReason: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionSwitchDto
+ */
+export interface AccountConnectionSwitchDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionSwitchDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionSwitchDto
+     */
+    name: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AccountConnectionSwitchDto
+     */
+    off: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionsDto
+ */
+export interface AccountConnectionsDto {
+    /**
+     * The record of what is off cannot be read, so every one is off until a switch writes a new one
+     * @type {boolean}
+     * @memberof AccountConnectionsDto
+     */
+    unreadable: boolean;
+    /**
+     * One entry per installed agent app whose account brings connections Geniro can keep off
+     * @type {Array<AccountConnectionGroup>}
+     * @memberof AccountConnectionsDto
+     */
+    accounts: Array<AccountConnectionGroup>;
+    /**
+     * Installed agent apps, by name, whose own connections Geniro can neither list nor switch off
+     * @type {Array<string>}
+     * @memberof AccountConnectionsDto
+     */
+    notSwitchable: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface AccountConnectionsOff
+ */
+export interface AccountConnectionsOff {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionsOff
+     */
+    agent: AgentKind;
+    /**
+     * The connections switched off by themselves
+     * @type {Array<string>}
+     * @memberof AccountConnectionsOff
+     */
+    names: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionsOff
+     */
+    allPrefix: string | null;
+}
+
+
+/**
+ * 
+ * @export
  * @interface AccountReading
  */
 export interface AccountReading {
@@ -1281,12 +1470,30 @@ export interface AgentMcpListingDto {
      */
     interactiveOnlyNote: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof AgentMcpListingDto
+     */
+    toggleReach?: AgentMcpListingDtoToggleReachEnum | null;
+    /**
      * The installed plugins behind that gap, each server copyable into the config the turns read
      * @type {Array<AgentMcpPlugin>}
      * @memberof AgentMcpListingDto
      */
     plugins: Array<AgentMcpPlugin>;
 }
+
+
+/**
+ * @export
+ */
+export const AgentMcpListingDtoToggleReachEnum = {
+    Folder: 'folder',
+    Repository: 'repository',
+    Everywhere: 'everywhere'
+} as const;
+export type AgentMcpListingDtoToggleReachEnum = typeof AgentMcpListingDtoToggleReachEnum[keyof typeof AgentMcpListingDtoToggleReachEnum];
+
 /**
  * 
  * @export
@@ -15269,6 +15476,12 @@ export interface McpRegistryListDto {
      * @memberof McpRegistryListDto
      */
     redirectUri: string | null;
+    /**
+     * What is off for every agent, one entry per agent app whose account connections Geniro can keep off
+     * @type {Array<AccountConnectionsOff>}
+     * @memberof McpRegistryListDto
+     */
+    accountConnections: Array<AccountConnectionsOff>;
 }
 /**
  * 

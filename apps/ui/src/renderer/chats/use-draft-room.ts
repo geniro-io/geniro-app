@@ -47,7 +47,7 @@ function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
 }
 
 // The end of what is being typed, where the caret is, which a card taking the draft's room must not cover.
-const holdsItsEnd = (draft: HTMLTextAreaElement): boolean =>
+export const holdsItsEnd = (draft: HTMLTextAreaElement): boolean =>
   draft.scrollHeight - draft.scrollTop - draft.clientHeight < END_SLACK_PX &&
   (draft.scrollTop > 0 ||
     (document.activeElement === draft &&

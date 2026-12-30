@@ -40,6 +40,7 @@ import {
   takeSuggestionKey,
 } from './suggested-reply';
 import type { StagedAttachment } from './use-attachments';
+import { GIVES_ROOM_CLASS } from './use-room-over-keyboard';
 
 type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
 
@@ -335,7 +336,8 @@ export function MessageComposer({
             {queued === undefined ? null : (
               <div
                 data-slot="composer-queue"
-                className={COMPOSER_QUEUE_CLASS.line}>
+                data-gives-room=""
+                className={cn(COMPOSER_QUEUE_CLASS.line, GIVES_ROOM_CLASS)}>
                 {queued}
               </div>
             )}
@@ -374,7 +376,8 @@ export function MessageComposer({
             {queued === undefined ? null : (
               <div
                 data-slot="composer-queue"
-                className={COMPOSER_QUEUE_CLASS.card}>
+                data-gives-room=""
+                className={cn(COMPOSER_QUEUE_CLASS.card, GIVES_ROOM_CLASS)}>
                 {queued}
               </div>
             )}

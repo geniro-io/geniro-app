@@ -47,6 +47,12 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
     }),
     replyCreditUntil: z.iso.datetime().nullable(),
   }),
+  z.object({
+    kind: z.literal('addAgent'),
+    agent: z
+      .record(z.string(), z.unknown())
+      .describe('A `SavedAgentWire`, as it stands where the user picked it'),
+  }),
 ]);
 export type ChatAsk = z.infer<typeof ChatAskSchema>;
 export type ChatAskOf<Kind extends ChatAsk['kind']> = Extract<

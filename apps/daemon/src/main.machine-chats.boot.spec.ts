@@ -767,6 +767,41 @@ describe('a chat of this Mac on the user’s server', () => {
     );
   });
 
+  it('takes an agent of this Mac into a chat that runs there, without its account here', async () => {
+    const [lead, helper] = [
+      await agentNamed('Linus', { location: LOCATION }),
+      await agentNamed('Helper'),
+    ];
+    const { status, body } = await ask(
+      mac,
+      'POST',
+      `/v1/agent-library/${lead}/runs`,
+      { cwd: join(root, 'shelf'), prompt: 'Hello' },
+    );
+    expect(status, JSON.stringify(body)).toBe(201);
+    await settled(body.id);
+
+    const added = await ask(mac, 'POST', `/v1/teams/runs/${body.id}/agents`, {
+      agentId: helper,
+    });
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+    await vi.waitFor(async () =>
+      expect(await row(mac, body.id)).toMatchObject({
+        joinedAgents: [{ agentId: helper, by: 'user' }],
+      }),
+    );
+    const [there] = rowsOf<{ team_snapshot: string }>(
+      'server',
+      'runs',
+      body.id,
+    );
+    expect(there!.team_snapshot).toContain('Helper');
+    await same(body.id);
+    expect((await ask(server, 'GET', '/v1/agent-library')).body.agents).toEqual(
+      [],
+    );
+  });
+
   it('sends along what was attached to the first message of a saved agent and to a card', async () => {
     const upload = await ask(mac, 'POST', '/v1/chats/uploads', {
       name: 'notes.txt',

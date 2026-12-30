@@ -26,6 +26,8 @@ import {
   type RunJoinedAgent,
 } from '../../agents/utils/chat-team';
 import { chatTeamIdOf } from '../../agents/utils/run-kind';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -177,6 +179,7 @@ describe('AgentCallsService', () => {
     );
     proposals.proposeRunTeam.mockResolvedValue({ status: 'shown' });
 
+    const acts = new MachineActs(new MachineRuns());
     service = new AgentCallsService(
       orm.em,
       runDao,
@@ -197,7 +200,9 @@ describe('AgentCallsService', () => {
         }),
       } as never,
       { ownId: async () => PROFILE } as never,
+      acts,
     );
+    service.onModuleInit();
   });
 
   afterEach(() => {

@@ -29,6 +29,7 @@ import {
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { machineIdOf } from '../../machines/utils/machine-location';
 import type { CodeSource } from '../../machines/utils/machine-state';
+import { withoutOwnAccount } from '../../machines/utils/travelling-agent';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import {
   type PlacedTeamRunInput,
@@ -589,25 +590,7 @@ function named(paths: readonly string[]): string {
   );
 }
 
-/** The team without what only this Mac has: account folders and the switches of its own MCP servers. */
+/** The team without what only this Mac has. */
 function travelling(team: Team): Team {
-  return {
-    ...team,
-    members: team.members.map(
-      ({
-        configDir: _configDir,
-        mcpDisabled: _mcpDisabled,
-        mcpAllowed: _mcpAllowed,
-        pool,
-        ...member
-      }) => ({
-        ...member,
-        ...(pool === undefined
-          ? {}
-          : {
-              pool: pool.map(({ configDir: _dir, ...slot }) => slot),
-            }),
-      }),
-    ),
-  };
+  return { ...team, members: team.members.map(withoutOwnAccount) };
 }

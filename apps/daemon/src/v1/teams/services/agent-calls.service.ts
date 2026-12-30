@@ -1,5 +1,5 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -7,7 +7,10 @@ import {
 } from '@packages/common';
 
 import { HOST_NOUN } from '../../../utils/host-noun';
-import type { SavedAgentWire } from '../../agent-library/agent-library.types';
+import {
+  type SavedAgentWire,
+  SavedAgentWireSchema,
+} from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { lookUp, namesOf } from '../../agent-library/utils/library-scope';
 import {
@@ -30,6 +33,8 @@ import {
   type RunJoinedAgent,
 } from '../../agents/utils/chat-team';
 import { isChatRun, type TeamRun } from '../../agents/utils/run-kind';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { withoutOwnAccount } from '../../machines/utils/travelling-agent';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import {
@@ -95,7 +100,7 @@ type Joining = { member: TeamMember; joined: RunJoinedAgent };
  * its turn ends.
  */
 @Injectable()
-export class AgentCallsService {
+export class AgentCallsService implements OnModuleInit {
   private readonly logger = new Logger(AgentCallsService.name);
   /** Changes of one run's roster made one after another, so two joining at once both land. */
   private readonly joining = new Map<string, Promise<unknown>>();
@@ -120,7 +125,15 @@ export class AgentCallsService {
     private readonly teams: TeamStoreService,
     private readonly adapters: AgentAdapterRegistry,
     private readonly profiles: ProfileIdentityService,
+    private readonly acts: MachineActs,
   ) {}
+
+  onModuleInit(): void {
+    this.acts.answers('addAgent', async (runId, { agent }) => {
+      await this.addGiven(runId, SavedAgentWireSchema.parse(agent));
+      return { added: true };
+    });
+  }
 
   /** Whether this turn holds the call tools though its run has nobody to call yet. */
   offers(
@@ -299,13 +312,24 @@ export class AgentCallsService {
     if ('status' in found) {
       throw new BadRequestException('AGENT_NOT_HERE', reasonOf(found));
     }
+    await this.acts.ask(runId, {
+      kind: 'addAgent',
+      agent: this.acts.isElsewhere(runId)
+        ? { ...found, agent: withoutOwnAccount(found.agent) }
+        : found,
+    });
+  }
+
+  /** Done where the chat runs, with the agent as it stands where the user picked it. */
+  private async addGiven(runId: string, agent: SavedAgentWire): Promise<void> {
+    const run = await this.runTaking(runId);
     if (run.teamId === null) {
       throw new BadRequestException(
         'NOT_A_TEAM_RUN',
         'ask this chat for the agent by name: it joins when the chat calls it',
       );
     }
-    const joined = await this.join(run.id, found, 'user');
+    const joined = await this.join(run.id, agent, 'user');
     if ('status' in joined) {
       throw new ConflictException('AGENT_NOT_ADDED', reasonOf(joined));
     }

@@ -59,6 +59,7 @@ import {
   setupWords,
   type TeamProblem,
 } from '../team-problems';
+import { ownNameIn } from '../team-title';
 import { MEMBER_ORPHAN } from './teams-shared';
 import type { MemberSettingsPart } from './use-member-settings';
 import type { OpenTeamFilePart } from './use-open-team-file';
@@ -157,6 +158,10 @@ export function useProjectFace({
   const [undoing, setUndoing] = useState<Undoing | null>(null);
 
   const base = baseName ?? '';
+  /** It is told from `base` by its name, not by the project alone. */
+  const ownName =
+    placeName === opened.team.name ||
+    ownNameIn(opened.team.name, base, placeName) !== null;
   const agentsApi = apis?.agents ?? null;
   const differences = projectDifferencesOf(opened, {
     profiles: configProfiles,
@@ -596,8 +601,9 @@ export function useProjectFace({
                 icon={<Users aria-hidden="true" />}
                 heading="Nothing is different yet"
                 className="rounded-card bg-card py-[32px] shadow-panel-sm">
-                {base} works in {placeName} as it does everywhere. Add a change
-                to give it another account, model or instructions here.
+                {ownName
+                  ? `So far ${opened.team.name} works the same as ${base}. Add a change to give it another account, model or instructions.`
+                  : `${base} works in ${placeName} as it does everywhere. Add a change to give it another account, model or instructions here.`}
               </EmptyState>
             ) : rows.length === 0 ? (
               <p className="m-0 type-description text-muted-foreground">

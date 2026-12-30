@@ -27,6 +27,7 @@ import {
   AvailableInDialog,
   MakeIndependentDialog,
   SetUpForProjectDialog,
+  type TeamSetUp,
 } from '../team-based';
 import { defaultMemberAgent } from '../team-doc';
 import { withLead } from '../team-file';
@@ -313,25 +314,25 @@ export function OpenTeamPage({
     savedMeta,
   } = bannerParts;
   const { stageMembers, home, added, kids, placeName } = outlineParts;
-  /** The projects whose own version of this team does not load; null until the library is read. */
-  const brokenIn = useLiveValueFact(library, (entries) =>
+  /** The files that follow this team and do not load, as JSON; null until the library is read. */
+  const brokenKids = useLiveValueFact(library, (entries) =>
     entries === null
       ? null
-      : entries
-          .filter(isUnreadable)
-          .flatMap(({ basedOn: followed, projectId }) =>
-            followed === activeSlug && projectId !== null ? [projectId] : [],
-          )
-          .join('\n'),
+      : JSON.stringify(
+          entries
+            .filter(isUnreadable)
+            .filter((entry) => entry.basedOn === activeSlug)
+            .map(({ name, projectId }): TeamSetUp => ({ name, projectId })),
+        ),
   );
   const setUpRead =
     teamPlaces.failed ||
     (projectsRead.projects === null && projectsRead.error !== null) ||
-    (brokenIn === null && error !== null)
+    (brokenKids === null && error !== null)
       ? 'failed'
       : teamPlaces.places === null ||
           projectsRead.projects === null ||
-          brokenIn === null
+          brokenKids === null
         ? 'reading'
         : 'ready';
   const { teamFace, sectionContent } = faceParts;
@@ -524,11 +525,13 @@ export function OpenTeamPage({
         open={basedDialog}
         baseName={team.name}
         projects={projects.filter(
-          ({ id }) =>
-            (opened.projectId === null || opened.projectId === id) &&
-            !kids.some(({ projectId }) => projectId === id) &&
-            brokenIn?.split('\n').includes(id) !== true,
+          ({ id }) => opened.projectId === null || opened.projectId === id,
         )}
+        everyProject={opened.projectId === null}
+        setUps={[
+          ...kids,
+          ...(JSON.parse(brokenKids ?? '[]') as readonly TeamSetUp[]),
+        ]}
         read={setUpRead}
         onRetry={() => {
           projectsRead.reload();
@@ -538,9 +541,7 @@ export function OpenTeamPage({
         busy={basing}
         error={basedDialog ? error : null}
         onClose={() => setBasedDialog(false)}
-        onCreate={(project) =>
-          void createBased(`${team.name} · ${project.name}`, project.id)
-        }
+        onCreate={(name, projectId) => void createBased(name, projectId)}
       />
       <AvailableInDialog
         open={placeAsked}

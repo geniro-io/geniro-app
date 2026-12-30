@@ -272,6 +272,9 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'getGitHead',
   'getChangesTotals',
   'readFileLines',
+  // Reads of any folder, for the desktop window's commit figures.
+  'getChangesBase',
+  'listWorktrees',
   'terminalKill',
   'notify',
   'testNotification',
@@ -288,6 +291,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   // cookie, so a stolen phone cannot publish its owner's agents.
   'startRemoteTunnel',
   'stopRemoteTunnel',
+  'removeOldRemoteDevices',
 ];
 
 describe('the registry registerIpc builds', () => {

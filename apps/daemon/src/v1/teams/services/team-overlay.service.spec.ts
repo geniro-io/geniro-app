@@ -193,6 +193,22 @@ describe('TeamOverlayService', () => {
     expect(projects.get('p2')!.teamSlug).toBe('ops');
   });
 
+  it('keeps the team that stood in for the base when a project gets a second one', async () => {
+    const stoodIn = await service.createFor('dev', {
+      name: 'Quick',
+      projectId: null,
+    });
+    await store.place(stoodIn.slug, { projectId: 'p1' });
+    expect(projects.get('p1')!.teamSlug).toBe('dev');
+
+    await service.createFor('dev', { name: 'Night', projectId: 'p1' });
+
+    expect(projects.get('p1')!.teamSlug).toBe(stoodIn.slug);
+    expect((await service.effectiveBySlug('dev', 'p1')).team.name).toBe(
+      'Quick',
+    );
+  });
+
   it('writes a project’s differences to a based team made on the first write, and refuses a stale one', async () => {
     const first = await service.writeOverlay('dev', 'p1', note('one'), null);
 

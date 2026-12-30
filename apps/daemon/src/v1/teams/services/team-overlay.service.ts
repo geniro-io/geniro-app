@@ -17,6 +17,7 @@ import { detailField, detailOf } from '../../../utils/error-detail';
 import {
   type LibraryEntry,
   namesOf,
+  standInsOf,
 } from '../../agent-library/utils/library-scope';
 import { clipCardText } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -571,8 +572,8 @@ export class TeamOverlayService
   }
 
   /**
-   * A new team based on `slug`. The first one of a project that works on
-   * `slug` becomes that project's worker.
+   * A new team based on `slug`. A project that works on `slug` goes on with
+   * the one that stood in for it there already, else with the new one.
    */
   async createFor(
     slug: string,
@@ -588,6 +589,14 @@ export class TeamOverlayService
       project === null
         ? null
         : projectTeamNames(slug, base.team.name, project.name);
+    const works =
+      project?.teamSlug === slug
+        ? standInsOf(
+            this.store.entriesOf(await this.store.files()),
+            slug,
+            project.id,
+          )
+        : [];
     const made = await this.store.createBased(
       {
         name: input.name ?? derived?.name ?? base.team.name,
@@ -599,7 +608,10 @@ export class TeamOverlayService
       baseToCome,
     );
     if (project?.teamSlug === slug) {
-      await this.setWorker(project.id, made.slug);
+      await this.setWorker(
+        project.id,
+        works.length === 1 ? works[0]!.id : made.slug,
+      );
     }
     return made;
   }

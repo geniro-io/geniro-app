@@ -7,9 +7,12 @@ import { useProjectColors } from '../command-center/project-colors';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
 import { Field } from '../components/field';
+import { LiveInput } from '../components/live-text-fields';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { FieldError } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { plural } from '../plural';
@@ -63,11 +66,35 @@ export function LivesInField({
   );
 }
 
-/** Asks which project a team is to run differently in. */
+/** One way a team is set up already: its name, and the project it is for or null for every one. */
+export interface TeamSetUp {
+  name: string;
+  projectId: string | null;
+}
+
+const sameName = (a: string, b: string): boolean =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** `wanted`, or the first of "wanted 2", "wanted 3", … nothing is called yet. */
+function freeName(wanted: string, taken: readonly string[]): string {
+  let name = wanted;
+  for (let at = 2; taken.some((other) => sameName(other, name)); at += 1) {
+    name = `${wanted} ${at}`;
+  }
+  return name;
+}
+
+/**
+ * Asks where a team is to run differently and what that is called there: one
+ * project, one more time in a project it is set up for already, or beside the
+ * team itself in every project.
+ */
 export function SetUpForProjectDialog({
   open,
   baseName,
   projects,
+  everyProject,
+  setUps,
   read,
   onRetry,
   busy,
@@ -77,88 +104,133 @@ export function SetUpForProjectDialog({
 }: {
   open: boolean;
   baseName: string;
-  /** Those it is not set up for yet. */
+  /** Those the team works in. */
   projects: readonly ProjectTargetRef[];
-  /** How far it is known which ones are set up already; nothing is offered before that. */
+  /** False for a team that lives in one project itself. */
+  everyProject: boolean;
+  setUps: readonly TeamSetUp[];
+  /** How far `projects` and `setUps` are known; nothing is offered before that. */
   read: 'ready' | 'reading' | 'failed';
   onRetry: () => void;
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onCreate: (project: ProjectTargetRef) => void;
+  onCreate: (name: string, projectId: string | null) => void;
 }): React.JSX.Element {
   const [picked, setPicked] = useState<string | null>(null);
+  const name = useOwnLiveValue('');
+  const suggestedBefore = useRef('');
   useEffect(() => {
     if (open) {
       setPicked(null);
     }
   }, [open]);
+
   const known = read === 'ready';
-  const project = known
-    ? (projects.find(({ id }) => id === picked) ??
-      (projects.length === 1 ? projects[0] : undefined))
-    : undefined;
-  const none = known && projects.length === 0;
+  const isSetUp = (id: string): boolean =>
+    setUps.some(({ projectId }) => projectId === id);
+  const places = known
+    ? [
+        ...(everyProject ? [EVERY_PROJECT] : []),
+        ...projects.map(({ id }) => id),
+      ]
+    : [];
+  const left = places.filter((id) => id !== EVERY_PROJECT && !isSetUp(id));
+  const only = left.length === 1 ? left : places.length === 1 ? places : [];
+  const place = places.find((id) => id === picked) ?? only[0] ?? null;
+  const project = projects.find(({ id }) => id === place);
+
+  const taken = [baseName, ...setUps.map((setUp) => setUp.name)];
+  const suggested =
+    place === null
+      ? ''
+      : freeName(
+          project === undefined ? baseName : `${baseName} · ${project.name}`,
+          taken,
+        );
+  useEffect(() => {
+    if (!open || name.get() === suggestedBefore.current) {
+      name.set(open ? suggested : '');
+    }
+    suggestedBefore.current = open ? suggested : '';
+  }, [open, suggested, name]);
+  const unnamed = useLiveValueFact(name, (text) => text.trim() === '');
+  const clashes = useLiveValueFact(name, (text) =>
+    taken.some((other) => sameName(other, text)),
+  );
+  const ready = place !== null && !unnamed && !clashes;
+
   return (
     <Dialog open={open} onClose={onClose} title={`Set up ${baseName}`}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && project !== undefined) {
-            onCreate(project);
+          if (!busy && ready) {
+            onCreate(name.get().trim(), project?.id ?? null);
           }
         }}>
-        {none ? (
-          <p className="m-0">
-            There is no project left to set it up for: every one you have has
-            its own set-up already.
-          </p>
-        ) : (
-          <>
-            <Field label="Project" htmlFor="set-up-project">
-              <Select
-                id="set-up-project"
-                aria-label="Project"
-                placeholder="Choose a project"
-                value={project?.id ?? null}
-                disabled={!known}
-                groups={[
-                  {
-                    items: (known ? projects : []).map(({ id, name }) => ({
-                      value: id,
-                      label: name,
-                    })),
-                  },
-                ]}
-                onValueChange={setPicked}
-              />
-            </Field>
-            {read === 'failed' ? (
-              <LoadFailed
-                layout="inline"
-                what="which projects it is set up for already"
-                onRetry={onRetry}
-              />
-            ) : null}
-            <p className="m-0 type-description text-muted-foreground">
-              {project === undefined
-                ? `There you can give ${baseName} other accounts, models or instructions.`
+        <Field label="Project" htmlFor="set-up-project">
+          <Select
+            id="set-up-project"
+            aria-label="Project"
+            placeholder="Choose a project"
+            value={place}
+            disabled={!known}
+            groups={[
+              {
+                items: places.map((id) =>
+                  id === EVERY_PROJECT
+                    ? { value: id, label: 'Every project' }
+                    : {
+                        value: id,
+                        label:
+                          projects.find((one) => one.id === id)?.name ?? id,
+                        ...(isSetUp(id) ? { hint: 'Set up already' } : {}),
+                      },
+                ),
+              },
+            ]}
+            onValueChange={setPicked}
+          />
+        </Field>
+        {read === 'failed' ? (
+          <LoadFailed
+            layout="inline"
+            what="which projects it is set up for already"
+            onRetry={onRetry}
+          />
+        ) : null}
+        <Field label="Name" htmlFor="set-up-name">
+          <LiveInput
+            id="set-up-name"
+            text={name}
+            disabled={place === null}
+            aria-invalid={clashes || undefined}
+            aria-describedby="set-up-name-error"
+          />
+          <FieldError id="set-up-name-error" className="mt-0">
+            {clashes ? 'This name is taken. Choose another one.' : null}
+          </FieldError>
+        </Field>
+        <p className="m-0 type-description text-muted-foreground">
+          {place === null
+            ? `There you can give ${baseName} other accounts, models or instructions.`
+            : project === undefined
+              ? `One more team to choose in every project, beside ${baseName}, with other accounts, models or instructions.`
+              : isSetUp(project.id)
+                ? `One more way to run ${baseName} in ${project.name}, to choose in a new chat. What ${project.name} works with by default stays.`
                 : `In ${project.name} you can then give ${baseName} other accounts, models or instructions.`}{' '}
-              Everything else stays as it is and keeps following {baseName}.
-            </p>
-          </>
-        )}
+          Everything else stays as it is and keeps following {baseName}.
+        </p>
         {error === null ? null : <ErrorText>{error}</ErrorText>}
         <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            {none ? 'Close' : 'Cancel'}
+            Cancel
           </Button>
-          {none ? null : (
-            <Button type="submit" busy={busy} disabled={project === undefined}>
-              Set up
-            </Button>
-          )}
+          <Button type="submit" busy={busy} disabled={!ready}>
+            Set up
+          </Button>
         </div>
       </form>
     </Dialog>

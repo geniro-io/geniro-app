@@ -7024,6 +7024,14 @@ describe('Teams — agents a team is made of', () => {
       [...document.querySelectorAll('button')].find(
         (button) => button.textContent === 'Set up',
       )!;
+    const nameField = (): HTMLInputElement =>
+      document.querySelector<HTMLInputElement>('#set-up-name')!;
+    const choosePlace = async (label: string): Promise<void> => {
+      await act(async () =>
+        document.querySelector<HTMLElement>('#set-up-project')!.click(),
+      );
+      await pickOption(label);
+    };
 
     beforeEach(() => {
       listProjects.mockImplementation(async () => [SHOP]);
@@ -7060,7 +7068,7 @@ describe('Teams — agents a team is made of', () => {
       expect(submit().disabled).toBe(true);
     });
 
-    it('leaves out a project whose own version does not load', async () => {
+    it('counts a project whose own version does not load as set up', async () => {
       listUnreadableTeams.mockImplementation(async () => [
         {
           slug: 'dev-team-shop',
@@ -7075,7 +7083,95 @@ describe('Teams — agents a team is made of', () => {
       ]);
       await openBuilder();
       await menuRow('Set up for a project…');
-      expect(document.body.textContent).toContain('no project left');
+      expect(nameField().value).toBe('');
+      expect(submit().disabled).toBe(true);
+      await choosePlace('Shop');
+      expect(nameField().value).toBe('Dev Team · Shop 2');
+    });
+
+    describe('more than once', () => {
+      beforeEach(() => {
+        listTeamPlaces.mockImplementation(
+          async ({ slug }: { slug: string }) => ({
+            places:
+              slug === 'dev-team'
+                ? ([
+                    {
+                      kind: 'team',
+                      id: 'dev-team-shop',
+                      name: 'Dev Team · Shop',
+                      projectId: 'p1',
+                    },
+                  ] satisfies LibraryPlace[])
+                : [],
+          }),
+        );
+        createBasedTeam.mockImplementation(async (request) => {
+          const { name, projectId } = request.createBasedTeamDto;
+          const made = basedTeamFile(
+            teamFile(EMPTY),
+            {},
+            { slug: 'made', name, projectId },
+          );
+          getTeam.mockImplementation(async () => made);
+          return made;
+        });
+      });
+
+      it('makes one for every project, beside the team itself', async () => {
+        await openBuilder();
+        await menuRow('Set up for a project…');
+        await choosePlace('Every project');
+        expect(nameField().value).toBe('Dev Team 2');
+        await type(nameField(), 'Quick Dev Team');
+        await act(async () => submit().click());
+
+        expect(createBasedTeam).toHaveBeenCalledWith({
+          slug: 'dev-team',
+          createBasedTeamDto: { name: 'Quick Dev Team', projectId: null },
+        });
+        expect(container.querySelector('header h2')?.textContent).toBe(
+          'Quick Dev Team',
+        );
+        expect(container.textContent).toContain(
+          'So far Quick Dev Team works the same as Dev Team.',
+        );
+      });
+
+      it('makes a second one in a project that has its own, under another name', async () => {
+        await openBuilder();
+        await menuRow('Set up for a project…');
+        await choosePlace('Shop');
+        expect(nameField().value).toBe('Dev Team · Shop 2');
+
+        await type(nameField(), ' dev team · shop ');
+        expect(document.body.textContent).toContain('This name is taken');
+        expect(submit().disabled).toBe(true);
+
+        await type(nameField(), 'Night Dev Team');
+        expect(document.body.textContent).not.toContain('This name is taken');
+        await act(async () => submit().click());
+
+        expect(createBasedTeam).toHaveBeenCalledWith({
+          slug: 'dev-team',
+          createBasedTeamDto: { name: 'Night Dev Team', projectId: 'p1' },
+        });
+      });
+
+      it('keeps a typed name when another project is chosen, and follows the choice until then', async () => {
+        listProjects.mockImplementation(async () => [
+          SHOP,
+          { id: 'p2', name: 'Docs', folder: '/repos/docs' },
+        ]);
+        await openBuilder();
+        await menuRow('Set up for a project…');
+        expect(nameField().value).toBe('Dev Team · Docs');
+        await choosePlace('Shop');
+        expect(nameField().value).toBe('Dev Team · Shop 2');
+        await type(nameField(), 'Night Dev Team');
+        await choosePlace('Docs');
+        expect(nameField().value).toBe('Night Dev Team');
+      });
     });
   });
 

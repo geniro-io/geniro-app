@@ -97,7 +97,7 @@ import { isActiveTeamNote, teamNoteCount } from './team-note-count';
 import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 import { teamNoteSubjectLabels } from './team-note-subject';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
-import type { ChangesReading } from './use-changes-source';
+import { type ChangesReading, fileCountText } from './use-changes-source';
 import { useMinuteNow } from './use-minute-clock';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
@@ -442,18 +442,22 @@ const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
 
 /** How big the chat's changes are: their lines, or the files alone where not every line is counted. */
 export function ChangesFigures({
-  reading: { summary, partial },
+  reading,
 }: {
   reading: ChangesReading;
 }): React.JSX.Element | null {
-  if (summary === null) {
-    return null;
+  const { summary, partial, approximate, merged } = reading;
+  if (summary === null || (summary.files === 0 && merged !== null)) {
+    return merged === null ? null : (
+      <span className="shrink-0 text-muted-foreground tabular-nums">
+        {merged}
+      </span>
+    );
   }
   const { files, added, removed } = summary;
-  return partial || linesPhrase(added, removed) === null ? (
+  return partial || approximate || linesPhrase(added, removed) === null ? (
     <span className="shrink-0 text-muted-foreground tabular-nums">
-      {files}
-      {partial ? '+' : ''} {files === 1 ? 'file' : 'files'}
+      {fileCountText(files, reading)}
     </span>
   ) : (
     <DiffFigures added={added} removed={removed} />
@@ -498,16 +502,17 @@ export function FolderChangesChip({
   const note = reading?.note ?? null;
   if (
     reading === null ||
-    (note === null && (figures === null || figures.files === 0))
+    (note === null &&
+      reading.merged === null &&
+      (figures === null || figures.files === 0))
   ) {
     return null;
   }
-  const floor = reading.partial;
   const lines =
     figures === null ? null : linesPhrase(figures.added, figures.removed);
   const parts =
     reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
-  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
+  const label = `${changesSentence(figures, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"
@@ -542,14 +547,25 @@ export function FolderChangesChip({
 
 function changesSentence(
   figures: ChangesSummary | null,
-  floor: boolean,
   reading: ChangesReading,
 ): string {
   const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
+  if (figures === null && reading.pullRequests === 0 && reading.partial) {
+    return 'This chat’s changes are not counted';
+  }
+  if (reading.merged !== null && (figures === null || figures.files === 0)) {
+    return `Nothing changed outside this chat’s merged ${reading.noun}s`;
+  }
   if (figures === null) {
     return `The changes of this chat’s ${requests} are not counted`;
   }
-  const count = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
+  const { partial, approximate } = reading;
+  const lead = approximate ? 'About ' : partial ? 'At least ' : '';
+  const files = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
+  const count =
+    partial && approximate
+      ? `The total is unknown: ${files} read so far,`
+      : `${lead}${files}`;
   if (reading.pullRequests > 0) {
     const where =
       reading.folders > 0
@@ -557,11 +573,9 @@ function changesSentence(
         : reading.pullRequests === 1
           ? `in this chat’s ${requests}`
           : `in this chat’s ${reading.pullRequests} ${requests}`;
-    return `${floor ? 'At least ' : ''}${count} changed ${where}`;
+    return `${count} changed ${where}`;
   }
-  return floor
-    ? `More than ${figures.files} files changed since this chat started, and the line counts cover only those`
-    : `${count} changed since this chat started`;
+  return `${count} changed since this chat started`;
 }
 
 function linesPhrase(
@@ -996,6 +1010,7 @@ export function RunningShellChips({
   leftRunningOf,
   onOpen,
   onKill,
+  panelAlign = 'end',
 }: {
   shells: readonly ShellRun[];
   /**
@@ -1009,6 +1024,7 @@ export function RunningShellChips({
   onOpen: (shell: ShellRun) => void;
   /** Stop one — see {@link ShellRows}. */
   onKill?: (shell: ShellRun) => void | Promise<void>;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   // The rows cover the whole run — the daemon's own list fills in a command the
   // loaded window started before — so the count is the rows'.
@@ -1028,7 +1044,7 @@ export function RunningShellChips({
       panelLabel="Shells"
       sheetTitle={`Terminals · ${count} running`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
@@ -1188,6 +1204,7 @@ export function RunningSubagentChips({
   threads,
   groups,
   onOpen,
+  panelAlign = 'end',
 }: {
   /**
    * How many delegates are working — the FIGURE, and what decides whether the
@@ -1209,6 +1226,7 @@ export function RunningSubagentChips({
    */
   groups?: readonly AgentSubagentGroup[];
   onOpen?: (subagentId: string) => void;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   // The threads cover the whole run — the daemon's own list fills in a delegate
@@ -1226,7 +1244,7 @@ export function RunningSubagentChips({
       panelLabel="Helpers"
       sheetTitle={`Helpers · ${count} working`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       // Bounded and scrolling, as it was in the header: a delegating turn can
@@ -1390,12 +1408,14 @@ export function TeamNotesChip({
   notes,
   agentName,
   onOpen,
+  panelAlign = 'end',
 }: {
   /** Newest first, as the daemon lists them. */
   notes: readonly TeamNote[];
   agentName: (memberId: string) => string;
   /** Open the notes popup, on one note or on none. */
   onOpen: (seq: number | null) => void;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   const now = useMinuteNow();
   const phone = useNarrowViewport();
@@ -1414,7 +1434,7 @@ export function TeamNotesChip({
       panelLabel="Team notes"
       sheetTitle={`Team notes · ${count.words}`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[22rem]"

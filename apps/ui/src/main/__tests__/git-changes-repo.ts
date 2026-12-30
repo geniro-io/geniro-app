@@ -3,7 +3,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import {
+  CHANGE_TEXTS_MAX,
+  type GitChange,
+  type GitChanges,
+} from '../../shared/contracts';
 import { shellQuote } from '../../shared/shell-quote';
+import {
+  type ListedFile,
+  readChangesSince,
+  readChangeTexts,
+} from '../git-changes';
 
 export function makeRepoDir(): string {
   return mkdtempSync(join(tmpdir(), 'geniro-changes-'));
@@ -133,3 +143,45 @@ export async function withGitShim<T>(
     },
   );
 }
+
+/** A folder's changes with every file's text, as the review screen has them once each was drawn. */
+export async function readWithTexts(
+  ...args: Parameters<typeof readChangesSince>
+): Promise<Omit<GitChanges, 'changes'> & { changes: TextedChange[] }> {
+  const read = await readChangesSince(...args);
+  const changes: TextedChange[] = [];
+  for (let at = 0; at < read.changes.length; at += CHANGE_TEXTS_MAX) {
+    let files = read.changes.slice(at, at + CHANGE_TEXTS_MAX);
+    while (files.length > 0) {
+      const texts = await readChangeTexts(
+        args[0],
+        read.baseSha!,
+        files.map(listedFile),
+      );
+      const later = files.filter(
+        (_, index) => texts[index]!.unread === 'later',
+      );
+      changes.push(
+        ...files.flatMap((file, index) => {
+          const { diff, unread } = texts[index]!;
+          if (diff === undefined && unread !== 'later') {
+            throw new Error(`no text of ${file.path}: ${unread}`);
+          }
+          return diff === undefined ? [] : [{ ...file, diff }];
+        }),
+      );
+      files = later;
+    }
+  }
+  return { ...read, changes };
+}
+
+type TextedChange = GitChange & { diff: string | null };
+
+/** A listed change as its text is asked for. */
+export const listedFile = (change: GitChange): ListedFile => ({
+  path: change.path,
+  oldPath: change.oldPath,
+  status: change.status,
+  hash: change.hash!,
+});

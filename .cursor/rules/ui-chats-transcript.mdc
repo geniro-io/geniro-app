@@ -18,7 +18,7 @@ alwaysApply: false
 
 ## Opening a thread
 
-- It draws in ONE frame: "Loading conversation…" until the page, run state, a team's own copy, node readings and the newest rows' pictures have answered (`threadOpening`), once per open. It lands on the tail in a layout effect.
+- It draws in ONE frame: "Loading conversation…" until the page, run state, a team's own copy, node readings and the newest rows' `show_ui` cards have answered (`threadOpening`), once per open. The page brings the sizes of its pictures, never the pictures (`ui-chats-cards.md` → _Agent buttons and cards an agent draws_). It lands on the tail in a layout effect.
 - A thread opened afresh asks for everything its first frame waits for in the press itself, ahead of the room join and every other read: the page and run state (`readPageAhead`, `readStateAhead`), and on a team run its own copy and its members' readings (`readTeamAhead`). The gateway's browser sends six requests at a time, so one of them left behind keeps the whole frame waiting. A run no listing has named yet reads after the join.
 - Rows written before the join answered come through a replay from the page's `throughSeq`, the run's newest seq just before the page was read: never from the newest row held, which a live row may have moved past them, nor from a team page's own last row, which has every callee's row after it. That replay also takes the queue's one drain decision, has the members read again when a turn ended meanwhile, and its "Loading newest…" stays unsaid for `QUIET_CATCH_UP_MS`.
 - The whole-run reads start once the room join has settled and re-read only on rows that ARRIVE after it (`chats/arrival-marks.ts`), never on a fold of the window.

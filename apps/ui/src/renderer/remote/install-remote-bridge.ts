@@ -550,13 +550,18 @@ export function installRemoteBridge(): void {
       invoke(IPC.getGitStamp, [dir]) as ReturnType<GeniroApi['getGitStamp']>,
     getGitHead: (dir) =>
       invoke(IPC.getGitHead, [dir]) as ReturnType<GeniroApi['getGitHead']>,
-    getChangesSince: (dir, sha, workFolder, pullRequests) =>
-      invoke(IPC.getChangesSince, [
-        dir,
-        sha,
-        workFolder,
-        pullRequests,
-      ]) as ReturnType<GeniroApi['getChangesSince']>,
+    getThreadChanges: (request) =>
+      invoke(IPC.getThreadChanges, [request]) as ReturnType<
+        GeniroApi['getThreadChanges']
+      >,
+    getChangeTexts: (request) =>
+      invoke(IPC.getChangeTexts, [request]) as ReturnType<
+        GeniroApi['getChangeTexts']
+      >,
+    getChangesBase: (dir, sha) =>
+      invoke(IPC.getChangesBase, [dir, sha]) as ReturnType<
+        GeniroApi['getChangesBase']
+      >,
     listWorktrees: (dir, startedAtMs) =>
       invoke(IPC.listWorktrees, [dir, startedAtMs]) as ReturnType<
         GeniroApi['listWorktrees']
@@ -728,6 +733,10 @@ export function installRemoteBridge(): void {
     revokeRemoteDevice: (deviceId) =>
       invoke(IPC.revokeRemoteDevice, [deviceId]) as ReturnType<
         GeniroApi['revokeRemoteDevice']
+      >,
+    removeOldRemoteDevices: (deviceIds) =>
+      invoke(IPC.removeOldRemoteDevices, [deviceIds]) as ReturnType<
+        GeniroApi['removeOldRemoteDevices']
       >,
     // Proxied like every other channel rather than refused here, and that is
     // deliberate: both are `denyRemotely` in `ipc.ts`, so the REGISTRY is what

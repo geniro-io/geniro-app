@@ -10,6 +10,7 @@ import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient } from '../daemon-client';
+import { standingTail } from './agent-standing';
 import { CallConversationBody, CallConversationFooter } from './call-block';
 import {
   CallConversationContext,
@@ -19,22 +20,28 @@ import {
   ConversationWorkBar,
   type ConversationWorkSource,
   hasConversationWork,
+  openingFrom,
 } from './conversation-work-chips';
 import { useDurableTranscript } from './durable-transcript';
 import { mergeAnchorRows } from './history-anchors';
 import { foldsHolding } from './jump-folds';
+import { useKeptUnchanged } from './keep-unchanged';
+import type { LiveState } from './live-text';
 import { NotSentMessagesContext, useDeliveriesWith } from './not-sent-messages';
 import { skipOffscreenRows } from './offscreen-rows';
+import { StalledCallStrip } from './stalled-call-strip';
 import { StoppedBillsContext, useStoppedBills } from './stopped-bill';
 import {
   callBlockOfConversation,
   callBlockPath,
   indexCallBlocks,
+  withLiveConversation,
 } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
 import { payloadString } from './transcript-payload';
 import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
 import { useCallPages } from './use-call-pages';
+import { useFollowTail } from './use-follow-tail';
 import { JumpMarkContext, useTranscriptJump } from './use-transcript-jump';
 import { WorkingAgentHead, WorkingAgentTitle } from './working-agent-row';
 import type { WorkingAgentRow } from './working-agents';
@@ -44,6 +51,7 @@ const CONVERSATION_PAGE = 200;
 
 const NOT_LOADED = (): Promise<boolean> => Promise.resolve(false);
 const NO_ABOVE_TAIL = (): void => {};
+const NO_LIVE_TEXT: ReadonlyMap<string, LiveState> = new Map();
 
 /** A row of the conversation a jump asked the popup to open on, and the call it is filed under. */
 export interface CallConversationTarget {
@@ -114,12 +122,13 @@ function ConversationBody({
   collapseToolSteps,
   onShowInChat,
   work,
+  liveText = NO_LIVE_TEXT,
   target,
 }: {
   row: WorkingAgentRow;
   target?: CallConversationTarget | null;
   runId: string;
-  api: Pick<ChatsApi, 'listRunItems'>;
+  api: Pick<ChatsApi, 'listRunItems' | 'readLocalImageSizes'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
@@ -128,6 +137,8 @@ function ConversationBody({
   collapseToolSteps: boolean;
   onShowInChat: (callId: string) => void;
   work?: ConversationWorkSource;
+  /** The run's live plane; the popup draws its own calls' part of it. */
+  liveText?: ReadonlyMap<string, LiveState>;
 }): React.JSX.Element {
   const [rows, setRows] = useState<ChatItem[]>([]);
   const runIdRef = useRef<string | null>(runId);
@@ -170,15 +181,49 @@ function ConversationBody({
   });
   const stoppedBills = useStoppedBills(rows);
   const deliveries = useDeliveriesWith(rows);
-  const block = useMemo(
+  const { standing } = row;
+  const folded = useMemo(
     () => callBlockOfConversation(indexCallBlocks(entries), row.callIds),
     [entries, row.callIds],
   );
+  // The row that says a call stalled is filed under its caller, outside these pages.
+  const block = useMemo(
+    () =>
+      folded === undefined || standing.status !== 'stalled'
+        ? folded
+        : {
+            ...folded,
+            stalled: {
+              since:
+                standing.since === null
+                  ? null
+                  : new Date(standing.since).toISOString(),
+              doing: standing.stalledIn ?? null,
+            },
+          },
+    [folded, standing],
+  );
+  const tail = useMemo(() => standingTail(standing), [standing]);
+  const laidOut = useKeptUnchanged(
+    useMemo(
+      () => withLiveConversation(entries, liveText, row.callIds, tail, runId),
+      [entries, liveText, row.callIds, tail, runId],
+    ),
+  );
+  const drawn = useMemo(
+    () => callBlockOfConversation(indexCallBlocks(laidOut), row.callIds),
+    [laidOut, row.callIds],
+  );
+  const stall = standing.status === 'stalled' ? (block?.stalled ?? null) : null;
   const conversationWork = work?.of(row.callIds);
   const ownWork =
     conversationWork !== undefined && hasConversationWork(conversationWork)
       ? conversationWork
       : null;
+  const workBar =
+    ownWork === null || work === undefined ? null : (
+      <ConversationWorkBar work={ownWork} source={work} />
+    );
   const pages = callConversations.stateOf(row.conversationId);
   const settled = pages?.loading === false;
 
@@ -266,6 +311,7 @@ function ConversationBody({
     const scroller = scrollerRef.current;
     return scroller ? skipOffscreenRows(scroller) : undefined;
   }, []);
+  useFollowTail(scrollerRef, followingRef);
 
   const landedRef = useRef(false);
   useEffect(() => {
@@ -278,6 +324,7 @@ function ConversationBody({
       scroller !== null
     ) {
       landedRef.current = true;
+      followingRef.current = true;
       scroller.scrollTop = scroller.scrollHeight;
     }
   }, [settled, block, target]);
@@ -287,7 +334,7 @@ function ConversationBody({
       data-slot="call-conversation-dialog"
       className="flex h-full min-h-0 flex-col">
       <div className="flex min-w-0 shrink-0 flex-col gap-2 border-b border-border/60 px-5 py-3">
-        <WorkingAgentHead row={row} />
+        <WorkingAgentHead row={row} facts={tail === null && stall === null} />
         <div className="flex min-w-0 items-start gap-3">
           <span className="min-w-0 flex-1">
             <WorkingAgentTitle row={row} />
@@ -312,7 +359,7 @@ function ConversationBody({
         )}>
         <JumpMarkContext.Provider value={jump.mark}>
           <CallConversationContext.Provider value={callConversations}>
-            {block === undefined ? (
+            {drawn === undefined ? (
               <>
                 <CallConversationPager conversation={row.conversationId} />
                 {settled && pages?.failed !== true ? (
@@ -325,7 +372,7 @@ function ConversationBody({
               <StoppedBillsContext.Provider value={stoppedBills}>
                 <NotSentMessagesContext.Provider value={deliveries}>
                   <CallConversationBody
-                    block={block}
+                    block={drawn}
                     callee={row.callee}
                     nodes={nodes}
                     chatAgentName={chatAgentName}
@@ -340,17 +387,35 @@ function ConversationBody({
       {block === undefined && ownWork === null ? null : (
         <div
           data-slot="call-conversation-footer"
-          className="flex shrink-0 flex-col gap-2 border-t border-border/60 px-5 py-3">
-          {ownWork === null || work === undefined ? null : (
-            <ConversationWorkBar row={row} work={ownWork} source={work} />
-          )}
-          {block === undefined ? null : (
-            <CallConversationFooter
-              block={block}
-              nodes={nodes}
-              className="border-t-0 pt-0"
+          className="flex min-h-0 flex-col border-t border-border/60">
+          {stall === null || block === undefined ? null : (
+            <StalledCallStrip
+              callId={block.callId}
+              calleeMemberId={block.calleeMemberId}
+              callee={row.callee}
+              caller={row.caller}
+              stall={stall}
+              className="shrink-0 px-5 pt-3 pb-0"
             />
           )}
+          {/* Reversed, it rests on its end: a short window hides what stands over the field, never the field. */}
+          <div className="flex min-h-0 flex-col-reverse overflow-y-auto">
+            <div
+              className={cn(
+                'flex shrink-0 flex-col gap-2 px-5 py-3',
+                stall !== null && 'pt-2',
+              )}>
+              {block === undefined ? (
+                workBar
+              ) : (
+                <CallConversationFooter
+                  block={block}
+                  nodes={nodes}
+                  work={workBar}
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -365,13 +430,14 @@ function ConversationBody({
 export function CallConversationDialog({
   row,
   onClose,
+  work,
   ...body
 }: {
   row: WorkingAgentRow | null;
   target?: CallConversationTarget | null;
   onClose: () => void;
   runId: string;
-  api: Pick<ChatsApi, 'listRunItems'>;
+  api: Pick<ChatsApi, 'listRunItems' | 'readLocalImageSizes'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
@@ -380,6 +446,7 @@ export function CallConversationDialog({
   collapseToolSteps: boolean;
   onShowInChat: (callId: string) => void;
   work?: ConversationWorkSource;
+  liveText?: ReadonlyMap<string, LiveState>;
 }): React.JSX.Element {
   return (
     <Dialog
@@ -389,7 +456,12 @@ export function CallConversationDialog({
       flush
       className="h-[min(48rem,100%)] max-w-3xl">
       {row === null ? null : (
-        <ConversationBody key={row.conversationId} row={row} {...body} />
+        <ConversationBody
+          key={row.conversationId}
+          row={row}
+          work={work === undefined ? undefined : openingFrom(work, onClose)}
+          {...body}
+        />
       )}
     </Dialog>
   );

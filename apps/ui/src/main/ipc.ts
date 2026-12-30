@@ -47,7 +47,7 @@ import type { DaemonSupervisor } from './daemon-supervisor';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
 import {
-  readChangesSince,
+  readChangesBase,
   readChangesTotals,
   readLinkedWorktrees,
 } from './git-changes';
@@ -83,7 +83,7 @@ import {
   browserTabIdSchema,
   browserTabLabelSchema,
   cardPressSchema,
-  changesPullRequestsSchema,
+  changeTextRequestSchema,
   chatExportSaveSchema,
   cliKindSchema,
   commitShaSchema,
@@ -122,9 +122,9 @@ import {
   terminalIdSchema,
   terminalRowsSchema,
   terminalWriteDataSchema,
+  threadChangesRequestSchema,
   unsavedEditsSchema,
   voiceInputEnabledSchema,
-  workFolderFlagSchema,
 } from './ipc-schemas';
 import {
   flushWindowsThen,
@@ -182,6 +182,7 @@ import {
   startEpicPress,
 } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
+import { ThreadChangesReader } from './thread-changes';
 import { unsavedEdits } from './unsaved-edits';
 import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
@@ -203,6 +204,7 @@ import {
  * is the honest answer.
  */
 const remoteDeviceIdSchema = z.uuid();
+const remoteDeviceIdsSchema = z.array(z.string().min(1));
 
 /**
  * Register every privileged channel the renderer can invoke. The renderer has
@@ -264,7 +266,7 @@ function redactHandleCredential(value: unknown): unknown {
 }
 
 /**
- * A `RemoteAccessState` with the live pairing code blanked.
+ * A `RemoteAccessState` with the live pairing code and the QR code's key blanked.
  *
  * A paired device is trusted to use this app, not to enrol OTHER devices —
  * and the whole point of the code is that it is read off the Mac's own
@@ -273,20 +275,15 @@ function redactHandleCredential(value: unknown): unknown {
  * what you see on the Mac" model. Applied to all three remote-access
  * channels, since `regenerateRemotePairingCode`/`revokeRemoteDevice` answer
  * the same shape. The desktop Settings pane reaches `RemoteAccess` directly
- * rather than through this bridge, so it keeps both fields.
+ * rather than through this bridge, so it keeps them all.
  */
 function redactRemoteAccessForRemote(value: unknown): unknown {
   const state = value as RemoteAccessState;
   return {
     ...state,
     pairingCode: null,
+    pairingKey: null,
     pairingCodeExpiresAt: null,
-    // Every device's `tokenHash` rode this reply to the untrusted side. A
-    // sha256 of 256 random bits is not going to be reversed, so this is not
-    // a live credential — but it is a credential DIGEST, it buys a remote
-    // reader nothing the device list does not already show, and the Settings
-    // panel never renders it. Blanked rather than argued about.
-    devices: state.devices.map((device) => ({ ...device, tokenHash: '' })),
   };
 }
 
@@ -309,6 +306,10 @@ export interface VoiceInputDeps {
   askMicrophoneAccess: () => Promise<MicrophoneAccess>;
   openMicrophoneSettings: () => Promise<void>;
 }
+
+/** Resolved, as git names worktrees by their real path. */
+const tasksRoot = (): Promise<string> =>
+  realpath(worktreesRoot()).catch(() => worktreesRoot());
 
 export function registerIpc(
   supervisor: DaemonSupervisor,
@@ -955,22 +956,25 @@ export function registerIpc(
   handle(IPC.getGitStamp, ALLOW_REMOTELY, (_event, dir: unknown) =>
     readGitStamp(gitDirSchema.parse(dir)),
   );
+  // A paired phone names the thread; which folders that is, main finds itself.
+  const threadChanges = new ThreadChangesReader(
+    () => supervisor.getHandle(),
+    tasksRoot,
+  );
+  handle(IPC.getThreadChanges, ALLOW_REMOTELY, (_event, request: unknown) =>
+    threadChanges.changes(threadChangesRequestSchema.parse(request)),
+  );
+  handle(IPC.getChangeTexts, ALLOW_REMOTELY, (_event, request: unknown) =>
+    threadChanges.texts(changeTextRequestSchema.parse(request)),
+  );
+  const memberCommitsDeny = denyRemotely(
+    'reads any folder of the computer running geniro for the desktop window’s commit figures — a remote device does not count them',
+  );
   handle(
-    IPC.getChangesSince,
-    ALLOW_REMOTELY,
-    (
-      _event,
-      dir: unknown,
-      sha: unknown,
-      workFolder: unknown,
-      pullRequests: unknown,
-    ) =>
-      readChangesSince(
-        gitDirSchema.parse(dir),
-        commitShaSchema.parse(sha),
-        workFolderFlagSchema.parse(workFolder) === true,
-        changesPullRequestsSchema.parse(pullRequests),
-      ),
+    IPC.getChangesBase,
+    memberCommitsDeny,
+    (_event, dir: unknown, sha: unknown) =>
+      readChangesBase(gitDirSchema.parse(dir), commitShaSchema.parse(sha)),
   );
   handle(
     IPC.readFileLines,
@@ -980,16 +984,14 @@ export function registerIpc(
     (_event, request: unknown) =>
       readFileLines(fileLinesRequestSchema.parse(request)),
   );
-  // The candidates `getChangesSince` above is then asked about, so it reaches as far.
   handle(
     IPC.listWorktrees,
-    ALLOW_REMOTELY,
+    memberCommitsDeny,
     async (_event, dir: unknown, startedAt: unknown) =>
-      readLinkedWorktrees(gitDirSchema.parse(dir), {
+      (await readLinkedWorktrees(gitDirSchema.parse(dir), {
         createdAfterMs: epochMsSchema.parse(startedAt),
-        // Resolved, as git names worktrees by their real path.
-        tasksRoot: await realpath(worktreesRoot()).catch(() => worktreesRoot()),
-      }),
+        tasksRoot: await tasksRoot(),
+      })) ?? [],
   );
   // The line measurement's two reads are the desktop window's alone: the hook that makes them
   // is silent on a remote device, and a total reads every untracked file in the tree, which a
@@ -1464,7 +1466,18 @@ export function registerIpc(
       getRemoteAccess().revokeDevice(remoteDeviceIdSchema.parse(deviceId)),
   );
 
-  // DENIED REMOTELY, unlike the three above, and the difference is the point.
+  handle(
+    IPC.removeOldRemoteDevices,
+    denyRemotely(
+      'signs out several devices at once — a decision for the computer running geniro',
+    ),
+    (_event, deviceIds: unknown) =>
+      getRemoteAccess().removeOldDevices(
+        remoteDeviceIdsSchema.parse(deviceIds),
+      ),
+  );
+
+  // DENIED REMOTELY, unlike the first three above, and the difference is the point.
   // Those read a gateway a caller has already been let into, or evict a device
   // from it. These two change WHERE this machine is reachable from — opening
   // one takes the app off the Wi-Fi and onto the open internet — and that is a

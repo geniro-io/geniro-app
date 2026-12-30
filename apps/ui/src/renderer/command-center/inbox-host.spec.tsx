@@ -627,6 +627,46 @@ describe('InboxHost — what the cards’ presses reach', () => {
     expect(document.body.textContent).toContain('the daemon is busy');
   });
 
+  it('offers Undo for a chat archived while the notice of the one before still stands', async () => {
+    const unarchiveChat = vi.fn(() => Promise.resolve());
+    fakes.board = boardOf([finishedCard('run-b'), finishedCard('run-c')]);
+    listRead(['run-b', 'run-c']);
+    await draw({
+      apis: {
+        chats: { archiveChat: () => Promise.resolve(), unarchiveChat },
+        lessons: { estimateLessons: () => Promise.resolve(NO_LESSONS) },
+      },
+    });
+    await openInbox('finished:run-b');
+    for (const runId of ['run-b', 'run-c']) {
+      await pastTheGuard();
+      await press(inGallery(`[aria-label="Archive Thread ${runId}"]`));
+      await press(
+        [
+          ...[...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
+            .at(-1)!
+            .querySelectorAll('button'),
+        ].find((button) => button.textContent === 'Archive')!,
+      );
+      expect(document.body.textContent).toContain(`Archived Thread ${runId}`);
+      fakes.board = boardOf([finishedCard('run-c')]);
+      act(() => listRead(['run-c']));
+      await settle();
+    }
+    // Longer than a dismissed notice takes to leave.
+    await pastTheGuard();
+
+    await press(
+      [...document.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Undo',
+      )!,
+    );
+    expect(unarchiveChat).toHaveBeenCalledExactlyOnceWith({
+      runId: 'run-c',
+      pinnedPosition: undefined,
+    });
+  });
+
   it('tells the daemon which finish a Dismiss puts away', async () => {
     const dismissDone = vi.fn();
     fakes.notices = noticesOf({ dismissDone });

@@ -144,7 +144,7 @@ export function ChatDialogs({
   } = choices;
   const { collapseToolSteps } = place;
   const { subagentCancelAsk, answerCancelAsk } = unsentParts;
-  const { activeRunId, handleActivateRun } = openRun;
+  const { activeRunId, handleActivateRun, liveText } = openRun;
   const { teamNames } = recipient;
   const {
     identities,
@@ -186,8 +186,13 @@ export function ChatDialogs({
   const { loadShellOutput } = loaders;
   const { archiveDialog, confirmDelete, resumeSession } = lifecycle;
   const { chatAgentName, runState } = requestCards;
-  const { activeMerge, chatChanges, changesPlan, readChangesNow } =
-    threadChanges;
+  const {
+    activeMerge,
+    chatChanges,
+    changesPlan,
+    changesReading,
+    readChangesNow,
+  } = threadChanges;
   const {
     captureCurrentRunConfig,
     applyRunConfigToComposer,
@@ -226,7 +231,7 @@ export function ChatDialogs({
   const { runWaterfall, runProcesses } = threadPages;
   const { sidebarRunStatus } = threadNotices;
   const { renamedRun } = chatSections;
-  const { callPopupRow } = shelf;
+  const { callPopupRow, startedAgentsWork } = shelf;
   const { openThreadLabel } = threadComposer;
   return (
     <>
@@ -310,6 +315,8 @@ export function ChatDialogs({
         delegateState={runState}
         collapseToolSteps={collapseToolSteps}
         onShowInChat={showCallPopupInChat}
+        work={startedAgentsWork}
+        liveText={liveText}
       />
 
       <ShellOutputDialog
@@ -500,10 +507,10 @@ export function ChatDialogs({
           threadName={rosterReview.group.name}
           chatTitle={rosterReview.group.name}
           startSha={null}
-          baseSha={null}
           review={rosterReviewComments}
           plan={rosterReviewPlan}
           truncated={false}
+          unreadFolders={[]}
           unavailableReason={null}
           error={null}
           loading={false}
@@ -518,7 +525,6 @@ export function ChatDialogs({
           threadId={activeRun.id}
           chatTitle={openThreadLabel(activeRun)}
           startSha={activeRun.startSha}
-          baseSha={chatChanges.baseSha}
           review={review}
           readFileLines={
             isRemoteRuntime()
@@ -530,11 +536,14 @@ export function ChatDialogs({
             activeRun.archivedAt !== null && activeRun.archivedAt !== undefined
           }
           plan={changesPlan}
+          reading={changesReading}
           truncated={chatChanges.truncated}
+          unreadFolders={chatChanges.unreadFolders}
+          outOfDate={chatChanges.error !== null}
           unavailableReason={chatChanges.unavailableReason}
           movedOffStart={chatChanges.movedOffStart}
           upstreamBase={chatChanges.upstreamBase}
-          error={chatChanges.error}
+          error={chatChanges.error ?? chatChanges.incomplete}
           loading={chatChanges.loading}
           onRefresh={readChangesNow}
           onClose={closeChatChanges}

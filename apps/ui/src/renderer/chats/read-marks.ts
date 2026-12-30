@@ -11,8 +11,10 @@ import {
   type ToolPair,
   type TranscriptEntry,
 } from './transcript-groups';
-import { payloadString } from './transcript-payload';
+import { isDeliveryAcknowledgement, payloadString } from './transcript-payload';
 import { readWakeNotice, readWakeReason } from './wake-payload';
+
+const NO_QUIET_ROWS: ReadonlySet<string> = new Set();
 
 const KEY_PREFIX = 'geniro.readMark.';
 
@@ -105,6 +107,15 @@ function isOwnMessage(entry: TranscriptEntry): boolean {
 
 const STANDING_STATUSES = new Set(['running', 'completed']);
 
+/** Rows that only record what became of a turn, a message, a card or a call. */
+const RECORD_KINDS: ReadonlySet<ChatItem['kind']> = new Set([
+  'turn_complete',
+  'message_read',
+  'approval_verdict',
+  'unanswerable',
+  'await_collected',
+]);
+
 /** A note that the lead was told, or woken, because calls finished: the calls' own cards already say so. */
 function isToldCallFinished(item: ChatItem): boolean {
   if (item.kind !== 'system' || typeof item.payload !== 'object') {
@@ -122,24 +133,33 @@ function isToldCallFinished(item: ChatItem): boolean {
 
 /**
  * Housekeeping, never a message to the reader: a compaction's row or a step
- * taken on the way to its summary, a row that only records where a turn or a
- * member stands — a completed turn's end, a member's status that is no
- * failure, that an agent read the reader's message — and the note that a call the lead started finished.
+ * taken on the way to its summary, a row that only records where a turn, a
+ * member, a message or a card stands, and the note that a call the lead
+ * started finished.
  */
 function isHousekeeping(item: ChatItem): boolean {
   return (
     (item.kind === 'system' && compactionFacts(item.payload) !== null) ||
     isToldCallFinished(item) ||
     writtenByCompaction(item.payload) ||
-    item.kind === 'turn_complete' ||
-    item.kind === 'message_read' ||
+    RECORD_KINDS.has(item.kind) ||
+    (item.kind === 'system' && isDeliveryAcknowledgement(item.payload)) ||
     (item.kind === 'status' &&
       STANDING_STATUSES.has(payloadString(item.payload, 'status') ?? ''))
   );
 }
 
-function isNewMessageRow(item: ChatItem, newFrom: number): boolean {
-  return item.seq > newFrom && item.seq < LIVE_SEQ && !isHousekeeping(item);
+function isNewMessageRow(
+  item: ChatItem,
+  newFrom: number,
+  quiet: ReadonlySet<string>,
+): boolean {
+  return (
+    item.seq > newFrom &&
+    item.seq < LIVE_SEQ &&
+    !quiet.has(item.id) &&
+    !isHousekeeping(item)
+  );
 }
 
 export function isOwnMessageRow(item: ChatItem): boolean {
@@ -147,14 +167,22 @@ export function isOwnMessageRow(item: ChatItem): boolean {
 }
 
 /** Whether `item` is a stored row past `newFrom` that is news to the reader: not their own message, not housekeeping. */
-export function isNewToReader(item: ChatItem, newFrom: number): boolean {
-  return isNewMessageRow(item, newFrom) && !isOwnMessageRow(item);
+export function isNewToReader(
+  item: ChatItem,
+  newFrom: number,
+  quiet: ReadonlySet<string> = NO_QUIET_ROWS,
+): boolean {
+  return isNewMessageRow(item, newFrom, quiet) && !isOwnMessageRow(item);
 }
 
-function pairHoldsNewMessage(pair: ToolPair, newFrom: number): boolean {
+function pairHoldsNewMessage(
+  pair: ToolPair,
+  newFrom: number,
+  quiet: ReadonlySet<string>,
+): boolean {
   return (
-    isNewMessageRow(pair.call, newFrom) ||
-    (pair.result !== null && isNewMessageRow(pair.result, newFrom))
+    isNewMessageRow(pair.call, newFrom, quiet) ||
+    (pair.result !== null && isNewMessageRow(pair.result, newFrom, quiet))
   );
 }
 
@@ -162,20 +190,25 @@ function pairHoldsNewMessage(pair: ToolPair, newFrom: number): boolean {
 export function holdsNewMessage(
   entry: TranscriptEntry,
   newFrom: number,
+  quiet: ReadonlySet<string> = NO_QUIET_ROWS,
 ): boolean {
   if ('entries' in entry && Array.isArray(entry.entries)) {
-    return entry.entries.some((inner) => holdsNewMessage(inner, newFrom));
+    return entry.entries.some((inner) =>
+      holdsNewMessage(inner, newFrom, quiet),
+    );
   }
   if (entry.type === 'item') {
-    return isNewMessageRow(entry.item, newFrom);
+    return isNewMessageRow(entry.item, newFrom, quiet);
   }
   if (entry.type === 'tools') {
-    return entry.pairs.some((pair) => pairHoldsNewMessage(pair, newFrom));
+    return entry.pairs.some((pair) =>
+      pairHoldsNewMessage(pair, newFrom, quiet),
+    );
   }
   if (isPairCardEntry(entry)) {
-    return pairHoldsNewMessage(entry.pair, newFrom);
+    return pairHoldsNewMessage(entry.pair, newFrom, quiet);
   }
-  return holdsNewRow(entry, newFrom);
+  return !quiet.has(entry.id) && holdsNewRow(entry, newFrom);
 }
 
 /**
@@ -185,19 +218,23 @@ export function holdsNewMessage(
  * news; a turn block, or a fold of team notes, is news where one of its own
  * pieces is.
  */
-export function isNewEntry(entry: TranscriptEntry, newFrom: number): boolean {
+export function isNewEntry(
+  entry: TranscriptEntry,
+  newFrom: number,
+  quiet: ReadonlySet<string> = NO_QUIET_ROWS,
+): boolean {
   if (entry.type === 'turn-block') {
-    return entry.entries.some((inner) => isNewEntry(inner, newFrom));
+    return entry.entries.some((inner) => isNewEntry(inner, newFrom, quiet));
   }
   if (entry.type === 'team-notes') {
-    return entry.notes.some((note) => isNewToReader(note, newFrom));
+    return entry.notes.some((note) => isNewToReader(note, newFrom, quiet));
   }
   const start = entryStartSeq(entry);
   return (
     start !== null &&
     start > newFrom &&
     !isOwnMessage(entry) &&
-    holdsNewMessage(entry, newFrom)
+    holdsNewMessage(entry, newFrom, quiet)
   );
 }
 
@@ -209,14 +246,19 @@ export interface NewMessagesStart {
   at: string;
 }
 
-function firstNewAt(entry: TranscriptEntry, from: number): string {
+function firstNewAt(
+  entry: TranscriptEntry,
+  from: number,
+  quiet: ReadonlySet<string>,
+): string {
   if (entry.type === 'turn-block') {
-    const inner = entry.entries.find((each) => isNewEntry(each, from));
-    return inner === undefined ? '' : firstNewAt(inner, from);
+    const inner = entry.entries.find((each) => isNewEntry(each, from, quiet));
+    return inner === undefined ? '' : firstNewAt(inner, from, quiet);
   }
   if (entry.type === 'team-notes') {
     return (
-      entry.notes.find((note) => isNewToReader(note, from))?.createdAt ?? ''
+      entry.notes.find((note) => isNewToReader(note, from, quiet))?.createdAt ??
+      ''
     );
   }
   return entryCreatedAt(entry);
@@ -232,6 +274,7 @@ export function firstNewEntry(
   entries: readonly TranscriptEntry[],
   newFrom: number | null,
   missingAbove: boolean,
+  quiet: ReadonlySet<string> = NO_QUIET_ROWS,
 ): NewMessagesStart | null {
   if (newFrom === null) {
     return null;
@@ -251,10 +294,12 @@ export function firstNewEntry(
   if (missingAbove && after === 0) {
     return null;
   }
-  const entry = entries.slice(after).find((each) => isNewEntry(each, from));
+  const entry = entries
+    .slice(after)
+    .find((each) => isNewEntry(each, from, quiet));
   return entry === undefined
     ? null
-    : { entry, from, at: firstNewAt(entry, from) };
+    : { entry, from, at: firstNewAt(entry, from, quiet) };
 }
 
 const ANCHOR_SELECTOR = '[data-transcript-seq],[data-row-seq],[data-call-seq]';

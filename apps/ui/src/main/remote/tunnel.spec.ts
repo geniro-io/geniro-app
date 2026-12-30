@@ -12,6 +12,7 @@ import {
   TUNNEL_EXPIRY_CONFIRM_MS,
   TUNNEL_PUBLISH_WAIT_MS,
   TUNNEL_UNCHECKED_SHOW_AFTER_MS,
+  TUNNEL_URL_WAIT_MS,
 } from './remote.types';
 import {
   probeReady,
@@ -1092,6 +1093,13 @@ describe('RemoteTunnel', () => {
           'The link did not answer within 5 minutes, though ngrok connected.',
       });
       expect(h.tunnel.allowedHosts()).toEqual(['abc.trycloudflare.com']);
+
+      h.outcome.now = 'answers';
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'cloudflared',
+      });
       await h.tunnel.stop();
     });
 
@@ -1131,12 +1139,37 @@ describe('RemoteTunnel', () => {
       await h.tunnel.stop();
     });
 
-    it('starts ngrok when cloudflared has an address but no connection, though this Mac cannot check it', async () => {
+    it('shows ngrok’s address with the warning when nothing can be checked and cloudflared has no connection', async () => {
       const h = both('cannot-check');
+      h.ngrokOutcome.now = 'cannot-check';
       h.cloudflared.stderr.push('INF |  https://abc.trycloudflare.com  |\n');
-      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS + 1_000);
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS);
+      h.ngrok.stdout.push(`{"url":"${NGROK_URL}"}\n`);
+      await vi.advanceTimersByTimeAsync(TUNNEL_UNCHECKED_SHOW_AFTER_MS + 1_000);
 
-      expect(h.startedBins()).toHaveLength(2);
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'ngrok',
+        unchecked: true,
+      });
+      await h.tunnel.stop();
+    });
+
+    it('goes on with ngrok after a silent cloudflared has been ended', async () => {
+      const h = both();
+      h.ngrokOutcome.now = 'not-yet';
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS);
+      h.ngrok.stdout.push(`{"url":"${NGROK_URL}"}\n`);
+      await vi.advanceTimersByTimeAsync(TUNNEL_URL_WAIT_MS);
+      expect(h.cloudflared.kill).toHaveBeenCalledWith('SIGTERM');
+
+      h.ngrokOutcome.now = 'answers';
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'ngrok',
+        unchecked: false,
+      });
       await h.tunnel.stop();
     });
 
@@ -1246,17 +1279,73 @@ describe('RemoteTunnel', () => {
       expect(h.tunnel.allowedHosts()).toEqual([]);
     });
 
-    it('shows an address this Mac cannot check rather than start ngrok', async () => {
+    it('tries ngrok when this Mac cannot check Cloudflare’s address, and opens the one that answers', async () => {
       const h = both('cannot-check');
       h.print();
-      await vi.advanceTimersByTimeAsync(TUNNEL_UNCHECKED_SHOW_AFTER_MS + 1_000);
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS);
+      expect(h.startedBins()).toHaveLength(2);
+
+      h.ngrok.stdout.push(`{"url":"${NGROK_URL}"}\n`);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'ngrok',
+        unchecked: false,
+      });
+      expect(h.cloudflared.kill).toHaveBeenCalledWith('SIGTERM');
+      await h.tunnel.stop();
+    });
+
+    it('shows Cloudflare’s address with the warning at the usual time when neither can be checked', async () => {
+      const h = both('cannot-check');
+      h.ngrokOutcome.now = 'cannot-check';
+      h.print();
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS);
+      h.ngrok.stdout.push(`{"url":"${NGROK_URL}"}\n`);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(h.tunnel.state().status).toBe('starting');
+      await vi.advanceTimersByTimeAsync(2_000);
 
       expect(await h.started).toMatchObject({
         status: 'open',
         provider: 'cloudflared',
         unchecked: true,
       });
-      expect(h.startedBins()).toHaveLength(1);
+      expect(h.ngrok.kill).toHaveBeenCalledWith('SIGTERM');
+      await h.tunnel.stop();
+    });
+
+    it('holds an address it cannot check while ngrok may still open one, until ngrok gives up', async () => {
+      const h = both('cannot-check');
+      h.print();
+      await vi.advanceTimersByTimeAsync(
+        TUNNEL_BACKUP_AFTER_MS + TUNNEL_URL_WAIT_MS - 1_000,
+      );
+      expect(h.tunnel.state()).toMatchObject({ status: 'starting', url: null });
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'cloudflared',
+        unchecked: true,
+      });
+      await h.tunnel.stop();
+    });
+
+    it('does not open an address as unchecked on connecting once a check has found it unpublished', async () => {
+      const h = both('cannot-check');
+      h.cloudflared.stderr.push('INF |  https://abc.trycloudflare.com  |\n');
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS);
+      h.ngrok.stdout.push(NGROK_REFUSED);
+      await vi.advanceTimersByTimeAsync(1);
+      h.ngrok.emit('exit', 1, null);
+      await vi.advanceTimersByTimeAsync(TUNNEL_UNCHECKED_SHOW_AFTER_MS);
+
+      h.outcome.now = 'unpublished';
+      await vi.advanceTimersByTimeAsync(1_000);
+      h.cloudflared.stderr.push(REGISTERED);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.tunnel.state()).toMatchObject({ status: 'starting', url: null });
       await h.tunnel.stop();
     });
 

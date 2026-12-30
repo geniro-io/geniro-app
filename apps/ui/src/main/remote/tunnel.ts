@@ -208,6 +208,8 @@ interface InstalledProvider {
 interface TunnelClient {
   /** The address it printed, which the guard admits while it is checked. */
   url: string | null;
+  /** The latest checks of its address could not be run on this Mac. */
+  uncheckable: boolean;
   stopTimers(): void;
 }
 
@@ -503,7 +505,6 @@ export class RemoteTunnel {
     let probeTimer: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let backupTimer: ReturnType<typeof setTimeout> | undefined;
-    let backupDue = false;
     const stopWaiting = (): void => {
       clearTimeout(backupTimer);
       clearTimeout(timer);
@@ -512,6 +513,7 @@ export class RemoteTunnel {
     let stopLiveness = (): void => undefined;
     const client: TunnelClient = {
       url: null,
+      uncheckable: false,
       stopTimers: () => {
         stopWaiting();
         stopLiveness();
@@ -583,15 +585,6 @@ export class RemoteTunnel {
       start.firstWait = waitDetail;
     }
 
-    // Not beside a connected client this Mac cannot check: its address is
-    // about to be shown with a warning, and this Mac could not check the next
-    // client's either.
-    const startBackupIfDue = (): void => {
-      if (backupDue && !(connected && uncheckedRun > 0)) {
-        this.startBackup(start);
-      }
-    };
-
     const markConnected = (): void => {
       connected = true;
       this.showWait(start);
@@ -633,16 +626,14 @@ export class RemoteTunnel {
               onPublished();
             }
           }
-          startBackupIfDue();
+          client.uncheckable = uncheckedRun >= TUNNEL_UNCHECKED_MIN_RESULTS;
           this.showWait(start);
           // Never while another client may still open an address that answers.
-          if (
-            this.clients.size === 1 &&
-            uncheckedRun >= TUNNEL_UNCHECKED_MIN_RESULTS &&
+          shownUnchecked =
+            [...this.clients.values()].every((one) => one.uncheckable) &&
             uncheckedSince !== null &&
-            Date.now() - uncheckedSince >= this.uncheckedAfterMs
-          ) {
-            shownUnchecked = true;
+            Date.now() - uncheckedSince >= this.uncheckedAfterMs;
+          if (shownUnchecked) {
             openIfServing();
             if (start.settled) {
               return;
@@ -754,7 +745,11 @@ export class RemoteTunnel {
 
     const fail = (reason: string, reapClient = false): void => {
       if (!this.release(child)) {
-        start.finish(this.current);
+        // Reaped: by a stop, which ends the press, or beside a client still
+        // trying, which goes on with it.
+        if (this.clients.size === 0) {
+          start.finish(this.current);
+        }
         return;
       }
       this.log('warn', 'Public address failed', {
@@ -794,10 +789,10 @@ export class RemoteTunnel {
     }, this.urlWaitMs);
     timer.unref?.();
     if (chosen === start.first) {
-      backupTimer = setTimeout(() => {
-        backupDue = true;
-        startBackupIfDue();
-      }, TUNNEL_BACKUP_AFTER_MS);
+      backupTimer = setTimeout(
+        () => this.startBackup(start),
+        TUNNEL_BACKUP_AFTER_MS,
+      );
       backupTimer.unref?.();
     }
   }

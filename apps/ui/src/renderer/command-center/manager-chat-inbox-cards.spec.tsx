@@ -775,3 +775,25 @@ describe('a suggested reply on a board card', () => {
     },
   );
 });
+
+describe('the manager chat on a thread that is still working', () => {
+  it('says so before what is to be decided', () => {
+    const working = boardCard('r-still', {
+      column: 'working',
+      status: 'running',
+      title: 'Integrate slack',
+      finishKey: 'fk-r-still',
+      flag: { message: 'Try the build.', seq: 4 },
+    });
+
+    const chat = chatRow(
+      boardOf([working]),
+      [{ seq: 5, row: doneRow('r-still') }],
+      5,
+    );
+
+    expect(slotText(chat, 'manager-chat-line')).toBe(
+      'Still working · Try the build.',
+    );
+  });
+});

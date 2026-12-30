@@ -14,6 +14,7 @@ import {
   markHeldRuns,
   sameThreadIdentities,
   statusTextOf,
+  stillWorkingOf,
   threadIdentitiesOf,
   threadIdentityOf,
   threadReportsOf,
@@ -563,5 +564,53 @@ describe('sameThreadIdentities', () => {
         ]),
       ),
     ).toBe(false);
+  });
+});
+
+describe('stillWorkingOf', () => {
+  const card = (over: Record<string, unknown>, column = 'working') =>
+    ({
+      run: { status: 'completed', awaiting: null, ...over },
+      column,
+    }) as unknown as Parameters<typeof stillWorkingOf>[0];
+
+  it.each([
+    ['its agent works', { status: 'running' }, 'Still working'],
+    ['a helper is out', { subagentsOut: 1 }, 'Waiting on 1 helper'],
+    ['a background command runs', { shellsOpen: 1 }, 'Waiting on a command'],
+    [
+      'its team waits on agents',
+      { status: 'running', callsWaiting: 'agents' },
+      'Waiting for agents',
+    ],
+    ['it waits on monitors', { monitorsOpen: 2 }, 'Waiting on 2 monitors'],
+  ])('says what a thread still does when %s', (_label, over, words) => {
+    expect(stillWorkingOf(card(over))?.words).toBe(words);
+  });
+
+  it.each([
+    ['finished', {}, 'done'],
+    ['finished with a command left running', { shellsOpen: 1 }, 'done'],
+    ['failed', { status: 'failed' }, 'idle'],
+    ['stopped', { status: 'cancelled' }, 'idle'],
+    ['on a monitor the user stopped', { monitorsStopped: 1 }, 'idle'],
+    [
+      'asking a question',
+      { status: 'running', awaiting: 'question' },
+      'waiting',
+    ],
+    [
+      'asking for permission',
+      { status: 'running', awaiting: 'approval' },
+      'waiting',
+    ],
+  ])('says nothing of a thread that is %s', (_label, over, column) => {
+    expect(stillWorkingOf(card(over, column))).toBeNull();
+  });
+
+  it('says nothing of a run a crash cut off, which waits for Continue', () => {
+    expect(
+      stillWorkingOf({ ...card({ status: 'running' }), held: true }),
+    ).toBeNull();
   });
 });

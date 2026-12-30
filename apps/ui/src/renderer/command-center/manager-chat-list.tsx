@@ -23,7 +23,9 @@ import {
   decisionTextOf,
   outcomeOutdatedOf,
 } from './board-attention';
+import { stillWorkingOf } from './card-view';
 import { decisionWordOf } from './inbox-words';
+import { stillLineOf } from './still-working';
 import { useChatCardActions } from './use-chat-card-actions';
 
 /** A chat that waits on the user, as the Manager's message lists it. */
@@ -41,8 +43,11 @@ function lineOf(
   switch (kind) {
     case 'failed':
       return plainPreview(card.failure ?? 'The turn failed.');
-    case 'decision':
-      return plainPreview(decisionTextOf(card.run, outdated) ?? said);
+    case 'decision': {
+      const line = plainPreview(decisionTextOf(card.run, outdated) ?? said);
+      const still = stillWorkingOf(card);
+      return still === null ? line : stillLineOf(still, line);
+    }
     case 'finished':
       return plainPreview(
         outdated || card.answered ? said : (card.run.outcome?.summary ?? said),

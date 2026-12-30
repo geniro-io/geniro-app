@@ -11,9 +11,11 @@ import { agentTeamIdOf } from '../chats/agent-team-id';
 import { proofCount } from '../chats/goal-state';
 import {
   isWorkingFilterStatus,
+  monitoringPhrase,
   runRowStatus,
   type RunStatusKind,
   threadStatusPhrase,
+  threadStatusShortPhrase,
   threadWaitsOf,
 } from '../chats/run-status';
 import { isTeamThread, threadAgentLabel } from '../chats/thread-row-parts';
@@ -63,6 +65,42 @@ export function threadStatusOf(
   card: Pick<BoardThread, 'run' | 'held'>,
 ): RunStatusKind {
   return card.held === true ? 'needs-input' : runRowStatus(card.run);
+}
+
+/** What a thread the board holds as working still does, so a decision on it can wait. */
+export interface StillWorking {
+  status: RunStatusKind;
+  /** "Still working", or what it waits on as its header says it. */
+  words: string;
+  /** The same for a narrow card. */
+  short: string;
+}
+
+/** Null for a thread that stopped, asks the user, or only left a command behind its finish. */
+export function stillWorkingOf(
+  card: Pick<BoardThread, 'run' | 'held' | 'column'>,
+): StillWorking | null {
+  const status = threadStatusOf(card);
+  if (card.column !== 'working' || !isWorkingFilterStatus(status)) {
+    return null;
+  }
+  const reading = {
+    ...threadWaitsOf(card.run),
+    status,
+    activity: card.run.activity,
+  };
+  const phrase = threadStatusPhrase(reading);
+  if (status === 'monitoring') {
+    const words = `Waiting ${monitoringPhrase(card.run.monitorsOpen ?? 1)}`;
+    return { status, words, short: phrase };
+  }
+  return phrase.startsWith('Waiting')
+    ? {
+        status,
+        words: phrase,
+        short: threadStatusShortPhrase(reading) ?? 'Waiting',
+      }
+    : { status, words: 'Still working', short: 'Still working' };
 }
 
 const DAY_MS = 24 * 60 * 60_000;

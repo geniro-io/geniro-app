@@ -699,6 +699,7 @@ describe('a project’s board', () => {
               action: null,
               word: 'Answer',
               text: 'Which port?',
+              still: null,
             },
           ],
         ]),

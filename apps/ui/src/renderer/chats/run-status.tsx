@@ -781,7 +781,7 @@ export function rowStateOf(
   };
 }
 
-function uncapitalised(text: string): string {
+export function uncapitalised(text: string): string {
   return text.length === 0 ? text : text[0]!.toLowerCase() + text.slice(1);
 }
 

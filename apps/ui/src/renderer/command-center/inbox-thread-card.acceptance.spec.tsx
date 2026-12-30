@@ -826,3 +826,39 @@ describe("a suggested reply in an Inbox card's Reply", () => {
     expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
   });
 });
+
+describe('a decision whose thread is still working', () => {
+  const ask = { message: 'Try the build.', seq: 4 };
+  const card = (column: 'working' | 'done', status: string): AttentionCard => ({
+    key: 'finished:r-still',
+    at: null,
+    kind: 'decision',
+    card: boardCard('r-still', {
+      column,
+      status,
+      flag: ask,
+      finishKey: 'fk-r-still',
+    }),
+  });
+  const note = (el: HTMLElement): string | null =>
+    el.querySelector('[data-slot="inbox-card-still"]')?.textContent ?? null;
+
+  it('says the user can decide now or later, and leaves the note out once the reply box is open', async () => {
+    const el = await draw(card('working', 'running'), 'r-still');
+
+    expect(note(el)).toBe('Still working — decide now or later');
+
+    await act(async () =>
+      el
+        .querySelector<HTMLButtonElement>(
+          '[data-action="reply"], [data-slot$="-reply"]',
+        )!
+        .click(),
+    );
+    expect(note(el)).toBeNull();
+  });
+
+  it('says nothing of it once the thread finished', async () => {
+    expect(note(await draw(card('done', 'completed'), 'r-still'))).toBeNull();
+  });
+});

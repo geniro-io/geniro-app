@@ -1,5 +1,8 @@
 import { Flag } from 'lucide-react';
 
+import type { StillWorking } from '../command-center/card-view';
+import { DECIDE_LATER } from '../command-center/still-working';
+
 import { AttentionBar } from '../components/attention-bar';
 import { ClampedText } from '../components/clamped-text';
 import { Button } from '../components/ui/button';
@@ -12,9 +15,12 @@ import { Button } from '../components/ui/button';
  */
 export function DecisionStrip({
   needsYou,
+  still = null,
   onDismiss,
 }: {
   needsYou: string;
+  /** What the thread still does, so the decision can wait. */
+  still?: StillWorking | null;
   /** Absent where nothing can set it aside (no board read). */
   onDismiss?: () => void;
 }): React.JSX.Element {
@@ -27,9 +33,16 @@ export function DecisionStrip({
       <AttentionBar inset="card" />
       <div className="flex min-h-[24px] items-center gap-2">
         <Flag aria-hidden="true" className="size-3.5 shrink-0 text-attention" />
-        <span className="min-w-0 flex-1 truncate font-medium">
-          Needs your decision
-        </span>
+        {still === null ? (
+          <span className="min-w-0 flex-1 truncate font-medium">
+            Needs your decision
+          </span>
+        ) : (
+          <span className="flex min-w-0 flex-1 font-semibold whitespace-pre">
+            <span className="min-w-0 truncate">{still.words}</span>
+            <span className="shrink-0">{DECIDE_LATER}</span>
+          </span>
+        )}
         {onDismiss === undefined ? null : (
           <Button
             type="button"

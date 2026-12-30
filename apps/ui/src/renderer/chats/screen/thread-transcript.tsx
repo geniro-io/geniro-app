@@ -176,7 +176,8 @@ export function ThreadTranscript({
     processes;
   const { openSubagentDetail } = threadWork;
   const { docked, dockShown, renderSignInsCard } = signInParts;
-  const { standingFlag, activeDecision, decisionShown } = threadNotices;
+  const { standingFlag, activeDecision, activeStill, decisionShown } =
+    threadNotices;
   const { pluginStrip, composerLine, composerShelf } = shelf;
   const { composerAlert } = threadComposer;
   return (
@@ -472,6 +473,7 @@ export function ThreadTranscript({
               fallback={
                 <DecisionStrip
                   needsYou={activeDecision.text}
+                  still={activeStill}
                   onDismiss={
                     onDismissDecision === undefined
                       ? undefined

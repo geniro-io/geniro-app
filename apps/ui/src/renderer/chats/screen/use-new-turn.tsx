@@ -124,7 +124,7 @@ export function useNewTurn({
     newChatSendRef,
     refusedHereRef,
     moveDraft,
-    clearSent,
+    takeConfirmed,
     newChatNotMade,
   } = unsentParts;
   const {
@@ -538,7 +538,7 @@ export function useNewTurn({
                 }
               }
               await later.current.whenDrawn(run.id);
-              clearSent(run.id, draft);
+              takeConfirmed(run.id, draft);
               return;
             }
             if (retry && sendAttempts.changed(sent.box, draft)) {

@@ -186,7 +186,7 @@ export function useFollowUps({
       setSendFailure(null);
       setError(null);
     }
-  }, [activeRunId, queued, items, postingIds]);
+  }, [activeRunId, queued, items, postingIds, messageQueue.editingId]);
 
   useMissedTurnEnd({
     client,

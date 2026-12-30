@@ -86,6 +86,7 @@ export function QueuedStrip({
   steerInterrupts = false,
   steerOutcomes = NO_OUTCOMES,
   onEdit,
+  onEditing,
   onRemove,
   onReorder,
   onSteer,
@@ -142,6 +143,8 @@ export function QueuedStrip({
   steerOutcomes?: SteerOutcomes;
   /** Commit new text for the entry with this id. */
   onEdit: (id: string, text: string) => void;
+  /** The entry whose editor is open, or null once it is closed. */
+  onEditing?: (id: string | null) => void;
   onRemove: (id: string) => void;
   /** Send the entry with this id into the turn already running. */
   onSteer: (id: string) => void;
@@ -219,6 +222,11 @@ export function QueuedStrip({
       openingSelection.current = true;
     }
   }, [editingId]);
+
+  useEffect(() => {
+    onEditing?.(editingId);
+    return () => onEditing?.(null);
+  }, [editingId, onEditing]);
 
   // The queue drains on its own, so the row being edited can be sent out from
   // under the editor. Close when the entry itself leaves — keying on the id

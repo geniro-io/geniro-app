@@ -25225,6 +25225,115 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     },
   );
 
+  it.each([
+    ['words added to it, and a Retry over them', ' in test only', false, true],
+    ['words added to it alone', ' in test only', false, false],
+    ['another picture, and a Retry over it', '', true, true],
+  ])(
+    'leaves a changed message whole when the first one turns up late: %s',
+    async (_what, added, swapPicture, pressRetry) => {
+      const container = await openIdleThread();
+      await pastePicture(container);
+      await write(container, 'first wording');
+      api.sendChatMessage.mockRejectedValueOnce(lost());
+      await press(container, 'Send');
+      if (swapPicture) {
+        await press(container, 'Remove shot.png');
+        await pastePicture(container);
+      }
+      await write(container, `first wording${added}`);
+      if (pressRetry) {
+        await act(async () => retry(container)!.click());
+      }
+
+      api.listRunItems.mockResolvedValue([
+        {
+          ...msg(2, 'user', 'first wording'),
+          payload: {
+            text: 'first wording',
+            clientMessageId: messageIds()[0],
+          },
+        },
+      ]);
+      await act(async () => idle.emitItem(msg(2, 'user', 'first wording')));
+      await vi.waitFor(() =>
+        expect(drawnTimes(container, 'first wording')).toBe(1),
+      );
+      await vi.waitFor(() => expect(retry(container)).toBeNull());
+
+      expect(box(container).value).toBe(`first wording${added}`);
+      expect(button(container, 'Remove shot.png')).not.toBeNull();
+      expect(container.textContent).not.toContain('may have arrived');
+
+      api.sendChatMessage.mockResolvedValueOnce(
+        msg(4, 'user', `first wording${added}`),
+      );
+      await press(container, 'Send');
+      expect(messageIds()).toHaveLength(2);
+      expect(messageIds()[1]).not.toBe(messageIds()[0]);
+    },
+  );
+
+  it('leaves a message whose picture was replaced while it was on its way whole', async () => {
+    const container = await openIdleThread();
+    await pastePicture(container);
+    await write(container, 'first wording');
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await press(container, 'Send');
+    await press(container, 'Remove shot.png');
+    await pastePicture(container);
+
+    await act(async () => send.land(msg(2, 'user', 'first wording')));
+
+    expect(box(container).value).toBe('first wording');
+    expect(button(container, 'Remove shot.png')).not.toBeNull();
+    expect(button(container, 'Sending…')).toBeNull();
+  });
+
+  it('keeps what is being written over a queued message when the first wording turns up late', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+      emitItem(msg(2, 'assistant', 'on it'));
+    });
+    await write(container, 'first wording');
+    await enter(container);
+    api.sendChatMessage.mockRejectedValue(lost());
+    await act(async () => emitItem(terminal(3)));
+    expect(queueText(container)).toContain('first wording');
+
+    await press(container, 'Edit queued message 1');
+    const field = (): HTMLTextAreaElement | null =>
+      container.querySelector('[data-slot="queued-rows"] textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(), 'second wording');
+      field()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const taken = {
+      ...msg(4, 'user', 'first wording'),
+      payload: { text: 'first wording', clientMessageId: messageIds()[0] },
+    };
+    await act(async () => emitItem(taken));
+
+    expect(field()?.value).toBe('second wording');
+    await act(async () =>
+      [...container.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    expect(queueText(container)).toContain('second wording');
+    expect(queueText(container)).toContain(
+      'Your first version was already delivered.',
+    );
+    expect(new Set(messageIds()).size).toBe(1);
+  });
+
   it('repeats the first message under its id once the change is taken back', async () => {
     const container = await openIdleThread();
     await write(container, 'first wording');

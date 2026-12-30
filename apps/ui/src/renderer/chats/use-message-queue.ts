@@ -655,15 +655,21 @@ export function useMessageQueue({
     [],
   );
 
+  /** The row whose words are being rewritten in the strip right now. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+
   /**
    * Rows whose message the open thread already shows leave the queue: the
    * daemon took them and every answer that said so was lost. Whether any did.
+   * One being rewritten stays until its editor closes.
    */
   const leaveShown = useLatestCallback(
     (runId: string): boolean => {
       const shown = (queuesRef.current[runId] ?? []).filter(
         (queued) =>
-          !flightRef.current.has(queued.id) && threadText(queued) !== null,
+          queued.id !== editingId &&
+          !flightRef.current.has(queued.id) &&
+          threadText(queued) !== null,
       );
       for (const queued of shown) {
         settleSent(runId, queued.id, threadText(queued));
@@ -674,7 +680,7 @@ export function useMessageQueue({
       }
       return shown.length > 0;
     },
-    [threadText, settleSent, clearSteerOutcome, goOnIfSettled],
+    [threadText, settleSent, clearSteerOutcome, goOnIfSettled, editingId],
   );
 
   /** Send this run's next queued message after a settled turn. One message per
@@ -1249,6 +1255,8 @@ export function useMessageQueue({
     drain,
     cardClosed,
     leaveShown,
+    editingId,
+    setEditingId,
     edit,
     remove,
     forgetRun,

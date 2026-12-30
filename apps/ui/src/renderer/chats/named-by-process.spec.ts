@@ -113,7 +113,7 @@ describe('namedByProcess', () => {
       },
       stops: {
         lines: ['dev.js in /p/shop, port 3000, pid 102, with zsh (pid 101)'],
-        processes: READING.commands[0]!.processes,
+        processes: READING.commands![0]!.processes,
         shared: false,
         checking: false,
         recheck: expect.any(Function),
@@ -139,8 +139,11 @@ describe('namedByProcess', () => {
       error: null,
       reread,
     }).shell(SHELL);
-    expect(await stops!.recheck()).toEqual(READING.commands[0]!.processes);
+    expect(await stops!.recheck()).toEqual(READING.commands![0]!.processes);
     expect(reread).toHaveBeenCalledOnce();
+
+    reread.mockResolvedValue({ ...READING, commands: null });
+    expect(await stops!.recheck()).toBeNull();
   });
 
   it('keeps an open command’s name once no process of it is found, and never the list it was opened with', () => {

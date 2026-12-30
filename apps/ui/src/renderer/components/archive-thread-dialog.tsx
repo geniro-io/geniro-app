@@ -223,14 +223,15 @@ export function archiveLeftRunningOf(
     ...(kept ? [] : groupDetached(reading.detached)),
     ...reading.trees.flatMap(groupProcesses).filter((group) => group.detached),
   ];
+  const commands = reading.commands ?? [];
   const nameOf = (processes: readonly RunProcess[]): string =>
     processIdentity(processes, reading.places);
   return {
     check: reading.onArchive === 'unread' ? 'unread' : kept ? 'kept' : 'read',
     ended: groups.map((group) => nameOf(group.processes)),
     commands: new Map(
-      reading.commands.flatMap(({ callId }) => {
-        const { own } = commandProcessesOf(reading.commands, callId);
+      commands.flatMap(({ callId }) => {
+        const { own } = commandProcessesOf(commands, callId);
         const pids = new Set(own.map(({ pid }) => pid));
         return own.length === 0
           ? []

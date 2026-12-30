@@ -411,7 +411,7 @@ export class RunProcessesService {
       owned.map((proc) => proc.pid).filter((pid) => !inTrees.has(pid)),
     );
     const detachedRows = processSetTree(rows, detachedPids);
-    const commandRows = targets.map(({ pids }) =>
+    const commandRows = (targets ?? []).map(({ pids }) =>
       processSetTree(rows, new Set(pids)),
     );
     const places = await this.readPlaces([
@@ -435,13 +435,14 @@ export class RunProcessesService {
       ...detached,
       ...monitors.flatMap((monitor) => monitor.processes),
     ];
-    const commands = targets
-      .map(({ callId, ownPids }, index) => ({
-        callId,
-        ownPids,
-        processes: (commandRows[index] ?? []).map(wire),
-      }))
-      .filter(({ processes }) => processes.length > 0);
+    const commands =
+      targets
+        ?.map(({ callId, ownPids }, index) => ({
+          callId,
+          ownPids,
+          processes: (commandRows[index] ?? []).map(wire),
+        }))
+        .filter(({ processes }) => processes.length > 0) ?? null;
     return {
       sampledAt,
       trees,

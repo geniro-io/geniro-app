@@ -20,6 +20,7 @@ export function ConfirmActionButton({
   subject,
   asks,
   confirmDisabled,
+  pinActions,
   onAsk,
   onConfirm,
   variant = 'outline',
@@ -46,6 +47,8 @@ export function ConfirmActionButton({
     asks?: string;
     /** See {@link ConfirmDialog}. */
     confirmDisabled?: boolean;
+    /** See {@link ConfirmDialog}. */
+    pinActions?: boolean;
     /** The question has just been opened. */
     onAsk?: () => void;
     onConfirm: () => void | Promise<void>;
@@ -96,6 +99,7 @@ export function ConfirmActionButton({
         errorInPlace={errorInPlace}
         asks={asks}
         confirmDisabled={confirmDisabled}
+        pinActions={pinActions}
         title={question}
         confirmLabel={confirmLabel}
         busyLabel={busyLabel}

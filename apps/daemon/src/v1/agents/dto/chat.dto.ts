@@ -969,6 +969,13 @@ export class ShellKillQueryDto extends createZodDto(
       .describe(
         'the id of the tool call that started the command, as the CLI spelled it',
       ),
+    listed: z
+      .string()
+      .regex(/^\d+(,\d+)*$/)
+      .optional()
+      .describe(
+        'the pids the user was shown before the press, comma-separated: a Stop that would end any other, bar what they started, ends nothing',
+      ),
   }),
 ) {}
 

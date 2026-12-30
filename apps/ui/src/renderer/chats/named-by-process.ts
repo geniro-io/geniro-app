@@ -22,6 +22,13 @@ export interface NamedByProcess {
   work: (source: ConversationWorkSource) => ConversationWorkSource;
 }
 
+/** What a Stop is held to: the processes its question listed. One that found none says so and what else may end, and is held to nothing. */
+export function listedInStop({ stops }: ShellRun): { listed?: string } {
+  return stops === undefined || stops.processes.length === 0
+    ? {}
+    : { listed: stops.processes.map(({ pid }) => pid).join() };
+}
+
 /** An agent as Details show it: no conversation of it quotes the command it runs or left running. */
 export function agentWithoutCommands(agent: AgentDisplay): AgentDisplay {
   const unquoted = <T extends Pick<AgentDisplay, 'standing'>>(held: T): T =>
@@ -72,7 +79,9 @@ export function namedByProcess({
         checking: rereading,
         recheck: async () => {
           const reading = (await reread?.()) ?? null;
-          return reading && commandProcessesOf(reading.commands, run.id).ended;
+          return reading?.commands
+            ? commandProcessesOf(reading.commands, run.id).ended
+            : null;
         },
       },
     };

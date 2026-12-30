@@ -31134,7 +31134,11 @@ describe('Chats — running shells', () => {
       });
       expect(api.killChatShell).not.toHaveBeenCalled();
       await act(async () => confirmInDialog('Stop').click());
-      expect(api.killChatShell).toHaveBeenCalledOnce();
+      expect(api.killChatShell).toHaveBeenCalledExactlyOnceWith({
+        runId: 'r1',
+        callId: 'sh-1',
+        listed: '900,950',
+      });
     });
   });
 

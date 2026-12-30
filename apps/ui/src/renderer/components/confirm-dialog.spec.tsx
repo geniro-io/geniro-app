@@ -37,6 +37,7 @@ function render(props: Partial<Props> = {}): void {
         confirmLabel={props.confirmLabel ?? 'Delete'}
         asks={props.asks}
         confirmVariant={props.confirmVariant}
+        pinActions={props.pinActions}
         busyLabel={props.busyLabel ?? 'Deleting…'}
         onCancel={props.onCancel ?? vi.fn()}
         onConfirm={props.onConfirm ?? vi.fn()}>
@@ -223,6 +224,17 @@ describe('ConfirmDialog', () => {
 
       expect(document.activeElement).toBe(field);
     });
+  });
+
+  it('holds the error over buttons that stay in sight while a tall question scrolls', () => {
+    render({ error: 'Nothing was stopped', pinActions: true });
+
+    const footer = button('Delete').parentElement;
+    expect(footer?.classList).toContain('sticky');
+    expect(footer?.querySelector('[role="alert"]')?.textContent).toBe(
+      'Nothing was stopped',
+    );
+    expect(document.body.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 
   it('keeps a failed action visible instead of pretending it worked', () => {

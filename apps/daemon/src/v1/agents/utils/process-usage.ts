@@ -178,7 +178,12 @@ export function processName(
   ) {
     return called;
   }
-  if (!INTERPRETER.test(program) || !INTERPRETER.test(called)) {
+  // `comm` is argv[0] alone; a process that wrote itself a title has all of it there.
+  if (
+    !INTERPRETER.test(program) ||
+    !INTERPRETER.test(called) ||
+    row.comm !== argv0
+  ) {
     return program;
   }
   const script = row.args.slice(argv0.length).trim().split(/\s+/)[0] ?? '';

@@ -56,17 +56,26 @@ function CommandStopLines({
 }): React.JSX.Element {
   return (
     <span data-slot="command-stop" className="flex flex-col gap-2">
-      {lines.length === 0
-        ? checking
-          ? 'Checking which processes run it…'
-          : 'Geniro has not found which processes run it. Stop looks once more, and may also end other running commands that begin the same way.'
-        : lines.map((line) => (
+      {lines.length === 0 ? (
+        checking ? (
+          'Checking which processes run it…'
+        ) : (
+          'Geniro has not found which processes run it. Stop looks once more, and may also end other running commands that begin the same way.'
+        )
+      ) : (
+        // The rest of the question takes up to 520px of the window; only the list scrolls.
+        <span
+          data-slot="command-stop-list"
+          className="flex max-h-[max(96px,calc(100dvh-520px))] flex-col gap-2 overflow-y-auto">
+          {lines.map((line) => (
             <span
               key={line}
               className="text-xs [overflow-wrap:anywhere] text-foreground max-sm:text-[13px]">
               {line}
             </span>
           ))}
+        </span>
+      )}
       {shared
         ? 'Another running command matches some of these too, and may end with this one.'
         : null}
@@ -118,6 +127,7 @@ export function CommandStopButton({
         .map(({ pid }) => pid)
         .join()}
       confirmDisabled={stops.checking}
+      pinActions
       onAsk={() => void stops.recheck()}
       description={
         <span className="flex flex-col gap-2">

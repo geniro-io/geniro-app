@@ -26221,11 +26221,11 @@ export interface RunProcessesDto {
      */
     places: Array<RunProcessPlace>;
     /**
-     * the commands the run’s agents have running, each with the processes its Stop would end; one whose processes are not found is left out
+     * 
      * @type {Array<RunCommandProcesses>}
      * @memberof RunProcessesDto
      */
-    commands: Array<RunCommandProcesses>;
+    commands: Array<RunCommandProcesses> | null;
     /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}

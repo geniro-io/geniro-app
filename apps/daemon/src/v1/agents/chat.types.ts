@@ -5816,8 +5816,9 @@ export const RunProcessesWireSchema = z.object({
     ),
   commands: z
     .array(RunCommandProcessesSchema)
+    .nullable()
     .describe(
-      'the commands the run’s agents have running, each with the processes its Stop would end; one whose processes are not found is left out',
+      'the commands the run’s agents have running, each with the processes its Stop would end; one whose processes are not found is left out; null when they could not be read',
     ),
   processes: z
     .number()

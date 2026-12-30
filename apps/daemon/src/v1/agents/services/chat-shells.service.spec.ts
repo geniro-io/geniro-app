@@ -323,12 +323,12 @@ function service(
   );
   const kill = shells.kill.bind(shells);
   // Whatever a Stop signals, the reading before it had named.
-  shells.kill = async (runId, callId) => {
-    const named = (await shells.stopTargets({ id: runId })).find(
+  shells.kill = async (runId, callId, listed) => {
+    const named = (await shells.stopTargets({ id: runId }))?.find(
       (target) => target.callId === callId,
     );
     const before = machine.signals.length;
-    const answer = await kill(runId, callId);
+    const answer = await kill(runId, callId, listed);
     expect(named?.pids ?? []).toEqual(
       expect.arrayContaining(
         machine.signals.slice(before).map(({ pid }) => pid),
@@ -591,6 +591,62 @@ describe('ChatShellsService.stopTargets, commands one of which begins the other'
       { callId: 'long', pids: all, ownPids: [51, 52] },
     ]);
   });
+});
+
+describe('ChatShellsService.stopTargets, over a table it cannot read', () => {
+  it.each(['plainUnreadable', 'unreadable'] as const)(
+    'says it does not know, never that nothing runs: %s',
+    async (failure) => {
+      machine.processes = [
+        { pid: 101, ppid: 100, args: 'node server.js', run: 'run-1' },
+      ];
+      const { service: svc } = service(
+        [],
+        [{ id: 'fg', command: 'node server.js' }],
+        { roots: [100] },
+      );
+      machine[failure] = true;
+      expect(await svc.stopTargets({ id: 'run-1' })).toBeNull();
+    },
+  );
+});
+
+describe('ChatShellsService.kill, held to what its question listed', () => {
+  const waited = (): ReturnType<typeof service> =>
+    service([], [{ id: 'fg', command: 'node server.js' }], { roots: [100] });
+  const detached = (): ReturnType<typeof service> =>
+    service(
+      [lifecycle(1, 'shell_open', 'bg')],
+      [{ id: 'bg', command: 'node server.js' }],
+      { answered: ['bg'] },
+    );
+
+  beforeEach(() => {
+    machine.processes = [
+      { pid: 100, ppid: 1, pgid: 100, args: 'codex' },
+      { pid: 101, ppid: 100, args: 'node server.js', run: 'run-1' },
+      { pid: 102, ppid: 101, args: 'node worker.js', run: 'run-1' },
+    ];
+  });
+
+  it.each([
+    ['a command the agent waits on', waited, 'fg'],
+    ['a detached command', detached, 'bg'],
+  ])(
+    'ends nothing of %s that the user was not shown, and what the shown started with them',
+    async (_what, build, callId) => {
+      const { service: svc, written } = build();
+      const refused = await svc.kill('run-1', callId, [55]);
+      expect(refused.killed).toBe(false);
+      expect(refused.reason).toContain('not listed');
+      expect([machine.signals, written]).toEqual([[], []]);
+
+      expect((await svc.kill('run-1', callId, [101])).killed).toBe(true);
+      expect(machine.signals.map(({ pid }) => pid)).toEqual(
+        expect.arrayContaining([101, 102]),
+      );
+    },
+  );
 });
 
 describe('ChatShellsService.kill', () => {

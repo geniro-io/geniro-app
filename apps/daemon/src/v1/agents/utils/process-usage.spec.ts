@@ -162,9 +162,10 @@ describe('processName', () => {
       '/p/shop/dist/server.mjs',
     ],
   ])('names an interpreter by the script it runs: %s', (args, name, file) => {
-    expect(
-      processName({ args, comm: null }, on(NODE), (path) => path === file),
-    ).toBe(name);
+    const comm = args.split(' ')[0]!;
+    expect(processName({ args, comm }, on(NODE), (path) => path === file)).toBe(
+      name,
+    );
   });
 
   it.each([
@@ -181,9 +182,9 @@ describe('processName', () => {
   ])(
     'names the interpreter wherever a word may be anything else: %s',
     (args) => {
-      expect(processName({ args, comm: null }, on(NODE), () => true)).toBe(
-        'node',
-      );
+      expect(
+        processName({ args, comm: args.split(' ')[0]! }, on(NODE), () => true),
+      ).toBe('node');
     },
   );
 
@@ -193,13 +194,23 @@ describe('processName', () => {
     'node /Users/hunter2 files/server.mjs',
     'node https://a.test/?sig=hunter2',
   ])('names no word after it that is not a file: %s', (args) => {
-    expect(processName({ args, comm: null }, on(NODE), () => false)).toBe(
+    expect(
+      processName({ args, comm: args.split(' ')[0]! }, on(NODE), () => false),
+    ).toBe('node');
+  });
+
+  it('takes no script from a title a process wrote itself, though a file is called so', () => {
+    const args = 'node package.json';
+    expect(processName({ args, comm: args }, on(NODE), () => true)).toBe(
+      'node',
+    );
+    expect(processName({ args, comm: null }, on(NODE), () => true)).toBe(
       'node',
     );
   });
 
   it('reads a relative script in the folder the process runs in, and none without one', () => {
-    const row = { args: 'node server.mjs', comm: null };
+    const row = { args: 'node server.mjs', comm: 'node' };
     const isFile = (path: string): boolean => path === '/p/shop/server.mjs';
     expect(processName(row, on(NODE, '/p/shop'), isFile)).toBe('server.mjs');
     expect(processName(row, on(NODE, '/p/admin'), isFile)).toBe('node');
@@ -250,7 +261,7 @@ describe.runIf(process.platform === 'darwin')(
         return child.pid as number;
       };
       const titled = await start(['--title=hunter2', 'app.js']);
-      const alike = await start(['--title=node hunter2', 'app.js']);
+      const alike = await start(['--title=node app.js', 'app.js']);
       const plain = await start(['app.js']);
 
       const [rows, places] = await Promise.all([

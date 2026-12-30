@@ -44,6 +44,9 @@ const NOT_CONFIRMED =
 
 const TABLE_UNREADABLE = 'could not safely read the process table; try again';
 
+const ENDS_UNLISTED =
+  'this Stop would now end a process that was not listed, so nothing was stopped; check the list and press Stop again';
+
 /**
  * What a run still has RUNNING in a terminal, over the whole conversation.
  *
@@ -224,12 +227,16 @@ export class ChatShellsService {
    * found nowhere among the agent's processes is closed here, as already
    * stopped, once the agent no longer reports it running.
    */
-  async kill(runId: string, callId: string): Promise<ShellKillWire> {
+  async kill(
+    runId: string,
+    callId: string,
+    listed: readonly number[] | null = null,
+  ): Promise<ShellKillWire> {
     const shell = (await this.fold(runId)).find((row) => row.id === callId);
     if (shell === undefined) {
       // Not a DETACHED command. The panel also lists a foreground one — a
       // command call the CLI has not answered yet — so that is asked next.
-      return this.killForeground(runId, callId);
+      return this.killForeground(runId, callId, listed);
     }
     const rows = await this.callRows(runId, [callId]);
     if (isWaitedOn(rows)) {
@@ -237,7 +244,7 @@ export class ChatShellsService {
       // codex keeps a background terminal's call open until the command exits,
       // and runs it through a shell that execs it, so its written text
       // (`/bin/zsh -lc '…'`) is nowhere in the table for the match below.
-      const answer = await this.stopForeground(runId, callId, rows);
+      const answer = await this.stopForeground(runId, callId, rows, listed);
       if (answer !== null) {
         return answer;
       }
@@ -270,7 +277,7 @@ export class ChatShellsService {
     }
     let pids: number[];
     try {
-      pids = await this.stopOwned(runId, callId, shell.command);
+      pids = await this.stopOwned(runId, callId, shell.command, listed);
     } catch (err) {
       if (err instanceof BadRequestException) {
         return { killed: false, reason: err.message };
@@ -310,7 +317,14 @@ export class ChatShellsService {
     runId: string,
     callId: string,
     command: string,
+    listed: readonly number[] | null,
   ): Promise<number[]> {
+    const confirmed = (rows: readonly PlainProcess[]): Promise<number[]> => {
+      if (endsUnlisted(rows, rows, listed)) {
+        throw new BadRequestException('STOP_TARGETS_CHANGED', ENDS_UNLISTED);
+      }
+      return this.reaper.stopConfirmed(runId, rows);
+    };
     if ((this.sessions.recordedGroupsOf(runId, callId) ?? []).length > 0) {
       const table = await scanPlainTable();
       if (table === null) {
@@ -321,7 +335,7 @@ export class ChatShellsService {
       }
       const recorded = this.recordedRows(runId, callId, table);
       if (recorded !== null) {
-        return this.reaper.stopConfirmed(runId, recorded);
+        return confirmed(recorded);
       }
     }
     const matched = matchedWithDescendants(
@@ -329,9 +343,7 @@ export class ChatShellsService {
       command,
       otherCommands(await this.fold(runId), callId),
     );
-    return matched.length === 0
-      ? []
-      : this.reaper.stopConfirmed(runId, matched);
+    return matched.length === 0 ? [] : confirmed(matched);
   }
 
   /** The recorded groups' processes with everything they started, or null when none of the groups is still the recorded one. */
@@ -354,14 +366,14 @@ export class ChatShellsService {
    * What a Stop of each command the run lists as running would end, found as
    * {@link kill} finds it and signalled never: what a reader is told before the
    * press, and what names a command whose text is not shown. A command it finds
-   * nothing for is left out. `ownPids` are those no other command is matched to,
+   * nothing for is left out; null when the processes could not be read. `ownPids` are those no other command is matched to,
    * or, where commands that begin alike are matched to each other's, those that
    * read as this one's whole text.
    */
   async stopTargets(
     run: { id: string; teamId?: string | null },
     freshness: 'fresh' | 'readout' = 'readout',
-  ): Promise<CommandStopTargets[]> {
+  ): Promise<CommandStopTargets[] | null> {
     const [folded, foreground] = await Promise.all([
       this.fold(run.id),
       this.itemDao.openToolCallsOf(run, this.em.fork()),
@@ -383,7 +395,7 @@ export class ChatShellsService {
       scanPlainTable(),
     ]);
     if (table === null) {
-      return [];
+      return null;
     }
     const readable = table.map((row) => ({
       ...row,
@@ -416,6 +428,9 @@ export class ChatShellsService {
         const recorded = this.recordedRows(run.id, callId, table);
         if (recorded === null) {
           candidates ??= await this.reaper.readoutCandidates(run.id, freshness);
+          if (candidates === null) {
+            return null;
+          }
         }
         pids = (
           recorded ?? matchedWithDescendants(candidates ?? [], command, others)
@@ -455,12 +470,14 @@ export class ChatShellsService {
   private async killForeground(
     runId: string,
     callId: string,
+    listed: readonly number[] | null,
   ): Promise<ShellKillWire> {
     return (
       (await this.stopForeground(
         runId,
         callId,
         await this.callRows(runId, [callId]),
+        listed,
       )) ?? {
         killed: false,
         reason:
@@ -478,6 +495,7 @@ export class ChatShellsService {
     runId: string,
     callId: string,
     rows: Item[],
+    listed: readonly number[] | null,
   ): Promise<ShellKillWire | null> {
     if (!isWaitedOn(rows)) {
       // Answered already, or never this run's. Not an error: the list a user
@@ -502,15 +520,25 @@ export class ChatShellsService {
           'the agent process that started this command is gone, so geniro cannot tell which process is its own',
       };
     }
+    const table = await listProcesses();
     const pids = this.foregroundPids(
       runId,
       callId,
       command,
-      await listProcesses(),
+      table,
       otherCommands(await this.fold(runId), callId),
     );
     if (pids.length === 0) {
       return null;
+    }
+    if (
+      endsUnlisted(
+        table.filter((row) => pids.includes(row.pid)),
+        table,
+        listed,
+      )
+    ) {
+      return { killed: false, reason: ENDS_UNLISTED };
     }
     for (const pid of pids) {
       killProcessGroup(pid, 'SIGTERM', () => process.kill(pid, 'SIGTERM'));
@@ -663,6 +691,24 @@ export interface CommandStopTargets {
   callId: string;
   pids: number[];
   ownPids: number[];
+}
+
+/** Whether a Stop would end one of `rows` that a reader was not shown: neither one of `listed` nor started by one. */
+function endsUnlisted(
+  rows: readonly ProcessRow[],
+  table: readonly ProcessRow[],
+  listed: readonly number[] | null,
+): boolean {
+  if (listed === null) {
+    return false;
+  }
+  const covered = new Set(
+    listed.flatMap((pid) => [
+      pid,
+      ...descendantsOf(table, pid).map((row) => row.pid),
+    ]),
+  );
+  return rows.some((row) => !covered.has(row.pid));
 }
 
 function withOwnPids(

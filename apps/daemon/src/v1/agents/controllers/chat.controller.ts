@@ -496,7 +496,11 @@ export class ChatController {
     @Param('runId') runId: string,
     @Query() query: ShellKillQueryDto,
   ): Promise<ShellKillWire> {
-    return this.shells.kill(runId, query.callId);
+    return this.shells.kill(
+      runId,
+      query.callId,
+      query.listed?.split(',').map(Number) ?? null,
+    );
   }
 
   /**

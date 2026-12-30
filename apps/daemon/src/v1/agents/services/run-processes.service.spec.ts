@@ -446,7 +446,7 @@ describe('RunProcessesService', () => {
     );
     const { commands, places } = await service.read('run-1');
     expect(
-      commands.map(({ callId, processes }) => [
+      commands?.map(({ callId, processes }) => [
         callId,
         processes.map(({ pid, name, depth }) => [pid, name, depth]),
       ]),
@@ -467,6 +467,16 @@ describe('RunProcessesService', () => {
       ],
     ]);
     expect(places.map(({ pid }) => pid)).toContain(700);
+  });
+
+  it('answers null for the commands it could not find processes for, beside what it could read', async () => {
+    const { service, stopTargets } = build([], [row(700, 1, 700)], true, {
+      tags: { 700: 'run-1' },
+    });
+    stopTargets.mockResolvedValue(null);
+    const reading = await service.read('run-1');
+    expect(reading.commands).toBeNull();
+    expect(reading.detached.map(({ pid }) => pid)).toEqual([700]);
   });
 
   it('finds what a Stop would end from a fresh reading when asked for one', async () => {

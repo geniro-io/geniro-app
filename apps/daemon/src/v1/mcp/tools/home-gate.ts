@@ -39,7 +39,7 @@ export function askedAtHome(tool: McpTool, home: AsksHome): McpTool {
     list: (context) => tool.list(context),
     indexHint: (name) => tool.indexHint?.(name) ?? null,
     call: async (name, args, context): Promise<McpToolResult> => {
-      const { runId, memberId, conversationId, caller } = context;
+      const { runId, memberId, conversationId } = context;
       if (!home.isAway(runId)) {
         return tool.call(name, args, context);
       }
@@ -50,7 +50,6 @@ export function askedAtHome(tool: McpTool, home: AsksHome): McpTool {
           args,
           memberId,
           conversationId,
-          caller,
         });
       } catch (error) {
         const refused = error instanceof BaseException;

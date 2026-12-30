@@ -34,4 +34,8 @@ export class MachineStartRecord extends TimestampsEntity {
   /** Where its code came from, as JSON (`CodeSource`). */
   @Property({ type: 'text' })
   source!: string;
+
+  /** Members the user of this Mac let work without a question, as JSON. */
+  @Property({ type: 'text', nullable: true })
+  unattended: string | null = null;
 }

@@ -1190,6 +1190,7 @@ describe('ThreadDeliveryService: a team', () => {
 
   it('names the sending member', async () => {
     const h = harness();
+    h.runs.set(SENDER, runOf({ teamId: 'team-1' }));
 
     await h.service.send({
       from: { ...from, target: 'team', memberId: 'lead' },

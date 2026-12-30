@@ -179,7 +179,7 @@ describe('what Macs share with a machine', () => {
     const home = randomUUID();
     await share(home, 'key');
     const { memories } = await mac.memory.list({});
-    const [{ id, handle }] = memories;
+    const { id, handle } = memories[0]!;
     const chat = await chatThere(server, home);
     await server.em
       .fork()

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { BadRequestException, ConflictException } from '@packages/common';
 
-import type { RunWire } from '../../agents/chat.types';
+import { type RunWire, SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import {
   ChatService,
   type PlacedChatInput,
@@ -39,7 +39,11 @@ import {
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { Team } from '../../teams/teams.types';
-import { everyMemberInAuto } from '../../teams/utils/unattended';
+import {
+  everyMemberInAuto,
+  isUnattendedApproval,
+  membersThatNeverAsk,
+} from '../../teams/utils/unattended';
 import { MachineStartDao } from '../dao/machine-start.dao';
 import type { MachineStartRecord } from '../entity/machine-start.entity';
 import { CopyPageSchema, type MachineStart } from '../machine-chats.types';
@@ -160,13 +164,21 @@ export class MachineStartsService implements OnModuleInit {
   /** Whether the start needs no more looking for: its copy is here, or the machine never made the chat. */
   private async isSettled(
     link: OpenLink,
-    { id: runId, taskId, mac, source, createdAt }: MachineStartRecord,
+    {
+      id: runId,
+      taskId,
+      mac,
+      source,
+      unattended,
+      createdAt,
+    }: MachineStartRecord,
   ): Promise<boolean> {
     try {
       if (!this.runs.has(runId)) {
         await this.copies.adopt(link, await this.copies.whole(link, runId), {
           mac: JSON.parse(mac) as MacColumns,
           source: JSON.parse(source) as CodeSource,
+          unattended: JSON.parse(unattended ?? '[]') as string[],
         });
         this.sockets.sync();
       }
@@ -421,6 +433,7 @@ export class MachineStartsService implements OnModuleInit {
       }
       const { placed } = code;
       const asked = ask(placed);
+      const unattended = unattendedOf(asked);
       const note =
         lacking.length === 0
           ? null
@@ -451,6 +464,7 @@ export class MachineStartsService implements OnModuleInit {
         worker,
         mac: JSON.stringify(mac),
         source: JSON.stringify(placed.source),
+        unattended: JSON.stringify(unattended),
       });
       reached = 'asking';
       const page = CopyPageSchema.parse(
@@ -467,7 +481,11 @@ export class MachineStartsService implements OnModuleInit {
         }),
       );
       reached = 'copying';
-      await this.copies.adopt(link, page, { mac, source: placed.source });
+      await this.copies.adopt(link, page, {
+        mac,
+        source: placed.source,
+        unattended,
+      });
     } catch (error) {
       // The start is dropped only where no chat can have been made of it: a 5xx may follow the making.
       if (
@@ -526,6 +544,14 @@ export class MachineStartsService implements OnModuleInit {
           : input.groupId,
     };
   }
+}
+
+/** Who works without a question, as the user of this Mac started it. */
+function unattendedOf({ chat, team }: ReturnType<Start['ask']>): string[] {
+  if (team !== undefined) {
+    return membersThatNeverAsk(team.team);
+  }
+  return isUnattendedApproval(chat?.approval) ? [SINGLE_AGENT_NODE] : [];
 }
 
 function placeOf(location: string | null | undefined): string | null {

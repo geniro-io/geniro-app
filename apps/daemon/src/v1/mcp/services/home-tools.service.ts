@@ -3,6 +3,7 @@ import { BadRequestException } from '@packages/common';
 
 import type { HomeAskOf } from '../../machines/machines.types';
 import { HomeAsks } from '../../machines/services/home-asks.service';
+import { callerKey } from '../../teams/utils/caller-key';
 import type { McpTool, McpToolResult } from '../mcp.types';
 import { HOME_TOOLS } from '../tools/home-gate';
 import { MCP_TOOLS } from '../tools/mcp-tools';
@@ -21,7 +22,7 @@ export class HomeToolsService implements OnModuleInit {
 
   private call(
     runId: string,
-    { name, args, memberId, conversationId, caller }: HomeAskOf<'tool'>,
+    { name, args, memberId, conversationId }: HomeAskOf<'tool'>,
   ): Promise<McpToolResult> {
     const tool = HOME_TOOLS.has(name)
       ? this.tools.find((candidate) => candidate.handles(name))
@@ -36,7 +37,7 @@ export class HomeToolsService implements OnModuleInit {
       runId,
       memberId,
       conversationId,
-      caller,
+      caller: callerKey(memberId, conversationId),
       requestId: 0,
       remote: false,
       whileCancellable: (call) => call(new AbortController().signal),

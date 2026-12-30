@@ -29,6 +29,7 @@ import {
 } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { overMachine } from '../../machines/utils/machine-state';
+import { ChatPermits } from './chat-permits.service';
 import { MachineCodeService } from './machine-code.service';
 import { MachineCopiesService } from './machine-copies.service';
 import { TravellingFiles } from './travelling-files.service';
@@ -61,6 +62,7 @@ export class MachineForwardService implements OnModuleInit {
     private readonly code: MachineCodeService,
     private readonly acts: MachineActs,
     private readonly files: TravellingFiles,
+    private readonly permits: ChatPermits,
   ) {}
 
   onModuleInit(): void {
@@ -145,10 +147,12 @@ export class MachineForwardService implements OnModuleInit {
     const { runId } = request;
     const link = await this.linkOf(runId);
     try {
+      await this.permits.before(request);
       const said = await this.client.json(link, {
         ...asked(request),
         body: await this.travelling(link, runId, request.body),
       });
+      await this.permits.after(request);
       return await this.withOwnFields(runId, said);
     } catch (error) {
       if (error instanceof MachineRefusal) {

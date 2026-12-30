@@ -67,6 +67,7 @@ import { HomeAsks } from '../../machines/services/home-asks.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
+import { callerKey } from '../utils/caller-key';
 import { isColdAndLarge } from '../utils/prompt-cache-standing';
 import {
   TeamExecutorService,
@@ -282,20 +283,12 @@ export class ThreadDeliveryService implements OnModuleInit {
     replyCreditUntil?: Date | null;
     origin?: RowOrigin;
   }): Promise<ThreadMessageAnswer> {
-    const fromMember =
-      draft.from.target === 'team'
-        ? await this.executor.memberNameOf(
-            draft.from.runId,
-            draft.from.memberId,
-          )
-        : null;
-    const { runId: _runId, ...from } = draft.from;
     const answer = await this.home.ask(draft.from.runId, {
       kind: 'threadMessage',
       toRunId: draft.toRunId,
       text: draft.text,
-      from,
-      member: fromMember,
+      memberId: draft.from.memberId,
+      conversationId: draft.from.conversationId,
       replyCreditUntil: draft.replyCreditUntil?.toISOString() ?? null,
     });
     await this.writeRow(
@@ -324,19 +317,25 @@ export class ThreadDeliveryService implements OnModuleInit {
     {
       toRunId,
       text,
-      from,
-      member,
+      memberId,
+      conversationId,
       replyCreditUntil,
     }: HomeAskOf<'threadMessage'>,
   ): Promise<ThreadMessageAnswer> {
     const sender = await this.runDao.getById(fromRunId, this.em.fork());
+    const isTeam = (sender?.teamId ?? null) !== null;
     return this.acts.ask(toRunId, {
       kind: 'threadMessage',
       text,
       sender: {
-        ...from,
+        target: isTeam ? 'team' : 'chat',
         runId: fromRunId,
-        member,
+        memberId,
+        conversationId,
+        caller: callerKey(memberId, conversationId),
+        member: isTeam
+          ? await this.executor.memberNameOf(fromRunId, memberId)
+          : null,
         title:
           sender?.commandCenter === true
             ? MANAGER_TITLE

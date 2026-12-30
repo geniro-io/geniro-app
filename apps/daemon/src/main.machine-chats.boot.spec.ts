@@ -1147,11 +1147,16 @@ describe('a chat of this Mac on the user’s server', () => {
 
   describe('what its agent asks of this Mac', () => {
     /** A call of the chat's agent, as its CLI on the server makes it. */
-    const call = async (runId: string, name: string, args: object = {}) => {
+    const call = async (
+      runId: string,
+      name: string,
+      args: object = {},
+      memberId = 'agent',
+    ) => {
       const { status, body } = await ask(
         server,
         'POST',
-        `/v1/mcp/${runId}/agent`,
+        `/v1/mcp/${runId}/${memberId}`,
         {
           jsonrpc: '2.0',
           id: 1,
@@ -1171,10 +1176,11 @@ describe('a chat of this Mac on the user’s server', () => {
     };
 
     it('works its card on the board here, its screenshot with the report', async () => {
+      const grace = await agentNamed('Grace', { location: LOCATION });
       const card = await ask(mac, 'POST', '/v1/tasks', {
         projectId: await projectAt('reported'),
         title: 'Draw the shelf',
-        agentId: await agentNamed('Grace', { location: LOCATION }),
+        agentId: grace,
         status: 'todo',
       });
       const kept = join(root, 'other', 'mock.txt');
@@ -1195,10 +1201,15 @@ describe('a chat of this Mac on the user’s server', () => {
       const shot = join(String(cwd), 'shot.png');
       writeFileSync(shot, 'a picture');
 
-      const reported = await call(runId, 'update_task', {
-        status: 'in_review',
-        report: `Drawn. ![the shelf](${shot}) ![no](/etc/secret.png)`,
-      });
+      const reported = await call(
+        runId,
+        'update_task',
+        {
+          status: 'in_review',
+          report: `Drawn. ![the shelf](${shot}) ![no](/etc/secret.png)`,
+        },
+        grace,
+      );
       expect(reported.isError, reported.text).toBe(false);
       expect(reported.text).toContain('/etc/secret.png is outside');
 
@@ -1208,22 +1219,33 @@ describe('a chat of this Mac on the user’s server', () => {
       expect(copy).toContain(join(root, 'mac'));
       expect(readFileSync(copy, 'utf8')).toBe('a picture');
 
-      const read = await call(runId, 'get_task');
+      const read = await call(runId, 'get_task', {}, grace);
       expect(read.text).not.toContain(kept);
       const there = new RegExp(
         `${join(root, 'server', 'chat-uploads')}/[0-9a-f-]{36}/mock.txt`,
       ).exec(read.text)![0];
       expect(readFileSync(there, 'utf8')).toBe('the mock-up');
 
-      const made = await call(runId, 'create_task', {
-        project: 'reported',
-        title: 'Paint it',
-        type: 'task',
-      });
+      const made = await call(
+        runId,
+        'create_task',
+        { project: 'reported', title: 'Paint it', type: 'task' },
+        grace,
+      );
       expect(made.text).toContain('Paint it');
       expect(
         JSON.stringify((await ask(server, 'GET', '/v1/tasks')).body),
       ).not.toContain('Paint it');
+
+      const nobody = await call(runId, 'create_task', {
+        project: 'reported',
+        title: 'Sell it',
+        type: 'task',
+      });
+      expect(nobody).toMatchObject({ isError: true });
+      expect(
+        JSON.stringify((await ask(mac, 'GET', '/v1/tasks')).body),
+      ).not.toContain('Sell it');
     });
 
     it('sees the threads and the chats of this Mac, and writes to one', async () => {
@@ -1294,15 +1316,20 @@ describe('a chat of this Mac on the user’s server', () => {
       Infinity,
     );
 
-    it('works in the browser of this Mac', async () => {
+    /** The window of this Mac as its browser answers, and what it was asked. */
+    const withWindow = async (
+      use: (
+        asked: { runId: string; op: unknown; allowedHosts: unknown }[],
+      ) => Promise<void>,
+    ): Promise<void> => {
       const window = io(`http://${mac.info.host}:${mac.info.port}`, {
         path: '/ws',
         transports: ['websocket'],
         auth: { token: mac.info.token },
       });
-      const asked: { runId: string; op: unknown }[] = [];
-      window.on('browser_request', ({ id, runId, op }) => {
-        asked.push({ runId, op });
+      const asked: { runId: string; op: unknown; allowedHosts: unknown }[] = [];
+      window.on('browser_request', ({ id, runId, op, allowedHosts }) => {
+        asked.push({ runId, op, allowedHosts });
         window.emit('browser_reply', {
           id,
           ok: true,
@@ -1317,6 +1344,14 @@ describe('a chat of this Mac on the user’s server', () => {
         });
       });
       try {
+        await use(asked);
+      } finally {
+        window.close();
+      }
+    };
+
+    it('works in the browser of this Mac', () =>
+      withWindow(async (asked) => {
         const { status, body } = await ask(mac, 'POST', '/v1/chats', {
           runId: randomUUID(),
           agentKind: 'claude',
@@ -1332,15 +1367,58 @@ describe('a chat of this Mac on the user’s server', () => {
           {
             runId,
             op: { kind: 'open', url: 'http://localhost:4100/' },
+            allowedHosts: null,
           },
         ]);
         expect(JSON.stringify(itemsOf('server', runId))).toContain(
           'The shelf page',
         );
-      } finally {
-        window.close();
-      }
-    });
+      }));
+
+    it('opens a new site there only once the user allowed it on this Mac', () =>
+      withWindow(async (asked) => {
+        const runId = await start();
+        const cards = (name: 'mac' | 'server') =>
+          rowsOf<{ kind: string; payload: string }>(name, 'items', runId)
+            .filter(({ kind }) => kind === 'approval_request')
+            .map(({ payload }) => String(JSON.parse(payload).id));
+        const allow = (daemon: BootedDaemon, card: string) =>
+          ask(
+            daemon,
+            'POST',
+            `/v1/chats/${runId}/questions/${encodeURIComponent(card)}/verdict`,
+            { allow: true },
+          );
+        const open = 'TOOL browser_open {"url":"https://shop.test/"}';
+
+        await say(runId, open);
+        await vi.waitFor(() => expect(cards('server')).toHaveLength(1));
+        const said = await allow(server, cards('server')[0]!);
+        expect(said.status, JSON.stringify(said.body)).toBeLessThan(300);
+        await vi.waitFor(() =>
+          expect(JSON.stringify(itemsOf('server', runId))).toContain(
+            'has not allowed shop.test on the Mac',
+          ),
+        );
+        expect(asked).toEqual([]);
+        await settled(runId);
+
+        await say(runId, open);
+        await vi.waitFor(() => expect(cards('server')).toHaveLength(2));
+        expect((await allow(mac, cards('server')[1]!)).status).toBeLessThan(
+          300,
+        );
+        await vi.waitFor(() =>
+          expect(asked).toEqual([
+            {
+              runId,
+              op: { kind: 'open', url: 'https://shop.test/' },
+              allowedHosts: ['shop.test'],
+            },
+          ]),
+        );
+        await settled(runId);
+      }));
   });
 
   it('goes on in the thread a card’s lost start made there, and makes no second one', async () => {

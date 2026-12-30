@@ -49,6 +49,21 @@ function setup(
 }
 
 describe('BrowserBroker', () => {
+  it('puts a site to the user again when their Mac does not know it was allowed', async () => {
+    const { broker, bridge, askHost } = setup({ everyHost: true });
+    bridge.request.mockResolvedValueOnce({
+      status: 'failed',
+      reason: 'not allowed on the Mac',
+      unapproved: true,
+    } as never);
+
+    await expect(broker.run(RUN, MEMBER, OPEN)).resolves.toEqual({
+      status: 'awaiting_approval',
+      host: 'example.com',
+    });
+    expect(askHost).toHaveBeenCalledOnce();
+  });
+
   it('asks once per new host outside auto', async () => {
     const { broker, approvals, askHost, bridge } = setup();
 

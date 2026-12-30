@@ -64,6 +64,24 @@ export class MachineCopyDao {
       .executeTakeFirst();
   }
 
+  /** What a card of the chat asks, as its row stands here. */
+  async cardOf(
+    runId: string,
+    requestId: string,
+  ): Promise<{ toolName?: unknown; input?: unknown } | null> {
+    const row = await this.db(this.fork())
+      .selectFrom('items')
+      .select('payload')
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'approval_request')
+      .where('payload_id', '=', requestId)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    return row === undefined
+      ? null
+      : (JSON.parse(String(row.payload)) as { toolName?: unknown });
+  }
+
   /** Every chat kept here as a copy, with the machine it runs on. */
   async machineRuns(): Promise<{ id: string; machineId: string }[]> {
     const rows = await this.db(this.fork())

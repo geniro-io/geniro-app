@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 
 import type { BrowserOp, BrowserOutcome } from '../../browser/browser.types';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
-import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import {
+  BrowserHostApprovals,
+  webHostOf,
+} from '../../browser/services/browser-host-approvals.service';
 import type {
   BrowserRunOutcome,
   HostWake,
@@ -120,68 +123,52 @@ export class BrowserBroker extends HostSinkBroker<BrowserSink> {
       'no turn is running that could drive the browser',
       'drive the browser',
       async (sink): Promise<BrowserRunOutcome> => {
-        if (op.kind === 'open' || op.kind === 'navigate') {
-          const target = httpTarget(op.url);
-          if (target === null) {
-            return {
-              status: 'failed',
-              reason: 'The address must be a valid http or https URL.',
-            };
-          }
-          if (
-            !sink.approvesEveryHost() &&
-            !this.approvals.allowsAll(runId) &&
-            !this.approvals.allows(runId, target.host)
-          ) {
-            const asked = await sink.askHost({
-              host: target.host,
-              url: op.url,
-              op,
-              origin,
-            });
-            if (asked.status === 'standing') {
-              return {
-                status: 'failed',
-                reason: `This call did not run: the user has not answered the card for ${target.host} yet, and that card holds only the call that raised it. When you are woken with its answer, make this call again.`,
-              };
-            }
-            return asked.status === 'asked'
-              ? { status: 'awaiting_approval', host: target.host }
-              : asked;
-          }
+        const url =
+          op.kind === 'open' || op.kind === 'navigate' ? op.url : null;
+        if (url !== null && webHostOf(url) === null) {
+          return {
+            status: 'failed',
+            reason: 'The address must be a valid http or https URL.',
+          };
         }
-        return this.bridge.request(
+        const every = sink.approvesEveryHost();
+        const unasked = this.approvals.unasked(runId, op, every);
+        if (url !== null && unasked !== null) {
+          return askFor(sink, { host: unasked, url, op, origin });
+        }
+        const outcome = await this.bridge.request(
           {
             runId,
+            memberId,
             memberName: sink.memberName,
             op,
-            allowedHosts: this.allowedHosts(runId, sink),
+            allowedHosts: this.approvals.allowed(runId, every),
           },
           signal,
         );
+        const host = url === null ? null : webHostOf(url);
+        return url !== null &&
+          host !== null &&
+          outcome.status === 'failed' &&
+          outcome.unapproved === true
+          ? askFor(sink, { host, url, op, origin })
+          : outcome;
       },
     );
   }
 
-  private allowedHosts(runId: string, sink: BrowserSink): string[] | null {
-    return sink.approvesEveryHost() ? null : this.approvedHosts(runId);
-  }
-
-  private approvedHosts(runId: string): string[] | null {
-    return this.approvals.allowsAll(runId) ? null : this.approvals.hosts(runId);
-  }
-
   /** Run what a card verdict approved, with no sink needed. */
-  private runApproved(
-    runId: string,
-    memberName: string,
-    op: BrowserOp,
-  ): Promise<BrowserOutcome> {
+  private runApproved({
+    owner: { runId, memberId },
+    memberName,
+    op,
+  }: BrowserHostCard): Promise<BrowserOutcome> {
     return this.bridge.request({
       runId,
+      memberId,
       memberName,
       op,
-      allowedHosts: this.approvedHosts(runId),
+      allowedHosts: this.approvals.allowed(runId, false),
     });
   }
 
@@ -205,14 +192,12 @@ export class BrowserBroker extends HostSinkBroker<BrowserSink> {
       } else {
         this.approvals.approve(card.owner.runId, card.host);
       }
-      const outcome = await this.runApproved(
-        card.owner.runId,
-        card.memberName,
-        card.op,
-      ).catch((): BrowserOutcome => ({
-        status: 'failed',
-        reason: 'the browser could not be reached',
-      }));
+      const outcome = await this.runApproved(card).catch(
+        (): BrowserOutcome => ({
+          status: 'failed',
+          reason: 'the browser could not be reached',
+        }),
+      );
       prompt = `The user approved ${card.host} in the browser. ${PAGE_RESULT_PREFACE}\n\n${outcomeText(outcome)}`;
       message = `Approved ${card.host} in the browser — the agent was told how it went.`;
     }
@@ -220,16 +205,22 @@ export class BrowserBroker extends HostSinkBroker<BrowserSink> {
   }
 }
 
-function httpTarget(url: string): { host: string } | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null;
-    }
-    return parsed.hostname === '' ? null : { host: parsed.hostname };
-  } catch {
-    return null;
+/** Puts the first open of a new host to the user. */
+async function askFor(
+  sink: BrowserSink,
+  ask: Parameters<BrowserSink['askHost']>[0],
+): Promise<BrowserRunOutcome> {
+  const { host } = ask;
+  const asked = await sink.askHost(ask);
+  if (asked.status === 'standing') {
+    return {
+      status: 'failed',
+      reason: `This call did not run: the user has not answered the card for ${host} yet, and that card holds only the call that raised it. When you are woken with its answer, make this call again.`,
+    };
   }
+  return asked.status === 'asked'
+    ? { status: 'awaiting_approval', host }
+    : asked;
 }
 
 function outcomeText(outcome: BrowserOutcome): string {

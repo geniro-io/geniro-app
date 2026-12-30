@@ -62,7 +62,8 @@ export type ChatAskOf<Kind extends ChatAsk['kind']> = Extract<
 
 /**
  * What a chat needs of the Geniro it was started from, asked by the one it
- * runs on: that Geniro's board, saved chats, other threads and browser.
+ * runs on: that Geniro's board, saved chats, other threads and browser. It says
+ * who asks and what; what that one may do is judged there (`HomeDoor`).
  */
 export const HomeAskSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -71,19 +72,13 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
     args: z.record(z.string(), z.unknown()),
     memberId: z.string().min(1).max(200),
     conversationId: z.string().max(200).nullable(),
-    caller: z.string().min(1).max(500),
   }),
   z.object({
     kind: z.literal('threadMessage'),
     toRunId: z.string().min(1).max(200),
     text: askedText,
-    from: z.object({
-      target: z.enum(['chat', 'team']),
-      memberId: z.string().min(1).max(200),
-      conversationId: z.string().max(200).nullable(),
-      caller: z.string().min(1).max(500),
-    }),
-    member: z.string().max(500).nullable(),
+    memberId: z.string().min(1).max(200),
+    conversationId: z.string().max(200).nullable(),
     replyCreditUntil: z.iso.datetime().nullable(),
   }),
   z.object({ kind: z.literal('agents') }),
@@ -93,9 +88,8 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('browser'),
-    memberName: z.string().max(500),
+    memberId: z.string().min(1).max(200),
     op: z.looseObject({ kind: z.string() }),
-    allowedHosts: z.array(z.string()).nullable(),
   }),
 ]);
 export type HomeAsk = z.infer<typeof HomeAskSchema>;

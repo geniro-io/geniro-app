@@ -8,6 +8,7 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
 import { MainOnlyGuard } from '../../auth/main-only.guard';
 import { AgentsModule } from '../agents/agents.module';
+import { BrowserModule } from '../browser/browser.module';
 import { MachineSyncModule } from '../machine-sync/machine-sync.module';
 import { MachinesModule } from '../machines/machines.module';
 import { MachineLinks } from '../machines/services/machine-links.service';
@@ -18,6 +19,7 @@ import { MachineExchangeController } from './controllers/machine-exchange.contro
 import { MachinesController } from './controllers/machines.controller';
 import { MachineCopyDao } from './dao/machine-copy.dao';
 import { MachineStartDao } from './dao/machine-start.dao';
+import { ChatPermits } from './services/chat-permits.service';
 import { HomeDoor } from './services/home-door.service';
 import { MachineChatsInterceptor } from './services/machine-chats.interceptor';
 import { MachineCodeService } from './services/machine-code.service';
@@ -34,6 +36,7 @@ import { TravellingFiles } from './services/travelling-files.service';
   imports: [
     MachinesModule,
     MachineSyncModule,
+    BrowserModule,
     AgentsModule,
     TeamsModule,
     ProjectsModule,
@@ -47,6 +50,7 @@ import { TravellingFiles } from './services/travelling-files.service';
     MachineStartDao,
     MachineExchangeService,
     MachineCopiesService,
+    ChatPermits,
     HomeDoor,
     MachineOwnChats,
     MachineSocketsService,

@@ -109,7 +109,15 @@ export class MachineCopiesService {
   async adopt(
     link: OpenLink,
     page: CopyPage,
-    { mac, source }: { mac: MacColumns; source: CodeSource | null },
+    {
+      mac,
+      source,
+      unattended = [],
+    }: {
+      mac: MacColumns;
+      source: CodeSource | null;
+      unattended?: readonly string[];
+    },
   ): Promise<void> {
     const runId = String(page.run.id);
     this.runs.add(runId, link.id);
@@ -117,6 +125,7 @@ export class MachineCopiesService {
       await this.write(link, runId, page, {
         own: { ...mac, location: machineLocation(link.id) },
         source,
+        unattended: [...unattended],
       });
     } catch (error) {
       this.runs.remove(runId);
@@ -187,6 +196,30 @@ export class MachineCopiesService {
       );
     }
     return this.links.require(state.machine.id, state.machine.name);
+  }
+
+  /** What this Mac itself holds of the chat; null where it keeps no copy. */
+  async stateOf(runId: string): Promise<MachineState | null> {
+    const own = await this.rows.runRow(runId);
+    return own === undefined ? null : stateOf(own);
+  }
+
+  async setUnattended(
+    runId: string,
+    memberId: string,
+    isUnattended: boolean,
+  ): Promise<void> {
+    await this.rewriteState(runId, (state) => {
+      const { unattended } = state;
+      return unattended.includes(memberId) === isUnattended
+        ? null
+        : {
+            ...state,
+            unattended: isUnattended
+              ? [...unattended, memberId]
+              : unattended.filter((id) => id !== memberId),
+          };
+    });
   }
 
   async setBrought(runId: string, brought: BroughtCode): Promise<void> {
@@ -341,7 +374,7 @@ export class MachineCopiesService {
     link: OpenLink,
     runId: string,
     page: CopyPage,
-    first?: { own: RawRow; source: CodeSource | null },
+    first?: { own: RawRow; source: CodeSource | null; unattended: string[] },
   ): Promise<boolean> {
     const wire = RunWireSchema.safeParse(page.wire);
     const written = await this.rows.fork().transactional(async (em) => {
@@ -365,6 +398,7 @@ export class MachineCopiesService {
         gone: false,
         source: first?.source ?? before?.source ?? null,
         brought: before?.brought ?? null,
+        unattended: first?.unattended ?? before?.unattended ?? [],
         tables,
       };
       const row = {

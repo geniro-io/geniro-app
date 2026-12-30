@@ -35,7 +35,7 @@ export class MachineStartDao extends BaseDao<MachineStartRecord> {
   async save(
     start: Pick<
       MachineStartRecord,
-      'id' | 'machineId' | 'taskId' | 'worker' | 'mac' | 'source'
+      'id' | 'machineId' | 'taskId' | 'worker' | 'mac' | 'source' | 'unattended'
     >,
   ): Promise<void> {
     const now = new Date();

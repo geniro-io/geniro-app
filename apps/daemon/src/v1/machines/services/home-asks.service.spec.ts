@@ -15,13 +15,8 @@ const ask: HomeAskOf<'threadMessage'> = {
   kind: 'threadMessage',
   toRunId: 'other',
   text: 'Hello',
-  from: {
-    target: 'chat',
-    memberId: 'agent',
-    conversationId: null,
-    caller: 'agent',
-  },
-  member: null,
+  memberId: 'agent',
+  conversationId: null,
   replyCreditUntil: null,
 };
 const woken = { outcome: 'woken', title: 'Parcels' };

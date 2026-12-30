@@ -27,6 +27,8 @@ const MachineStateSchema = z.object({
   /** Kept to cut the chat's folder again after an archive, and to bring its work back. */
   source: codeSourceSchema.nullable().default(null),
   brought: BroughtCodeSchema.nullable().default(null),
+  /** Members the user of this Mac let work without a question. Never taken from what the machine says. */
+  unattended: z.array(z.string()).default([]),
   /** A digest of each table besides the rows, as last copied. */
   tables: z.record(z.string(), z.string()).default({}),
 });

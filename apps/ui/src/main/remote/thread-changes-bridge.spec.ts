@@ -126,10 +126,10 @@ beforeEach(async () => {
     deviceRegistry,
     ipcRegistry: registerIpc(supervisor, {} as never, {} as never, {} as never),
     events: new RemoteEvents(),
-    twelveHourClock: () => true,
+    twelveHourClock: () => false,
     disconnectDevice: () => undefined,
   });
-  const address = { host: '192.168.1.42', home: true };
+  const address = { host: '192.168.1.20', home: true };
   const request = {
     headers: { [REMOTE_CSRF_HEADER]: '1' },
     signedIn: null,
@@ -142,12 +142,11 @@ beforeEach(async () => {
     body: { code: pairing.currentCode() },
   });
   const token = /geniro_remote=([^;]+)/.exec(paired.setCookie ?? '')![1]!;
-  const device = deviceRegistry.signedIn(token, address)!;
   bridge = async (channel, ...args) =>
     (
       await routes.bridge({
         ...request,
-        signedIn: { device, token },
+        signedIn: { device: deviceRegistry.signedIn(token, address)!, token },
         body: { channel, args },
       })
     ).body as RemoteBridgeResponse;

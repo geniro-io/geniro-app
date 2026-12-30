@@ -13,11 +13,7 @@ import { jumpAnchorProps } from './jump-target';
 import { liveRowKind, ThoughtFor, thoughtLeadOf } from './live-row';
 import { useFreshLiveItem } from './live-text-store';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
-import {
-  NewMessagesContext,
-  NewMessagesMark,
-  type NewMessagesPlace,
-} from './new-messages-divider';
+import { NewMessagesContext, NewMessagesMark } from './new-messages-divider';
 import { isNewEntry } from './read-marks';
 import {
   reasoningRunFoldKey,
@@ -126,10 +122,10 @@ export const TurnBlock = memo(function TurnBlock({
   const mark = useContext(JumpMarkContext);
   const newMessages = useContext(NewMessagesContext);
   const blockKey = transcriptEntryKey(block);
-  const placesInside = [newMessages.line, ...newMessages.spaces].filter(
-    (place): place is NewMessagesPlace =>
-      place !== null && place.inside && place.key === blockKey,
-  );
+  const lineInside =
+    newMessages.line?.inside && newMessages.line.key === blockKey
+      ? newMessages.line
+      : null;
   /**
    * Each row of the block as a place a jump can land (`data-row-seq`), marked
    * the way the transcript marks its own rows — a turn runs to hundreds of
@@ -174,22 +170,23 @@ export const TurnBlock = memo(function TurnBlock({
     entries: readonly TranscriptEntry[],
   ): React.ReactNode[] => {
     const out: React.ReactNode[] = [];
-    let toDraw = placesInside;
+    let toDraw = lineInside;
     const takeMark = (
       rows: readonly TranscriptEntry[],
     ): React.ReactElement | null => {
-      const here = toDraw.filter((place) =>
-        rows.some((row) => isNewEntry(row, place.from)),
-      );
-      if (here.length === 0) {
+      const line = toDraw;
+      if (
+        line === null ||
+        !rows.some((row) => isNewEntry(row, line.from, newMessages.quiet))
+      ) {
         return null;
       }
-      toDraw = toDraw.filter((place) => !here.includes(place));
+      toDraw = null;
       return (
         <NewMessagesMark
-          key={`new-messages:${here[0]!.from}`}
+          key={`new-messages:${line.from}`}
           marks={newMessages}
-          holds={(place) => here.includes(place)}
+          holds={() => true}
         />
       );
     };

@@ -63,12 +63,21 @@ export class GoalDao extends BaseDao<Goal> {
       status: Goal['status'];
       memberId: string | null;
       unprovenAtTurnEnd: boolean | null;
+      closedBy: Goal['closedBy'];
+      checkSince: Date | null;
     }[]
   > {
     const repo = this.getRepo(txEm ?? this.em.fork());
     const read = (where: FilterQuery<Goal>) =>
       repo.find(where, {
-        fields: ['runId', 'status', 'memberId', 'unprovenAtTurnEnd'],
+        fields: [
+          'runId',
+          'status',
+          'memberId',
+          'unprovenAtTurnEnd',
+          'closedBy',
+          'checkSince',
+        ],
         disableIdentityMap: true,
       });
     const rows =
@@ -86,6 +95,8 @@ export class GoalDao extends BaseDao<Goal> {
       status: row.status,
       memberId: row.memberId,
       unprovenAtTurnEnd: row.unprovenAtTurnEnd,
+      closedBy: row.closedBy,
+      checkSince: row.checkSince,
     }));
   }
 }

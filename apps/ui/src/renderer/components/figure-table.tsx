@@ -17,6 +17,8 @@ export interface FigureColumn<Row> {
   truncate?: boolean;
   /** In a table with a `template`: the text goes on to the next line instead of ending in an ellipsis. */
   wrap?: boolean;
+  /** In a table with a `template`: how many columns the cell of this row takes, itself included; the ones it covers are not drawn. */
+  span?: (row: Row) => number;
   /** Left out while the table is narrower than this, for a figure the table reads without. */
   hideBelow?: '26rem' | '32rem';
   /** Pressing the header sorts the table by this key, when the table is sortable. */
@@ -80,6 +82,7 @@ export function FigureTable<Row>({
   sort,
   wrapHeaders = false,
   onRowPress,
+  canPress = () => true,
   selectedKey,
 }: {
   columns: readonly FigureColumn<Row>[];
@@ -94,6 +97,8 @@ export function FigureTable<Row>({
   wrapHeaders?: boolean;
   /** Opens a row's own page; the first cell is then the row's button. With `template` only. */
   onRowPress?: (row: Row) => void;
+  /** Rows that open nothing among those that do; every row does when left out. */
+  canPress?: (row: Row) => boolean;
   /** The row whose page is open. */
   selectedKey?: string | null;
 }): React.JSX.Element {
@@ -121,6 +126,7 @@ export function FigureTable<Row>({
         className={className}
         wrapHeaders={wrapHeaders}
         onRowPress={onRowPress}
+        canPress={canPress}
         selectedKey={selectedKey}
       />
     );
@@ -198,9 +204,10 @@ export function FigureTable<Row>({
 }
 
 const GRID_LINE = 'grid items-center gap-x-[14px]';
-/** A row that opens a page: its tint reaches the card's edges, 12px past the columns. */
+/** In a table whose rows open pages the tint of one reaches the card's edges, 12px past the columns. */
+const PRESS_ROOM = '-mx-[12px] px-[12px]';
 const PRESSED_LINE =
-  'relative -mx-[12px] px-[12px] transition-colors duration-fast ease-standard is-hover:bg-accent/50';
+  'relative transition-colors duration-fast ease-standard is-hover:bg-accent/50';
 
 function gridCell(
   align: 'start' | 'end' | undefined,
@@ -213,6 +220,22 @@ function gridCell(
   );
 }
 
+/** The cells of one row, without those another of them covers. */
+function drawnCells<Row>(
+  columns: readonly FigureColumn<Row>[],
+  row: Row,
+): { column: FigureColumn<Row>; index: number; span: number }[] {
+  const cells: { column: FigureColumn<Row>; index: number; span: number }[] =
+    [];
+  for (let index = 0; index < columns.length;) {
+    const column = columns[index]!;
+    const span = column.span?.(row) ?? 1;
+    cells.push({ column, index, span });
+    index += span;
+  }
+  return cells;
+}
+
 function GridFigureTable<Row>({
   columns,
   rows,
@@ -222,6 +245,7 @@ function GridFigureTable<Row>({
   className,
   wrapHeaders,
   onRowPress,
+  canPress,
   selectedKey,
 }: {
   columns: readonly FigureColumn<Row>[];
@@ -232,6 +256,7 @@ function GridFigureTable<Row>({
   className?: string;
   wrapHeaders: boolean;
   onRowPress?: ((row: Row) => void) | undefined;
+  canPress: (row: Row) => boolean;
   selectedKey?: string | null | undefined;
 }): React.JSX.Element {
   return (
@@ -277,17 +302,24 @@ function GridFigureTable<Row>({
             className={cn(
               GRID_LINE,
               'min-h-[36px] border-t border-border',
-              onRowPress !== undefined && PRESSED_LINE,
+              onRowPress !== undefined && PRESS_ROOM,
+              onRowPress !== undefined && canPress(row) && PRESSED_LINE,
               rowKey(row) === selectedKey && 'bg-accent is-hover:bg-accent',
             )}
             style={{ gridTemplateColumns: template }}>
-            {columns.map((column, index) => (
+            {drawnCells(columns, row).map(({ column, index, span }) => (
               <td
                 key={column.header}
                 role="cell"
                 title={column.title?.(row)}
+                {...(span === 1
+                  ? {}
+                  : {
+                      colSpan: span,
+                      style: { gridColumn: `span ${span}` },
+                    })}
                 className={gridCell(column.align, column.wrap)}>
-                {index === 0 && onRowPress !== undefined ? (
+                {index === 0 && onRowPress !== undefined && canPress(row) ? (
                   <button
                     type="button"
                     className="block max-w-full cursor-pointer truncate text-left [font:inherit] outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"

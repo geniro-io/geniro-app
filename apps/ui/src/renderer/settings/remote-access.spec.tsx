@@ -787,6 +787,42 @@ describe('RemoteAccess — the public address', () => {
     ).toContain('Get a link in Geniro on your Mac.');
   });
 
+  it('says why the second client was no help, below the row, while the wait goes on', async () => {
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...CONNECTING,
+      tunnel: {
+        ...CONNECTING.tunnel,
+        error: 'ngrok could not start: authentication failed',
+      },
+    } satisfies RemoteAccessState);
+    await mount();
+
+    const row = container.querySelector(
+      `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
+    )!;
+    expect(row.textContent).not.toContain('authentication failed');
+    const refusal = container.querySelector(
+      '[data-slot="tunnel-backup-failed"]',
+    );
+    expect(refusal?.textContent).toBe(
+      'ngrok could not start: authentication failed',
+    );
+    expect(refusal?.classList).toContain('text-attention');
+    expect(tunnelButton().textContent).toBe('Cancel');
+  });
+
+  it('says beside an open address what its client told Geniro to say', async () => {
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...OPEN,
+      tunnel: { ...OPEN.tunnel, detail: 'Runs through your ngrok account.' },
+    } satisfies RemoteAccessState);
+    await mount();
+
+    expect(
+      container.querySelector('[data-slot="tunnel-note"]')?.textContent,
+    ).toBe('Runs through your ngrok account.');
+  });
+
   it('cancels a wait through the closing channel', async () => {
     geniro.getRemoteAccess.mockResolvedValue(CONNECTING);
     geniro.stopRemoteTunnel.mockResolvedValue(LISTENING);

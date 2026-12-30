@@ -235,6 +235,41 @@ describe('TooltipLayer', () => {
     );
   });
 
+  it.each(['popover-panel', 'menu-panel'])(
+    'draws no tip over a %s that covers the middle of the row it names',
+    (slot) => {
+      const el = mount(
+        <>
+          <button title="Show the full reasoning">Thought</button>
+          <div data-slot={slot}>
+            <a href="https://example.com">A row of the list</a>
+          </div>
+        </>,
+      );
+      const row = el.querySelector('button')!;
+      const covering = el.querySelector('a')!;
+      placeAt(row, { left: 0, top: 100, width: 600, height: 20 });
+      let above: Element = row;
+      const hitTest = vi.fn(() => above);
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: hitTest,
+      });
+      try {
+        pointer('pointerover', row, { x: 10, y: 110 });
+        wait(TOOLTIP_OPEN_DELAY_MS);
+        expect(tooltip()?.textContent).toBe('Show the full reasoning');
+        expect(hitTest).toHaveBeenLastCalledWith(300, 110);
+
+        above = covering;
+        wait(16);
+        expect(tooltip()).toBeNull();
+      } finally {
+        Reflect.deleteProperty(document, 'elementFromPoint');
+      }
+    },
+  );
+
   it('shows a title drawn under the pointer without measuring the ones in rows that are not drawn', () => {
     const el = mount(
       <div data-testid="thread">

@@ -13,15 +13,18 @@ import {
   TranscriptCardFooter,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Label } from '../components/ui/label';
+import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import { CallsPauseCard } from './calls-pause-card';
-import { UnifiedDiff } from './diff-view';
+import { UnifiedDiff, unifiedDiffCounts } from './diff-view';
 import { MarkdownContent } from './markdown-content';
 import { QueuedMessagesContext } from './queued-messages-context';
 import {
@@ -36,6 +39,7 @@ import { chipText, TeamChangeChips } from './team-change-chips';
 import {
   changeLineCounts,
   entryText,
+  LineCounts,
   TeamChangeList,
   useChangeFolds,
 } from './team-change-list';
@@ -56,6 +60,7 @@ import {
 import {
   NO_CHANGES,
   type PhrasedChange,
+  type PhrasedChanges,
   phraseLibraryChanges,
   phraseRunChanges,
 } from './team-proposal-changes';
@@ -67,6 +72,7 @@ import {
   type ParsedTeamProposal,
   type ProposalOutcome,
   type ProposalOverlay,
+  type ProposalOverlayView,
   proposalScanText,
   type RunCardMember,
   type RunChange,
@@ -108,17 +114,110 @@ function ProposalSection({
   slot,
   children,
 }: {
-  title: string;
+  /** Null for the only section of a card. */
+  title: string | null;
   slot: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <section data-slot={slot} className="flex min-w-0 flex-col gap-3">
-      <h4 className="m-0 text-[11px] font-medium tracking-wide text-muted-foreground uppercase break-words">
-        {title}
-      </h4>
+      {title === null ? null : (
+        <h4 className="m-0 text-[11px] font-medium tracking-wide text-muted-foreground uppercase break-words">
+          {title}
+        </h4>
+      )}
       {children}
     </section>
+  );
+}
+
+/** The change as its file takes it, whole: the summary over it may leave a field or an order out. */
+function ExactFileChanges({
+  diffText,
+  memoryKey,
+}: {
+  diffText: string;
+  memoryKey: string | undefined;
+}): React.JSX.Element {
+  const [open, setOpen] = useThreadFlag(memoryKey, false);
+  return (
+    <div
+      data-slot="team-proposal-file"
+      className={cn(
+        'flex min-w-0 flex-col gap-[6px] rounded-lg bg-background px-[10px] py-[8px] max-sm:pt-0',
+        !open && 'max-sm:pb-0',
+      )}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="block w-full min-w-0 cursor-pointer rounded-md text-left transition-colors focus-outline is-hover:bg-accent is-active:opacity-72">
+        <Row gap={2} className="min-h-[24px] max-sm:min-h-[44px]">
+          <FoldChevron open={open} className="size-[14px] text-hint" />
+          <RowText className="font-medium">Exact file changes</RowText>
+          <span className="ml-auto flex shrink-0 items-center pl-[8px]">
+            <LineCounts counts={unifiedDiffCounts(diffText)} />
+          </span>
+        </Row>
+      </button>
+      {open ? <UnifiedDiff diff={diffText} prose /> : null}
+    </div>
+  );
+}
+
+/**
+ * What a card changes of a project's own team: summed up as a change of the
+ * shared one is, over the file's own diff. The card is the user's consent, so
+ * together they leave nothing out.
+ */
+function OverlayChanges({
+  view,
+  diffText,
+  changes,
+  memoryKey,
+}: {
+  view: ProposalOverlayView;
+  diffText: string;
+  changes: PhrasedChanges;
+  memoryKey: string | undefined;
+}): React.JSX.Element {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const folds = useChangeFolds(
+    memoryKey === undefined ? undefined : `overlay:${memoryKey}`,
+  );
+  const unfold = useLatestCallback(
+    (change: PhrasedChange) => {
+      if (folds.isOpen(change.key)) {
+        folds.toggle(change.key);
+      }
+    },
+    [folds],
+  );
+  const { jump, flashKey } = useJumpToChange(rootRef, unfold);
+  return (
+    <div ref={rootRef} className="flex min-w-0 flex-col gap-[12px]">
+      <TeamChangeChips
+        changes={changes.list}
+        onJump={jump}
+        detailed
+        lineCounts={(change) =>
+          changeLineCounts(change, entryText(change, view.team, changes))
+        }
+      />
+      <TeamChangeList
+        changes={changes}
+        team={view.team}
+        profiles={view.profiles}
+        folds={folds}
+        flashKey={flashKey}
+      />
+      <ExactFileChanges
+        diffText={diffText}
+        memoryKey={
+          memoryKey === undefined ? undefined : `overlay-file:${memoryKey}`
+        }
+      />
+    </div>
   );
 }
 
@@ -327,6 +426,23 @@ function LibraryTeamCard({
         : NO_CHANGES,
     [proposal, identities],
   );
+  const overlayView = overlay?.view ?? null;
+  const overlayChanges = useMemo(
+    () =>
+      overlayView === null
+        ? NO_CHANGES
+        : phraseLibraryChanges(overlayView, (agent) =>
+            agentShortName(identities, agent),
+          ),
+    [overlayView, identities],
+  );
+  const summedUp = overlayView !== null && overlayChanges.list.length > 0;
+  // A difference shown as a file's lines alone is no number of changes.
+  const changeCount =
+    overlay !== null && !summedUp
+      ? 0
+      : (diff?.identical === true ? 0 : changes.list.length) +
+        overlayChanges.list.length;
   const scanText = useMemo(() => proposalScanText(proposal), [proposal]);
   const gate = useHazardGate(scanText);
   const changeFolds = useChangeFolds(memoryKey);
@@ -397,13 +513,17 @@ function LibraryTeamCard({
         ? 'Not saved'
         : null;
   const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
+  const phone = useNarrowViewport();
   const what =
     proposal.mode === 'create'
       ? `new team ${team.name}`
       : changes.list.length > 0
         ? changes.list.map((change) => chipText(change, true)).join(', ')
-        : [overlay?.projectName, project?.projectName]
-            .filter((name): name is string => name !== undefined)
+        : [...new Set([overlay?.projectName, project?.projectName])]
+            .filter(
+              (name): name is string =>
+                name !== undefined && verdictDetail?.includes(name) !== true,
+            )
             .join(', ');
 
   return (
@@ -431,17 +551,22 @@ function LibraryTeamCard({
             ? `${requester ?? 'Agent'} proposes a new team`
             : `${requester ?? 'Agent'} proposes a change to ${proposal.replacesName}`
         }
+        wraps
         meta={
-          <span data-slot="team-proposal-count" className="max-sm:hidden">
-            {proposal.mode === 'create'
-              ? [
-                  plural(team.members.length, 'member', 'members'),
-                  ...(stageCount > 0
-                    ? [plural(stageCount, 'stage', 'stages')]
-                    : []),
-                ].join(' · ')
-              : plural(changes.list.length, 'change', 'changes')}
-          </span>
+          phone ? null : (
+            <span data-slot="team-proposal-count">
+              {proposal.mode === 'create'
+                ? [
+                    plural(team.members.length, 'member', 'members'),
+                    ...(stageCount > 0
+                      ? [plural(stageCount, 'stage', 'stages')]
+                      : []),
+                  ].join(' · ')
+                : changeCount === 0
+                  ? null
+                  : plural(changeCount, 'change', 'changes')}
+            </span>
+          )
         }
       />
       {settledFold.collapsed ? null : (
@@ -479,9 +604,11 @@ function LibraryTeamCard({
                 </Tag>
               ) : (
                 <Tag className="max-w-full truncate">
-                  {diff?.identical === true
-                    ? `${proposal.replacesName} stays as it is`
-                    : `Replaces ${proposal.replacesName}`}
+                  {diff?.identical !== true
+                    ? `Replaces ${proposal.replacesName}`
+                    : overlay === null
+                      ? `${proposal.replacesName} stays as it is`
+                      : `Only in ${overlay.projectName}`}
                 </Tag>
               )}
             </div>
@@ -527,16 +654,29 @@ function LibraryTeamCard({
               )}
               {overlay === null ? null : (
                 <ProposalSection
-                  title={basedName(proposal, overlay)}
+                  title={
+                    diff?.identical === true && project === null && summedUp
+                      ? null
+                      : basedName(proposal, overlay)
+                  }
                   slot="team-proposal-overlay">
-                  <UnifiedDiff diff={overlay.diffText} />
+                  {!summedUp ? (
+                    <UnifiedDiff diff={overlay.diffText} prose />
+                  ) : (
+                    <OverlayChanges
+                      view={overlayView}
+                      diffText={overlay.diffText}
+                      changes={overlayChanges}
+                      memoryKey={memoryKey}
+                    />
+                  )}
                 </ProposalSection>
               )}
               {project === null ? null : (
                 <ProposalSection
                   title={`${project.projectName} instructions`}
                   slot="team-proposal-project">
-                  <UnifiedDiff diff={project.diffText} />
+                  <UnifiedDiff diff={project.diffText} prose />
                 </ProposalSection>
               )}
             </>
@@ -950,6 +1090,7 @@ function RunTeamCard({
   const outcomeLine = runOutcomeLine(outcome);
   const verb = verdict ? 'You approved' : 'You declined';
   const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
+  const phone = useNarrowViewport();
   const what =
     proposal.mode === 'run-start'
       ? `a team of ${plural(proposal.members.length, 'agent', 'agents')}`
@@ -995,13 +1136,16 @@ function RunTeamCard({
             {`${requester ?? 'Agent'} ${proposal.mode === 'run-start' ? 'proposes running a team here' : 'proposes changing the running team'}`}
           </span>
         }
+        wraps
         meta={
-          <span data-slot="team-proposal-count" className="max-sm:hidden">
-            {proposal.mode === 'run-start'
-              ? plural(proposal.members.length, 'agent', 'agents') +
-                ' beside this chat'
-              : plural(proposal.changes.length, 'change', 'changes')}
-          </span>
+          phone ? null : (
+            <span data-slot="team-proposal-count">
+              {proposal.mode === 'run-start'
+                ? plural(proposal.members.length, 'agent', 'agents') +
+                  ' beside this chat'
+                : plural(proposal.changes.length, 'change', 'changes')}
+            </span>
+          )
         }
       />
       {settledFold.collapsed ? null : (

@@ -37,7 +37,9 @@ export interface LiveDaemonRead<T> {
  *
  * `active` false (a screen kept mounted while hidden) holds every turn's re-read: a
  * heavy figure read on each turn nobody looks at stalls the daemon for every other
- * request. The screen reads once when shown again, and only if a turn was missed.
+ * request. The screen reads once when shown again, and only if one was missed.
+ *
+ * `alsoOn` subscribes to what else changes these figures without a recorded turn.
  */
 export function useLiveDaemonRead<S extends object, T>(
   source: S | null,
@@ -47,9 +49,15 @@ export function useLiveDaemonRead<S extends object, T>(
     client?: DaemonClient | null;
     keepOnKeyChange?: boolean;
     active?: boolean;
+    alsoOn?: ((client: DaemonClient, changed: () => void) => () => void) | null;
   } = {},
 ): LiveDaemonRead<T> {
-  const { client, keepOnKeyChange = false, active = true } = options;
+  const {
+    client,
+    keepOnKeyChange = false,
+    active = true,
+    alsoOn = null,
+  } = options;
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +82,8 @@ export function useLiveDaemonRead<S extends object, T>(
   readRef.current = read;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const alsoOnRef = useRef(alsoOn);
+  alsoOnRef.current = alsoOn;
   const missedRef = useRef(false);
 
   useEffect(() => {
@@ -118,7 +128,7 @@ export function useLiveDaemonRead<S extends object, T>(
         missedRef.current = true;
       }
     };
-    const unsubscribe = client.onUsageRecorded(() => {
+    const changed = (): void => {
       // Trailing: the LAST event of a burst is the one worth reading after.
       if (timer !== null) {
         clearTimeout(timer);
@@ -127,10 +137,13 @@ export function useLiveDaemonRead<S extends object, T>(
         timer = null;
         again();
       }, LIVE_REFRESH_DEBOUNCE_MS);
-    });
+    };
+    const offUsage = client.onUsageRecorded(changed);
+    const offOthers = alsoOnRef.current?.(client, changed);
     const offReconnect = client.onReconnect(again);
     return () => {
-      unsubscribe();
+      offUsage();
+      offOthers?.();
       offReconnect();
       if (timer !== null) {
         clearTimeout(timer);

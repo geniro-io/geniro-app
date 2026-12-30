@@ -124,13 +124,14 @@ User decision 2026-12-26. Mechanics: `plugins.md`.
 
 ## Public tunnel
 
-`main/remote/tunnel.ts`: a third-party client the user already has (`cloudflared`, else `ngrok`), pointed at the gateway's loopback side. geniro hosts nothing and holds no credential for it.
+`main/remote/tunnel.ts`: a third-party client the user already has (`cloudflared` first, `ngrok` beside it when needed), pointed at the gateway's loopback side. geniro hosts nothing and holds no credential for it.
 
 - Tunnel requests meet the same Host guard, pairing gate, `Origin` check and injected credential.
 - The Host widening is a `*.suffix` mask that exists only while the tunnel is open, and the exact printed host only while it is checked. Never admit a bare `*` or a one-label suffix, and match only at a label boundary (`evilngrok-free.app` is not under `*.ngrok-free.app`).
 - The readiness check runs while starting only, in main's Node, reaching only the user's own tunnel and its zone's nameservers, with no credential. Never ask the system resolver for the new name: an early lookup can leave the address dead on the user's network. Once per start the nameservers are first asked for a name outside every zone: where a resolver on the way answers it (port 53 intercepted), the new name is never asked and this Mac cannot check.
 - The address is shown with a warning (`unchecked`) only once several checks in a row (`TUNNEL_UNCHECKED_MIN_RESULTS`) could not be run on this Mac and about 30 s have passed since the address came (user decision), whatever the cause: port 53 intercepted, the zone's nameservers out of reach, or no connection to the address. A check that ran and found no answer yet starts both counts again, so a short outage never shows an address known to be unpublished.
 - A connected client whose name its provider has not published yet is kept for up to `TUNNEL_PUBLISH_WAIT_MS`, never restarted: a new tunnel gets a new name and starts that wait over. The page says who is slow and for how long.
+- `ngrok` is started when `cloudflared` is not installed, fails, or has no address that answers `TUNNEL_BACKUP_AFTER_MS` after the press, printed or not; the first to answer through the public route is kept and the other is stopped at once (user decision). A printed address alone never wins, and a failed check of one provider says nothing about the other: `ngrok` is tried then too, and an address is shown `unchecked` only when this Mac can check no client's address that is still running. It runs on the user's own ngrok account, shows visitors ngrok's warning page and can put the public IP in the link: the page says so wherever an ngrok link is shown.
 - Opened only by a press at the Mac (`denyRemotely`). A launch starts with no tunnel; turning remote access off closes it.
 - A paired device that turns remote access off is answered first; the tunnel and the listener close after it (`main/remote/after-answer.ts`), so the device shows off only on the Mac's word.
 - Never: a relay or rendezvous host of geniro's own, a credential for one, a tunnel opened unasked, or reaching the daemon other than through loopback.

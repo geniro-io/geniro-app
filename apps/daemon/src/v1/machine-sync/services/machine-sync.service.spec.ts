@@ -263,7 +263,9 @@ describe('MachineSync', () => {
       teamSlug: null,
     });
     const started = vi.fn();
-    void start.then(({ lacking }) => started(lacking));
+    void start.then(({ lacking }) => {
+      started(lacking);
+    });
     await pass(19_000);
     expect(started).not.toHaveBeenCalled();
     await pass(1_000);

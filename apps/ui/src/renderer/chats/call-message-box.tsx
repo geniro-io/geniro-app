@@ -173,6 +173,15 @@ export function CallMessagePanel({
     () => new Set(inFlight === null ? [] : [inFlight.id]),
     [inFlight],
   );
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const holdForEditor = channel?.queues.holdForEditor;
+  useEffect(
+    () =>
+      target === null || editingId === null
+        ? undefined
+        : holdForEditor?.(target, editingId),
+    [holdForEditor, target, editingId],
+  );
   const failed = queue?.failed ?? null;
   const stopped = failed !== null;
   const returned = queue?.returned ?? null;
@@ -325,6 +334,7 @@ export function CallMessagePanel({
               }
               steerInterrupts={followUp?.interrupts ?? false}
               onEdit={(id, next) => channel.queues.edit(target, id, next)}
+              onEditing={setEditingId}
               onRemove={(id) => channel.queues.remove(target, id)}
               onReorder={(id, overId) =>
                 channel.queues.reorder(target, id, overId)

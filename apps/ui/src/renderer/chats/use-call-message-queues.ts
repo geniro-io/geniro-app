@@ -96,6 +96,8 @@ export interface CallMessageQueues {
   remove: (target: CallTarget, id: string) => void;
   reorder: (target: CallTarget, id: string, overId: string) => void;
   togglePause: (target: CallTarget) => void;
+  /** Keep a message in the queue while its editor is open; the answer releases it. */
+  holdForEditor: (target: CallTarget, id: string) => () => void;
   /** The field has taken the returned message back, or the user dropped it. */
   clearReturned: (target: CallTarget) => void;
   /** Drop every queue of a thread that no longer exists. */
@@ -241,6 +243,9 @@ export function useCallMessageQueues(
   // honour at its next step rather than being dropped. Bound to the MESSAGE:
   // on a paused queue a press releases that one message and nothing else.
   const forceRequested = useRef(new Map<string, string>());
+  const openEditors = useRef(new Set<{ id: string }>());
+  /** The calls whose next message was due while its editor was open. */
+  const heldByEditor = useRef(new Set<string>());
 
   // `change` runs twice, on this window's copy and on the stored one, so it
   // makes no id of its own.
@@ -293,6 +298,10 @@ export function useCallMessageQueues(
             head === undefined ||
             ((state.paused || head.held) && head.id !== forcedId)
           ) {
+            return;
+          }
+          if ([...openEditors.current].some(({ id }) => id === head.id)) {
+            heldByEditor.current.add(key);
             return;
           }
           const { lostImages: _lost, ...message } = head;
@@ -452,6 +461,20 @@ export function useCallMessageQueues(
     [update],
   );
 
+  const holdForEditor = useLatestCallback(
+    (target: CallTarget, id: string) => {
+      const editor = { id };
+      openEditors.current.add(editor);
+      return () => {
+        openEditors.current.delete(editor);
+        if (heldByEditor.current.delete(keyOf(target))) {
+          void run(target, null);
+        }
+      };
+    },
+    [run],
+  );
+
   const remove = useLatestCallback(
     (target: CallTarget, id: string) => {
       update(target, (s) => ({
@@ -525,6 +548,7 @@ export function useCallMessageQueues(
       remove,
       reorder,
       togglePause,
+      holdForEditor,
       clearReturned,
       forgetRun,
     }),
@@ -537,6 +561,7 @@ export function useCallMessageQueues(
       remove,
       reorder,
       togglePause,
+      holdForEditor,
       clearReturned,
       forgetRun,
     ],

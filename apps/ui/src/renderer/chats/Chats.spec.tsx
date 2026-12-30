@@ -19680,6 +19680,79 @@ describe('Chats queued messages', () => {
     });
   });
 
+  describe('while the editor of a queued message is open', () => {
+    const editorOf = (container: HTMLElement): HTMLTextAreaElement =>
+      container.querySelector<HTMLTextAreaElement>(
+        '[data-slot="queued-rows"] textarea',
+      )!;
+    const rewrite = async (
+      container: HTMLElement,
+      text: string,
+    ): Promise<void> => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(editorOf(container), text);
+        editorOf(container).dispatchEvent(
+          new Event('input', { bubbles: true }),
+        );
+      });
+    };
+    const pressInEditor = async (
+      container: HTMLElement,
+      label: string,
+    ): Promise<void> => {
+      await act(async () => {
+        [
+          ...container.querySelectorAll<HTMLButtonElement>(
+            '[data-slot="queued-rows"] button',
+          ),
+        ]
+          .find((button) => button.textContent === label)!
+          .click();
+      });
+    };
+    const sentTexts = (): string[] =>
+      api.sendChatMessage.mock.calls.map(
+        ([sent]) =>
+          (sent as { sendMessageDto: { text: string } }).sendMessageDto.text,
+      );
+    const editFirstOfTwo = async () => {
+      api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'sent'));
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await type(container, 'first');
+      await clickButton(container, 'Queue');
+      await type(container, 'second');
+      await clickButton(container, 'Queue');
+      await clickButton(container, 'Edit queued message 1');
+      await rewrite(container, 'first, reworded');
+      await act(async () => {
+        emitItem(terminal(5));
+      });
+      return container;
+    };
+
+    it('keeps the words being typed when the turn ends, and sends them once saved', async () => {
+      const container = await editFirstOfTwo();
+
+      expect(sentTexts()).toEqual([]);
+      expect(editorOf(container).value).toBe('first, reworded');
+
+      await pressInEditor(container, 'Save');
+      expect(sentTexts()).toEqual(['first, reworded']);
+    });
+
+    it('sends the message as it was once the edit is cancelled after the turn ended', async () => {
+      const container = await editFirstOfTwo();
+
+      await pressInEditor(container, 'Cancel');
+      expect(sentTexts()).toEqual(['first']);
+    });
+  });
+
   it('“send now” pushes a queued message into the turn already running', async () => {
     // The opt-in half of the hold: mid-turn delivery is still available, but
     // it is now a deliberate click rather than what every Enter did.
@@ -30077,6 +30150,103 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     expect(container.textContent).toContain('the right one');
   });
 
+  describe('an answer changed after its first version arrived and its reply was lost', () => {
+    const verdictOf = (answer: string, id = 'q-7'): ChatItem => ({
+      ...question(id),
+      id: 'r1-verdict',
+      seq: 2,
+      kind: 'approval_verdict',
+      payload: { id, allow: true, answer },
+    });
+    const field = (container: HTMLElement): HTMLTextAreaElement =>
+      container.querySelector<HTMLTextAreaElement>(
+        '[data-slot="pinned-request"] textarea',
+      )!;
+    const change = async (container: HTMLElement): Promise<void> => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field(container), 'no, the right one');
+        field(container).dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    const loseThenChange = async (
+      asked = ownQuestion('q-7', 'Which side, now?'),
+    ) => {
+      api.answerWithImages.mockRejectedValue(lost());
+      api.sendChatMessage.mockResolvedValue(msg(4, 'user', 'sent'));
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), asked]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await typeAnswer(container);
+      await pressSendAnswer(container);
+      await change(container);
+      return { container, emitItem };
+    };
+
+    it('stays on the card once the thread shows the first one, and goes out as a message on a press alone', async () => {
+      const { container, emitItem } = await loseThenChange();
+
+      await act(async () => {
+        emitItem(verdictOf('the left one'));
+      });
+
+      expect(dockText(container)).toContain('no, the right one');
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+      await act(async () => {
+        emitItem(terminal(3));
+      });
+      await act(async () => {
+        sendAsMessage(container)!.click();
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(
+        api.sendChatMessage.mock.calls[0]![0].sendMessageDto.text,
+      ).toContain('no, the right one');
+      expect(dockText(container)).toBe('');
+    });
+
+    it('stays on the card when the changed one was pressed too and refused', async () => {
+      const { container, emitItem } = await loseThenChange();
+      api.answerWithImages.mockRejectedValue(QUESTION_CLOSED);
+      await pressSendAnswer(container);
+
+      await act(async () => {
+        emitItem(verdictOf('the left one'));
+      });
+
+      expect(dockText(container)).toContain('no, the right one');
+      expect(sendAsMessage(container)).toBeDefined();
+    });
+
+    it('stays on the card a manager relays from another thread', async () => {
+      const { container, emitItem } = await loseThenChange(
+        relayedQuestion([], 'thread-changed'),
+      );
+
+      await act(async () => {
+        emitItem(verdictOf('the left one', 'thread_question#1'));
+      });
+
+      expect(dockText(container)).toContain('no, the right one');
+      expect(sendAsMessage(container)).toBeDefined();
+    });
+
+    it('is gone when it is the one the thread took', async () => {
+      const { container, emitItem } = await loseThenChange();
+      await pressSendAnswer(container);
+
+      await act(async () => {
+        emitItem(verdictOf('no, the right one'));
+      });
+
+      expect(dockText(container)).toBe('');
+      expect(sendAsMessage(container)).toBeUndefined();
+    });
+  });
+
   it('stores no secret answer and offers no message for a refused one', async () => {
     api.answerWithImages.mockRejectedValue(QUESTION_CLOSED);
     const questions = [{ question: 'Your token?', options: [], secret: true }];
@@ -36058,6 +36228,27 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
       land(msg(10, 'user', 'first thought'));
     });
     expect(staged(container)).toHaveLength(1);
+  });
+
+  it('leaves only the words added WHILE a follow-up was sending, so a next message typed ahead never repeats the sent one', async () => {
+    let land!: (item: ChatItem) => void;
+    api.sendChatMessage.mockImplementationOnce(
+      () =>
+        new Promise<ChatItem>((resolve) => {
+          land = resolve;
+        }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await type(container, 'fix the login page');
+    await clickButton(container, 'Send');
+    await type(container, 'fix the login page and its tests');
+    await act(async () => {
+      land(msg(10, 'user', 'fix the login page'));
+    });
+    expect(composerText(container)).toBe('and its tests');
   });
 
   it('keeps a follow-up that FAILS after a thread switch in its own thread — nothing of it in the other', async () => {

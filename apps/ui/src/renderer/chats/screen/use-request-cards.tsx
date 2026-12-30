@@ -13,6 +13,7 @@ import {
 } from '../history-anchors';
 import { useKeptUnchanged } from '../keep-unchanged';
 import { liveTextKey } from '../live-text';
+import { holdsChangedAnswer, settleQuestionDraft } from '../question-draft';
 import { rowsShownOnCards } from '../rows-shown-on-cards';
 import { standsAfterHandBack } from '../script-payload';
 import { startFailuresOf } from '../start-failures';
@@ -23,6 +24,7 @@ import {
   threadDoneDismissalsOf,
   ThreadFinishKeysContext,
 } from '../thread-done-context';
+import { threadQuestionRelayOfRow } from '../thread-question-card';
 import {
   cardBackedRequestIds,
   collectVerdicts,
@@ -50,6 +52,9 @@ import type { ThreadLoadersPart } from './use-thread-loaders';
 import type { ThreadSearchPart } from './use-thread-search';
 
 const NO_CLOSED_REQUESTS: ReadonlySet<string> = new Set();
+
+const ANSWERED_BEFORE_CHANGE =
+  'This question was already answered, so your changed answer was not sent. Send it as a message if you still want it read.';
 
 /** Which requests wait on the user, and the card each is drawn as. */
 export function useRequestCards({
@@ -210,7 +215,11 @@ export function useRequestCards({
       closedOnDaemon,
     ],
   );
-  /** An answer the thread has since recorded a verdict for holds nothing to keep, nor does a yes or a no its turn did not wait for. */
+  /**
+   * An answer the thread has since recorded a verdict for holds nothing to keep,
+   * unless the user changed it after a press whose reply was lost: that one is
+   * closed. Nor does a yes or a no its turn did not wait for.
+   */
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
       const id =
@@ -221,8 +230,37 @@ export function useRequestCards({
         return undefined;
       }
       const unsent = questionAnswers.unsent.get(requestKeyOf(item.runId, id));
+      const verdict = verdicts.get(id);
+      if (unsent?.worded && verdict !== undefined) {
+        const relay = threadQuestionRelayOfRow(item.payload);
+        const asked =
+          relay === null
+            ? { runId: item.runId, requestId: id }
+            : {
+                runId: relay.threadRunId,
+                requestId: relay.threadRequestId ?? id,
+              };
+        if (holdsChangedAnswer(asked.runId, asked.requestId, verdict.answer)) {
+          const { refusal } = unsent;
+          return refusal === null
+            ? unsent
+            : {
+                ...unsent,
+                refusal: {
+                  reason: refusal.closed
+                    ? refusal.reason
+                    : ANSWERED_BEFORE_CHANGE,
+                  closed: true,
+                  forget: () => {
+                    settleQuestionDraft(asked.runId, asked.requestId);
+                    refusal.forget();
+                  },
+                },
+              };
+        }
+      }
       const ended =
-        (unsent?.pictures === 0 && verdicts.has(id)) ||
+        (unsent?.pictures === 0 && verdict !== undefined) ||
         (unsent?.worded === false && unanswerableIds.has(id));
       return ended ? undefined : unsent;
     },

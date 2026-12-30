@@ -396,11 +396,9 @@ export function QueuedStrip({
                 <span className="flex items-center gap-1.5">
                   <Clock aria-hidden="true" className="size-3 shrink-0" />
                   Editing message {position} —{' '}
-                  {rowWaits
+                  {paused || !goesByItself(message)
                     ? 'it waits for you to send it'
-                    : awaitsAnswer
-                      ? 'it goes out after you answer the question'
-                      : 'it goes out when this turn ends'}
+                    : 'it waits while you edit'}
                 </span>
                 <div ref={editorRef} className="flex flex-col gap-2">
                   <FieldDictationNotice view={voice} />

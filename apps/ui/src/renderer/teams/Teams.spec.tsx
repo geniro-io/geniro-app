@@ -5762,7 +5762,7 @@ describe('Teams — Improvements', () => {
   const rowValue = (): string =>
     container
       .querySelector('[data-section-row="improvements"]')!
-      .textContent!.replace('Improvements', '');
+      .textContent.replace('Improvements', '');
 
   it('counts waiting suggestions on the team’s page from the light read alone, and says nothing at none', async () => {
     await openBuilder();

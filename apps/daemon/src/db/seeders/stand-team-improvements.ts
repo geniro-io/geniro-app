@@ -15,8 +15,8 @@ import {
   insertRows,
   type Rows,
   type SeededWorker,
-  type TeamHistorySeed,
   teamHistoryRows,
+  type TeamHistorySeed,
 } from './stand-team-results';
 import {
   fixtureId,
@@ -76,7 +76,10 @@ const ANALYSES: readonly SeededAnalysis[] = [
     daysAgo: 28,
     hour: 11,
     suggestions: [
-      { id: 'W-1', title: 'Open the changed screen before asking for a review' },
+      {
+        id: 'W-1',
+        title: 'Open the changed screen before asking for a review',
+      },
       { id: 'W-2', title: 'Shorter build notes' },
       { id: 'X-1', title: 'Say in the README how to run one test' },
       { id: 'X-2', title: 'Add a script that seeds the test database' },
@@ -332,7 +335,10 @@ function specialPullRequests(rows: Rows, slug: string, now: number): void {
       durationMs: 600_000,
       numTurns: 1,
     });
-    for (const [index, { pr, after, acceptance, rounds }] of outcomes.entries()) {
+    for (const [
+      index,
+      { pr, after, acceptance, rounds },
+    ] of outcomes.entries()) {
       add(rows, UsageActivity, {
         ...inTeam,
         kind: 'run_outcome',

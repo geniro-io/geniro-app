@@ -232,6 +232,7 @@ const queueIdle = (): void => {
     running: 0,
     waiting: 0,
     eligible: [],
+    queued: [],
     blocked: [],
     working: [],
   });

@@ -4,6 +4,7 @@ import type { MachineFiles } from '../../shared/machines';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 
 /** Asks once for a project whether its settings files go to the user's machines. False when the user put the start off instead of answering. */
 type AskMachineFiles = (
@@ -24,6 +25,14 @@ export function useMachineFilesQuestion(): AskMachineFiles {
 
 const LISTED = 6;
 
+/** Whether the project `folder` is in was answered for before: such files go, or stay, by that answer. */
+async function answeredBefore(folder: string): Promise<boolean> {
+  const { machineFiles } = await window.geniro.getSettings();
+  return Object.keys(machineFiles).some(
+    (project) => folder === project || folder.startsWith(`${project}/`),
+  );
+}
+
 export function MachineFilesQuestionProvider({
   children,
 }: {
@@ -37,12 +46,27 @@ export function MachineFilesQuestionProvider({
       })
     | null
   >(null);
+  const [unchecked, setUnchecked] = useState<{
+    settle: (goesOn: boolean) => void;
+  } | null>(null);
   const [answering, setAnswering] = useState<'take' | 'leave' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const ask = useLatestCallback<AskMachineFiles>(async (folder, machine) => {
     // What cannot be read is not asked about: the start says by itself what is wrong.
-    const found = await window.geniro.getMachineFiles(folder).catch(() => null);
+    const found = await window.geniro
+      .getMachineFiles(folder)
+      .catch((error: unknown) =>
+        error instanceof RemoteChannelDeniedError ? 'refused' : null,
+      );
+    if (found === 'refused') {
+      if (await answeredBefore(folder).catch(() => false)) {
+        return true;
+      }
+      return new Promise<boolean>((settle) => {
+        setUnchecked({ settle });
+      });
+    }
     if (found === null || found.allowed !== null || found.files.length === 0) {
       return true;
     }
@@ -71,6 +95,11 @@ export function MachineFilesQuestionProvider({
     } finally {
       setAnswering(null);
     }
+  };
+
+  const closeUnchecked = (goesOn: boolean): void => {
+    setUnchecked(null);
+    unchecked?.settle(goesOn);
   };
 
   const more = (asked?.files.length ?? 0) - LISTED;
@@ -113,6 +142,26 @@ export function MachineFilesQuestionProvider({
           and every other server you add, and for such files you make later.
           Change it in{' '}
           <span className="whitespace-nowrap">Settings → Machines</span>.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={unchecked !== null}
+        phoneSheet
+        title="Start without settings files?"
+        confirmLabel="Start without them"
+        confirmVariant="default"
+        busyLabel="Starting…"
+        onCancel={() => closeUnchecked(false)}
+        onConfirm={() => closeUnchecked(true)}>
+        <p className="m-0">
+          No chat was started in this folder yet, so Geniro can’t check it from
+          this device for settings files such as{' '}
+          <span className="font-mono">.env</span>. If there are any, the agent
+          starts without them.
+        </p>
+        <p className="m-0 mt-[8px]">
+          To take them along, start this chat on your Mac. From the next chat
+          here on, this device asks too.
         </p>
       </ConfirmDialog>
     </MachineFilesQuestionContext.Provider>

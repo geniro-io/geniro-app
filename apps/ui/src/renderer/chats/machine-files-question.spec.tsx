@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import {
   MachineFilesQuestionProvider,
   useMachineFilesQuestion,
@@ -12,6 +13,7 @@ const openRoot = mountRoots();
 const before = window.geniro;
 const getMachineFiles = vi.fn();
 const allowMachineFiles = vi.fn(async () => undefined);
+const getSettings = vi.fn();
 const started = vi.fn();
 
 beforeEach(() => {
@@ -19,6 +21,7 @@ beforeEach(() => {
   window.geniro = {
     getMachineFiles,
     allowMachineFiles,
+    getSettings,
   } as unknown as typeof window.geniro;
 });
 afterEach(() => {
@@ -112,4 +115,55 @@ it.each([
 
   expect(started).toHaveBeenCalledOnce();
   expect(allowMachineFiles).not.toHaveBeenCalled();
+});
+
+describe('in a folder this device may not look into', () => {
+  beforeEach(() => {
+    getMachineFiles.mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: 'geniro:getMachineFiles',
+        reason: 'reads a folder no thread works in',
+      }),
+    );
+    getSettings.mockResolvedValue({ machineFiles: { '/shelf/app': true } });
+  });
+
+  it.each([
+    ['Start without them', true],
+    ['Cancel', false],
+  ])(
+    'says that nothing was checked, and what to do, before the start (%s)',
+    async (name, goesOn) => {
+      await send();
+      expect(document.body.textContent).toContain(
+        'If there are any, the agent starts without them.',
+      );
+      expect(document.body.textContent).toContain(
+        'start this chat on your Mac',
+      );
+      expect(started).not.toHaveBeenCalled();
+
+      await answer(name);
+      expect(started).toHaveBeenCalledExactlyOnceWith(goesOn);
+      expect(allowMachineFiles).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['/shelf/apps', '/shelf'])(
+    'says nothing where the project %s was answered for before',
+    async (project) => {
+      getSettings.mockResolvedValue({ machineFiles: { [project]: true } });
+      await send();
+
+      expect(started).toHaveBeenCalledExactlyOnceWith(true);
+    },
+  );
+});
+
+it('starts as before when the folder could not be read for another reason', async () => {
+  getMachineFiles.mockRejectedValue(new Error('is not there any more'));
+  await send();
+
+  expect(started).toHaveBeenCalledExactlyOnceWith(true);
 });

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { Button } from '../components/ui/button';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import {
   MachineFilesQuestionProvider,
   useMachineFilesQuestion,
@@ -18,9 +19,23 @@ function Send(): React.JSX.Element {
   );
 }
 
-function FilesQuestion({ files }: { files: string[] }): React.JSX.Element {
+function FilesQuestion({
+  files,
+}: {
+  /** Null where this device may not look. */
+  files: string[] | null;
+}): React.JSX.Element {
   window.geniro = createPreloadStub({
-    getMachineFiles: () => Promise.resolve({ files, allowed: null }),
+    getMachineFiles: () =>
+      files === null
+        ? Promise.reject(
+            new RemoteChannelDeniedError({
+              code: 'REMOTE_CHANNEL_DENIED',
+              channel: 'geniro:getMachineFiles',
+              reason: 'reads a folder no thread works in',
+            }),
+          )
+        : Promise.resolve({ files, allowed: null }),
     allowMachineFiles: () => Promise.resolve(),
   });
   return (
@@ -38,6 +53,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+export const Unchecked: Story = { args: { files: null } };
 export const One: Story = { args: { files: ['.env'] } };
 export const Many: Story = {
   args: {

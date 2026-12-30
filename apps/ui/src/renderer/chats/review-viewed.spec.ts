@@ -28,21 +28,23 @@ it('forgets the marks of the thread reviewed longest ago once a device holds too
     { length: VIEWED_FILES_KEPT },
     (_, at) => `${viewedKeyOf(`file-${at}`)} hash${at}`,
   ).join('\n');
-  const threads = ['oldest', 'second', 'third', 'fourth'];
+  const threads = ['oldest', 'second', 'third', 'fourth', 'fifth'];
   for (const id of threads) {
     localStorage.setItem(`geniro.reviewViewed.${id}`, lines);
   }
   localStorage.setItem('geniro.reviewViewedThreads', threads.join('\n'));
 
-  act(() => open('new').set(viewedKeyOf('a.ts'), 'h1'));
+  const marks = open('new');
+  act(() => marks.set(viewedKeyOf('a.ts'), 'h1'));
 
   expect(open('oldest').get(viewedKeyOf('file-1'))).toBeUndefined();
-  expect(open('fourth').get(viewedKeyOf('file-1'))).toBe('hash1');
+  expect(open('fifth').get(viewedKeyOf('file-1'))).toBe('hash1');
   expect(open('new').get(viewedKeyOf('a.ts'))).toBe('h1');
 });
 
 it('is gone with its thread', () => {
-  act(() => open('run').set(viewedKeyOf('a.ts'), 'h1'));
+  const marks = open('run');
+  act(() => marks.set(viewedKeyOf('a.ts'), 'h1'));
   act(() => forgetThread('run'));
 
   expect(open('run').get(viewedKeyOf('a.ts'))).toBeUndefined();

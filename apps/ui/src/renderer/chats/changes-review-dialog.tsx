@@ -2444,7 +2444,7 @@ function FinishReview({
           </Button>
         )}
         <Button type="button" busy={checking} onClick={send}>
-          {unchecked === 0 ? 'Send review' : 'Check again'}
+          {unchecked === 0 ? <>Send review</> : 'Check again'}
         </Button>
       </div>
     </section>

@@ -254,7 +254,7 @@ describe('readSettings', () => {
     expect(readSettings().commitAttribution).toEqual({
       mode: 'coauthor',
       nameTemplate: '{name} ({team})',
-      addressTemplate: '{member}.{team}@agents.geniro.invalid',
+      addressTemplate: '{member}.{team}@agents.geniro.io',
       agentTrailer: false,
     });
 

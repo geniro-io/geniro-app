@@ -129,7 +129,7 @@ const mocks = vi.hoisted(() => {
     commitAttribution: {
       mode: 'coauthor',
       nameTemplate: '{name} ({team})',
-      addressTemplate: '{member}.{team}@agents.geniro.invalid',
+      addressTemplate: '{member}.{team}@agents.geniro.io',
       agentTrailer: false,
     },
     resourceAlerts: {

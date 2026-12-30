@@ -4,7 +4,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name} ({team})",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -17,14 +17,14 @@
     },
     "identity": {
       "name": "Tony Stark · Senior Engineer (Dev Team)",
-      "address": "engineer.dev-team@agents.geniro.invalid",
+      "address": "engineer.dev-team@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>"
+        "Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.io>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.io>"
     }
   },
   {
@@ -32,7 +32,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name} ({team})",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -43,14 +43,14 @@
     },
     "identity": {
       "name": "Doctor Strange · Researcher (Platform Reliability Guild)",
-      "address": "researcher.platform-reliability-guild@agents.geniro.invalid",
+      "address": "researcher.platform-reliability-guild@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Doctor Strange · R... <researcher.platform-reliability-guild@agents.geniro.invalid>"
+        "Co-authored-by: Doctor Strange · Resear... <researcher.platform-reliability-guild@agents.geniro.io>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Doctor Strange · R... <researcher.platform-reliability-guild@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Doctor Strange · Resear... <researcher.platform-reliability-guild@agents.geniro.io>"
     }
   },
   {
@@ -58,7 +58,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name} ({team})",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -69,14 +69,14 @@
     },
     "identity": {
       "name": "Thanos the Mad Titan, Bringer of Balance and Independent Quality Assurance Lead (Dev Team)",
-      "address": "qa.dev-team@agents.geniro.invalid",
+      "address": "qa.dev-team@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and... <qa.dev-team@agents.geniro.invalid>"
+        "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and Indep... <qa.dev-team@agents.geniro.io>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and... <qa.dev-team@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and Indep... <qa.dev-team@agents.geniro.io>"
     }
   },
   {
@@ -84,7 +84,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name} ({team})",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": true
     },
     "facts": {
@@ -97,15 +97,15 @@
     },
     "identity": {
       "name": "Peter Spidey Parker 🕷️ (Dev Team)",
-      "address": "peter-parker.dev-team@agents.geniro.invalid",
+      "address": "peter-parker.dev-team@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Peter Spidey Parker 🕷️ (Dev Team) <peter-parker.dev-team@agents.geniro.invalid>",
+        "Co-authored-by: Peter Spidey Parker 🕷️ (Dev Team) <peter-parker.dev-team@agents.geniro.io>",
         "Geniro-Agent: codex"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Peter Spidey Parker 🕷️ (Dev Team) <peter-parker.dev-team@agents.geniro.invalid>\nGeniro-Agent: codex"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Peter Spidey Parker 🕷️ (Dev Team) <peter-parker.dev-team@agents.geniro.io>\nGeniro-Agent: codex"
     }
   },
   {
@@ -113,7 +113,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name}",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -140,7 +140,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name}",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -152,14 +152,14 @@
     },
     "identity": {
       "name": "Tony Stark",
-      "address": "engineer.dev-team@agents.geniro.invalid",
+      "address": "engineer.dev-team@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.invalid>"
+        "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.io>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.io>"
     }
   },
   {
@@ -178,14 +178,14 @@
     },
     "identity": {
       "name": "Tony Stark",
-      "address": "engineer.dev-team@agents.geniro.invalid",
+      "address": "engineer.dev-team@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.invalid>"
+        "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.io>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.io>"
     }
   },
   {
@@ -193,7 +193,7 @@
     "settings": {
       "mode": "author",
       "nameTemplate": "{name} ({team})",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -206,13 +206,13 @@
     },
     "identity": {
       "name": "Tony Stark · Senior Engineer (Dev Team)",
-      "address": "engineer.dev-team@agents.geniro.invalid",
+      "address": "engineer.dev-team@agents.geniro.io",
       "trailers": [],
       "authorName": "Tony Stark · Senior Engineer (Dev Team)"
     },
     "env": {
       "GIT_AUTHOR_NAME": "Tony Stark · Senior Engineer (Dev Team)",
-      "GIT_AUTHOR_EMAIL": "engineer.dev-team@agents.geniro.invalid"
+      "GIT_AUTHOR_EMAIL": "engineer.dev-team@agents.geniro.io"
     }
   },
   {
@@ -234,9 +234,7 @@
     "identity": {
       "name": "Peter Parker · claude",
       "address": "middle.dev-team@example.org",
-      "trailers": [
-        "Geniro-Agent: claude · Sonnet 5.5"
-      ],
+      "trailers": ["Geniro-Agent: claude · Sonnet 5.5"],
       "authorName": "Peter Parker · claude"
     },
     "env": {
@@ -250,7 +248,7 @@
     "settings": {
       "mode": "off",
       "nameTemplate": "{name} ({team})",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": true
     },
     "facts": {
@@ -268,7 +266,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name} ({team})",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -279,14 +277,14 @@
     },
     "identity": {
       "name": "Ревьюер (Команда)",
-      "address": "mtyiydr.komanda@agents.geniro.invalid",
+      "address": "mtyiydr.komanda@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Ревьюер (Команда) <mtyiydr.komanda@agents.geniro.invalid>"
+        "Co-authored-by: Ревьюер (Команда) <mtyiydr.komanda@agents.geniro.io>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Ревьюер (Команда) <mtyiydr.komanda@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Ревьюер (Команда) <mtyiydr.komanda@agents.geniro.io>"
     }
   },
   {
@@ -294,7 +292,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name}",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -305,14 +303,14 @@
     },
     "identity": {
       "name": "Long",
-      "address": "a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.invalid",
+      "address": "a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Long <a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.invalid>"
+        "Co-authored-by: Long <a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.io>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Long <a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Long <a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.io>"
     }
   },
   {
@@ -320,7 +318,7 @@
     "settings": {
       "mode": "coauthor",
       "nameTemplate": "{name} ({team})",
-      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "addressTemplate": "{member}.{team}@agents.geniro.io",
       "agentTrailer": false
     },
     "facts": {
@@ -333,14 +331,14 @@
     },
     "identity": {
       "name": "Наташа Романова · Старший инженер по качеству и надёжности (Команда разработки)",
-      "address": "reviewer.dev-team@agents.geniro.invalid",
+      "address": "reviewer.dev-team@agents.geniro.io",
       "trailers": [
-        "Co-authored-by: Наташа Романова · Ста... <reviewer.dev-team@agents.geniro.invalid>"
+        "Co-authored-by: Наташа Романова · Старш... <reviewer.dev-team@agents.geniro.io>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Наташа Романова · Ста... <reviewer.dev-team@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Наташа Романова · Старш... <reviewer.dev-team@agents.geniro.io>"
     }
   }
 ]

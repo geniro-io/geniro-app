@@ -108,7 +108,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - `pairing.ts` compares in constant time; `device-registry.ts` stores only a token hash (0600). Revoking a device, or stopping the gateway, destroys its upgraded sockets and event streams.
 - `remote-routes.ts` answers through the same `ipc-registry.ts` table as IPC. `on*` channels are no-ops remotely except `onSettingsChanged`, `onDaemonStarting`, `onMachinesChanged` and `onKeptWorktreesChanged`, the last three heard on the gateway's event stream.
 - The page is `no-store`, `/assets/*` are immutable. `serveStatic` answers a missing file 404; only a navigation falls back to `index.html`. Bodies go out through `stream.pipeline`, never `pipe`.
-- Tunnel: the client is spawned with only `PATH` and `HOME`; the Host mask is derived from the URL it printed. An address is `open` only once `tunnel-public-probe.ts` saw it answer, or shown `unchecked` with a warning. An expired tunnel ends as `error` and its client is ended with it, judged on the wall clock with two agreeing readings. Every address is masked in the log.
+- Tunnel: the client is spawned with only `PATH` and `HOME`; the Host mask is derived from the URL it printed. An address is `open` only once `tunnel-public-probe.ts` saw it answer, or shown `unchecked` with a warning; every client started for one press shares a `TunnelStart`, and only a client still in `clients` may change the state. An expired tunnel ends as `error` and its client is ended with it, judged on the wall clock with two agreeing readings. Every address is masked in the log.
 
 ## Machines
 

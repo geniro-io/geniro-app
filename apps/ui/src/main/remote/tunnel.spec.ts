@@ -1093,8 +1093,9 @@ describe('RemoteTunnel', () => {
 
       const state = await h.started;
       expect(state.status).toBe('error');
-      expect(state.error).toContain('429 Too Many Requests');
-      expect(state.error).toContain('is too old');
+      expect(state.error).toBe(
+        'cloudflared could not start: 429 Too Many Requests\nngrok could not start: authentication failed: Your ngrok-agent version "3.22.1" is too old.',
+      );
       expect(h.tunnel.allowedHosts()).toEqual([]);
     });
 

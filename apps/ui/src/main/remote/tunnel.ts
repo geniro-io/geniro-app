@@ -800,7 +800,7 @@ export class RemoteTunnel {
     start.finish(
       failed(
         start.first.id,
-        [start.firstError, start.backup?.error].filter(Boolean).join(' '),
+        [start.firstError, start.backup?.error].filter(Boolean).join('\n'),
       ),
     );
   }

@@ -378,7 +378,7 @@ function TunnelPanel({
         </SettingsPanelRow>
         {failure === null ? null : (
           <SettingsPanelRow layout="block">
-            <ErrorText className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere max-sm:text-[13px]">
+            <ErrorText className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere whitespace-pre-line max-sm:text-[13px]">
               {failure}
             </ErrorText>
           </SettingsPanelRow>

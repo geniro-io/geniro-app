@@ -12,9 +12,11 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { playModel, until, withStands } from './own-stands.mjs';
+import { playDownloads, publishAs } from './played-release.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -163,16 +165,7 @@ async function scenario([{ address, there }]) {
   assert.equal(kept.pairings, 1);
 
   step('a turn starts there, in the middle of a command the Mac goes away');
-  const chat = await mac.call('/v1/chats', {
-    agentKind: 'claude',
-    cwd: '/home/geniro/work',
-    approval: 'auto',
-  });
-  await mac.call(`/v1/chats/${chat.id}/messages`, { text: ASKED });
-  await until(
-    'the command to begin',
-    async () => (await there('cat ~/began 2>/dev/null || true')) === 'ran',
-  );
+  const chat = await beginTurn(there);
   mac.service.stop();
 
   step('the service is restarted under the turn');
@@ -192,8 +185,70 @@ async function scenario([{ address, there }]) {
   assert.equal(kept.machines[0].geniroId, geniroId);
 
   step('the turn is finished, with nothing said or done twice');
+  await finishedOnce(there, chat);
+
+  const asRoot = (script, input) =>
+    there(`sudo bash -c '${script.replaceAll("'", `'\\''`)}'`, input);
+  const update = async (version, ...options) =>
+    JSON.parse(
+      await there(`geniro update ${version} --json ${options.join(' ')}`),
+    );
+  const versionThere = async () =>
+    JSON.parse(await there("geniro status --json 2>/dev/null || echo '{}'"))
+      .identity?.version;
+  await playDownloads(asRoot);
+
+  step('an update waits for the turn that began while it was on its way');
+  await publishAs(asRoot, archive, '9.9.8');
+  await asRoot('touch /srv/release/hold');
+  assert.equal((await update('9.9.8')).state, 'running');
+  const second = await beginTurn(there);
+  await asRoot('rm /srv/release/hold');
+  await until('the new version to be unpacked and to wait', async () =>
+    (await there('ls /opt/geniro')).includes('9.9.8-'),
+  );
+  await sleep(10_000);
+  assert.notEqual(await versionThere(), '9.9.8', 'the turn was cut off');
+  assert.equal(await there('cat ~/began'), 'ran');
+  await there('touch ~/go');
+  await until(
+    'the new version to answer',
+    async () => (await versionThere()) === '9.9.8',
+  );
+  await finishedOnce(there, second);
+
+  step('one the Mac cannot do without cuts a turn off, and it goes on');
+  await publishAs(asRoot, archive, '9.9.9');
+  const third = await beginTurn(there);
+  assert.equal((await update('9.9.9')).state, 'busy');
+  assert.equal((await update('9.9.9', '--at-once')).state, 'running');
+  await until(
+    'the new version to answer',
+    async () => (await versionThere()) === '9.9.9',
+  );
+  await there('touch ~/go');
+  await finishedOnce(there, third);
+}
+
+/** A chat in the middle of the command its message asks for. */
+async function beginTurn(there) {
+  await there('rm -f ~/began ~/go');
+  const chat = await mac.call('/v1/chats', {
+    agentKind: 'claude',
+    cwd: '/home/geniro/work',
+    approval: 'auto',
+  });
+  await mac.call(`/v1/chats/${chat.id}/messages`, { text: ASKED });
+  await until(
+    'the command to begin',
+    async () => (await there('cat ~/began 2>/dev/null || true')) === 'ran',
+  );
+  return chat;
+}
+
+async function finishedOnce(there, chat) {
   await until('the turn to end', async () =>
-    (await mac.call('/v1/chats')).some(
+    (await mac.call('/v1/chats').catch(() => [])).some(
       (row) => row.id === chat.id && row.status === 'completed',
     ),
   );

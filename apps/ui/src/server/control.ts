@@ -31,7 +31,7 @@ export interface ServerControl {
   code: () => { code: string; expiresAt: string | null };
   /** The CLI that carries a chat on, with the sign-in it needs: for whoever may open this socket. */
   launch: (chat: AskedConversation) => Promise<ConversationLaunch>;
-  updates: Pick<ServerUpdates, 'follow'>;
+  updates: Pick<ServerUpdates, 'follow' | 'giveWay'>;
   /** A session for the app that asked over SSH. */
   pair: (label: string, asked: AskedAccess) => MachinePairing;
   keys: Pick<AccessKeysService, 'state' | 'create' | 'revoke'>;
@@ -81,6 +81,7 @@ const ROUTES: Record<string, ControlRoute> = {
       atOnce: asked.has('at-once'),
       again: asked.has('again'),
     }),
+  'POST /give-way': (control) => control.updates.giveWay(),
   'POST /connect': (control, asked) =>
     control.joining.connect(
       asked.get('session') ?? '',

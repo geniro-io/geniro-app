@@ -15,16 +15,23 @@ const ENDED_AFTER_MS = 25 * 60_000;
 /** TWIN: `say` in `scripts/server/update.sh`. */
 const lastSchema = z.object({
   version: z.string(),
-  state: z.enum(['running', 'done', 'failed']),
+  state: z.enum(['running', 'busy', 'done', 'failed']),
   problem: z.string(),
   at: z.iso.datetime(),
 });
+
+/** `busy`: an agent works here, ask again soon. */
+export interface GivenWay {
+  state: 'busy' | 'gone';
+}
 
 export interface ServerUpdatesDeps {
   version: string;
   /** Where the root service that updates Geniro is asked and answers. */
   dir: string;
   isBusy: () => Promise<boolean>;
+  /** Starts no turn from here on: this service is about to be restarted. */
+  leave: () => Promise<void>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -37,6 +44,8 @@ export interface ServerUpdatesDeps {
 export class ServerUpdates {
   private readonly now: () => number;
   private readonly wait: (ms: number) => Promise<void>;
+  /** The Mac cannot work with this version, so an agent at work holds nothing up. */
+  private isAtOnce = false;
 
   constructor(private readonly deps: ServerUpdatesDeps) {
     this.now = deps.now ?? Date.now;
@@ -48,7 +57,7 @@ export class ServerUpdates {
         }));
   }
 
-  /** `atOnce` cuts off an agent at work; `again` tries a version that failed before. */
+  /** `atOnce` cuts off an agent at work, who goes on after the restart; `again` tries a version that failed before. */
   async follow(
     wanted: string,
     { atOnce, again }: { atOnce: boolean; again: boolean },
@@ -59,6 +68,7 @@ export class ServerUpdates {
     if (!isNewerVersion(wanted, this.deps.version)) {
       return { state: 'current', problem: null };
     }
+    this.isAtOnce = atOnce;
     const last = this.last();
     if (
       last?.state === 'running' &&
@@ -66,7 +76,11 @@ export class ServerUpdates {
     ) {
       return { state: 'running', problem: null };
     }
-    if (last?.version === wanted && last.state !== 'done' && !again) {
+    if (
+      last?.version === wanted &&
+      ['running', 'failed'].includes(last.state) &&
+      !again
+    ) {
       return {
         state: 'failed',
         problem: last.problem || 'It was cut off before its end.',
@@ -78,6 +92,18 @@ export class ServerUpdates {
     return (await this.handOver(wanted))
       ? { state: 'running', problem: null }
       : { state: 'off', problem: null };
+  }
+
+  /**
+   * The new version is unpacked and asks for its turn. The judgement and the
+   * end of all work here are one step: nothing starts between it and the restart.
+   */
+  async giveWay(): Promise<GivenWay> {
+    if (!this.isAtOnce && (await this.deps.isBusy())) {
+      return { state: 'busy' };
+    }
+    await this.deps.leave();
+    return { state: 'gone' };
   }
 
   private last(): z.infer<typeof lastSchema> | null {

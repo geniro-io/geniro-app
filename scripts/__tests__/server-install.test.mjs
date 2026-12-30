@@ -52,6 +52,10 @@ esac`,
 const GENIRO = `[ "$(cat "$(dirname "$0")/../behaviour")" != dead ] || exit 1
 case "$1" in
   data-version) cat "$MACHINE/data" ;;
+  give-way)
+    left=$(cat "$MACHINE/turns" 2>/dev/null || echo 0)
+    [ "$left" = 0 ] || { echo $((left - 1)) > "$MACHINE/turns"; exit 75; }
+    echo "gave way $(cat "$(dirname "$0")/../VERSION")" >> "$MACHINE/starts" ;;
   connect)
     [ ! -e "$MACHINE/no-way-in" ] || { echo "sshd refuses keys" >&2; exit 1; }
     echo "geniro://line" ;;
@@ -104,14 +108,26 @@ function machine() {
     const archive = join(dir, `geniro-server-${version}`);
     mkdirSync(join(archive, 'bin'), { recursive: true });
     mkdirSync(join(archive, 'node', 'bin'), { recursive: true });
-    for (const file of ['install.sh', 'update.sh', 'geniro-update.service', 'geniro-update.path', 'server.env.example']) {
+    for (const file of [
+      'install.sh',
+      'update.sh',
+      'geniro-update.service',
+      'geniro-update.path',
+      'server.env.example',
+    ]) {
       cpSync(join(SERVER, file), join(archive, file));
     }
-    writeFileSync(join(archive, 'geniro.service'), `# unit of ${version}\nUser=@USER@\n`);
+    writeFileSync(
+      join(archive, 'geniro.service'),
+      `# unit of ${version}\nUser=@USER@\n`,
+    );
     writeFileSync(join(archive, 'VERSION'), version);
     writeFileSync(join(archive, 'ARCH'), 'x64');
     writeFileSync(join(archive, 'behaviour'), behaviour);
-    program(join(archive, 'node', 'bin', 'node'), `exec '${process.execPath}' "$@"`);
+    program(
+      join(archive, 'node', 'bin', 'node'),
+      `exec '${process.execPath}' "$@"`,
+    );
     program(join(archive, 'bin', 'geniro'), GENIRO);
     program(
       join(archive, 'install-release.sh'),
@@ -123,10 +139,13 @@ exec "$next/install.sh"`,
     return archive;
   };
   const install = (version, behaviour, { root = false } = {}) => {
-    const { status, stdout, stderr } = spawnSync(join(pack(version, behaviour), 'install.sh'), {
-      encoding: 'utf8',
-      env: env(root),
-    });
+    const { status, stdout, stderr } = spawnSync(
+      join(pack(version, behaviour), 'install.sh'),
+      {
+        encoding: 'utf8',
+        env: env(root),
+      },
+    );
     return { status, said: `${stdout}${stderr}` };
   };
   const state = join(dir, 'root/var/lib/geniro');
@@ -140,24 +159,35 @@ exec "$next/install.sh"`,
     return {
       status,
       said: stderr,
-      answer: existsSync(join(state, 'update.json')) ? JSON.parse(readFileSync(join(state, 'update.json'), 'utf8')) : null,
+      answer: existsSync(join(state, 'update.json'))
+        ? JSON.parse(readFileSync(join(state, 'update.json'), 'utf8'))
+        : null,
     };
   };
   const current = () =>
-    readFileSync(join(readlinkSync(join(target, 'current')), 'VERSION'), 'utf8');
+    readFileSync(
+      join(readlinkSync(join(target, 'current')), 'VERSION'),
+      'utf8',
+    );
   return {
     pack,
     install,
     update,
     isAsked: () => existsSync(join(state, 'ask/version')),
-    fetched: () => (existsSync(join(dir, 'fetched')) ? readFileSync(join(dir, 'fetched'), 'utf8').trim().split('\n') : []),
+    fetched: () =>
+      existsSync(join(dir, 'fetched'))
+        ? readFileSync(join(dir, 'fetched'), 'utf8').trim().split('\n')
+        : [],
     current,
     kept: () => readdirSync(target).filter((name) => /^\d/.test(name)).length,
     unit: () =>
       readFileSync(join(dir, 'root/etc/systemd/system/geniro.service'), 'utf8'),
     runs: () =>
       existsSync(join(dir, 'running'))
-        ? readFileSync(join(readFileSync(join(dir, 'running'), 'utf8').trim(), 'VERSION'), 'utf8')
+        ? readFileSync(
+            join(readFileSync(join(dir, 'running'), 'utf8').trim(), 'VERSION'),
+            'utf8',
+          )
         : null,
     read: (file) => readFileSync(join(dir, file), 'utf8'),
     /** Without `gh`, whatever the computer of this test has, and none to be had. */
@@ -165,21 +195,40 @@ exec "$next/install.sh"`,
       writeFileSync(join(dir, 'no-gh'), '');
       system = join(dir, 'system');
       mkdirSync(system);
-      for (const name of new Set(['/usr/bin', '/bin'].flatMap((folder) => readdirSync(folder)))) {
+      for (const name of new Set(
+        ['/usr/bin', '/bin'].flatMap((folder) => readdirSync(folder)),
+      )) {
         if (name !== 'gh') {
-          symlinkSync(existsSync(join('/usr/bin', name)) ? join('/usr/bin', name) : join('/bin', name), join(system, name));
+          symlinkSync(
+            existsSync(join('/usr/bin', name))
+              ? join('/usr/bin', name)
+              : join('/bin', name),
+            join(system, name),
+          );
         }
       }
     },
+    /** An agent works for the next `asks` times the service is asked to make way. */
+    work: (asks) => writeFileSync(join(dir, 'turns'), String(asks)),
     refuseKeys: () => writeFileSync(join(dir, 'no-way-in'), ''),
     /** An Ubuntu that stops the sandbox until a profile for it is loaded. */
     restrictSandbox: () => {
       const at = (path) => join(dir, 'root', path);
-      for (const folder of ['proc/sys/kernel', 'etc/apparmor.d', 'usr/share/apparmor/extra-profiles']) {
+      for (const folder of [
+        'proc/sys/kernel',
+        'etc/apparmor.d',
+        'usr/share/apparmor/extra-profiles',
+      ]) {
         mkdirSync(at(folder), { recursive: true });
       }
-      writeFileSync(at('proc/sys/kernel/apparmor_restrict_unprivileged_userns'), '1\n');
-      writeFileSync(at('usr/share/apparmor/extra-profiles/bwrap-userns-restrict'), 'profile bwrap {}\n');
+      writeFileSync(
+        at('proc/sys/kernel/apparmor_restrict_unprivileged_userns'),
+        '1\n',
+      );
+      writeFileSync(
+        at('usr/share/apparmor/extra-profiles/bwrap-userns-restrict'),
+        'profile bwrap {}\n',
+      );
     },
     refuseLoading: (refuses) =>
       refuses
@@ -269,7 +318,10 @@ describe('installing Geniro on a server', () => {
     assert.equal(status, 0, said);
     assert.match(box.unit(), /^User=geniro$/m);
     assert.equal(box.read('users'), 'ann\ngeniro\n');
-    assert.deepEqual([...new Set(box.read('ran-as').trim().split('\n'))], ['geniro']);
+    assert.deepEqual(
+      [...new Set(box.read('ran-as').trim().split('\n'))],
+      ['geniro'],
+    );
     assert.ok(box.read('home-of-geniro/.config/geniro/server.env'));
   });
 
@@ -296,7 +348,10 @@ describe('installing Geniro on a server', () => {
 
     assert.equal(again.status, 0, again.said);
     assert.doesNotMatch(again.said, /could not be allowed/);
-    assert.match(box.loaded().join(), /etc\/apparmor\.d\/bwrap-userns-restrict$/);
+    assert.match(
+      box.loaded().join(),
+      /etc\/apparmor\.d\/bwrap-userns-restrict$/,
+    );
   });
 
   it('offers updates from its Mac once, and leaves them off for whoever turned them off', () => {
@@ -304,7 +359,11 @@ describe('installing Geniro on a server', () => {
     box.install('1.0.0', 'healthy');
     box.install('2.0.0', 'healthy');
     assert.deepEqual(
-      box.read('enabled').trim().split('\n').filter((line) => line.includes('update')),
+      box
+        .read('enabled')
+        .trim()
+        .split('\n')
+        .filter((line) => line.includes('update')),
       ['enable --quiet --now geniro-update.path'],
     );
   });
@@ -340,6 +399,34 @@ describe('an update its Mac asked for', () => {
     assert.equal(box.isAsked(), false);
   });
 
+  it('restarts the service only once it made way, after the turn at work there', () => {
+    const box = updated();
+    box.pack('2.0.0', 'healthy');
+    box.work(1);
+    const { status, answer, said } = box.update('2.0.0');
+
+    assert.equal(status, 0, said);
+    assert.equal(answer.state, 'done');
+    assert.deepEqual(box.starts(), [
+      'restart 1.0.0',
+      'gave way 1.0.0',
+      'restart 2.0.0',
+    ]);
+  });
+
+  it('leaves the version that runs to an agent that works on and on, and says so', () => {
+    const box = updated();
+    box.pack('2.0.0', 'healthy');
+    box.work(100);
+    const { status, answer, said } = box.update('2.0.0');
+
+    assert.equal(status, 0, said);
+    assert.equal(answer.state, 'busy');
+    assert.equal(box.current(), '1.0.0');
+    assert.equal(box.kept(), 1);
+    assert.deepEqual(box.starts(), ['restart 1.0.0']);
+  });
+
   it('puts the version before back when the new one does not start, and says why', () => {
     const box = updated();
     box.pack('2.0.0', 'sick');
@@ -348,15 +435,30 @@ describe('an update its Mac asked for', () => {
     assert.equal(status, 1);
     assert.equal(box.runs(), '1.0.0');
     assert.equal(answer.state, 'failed');
-    assert.match(answer.problem, /^Geniro 2\.0\.0 did not start\..*The version before runs again\.$/);
+    assert.match(
+      answer.problem,
+      /^Geniro 2\.0\.0 did not start\..*The version before runs again\.$/,
+    );
   });
 
   it('says that the version is not published, in words a line of JSON can hold', () => {
     const { answer } = updated().update('2.0.0');
-    assert.deepEqual([answer.state, answer.problem], ['failed', 'no release v2.0.0 was found.']);
+    assert.deepEqual(
+      [answer.state, answer.problem],
+      ['failed', 'no release v2.0.0 was found.'],
+    );
   });
 
-  for (const asked of ['1.0.0', '0.9.9', '1.0.0-beta.2', '2.0.0; reboot', '2.0.0\n3.0.0', '../2.0.0', '2.0.0-rc.1', '']) {
+  for (const asked of [
+    '1.0.0',
+    '0.9.9',
+    '1.0.0-beta.2',
+    '2.0.0; reboot',
+    '2.0.0\n3.0.0',
+    '../2.0.0',
+    '2.0.0-rc.1',
+    '',
+  ]) {
     it(`takes nothing but a newer version from the user it runs as: ${JSON.stringify(asked)}`, () => {
       const box = updated();
       const { status, answer } = box.update(asked);

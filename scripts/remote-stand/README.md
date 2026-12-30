@@ -30,7 +30,7 @@ One command on a bare machine, one line on the Mac: `scripts/install.sh` through
 node scripts/remote-stand/flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
 ```
 
-It puts up a stand of its own and goes from the installer to a turn that outlives a restart: `install.sh` under systemd, the app's own code adding and opening the machine over `ssh`, a turn of the real Claude Code cut off by `systemctl restart` while the Mac is away, and the same session finding it finished, with no message and no command twice. It ends with `ok` or the step that failed, and takes the stand down (`--keep` leaves it). CI does not run it: run it after a change to `main/machines/`, `src/server/` or `scripts/server/`.
+It puts up a stand of its own and goes from the installer to a turn that outlives a restart: `install.sh` under systemd, the app's own code adding and opening the machine over `ssh`, a turn of the real Claude Code cut off by `systemctl restart` while the Mac is away, and the same session finding it finished, with no message and no command twice. Then two updates from a played release: one waits for a turn that began while it came in, one at once cuts a turn off, which goes on in the new version. It ends with `ok` or the step that failed, and takes the stand down (`--keep` leaves it). CI does not run it: run it after a change to `main/machines/`, `src/server/` or `scripts/server/`.
 
 ```bash
 node scripts/remote-stand/chat-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz

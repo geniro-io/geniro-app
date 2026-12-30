@@ -28,6 +28,7 @@ import { askControl, controlSocketPath } from './control';
 import { readDataVersion } from './data-version';
 import { serverDataDir, serverVersion } from './electron';
 import { MIGRATION_EXIT_CODE, serve } from './serve';
+import type { GivenWay } from './updates';
 
 /** The way in is tried before the line is given out: two sign-ins over SSH. */
 const CONNECT_TIMEOUT_MS = 90_000;
@@ -36,6 +37,8 @@ const MAX_HANDED_IN_CHARS = 2_000;
 const ERASE_TIMEOUT_MS = 45_000;
 /** The root service takes what it is asked, or is off. */
 const UPDATE_TIMEOUT_MS = 20_000;
+/** An agent works here. TWIN: `make_way` in `scripts/server/install.sh`. */
+const BUSY_EXIT_CODE = 75;
 /** As `geniro devices` and Geniro on the Mac write it. */
 const MAC_ID = /^(?:[0-9a-f]{16}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
@@ -129,6 +132,16 @@ async function main(argv: readonly string[]): Promise<void> {
     case 'update':
       await update(socket, words[0] ?? '', values);
       return;
+    case 'give-way': {
+      const { state } = (await askControl(
+        socket,
+        'POST',
+        '/give-way',
+        UPDATE_TIMEOUT_MS,
+      )) as GivenWay;
+      process.exitCode = state === 'busy' ? BUSY_EXIT_CODE : 0;
+      return;
+    }
     case 'continue':
       process.exitCode = await continueChat(socket, words[0] ?? '', values);
       return;

@@ -34,6 +34,7 @@ const control: ServerControl = {
       state: atOnce && !again ? 'running' : 'busy',
       problem: version,
     }),
+    giveWay: async () => ({ state: 'gone' }),
   },
   pair: (label) => ({
     geniroId: 'g-1',

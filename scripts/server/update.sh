@@ -39,12 +39,19 @@ say() {
 
 echo "Updating Geniro from $runs to $wanted"
 say running ""
-if said=$(GENIRO_VERSION="v$wanted" bash "$here/install-release.sh" 2>&1); then
-  printf '%s\n' "$said"
-  say done ""
-  exit 0
-fi
+code=0
+said=$(GENIRO_MAKE_WAY=yes GENIRO_VERSION="v$wanted" bash "$here/install-release.sh" 2>&1) || code=$?
 printf '%s\n' "$said" >&2
+case "$code" in
+  0)
+    say done ""
+    exit 0
+    ;;
+  75)
+    say busy ""
+    exit 0
+    ;;
+esac
 why=$(printf '%s\n' "$said" | tr -d '\r' | awk '/^error: |did not start|^Missing here|^It answers as/ { said = 1 } said { sub(/^error: /, ""); print }')
 say failed "${why:-What it said: sudo journalctl -u geniro-update -n 50}"
 exit 1

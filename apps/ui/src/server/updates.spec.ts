@@ -17,6 +17,7 @@ const BY_ITSELF = { atOnce: false, again: false };
 let dir: string;
 let now: number;
 let isBusy: boolean;
+let left: number;
 /** What the root service does the moment it is asked; null when it is off. */
 let root: (() => void) | null;
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   mkdirSync(join(dir, 'ask'));
   now = Date.parse('2026-12-30T10:00:00Z');
   isBusy = false;
+  left = 0;
   root = () => {
     const version = readFileSync(asked(), 'utf8');
     rmSync(asked());
@@ -49,6 +51,9 @@ const updates = () =>
     version: '1.0.0',
     dir,
     isBusy: async () => isBusy,
+    leave: async () => {
+      left += 1;
+    },
     now: () => now,
     wait: async (ms) => {
       now += ms;
@@ -74,6 +79,33 @@ it('waits for an agent at work, unless the Mac cannot go on without the update',
   expect(
     (await updates().follow('2.0.0', { atOnce: true, again: false })).state,
   ).toBe('running');
+});
+
+it('makes way for the new version only once the turn begun while it came in has ended', async () => {
+  const service = updates();
+  await service.follow('2.0.0', BY_ITSELF);
+  isBusy = true;
+  expect(await service.giveWay()).toEqual({ state: 'busy' });
+  expect(left).toBe(0);
+  isBusy = false;
+  expect(await service.giveWay()).toEqual({ state: 'gone' });
+  expect(left).toBe(1);
+});
+
+it('makes way over an agent at work where the Mac cannot go on without the update', async () => {
+  const service = updates();
+  isBusy = true;
+  await service.follow('2.0.0', { atOnce: true, again: false });
+  expect(await service.giveWay()).toEqual({ state: 'gone' });
+  expect(left).toBe(1);
+});
+
+it('asks again for a version that found an agent at work', async () => {
+  says('2.0.0', 'busy');
+  isBusy = true;
+  expect((await updates().follow('2.0.0', BY_ITSELF)).state).toBe('busy');
+  isBusy = false;
+  expect((await updates().follow('2.0.0', BY_ITSELF)).state).toBe('running');
 });
 
 it('tries a version that failed no second time by itself, a newer one or a press does', async () => {

@@ -184,6 +184,25 @@ undo() {
 }
 trap undo EXIT
 
+# The service itself says when no agent works, and starts none after that.
+make_way() {
+  tries=${GENIRO_INSTALL_TRIES:-300}
+  while [ "$tries" -gt 0 ]; do
+    code=0
+    as_user "$target/current/bin/geniro" give-way >/dev/null 2>&1 || code=$?
+    [ "$code" = 75 ] || return 0
+    tries=$((tries - 1))
+    sleep 1
+  done
+  return 1
+}
+if [ -n "${GENIRO_MAKE_WAY:-}" ] && [ -n "$previous" ] && ! make_way; then
+  confirmed=yes
+  as_root rm -rf "$next"
+  echo "An agent works here, so Geniro $version was not installed now." >&2
+  exit 75
+fi
+
 as_root ln -sfn "$next" "$target/current"
 as_root mkdir -p "$root/usr/local/bin" "$(dirname "$unit")"
 as_root ln -sfn "$target/current/bin/geniro" "$root/usr/local/bin/geniro"

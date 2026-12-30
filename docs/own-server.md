@@ -189,11 +189,11 @@ A new Codex chat says so above the message field while the sandbox does not star
 
 ## Update
 
-The server follows your Mac. When Geniro on the Mac is newer, the Mac asks the server for that very version, and the server installs it itself: no password, no command. It waits until no agent works there; only when the two could not work together at all does it go at once, and a turn that was running then goes on by itself after the restart. **Settings → Machines** reads **Updating** meanwhile. The chats, the settings and the Macs let in stay. With two Macs the newer one decides.
+The server follows your Mac. When Geniro on the Mac is newer, the Mac asks the server for that very version, and the server installs it itself: no password, no command. It waits until no agent works there, looks once more when the new version stands ready to start, and starts no turn from then on; an agent at work all that time puts the update off. Only when the two could not work together at all does it go at once, and a turn that was running then goes on by itself after the restart. **Settings → Machines** reads **Updating** meanwhile. The chats, the settings and the Macs let in stay. With two Macs the newer one decides.
 
 An update that failed is not tried again with the same version: the list says why and shows the command that installs it by hand, which is also the way for a server from before this. `geniro update <version>` on the server does the same as the Mac.
 
-The installer sets up a small root service for it, `geniro-update`. It takes one thing from the user your agents work as, a version number, and installs only a newer release of Geniro itself, checked against its published checksum. To update by hand only: `sudo systemctl disable --now geniro-update.path`. A later installation leaves it off.
+The installer sets up a small root service for it, `geniro-update`. It takes one thing from the user your agents work as, a version number, and installs only a newer release of Geniro itself: the archive of that version for this processor from Geniro's own releases, checked against the checksum published with it. A link to anywhere else is never followed. To update by hand only: `sudo systemctl disable --now geniro-update.path`. A later installation leaves it off.
 
 The version before is kept until the new one has answered. If it does not answer within two minutes, the version before is started again. When the new one has already brought your data up to date, it is not: an older Geniro could damage newer data. The installer then says so and names the folder it is kept in.
 

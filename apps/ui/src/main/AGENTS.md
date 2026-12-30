@@ -141,7 +141,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - What the daemon is told of the settings comes from one module for both (`settings-pushes.ts`), and the work with no window open from another (_Background loops_).
 - No board may ever be open on a server, so there `BackgroundWork` also collects the worktree of a card just finished, and all of them by the hour. On a Mac the open board and a launch do.
 - `connect/`: `geniro connect`, `accept` and `devices`. The service alone writes `authorized_keys`, through `control.ts`. One line at a time, kept in memory: a restart closes it. The service signs a removed Mac out as well as taking its key.
-- `updates.ts` asks the root service of `scripts/server/` for a newer version and never touches the program itself; the two agree on a file each (`/var/lib/geniro`).
+- `updates.ts` asks the root service of `scripts/server/` for a newer version and never touches the program itself; the two agree on a file each (`/var/lib/geniro`). The installer it runs asks this service to make way (`geniro give-way`) right before the restart: the answer that no agent works and the end of the daemon are one step, so no turn starts between them.
 - `data-lock.ts` holds `<data>/server.lock` for the life of the process, taken before anything there is read or written: a second Geniro names the folder and leaves. The lock is SQLite's, so a killed process leaves none behind.
 - `server/imports.spec.ts` walks what the server imports and fails on a name `server/electron.ts` lacks.
 - Every channel keeps its `RemotePolicy`. `denyGuests` marks one refused to a paired device and answered to the owner of a server; `denyRemotely` stays refused to both. An owner never makes a request valid that its schema refuses.

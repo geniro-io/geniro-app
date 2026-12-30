@@ -66,6 +66,9 @@ const UPDATES_DIR = '/var/lib/geniro';
 /** How often a daemon that gave up is started again: nobody is here to press Retry. */
 const DAEMON_WATCH_MS = 60_000;
 
+/** Restarted within this after it made way, or it comes back by itself. */
+const RESTARTED_WITHIN_MS = 5 * 60_000;
+
 /** Tells the daemon it belongs to a server. TWIN: `windowless` in `apps/daemon/src/environments/environment.prod.ts`. */
 const WINDOWLESS_ENV = 'GENIRO_WINDOWLESS';
 
@@ -288,6 +291,17 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   });
   joining.start();
 
+  /** The daemon ends as a restart does it, and nothing here starts it again. */
+  const leave = async (): Promise<void> => {
+    stopWork();
+    // systemd starts the service again, should its installer never come to it.
+    setTimeout(
+      () => process.kill(process.pid, 'SIGTERM'),
+      RESTARTED_WITHIN_MS,
+    ).unref();
+    await supervisor.stop('restart');
+  };
+
   const control = await serveControl(controlSocketPath(dataDir), {
     status: () => ({
       identity: identity(),
@@ -319,6 +333,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       version: serverVersion(),
       dir: UPDATES_DIR,
       isBusy: () => supervisor.isServingWork(),
+      leave,
     }),
     pair: (label, asked) => {
       const access = joining.accessOf(asked);
@@ -348,12 +363,15 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     },
   });
 
-  const stopAll = async (): Promise<void> => {
-    joining.stop();
+  const stopWork = (): void => {
     clearInterval(watch);
     for (const stop of background.stops()) {
       stop();
     }
+  };
+  const stopAll = async (): Promise<void> => {
+    joining.stop();
+    stopWork();
     await new Promise<void>((resolve) => {
       control.close(() => resolve());
     });

@@ -21,6 +21,7 @@ export type TeamSection =
   | 'knowledge'
   | 'memory'
   | 'stats'
+  | 'improvements'
   | ResultsSection;
 
 /** A page behind a row of Results. */
@@ -45,6 +46,7 @@ export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
   knowledge: 'Knowledge',
   memory: 'Memory',
   stats: 'Results',
+  improvements: 'Improvements',
   calls: 'Calls between agents',
   tools: 'Tools and connections',
   'stage-times': 'Stages',

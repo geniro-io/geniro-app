@@ -225,9 +225,9 @@ export function ShellPages({
                 }}
                 onOpenKnowledge={openKnowledge}
                 onOpenMemory={openMemory}
-                onOpenTeam={(slug) => {
+                onOpenTeam={(slug, section) => {
                   noteJump('teams', slug);
-                  setTeamRequest({ slug });
+                  setTeamRequest({ slug, section });
                   setView('teams');
                 }}
                 onOpenAgent={(agentId) => {

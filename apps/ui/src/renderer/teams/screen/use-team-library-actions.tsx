@@ -57,7 +57,6 @@ export function useTeamLibraryActions({
     setBasing,
     setBasedDialog,
     setSection,
-    setLinkedSection,
     setIndependentAsked,
     basedOn,
     setVersionsOpen,
@@ -190,7 +189,6 @@ export function useTeamLibraryActions({
       return;
     }
     openClaimedRef.current = openRequest;
-    const { slug, section, linked = false } = openRequest;
     void (async () => {
       await withCleanup(
         async () => {
@@ -198,11 +196,10 @@ export function useTeamLibraryActions({
           // it, the request waits on the leave dialog's answer.
           returningRef.current = false;
           if (started && !(await leaveToLibrary())) {
-            openAfterLeaveRef.current = slug;
+            openAfterLeaveRef.current = openRequest;
             return;
           }
-          await openRequested(slug, section);
-          setLinkedSection(linked ? (section ?? null) : null);
+          await openRequested(openRequest);
         },
         () => {
           onOpenRequestHandled?.();
@@ -217,7 +214,6 @@ export function useTeamLibraryActions({
     leaveToLibrary,
     openRequested,
     onOpenRequestHandled,
-    setLinkedSection,
   ]);
 
   /** The file holds what is saved, so what is typed goes out first. */
@@ -299,12 +295,11 @@ export function useTeamLibraryActions({
   const goToTeam = useLatestCallback(
     async (slug: string, at: TeamSection | null = null): Promise<void> => {
       if (!(await flushTeam())) {
-        openAfterLeaveRef.current = slug;
+        openAfterLeaveRef.current = { slug, section: at };
         setLeavePrompt(true);
         return;
       }
-      setSection(at);
-      await openTeam(slug);
+      await openTeam(slug, at);
     },
     [flushTeam, openTeam],
   );
@@ -318,7 +313,7 @@ export function useTeamLibraryActions({
     (what: 'versions' | 'analyze'): void => {
       if (basedOn !== null) {
         askedOfBaseRef.current = { slug: basedOn, what };
-        void goToTeam(basedOn);
+        void goToTeam(basedOn, what === 'analyze' ? 'improvements' : null);
       } else if (what === 'versions') {
         setVersionsOpen(true);
       } else {

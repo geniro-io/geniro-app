@@ -72,7 +72,7 @@ export function useTeamLoading({
   const [firstTeamMade, setFirstTeamMade] = useState<string | null>(null);
   const openClaimedRef = useRef<TeamOpenRequest | null>(null);
   /** A requested team waiting on the "Leave without saving?" answer. */
-  const openAfterLeaveRef = useRef<string | null>(null);
+  const openAfterLeaveRef = useRef<TeamOpenRequest | null>(null);
   const [leavePrompt, setLeavePrompt] = useState(false);
   // Bumped every time the builder is pointed at a different team. A request
   // that resolves after it moved must not write its answer onto the team

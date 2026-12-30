@@ -1927,6 +1927,7 @@ export class DaemonClient {
   private readonly runDeletedListeners = new Set<(runId: string) => void>();
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
+  private readonly teamAnalysesChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
   private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly suggestedRepliesChangedListeners = new Set<() => void>();
@@ -2176,6 +2177,13 @@ export class DaemonClient {
         // no payload to read — the event IS the news, and the listener
         // re-reads the group list.
         for (const listener of this.groupsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'team_analyses_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `team_analyses_changed`
+        // emit: no payload — the listener re-reads the team it shows.
+        for (const listener of this.teamAnalysesChangedListeners) {
           listener();
         }
       }
@@ -2492,6 +2500,14 @@ export class DaemonClient {
     this.groupsChangedListeners.add(listener);
     return () => {
       this.groupsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to a team's analysis starting or ending, and to its card being filed, applied or kept. */
+  onTeamAnalysesChanged(listener: () => void): () => void {
+    this.teamAnalysesChangedListeners.add(listener);
+    return () => {
+      this.teamAnalysesChangedListeners.delete(listener);
     };
   }
 

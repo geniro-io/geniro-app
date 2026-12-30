@@ -5,6 +5,7 @@ import {
   FileText,
   Link2,
   Plus,
+  TrendingUp,
   Webhook,
 } from 'lucide-react';
 
@@ -58,6 +59,7 @@ import {
   withoutRule,
 } from '../team-file';
 import { TeamFreshSessionBases } from '../team-fresh-session-bases';
+import { TeamImprovements } from '../team-improvements';
 import { TeamFigures, TeamResults } from '../team-insights';
 import { knowledgeWords, TeamKnowledgeSection } from '../team-knowledge';
 import { TeamMemoryPanel } from '../team-memory-panel';
@@ -70,6 +72,7 @@ import { MEMBER_ORPHAN } from './teams-shared';
 import type { MemberSettingsPart } from './use-member-settings';
 import type { OpenTeamFilePart } from './use-open-team-file';
 import type { TeamBackEntriesPart } from './use-team-back-entries';
+import type { TeamChatsPart } from './use-team-chats';
 import type { TeamEditsPart } from './use-team-edits';
 import type { TeamFactsPart } from './use-team-facts';
 import type { TeamHeaderPart } from './use-team-header';
@@ -117,6 +120,7 @@ export function useTeamFace({
   issueParts,
   headerParts,
   outlineParts,
+  chatParts,
   team,
   opened,
 }: {
@@ -133,6 +137,7 @@ export function useTeamFace({
   issueParts: TeamIssuesPart;
   headerParts: TeamHeaderPart;
   outlineParts: TeamOutlinePart;
+  chatParts: TeamChatsPart;
   team: NonNullable<OpenTeamFilePart['team']>;
   opened: NonNullable<TeamPageStatePart['opened']>;
 }) {
@@ -169,10 +174,12 @@ export function useTeamFace({
     teamStats,
     resultsPeriod,
     setResultsPeriod,
+    teamImprovements,
+    improvementsPeriod,
   } = teamFacts;
   const { narrow } = loadingParts;
   const { problems, pendingTexts } = savingParts;
-  const { goToTeam, moveTeam } = libraryParts;
+  const { goToTeam, moveTeam, openOwnOrBase } = libraryParts;
   const {
     addStage,
     selectedStage,
@@ -187,6 +194,7 @@ export function useTeamFace({
   const { openMember, configProfiles, instructionSizes, freshSessionBases } =
     memberParts;
   const { openSection } = backParts;
+  const { openAnalysisChat } = chatParts;
   const {
     stages,
     handlerKnown,
@@ -561,6 +569,18 @@ export function useTeamFace({
                   }
                   onClick={() => openSection('stats')}
                 />
+                <ValueRow
+                  data-section-row="improvements"
+                  icon={<TrendingUp />}
+                  label="Improvements"
+                  value={
+                    // A daemon from before this count leaves it out.
+                    !figures?.waitingSuggestions
+                      ? undefined
+                      : plural(figures.waitingSuggestions, 'suggestion')
+                  }
+                  onClick={() => openSection('improvements')}
+                />
               </>
             )}
           </ValueRows>
@@ -694,6 +714,15 @@ export function useTeamFace({
               />
             )}
           </LiveTeamPart>
+        );
+      case 'improvements':
+        return (
+          <TeamImprovements
+            read={teamImprovements}
+            period={improvementsPeriod}
+            onAnalyze={() => openOwnOrBase('analyze')}
+            onOpenAnalysis={(chat) => void openAnalysisChat(chat)}
+          />
         );
       case 'calls':
       case 'tools':

@@ -7,8 +7,8 @@ import { renamedNotice } from '../../knowledge/knowledge-text';
 import { withCleanup } from '../../with-cleanup';
 import type { TeamDeleteQuestion } from '../team-delete';
 import type { TeamMeta } from '../team-doc';
-import type { TeamSection } from '../team-page';
 import type { TeamsLater } from './teams-later';
+import type { TeamOpenRequest } from './teams-screen';
 import type { OpenTeamFilePart } from './use-open-team-file';
 import type { TeamLoadingPart } from './use-team-loading';
 import type { TeamPageStatePart } from './use-team-page-state';
@@ -37,6 +37,7 @@ export function useTeamLeaving({
     inAppNotice,
     teamDelete,
     setDeleting,
+    setLinkedSection,
   } = pageState;
   const {
     backToLibrary,
@@ -76,7 +77,11 @@ export function useTeamLeaving({
 
   /** Open a team another screen asked for, read against a fresh library. */
   const openRequested = useLatestCallback(
-    async (slug: string, section?: TeamSection | null): Promise<void> => {
+    async ({
+      slug,
+      section,
+      linked = false,
+    }: TeamOpenRequest): Promise<void> => {
       if (!api) {
         return;
       }
@@ -89,6 +94,7 @@ export function useTeamLeaving({
         }
         if (library.holds(slug)) {
           await openTeam(slug, section);
+          setLinkedSection(linked ? (section ?? null) : null);
         } else {
           setOpening(null);
           setError(`“${slug}” is no longer in the team library.`);

@@ -4887,19 +4887,34 @@ describe('App — the menu bar’s Claude Code commands', () => {
 
   describe('what stood open on a page', () => {
     const PAGES = [
-      { page: 'projects', open: '#/projects/p1', shows: 'Projects›' },
+      {
+        page: 'projects',
+        open: '#/projects/p1',
+        shows: 'Projects›',
+        listed: '[data-slot="project-library"]',
+        detail: '[data-slot="project-page"]',
+      },
       {
         page: 'scheduled',
         open: '#/scheduled/s1',
         shows: 'Weekly check',
-        // The list names the schedule too, so text cannot tell the screens apart.
-        listAlone: {
-          rows: '[aria-label="Schedules"]',
-          detail: '[data-slot="schedule-detail"]',
-        },
+        listed: '[aria-label="Schedules"]',
+        detail: '[data-slot="schedule-detail"]',
       },
-      { page: 'knowledge', open: '#/knowledge/d1', shows: 'Clean tree first.' },
-      { page: 'mcp', open: '#/mcp/p1', shows: 'get no connections' },
+      {
+        page: 'knowledge',
+        open: '#/knowledge/d1',
+        shows: 'Clean tree first.',
+        listed: '[data-slot="knowledge-list"] [data-slot="empty-state"]',
+        detail: '[data-slot="knowledge-pane"]',
+      },
+      {
+        page: 'mcp',
+        open: '#/mcp/p1',
+        shows: 'get no connections',
+        listed: 'main [data-slot="empty-state"]',
+        detail: '[data-slot="mcp-project-gets"]',
+      },
     ];
     const list = (page: string): string => `#/${page}`;
 
@@ -4962,7 +4977,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
       await flush();
     };
 
-    for (const { page, open, shows, listAlone } of PAGES) {
+    for (const { page, open, shows, listed, detail } of PAGES) {
       it(`is open again on ${page} after another section, and a press in its own section shows the list`, async () => {
         await bootWithOneOfEach(open);
         await waitUntil(() => main()?.includes(shows) === true);
@@ -5013,15 +5028,12 @@ describe('App — the menu bar’s Claude Code commands', () => {
           location.hash = list(page);
         });
         await waitUntil(() => location.hash === list(page));
-        if (listAlone === undefined) {
-          expect(main()).not.toContain(shows);
-          return;
-        }
-        const rows = (): Element | null =>
-          container.querySelector(listAlone.rows);
-        await waitUntil(() => rows() !== null);
-        expect(container.querySelector(listAlone.detail)).toBeNull();
-        expect(rows()!.closest('[hidden]')).toBeNull();
+        const drawn = (selector: string): Element | null =>
+          container.querySelector(selector);
+        // Words are also absent before a page has drawn: wait for either screen.
+        await waitUntil(() => drawn(listed) !== null || drawn(detail) !== null);
+        expect(drawn(detail)).toBeNull();
+        expect(drawn(listed)!.closest('[hidden]')).toBeNull();
       });
     }
   });

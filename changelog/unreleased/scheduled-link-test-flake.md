@@ -1,3 +1,3 @@
 ### Internal
 
-- A check of the Scheduled page no longer fails at random on a busy machine
+- Checks that a link opens a whole page no longer fail at random, or pass before the page is drawn

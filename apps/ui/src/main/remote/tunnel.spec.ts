@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  TUNNEL_BACKUP_AFTER_MS,
   TUNNEL_CONNECT_WAIT_MS,
   TUNNEL_EXPIRED_AFTER_MS,
   TUNNEL_EXPIRY_CONFIRM_MS,
@@ -49,6 +50,9 @@ function fakeChild(): EventEmitter & {
 
 const answersAlways = async (): Promise<PublicProbeOutcome> => 'answers';
 
+const cloudflaredOnly = (name: string): string | null =>
+  name === 'cloudflared' ? '/opt/homebrew/bin/cloudflared' : null;
+
 const REGISTERED =
   'INF Registered tunnel connection connIndex=0 ip=198.41.192.47 location=ala02 protocol=quic\n';
 
@@ -62,7 +66,7 @@ function harness(
   } = {},
 ) {
   const child = fakeChild();
-  const installed = new Set(options.bins ?? ['cloudflared', 'ngrok']);
+  const installed = new Set(options.bins ?? ['cloudflared']);
   const spawnProcess = vi.fn(() => child);
   const tunnel = new RemoteTunnel({
     spawnProcess: spawnProcess as never,
@@ -104,7 +108,9 @@ describe('tunnelHostPattern', () => {
 
 describe('RemoteTunnel', () => {
   it('starts cloudflared FIRST when both are installed', async () => {
-    const { tunnel, child, spawnProcess } = harness();
+    const { tunnel, child, spawnProcess } = harness({
+      bins: ['cloudflared', 'ngrok'],
+    });
     const started = tunnel.start(47616);
     child.stderr.push(
       'INF |  https://keyword-portsmouth-product.trycloudflare.com  |\n',
@@ -272,7 +278,7 @@ describe('RemoteTunnel', () => {
     const child = fakeChild();
     const tunnel = new RemoteTunnel({
       spawnProcess: vi.fn(() => child) as never,
-      resolveBin: (name) => `/opt/homebrew/bin/${name}`,
+      resolveBin: cloudflaredOnly,
       urlWaitMs: 1_000,
       probePublic: answersAlways,
       livenessPollMs: 5,
@@ -305,7 +311,7 @@ describe('RemoteTunnel', () => {
       const probed: string[] = [];
       const tunnel = new RemoteTunnel({
         spawnProcess: vi.fn(() => child) as never,
-        resolveBin: (name) => `/opt/homebrew/bin/${name}`,
+        resolveBin: cloudflaredOnly,
         urlWaitMs: 50,
         probePublic: answersAlways,
         livenessPollMs: POLL_MS,
@@ -549,7 +555,7 @@ describe('RemoteTunnel', () => {
       );
       const tunnel = new RemoteTunnel({
         spawnProcess: vi.fn(() => child) as never,
-        resolveBin: (name) => `/opt/homebrew/bin/${name}`,
+        resolveBin: cloudflaredOnly,
         urlWaitMs: 1_000,
         connectWaitMs: 5_000,
         publicProbeIntervalMs: 5,
@@ -636,7 +642,7 @@ describe('RemoteTunnel', () => {
         const spawnProcess = vi.fn(() => child);
         const tunnel = new RemoteTunnel({
           spawnProcess: spawnProcess as never,
-          resolveBin: (name) => `/opt/homebrew/bin/${name}`,
+          resolveBin: cloudflaredOnly,
           probePublic: async () => outcome.now,
         });
         const started = tunnel.start(47616);
@@ -818,7 +824,7 @@ describe('RemoteTunnel', () => {
       const child = fakeChild();
       const tunnel = new RemoteTunnel({
         spawnProcess: vi.fn(() => child) as never,
-        resolveBin: (name) => `/opt/homebrew/bin/${name}`,
+        resolveBin: cloudflaredOnly,
         probePublic: answersAlways,
         livenessPollMs: 2,
         probeReady: async () => ready,
@@ -882,7 +888,7 @@ describe('RemoteTunnel', () => {
       );
       const tunnel = new RemoteTunnel({
         spawnProcess: vi.fn(() => child) as never,
-        resolveBin: (name) => `/opt/homebrew/bin/${name}`,
+        resolveBin: cloudflaredOnly,
         publicProbeIntervalMs: 1_000,
         probePublic,
       });
@@ -918,6 +924,208 @@ describe('RemoteTunnel', () => {
 
       expect((await started).status).toBe('open');
       expect(probePublic).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with ngrok installed beside cloudflared', () => {
+    const NGROK_URL = 'https://9b36-1-2-3-4.ngrok-free.app';
+    const NGROK_REFUSED =
+      '{"lvl":"crit","msg":"command failed","err":"authentication failed: Your ngrok-agent version \\"3.22.1\\" is too old.\\n\\nUpdate it: https://ngrok.com\\r\\n\\r\\nERR_NGROK_121\\r\\n"}\n';
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function both(first: PublicProbeOutcome = 'unpublished') {
+      const cloudflared = fakeChild();
+      const ngrok = fakeChild();
+      const outcome = { now: first };
+      const spawnProcess = vi.fn((bin: string) =>
+        bin.endsWith('/ngrok') ? ngrok : cloudflared,
+      );
+      const tunnel = new RemoteTunnel({
+        spawnProcess: spawnProcess as never,
+        resolveBin: (name) => `/opt/homebrew/bin/${name}`,
+        probePublic: async () => outcome.now,
+      });
+      const started = tunnel.start(47616);
+      const print = (): void => {
+        cloudflared.stderr.push('INF |  https://abc.trycloudflare.com  |\n');
+        cloudflared.stderr.push(REGISTERED);
+      };
+      const startedBins = (): string[] =>
+        spawnProcess.mock.calls.map(([bin]) => bin);
+      return {
+        cloudflared,
+        ngrok,
+        outcome,
+        tunnel,
+        started,
+        print,
+        startedBins,
+      };
+    }
+
+    it('starts ngrok once the name is late, opens its address and ends cloudflared', async () => {
+      const h = both();
+      h.print();
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS - 1_000);
+      expect(h.startedBins()).toEqual(['/opt/homebrew/bin/cloudflared']);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(h.startedBins()).toEqual([
+        '/opt/homebrew/bin/cloudflared',
+        '/opt/homebrew/bin/ngrok',
+      ]);
+      expect(h.cloudflared.kill).not.toHaveBeenCalled();
+      expect(h.tunnel.state()).toMatchObject({
+        status: 'starting',
+        detail: 'Cloudflare is slow, so Geniro is trying ngrok too…',
+      });
+
+      h.ngrok.stdout.push(`{"msg":"started tunnel","url":"${NGROK_URL}"}\n`);
+      const state = await h.started;
+      expect(state).toMatchObject({
+        status: 'open',
+        provider: 'ngrok',
+        url: NGROK_URL,
+        error: null,
+      });
+      expect(state.detail).toContain('your ngrok account');
+      expect(h.cloudflared.kill).toHaveBeenCalledWith('SIGTERM');
+
+      await vi.advanceTimersByTimeAsync(TUNNEL_PUBLISH_WAIT_MS);
+      expect(h.tunnel.state()).toEqual(state);
+      expect(h.tunnel.allowedHosts()).toEqual(['*.ngrok-free.app']);
+    });
+
+    it('leaves ngrok alone when Cloudflare answers in time', async () => {
+      const h = both('answers');
+      h.print();
+      expect((await h.started).provider).toBe('cloudflared');
+      await vi.advanceTimersByTimeAsync(2 * TUNNEL_BACKUP_AFTER_MS);
+
+      expect(h.startedBins()).toEqual(['/opt/homebrew/bin/cloudflared']);
+      await h.tunnel.stop();
+    });
+
+    it('keeps Cloudflare’s address when it opens before ngrok does, and ends ngrok', async () => {
+      const h = both();
+      h.print();
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS + 1_000);
+      h.outcome.now = 'answers';
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'cloudflared',
+        detail: null,
+      });
+      expect(h.ngrok.kill).toHaveBeenCalledWith('SIGTERM');
+      h.ngrok.stdout.push(`{"url":"${NGROK_URL}"}\n`);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.tunnel.state().url).toBe('https://abc.trycloudflare.com');
+      await h.tunnel.stop();
+    });
+
+    it('keeps waiting for Cloudflare when ngrok refuses, with ngrok’s reason, and tries it once', async () => {
+      const h = both();
+      h.print();
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS + 1_000);
+      h.ngrok.stdout.push(NGROK_REFUSED);
+      await vi.advanceTimersByTimeAsync(1);
+      h.ngrok.emit('exit', 1, null);
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+
+      expect(h.tunnel.state()).toMatchObject({
+        status: 'starting',
+        detail:
+          'Waiting for Cloudflare: 4\u00a0min so far, up to 30. You can leave this page.',
+        error:
+          'ngrok could not start: authentication failed: Your ngrok-agent version "3.22.1" is too old.',
+      });
+      expect(h.startedBins()).toHaveLength(2);
+      expect(h.cloudflared.kill).not.toHaveBeenCalled();
+
+      h.outcome.now = 'answers';
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'cloudflared',
+        error: null,
+      });
+      await h.tunnel.stop();
+    });
+
+    it('starts ngrok at once when cloudflared is refused a tunnel', async () => {
+      const h = both();
+      h.cloudflared.stderr.push(
+        'ERR Error unmarshaling QuickTunnel response: error code: 1015 status_code="429 Too Many Requests"\n',
+      );
+      await vi.advanceTimersByTimeAsync(1);
+      h.cloudflared.emit('exit', 1, null);
+
+      expect(h.startedBins()).toHaveLength(2);
+      expect(h.tunnel.state()).toMatchObject({
+        status: 'starting',
+        detail: 'Cloudflare gave no link, so Geniro is trying ngrok…',
+      });
+      h.ngrok.stdout.push(`{"url":"${NGROK_URL}"}\n`);
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'ngrok',
+      });
+      await h.tunnel.stop();
+    });
+
+    it('fails with both reasons once neither client can open an address', async () => {
+      const h = both();
+      h.cloudflared.stderr.push('ERR 429 Too Many Requests\n');
+      h.ngrok.stdout.push(NGROK_REFUSED);
+      await vi.advanceTimersByTimeAsync(1);
+      h.cloudflared.emit('exit', 1, null);
+      await vi.advanceTimersByTimeAsync(1);
+      h.ngrok.emit('exit', 1, null);
+
+      const state = await h.started;
+      expect(state.status).toBe('error');
+      expect(state.error).toContain('429 Too Many Requests');
+      expect(state.error).toContain('is too old');
+      expect(h.tunnel.allowedHosts()).toEqual([]);
+    });
+
+    it('shows an address this Mac cannot check rather than start ngrok', async () => {
+      const h = both('cannot-check');
+      h.print();
+      await vi.advanceTimersByTimeAsync(TUNNEL_UNCHECKED_SHOW_AFTER_MS + 1_000);
+
+      expect(await h.started).toMatchObject({
+        status: 'open',
+        provider: 'cloudflared',
+        unchecked: true,
+      });
+      expect(h.startedBins()).toHaveLength(1);
+      await h.tunnel.stop();
+    });
+
+    it('ends both clients on stop, and neither can open an address after it', async () => {
+      const h = both();
+      h.print();
+      await vi.advanceTimersByTimeAsync(TUNNEL_BACKUP_AFTER_MS + 1_000);
+      await h.tunnel.stop();
+      h.outcome.now = 'answers';
+      h.ngrok.stdout.push(`{"url":"${NGROK_URL}"}\n`);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(h.cloudflared.kill).toHaveBeenCalledWith('SIGTERM');
+      expect(h.ngrok.kill).toHaveBeenCalledWith('SIGTERM');
+      expect((await h.started).status).toBe('off');
+      expect(h.tunnel.state().status).toBe('off');
+      expect(h.tunnel.allowedHosts()).toEqual([]);
     });
   });
 

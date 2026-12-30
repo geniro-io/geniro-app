@@ -55,6 +55,13 @@ export const TUNNEL_CONNECT_WAIT_MS = 5 * 60_000;
 export const TUNNEL_PUBLISH_WAIT_MS = 30 * 60_000;
 
 /**
+ * How long after its URL line an address may go without answering before the
+ * next installed client is started beside it. Quick tunnel names used to be
+ * published within 20.3 s of that line; ngrok opens in 1–2.4 s.
+ */
+export const TUNNEL_BACKUP_AFTER_MS = 25_000;
+
+/**
  * How often a cloudflared address that has printed its URL is checked for
  * answering through the public address.
  */

@@ -383,6 +383,15 @@ function TunnelPanel({
             </ErrorText>
           </SettingsPanelRow>
         )}
+        {tunnel.status === 'starting' && tunnel.error !== null ? (
+          <SettingsPanelRow layout="block">
+            <p
+              data-slot="tunnel-backup-failed"
+              className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere text-muted-foreground max-sm:text-[13px]">
+              {tunnel.error}
+            </p>
+          </SettingsPanelRow>
+        ) : null}
         {open && tunnel.url ? (
           <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
             <span className="flex shrink-0 justify-center">
@@ -399,6 +408,13 @@ function TunnelPanel({
                 </span>
                 <CopyButton text={tunnel.url} label="Copy the link" />
               </div>
+              {tunnel.detail === null ? null : (
+                <p
+                  data-slot="tunnel-note"
+                  className="m-0 text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
+                  {tunnel.detail}
+                </p>
+              )}
               {tunnel.unchecked ? (
                 <p
                   data-slot="tunnel-unchecked"

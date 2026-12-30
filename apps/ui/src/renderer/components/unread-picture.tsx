@@ -82,7 +82,11 @@ export function UnreadPicture({
       <UnreadPictureFace
         busy={busy}
         retry={!iconOnly}
-        className={quiet ? 'bg-transparent' : undefined}>
+        className={
+          quiet
+            ? 'bg-transparent [@container(max-height:33px)]:flex-row [@container(max-height:33px)]:gap-[4px]'
+            : undefined
+        }>
         {children}
       </UnreadPictureFace>
     </button>

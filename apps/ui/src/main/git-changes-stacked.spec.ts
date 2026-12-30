@@ -400,7 +400,7 @@ describe('readChangesSince', () => {
       }
     });
 
-    it('does not lend a pull request to a named branch behind its head', async () => {
+    it('counts nothing of a named branch behind a pull request’s head, which holds those commits itself', async () => {
       const { started, top, remote, pullRequest } = stacked();
       try {
         const moved = commitFile('later.txt', 'pushed after\n', 'later');
@@ -411,11 +411,9 @@ describe('readChangesSince', () => {
           { ...pullRequest, headRefOid: moved },
         ]);
 
-        expect(result.upstreamBase).toBeNull();
-        expect(result.changes.map((change) => change.path)).toEqual([
-          'mine.txt',
-          'stack.txt',
-        ]);
+        expect(result.pullRequest).toBeNull();
+        expect(result.upstreamBase?.sha).toBe(top);
+        expect(result.changes).toEqual([]);
       } finally {
         rmSync(remote, { recursive: true, force: true });
       }

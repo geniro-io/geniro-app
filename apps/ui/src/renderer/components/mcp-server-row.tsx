@@ -47,8 +47,8 @@ export interface McpServerRowProps {
 /**
  * One connection, the same on every surface that lists them: its mark and
  * name, its one state in words under it, the one button that fixes it, and its
- * switch last. A press on the name opens its details. On a phone a long name
- * and state wrap whole.
+ * switch last. A press on the name opens its details. A long name wraps whole on
+ * a phone, where its state does too, and under a `GroupBar`.
  */
 export function McpServerRow({
   slot,
@@ -91,6 +91,7 @@ export function McpServerRow({
           data-slot="mcp-server-name"
           className={cn(
             'truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px] max-sm:leading-[20px] max-sm:whitespace-normal max-sm:wrap-anywhere',
+            inline && 'whitespace-normal wrap-anywhere',
             (dim || struck) && 'text-muted-foreground',
             struck && 'line-through',
           )}>

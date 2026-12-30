@@ -163,10 +163,6 @@ export function memberRegistryOf({
     accountConnections: state.accountConnections?.find(
       (entry) => entry.agent === agent,
     ),
-    onTurnOnForEveryAgent:
-      state.turnOnForEveryAgent === undefined
-        ? undefined
-        : (name) => state.turnOnForEveryAgent?.(agent, name),
     copyScopeOf: (name) => copyScopeOfCliServer(name, connectorPrefix),
     onLinkCopy:
       onSetCopy === undefined
@@ -338,8 +334,6 @@ export interface RegistryServers {
   turnOnEverywhere?: (server: McpRegistryServer) => void;
   /** What is off for every agent, by agent app; absent until read. */
   accountConnections?: readonly AccountConnectionsOff[];
-  /** Turns a connection of an account that is off for every agent on again. */
-  turnOnForEveryAgent?: (agent: CliKind, name: string) => void;
 }
 
 /** Why a builder row offers no Approve. */

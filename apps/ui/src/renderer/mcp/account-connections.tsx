@@ -9,6 +9,8 @@ import type {
 import { ErrorText } from '../components/error-text';
 import { GroupBar } from '../components/group-bar';
 import {
+  type CopyState,
+  copyStateOf,
   failureOf,
   type McpTone,
   OFF_FOR_EVERY_AGENT,
@@ -40,16 +42,23 @@ export function shownConnections(
 function stateOf(
   connection: AccountConnection,
   off: boolean,
-  standIn: string | null,
+  copy: { state: CopyState; geniros: string } | null,
 ): { tone: McpTone; word: string; note?: string } {
   if (off) {
     return { tone: 'unknown', word: OFF_FOR_EVERY_AGENT };
   }
-  if (standIn !== null) {
+  if (copy?.state === 'replaced') {
     return {
       tone: 'unknown',
       word: 'Geniro’s copy runs',
-      note: `Agents get ${standIn} instead`,
+      note: `Agents get ${copy.geniros} instead`,
+    };
+  }
+  if (copy?.state === 'off') {
+    return {
+      tone: 'unknown',
+      word: 'Off',
+      note: `${copy.geniros} is off, and this one with it`,
     };
   }
   switch (connection.status) {
@@ -97,6 +106,12 @@ export function AccountConnections({
     <div
       data-slot="account-connections"
       className="@container/connections flex min-w-0 flex-col gap-[4px] max-sm:-mx-[16px] max-sm:gap-0">
+      {list.unreadable ? (
+        <ErrorText className="m-0 pb-[8px] text-[12.5px] leading-[18px] max-sm:px-[16px] max-sm:text-[13.5px]">
+          Geniro can’t read what you switched off, so every connection here
+          stays off. Turn on the ones you want, and it is remembered again.
+        </ErrorText>
+      ) : null}
       {groups.map(({ account, shown }) => (
         <AccountGroup
           key={account.agent}
@@ -135,11 +150,12 @@ function AccountGroup({
   const { agent, single, allOff, connections } = account;
   const title = `From your ${account.account} account`;
   const copies = cliCopiesOf(servers, agent, null);
-  const standInOf = (name: string): string | null => {
+  const copyOf = (name: string): Parameters<typeof stateOf>[2] => {
     const copy = copies.get(name);
-    return copy === undefined || copy.on
+    const state = copyStateOf(copy);
+    return copy === undefined || state === null
       ? null
-      : `Geniro’s ${copy.server.name}`;
+      : { state, geniros: `Geniro’s ${copy.server.name}` };
   };
   const total = connections.length;
   return (
@@ -165,7 +181,7 @@ function AccountGroup({
               Agents get these from the {account.account} account they run on.
               {single
                 ? ' Geniro has one switch for all of them: off, no agent gets any, one you connect later included.'
-                : ' Off keeps one out of every agent. All of them off also stops any you connect later.'}
+                : ' Off keeps one out of every agent, whichever account it runs on. All of them off also stops any you connect later.'}
             </p>
             <p>Your own terminal keeps them.</p>
             {notSwitchable.length === 0 ? null : (
@@ -182,7 +198,7 @@ function AccountGroup({
             <span
               aria-hidden="true"
               className="text-[12.5px] text-muted-foreground max-sm:text-[14px]">
-              All of them
+              All<span className="max-sm:hidden"> of them</span>
             </span>
             <Switch
               aria-label={`All connections of your ${account.account} account`}
@@ -198,15 +214,14 @@ function AccountGroup({
             <ul className="m-0 flex list-none flex-col p-0">
               {shown.map((connection) => {
                 const off = allOff || connection.off;
-                const standIn = standInOf(connection.name);
-                const state = stateOf(connection, off, standIn);
+                const state = stateOf(connection, off, copyOf(connection.name));
                 return (
                   <McpServerRow
                     key={connection.name}
                     slot="account-connection"
                     inline
                     name={connection.label}
-                    dim={off || standIn !== null}
+                    dim={state.tone === 'unknown'}
                     tone={state.tone}
                     word={state.word}
                     note={
@@ -247,7 +262,7 @@ function AccountGroup({
 const NOTE_CLASS =
   'm-0 py-[10px] pr-[10px] pl-[34px] text-[12.5px] leading-[18px] text-muted-foreground max-sm:px-[16px] max-sm:text-[13.5px]';
 
-/** What the rows alone do not say: they are being read, were never read, could not be, or there are none. */
+/** What the rows alone do not say, with the way to have the agent app asked: nothing else on the page finds one connected since. */
 function AccountFoot({
   account: { account, allOff, pending, read, unavailableReason },
   total,
@@ -257,41 +272,50 @@ function AccountFoot({
   total: number;
   ask: () => void;
 }): React.JSX.Element | null {
-  if (pending) {
-    return total === 0 ? <LoadingRows account={account} /> : null;
+  if (pending && total === 0) {
+    return <LoadingRows account={account} />;
   }
-  if (unavailableReason !== null || !read) {
-    return (
-      <div className={cn(NOTE_CLASS, 'flex items-center gap-[12px]')}>
-        {unavailableReason === null ? (
-          <span className="min-w-0">
-            {total === 0
-              ? 'Geniro hasn’t read them yet'
-              : 'There may be more: Geniro hasn’t read them yet'}
-          </span>
-        ) : (
-          <ErrorText className="min-w-0 text-[12.5px] max-sm:text-[13.5px]">
-            {`Couldn’t read them: ${unavailableReason}`}
-          </ErrorText>
-        )}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          className="shrink-0"
-          onClick={ask}>
-          {unavailableReason === null ? 'Read now' : 'Try again'}
-        </Button>
-      </div>
+  // While every one is off the agent app is asked without them, so it names none.
+  if (allOff) {
+    return total > 0 ? null : (
+      <p className={NOTE_CLASS}>Every one is off, and any you connect later</p>
     );
   }
-  return total > 0 ? null : (
-    <p className={NOTE_CLASS}>
-      {allOff
-        ? 'Every one is off, and any you connect later'
-        : 'Nothing is connected to this account'}
-    </p>
+  return (
+    <div className={cn(NOTE_CLASS, 'flex items-center gap-[12px]')}>
+      {unavailableReason !== null ? (
+        <ErrorText className="min-w-0 text-[12.5px] max-sm:text-[13.5px]">
+          {`Couldn’t read them: ${unavailableReason}`}
+        </ErrorText>
+      ) : (
+        <span className="min-w-0">{footWords(account, total, read)}</span>
+      )}
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="shrink-0"
+        busy={pending}
+        onClick={ask}>
+        {unavailableReason !== null
+          ? 'Try again'
+          : read
+            ? 'Read again'
+            : 'Read now'}
+      </Button>
+    </div>
   );
+}
+
+function footWords(account: string, total: number, read: boolean): string {
+  if (!read) {
+    return total === 0
+      ? 'Geniro hasn’t read them yet'
+      : 'There may be more: Geniro hasn’t read them yet';
+  }
+  return total === 0
+    ? `Nothing is connected to your default ${account} account`
+    : 'Connected another one since?';
 }
 
 function LoadingRows({ account }: { account: string }): React.JSX.Element {

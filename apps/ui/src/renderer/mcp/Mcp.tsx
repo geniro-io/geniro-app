@@ -369,11 +369,10 @@ export function Mcp({
 
   const shownError =
     error ?? switches.error ?? accounts.error ?? controller.error;
-  const ofAccounts =
-    current === null
-      ? (accounts.list?.accounts.flatMap((account) => account.connections) ??
-        [])
-      : [];
+  const accountGroups = current === null ? (accounts.list?.accounts ?? []) : [];
+  const accountCount = accountGroups.flatMap(
+    ({ connections }) => connections,
+  ).length;
   const noMatch =
     needle !== '' &&
     (view === null
@@ -397,18 +396,30 @@ export function Mcp({
             needsYou(server),
         ).length;
 
-  const checkable = onScreen.length > 0 && api !== null;
+  const asksAccounts = accountGroups.some(({ single }) => !single);
+  const checkable = api !== null && (onScreen.length > 0 || asksAccounts);
   const offersSearch =
-    all.length + ofAccounts.length >= SEARCH_FROM || search !== '';
+    all.length + accountCount >= SEARCH_FROM || search !== '';
   const searchUnder =
     offersSearch && narrowHeader && (searchOpen || search !== '');
+  const bringIn =
+    !remote && found !== null && found.ready + found.inGeniro === 0 ? (
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={tools.openMove === undefined}
+        onClick={tools.openMove}>
+        Bring in from your agent apps
+      </Button>
+    ) : undefined;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-clip">
       <SectionHeader
         view="mcp"
         actions={
-          servers === null || (remote && all.length === 0) ? null : (
+          servers === null ||
+          (remote && all.length + accountGroups.length === 0) ? null : (
             <ConnectionsHeaderActions
               search={
                 offersSearch
@@ -450,7 +461,7 @@ export function Mcp({
                 checkable
                   ? () => {
                       controller.recheck(onScreen);
-                      if (current === null) {
+                      if (asksAccounts) {
                         accounts.ask();
                       }
                     }
@@ -550,28 +561,23 @@ export function Mcp({
                   }>
                   The search looks at names and addresses.
                 </EmptyState>
+              ) : servers.length === 0 && accountGroups.length > 0 ? (
+                <div
+                  data-slot="mcp-none-in-geniro"
+                  className="flex min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[8px]">
+                  <p className="type-description min-w-0 flex-1 text-muted-foreground">
+                    {remote
+                      ? 'No connections in Geniro itself yet. Add the first one on your Mac.'
+                      : 'No connections in Geniro itself yet. Every agent can use what you add here.'}
+                  </p>
+                  {bringIn}
+                </div>
               ) : servers.length === 0 ? (
                 <EmptyState
                   icon={<Plug />}
-                  heading={
-                    ofAccounts.length === 0
-                      ? 'No connections yet'
-                      : 'No connections in Geniro yet'
-                  }
+                  heading="No connections yet"
                   className="py-[64px]"
-                  actions={
-                    !remote &&
-                    found !== null &&
-                    found.ready + found.inGeniro === 0 ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={tools.openMove === undefined}
-                        onClick={tools.openMove}>
-                        Bring in from your agent apps
-                      </Button>
-                    ) : undefined
-                  }>
+                  actions={bringIn}>
                   {remote
                     ? 'They give agents access to GitHub, Linear and other services. Add the first one in Geniro on your Mac.'
                     : 'Give your agents access to GitHub, Linear, a database or any other service. Every agent can use what you add here.'}

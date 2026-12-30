@@ -158,6 +158,13 @@ export function McpDialogButton({
             setPluginAdds((count) => count - 1);
           }
         };
+  const openConnections =
+    registry?.accountConnections === undefined
+      ? undefined
+      : (): void => {
+          onOpenChange(false);
+          window.location.hash = '#/mcp';
+        };
   const toggle = (event: React.MouseEvent): void => {
     // The trigger sits inside rows that a later change could make activatable
     // (the Agents panel's list item, the inspector's settings band), and a
@@ -253,14 +260,7 @@ export function McpDialogButton({
         {switches === undefined || onSetEnabled === undefined ? null : (
           <McpSwitchScope
             switches={switches}
-            onOpenConnections={
-              registry?.accountConnections === undefined
-                ? undefined
-                : () => {
-                    onOpenChange(false);
-                    window.location.hash = '#/mcp';
-                  }
-            }
+            onOpenConnections={openConnections}
           />
         )}
         <McpSection
@@ -269,6 +269,7 @@ export function McpDialogButton({
           hint={hint}
           registry={registry}
           onRefresh={onRefresh}
+          onOpenConnections={openConnections}
           onSetEnabled={onSetEnabled}
           onSignIn={onSignIn}
           onAddPluginServer={addPluginServer}

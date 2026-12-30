@@ -1,20 +1,21 @@
 ---
 description: Team call runtime — call tokens, the call broker, the agent pool and cooldowns, call-tool admission
 paths:
-  - "apps/daemon/src/v1/teams/**/call-broker*"
-  - "apps/daemon/src/v1/teams/**/team-executor*"
-  - "apps/daemon/src/v1/teams/**/pool-cooldowns*"
-  - "apps/daemon/src/v1/teams/**/agent-pool*"
-  - "apps/daemon/src/v1/teams/**/turn-semaphore*"
-  - "apps/daemon/src/v1/teams/**/callee-*"
-  - "apps/daemon/src/v1/teams/**/caller-key*"
-  - "apps/daemon/src/v1/teams/**/open-call-work*"
-  - "apps/daemon/src/v1/teams/teams.types*"
-  - "apps/daemon/src/auth/call-token*"
-  - "apps/daemon/src/v1/agents/**/call-seed*"
-  - "apps/daemon/src/v1/mcp/tools/*-agent/**"
-  - "apps/daemon/src/v1/mcp/tools/list-agent-threads/**"
+  - 'apps/daemon/src/v1/teams/**/call-broker*'
+  - 'apps/daemon/src/v1/teams/**/team-executor*'
+  - 'apps/daemon/src/v1/teams/**/pool-cooldowns*'
+  - 'apps/daemon/src/v1/teams/**/agent-pool*'
+  - 'apps/daemon/src/v1/teams/**/turn-semaphore*'
+  - 'apps/daemon/src/v1/teams/**/callee-*'
+  - 'apps/daemon/src/v1/teams/**/caller-key*'
+  - 'apps/daemon/src/v1/teams/**/open-call-work*'
+  - 'apps/daemon/src/v1/teams/teams.types*'
+  - 'apps/daemon/src/auth/call-token*'
+  - 'apps/daemon/src/v1/agents/**/call-seed*'
+  - 'apps/daemon/src/v1/mcp/tools/*-agent/**'
+  - 'apps/daemon/src/v1/mcp/tools/list-agent-threads/**'
 ---
+
 # Team call runtime
 
 A caller is a conversation, not a member: everything the broker keys uses `callerKey(nodeId, conversationId)`. Never wake a node in a fresh process with no session.
@@ -106,4 +107,4 @@ A caller is a conversation, not a member: everything the broker keys uses `calle
 
 ## Prompt-cache keep-alive
 
-`PromptCacheKeepAliveService` warms only the LEAD's own conversation, only while the broker says it is owed a call or a monitor (never a usage-limit reset, never a user's card), on a CLI whose `promptCacheWarmupUnavailableReason` is null. A warm-up is a one-shot start with every tool blocked, registered in `ProcessRegistry`, that writes no item. It is armed only by a completed turn and ends at that conversation's next turn start, on Stop, archive, delete and shutdown, and after a warm-up that failed or missed the cache; never warm a lapsed cache. claude's forks the session and saves nothing, so its prompt never enters the user's conversation; its tool block is a hook, so `disableAllHooks: false` goes in the same `--settings`, or a user who switched hooks off would let the warm-up run tools. Its caps are the constants beside it; its spend is `daemon-stats.md`.
+`PromptCacheKeepAliveService` warms only the LEAD's own conversation, only while the broker says it is owed a call or a monitor (never a usage-limit reset, never a user's card), on a CLI whose `promptCacheWarmupUnavailableReason` is null. A warm-up is a one-shot start with every tool blocked, registered in `ProcessRegistry`, that writes no item. It is armed only by a completed turn and ends at that conversation's next turn start, on Stop, archive, delete and shutdown, after a warm-up that failed or missed the cache, and once a connection its turn loaded is off for every agent; never warm a lapsed cache. claude's forks the session and saves nothing, so its prompt never enters the user's conversation; its tool block is a hook, so `disableAllHooks: false` goes in the same `--settings`, or a user who switched hooks off would let the warm-up run tools. Its caps are the constants beside it; its spend is `daemon-stats.md`.

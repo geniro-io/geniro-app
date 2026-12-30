@@ -314,6 +314,36 @@ export function offForEveryAgent(
   return off.names.includes(name) ? 'one' : null;
 }
 
+/**
+ * What becomes of a CLI's own copy of a Geniro server on Geniro's turns: both
+ * load it, Geniro's runs instead, both are off, or the CLI's stays until
+ * Geniro's works. Null where the two have nothing to do with each other now.
+ */
+export type CopyState = 'twice' | 'replaced' | 'off' | 'until';
+
+export function copyStateOf(
+  copy:
+    | {
+        server: Pick<McpRegistryServer, 'status' | 'cliCopyOff'>;
+        on: boolean;
+      }
+    | undefined,
+  /** Geniro's server is switched off for this agent. */
+  offHere = false,
+): CopyState | null {
+  if (copy === undefined) {
+    return null;
+  }
+  const off = offHere || isOffEverywhere(copy.server);
+  if (copy.on) {
+    return !off && copy.server.status === 'ready' ? 'twice' : null;
+  }
+  if (off) {
+    return 'off';
+  }
+  return copy.server.cliCopyOff ? 'replaced' : 'until';
+}
+
 /** A few names, then how many more: `a, b, c and 2 more`. */
 export function namesList(names: readonly string[], shown = 3): string {
   const head = names.slice(0, shown).join(', ');

@@ -331,12 +331,18 @@ function sheet(): HTMLElement {
   return found;
 }
 
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: Error) => void;
+} {
   let resolve: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((done) => {
+  let reject: (reason: Error) => void = () => undefined;
+  const promise = new Promise<T>((done, refuse) => {
     resolve = done;
+    reject = refuse;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
@@ -370,6 +376,7 @@ beforeEach(() => {
   api.listAccountConnections.mockResolvedValue({
     accounts: [],
     notSwitchable: [],
+    unreadable: false,
   });
   api.copyMcpRegistryServerSecrets.mockResolvedValue(STRIPE);
   vi.spyOn(window, 'open').mockReturnValue(null);
@@ -1861,7 +1868,11 @@ describe('Connections of the accounts agents run on', () => {
   });
   const answer = (
     ...accounts: AccountConnectionGroup[]
-  ): AccountConnectionsDto => ({ accounts, notSwitchable: [] });
+  ): AccountConnectionsDto => ({
+    accounts,
+    notSwitchable: [],
+    unreadable: false,
+  });
   const accountGroup = (name = 'Claude'): HTMLElement => {
     const group = document.querySelector<HTMLElement>(
       `[data-account="${name}"]`,
@@ -1946,7 +1957,159 @@ describe('Connections of the accounts agents run on', () => {
     await settle();
 
     expect(isOn(GMAIL)).toBe('true');
-    expect(document.body.textContent).toContain('disk is full');
+    expect(document.body.textContent).toContain(
+      'Couldn’t turn Gmail off: disk is full.',
+    );
+  });
+
+  it('writes presses one at a time in their order, and keeps the last one', async () => {
+    api.listAccountConnections.mockResolvedValue(answer(claude()));
+    const first = deferred<AccountConnectionsDto>();
+    const second = deferred<AccountConnectionsDto>();
+    api.switchAccountConnection
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await renderPage();
+
+    await press(switchNamed(GMAIL));
+    await press(switchNamed(GMAIL));
+
+    expect(isOn(GMAIL)).toBe('true');
+    expect(api.switchAccountConnection).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      first.resolve(
+        answer(
+          claude({
+            connections: [aConnection('Gmail', true), aConnection('Slack')],
+          }),
+        ),
+      ),
+    );
+    expect(isOn(GMAIL)).toBe('true');
+    expect(
+      api.switchAccountConnection.mock.calls.map(
+        ([{ accountConnectionSwitchDto }]) => accountConnectionSwitchDto.off,
+      ),
+    ).toEqual([true, false]);
+
+    await act(async () => second.resolve(answer(claude())));
+    expect(isOn(GMAIL)).toBe('true');
+  });
+
+  it('keeps a later press when an earlier one of the same switch is refused', async () => {
+    api.listAccountConnections.mockResolvedValue(
+      answer(
+        claude({
+          connections: [aConnection('Gmail', true), aConnection('Slack')],
+        }),
+      ),
+    );
+    const first = deferred<AccountConnectionsDto>();
+    const second = deferred<AccountConnectionsDto>();
+    api.switchAccountConnection
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await renderPage();
+
+    await press(switchNamed(GMAIL));
+    await press(switchNamed(ALL));
+    await act(async () => first.reject(new Error('disk is full')));
+
+    expect(isOn(ALL)).toBe('false');
+    expect(isOn(GMAIL)).toBe('false');
+    expect(document.body.textContent).toContain('Couldn’t turn Gmail on');
+
+    const saved = answer(
+      claude({
+        allOff: true,
+        connections: [aConnection('Gmail', true), aConnection('Slack')],
+      }),
+    );
+    api.listAccountConnections.mockResolvedValue(saved);
+    await act(async () => second.resolve(saved));
+    await settle();
+    expect(isOn(ALL)).toBe('false');
+  });
+
+  it('can read the accounts again after a reading, with no server of Geniro’s own, on a phone too', async () => {
+    api.getMcpRegistryOverview.mockResolvedValue(listOf());
+    api.listAccountConnections.mockResolvedValue(
+      answer(
+        claude({
+          connections: Array.from({ length: 10 }, (_, index) =>
+            aConnection(`Connection ${index}`),
+          ),
+        }),
+      ),
+    );
+    await renderPage({ remote: true });
+
+    await press(buttonIn(accountGroup(), 'Read again'));
+    expect(api.listAccountConnections.mock.lastCall?.[0]).toEqual({
+      refresh: 'true',
+    });
+    expect(
+      document.querySelector('[aria-label="Search connections"]'),
+    ).not.toBeNull();
+
+    const reads = api.listAccountConnections.mock.calls.length;
+    await press(
+      document.querySelector<HTMLElement>(
+        '[aria-label="More for connections"]',
+      ),
+    );
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
+        (item) => item.textContent?.includes('Check all now'),
+      ),
+    );
+    expect(api.listAccountConnections.mock.calls.length).toBeGreaterThan(reads);
+    expect(api.listAccountConnections.mock.lastCall?.[0]).toEqual({
+      refresh: 'true',
+    });
+  });
+
+  it('says that Geniro’s own server runs instead only while it does', async () => {
+    const moved = (change: Partial<McpRegistryServer>) =>
+      listOf(
+        aServer({
+          name: 'mail',
+          movedFrom: [
+            {
+              cli: 'claude',
+              profile: null,
+              scope: 'connector',
+              name: 'claude.ai Gmail',
+            },
+          ],
+          ...change,
+        }),
+      );
+    api.listAccountConnections.mockResolvedValue(answer(claude()));
+    api.getMcpRegistryOverview.mockResolvedValue(
+      moved({ status: 'needs_sign_in', cliCopyOff: false }),
+    );
+    await renderPage();
+    expect(accountGroup().textContent).not.toContain('Geniro’s copy runs');
+
+    api.getMcpRegistryOverview.mockResolvedValue(moved({ cliCopyOff: true }));
+    await emit({ scope: 'global', reason: 'changed' });
+    await settle();
+    expect(accountGroup().textContent).toContain('Geniro’s copy runs');
+  });
+
+  it('says why everything is off while the record cannot be read', async () => {
+    api.listAccountConnections.mockResolvedValue({
+      ...answer(claude({ allOff: true })),
+      unreadable: true,
+    });
+    await renderPage();
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'can’t read what you switched off',
+    );
+    expect(switchNamed(ALL).disabled).toBe(false);
   });
 
   it('asks the agent app only on a press, follows it until it answers, and offers one switch for an account that has only one', async () => {

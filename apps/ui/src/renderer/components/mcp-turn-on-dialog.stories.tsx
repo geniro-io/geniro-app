@@ -27,7 +27,3 @@ type Story = StoryObj<typeof meta>;
 export const GlobalServer: Story = {};
 
 export const ProjectServer: Story = { args: { scope: 'project' } };
-
-export const AccountConnection: Story = {
-  args: { scope: 'account', name: 'Mail' },
-};

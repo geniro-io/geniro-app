@@ -519,6 +519,30 @@ function bodyLengthOf(response: Response): number | null {
   return Number.isFinite(declared) && declared > 0 ? declared : null;
 }
 
+/** A request's timeout as itself: WebKit reports one that ran out as an `AbortError`, "Fetch is aborted". */
+function timeoutOf(signal: AbortSignal): DOMException | null {
+  const reason: unknown = signal.reason;
+  return reason instanceof DOMException && reason.name === 'TimeoutError'
+    ? reason
+    : null;
+}
+
+/**
+ * The answer with its body already here. On a slow link the headers arrive and
+ * the body does not: read inside the request, such a loss fails the request,
+ * so every caller hears that the answer was lost.
+ */
+async function withBody(response: Response): Promise<Response> {
+  if (!response.body) {
+    return response;
+  }
+  return new Response(await response.arrayBuffer(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
 let shared: { key: string; apis: DaemonApis } | null = null;
 
 /**
@@ -579,15 +603,15 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
           sent?.method ?? 'GET',
           url instanceof Request ? url.url : String(url),
         );
-        const response = await fetch(url, {
-          ...sent,
-          signal: sent?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }).catch((err: unknown) => {
+        const signal = sent?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        try {
+          const response = await fetch(url, { ...sent, signal });
+          answered(response.status, bodyLengthOf(response));
+          return await withBody(response);
+        } catch (err) {
           answered(null, null);
-          throw err;
-        });
-        answered(response.status, bodyLengthOf(response));
-        return response;
+          throw timeoutOf(signal) ?? err;
+        }
       };
       const response = await send(input, init);
       if (response.status !== 401 && response.status !== 403) {

@@ -80,15 +80,26 @@ function busyRetryDelay(
   );
 }
 
-/** Send, and send again under the same id while the daemon's answer is lost. */
+/**
+ * Send, and send again under the same id while the daemon's answer is lost.
+ * `taken` answers for the daemon once the thread itself shows the message.
+ */
 export async function sendSurvivingLostAnswers<T>(
   send: (resends: number) => Promise<T>,
+  taken: () => { answer: T } | null = () => null,
 ): Promise<T> {
   for (let resends = 0; ; resends += 1) {
     try {
       return await send(resends);
     } catch (err) {
-      if (!daemonAnswerLost(err) || resends >= LOST_ANSWER_RESENDS) {
+      if (!daemonAnswerLost(err)) {
+        throw err;
+      }
+      const known = taken();
+      if (known !== null) {
+        return known.answer;
+      }
+      if (resends >= LOST_ANSWER_RESENDS) {
         throw err;
       }
     }
@@ -120,6 +131,8 @@ export interface MessageQueueHandlers {
   ) => Promise<SendAnswer>;
   /** The run's status as the daemon says it now, null when it cannot. */
   statusOnDaemon?: (runId: string) => Promise<RunDto['status'] | null>;
+  /** Whether the open thread holds the message sent under this id. */
+  threadHolds?: (clientMessageId: string) => boolean;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
   /** Takes back the words of a resend refused for good, which no row of the thread holds. */
@@ -593,6 +606,35 @@ export function useMessageQueue({
     [owedAfterStop],
   );
 
+  const threadHolds = useLatestCallback(
+    (message: QueuedMessage): boolean =>
+      handlersRef.current.threadHolds?.(
+        message.clientMessageId ?? message.id,
+      ) === true,
+    [],
+  );
+
+  /**
+   * Rows whose message the open thread already shows leave the queue: the
+   * daemon took them and every answer that said so was lost. Whether any did.
+   */
+  const leaveShown = useLatestCallback(
+    (runId: string): boolean => {
+      const shown = (queuesRef.current[runId] ?? []).filter(
+        (queued) => !flightRef.current.has(queued.id) && threadHolds(queued),
+      );
+      for (const { id } of shown) {
+        takeOut(runId, id);
+        clearSteerOutcome(id);
+      }
+      if (shown.length > 0) {
+        void goOnIfSettled(runId);
+      }
+      return shown.length > 0;
+    },
+    [threadHolds, takeOut, clearSteerOutcome, goOnIfSettled],
+  );
+
   /** Send this run's next queued message after a settled turn. One message per
    *  settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}. */
   const drain = useLatestCallback(
@@ -652,19 +694,26 @@ export function useMessageQueue({
             let taken = false;
             try {
               repeated = current.answerLost === true;
-              const answer = await sendSurvivingLostAnswers((again) => {
-                repeated ||= again > 0;
-                return handlersRef.current.send(
-                  runId,
-                  current.text,
-                  current.images,
-                  current.clientMessageId ?? current.id,
-                  { waitForAnswer: true },
-                  current.pressTrace,
-                  current.resends,
-                  repeated,
-                );
-              });
+              const answer = await sendSurvivingLostAnswers(
+                (again) => {
+                  repeated ||= again > 0;
+                  return handlersRef.current.send(
+                    runId,
+                    current.text,
+                    current.images,
+                    current.clientMessageId ?? current.id,
+                    { waitForAnswer: true },
+                    current.pressTrace,
+                    current.resends,
+                    repeated,
+                  );
+                },
+                () => {
+                  const holds = threadHolds(current);
+                  repeated ||= holds;
+                  return holds ? { answer: undefined } : null;
+                },
+              );
               sent = true;
               taken = true;
               drainsOn = answer === 'no-turn';
@@ -973,19 +1022,26 @@ export function useMessageQueue({
         let taken = false;
         try {
           repeated = message.answerLost === true;
-          const answer = await sendSurvivingLostAnswers((again) => {
-            repeated ||= again > 0;
-            return handlersRef.current.send(
-              runId,
-              message.text,
-              message.images,
-              message.clientMessageId ?? message.id,
-              { backgroundWork },
-              message.pressTrace,
-              message.resends,
-              repeated,
-            );
-          });
+          const answer = await sendSurvivingLostAnswers(
+            (again) => {
+              repeated ||= again > 0;
+              return handlersRef.current.send(
+                runId,
+                message.text,
+                message.images,
+                message.clientMessageId ?? message.id,
+                { backgroundWork },
+                message.pressTrace,
+                message.resends,
+                repeated,
+              );
+            },
+            () => {
+              const holds = threadHolds(message);
+              repeated ||= holds;
+              return holds ? { answer: undefined } : null;
+            },
+          );
           taken = true;
           end = answer === 'no-turn' ? answer : 'sent';
         } finally {
@@ -1128,6 +1184,7 @@ export function useMessageQueue({
     enqueue,
     drain,
     cardClosed,
+    leaveShown,
     edit,
     remove,
     forgetRun,

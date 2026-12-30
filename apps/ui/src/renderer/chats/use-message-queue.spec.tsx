@@ -375,6 +375,41 @@ describe('useMessageQueue drain', () => {
   });
 
   it.each(['the drain', 'Send now'])(
+    'clears the row on %s, with no error and no second send, when the answer is lost but the thread shows the message',
+    async (by) => {
+      const queue = mount();
+      const send = vi.fn<MessageQueueHandlers['send']>(() =>
+        Promise.reject(timedOut()),
+      );
+      const onFailed = vi.fn();
+      const taken = 'm-1';
+      queue.current.handlersRef.current = {
+        ...handlersSending(send, onFailed),
+        threadHolds: (id) => id === taken,
+      };
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', {
+          text: 'one',
+          images: [],
+          clientMessageId: taken,
+        });
+      });
+
+      await act(() =>
+        by === 'the drain'
+          ? queue.current.drain('run-1')
+          : queue.current.steer(id),
+      );
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(onFailed).not.toHaveBeenCalled();
+      expect(queue.current.queues['run-1']).toEqual([]);
+      expect(queue.current.steerOutcomes.size).toBe(0);
+    },
+  );
+
+  it.each(['the drain', 'Send now'])(
     'takes a resend nobody may get out of the queue on %s, says why, and lets the next one go',
     async (by) => {
       const queue = mount();

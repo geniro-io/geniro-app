@@ -24978,6 +24978,46 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(messageIds()).toHaveLength(3 + LOST_ANSWER_RESENDS);
   });
 
+  it('takes a queued message and its error off the screen once the thread shows it was delivered, and keeps the one that was not', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+      emitItem(msg(2, 'user', 'typed on the Mac'));
+    });
+    await write(container, 'taken by the Mac');
+    await press(container, 'Queue');
+    await write(container, 'still waiting');
+    await press(container, 'Queue');
+    api.sendChatMessage.mockRejectedValue(lost());
+    await act(async () => emitItem(terminal(3)));
+    await vi.waitFor(() =>
+      expect(messageIds()).toHaveLength(1 + LOST_ANSWER_RESENDS),
+    );
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('still in the queue'),
+    );
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+      emitItem({
+        ...msg(4, 'user', 'taken by the Mac'),
+        payload: {
+          text: 'taken by the Mac',
+          clientMessageId: messageIds()[0],
+        },
+      });
+    });
+
+    expect(queueText(container)).not.toContain('taken by the Mac');
+    expect(drawnTimes(container, 'taken by the Mac')).toBe(1);
+    expect(container.textContent).not.toContain('still in the queue');
+    expect(queueText(container)).toContain('still waiting');
+    expect(messageIds()).toHaveLength(1 + LOST_ANSWER_RESENDS);
+  });
+
   it('keeps Stop on a Retry while the turn the lost press started is still running, and queues the next message', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
     const { client, emitRunStatus } = makeClient();

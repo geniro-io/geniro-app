@@ -48,10 +48,12 @@ export function useFollowUps({
   const { client, hosted } = screen;
   const { chatApi, teamApi } = shell;
   const { composerText, attachments, attachBusy } = composerDrafts;
-  const { setSendFailure, sendAttempts, pendingSends } = choices;
+  const { sendFailure, setSendFailure, sendAttempts, pendingSends } = choices;
   const { followingRef, setAboveTail } = place;
   const {
     messageQueue,
+    queues,
+    postingIds,
     giveBackRefused,
     drainQueueRef,
     drainAwaitingSignIn,
@@ -65,7 +67,9 @@ export function useFollowUps({
   } = unsentParts;
   const { handlersRef: queueHandlersRef } = messageQueue;
   const {
+    activeRunId,
     activeRunIdRef,
+    items,
     runRowOf,
     releaseHeldRows,
     streamingRef,
@@ -125,6 +129,11 @@ export function useFollowUps({
           (run) => run?.status ?? null,
           () => null,
         ),
+      threadHolds: (clientMessageId) =>
+        transcriptHolds(
+          [...itemsRef.current, ...heldRowsRef.current],
+          clientMessageId,
+        ),
       whenShown,
       giveBack: giveBackRefused,
       releaseHeld: releaseHeldRows,
@@ -160,6 +169,20 @@ export function useFollowUps({
     };
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
   });
+
+  const queued = activeRunId === null ? undefined : queues[activeRunId];
+  useEffect(() => {
+    if (
+      activeRunId !== null &&
+      queued !== undefined &&
+      messageQueue.leaveShown(activeRunId) &&
+      sendFailure?.box === activeRunId &&
+      !sendFailure.retry
+    ) {
+      setSendFailure(null);
+      setError(null);
+    }
+  }, [activeRunId, queued, items, postingIds]);
 
   useMissedTurnEnd({
     client,

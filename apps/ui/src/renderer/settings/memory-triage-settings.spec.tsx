@@ -99,6 +99,19 @@ describe('MemoryTriageSettings', () => {
     expect(() => settingRow('Code mode')).toThrow();
   });
 
+  it('opens its menu over the window, where a scrolling page cannot clip it', async () => {
+    await act(async () => {
+      render();
+    });
+    openModelChip();
+
+    expect(
+      document.body
+        .querySelector('[role="listbox"]')!
+        .closest<HTMLElement>('[style*="position: fixed"]'),
+    ).not.toBeNull();
+  });
+
   it('names each agent in full in its menu, while the chip keeps the short name', () => {
     const el = render();
     const trigger = el.querySelector<HTMLButtonElement>(

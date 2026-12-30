@@ -78,7 +78,7 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     this.vocabulary.onChanged(() => this.review());
   }
 
-  /** Told each time {@link status} answers something else. */
+  /** Told each time {@link status} answers something else, or the settings themselves change. */
   onStatusChanged(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -317,7 +317,7 @@ export class SuggestedReplyWriterService implements OnModuleInit {
   }
 
   private review(): void {
-    const now = JSON.stringify(this.status());
+    const now = JSON.stringify([this.status(), this.config.config]);
     if (now === this.announced) {
       return;
     }

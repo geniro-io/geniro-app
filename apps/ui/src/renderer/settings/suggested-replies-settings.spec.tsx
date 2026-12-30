@@ -196,6 +196,10 @@ const writerRow = (container: HTMLElement): HTMLElement =>
   container.querySelector<HTMLElement>(
     '[data-setting-id="general.suggestedRepliesWriter"]',
   )!;
+const phoneLines = (container: HTMLElement): (string | null)[] =>
+  [
+    ...writerRow(container).querySelectorAll('[data-slot="phone-writer-line"]'),
+  ].map((line) => line.textContent);
 const waits = (container: HTMLElement): boolean =>
   writerRow(container).querySelector('[data-slot="attention-bar"]') !== null;
 
@@ -360,9 +364,31 @@ describe('SuggestedRepliesSettingsGroup', () => {
       tunable(),
     );
 
-    expect(writerRow(container).textContent).toContain(
-      'One model for every chat, Haiku 5.5, High, Fast mode, .claude-work',
-    );
+    expect(phoneLines(container)).toEqual([
+      'One model for every chat, Haiku 5.5, High, Fast\u00a0mode',
+      '.claude-work',
+    ]);
+  });
+
+  it('says on a paired phone that fast mode is switched off, and nothing where none was chosen', async () => {
+    const run = async (
+      modelParameters: Record<string, string>,
+    ): Promise<(string | null)[]> =>
+      phoneLines(
+        await open(
+          { ...HAIKU, chosen: { ...HAIKU.chosen!, modelParameters } },
+          status({}),
+          true,
+          tunable(),
+        ),
+      );
+
+    await expect(run({ fastMode: 'off' })).resolves.toEqual([
+      'One model for every chat, Haiku 5.5, Fast\u00a0mode\u00a0off',
+    ]);
+    await expect(run({})).resolves.toEqual([
+      'One model for every chat, Haiku 5.5',
+    ]);
   });
 
   it('names the light models as their agents’ lists do', async () => {

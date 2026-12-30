@@ -67,7 +67,7 @@ export interface SuggestedRepliesRowProps {
   layout?: 'choice' | 'fit';
   attention?: boolean;
   /** The value a paired device reads in place of the control; absent where it is not one. */
-  valueOnPhone?: string;
+  valueOnPhone?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -161,21 +161,49 @@ export function SuggestedRepliesRows({
     chosen?.model ?? null,
     chosen?.configDir ?? null,
   );
-  const runWords = (run: NonNullable<typeof chosen>): (string | null)[] => [
-    run.effort === null ? null : effortWords(run.effort),
+  const runWords = (run: NonNullable<typeof chosen>): string[] => [
+    ...(run.effort === null ? [] : [effortWords(run.effort)]),
     ...parameters.flatMap(({ id, label, values }) => {
       const value = oneOffParametersOf(capabilities, run.agent).includes(id)
         ? values.find((entry) => entry.id === run.modelParameters[id])
         : undefined;
-      if (value === undefined || value.label === 'Off') {
+      if (value === undefined) {
         return [];
       }
-      return [value.label === 'On' ? label : `${label}: ${value.label}`];
+      const words =
+        value.label === 'On'
+          ? label
+          : value.label === 'Off'
+            ? `${label} off`
+            : `${label}: ${value.label}`;
+      // One setting never breaks across two lines.
+      return [words.replaceAll(' ', '\u00a0')];
     }),
-    run.configDir === null
-      ? null
-      : configDirName(run.configDir, profiles.configProfiles),
   ];
+  const phoneWriter = (): React.JSX.Element => {
+    const run = writer === 'chosen' ? chosen : null;
+    const words = [
+      WRITER_CHOICES.find(({ value: id }) => id === writer)?.label ??
+        'Not chosen',
+      ...(run === null ? [] : [chosenName, ...runWords(run)]),
+    ].filter((part) => part !== null);
+    const account =
+      run === null || run.configDir === null
+        ? null
+        : configDirName(run.configDir, profiles.configProfiles);
+    return (
+      <>
+        <span data-slot="phone-writer-line" className="block">
+          {words.join(', ')}
+        </span>
+        {account === null ? null : (
+          <span data-slot="phone-writer-line" className="block">
+            {account}
+          </span>
+        )}
+      </>
+    );
+  };
   const lightNameOf = useModelNameLookup(
     agentsApi,
     writer === 'light'
@@ -247,19 +275,7 @@ export function SuggestedRepliesRows({
           problem?.text ??
           writerNote(writer, capabilities?.agents ?? [], lightNameOf)
         }
-        valueOnPhone={
-          remote
-            ? [
-                WRITER_CHOICES.find(({ value: id }) => id === writer)?.label ??
-                  'Not chosen',
-                ...(writer === 'chosen' && chosen !== null
-                  ? [chosenName, ...runWords(chosen)]
-                  : []),
-              ]
-                .filter((part) => part !== null)
-                .join(', ')
-            : undefined
-        }>
+        valueOnPhone={remote ? phoneWriter() : undefined}>
         <div className="flex min-w-0 flex-col items-end gap-2 max-sm:w-full max-sm:items-start">
           <Select
             aria-label="Written by"

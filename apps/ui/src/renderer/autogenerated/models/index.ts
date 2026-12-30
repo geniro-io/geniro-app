@@ -30616,6 +30616,7 @@ export const SuggestedReplyDtoReasonEnum = {
     UnsupportedAgent: 'unsupported_agent',
     NearLimit: 'near_limit',
     Capped: 'capped',
+    Busy: 'busy',
     Resting: 'resting',
     LowChance: 'low_chance',
     Nothing: 'nothing'

@@ -107,6 +107,7 @@ export const SUGGESTED_REPLY_NONE_REASONS = [
   'unsupported_agent',
   'near_limit',
   'capped',
+  'busy',
   'resting',
   'low_chance',
   'nothing',

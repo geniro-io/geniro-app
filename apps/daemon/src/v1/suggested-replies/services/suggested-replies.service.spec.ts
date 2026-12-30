@@ -721,6 +721,79 @@ describe('suggested replies (in-memory sqlite)', () => {
       expect(asked).toHaveLength(3);
     });
 
+    it.each([
+      ['a guess under the chance', 'write the tests | 10', 'low_chance'],
+      ['a refusal', null, 'not_answering'],
+    ] as const)(
+      'asks about the same answer again after %s, once a setting changes',
+      async (_, text, why) => {
+        reply = async () =>
+          text === null
+            ? { text, usage: null, failure: 'refused' }
+            : answer(text);
+        await expect(reason()).resolves.toBe(why);
+        await expect(reason()).resolves.toBe(why);
+        expect(asked).toHaveLength(1);
+
+        reply = async () => answer('write the tests | 62');
+        config.set(tuned({ effort: 'high' }));
+        await expect(replies.suggest('run-1')).resolves.toMatchObject({
+          status: 'ready',
+          text: 'write the tests',
+        });
+        expect(asked).toHaveLength(2);
+      },
+    );
+
+    it('tells clients when what an ask runs with changes while the status stays the same', () => {
+      const changes = vi.fn();
+      writers.onStatusChanged(changes);
+      config.set(tuned({}));
+      expect(changes).not.toHaveBeenCalled();
+
+      config.set(tuned({ effort: 'high' }));
+      config.set(
+        tuned({ effort: 'high', modelParameters: { fastMode: 'false' } }),
+      );
+      expect(changes).toHaveBeenCalledTimes(2);
+      expect(writers.status().state).toBe('ready');
+    });
+
+    it('gives up a turn it cannot get in time to answer a client, and asks at a later visit', async () => {
+      config.set(tuned({ effort: 'high' }));
+      for (const runId of ['run-2', 'run-3']) {
+        await chat(runId);
+        await said('assistant', 'Done', { runId });
+      }
+      const release: (() => void)[] = [];
+      reply = () =>
+        new Promise((resolve) => {
+          release.push(() => resolve(answer('write the tests | 62')));
+        });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const first = replies.suggest('run-1');
+      const second = replies.suggest('run-2');
+      await vi.waitFor(() => expect(asked).toHaveLength(2));
+
+      let third: string | null | undefined;
+      void reason('run-3').then((why) => {
+        third = why;
+      });
+      await vi.waitFor(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(third).toBe('busy');
+      });
+      expect(asked).toHaveLength(2);
+
+      release.forEach((done) => done());
+      await Promise.all([first, second]);
+      reply = async () => answer('write the tests | 62');
+      await expect(replies.suggest('run-3')).resolves.toMatchObject({
+        status: 'ready',
+      });
+      expect(asked).toHaveLength(3);
+    });
+
     it.each(['thread', 'light'] as const)(
       'asks the %s writer with no effort or parameters, in the ordinary time',
       async (writer) => {

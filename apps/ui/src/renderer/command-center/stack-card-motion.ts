@@ -27,6 +27,7 @@ const edgesOf = (deck: ParentNode): Element[] => [
 
 /** A picture of what left, over its old place, that nothing can press or read. */
 function asGhost(picture: HTMLElement, style: string): HTMLElement {
+  picture.dataset.ghost = '';
   picture.setAttribute('aria-hidden', 'true');
   picture.inert = true;
   picture.style.cssText = `position:absolute;pointer-events:none;${style}`;
@@ -185,10 +186,14 @@ export function useCardMotion({
     const frame = requestAnimationFrame(() => {
       const deck = part(root.current, 'inbox-stack-deck');
       if (deck !== null) {
+        const picture = deck.cloneNode(true) as HTMLElement;
+        for (const ghost of picture.querySelectorAll('[data-ghost]')) {
+          ghost.remove();
+        }
         pictureRef.current = {
           card,
           filter,
-          deck: deck.cloneNode(true) as HTMLElement,
+          deck: picture,
           height: blockHeight(deck),
         };
       }

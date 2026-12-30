@@ -47,7 +47,7 @@ Both end with a line:
 
 **What the Mac may do with it.** It makes a key for this server alone, kept in its Keychain, and signs in as the same user your agents work as. The key reaches no port there but Geniro's and opens none. It is a sign-in as that user all the same: whoever holds the key can run commands as them, which is how the Mac restarts and updates Geniro there.
 
-`geniro devices` lists the Macs let in. `geniro devices remove <name>` takes the key back and signs that Mac's Geniro out; with the last Mac go the sign-ins it gave the server. It says which of them it could not erase, and which a vendor did not confirm as ended; the same command with the id tries again. Two things it cannot do: an SSH connection that is already open goes on until it ends, and a Mac that ran commands of its own there may have left another way in. For a Mac you do not trust, restart the server's SSH sessions (`sudo pkill -u <user> sshd`) and look through that user's `~/.ssh/authorized_keys`.
+`geniro devices` lists the Macs let in. `geniro devices remove <name>` takes the key back and signs that Mac's Geniro out; with the last Mac go the sign-ins it gave the server. It says which of them it could not erase; the same command with the id tries again. A sign-in whose vendor did not confirm that it ended is listed under `geniro devices` with the way to end it, until `geniro devices done <sign-in>` or until it is signed in again. Two things it cannot do: an SSH connection that is already open goes on until it ends, and a Mac that ran commands of its own there may have left another way in. For a Mac you do not trust, restart the server's SSH sessions (`sudo pkill -u <user> sshd`) and look through that user's `~/.ssh/authorized_keys`.
 
 **By your own SSH instead.** The same field takes an address you already reach by a key: `you@server`, or a `Host` from your `~/.ssh/config`. Use it for a jump host or Tailscale SSH. Geniro then uses your `ssh`, its keys and its settings, and keeps none of them.
 
@@ -108,7 +108,9 @@ So does the board of the server: autopilot takes its next card, schedules run in
 | Update this app     | The app on this Mac is too old for that Geniro.                                                                              |
 | Another Geniro      | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 
-**⋯ → Remove…** takes the machine off the list and takes the Mac's key back. The sign-ins the server was given are erased only when no other Mac uses it: agents there that worked with them then stop. The chats stay. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read.
+**⋯ → Remove…** takes the machine off the list and takes the Mac's key back. The sign-ins the server was given are erased only when no other Mac uses it: agents there that worked with them then stop. The chats stay.
+
+Erasing is not the same as ending. The ChatGPT sign-in is the server's own, so Geniro also asks OpenAI to end it; when OpenAI does not confirm, a line under the list says so, with where to end it, until you press **Done**. The sign-ins to Claude and GitHub are the ones your Mac keeps using, so Geniro does not end them. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read.
 
 ## A phone
 
@@ -164,7 +166,7 @@ sudo systemctl disable --now geniro
 sudo rm -rf /opt/geniro /usr/local/bin/geniro /etc/systemd/system/geniro.service
 ```
 
-Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` too: they are the Macs let in. Remove the server on every Mac first: with the last one the server erases the sign-ins it was given and ends its ChatGPT session. Your chats stay in `~/.local/share/geniro` until you delete them. Claude's token is one for all your servers; end it in your Claude account when a server was not yours alone.
+Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` too: they are the Macs let in. Remove the server on every Mac first: with the last one the server erases the sign-ins it was given and Geniro asks OpenAI to end its ChatGPT sign-in; it says when OpenAI did not confirm. Your chats stay in `~/.local/share/geniro` until you delete them. Claude's token is one for all your servers; end it in your Claude account when a server was not yours alone.
 
 ## Who can reach what
 

@@ -30,19 +30,40 @@ const acceptedSchema = z.object({ accepted: z.literal(true) });
 const sessionSchema = z.object({ paired: z.boolean() });
 
 const titlesSchema = z.array(z.string().max(100)).max(50);
+/** A sign-in's name as `MachineLogin.id` gives it. */
+export const signInIdSchema = z.string().regex(/^[a-z][a-z-]{1,30}$/);
+const signInIdsSchema = z.array(signInIdSchema).max(50);
 
 /** TWIN: `LoginsForgottenSchema` in `apps/daemon/src/v1/machine-setup/machine-setup.types.ts`. */
 const forgottenSchema = z.object({
-  unconfirmed: titlesSchema,
+  unconfirmed: signInIdsSchema,
   left: titlesSchema,
 });
+
+/** TWIN: `UnendedSignInsSchema` there. */
+const unendedSchema = z.object({
+  signIns: z.array(
+    z.object({
+      id: signInIdSchema,
+      account: z.string().max(100),
+      vendor: z.string().max(100),
+      endUrl: z.string().max(300).nullable(),
+      endWhere: z.string().max(300),
+      at: z.iso.datetime(),
+    }),
+  ),
+});
+/** A sign-in erased on a server whose vendor did not confirm that it ended. */
+export type ServerUnendedSignIn = z.infer<
+  typeof unendedSchema
+>['signIns'][number];
 
 /** TWIN: `RemovedMac` in `apps/ui/src/server/connect/joining.ts`. */
 const removedSchema = z.object({
   was: z.boolean(),
   signIns: z.object({
     left: titlesSchema,
-    unconfirmed: titlesSchema,
+    unconfirmed: signInIdsSchema,
     othersRemain: z.boolean(),
     problem: z.string().max(1_000).nullable(),
   }),
@@ -74,6 +95,10 @@ export const readAccepted = reading(acceptedSchema);
 export const readSession = reading(sessionSchema);
 
 export const readRemoved = reading(removedSchema);
+
+/** Of a server's own daemon. */
+export const readUnended = (answer: unknown): ServerUnendedSignIn[] =>
+  unendedSchema.parse(answer).signIns;
 
 /** Of a server's own daemon, which erased the sign-ins it was given. */
 export const readForgotten = (

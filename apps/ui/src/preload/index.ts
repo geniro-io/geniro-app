@@ -548,6 +548,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.renameMachine, id, name) as ReturnType<
       GeniroApi['renameMachine']
     >,
+  forgetUnendedSignIn: (id) =>
+    ipcRenderer.invoke(IPC.forgetUnendedSignIn, id) as ReturnType<
+      GeniroApi['forgetUnendedSignIn']
+    >,
   openMachine: (id) =>
     ipcRenderer.invoke(IPC.openMachine, id) as ReturnType<
       GeniroApi['openMachine']

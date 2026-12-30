@@ -196,9 +196,23 @@ export interface RemovedMachine {
   signInsProblem: string | null;
   /** Sign-ins the machine answered that it could not erase. */
   notErased: string[];
-  /** Sign-ins erased there whose vendor did not confirm that they ended. */
-  unconfirmed: string[];
 }
+
+/**
+ * A sign-in erased from a server whose vendor did not confirm that it ended,
+ * kept until the user presses Done. It names no token and no account.
+ */
+export interface UnendedSignIn {
+  /** The record's own, so Done takes out one. */
+  id: string;
+  /** Which sign-in, as `MachineLogin.id` names it. */
+  signIn: string;
+  /** The server's name in the list at the time. */
+  machine: string;
+  /** When it was erased there. */
+  at: string;
+}
+export const MAX_UNENDED_SIGN_INS = 50;
 
 /** The version of a build nobody released; there is nothing to download for it. */
 const UNRELEASED = '0.1.0';

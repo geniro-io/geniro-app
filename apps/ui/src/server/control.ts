@@ -7,6 +7,10 @@ import {
   accessKeyNameSchema,
   accessKeyRightSchema,
 } from '../main/ipc-schemas';
+import {
+  type ServerUnendedSignIn,
+  signInIdSchema,
+} from '../main/machines/machine-answers';
 import type { AccessKeysService } from '../main/remote/access-keys.service';
 import type { MachinePairing, MachineServiceStatus } from '../shared/machines';
 import type { AskedAccess, Joining } from './connect/joining';
@@ -21,6 +25,11 @@ export interface ServerControl {
   keys: Pick<AccessKeysService, 'state' | 'create' | 'revoke'>;
   /** The Macs let in over SSH, and the line that lets one more in. */
   joining: Pick<Joining, 'connect' | 'accept' | 'macs' | 'remove'>;
+  /** The sign-ins erased here whose vendor did not confirm that they ended. */
+  signIns: {
+    unended: () => Promise<ServerUnendedSignIn[]>;
+    dismiss: (id: string) => Promise<void>;
+  };
 }
 
 /** The service is not running, or another user runs it. */
@@ -59,6 +68,11 @@ const ROUTES: Record<string, ControlRoute> = {
   'GET /macs': (control) => control.joining.macs(),
   'POST /macs/remove': (control, asked) =>
     control.joining.remove(asked.get('id') ?? ''),
+  'GET /sign-ins': (control) => control.signIns.unended(),
+  'POST /sign-ins/done': async (control, asked) => {
+    await control.signIns.dismiss(signInIdSchema.parse(asked.get('id')));
+    return {};
+  },
   'GET /keys': (control) => control.keys.state(),
   'POST /keys': (control, asked) =>
     control.keys.create(

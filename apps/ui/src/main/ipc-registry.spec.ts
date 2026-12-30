@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => {
     configProfiles: [],
     machines: [],
     machineFiles: {},
+    unendedSignIns: [],
     lastChatTarget: null,
     lastApprovalMode: null,
     lastModels: {},
@@ -294,6 +295,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'addMachine',
   'removeMachine',
   'renameMachine',
+  'forgetUnendedSignIn',
   'openMachine',
 ];
 

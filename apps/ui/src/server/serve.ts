@@ -14,7 +14,7 @@ import {
   askDaemon,
   MAIN_TOKEN_HEADER,
 } from '../main/machine-chats/daemon-json';
-import { readForgotten } from '../main/machines/machine-answers';
+import { readForgotten, readUnended } from '../main/machines/machine-answers';
 import { daemonKeyring } from '../main/machines/own-server/keyring';
 import { SshWay } from '../main/machines/own-server/ssh-way';
 import { AccessKeys } from '../main/remote/access-keys';
@@ -237,6 +237,21 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   access = gateway;
   onKeptReasonsChanged(() => gateway.keptWorktreesChanged());
 
+  /** What the daemon takes from this service alone, never from a window or the gateway. */
+  const askAsMain = async (
+    method: 'GET' | 'DELETE',
+    path: string,
+  ): Promise<unknown> => {
+    const handle = supervisor.getHandle();
+    const token = supervisor.mainToken();
+    if (handle === null || token === null) {
+      throw new Error('Geniro is starting.');
+    }
+    return askDaemon(handle, method, path, undefined, {
+      [MAIN_TOKEN_HEADER]: token,
+    });
+  };
+
   const keyring = daemonKeyring(supervisor);
   const joining = new Joining({
     keys: new AuthorizedKeys(),
@@ -251,22 +266,8 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       }
     },
     signOut: (accessId) => gateway.revokeAccess(accessId),
-    nobodyLeft: async () => {
-      const handle = supervisor.getHandle();
-      const token = supervisor.mainToken();
-      if (handle === null || token === null) {
-        throw new Error('Geniro is starting.');
-      }
-      return readForgotten(
-        await askDaemon(
-          handle,
-          'DELETE',
-          '/v1/machine-intake/logins',
-          undefined,
-          { [MAIN_TOKEN_HEADER]: token },
-        ),
-      );
-    },
+    nobodyLeft: async () =>
+      readForgotten(await askAsMain('DELETE', '/v1/machine-intake/logins')),
     signedIn: () => gateway.owners(),
   });
   joining.start();
@@ -305,6 +306,13 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     },
     keys: accessKeys,
     joining,
+    signIns: {
+      unended: async () =>
+        readUnended(await askAsMain('GET', '/v1/machine-intake/unended')),
+      dismiss: async (id) => {
+        await askAsMain('DELETE', `/v1/machine-intake/unended/${id}`);
+      },
+    },
   });
 
   const stopAll = async (): Promise<void> => {

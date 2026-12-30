@@ -10,7 +10,9 @@ import {
   type MachineLink,
   type MachineView,
   MAX_MACHINES,
+  MAX_UNENDED_SIGN_INS,
   type RemovedMachine,
+  type UnendedSignIn,
 } from '../../shared/machines';
 import { callBridge, MachineSilentError } from './machine-bridge';
 import {
@@ -31,6 +33,9 @@ const RENEWED = 'This machine is reached in a new way.';
 export interface MachinesDeps extends ConnectionHost {
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
+  /** The sign-ins whose end at the vendor was not confirmed, as they are stored. */
+  unended: () => UnendedSignIn[];
+  saveUnended: (records: UnendedSignIn[]) => void;
   providers: MachineProviders;
   /** What the daemon says of each machine now; null when it does not answer. */
   places: () => Promise<readonly { location: string; state: string }[] | null>;
@@ -263,6 +268,9 @@ export class MachinesService {
             signal: this.closing.signal,
           });
     const signIns = left?.signIns ?? null;
+    if (machine !== undefined && signIns !== null) {
+      this.noteUnended(machine.name, signIns.unconfirmed);
+    }
     return {
       accessCommand: left?.command ?? null,
       keyKept:
@@ -273,8 +281,38 @@ export class MachinesService {
       signInsStay: signIns?.othersRemain ?? false,
       signInsProblem: signIns?.problem ?? null,
       notErased: signIns?.left ?? [],
-      unconfirmed: signIns?.unconfirmed ?? [],
     };
+  }
+
+  dismissUnended(id: string): void {
+    this.deps.saveUnended(
+      this.deps.unended().filter((record) => record.id !== id),
+    );
+  }
+
+  /** Kept after the machine leaves the list: the vendor still has its sign-in. */
+  private noteUnended(machine: string, signIns: readonly string[]): void {
+    if (signIns.length === 0) {
+      return;
+    }
+    const at = new Date((this.deps.now ?? Date.now)()).toISOString();
+    const others = this.deps
+      .unended()
+      .filter(
+        (record) =>
+          record.machine !== machine || !signIns.includes(record.signIn),
+      );
+    this.deps.saveUnended(
+      [
+        ...others,
+        ...signIns.map((signIn) => ({
+          id: randomUUID(),
+          signIn,
+          machine,
+          at,
+        })),
+      ].slice(-MAX_UNENDED_SIGN_INS),
+    );
   }
 
   /** Opens the machine's window, or throws the sentence that says why it cannot. */

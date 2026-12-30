@@ -2,6 +2,7 @@ import { userInfo } from 'node:os';
 import { parseArgs } from 'node:util';
 
 import { DaemonMigrationFailedError } from '../main/daemon-supervisor';
+import type { ServerUnendedSignIn } from '../main/machines/machine-answers';
 import type {
   AccessKeyInfo,
   AccessKeysState,
@@ -35,6 +36,7 @@ const HELP = `geniro ${serverVersion()} — Geniro on this machine, without a wi
   geniro connect           a line to paste into Geniro on your Mac: Settings, Machines, Add machine
                            --address <host[:port]> when the Mac reaches this machine by another one
   geniro devices           the Macs it lets in; geniro devices remove <name or id> shuts one out
+                           geniro devices done <sign-in> takes off the list one its vendor did not end
   geniro status [--json]   whether it runs, its version and its address here
   geniro pair              a code to type on a phone or in a browser
   geniro serve             run in the foreground; the service does this
@@ -180,13 +182,18 @@ async function runDevices(
   [action, name, ...more]: string[],
   json: boolean,
 ): Promise<void> {
+  if (action === 'done' && name !== undefined && more.length === 0) {
+    await askControl(socket, 'POST', `/sign-ins/done?id=${name}`);
+    return;
+  }
   const macs = (await askControl(socket, 'GET', '/macs')) as KnownMac[];
   if (action === undefined) {
+    if (json) {
+      process.stdout.write(`${JSON.stringify(macs)}\n`);
+      return;
+    }
     process.stdout.write(
-      json
-        ? `${JSON.stringify(macs)}\n`
-        : macs.map(macLine).join('') ||
-            'No Mac is let in. Add one: geniro connect\n',
+      `${macs.map(macLine).join('') || 'No Mac is let in. Add one: geniro connect\n'}${await unendedText(socket)}`,
     );
     return;
   }
@@ -230,13 +237,41 @@ may run commands as ${userInfo().username}, so one you do not trust may have
 left another way in: look through ~/.ssh/authorized_keys.
 `
         : `${id} is let in no more.\n`
-    }${signInsText(signIns, id)}`,
+    }${signInsText(signIns, id)}${
+      signIns.unconfirmed.length === 0
+        ? ''
+        : await unendedText(socket, signIns.unconfirmed)
+    }`,
   );
+}
+
+/** The sign-ins erased here whose vendor did not confirm the end, or those of them named. */
+async function unendedText(
+  socket: string,
+  only?: readonly string[],
+): Promise<string> {
+  const recorded = await askControl(socket, 'GET', '/sign-ins').catch(
+    () => null,
+  );
+  if (recorded === null) {
+    return only === undefined
+      ? ''
+      : `Not confirmed as ended: ${only.join(', ')}. geniro devices lists them once Geniro runs.\n`;
+  }
+  return (recorded as ServerUnendedSignIn[])
+    .filter(({ id }) => only === undefined || only.includes(id))
+    .map(
+      ({ id, account, vendor, endUrl, endWhere }) =>
+        `${account} was erased from this server. ${vendor} did not confirm that the sign-in ended.
+End it ${endUrl === null ? endWhere : `at ${endUrl}`}, then: geniro devices done ${id}
+`,
+    )
+    .join('');
 }
 
 /** What the owner has to know of the sign-ins that did not go, and what to do. */
 function signInsText(
-  { left, unconfirmed, othersRemain, problem }: SignInsLeft,
+  { left, othersRemain, problem }: SignInsLeft,
   id: string,
 ): string {
   if (othersRemain) {
@@ -253,11 +288,6 @@ function signInsText(
   return [
     ...kept,
     ...(kept.length === 0 ? [] : [`Try again: geniro devices remove ${id}`]),
-    ...(unconfirmed.length === 0
-      ? []
-      : [
-          `Erased here, but not confirmed as ended: ${unconfirmed.join(', ')}. You can end it in that account too.`,
-        ]),
   ]
     .map((line) => `${line}\n`)
     .join('');

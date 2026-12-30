@@ -87,6 +87,14 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
   readonly id = 'codex';
   readonly title = 'Codex';
   readonly lacks = 'ChatGPT connectors and pictures';
+  /** OpenAI's help names the menu, not an address (help.openai.com/en/articles/20001542). */
+  readonly vendor = {
+    account: 'ChatGPT',
+    vendor: 'OpenAI',
+    endUrl: null,
+    endWhere:
+      'in ChatGPT under Settings → Security and login → Sign in with ChatGPT',
+  };
   protected readonly grantSchema = grantSchema;
 
   private readonly issuer: string;

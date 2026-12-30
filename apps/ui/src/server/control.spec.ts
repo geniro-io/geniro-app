@@ -47,6 +47,10 @@ const control: ServerControl = {
       commandFolder: null,
     }),
   },
+  signIns: {
+    unended: async () => [],
+    dismiss: async () => undefined,
+  },
   joining: {
     connect: async (session, address) => ({
       line: `${session}|${address}`,

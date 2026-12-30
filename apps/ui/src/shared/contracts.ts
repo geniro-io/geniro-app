@@ -30,6 +30,7 @@ import type {
   MachineFiles,
   MachineView,
   RemovedMachine,
+  UnendedSignIn,
 } from './machines';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
@@ -789,6 +790,8 @@ export interface Settings {
   machines: Machine[];
   /** Whether a project's settings files may go to those machines, by the project's folder. Changed through `allowMachineFiles`. */
   machineFiles: Record<string, boolean>;
+  /** Sign-ins erased from a server whose vendor did not confirm the end, until Done (`forgetUnendedSignIn`). */
+  unendedSignIns: UnendedSignIn[];
   /** The chat composer's last target — a CLI kind or `team:<slug>`. */
   lastChatTarget: string | null;
   /**
@@ -1321,6 +1324,7 @@ export const DEFAULT_SETTINGS: Settings = {
   configProfiles: [],
   machines: [],
   machineFiles: {},
+  unendedSignIns: [],
   lastChatTarget: null,
   lastApprovalMode: null,
   lastModels: {},
@@ -3358,6 +3362,7 @@ export interface GeniroApi {
   /** Take it off the list, and off the machine what this Mac gave it. Its chats stay. */
   removeMachine(id: string): Promise<RemovedMachine>;
   renameMachine(id: string, name: string): Promise<MachineView>;
+  forgetUnendedSignIn(id: string): Promise<void>;
   /** Open its window; rejects with the sentence that says why it cannot. */
   openMachine(id: string): Promise<void>;
   /** One of {@link FOLDER_METHODS}, asked of the machine that holds the folder; rejects with its words, or because it does not answer. */
@@ -3684,6 +3689,7 @@ export const IPC = {
   addMachine: 'geniro:addMachine',
   removeMachine: 'geniro:removeMachine',
   renameMachine: 'geniro:renameMachine',
+  forgetUnendedSignIn: 'geniro:forgetUnendedSignIn',
   openMachine: 'geniro:openMachine',
   callMachine: 'geniro:callMachine',
   getMachineFiles: 'geniro:getMachineFiles',

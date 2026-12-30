@@ -20,6 +20,7 @@ import {
   PAGE_OPENER,
   type PageOpener,
 } from './services/machine-setup.service';
+import { UnendedSignIns } from './services/unended-sign-ins.service';
 
 const OPEN_TIMEOUT_MS = 15_000;
 /** Sends the browser on to the sign-in page, whose address belongs on no command line (`browser-return.ts`). */
@@ -34,6 +35,7 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
     MainOnlyGuard,
     MachineClock,
     MachineLogins,
+    UnendedSignIns,
     MachineSetup,
     {
       provide: GITHUB_LOGIN,

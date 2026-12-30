@@ -5,6 +5,7 @@ import {
   type Machine,
   MACHINE_PROTOCOL,
   type MachineIdentity,
+  type UnendedSignIn,
 } from '../../shared/machines';
 import { CHECK_EVERY_MS, SILENCE_MS } from './machine-connection';
 import type {
@@ -78,6 +79,8 @@ function world(machines: Machine[] = [BOX]) {
     },
     /** Accesses taken back, and through which other one. */
     takenBack: [] as { access: Machine['access']; through: string | null }[],
+    /** Sign-ins whose end at the vendor was not confirmed, as they are stored. */
+    unended: [] as UnendedSignIn[],
     /** Accesses that stand in the list now, as the provider was told. */
     kept: [] as Machine['access'][],
     /** What taking an access back leaves behind. */
@@ -172,6 +175,10 @@ function world(machines: Machine[] = [BOX]) {
     resume: () => undefined,
   });
   const deps: MachinesDeps = {
+    unended: () => state.unended,
+    saveUnended: (list) => {
+      state.unended = list;
+    },
     machines: () => state.machines,
     save: (list) => {
       state.machines = list;
@@ -637,7 +644,7 @@ describe('MachinesService', () => {
     const said = state.commands.length;
     state.leaves.signIns = {
       left: ['GitHub'],
-      unconfirmed: ['Codex'],
+      unconfirmed: [],
       othersRemain: false,
       problem: null,
     };
@@ -645,7 +652,6 @@ describe('MachinesService', () => {
       signInsLeft: false,
       signInsStay: false,
       signInsProblem: null,
-      unconfirmed: ['Codex'],
       notErased: ['GitHub'],
     });
     expect(state.commands).toHaveLength(said);
@@ -671,6 +677,28 @@ describe('MachinesService', () => {
       signInsStay: false,
     });
     expect(unheard.state.machines).toEqual([]);
+  });
+
+  it('records under the server’s name a sign-in the vendor did not confirm as ended, until Done', async () => {
+    const { state, service } = world();
+    state.leaves.signIns!.unconfirmed = ['codex'];
+    await service.remove(BOX.id);
+    expect(state.unended).toEqual([
+      {
+        id: expect.any(String),
+        signIn: 'codex',
+        machine: BOX.name,
+        at: new Date().toISOString(),
+      },
+    ]);
+    service.dismissUnended(state.unended[0]!.id);
+    expect(state.unended).toEqual([]);
+  });
+
+  it('records nothing where every sign-in ended', async () => {
+    const { state, service } = world();
+    await service.remove(BOX.id);
+    expect(state.unended).toEqual([]);
   });
 
   it.each(STEPS)(

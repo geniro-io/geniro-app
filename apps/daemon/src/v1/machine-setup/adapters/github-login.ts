@@ -41,6 +41,12 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   readonly id = 'github';
   readonly title = 'GitHub';
   readonly lacks = null;
+  readonly vendor = {
+    account: 'GitHub',
+    vendor: 'GitHub',
+    endUrl: 'https://github.com/settings/applications',
+    endWhere: 'in GitHub under Settings → Applications → Authorized OAuth Apps',
+  };
   protected readonly grantSchema = grantSchema;
 
   constructor(

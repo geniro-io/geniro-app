@@ -22,7 +22,12 @@ import type {
   OwnerClockDto,
   SetupCodeDto,
   SetupPressDto,
+  UnendedSignInsDto,
 } from '../models/index';
+
+export interface MachineSetupApiDismissUnendedSignInRequest {
+    id: string;
+}
 
 export interface MachineSetupApiGiveMachineClockRequest {
     ownerClockDto: OwnerClockDto;
@@ -51,6 +56,50 @@ export interface MachineSetupApiRenewMachineLoginRequest {
  * 
  */
 export class MachineSetupApi extends runtime.BaseAPI {
+
+    /**
+     * 
+     */
+    async dismissUnendedSignInRaw(requestParameters: MachineSetupApiDismissUnendedSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling dismissUnendedSignIn().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-intake/unended/{id}`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async dismissUnendedSignIn(requestParameters: MachineSetupApiDismissUnendedSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.dismissUnendedSignInRaw(requestParameters, initOverrides);
+    }
 
     /**
      * 
@@ -368,6 +417,43 @@ export class MachineSetupApi extends runtime.BaseAPI {
      */
     async readMachineSetups(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MachineSetupsDto> {
         const response = await this.readMachineSetupsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readUnendedSignInsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<UnendedSignInsDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-intake/unended`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readUnendedSignIns(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UnendedSignInsDto> {
+        const response = await this.readUnendedSignInsRaw(initOverrides);
         return await response.value();
     }
 

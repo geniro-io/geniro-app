@@ -51,8 +51,21 @@ export const MachineSetupStateSchema = z
   .meta({ id: 'MachineSetupState' });
 export type MachineSetupState = z.infer<typeof MachineSetupStateSchema>;
 
+export const SignInVendorSchema = z
+  .object({
+    id: z.string(),
+    account: z.string().describe('What it signs in to'),
+    vendor: z.string(),
+    endUrl: z.string().nullable(),
+    endWhere: z
+      .string()
+      .describe('Where it is ended by hand, when no address is known'),
+  })
+  .meta({ id: 'SignInVendor' });
+
 export const MachineSetupsSchema = z.object({
   machines: z.array(MachineSetupStateSchema),
+  vendors: z.array(SignInVendorSchema).describe('Of every shared sign-in'),
 });
 export type MachineSetups = z.infer<typeof MachineSetupsSchema>;
 
@@ -108,10 +121,21 @@ export const GivenLoginSchema = z.object({
   grant: z.unknown(),
 });
 
+export const UnendedSignInsSchema = z.object({
+  signIns: z.array(
+    SignInVendorSchema.extend({
+      at: z.iso.datetime().describe('When it was erased there'),
+    }),
+  ),
+});
+export type UnendedSignInsThere = z.infer<typeof UnendedSignInsSchema>;
+
 export const LoginsForgottenSchema = z.object({
   unconfirmed: z
     .array(z.string())
-    .describe('Sign-ins erased there whose vendor did not confirm the end'),
+    .describe(
+      'Ids of sign-ins erased there whose vendor did not confirm the end',
+    ),
   left: z
     .array(z.string())
     .describe(

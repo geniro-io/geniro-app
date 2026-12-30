@@ -19,8 +19,13 @@ import {
   LoginsForgottenDto,
   LoginsThereDto,
   OwnerClockDto,
+  UnendedSignInsDto,
 } from '../dto/machine-setup.dto';
-import type { LoginsForgotten, LoginsThere } from '../machine-setup.types';
+import type {
+  LoginsForgotten,
+  LoginsThere,
+  UnendedSignInsThere,
+} from '../machine-setup.types';
 import { MachineClock } from '../services/machine-clock.service';
 import { MachineLogins } from '../services/machine-logins.service';
 
@@ -70,5 +75,21 @@ export class MachineIntakeController {
   @ZodResponse({ status: 200, type: LoginsForgottenDto })
   forget(): Promise<LoginsForgotten> {
     return this.logins.forgetAll();
+  }
+
+  @Get('unended')
+  @UseGuards(MainOnlyGuard)
+  @ApiOperation({ operationId: 'readUnendedSignIns' })
+  @ZodResponse({ status: 200, type: UnendedSignInsDto })
+  unended(): UnendedSignInsThere {
+    return { signIns: this.logins.unendedHere() };
+  }
+
+  @Delete('unended/:id')
+  @UseGuards(MainOnlyGuard)
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'dismissUnendedSignIn' })
+  dismiss(@Param('id') id: string): Promise<void> {
+    return this.logins.dismiss(id);
   }
 }

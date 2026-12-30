@@ -738,7 +738,6 @@ export function createPreloadStub(
         signInsStay: false,
         signInsProblem: null,
         notErased: [],
-        unconfirmed: [],
       });
     },
     openMachine: () => {
@@ -752,6 +751,10 @@ export function createPreloadStub(
     getMachineFiles: (dir) => {
       note('getMachineFiles');
       return Promise.resolve({ project: dir, files: [], allowed: null });
+    },
+    forgetUnendedSignIn: () => {
+      note('forgetUnendedSignIn');
+      return Promise.resolve();
     },
     allowMachineFiles: () => {
       note('allowMachineFiles');

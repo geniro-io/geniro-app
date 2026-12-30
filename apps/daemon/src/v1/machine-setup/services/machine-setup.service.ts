@@ -149,8 +149,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   read(): MachineSetups {
-    const order = [AGENTS_ROW, OWNER_ROW, ...this.logins.all().map(idOf)];
+    const known = this.logins.all();
+    const order = [AGENTS_ROW, OWNER_ROW, ...known.map(idOf)];
     return {
+      vendors: known.flatMap(({ login }) =>
+        login === null ? [] : [{ id: login.id, ...login.vendor }],
+      ),
       machines: this.links.all().map(({ id }) => {
         const setup = this.setups.get(id);
         return {

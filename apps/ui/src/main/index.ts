@@ -295,6 +295,10 @@ const machines = new MachinesService({
   save: (list) => {
     updateSettings({ machines: list });
   },
+  unended: () => readSettings().unendedSignIns,
+  saveUnended: (records) => {
+    updateSettings({ unendedSignIns: records });
+  },
   providers: machineProviders({
     way: (door) => new SshWay(door, machineKeyring),
     keyring: machineKeyring,

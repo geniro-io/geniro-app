@@ -49,7 +49,7 @@ import {
   type VoiceInputSettings,
 } from '../shared/contracts';
 import { DICTATION_WORDS_MAX } from '../shared/dictation';
-import { MAX_MACHINES } from '../shared/machines';
+import { MAX_MACHINES, MAX_UNENDED_SIGN_INS } from '../shared/machines';
 import { MAX_SHARE_DESTINATIONS } from '../shared/share-destination';
 import {
   autoRevokeAfterDaysSchema,
@@ -217,6 +217,17 @@ export function readSettings(): Settings {
         }
         continue;
       }
+      if (key === 'unendedSignIns') {
+        const records = salvageList(
+          'unendedSignIns',
+          record[key],
+          MAX_UNENDED_SIGN_INS,
+        );
+        if (records !== undefined) {
+          salvaged[key] = records;
+        }
+        continue;
+      }
       if (key === 'configProfiles') {
         const profiles = salvageList(
           'configProfiles',
@@ -284,7 +295,12 @@ function salvageCliRecord<
  * second copy is how one list would quietly acquire a fix the other lacks.
  */
 function salvageList<
-  K extends 'runConfigs' | 'fastActions' | 'configProfiles' | 'machines',
+  K extends
+    | 'runConfigs'
+    | 'fastActions'
+    | 'configProfiles'
+    | 'machines'
+    | 'unendedSignIns',
 >(key: K, value: unknown, cap: number): Settings[K] | undefined {
   if (!Array.isArray(value)) {
     return undefined;

@@ -15043,7 +15043,7 @@ export type LoginSessionDtoReturnsToHostEnum = typeof LoginSessionDtoReturnsToHo
  */
 export interface LoginsForgottenDto {
     /**
-     * Sign-ins erased there whose vendor did not confirm the end
+     * Ids of sign-ins erased there whose vendor did not confirm the end
      * @type {Array<string>}
      * @memberof LoginsForgottenDto
      */
@@ -15483,6 +15483,12 @@ export interface MachineSetupsDto {
      * @memberof MachineSetupsDto
      */
     machines: Array<MachineSetupState>;
+    /**
+     * Of every shared sign-in
+     * @type {Array<SignInVendor>}
+     * @memberof MachineSetupsDto
+     */
+    vendors: Array<SignInVendor>;
 }
 /**
  * 
@@ -30465,6 +30471,43 @@ export interface ShellOutputDto {
 /**
  * 
  * @export
+ * @interface SignInVendor
+ */
+export interface SignInVendor {
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    id: string;
+    /**
+     * What it signs in to
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    account: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    vendor: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    endUrl: string | null;
+    /**
+     * Where it is ended by hand, when no address is known
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    endWhere: string;
+}
+/**
+ * 
+ * @export
  * @interface SpeechConfigAckDto
  */
 export interface SpeechConfigAckDto {
@@ -37168,6 +37211,62 @@ export interface UiLogDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface UnendedSignInsDto
+ */
+export interface UnendedSignInsDto {
+    /**
+     * 
+     * @type {Array<UnendedSignInsDtoSignInsInner>}
+     * @memberof UnendedSignInsDto
+     */
+    signIns: Array<UnendedSignInsDtoSignInsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface UnendedSignInsDtoSignInsInner
+ */
+export interface UnendedSignInsDtoSignInsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    id: string;
+    /**
+     * What it signs in to
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    account: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    vendor: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    endUrl: string | null;
+    /**
+     * Where it is ended by hand, when no address is known
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    endWhere: string;
+    /**
+     * When it was erased there
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    at: string;
+}
 /**
  * 
  * @export

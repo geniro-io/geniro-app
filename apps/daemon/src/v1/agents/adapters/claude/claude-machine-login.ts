@@ -41,6 +41,12 @@ export class ClaudeMachineLogin extends MachineLogin<ClaudeGrant> {
   readonly id = 'claude';
   readonly title = 'Claude';
   readonly lacks = 'claude.ai connectors';
+  readonly vendor = {
+    account: 'Claude',
+    vendor: 'Anthropic',
+    endUrl: null,
+    endWhere: 'in the settings of your account on claude.ai',
+  };
   protected readonly grantSchema = grantSchema;
   protected override readonly outranking = [TOKEN_ENV];
 

@@ -61,6 +61,7 @@ import {
   MACHINE_LINE_MAX,
   MACHINE_NAME_MAX,
   MAX_MACHINES,
+  MAX_UNENDED_SIGN_INS,
   parseSshAddress,
 } from '../shared/machines';
 import { parsePullRequestUrl } from '../shared/pull-request-ref';
@@ -82,6 +83,7 @@ import {
 } from '../shared/share-destination';
 import { THEME_PREFERENCES } from '../shared/themes';
 import { APP_SETTINGS_MASK } from './app-settings';
+import { signInIdSchema } from './machines/machine-answers';
 
 /**
  * Runtime validation for IPC payloads. The renderer is the only caller today,
@@ -285,6 +287,15 @@ const machineSchema = z.strictObject({
     .default({ by: 'user-ssh' }),
   geniroId: z.string().min(1).max(64),
 });
+
+const unendedSignInSchema = z.strictObject({
+  id: z.uuid(),
+  signIn: signInIdSchema,
+  machine: machineNameSchema,
+  at: z.iso.datetime(),
+});
+
+export const unendedSignInIdSchema = unendedSignInSchema.shape.id;
 
 export const typedPathSchema = z.string().trim().min(1).max(4096);
 
@@ -662,6 +673,10 @@ export const settingsPatchSchema = z.strictObject({
     .max(MAX_CONFIG_PROFILES)
     .optional(),
   machines: z.array(machineSchema).max(MAX_MACHINES).optional(),
+  unendedSignIns: z
+    .array(unendedSignInSchema)
+    .max(MAX_UNENDED_SIGN_INS)
+    .optional(),
   machineFiles: z.record(absolutePath, z.boolean()).optional(),
   lastChatTarget: chatTarget.nullable().optional(),
   // The daemon's ChatApprovalMode, kept OPAQUE here: its vocabulary belongs to

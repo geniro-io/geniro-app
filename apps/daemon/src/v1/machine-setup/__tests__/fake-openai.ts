@@ -16,6 +16,8 @@ export interface FakeOpenAi {
   account: { subject: string; allowed: boolean; scope: string };
   /** What the renewal answers instead of new tokens. */
   refreshRefusal: { status: number; body: unknown } | null;
+  /** What the sign-out answers. */
+  revokeStatus: number;
   answer: (query: URLSearchParams) => void;
 }
 
@@ -46,6 +48,7 @@ export function fakeOpenAi(): FakeOpenAi {
         'chatgpt.tokens.use.direct email offline_access openid profile resource.invoke',
     },
     refreshRefusal: null,
+    revokeStatus: 200,
     answer: () => undefined,
     fetch: async (input, init) => {
       const url = new URL(String(input));
@@ -69,7 +72,7 @@ export function fakeOpenAi(): FakeOpenAi {
       const form = new URLSearchParams(String(init?.body));
       fake.posted.push({ to: url.pathname.slice(1), form });
       if (url.pathname === '/revoke') {
-        return new Response(null, { status: 200 });
+        return new Response(null, { status: fake.revokeStatus });
       }
       made += 1;
       const tokens = {

@@ -35,6 +35,12 @@ class SharedLogin extends MachineLogin<{ word: string }> {
   readonly id = 'claude';
   readonly title = 'Shared';
   readonly lacks = 'something of its own';
+  readonly vendor = {
+    account: 'Shared',
+    vendor: 'Vendor',
+    endUrl: null,
+    endWhere: 'in its settings',
+  };
   protected readonly grantSchema = z.object({ word: z.string() });
   word: string | null = null;
   asked = 0;
@@ -314,6 +320,15 @@ describe('MachineSetup', () => {
     connect('one');
     await settled('one');
     const server = servers.get('one')!;
+    expect(setup.read().vendors).toEqual([
+      {
+        id: 'claude',
+        account: 'Shared',
+        vendor: 'Vendor',
+        endUrl: null,
+        endWhere: 'in its settings',
+      },
+    ]);
     expect(server.installed).toEqual([AgentKind.Claude, AgentKind.Grok]);
     expect(server.git).toBe(true);
     expect(server.timeZone).toBe(

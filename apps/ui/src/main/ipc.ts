@@ -134,6 +134,7 @@ import {
   terminalRowsSchema,
   terminalWriteDataSchema,
   typedPathSchema,
+  unendedSignInIdSchema,
   unsavedEditsSchema,
   voiceInputEnabledSchema,
   workFolderFlagSchema,
@@ -1536,6 +1537,12 @@ export function registerIpc({
     denyRemotely('renames a machine on the computer running geniro'),
     (_event, ...asked: unknown[]) =>
       getMachines().rename(...renameMachineSchema.parse(asked)),
+  );
+  handle(
+    IPC.forgetUnendedSignIn,
+    denyRemotely('takes a record off the list of this computer'),
+    (_event, id: unknown) =>
+      getMachines().dismissUnended(unendedSignInIdSchema.parse(id)),
   );
   handle(
     IPC.openMachine,

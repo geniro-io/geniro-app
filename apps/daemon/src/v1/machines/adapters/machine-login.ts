@@ -74,6 +74,16 @@ export interface MachineLoginTools {
   readonly windowless: boolean;
 }
 
+/** Whose sign-in it is, and where its owner ends one by hand: what is said when the vendor did not. */
+export interface SignInVendor {
+  /** What it signs in to, such as ChatGPT. */
+  readonly account: string;
+  readonly vendor: string;
+  /** Null where the vendor names no address for it, and `endWhere` says it in words. */
+  readonly endUrl: string | null;
+  readonly endWhere: string;
+}
+
 /** `leaving`: taken back, and not wholly erased yet; nothing works by it any more. */
 type Kept<Grant> = { by: 'mac' | 'leaving'; grant: Grant } | { by: 'owner' };
 
@@ -109,6 +119,7 @@ export abstract class MachineLogin<Grant> {
   abstract readonly title: string;
   /** What a machine cannot do with it that a sign-in of its own can, or null. */
   abstract readonly lacks: string | null;
+  abstract readonly vendor: SignInVendor;
   protected abstract readonly grantSchema: z.ZodType<Grant>;
   /** What the CLI would go by before a sign-in on this machine, when the environment of the service still names it. */
   protected readonly outranking: readonly string[] = [];

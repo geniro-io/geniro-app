@@ -17,6 +17,7 @@ import {
 import { FakeGh } from '../__tests__/fake-gh';
 import { GithubMachineLogin } from '../adapters/github-login';
 import { MachineLogins } from './machine-logins.service';
+import type { UnendedSignIns } from './unended-sign-ins.service';
 
 const TOKEN = 'gho_ann_token_of_the_mac';
 const grant = { token: TOKEN, mark: markOfSecret(TOKEN), user: 'ann' };
@@ -30,6 +31,12 @@ class OtherLogin extends MachineLogin<{ word: string }> {
   readonly id = 'claude';
   readonly title = 'Claude';
   readonly lacks = null;
+  readonly vendor = {
+    account: 'Claude',
+    vendor: 'Anthropic',
+    endUrl: null,
+    endWhere: 'in its settings',
+  };
   protected readonly grantSchema = z.object({ word: z.string() });
 
   constructor(secretsFile: string) {
@@ -58,6 +65,11 @@ beforeEach(() => {
       { place: { secretsFile: secrets() }, windowless: true },
       gh.run,
     ),
+    {
+      add: vi.fn(),
+      remove: vi.fn(),
+      read: () => [],
+    } as unknown as UnendedSignIns,
   );
 });
 afterEach(() => {

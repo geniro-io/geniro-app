@@ -52,6 +52,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'sharing',
   'suggestedReplies',
   'toolCallLogRetentionDays',
+  'unendedSignIns',
   'updateChannel',
   'voiceInput',
 ] as const;

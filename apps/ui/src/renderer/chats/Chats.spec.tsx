@@ -358,7 +358,7 @@ const pullRequestsApi = vi.hoisted(() => ({
 }));
 const machineSetupApi = vi.hoisted(() => ({
   readMachineSetups: vi.fn((): Promise<MachineSetupsDto> =>
-    Promise.resolve({ machines: [] }),
+    Promise.resolve({ machines: [], vendors: [] }),
   ),
   pressMachineSetup: vi.fn(() => Promise.resolve()),
 }));

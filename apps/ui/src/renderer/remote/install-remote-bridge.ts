@@ -774,6 +774,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.renameMachine, [id, name]) as ReturnType<
         GeniroApi['renameMachine']
       >,
+    forgetUnendedSignIn: (id) =>
+      invoke(IPC.forgetUnendedSignIn, [id]) as ReturnType<
+        GeniroApi['forgetUnendedSignIn']
+      >,
     removeMachine: (id) =>
       invoke(IPC.removeMachine, [id]) as ReturnType<GeniroApi['removeMachine']>,
     openMachine: (id) =>

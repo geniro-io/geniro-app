@@ -20,7 +20,12 @@ import {
   OwnSignInError,
 } from '../../machines/adapters/machine-login';
 import type { AgentKind } from '../../runs/runs.types';
-import type { LoginsForgotten, LoginsThere } from '../machine-setup.types';
+import type {
+  LoginsForgotten,
+  LoginsThere,
+  UnendedSignInsThere,
+} from '../machine-setup.types';
+import { UnendedSignIns } from './unended-sign-ins.service';
 
 export const GITHUB_LOGIN = Symbol('GITHUB_LOGIN');
 /** Refused: the machine is signed in by itself. */
@@ -47,6 +52,7 @@ export class MachineLogins implements OnApplicationBootstrap {
     private readonly changes: AccountChanges,
     private readonly auth: CliAuthService,
     @Inject(GITHUB_LOGIN) private readonly github: MachineLogin<unknown>,
+    private readonly unended: UnendedSignIns,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -139,6 +145,7 @@ export class MachineLogins implements OnApplicationBootstrap {
       this.changes.changed(agent, 'its owner signed it in from their Mac');
       this.signIns.signedIn(agent, null);
     }
+    await this.unended.remove(id);
   }
 
   /** Has a session that ends by the hour last on. */
@@ -158,16 +165,34 @@ export class MachineLogins implements OnApplicationBootstrap {
           this.changes.changed(agent, 'the Mac that signed it in was removed');
           this.signIns.lapsedOn(agent, null);
         }
-        return { title: login.title, end };
+        return { id: login.id, title: login.title, end };
       }),
     );
     const forgotten: LoginsForgotten = { unconfirmed: [], left: [] };
-    for (const { title, end } of ended) {
-      if (end === 'unconfirmed' || end === 'left') {
-        forgotten[end].push(title);
+    for (const { id, title, end } of ended) {
+      if (end === 'unconfirmed') {
+        forgotten.unconfirmed.push(id);
+      } else if (end === 'left') {
+        forgotten.left.push(title);
       }
     }
+    await this.unended.add(forgotten.unconfirmed);
     return forgotten;
+  }
+
+  /** The records, each with where its vendor lets the owner end it. */
+  unendedHere(): UnendedSignInsThere['signIns'] {
+    this.requireMachine();
+    const known = this.shared();
+    return this.unended.read().flatMap(({ id, at }) => {
+      const login = known.find((shared) => shared.login.id === id)?.login;
+      return login === undefined ? [] : [{ id, ...login.vendor, at }];
+    });
+  }
+
+  dismiss(id: string): Promise<void> {
+    this.requireMachine();
+    return this.unended.remove(id);
   }
 
   private shared(): {

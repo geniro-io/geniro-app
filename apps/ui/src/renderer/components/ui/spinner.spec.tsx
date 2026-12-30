@@ -127,6 +127,12 @@ describe('the spinner on an iPhone', () => {
     expect(arc).toMatch(/visibility:\s*visible/);
     expect(arc).toMatch(/animation:\s*spin 1s linear infinite/);
   });
+
+  it('draws the arc as large as the spinner, whatever size a button gives the icons inside it', () => {
+    const arc = cssBlock(GLOBAL_CSS, '.spinner-frames > svg {');
+    expect(arc).toMatch(/width:\s*100%/);
+    expect(arc).toMatch(/height:\s*100%/);
+  });
 });
 
 describe("the frames spinner's picture", () => {

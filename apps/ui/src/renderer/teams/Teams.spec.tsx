@@ -5185,6 +5185,23 @@ describe('Teams — Edit team over a file saved elsewhere', () => {
     client = fakeClient();
   });
 
+  it('says a refused Save once, with no Retry the window does not have', async () => {
+    diskFile();
+    saveTeamDefinition.mockRejectedValueOnce(new Error('disk full'));
+    await openBuilder();
+    await press('Edit name and description');
+    await type(field('#team-name'), 'Renamed');
+    await press('Save');
+
+    expect(
+      document.body.textContent!.split('Couldn’t save the team'),
+    ).toHaveLength(2);
+    expect(field('#team-name').form!.textContent).not.toContain('Retry');
+
+    await press('Save');
+    expect(field('#team-name')).toBeNull();
+  });
+
   it('reloads from the dialog, keeping the typed name and the description saved elsewhere', async () => {
     const file = diskFile();
     await openBuilder();

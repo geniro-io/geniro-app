@@ -3631,7 +3631,10 @@ describe('App — a task’s own address', () => {
       await flush();
       expect(onScreen()).toBe('Task: Delta #/tasks/p1/t4');
 
-      expect(await back()).toBe(INITIATIVE);
+      // The menu left an entry of its own: the app steps back once more, over it.
+      await back();
+      await waitUntil(() => onScreen() === INITIATIVE);
+      expect(onScreen()).toBe(INITIATIVE);
     });
 
     it('leaves the initiative it opened on Initiatives after a chain of links', async () => {

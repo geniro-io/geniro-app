@@ -52,4 +52,4 @@ The manager's header has no project list: it is always about all of your project
 
 ## On your phone
 
-The same card, rows, manager and number, in the **Chats** tab. In the manager's list the whole row is the press, and its ⋯ opens a sheet from below. The Needs you window is a full page with its buttons at the foot, above the keyboard while you type, and closes with ✕ or back. **Archive** and **Hide** are in its ⋯. A dot on **Settings** says something waits there.
+The same card, rows, manager and number, in the **Chats** tab. In the manager's list the whole row is the press, and its ⋯ opens a sheet from below. The Needs you window is a full page with its buttons at the foot, above the keyboard while you type, and closes with ✕ or back. On a finished chat or one that needs your decision **Archive** stands beside **Reply** and asks before it puts the chat away; **Hide** and **Open chat** are in the ⋯. On a failed chat you can try again, **Archive** and **Hide** are in the ⋯. A dot on **Settings** says something waits there.

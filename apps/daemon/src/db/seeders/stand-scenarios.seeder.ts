@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
@@ -175,6 +176,9 @@ export const ARTIFACT_LOOKS_RUN_ID = '5eed0000-0000-4000-8000-000000000008';
 /** The thread of goals the user confirms, whose picture and page are stored only under a UUID run. */
 export const GOALS_CONFIRM_RUN_ID = '5eed0000-0000-4000-8000-000000000009';
 
+/** The thread of many heavy pictures, whose attachments are stored only under a UUID run. */
+export const PICTURE_THREAD_RUN_ID = '5eed0000-0000-4000-8000-00000000000f';
+
 const GOALS_CONFIRM_PICTURE = '5eed0000-0000-4000-8000-00000000a009.png';
 
 /** The fixture runs whose ids are UUIDs, cleared and stamped by name beside the prefix. */
@@ -188,6 +192,7 @@ export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   README_RELEASE_RUN_ID,
   ARTIFACT_LOOKS_RUN_ID,
   GOALS_CONFIRM_RUN_ID,
+  PICTURE_THREAD_RUN_ID,
 ];
 
 /** Rows keyed by a run the stand scenarios write: the prefix's, and every UUID fixture run's. */
@@ -203,6 +208,7 @@ export const STAND_SCENARIO_NAMES = [
   'waiting-questions',
   'long-transcript',
   'long-rich-chat',
+  'picture-thread',
   'waterfall-figures',
   'large-team-transcript',
   'busy-team-thread',
@@ -518,6 +524,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-questions': writeWaitingQuestions,
   'long-transcript': writeLongTranscript,
   'long-rich-chat': writeLongRichChat,
+  'picture-thread': writePictureThread,
   'waterfall-figures': writeWaterfallFigures,
   'team-analysis-runs': writeTeamAnalysisRuns,
   'large-team-transcript': writeLargeTeamTranscript,
@@ -3909,6 +3916,117 @@ function writeLongRichChat(em: EntityManager, cwd: string): void {
     id: 'stand-long-rich-chat',
     title: 'Reader migration — every round',
     minutesAgo: 14,
+    cwd,
+    items,
+  });
+}
+
+/** Pixel sizes the pictures of {@link writePictureThread} take in turn: wide, low, tall, small. */
+const PICTURE_SIZES: readonly (readonly [number, number])[] = [
+  [1200, 750],
+  [1600, 300],
+  [600, 1200],
+  [240, 120],
+];
+
+const PICTURE_ROUNDS = 30;
+const PICTURE_BYTES = 250 * 1024;
+
+/**
+ * A chat of `PICTURE_ROUNDS` rounds, each answered with a picture as heavy as a real
+ * screenshot; every third also takes a browser screenshot, every fifth starts
+ * with two attached pictures, every tenth ends on a gallery of twelve. For
+ * weighing what opening a thread reads.
+ */
+function writePictureThread(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  const runId = PICTURE_THREAD_RUN_ID;
+  const folder = join(userDataDir, 'attachments', runId);
+  mkdirSync(folder, { recursive: true });
+  let written = 0;
+  const picture = (name?: string): string => {
+    const [width, height] = PICTURE_SIZES[written % PICTURE_SIZES.length]!;
+    written += 1;
+    const path = join(folder, name ?? `shot-${written}.png`);
+    writeFileSync(path, syntheticScreenshot(width, height, PICTURE_BYTES));
+    return path;
+  };
+  const attached = (round: number, nth: number) => {
+    const id = `5eed0000-0000-4000-8000-0000000b${String(round * 10 + nth).padStart(4, '0')}.png`;
+    picture(id);
+    return { id, mediaType: 'image/png' };
+  };
+  const items: SeedItem[] = [];
+  for (let round = 1; round <= PICTURE_ROUNDS; round += 1) {
+    items.push(
+      round % 5 === 0
+        ? {
+            kind: 'message',
+            role: 'user',
+            payload: {
+              text: `Compare these two with round ${round}.`,
+              images: [attached(round, 1), attached(round, 2)],
+            },
+          }
+        : say(`Show me round ${round}.`),
+    );
+    if (round % 3 === 0) {
+      const callId = `stand-picture-${round}`;
+      items.push(
+        {
+          kind: 'tool_call',
+          payload: {
+            id: callId,
+            name: 'mcp__geniro__browser_screenshot',
+            input: { tab: 't1' },
+          },
+        },
+        {
+          kind: 'tool_result',
+          payload: {
+            id: callId,
+            name: 'mcp__geniro__browser_screenshot',
+            result: `Saved screenshot: ${picture()}`,
+            isError: false,
+          },
+        },
+      );
+    }
+    items.push(
+      reply(
+        [
+          `Round ${round} as it stands now.`,
+          `![Round ${round}](${picture()})`,
+          'The header keeps its height, the two buttons share one line and the note under them wraps as agreed. Nothing else on the page moved.',
+        ].join('\n\n'),
+      ),
+    );
+    if (round % 10 === 0) {
+      items.push(
+        gallery(
+          `Rounds up to ${round}`,
+          Array.from({ length: 12 }, (_, nth) => ({
+            path: picture(),
+            caption: `Screen ${nth + 1}`,
+          })),
+        ),
+      );
+    }
+    items.push(turnComplete());
+  }
+  items.push(
+    say('Is that all of them?'),
+    reply('That is every round. Which one should ship?'),
+    turnComplete(),
+  );
+  writeChat(em, {
+    id: 'stand-picture-thread',
+    runId,
+    title: 'Screens — every round',
+    minutesAgo: 9,
     cwd,
     items,
   });
@@ -8224,8 +8342,12 @@ function doubleChargeCards(): SeedItem[] {
   ];
 }
 
-/** A solid PNG of a sign-in page, synthetic and small. */
-function syntheticScreenshot(width: number, height: number): Buffer {
+/** A solid PNG of a sign-in page, synthetic and small; `weight` adds bytes no compression takes back. */
+function syntheticScreenshot(
+  width: number,
+  height: number,
+  weight = 0,
+): Buffer {
   const stride = width * 3 + 1;
   const raw = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y += 1) {
@@ -8246,6 +8368,7 @@ function syntheticScreenshot(width: number, height: number): Buffer {
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     pngChunk('IHDR', header),
     pngChunk('IDAT', deflateSync(raw)),
+    ...(weight === 0 ? [] : [pngChunk('gnRo', randomBytes(weight))]),
     pngChunk('IEND', Buffer.alloc(0)),
   ]);
 }

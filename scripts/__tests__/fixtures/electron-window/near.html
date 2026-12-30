@@ -1,0 +1,66 @@
+<!doctype html>
+<style>
+  body {
+    margin: 0;
+    height: 600px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    height: 80px;
+  }
+  main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: clip;
+  }
+  #scroller {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden auto;
+  }
+  .gap {
+    height: 700px;
+  }
+  .picture {
+    height: 40px;
+  }
+  #folded {
+    height: 0;
+    overflow: hidden;
+  }
+  #strip {
+    display: flex;
+    overflow-x: auto;
+  }
+  #strip .picture {
+    flex: 0 0 100%;
+  }
+  #sheet {
+    position: fixed;
+    inset: 0;
+    visibility: hidden;
+  }
+</style>
+<header></header>
+<main>
+  <div id="scroller">
+    <div class="picture" data-name="two screens above"></div>
+    <div class="gap"></div>
+    <div id="folded">
+      <div class="picture" data-name="folded away"></div>
+    </div>
+    <div class="picture" data-name="half a screen above"></div>
+    <div style="height: 260px"></div>
+    <div id="strip">
+      <div class="picture" data-name="tile on screen"></div>
+      <div class="picture" data-name="tile past the strip's edge"></div>
+    </div>
+    <div style="height: 480px"></div>
+    <div id="sheet">
+      <div class="picture" data-name="in a sheet over the page"></div>
+    </div>
+  </div>
+</main>

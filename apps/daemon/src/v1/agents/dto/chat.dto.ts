@@ -30,10 +30,12 @@ import {
   hasControlCharacters,
   ItemWireSchema,
   LocalFileWireSchema,
+  LocalImageSizesWireSchema,
   LocalImageWireSchema,
   MAX_ANALYSED_RUNS,
   MAX_ANSWER_LENGTH,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_LOCAL_IMAGE_SIZES,
   MAX_OPTION_ID_LENGTH,
   MAX_RUN_NOTES_LENGTH,
   PressTraceSchema,
@@ -869,6 +871,21 @@ export class LocalImageQueryDto extends createZodDto(
  * daemon minted nothing here.
  */
 export class LocalImageDto extends createZodDto(LocalImageWireSchema) {}
+
+/** The markdown image references whose pixel sizes a transcript asks for. */
+export class ReadLocalImageSizesDto extends createZodDto(
+  z.object({
+    paths: z
+      .array(z.string().max(4096))
+      .min(1)
+      .max(MAX_LOCAL_IMAGE_SIZES)
+      .describe('image references as the agent wrote them'),
+  }),
+) {}
+
+export class LocalImageSizesDto extends createZodDto(
+  LocalImageSizesWireSchema,
+) {}
 
 /** Which local file the viewer reads, and how. */
 export const LocalFileQuerySchema = z.object({

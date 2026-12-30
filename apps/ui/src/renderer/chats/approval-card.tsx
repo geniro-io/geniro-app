@@ -48,6 +48,7 @@ import {
   FIELD_KINDS,
   useDictatingInto,
 } from '../dictation/field-dictation';
+import { useFoldersElsewhere } from '../folder-host';
 import { AgentCallCard } from './agent-call-card';
 import { readAgentCallRequest } from './agent-call-payload';
 import { savedAgentOfCard } from './agent-resource-card';
@@ -83,7 +84,7 @@ import {
   goalCheckCardOf,
 } from './goal-cards';
 import { MarkdownContent } from './markdown-content';
-import { insertPastedFilePaths } from './paste-file-paths';
+import { insertPastedFilePaths, pastedFilesOf } from './paste-file-paths';
 import { PathText } from './path-text';
 import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
 import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
@@ -140,6 +141,11 @@ import {
   type StagedAttachment,
   useAttachments,
 } from './use-attachments';
+import {
+  appendPaths,
+  FileUploadContext,
+  useFileAttach,
+} from './use-file-attach';
 import { useHeldSend } from './use-held-send';
 import { useKeptAnswerInView } from './use-keep-field-in-view';
 import { useOneShotVerdict } from './use-one-shot-verdict';
@@ -795,6 +801,8 @@ function QuestionCard({
   // caller as a separate message — see `onRespond`'s note for why they cannot
   // ride the answer string itself.
   const attachments = useAttachments(undefined, undefined, imagesStore);
+  const elsewhere = useFoldersElsewhere();
+  const upload = useContext(FileUploadContext);
   /**
    * The images pasted into ONE tab.
    *
@@ -833,6 +841,20 @@ function QuestionCard({
   const showTabs = pending && questions.length > 1;
   const activeIndex = Math.min(activeTab, questions.length - 1);
   const active = questions[activeIndex]!;
+  const files = useFileAttach({
+    remote: () => true,
+    stageImages: (given) => [...given],
+    resolvePath: () => null,
+    upload: (file) =>
+      upload === null
+        ? Promise.reject(new Error('this view cannot upload files'))
+        : upload(file),
+    currentOwner: () => String(activeIndex),
+    deliver: (tab, paths) =>
+      liveField(textsStore, Number(tab)).set((typed) =>
+        appendPaths(typed, paths),
+      ),
+  });
   // A click can only BE the whole answer when there is exactly one question
   // and it takes exactly one pick; otherwise picks stage until Submit —
   // which is also what makes each of them re-answerable. In the Inbox a pick
@@ -994,8 +1016,8 @@ function QuestionCard({
   // The label of a lone question's option pressed as the whole answer, or null
   // for what the card holds.
   const answerPress = useHeldSend<string | null>({
-    reading: attachments.reading,
-    error: attachments.error,
+    reading: attachments.reading || files.uploadingAny,
+    error: attachments.error ?? files.error,
     send: (label) => {
       if (!pending || tooLong) {
         return;
@@ -1089,7 +1111,14 @@ function QuestionCard({
       event.clipboardData,
       activeIndex,
     );
-    const pathed = insertPastedFilePaths(event.clipboardData);
+    // A path of this computer names nothing where the agent is, so the files go along.
+    const carried = elsewhere ? pastedFilesOf(event.clipboardData) : [];
+    if (carried.length > 0) {
+      files.attach(carried);
+    }
+    const pathed = elsewhere
+      ? carried.length > 0
+      : insertPastedFilePaths(event.clipboardData);
     if (staged || pathed) {
       event.preventDefault();
     }
@@ -1367,12 +1396,12 @@ function QuestionCard({
                         : `${lostImages} pasted pictures were too large to keep. Paste them again.`}
                     </p>
                   ) : null}
-                  {attachments.error ? (
+                  {(attachments.error ?? files.error) ? (
                     /* `ErrorText`, not a hand-rolled <p>: it supplies role="alert", so
                a failed paste is ANNOUNCED rather than only drawn. The className
                keeps this instance at the card's own text size. */
                     <ErrorText className="m-0 text-xs">
-                      {attachments.error}
+                      {attachments.error ?? files.error}
                     </ErrorText>
                   ) : null}
                   <div data-slot="answer-field" className={ANSWER_FIELD_CLASS}>
@@ -1496,7 +1525,7 @@ function QuestionCard({
                         busy={answerPress.held}
                         title={
                           answerPress.held
-                            ? 'Sends once the pasted picture is read'
+                            ? 'Sends once what was pasted is read'
                             : dictating
                               ? DICTATING_TITLE
                               : canSubmit || tooLong

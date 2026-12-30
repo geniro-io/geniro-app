@@ -12,6 +12,7 @@ import { MachineSyncModule } from '../machine-sync/machine-sync.module';
 import { MachinesModule } from '../machines/machines.module';
 import { MachineLinks } from '../machines/services/machine-links.service';
 import { ProjectsModule } from '../projects/projects.module';
+import { TasksModule } from '../tasks/tasks.module';
 import { TeamsModule } from '../teams/teams.module';
 import { MachineExchangeController } from './controllers/machine-exchange.controller';
 import { MachinesController } from './controllers/machines.controller';
@@ -24,6 +25,7 @@ import { MachineExchangeService } from './services/machine-exchange.service';
 import { MachineForwardService } from './services/machine-forward.service';
 import { MachineSocketsService } from './services/machine-sockets.service';
 import { MachineStartsService } from './services/machine-starts.service';
+import { TravellingFiles } from './services/travelling-files.service';
 
 /** Chats of this Geniro that run on another machine of the user's, and the side of that machine. */
 @Module({
@@ -33,6 +35,7 @@ import { MachineStartsService } from './services/machine-starts.service';
     AgentsModule,
     TeamsModule,
     ProjectsModule,
+    TasksModule,
   ],
   controllers: [MachinesController, MachineExchangeController],
   providers: [
@@ -44,6 +47,7 @@ import { MachineStartsService } from './services/machine-starts.service';
     MachineCopiesService,
     MachineSocketsService,
     MachineCodeService,
+    TravellingFiles,
     MachineStartsService,
     MachineForwardService,
     { provide: APP_INTERCEPTOR, useClass: MachineChatsInterceptor },

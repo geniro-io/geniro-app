@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { createContext, useRef, useState } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
+import { rememberAttached } from './attached-files';
 import type { PickedImageOptions } from './use-attachments';
 
 /**
@@ -36,6 +37,11 @@ export function appendPaths(text: string, paths: readonly string[]): string {
   }
   return /\s$/.test(text) ? `${text}${joined}` : `${text}\n${joined}`;
 }
+
+/** Stores a file's bytes where Geniro runs and answers with its path there; null where nothing can. */
+export const FileUploadContext = createContext<
+  ((file: File) => Promise<string>) | null
+>(null);
 
 /** What {@link useFileAttach} needs from the composer it serves. */
 export interface FileAttachTarget {
@@ -81,6 +87,8 @@ export interface FileAttachTarget {
 export function useFileAttach(target: FileAttachTarget): {
   attach: (files: readonly File[]) => void;
   uploading: boolean;
+  /** Something uploads, for this draft or another. */
+  uploadingAny: boolean;
   error: string | null;
   clearError: () => void;
 } {
@@ -150,9 +158,14 @@ export function useFileAttach(target: FileAttachTarget): {
     if (rest.length === 0) {
       return;
     }
-    const paths = rest
-      .map((file) => current.resolvePath(file))
-      .filter((path): path is string => path !== null && path.length > 0);
+    const paths = rest.flatMap((file) => {
+      const path = current.resolvePath(file);
+      if (path === null || path === '') {
+        return [];
+      }
+      rememberAttached(path, file);
+      return [path];
+    });
     if (paths.length < rest.length) {
       setError('some of those files have no path on this Mac');
     }
@@ -164,5 +177,11 @@ export function useFileAttach(target: FileAttachTarget): {
   const onScreen = target.currentOwner();
   const uploading = pending.some((entry) => entry.owner === onScreen);
 
-  return { attach, uploading, error, clearError };
+  return {
+    attach,
+    uploading,
+    uploadingAny: pending.length > 0,
+    error,
+    clearError,
+  };
 }

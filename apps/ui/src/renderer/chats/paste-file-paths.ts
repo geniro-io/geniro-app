@@ -1,3 +1,5 @@
+import { rememberAttached } from './attached-files';
+
 /**
  * A pasted FILE is its PATH, not its name.
  *
@@ -33,9 +35,14 @@ export function filePathsFromClipboard(
   data: DataTransfer | null,
   resolve: FilePathResolver,
 ): string[] {
-  return pastedFilesOf(data)
-    .map(resolve)
-    .filter((path): path is string => path !== null && path.length > 0);
+  return pastedFilesOf(data).flatMap((file) => {
+    const path = resolve(file);
+    if (path === null || path === '') {
+      return [];
+    }
+    rememberAttached(path, file);
+    return [path];
+  });
 }
 
 /**

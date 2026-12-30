@@ -14,6 +14,7 @@ import { isRemoteRuntime } from '../../remote/remote-session';
 import { currentRunSettings } from '../../run-settings';
 import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
+import { uploadAttached } from '../attached-files';
 import { readRunById } from '../read-run';
 import { isSentAs, newestSeqOf, transcriptHolds } from '../send-attempts';
 import { sendFailureOf } from '../send-failure';
@@ -86,7 +87,7 @@ export function useNewTurn({
 }) {
   const { hosted } = screen;
   const { teamApi, chatApi, sendTracer, apis } = shell;
-  const { composerText, attachments, attachBusy } = composerDrafts;
+  const { composerText, attachments, attachBusy, uploadFile } = composerDrafts;
   const {
     replyTo,
     sendAttempts,
@@ -402,6 +403,11 @@ export function useNewTurn({
       return;
     }
     const draft = { typed, text, sentKeys };
+    /** What the agent is sent: on a server, with the files attached before it was chosen. */
+    const carried = (): Promise<string> =>
+      placing.location === null
+        ? Promise.resolve(text)
+        : uploadAttached(text, uploadFile);
     const staged = attachments.attachments;
     const sent: NewChatSend = {
       box: NEW_CHAT_DRAFT,
@@ -460,7 +466,7 @@ export function useNewTurn({
                     ],
               ).id,
               cwd,
-              prompt: text,
+              prompt: await carried(),
               ...(images.length > 0 ? { images } : {}),
               // The run snapshots the instructions exactly as a chat does; every
               // agent then composes them behind its own role.
@@ -520,7 +526,7 @@ export function useNewTurn({
           // de-dupes when the WS copy arrives.
           await startTurn(
             target.runId,
-            text,
+            await carried(),
             images,
             target.created?.status,
             attempt.id,

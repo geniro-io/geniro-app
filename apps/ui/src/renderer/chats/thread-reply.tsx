@@ -31,13 +31,14 @@ import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { readableDaemonError } from '../daemon-api';
 import { dictation } from '../dictation/window-dictation';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { useFoldersElsewhere } from '../folder-host';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
 import { readStoredQueueState } from './queued-message-store';
 import { SendButton, useComposerPressClass } from './send-button';
 import { sendFailureOf } from './send-failure';
+import { ThreadFolderHost } from './thread-folder-host';
 import { ThreadNamesAround } from './thread-names-around';
 import {
   dismissUnsentReply,
@@ -468,14 +469,17 @@ function ReplyCloseButton({
  * composer would: the same field, paperclip and send key. Its text is kept on
  * this device until it is sent, so closing the card loses nothing.
  */
-export function ThreadReplyComposer({
-  runId,
-  title,
-  slot,
-  onSent,
-  onClose,
-  suggests = false,
-}: {
+export function ThreadReplyComposer(
+  props: ThreadReplyComposerProps,
+): React.JSX.Element {
+  return (
+    <ThreadFolderHost runId={props.runId}>
+      <ThreadReplyField {...props} />
+    </ThreadFolderHost>
+  );
+}
+
+interface ThreadReplyComposerProps {
   runId: string;
   title: string;
   slot: string;
@@ -483,8 +487,18 @@ export function ThreadReplyComposer({
   /** Close the box from inside it, for a card that hides its Reply button while the box is open; the draft stays. */
   onClose?: () => void;
   suggests?: boolean;
-}): React.JSX.Element | null {
+}
+
+function ThreadReplyField({
+  runId,
+  title,
+  slot,
+  onSent,
+  onClose,
+  suggests = false,
+}: ThreadReplyComposerProps): React.JSX.Element | null {
   const sender = useContext(ThreadReplyContext);
+  const elsewhere = useFoldersElsewhere();
   const [text] = useState(() => createComposerText(readReplyDraft(runId)));
   const mounted = useRef(true);
   useEffect(() => {
@@ -502,7 +516,7 @@ export function ThreadReplyComposer({
     stagedReplyOf(runId),
   );
   const fileAttach = useFileAttach({
-    remote: isRemoteRuntime,
+    remote: () => elsewhere,
     stageImages: attachments.addFiles,
     resolvePath: (file) => window.geniro.filePath(file),
     upload: (file) =>

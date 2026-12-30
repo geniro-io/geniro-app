@@ -43,7 +43,10 @@ import {
 } from '../chats/thread-title';
 import { isUnmarked, isUnread } from '../chats/unread';
 import { readAsBase64 } from '../chats/use-attachments';
-import { CHAT_UPLOAD_TIMEOUT_MS } from '../chats/use-file-attach';
+import {
+  CHAT_UPLOAD_TIMEOUT_MS,
+  FileUploadContext,
+} from '../chats/use-file-attach';
 import { useManagerNotices } from '../chats/use-manager-notices';
 import { useSettingsNotices } from '../chats/use-settings-notices';
 import {
@@ -820,82 +823,84 @@ export function InboxHost({
 
   return (
     <ThreadReplyContext.Provider value={replySender}>
-      <ThreadContextReaderContext.Provider value={contextReader}>
-        <ThreadBoardContext.Provider value={threadBoard}>
-          <ThreadArchiveContext.Provider value={archiveOf}>
-            <ThreadUnarchiveContext.Provider value={unarchiveOf}>
-              <ThreadDoneDismissalsContext.Provider value={doneDismissals}>
-                <ThreadFinishKeysContext.Provider value={finishKeys}>
-                  <ManagerPane
-                    {...pane}
-                    chrome={store.chrome}
-                    inboxOpening={store.opening}
-                    apis={apis}
-                    handle={handle}
-                    client={client}
-                    board={rawBoard}
-                    boardCards={boardCards}
-                    now={now}
-                    threadIdentities={threadIdentities}
-                    threadReports={threadReports}
-                    colorOfProject={colorOfProject}
-                    pullRequests={pullRequests}
-                    managerNotices={managerNotices}
-                    waitingItems={waitingItems}
-                    onOpenThread={goToThread}
-                    onOpenMemoryConflicts={onOpenMemoryConflicts}
-                  />
-                  <ThreadOpenContext.Provider value={goToThread}>
-                    <ThreadIdentityContext.Provider value={threadIdentities}>
-                      <ThreadReportsContext.Provider value={threadReports}>
-                        <WaitingItemsContext.Provider value={waitingItems}>
-                          <MemoryOpenContext.Provider value={leaveForMemory}>
-                            <KnowledgeOpenContext.Provider
-                              value={leaveForKnowledge}>
-                              <SettingsNoticesContext.Provider
-                                value={noticeStore}>
-                                <AttentionGallery
-                                  open={opening !== null}
-                                  startKey={opening?.key ?? null}
-                                  onClose={() => store.opening.set(null)}
-                                  onCleared={focusManagerRow}
-                                  openedFrom={stackRect}
-                                  cards={attention.cards}
-                                  counts={attention.counts}
-                                  loaded={attention.loaded}
-                                  onRetry={
-                                    failure === null ? undefined : retryInbox
-                                  }
-                                  phone={phone}
-                                  error={
-                                    failure ??
-                                    (attention.cards.length > 0
-                                      ? retryError
-                                      : null)
-                                  }
-                                  renderCard={(card) => (
-                                    <AttentionCardBody
-                                      card={card}
-                                      onAnswer={openRequests.answer}
-                                      onRetry={retryThread}
-                                      onCloseItem={closeItem}
-                                    />
-                                  )}
-                                />
-                              </SettingsNoticesContext.Provider>
-                            </KnowledgeOpenContext.Provider>
-                          </MemoryOpenContext.Provider>
-                        </WaitingItemsContext.Provider>
-                      </ThreadReportsContext.Provider>
-                    </ThreadIdentityContext.Provider>
-                  </ThreadOpenContext.Provider>
-                  {archiveFlow.dialog}
-                </ThreadFinishKeysContext.Provider>
-              </ThreadDoneDismissalsContext.Provider>
-            </ThreadUnarchiveContext.Provider>
-          </ThreadArchiveContext.Provider>
-        </ThreadBoardContext.Provider>
-      </ThreadContextReaderContext.Provider>
+      <FileUploadContext.Provider value={uploadReplyFile}>
+        <ThreadContextReaderContext.Provider value={contextReader}>
+          <ThreadBoardContext.Provider value={threadBoard}>
+            <ThreadArchiveContext.Provider value={archiveOf}>
+              <ThreadUnarchiveContext.Provider value={unarchiveOf}>
+                <ThreadDoneDismissalsContext.Provider value={doneDismissals}>
+                  <ThreadFinishKeysContext.Provider value={finishKeys}>
+                    <ManagerPane
+                      {...pane}
+                      chrome={store.chrome}
+                      inboxOpening={store.opening}
+                      apis={apis}
+                      handle={handle}
+                      client={client}
+                      board={rawBoard}
+                      boardCards={boardCards}
+                      now={now}
+                      threadIdentities={threadIdentities}
+                      threadReports={threadReports}
+                      colorOfProject={colorOfProject}
+                      pullRequests={pullRequests}
+                      managerNotices={managerNotices}
+                      waitingItems={waitingItems}
+                      onOpenThread={goToThread}
+                      onOpenMemoryConflicts={onOpenMemoryConflicts}
+                    />
+                    <ThreadOpenContext.Provider value={goToThread}>
+                      <ThreadIdentityContext.Provider value={threadIdentities}>
+                        <ThreadReportsContext.Provider value={threadReports}>
+                          <WaitingItemsContext.Provider value={waitingItems}>
+                            <MemoryOpenContext.Provider value={leaveForMemory}>
+                              <KnowledgeOpenContext.Provider
+                                value={leaveForKnowledge}>
+                                <SettingsNoticesContext.Provider
+                                  value={noticeStore}>
+                                  <AttentionGallery
+                                    open={opening !== null}
+                                    startKey={opening?.key ?? null}
+                                    onClose={() => store.opening.set(null)}
+                                    onCleared={focusManagerRow}
+                                    openedFrom={stackRect}
+                                    cards={attention.cards}
+                                    counts={attention.counts}
+                                    loaded={attention.loaded}
+                                    onRetry={
+                                      failure === null ? undefined : retryInbox
+                                    }
+                                    phone={phone}
+                                    error={
+                                      failure ??
+                                      (attention.cards.length > 0
+                                        ? retryError
+                                        : null)
+                                    }
+                                    renderCard={(card) => (
+                                      <AttentionCardBody
+                                        card={card}
+                                        onAnswer={openRequests.answer}
+                                        onRetry={retryThread}
+                                        onCloseItem={closeItem}
+                                      />
+                                    )}
+                                  />
+                                </SettingsNoticesContext.Provider>
+                              </KnowledgeOpenContext.Provider>
+                            </MemoryOpenContext.Provider>
+                          </WaitingItemsContext.Provider>
+                        </ThreadReportsContext.Provider>
+                      </ThreadIdentityContext.Provider>
+                    </ThreadOpenContext.Provider>
+                    {archiveFlow.dialog}
+                  </ThreadFinishKeysContext.Provider>
+                </ThreadDoneDismissalsContext.Provider>
+              </ThreadUnarchiveContext.Provider>
+            </ThreadArchiveContext.Provider>
+          </ThreadBoardContext.Provider>
+        </ThreadContextReaderContext.Provider>
+      </FileUploadContext.Provider>
     </ThreadReplyContext.Provider>
   );
 }

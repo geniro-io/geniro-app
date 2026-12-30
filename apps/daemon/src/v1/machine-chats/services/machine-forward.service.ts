@@ -1,15 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
-import { join, sep } from 'node:path';
 
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
-import { environment } from '../../../environments';
 import type { RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
-import { CHAT_UPLOADS_DIR_NAME } from '../../agents/services/chat-upload-store.service';
 import type { ChatAsk } from '../../machines/machines.types';
 import {
   type MachineAct,
@@ -29,11 +25,10 @@ import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { overMachine } from '../../machines/utils/machine-state';
 import { MachineCodeService } from './machine-code.service';
 import { MachineCopiesService } from './machine-copies.service';
+import { TravellingFiles } from './travelling-files.service';
 
 /** A read that takes longer is answered from the copy. */
 const READ_TIMEOUT_MS = 8_000;
-
-const UPLOAD_PATH = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
 
 export interface ChatRequest {
   runId: string;
@@ -58,6 +53,7 @@ export class MachineForwardService implements OnModuleInit {
     private readonly chats: ChatService,
     private readonly code: MachineCodeService,
     private readonly acts: MachineActs,
+    private readonly files: TravellingFiles,
   ) {}
 
   onModuleInit(): void {
@@ -143,7 +139,7 @@ export class MachineForwardService implements OnModuleInit {
     try {
       const said = await this.client.json(link, {
         ...asked(request),
-        body: await this.travelling(link, request.body),
+        body: await this.travelling(link, runId, request.body),
       });
       return await this.withOwnFields(runId, said);
     } catch (error) {
@@ -192,7 +188,7 @@ export class MachineForwardService implements OnModuleInit {
       runId,
       method: 'POST',
       path: `/v1/machine-exchange/chats/${runId}/ask`,
-      body: { id: randomUUID(), ask: await this.travelling(link, ask) },
+      body: { id: randomUUID(), ask: await this.travelling(link, runId, ask) },
       guest: false,
     };
     try {
@@ -229,35 +225,6 @@ export class MachineForwardService implements OnModuleInit {
     }
   }
 
-  /** A text for an agent of `machineId`, with the files it names that only this Mac has sent along. */
-  async textFor(link: OpenLink, text: string): Promise<string> {
-    const root = join(environment.userDataDir, CHAT_UPLOADS_DIR_NAME) + sep;
-    if (!text.includes(root)) {
-      return text;
-    }
-    let travelled = text;
-    for (const part of text.split(root).slice(1)) {
-      const [id] = part.match(UPLOAD_PATH) ?? [];
-      if (id === undefined || !part.startsWith(id)) {
-        continue;
-      }
-      for (const name of await readdir(root + id).catch(() => [])) {
-        const path = join(root, id, name);
-        if (!travelled.includes(path)) {
-          continue;
-        }
-        const sent = (await this.client.json(link, {
-          method: 'POST',
-          path: '/v1/chats/uploads',
-          body: { name, data: await readFile(path, 'base64') },
-          guest: false,
-        })) as { path: string };
-        travelled = travelled.replaceAll(path, () => sent.path);
-      }
-    }
-    return travelled;
-  }
-
   private async linkOf(runId: string): Promise<OpenLink>;
   private async linkOf(runId: string, orGone: true): Promise<OpenLink | null>;
   private async linkOf(
@@ -291,7 +258,11 @@ export class MachineForwardService implements OnModuleInit {
   }
 
   /** Every text the body gives an agent, by the names the routes use. */
-  private async travelling(link: OpenLink, body: unknown): Promise<unknown> {
+  private async travelling(
+    link: OpenLink,
+    runId: string,
+    body: unknown,
+  ): Promise<unknown> {
     if (typeof body !== 'object' || body === null) {
       return body;
     }
@@ -299,7 +270,12 @@ export class MachineForwardService implements OnModuleInit {
     for (const field of ['text', 'answer', 'unsentAnswer']) {
       const text = sent[field];
       if (typeof text === 'string') {
-        sent[field] = await this.textFor(link, text);
+        const [wire] = await this.chats.runWiresOf([runId]);
+        sent[field] = await this.files.textFor(
+          link,
+          text,
+          wire?.taskId ?? null,
+        );
       }
     }
     return sent;

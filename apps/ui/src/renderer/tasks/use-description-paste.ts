@@ -27,7 +27,7 @@ export function readAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => {
-      reject(new Error('could not read the pasted image'));
+      reject(new Error('it is a folder, or it cannot be read'));
     };
     reader.onload = () => {
       resolve(base64Of(String(reader.result ?? '')));

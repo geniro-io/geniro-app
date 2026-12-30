@@ -48,6 +48,7 @@ import {
   MachineCopiesService,
 } from './machine-copies.service';
 import { MachineSocketsService } from './machine-sockets.service';
+import { TravellingFiles } from './travelling-files.service';
 
 const START_TIMEOUT_MS = 60_000;
 /** Within this a machine may still be making a chat it was asked for, so "no such chat" is no answer yet. */
@@ -97,6 +98,7 @@ export class MachineStartsService implements OnModuleInit {
     private readonly profile: ProfileIdentityService,
     private readonly commits: CommitAttributionService,
     private readonly sync: MachineSync,
+    private readonly files: TravellingFiles,
   ) {}
 
   onModuleInit(): void {
@@ -430,8 +432,19 @@ export class MachineStartsService implements OnModuleInit {
         throw code.error;
       }
       const { placed } = code;
+      const asked = ask(placed);
       const start = {
-        ...ask(placed),
+        ...asked,
+        ...(asked.team && {
+          team: {
+            ...asked.team,
+            prompt: await this.files.textFor(
+              link,
+              asked.team.prompt,
+              mac.task_id ?? null,
+            ),
+          },
+        }),
         home: {
           geniroId: await this.profile.ownId(),
           projectId: place.projectId,

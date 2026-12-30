@@ -231,6 +231,7 @@ beforeAllDaemon(async () => {
     'unattended',
     'copies',
     'shared',
+    'attached',
     'other',
   ]) {
     mkdirSync(join(root, folder));
@@ -717,6 +718,63 @@ describe('a chat of this Mac on the user’s server', () => {
       `/v1/agent-library/${await agentNamed('Linus')}/runs`,
       projectId,
     );
+  });
+
+  it('sends along what was attached to the first message of a saved agent and to a card', async () => {
+    const upload = await ask(mac, 'POST', '/v1/chats/uploads', {
+      name: 'notes.txt',
+      data: Buffer.from('from the Mac').toString('base64'),
+    });
+    const kept = join(root, 'other', 'brief.pdf');
+    writeFileSync(kept, 'the brief');
+    const agentId = await agentNamed('Radia', { location: LOCATION });
+    const started = await ask(
+      mac,
+      'POST',
+      `/v1/agent-library/${agentId}/runs`,
+      {
+        cwd: join(root, 'shelf'),
+        prompt: `Read ${upload.body.path}, not /Users/me/typed.txt`,
+        location: LOCATION,
+      },
+    );
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const card = await ask(mac, 'POST', '/v1/tasks', {
+      projectId: await projectAt('attached'),
+      title: 'Read the brief',
+      agentId,
+      status: 'todo',
+    });
+    const gone = join(root, 'other', 'gone.csv');
+    writeFileSync(gone, '');
+    for (const path of [kept, gone]) {
+      const added = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/files`, {
+        path,
+      });
+      expect(added.status, JSON.stringify(added.body)).toBe(201);
+    }
+    rmSync(gone);
+    const run = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+      from: 'todo',
+    });
+    expect(run.status, JSON.stringify(run.body)).toBe(201);
+    await settled(started.body.id);
+    await settled(run.body.runId);
+
+    const heard = readFileSync(join(root, 'prompts.log'), 'utf8');
+    const there = join(root, 'server', 'chat-uploads');
+    const named = (name: string): string =>
+      heard.match(
+        new RegExp(`${there}/[0-9a-f-]{36}/${name}`.replaceAll('.', '\\.')),
+      )?.[0] ?? '';
+    expect(readFileSync(named('notes.txt'), 'utf8')).toBe('from the Mac');
+    expect(readFileSync(named('brief.pdf'), 'utf8')).toBe('the brief');
+    expect(heard).toContain('not /Users/me/typed.txt');
+    expect(heard).toContain(
+      'gone.csv (on the user’s Mac, not here: it is not there any more)',
+    );
+    expect(heard).not.toContain(kept);
+    expect(heard).not.toContain(upload.body.path);
   });
 
   it('sends a team as it stands, with the instructions of this Mac’s project', async () => {

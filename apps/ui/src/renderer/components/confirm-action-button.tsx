@@ -1,7 +1,7 @@
 import type { VariantProps } from 'class-variance-authority';
 import { useState } from 'react';
 
-import { ConfirmDialog } from './confirm-dialog';
+import { ConfirmChoices, ConfirmDialog } from './confirm-dialog';
 import { Button, type buttonVariants } from './ui/button';
 
 /**
@@ -13,6 +13,8 @@ import { Button, type buttonVariants } from './ui/button';
 export function ConfirmActionButton({
   question,
   description,
+  choices,
+  onAsk,
   confirmLabel,
   busyLabel,
   confirmVariant,
@@ -32,6 +34,10 @@ export function ConfirmActionButton({
     question: string;
     /** What is about to happen, and what cannot be undone. */
     description: React.ReactNode;
+    /** What is asked beside the action, under its description. */
+    choices?: React.ReactNode;
+    /** The dialog opens: the place to put the choices back to what they start from. */
+    onAsk?: () => void;
     confirmLabel: string;
     busyLabel: string;
     confirmVariant?: 'destructive' | 'default';
@@ -74,6 +80,7 @@ export function ConfirmActionButton({
         aria-label={ariaLabel}
         onClick={() => {
           setError(null);
+          onAsk?.();
           setOpen(true);
         }}
         {...rest}>
@@ -91,6 +98,9 @@ export function ConfirmActionButton({
         onCancel={() => setOpen(false)}
         onConfirm={() => void confirm()}>
         {description}
+        {choices === undefined ? null : (
+          <ConfirmChoices busy={busy}>{choices}</ConfirmChoices>
+        )}
       </ConfirmDialog>
     </>
   );

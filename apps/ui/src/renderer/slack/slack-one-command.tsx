@@ -1,4 +1,3 @@
-import { Check, Circle } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { SLACK_APP_URL } from '../../shared/slack-links';
@@ -18,11 +17,19 @@ import {
 } from '../components/numbered-steps';
 import { Button } from '../components/ui/button';
 import { FieldError, Input } from '../components/ui/input';
-import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { COMMAND_GUIDE } from './slack-guides';
-import { HINT_CLASS, STEP_TITLE_CLASS, WayFoot, WayHeading } from './slack-way';
+import {
+  HINT_CLASS,
+  STEP_TITLE_CLASS,
+  WAY_WITH_ONE_SCENE_CLASS,
+  WayFoot,
+  WayHeading,
+  Work,
+  WorkList,
+  type WorkState,
+} from './slack-way';
 import { sentence } from './slack-words';
 
 export type SlackSetupApi = Pick<
@@ -127,7 +134,7 @@ export function SlackOneCommand({
         Geniro makes your own Slack app, installs it and takes its tokens by
         itself.
       </WayHeading>
-      <div className="grid grid-cols-[minmax(0,1fr)_280px] gap-[20px] @max-[600px]:grid-cols-[minmax(0,1fr)_206px] @max-[600px]:gap-[14px] @max-[440px]:grid-cols-1">
+      <div className={WAY_WITH_ONE_SCENE_CLASS}>
         <NumberedSteps>
           <NumberedStep number={1} state={stateOf(1)}>
             <span className={titleOf(1)}>Get your command</span>
@@ -261,14 +268,14 @@ export function SlackOneCommand({
           </NumberedStep>
           <NumberedStep number={4} state={stateOf(4)}>
             <span className={titleOf(4)}>Geniro does the rest</span>
-            <ul className="m-0 mt-[2px] flex list-none flex-col gap-[2px] p-0">
+            <WorkList>
               <Work state={workOf(0, setup)}>App created</Work>
               <Work state={workOf(1, setup)}>
                 {approval ? 'Waits for your Slack admin' : 'App installed'}
               </Work>
               <Work state="ahead">Tokens in your Keychain</Work>
               <Work state="ahead">You are its only owner</Work>
-            </ul>
+            </WorkList>
           </NumberedStep>
         </NumberedSteps>
         <GuideScene
@@ -314,8 +321,6 @@ export function SlackOneCommand({
   );
 }
 
-type WorkState = 'done' | 'busy' | 'held' | 'ahead';
-
 /** How far the first two things Slack does are: making the app, then installing it. */
 function workOf(index: 0 | 1, setup: SlackSetup | null): WorkState {
   const done = setup?.created === true ? 1 : 0;
@@ -326,40 +331,4 @@ function workOf(index: 0 | 1, setup: SlackSetup | null): WorkState {
     return 'ahead';
   }
   return index < done ? 'done' : index === done ? 'busy' : 'ahead';
-}
-
-const WORK_CLASS: Record<WorkState, string> = {
-  done: 'text-foreground',
-  busy: 'text-foreground',
-  held: 'text-attention',
-  ahead: 'text-muted-foreground',
-};
-
-function Work({
-  state,
-  children,
-}: {
-  state: WorkState;
-  children: string;
-}): React.JSX.Element {
-  return (
-    <li
-      data-state={state}
-      className={cn(
-        'flex items-center gap-[7px] text-[12.5px] leading-[20px]',
-        WORK_CLASS[state],
-      )}>
-      {state === 'done' ? (
-        <Check aria-hidden="true" className="size-[12px] text-success" />
-      ) : state === 'busy' ? (
-        <Spinner className="size-[12px]" />
-      ) : (
-        <Circle
-          aria-hidden="true"
-          className={cn('size-[12px]', state === 'ahead' && 'text-hint')}
-        />
-      )}
-      {children}
-    </li>
-  );
 }

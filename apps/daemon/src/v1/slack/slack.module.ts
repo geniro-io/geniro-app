@@ -9,12 +9,17 @@ import type { KeychainCommandRunner } from '../agents/utils/keychain-store';
 import { runManagedCommand } from '../agents/utils/managed-command';
 import { TriggersModule } from '../triggers/triggers.module';
 import { SlackController } from './controllers/slack.controller';
+import { SlackCompanyController } from './controllers/slack-company.controller';
+import { SlackSignInController } from './controllers/slack-sign-in.controller';
+import { SlackCompanyDao } from './dao/slack-company.dao';
 import { SlackConnectionDao } from './dao/slack-connection.dao';
 import { SlackApiClient } from './services/slack-api.client';
 import { SlackCliService } from './services/slack-cli.service';
+import { SlackCompanyService } from './services/slack-company.service';
 import { SlackConnectionService } from './services/slack-connection.service';
 import { SlackSecretsService } from './services/slack-secrets.service';
 import { SlackSetupService } from './services/slack-setup.service';
+import { SlackStatusService } from './services/slack-status.service';
 import {
   SLACK_API_URL,
   SLACK_CLI_FOLDER,
@@ -44,7 +49,7 @@ function toolSource(): SlackCliSource {
  */
 @Module({
   imports: [AgentsModule, TriggersModule],
-  controllers: [SlackController],
+  controllers: [SlackController, SlackCompanyController, SlackSignInController],
   providers: [
     {
       provide: SLACK_COMMAND_RUNNER,
@@ -64,11 +69,14 @@ function toolSource(): SlackCliSource {
       useValue: join(environment.userDataDir, 'slack-cli'),
     },
     SlackConnectionDao,
+    SlackCompanyDao,
     SlackSecretsService,
     SlackApiClient,
     SlackConnectionService,
     SlackCliService,
     SlackSetupService,
+    SlackCompanyService,
+    SlackStatusService,
   ],
 })
 export class SlackModule {}

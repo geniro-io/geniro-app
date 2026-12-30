@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { slackChatUrl } from '../../shared/slack-links';
 import {
   type SlackApi,
+  type SlackCompanyBot,
+  SlackCompanyControl,
   SlackSetupPhase,
   SlackState,
   type SlackStatusDto,
@@ -16,14 +18,27 @@ import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { StatusDot, type StatusTone } from '../components/status-dot';
 import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
 import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { INTEGRATIONS_SETTINGS } from '../settings/catalog/integrations';
+import {
+  ColleaguesRow,
+  SlackColleagues,
+  type SlackColleaguesApi,
+} from './slack-colleagues';
+import {
+  ControlRow,
+  LeftBotRows,
+  type SlackCompanyRowsApi,
+} from './slack-company-rows';
 import { OWNER_CODE_GUIDE } from './slack-guides';
+import { joinOf, SlackJoin, type SlackJoinApi } from './slack-join';
 import { SlackOwnApp } from './slack-own-app';
 import { HINT_CLASS, STEP_TITLE_CLASS } from './slack-way';
 import { sentence } from './slack-words';
+import { openSlackPage } from './use-company-press';
 
 export type SlackConnectionApi = Pick<
   SlackApi,
@@ -31,7 +46,10 @@ export type SlackConnectionApi = Pick<
   | 'disconnectSlack'
   | 'issueSlackOwnerCode'
   | 'cancelSlackSetup'
->;
+> &
+  SlackJoinApi &
+  SlackColleaguesApi &
+  SlackCompanyRowsApi;
 
 export const SLACK_STATE: Record<
   SlackState,
@@ -50,6 +68,11 @@ export const NOTHING_STARTS =
 
 /** What the user must know about the connection beyond its state; null while it simply works. */
 function trouble(status: SlackStatusDto): string | null {
+  if (status.state === SlackState.Failed && status.company.bot !== null) {
+    return status.accessEnded
+      ? `Slack ended the access of ${botOf(status)}. An admin removed the bot, or somebody deleted it.`
+      : sentence(status.problem ?? 'Slack closed the connection');
+  }
   if (status.state === SlackState.Failed) {
     return `${sentence(status.problem ?? 'Slack closed the connection')} Enter the tokens again.`;
   }
@@ -72,7 +95,79 @@ export function SlackConnection({
   onStatus: (status: SlackStatusDto) => void;
 }): React.JSX.Element {
   const [replacing, setReplacing] = useState(false);
+  const [colleagues, setColleagues] = useState(false);
+  const [again, setAgain] = useState(false);
+  const [deleteToo, setDeleteToo] = useState(true);
+  const cameBack = useRef(false);
+  /** What opened the screen that Back leaves. */
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (cameBack.current && !colleagues && !again) {
+      cameBack.current = false;
+      opener.current?.focus({ preventScroll: true });
+    }
+  }, [colleagues, again]);
   const problem = trouble(status);
+  const { bot } = status.company;
+  const failed = status.state === SlackState.Failed;
+  const back = (): void => {
+    cameBack.current = true;
+    setColleagues(false);
+    setAgain(false);
+  };
+
+  if (colleagues) {
+    return (
+      <SlackColleagues
+        api={api}
+        status={status}
+        onStatus={onStatus}
+        onBack={back}
+      />
+    );
+  }
+  if (failed && bot !== null && (again || joinOf(status) !== null)) {
+    return (
+      <SettingsGroup
+        title={INTEGRATIONS_SETTINGS.slack.label}
+        settingId={INTEGRATIONS_SETTINGS.slack.id}
+        note={<StatusDot {...SLACK_STATE[status.state]} />}>
+        <SettingsPanel>
+          <div className="p-[16px]">
+            <SlackJoin
+              api={api}
+              status={status}
+              again={bot}
+              onStatus={onStatus}
+              onBack={again ? back : undefined}
+              foot={{
+                words:
+                  'If somebody deleted the bot, Geniro makes a new one with the same name.',
+                actions: null,
+              }}
+            />
+          </div>
+        </SettingsPanel>
+      </SettingsGroup>
+    );
+  }
+  const disconnect = async (): Promise<void> => {
+    try {
+      await api.disconnectSlack();
+    } catch (err: unknown) {
+      throw new Error(describeDaemonError(err), { cause: err });
+    }
+    if (bot !== null && deleteToo && !status.accessEnded) {
+      // Refused, the bot stands on the page as still in Slack, with its own Delete.
+      const next = await api
+        .deleteSlackCompanyBot({ id: bot.id })
+        .catch(() => null);
+      const page = next?.company.task?.authorizeUrl ?? null;
+      if (page !== null) {
+        openSlackPage(page);
+      }
+    }
+  };
   return (
     <SettingsGroup
       title={INTEGRATIONS_SETTINGS.slack.label}
@@ -82,20 +177,40 @@ export function SlackConnection({
         <ConfirmActionButton
           variant="ghost"
           question="Disconnect Slack?"
-          description="Geniro forgets both tokens, who you are in Slack and the Slack triggers of all your teams. The chats that came from Slack stay. The app itself stays in Slack until you delete it there."
+          description={`Geniro forgets both tokens, who you are in Slack and the Slack triggers of all your teams. The chats that came from Slack stay.${
+            bot === null
+              ? ' The app itself stays in Slack until you delete it there.'
+              : ''
+          }`}
+          onAsk={() => setDeleteToo(true)}
+          choices={
+            bot === null || status.accessEnded ? undefined : (
+              <span className="mt-[12px] block">
+                <Checkbox
+                  checked={deleteToo}
+                  onCheckedChange={setDeleteToo}
+                  label={`Delete ${botOf(status)} in Slack too`}
+                  description="Slack opens once more for you to press Allow."
+                />
+              </span>
+            )
+          }
           confirmLabel="Disconnect"
           busyLabel="Disconnecting…"
-          onConfirm={async () => {
-            try {
-              await api.disconnectSlack();
-            } catch (err: unknown) {
-              throw new Error(describeDaemonError(err), { cause: err });
-            }
-          }}>
+          onConfirm={disconnect}>
           Disconnect
         </ConfirmActionButton>
       }>
       <SettingsPanel>
+        {bot === null || failed ? null : (
+          <ControlRow
+            api={api}
+            status={status}
+            bot={bot}
+            shown={botOf(status)}
+            onStatus={onStatus}
+          />
+        )}
         <SettingsPanelRow
           label={status.workspace?.name ?? 'Slack'}
           error={problem ?? undefined}
@@ -103,16 +218,28 @@ export function SlackConnection({
             status.state === SlackState.Offline
               ? `${sentence(status.problem ?? 'Slack cannot be reached')} Geniro keeps trying.`
               : status.state === SlackState.Connected
-                ? `Write to ${botOf(status)} or mention it`
+                ? bot === null
+                  ? `Write to ${botOf(status)} or mention it`
+                  : `Write to ${botOf(status)} or mention it. ${madeBy(bot)}`
                 : 'Geniro is connecting to Slack.'
           }>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => setReplacing(true)}>
-            New tokens
-          </Button>
+          {bot === null ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setReplacing(true)}>
+              New tokens
+            </Button>
+          ) : failed ? (
+            <Button
+              ref={opener}
+              type="button"
+              size="sm"
+              onClick={() => setAgain(true)}>
+              Connect again
+            </Button>
+          ) : null}
         </SettingsPanelRow>
         <OwnerRow api={api} status={status} onStatus={onStatus} />
         {status.setup?.phase === SlackSetupPhase.Unrevoked ? (
@@ -129,6 +256,14 @@ export function SlackConnection({
             </Button>
           </SettingsPanelRow>
         ) : null}
+        <LeftBotRows api={api} status={status} onStatus={onStatus} />
+        {failed ? null : (
+          <ColleaguesRow
+            clientId={status.company.clientId}
+            onSetUp={() => setColleagues(true)}
+            openRef={opener}
+          />
+        )}
       </SettingsPanel>
       <Dialog
         open={replacing}
@@ -148,6 +283,13 @@ export function SlackConnection({
       </Dialog>
     </SettingsGroup>
   );
+}
+
+function madeBy({ control }: SlackCompanyBot): string {
+  return control === SlackCompanyControl.Given ||
+    control === SlackCompanyControl.Returning
+    ? 'Your company’s app made it and no longer controls it.'
+    : 'Made with your company’s app.';
 }
 
 function botOf({ botName }: SlackStatusDto): string {
@@ -218,14 +360,16 @@ function OwnerRow({
           {owner.userId}
         </span>
       )}
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        busy={busy}
-        onClick={() => void issue()}>
-        {owner === null ? 'Get a code' : 'Change'}
-      </Button>
+      {owner !== null && status.company.bot !== null ? null : (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          busy={busy}
+          onClick={() => void issue()}>
+          {owner === null ? 'Get a code' : 'Change'}
+        </Button>
+      )}
     </SettingsPanelRow>
   );
 }

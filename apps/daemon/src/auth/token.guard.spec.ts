@@ -116,22 +116,25 @@ describe('LoopbackTokenGuard', () => {
     });
   });
 
-  describe('OAuth return address (MCP sign-in)', () => {
-    it('lets the sign-in return through without a token, query string included', () => {
-      expect(guard().canActivate(httpContext('/v1/mcp/oauth/callback'))).toBe(
-        true,
-      );
-      expect(
-        guard().canActivate(
-          httpContext('/v1/mcp/oauth/callback?state=s-1&code=c-1'),
-        ),
-      ).toBe(true);
-    });
+  describe('OAuth return address', () => {
+    it.each(['/v1/mcp/oauth/callback', '/v1/slack/oauth/callback'])(
+      'lets the sign-in return to %s through without a token, query string included',
+      (path) => {
+        expect(guard().canActivate(httpContext(path))).toBe(true);
+        expect(
+          guard().canActivate(httpContext(`${path}?state=s-1&code=c-1`)),
+        ).toBe(true);
+      },
+    );
 
     it.each([
       '/v1/mcp/oauth/callbackx',
       '/v1/mcp/oauth',
       '/v1/mcp/oauth/callback/x',
+      '/v1/slack/oauth/callbackx',
+      '/v1/slack/oauth',
+      '/v1/slack',
+      '/v1/slack/company/join',
     ])(
       'gates %s behind the token: only the exact callback path is public',
       (url) => {

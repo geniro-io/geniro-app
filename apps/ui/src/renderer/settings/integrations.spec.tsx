@@ -3,8 +3,10 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { slackStatus } from '../__fixtures__/slack-status';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
+  SlackCompanyControl,
   SlackSetupPhase,
   SlackState,
   type SlackStatusDto,
@@ -17,26 +19,14 @@ import { IntegrationsSettings } from './integrations';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const NOT_SET_UP: SlackStatusDto = {
-  state: SlackState.None,
-  problem: null,
-  sharedWithAnother: false,
-  workspace: null,
-  botName: null,
-  botUserId: null,
-  owner: null,
-  code: null,
-  createAppUrl: 'https://api.slack.com/apps?new_app=1',
-  setup: null,
-};
-const CONNECTED: SlackStatusDto = {
-  ...NOT_SET_UP,
+const NOT_SET_UP = slackStatus();
+const CONNECTED = slackStatus({
   state: SlackState.Connected,
   workspace: { id: 'T1', name: 'Acme' },
   botName: 'geniro',
   botUserId: 'UBOT',
   owner: { userId: 'UOWNER', boundAt: '2026-12-01T00:00:00.000Z' },
-};
+});
 
 const slack = {
   slackStatus: vi.fn(),
@@ -44,6 +34,8 @@ const slack = {
   disconnectSlack: vi.fn(),
   issueSlackOwnerCode: vi.fn(),
   cancelSlackSetup: vi.fn(),
+  deleteSlackCompanyBot: vi.fn(),
+  releaseSlackCompanyBot: vi.fn(),
 };
 const triggers = { listTriggers: vi.fn() };
 const onOpenTeamTriggers = vi.fn();
@@ -316,6 +308,69 @@ describe('Settings → Integrations', () => {
     await mount();
     expect(shown()).toContain('no answer');
     expect(shown()).not.toContain('No team starts');
+  });
+
+  const company = {
+    id: 'b1',
+    clientId: '1303449302130.1303052944333',
+    name: 'Geniro Anna',
+    control: SlackCompanyControl.Given,
+  };
+  const throughCompany = (
+    over: Parameters<typeof slackStatus>[0] = {},
+  ): SlackStatusDto =>
+    slackStatus({ ...CONNECTED, ...over, company: { bot: company } });
+
+  it.each([
+    ['deletes the bot in Slack too', false, 1],
+    ['leaves the bot in Slack once that is unticked', true, 0],
+  ])('%s after Disconnect', async (_title, untick, deletions) => {
+    slack.slackStatus.mockResolvedValue(throughCompany());
+    slack.disconnectSlack.mockResolvedValue(undefined);
+    slack.deleteSlackCompanyBot.mockResolvedValue(NOT_SET_UP);
+    await mount();
+    await press('Disconnect');
+    if (untick) {
+      await act(async () =>
+        document.body
+          .querySelector<HTMLButtonElement>('[role="checkbox"]')!
+          .click(),
+      );
+    }
+    await press('Disconnect');
+    expect(slack.disconnectSlack).toHaveBeenCalledOnce();
+    expect(slack.deleteSlackCompanyBot.mock.calls).toEqual(
+      Array.from({ length: deletions }, () => [{ id: 'b1' }]),
+    );
+  });
+
+  it('says that the company’s app still controls the bot, and tries again at a press', async () => {
+    slack.slackStatus.mockResolvedValue(
+      slackStatus({
+        ...CONNECTED,
+        company: { bot: { ...company, control: SlackCompanyControl.Held } },
+      }),
+    );
+    slack.releaseSlackCompanyBot.mockResolvedValue(throughCompany());
+    await mount();
+    expect(shown()).toContain('still controls @geniro');
+    expect(shown()).not.toContain('no longer controls it');
+    await press('Try now');
+    expect(slack.releaseSlackCompanyBot).toHaveBeenCalledOnce();
+  });
+
+  it('leads a bot whose access Slack ended back through the same line', async () => {
+    slack.slackStatus.mockResolvedValue(
+      throughCompany({ state: SlackState.Failed, accessEnded: true }),
+    );
+    await mount();
+    expect(shown()).toContain('Slack ended the access of @geniro');
+    await press('Connect again');
+    const [line, name] = [...document.body.querySelectorAll('input')];
+    expect([line!.value, name!.value]).toEqual([
+      `geniro://slack/${company.clientId}`,
+      'Geniro Anna',
+    ]);
   });
 
   it('forgets the connection only after the question', async () => {

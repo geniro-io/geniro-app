@@ -68,6 +68,7 @@ export class SlackConnectionService
   private live: Live | null = null;
   private state: SlackState = 'none';
   private problem: string | null = null;
+  private accessEnded = false;
   /** Why Slack took no message lately, while the connection itself stands. */
   private unsent: string | null = null;
   private sharedWithAnother = false;
@@ -120,6 +121,7 @@ export class SlackConnectionService
     return {
       state: row === null ? 'none' : this.state,
       problem: row === null ? null : (this.problem ?? this.unsent),
+      accessEnded: row !== null && this.accessEnded,
       sharedWithAnother: this.sharedWithAnother,
       workspace: row === null ? null : { id: row.teamId, name: row.teamName },
       botName: row?.botName ?? null,
@@ -358,7 +360,11 @@ export class SlackConnectionService
         if (news.state === 'failed') {
           this.ports.close(SOURCE);
         }
-        this.tell(news.state, news.problem);
+        this.tell(
+          news.state,
+          news.problem,
+          news.code !== null && TOKEN_GONE.has(news.code),
+        );
       },
     });
     this.live = { row, port, socket };
@@ -380,7 +386,7 @@ export class SlackConnectionService
   private noteDelivery(refusal: SlackApiError | null): void {
     if (refusal !== null && TOKEN_GONE.has(refusal.code)) {
       this.close();
-      this.tell('failed', refusal.message);
+      this.tell('failed', refusal.message, true);
       return;
     }
     const unsent = refusal?.message ?? null;
@@ -462,10 +468,15 @@ export class SlackConnectionService
     return this.dao.ofProfile(await this.profiles.ownId());
   }
 
-  private tell(state: SlackState, problem: string | null): void {
+  private tell(
+    state: SlackState,
+    problem: string | null,
+    accessEnded = false,
+  ): void {
     if (this.state !== state || this.problem !== problem) {
       this.state = state;
       this.problem = problem;
+      this.accessEnded = accessEnded;
       this.events.publish();
     }
   }

@@ -1,7 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
-import { SLACK_API_URL, type SlackChannel } from '../slack.types';
+import {
+  SLACK_API_URL,
+  type SlackChannel,
+  type SlackCompanyKey,
+  type SlackTokens,
+} from '../slack.types';
+import { registerCompanyKey, registerTokens } from './slack-secrets.service';
 
 const TIMEOUT_MS = 10_000;
 const CHANNEL_PAGES = 10;
@@ -106,6 +112,34 @@ const RepliesSchema = z.object({
 });
 export type SlackReply = z.infer<typeof RepliesSchema>['messages'][number];
 
+const UserKeySchema = z.object({
+  access_token: z.string(),
+  refresh_token: z.string().optional(),
+  expires_in: z.number().optional(),
+});
+
+const SignInSchema = z.object({
+  team: z.object({ id: z.string() }),
+  authed_user: UserKeySchema.extend({ id: z.string() }),
+});
+
+const RenewedSchema = z.union([
+  z.object({ authed_user: UserKeySchema }).transform((it) => it.authed_user),
+  UserKeySchema,
+]);
+
+const InstalledSchema = z.object({
+  api_access_tokens: z.object({ bot_access_token: z.string().min(1) }),
+  app_level_token: z.string().min(1),
+});
+
+/** Who signed in through a company app, and the key it was given for them. */
+export interface SlackSignIn {
+  teamId: string;
+  userId: string;
+  key: SlackCompanyKey;
+}
+
 export type SlackSessionStatus = 'processing' | 'suspended' | 'active';
 
 export interface SlackIdentity {
@@ -142,6 +176,81 @@ export class SlackApiClient {
       throw new SlackApiError('unexpected_address', false);
     }
     return url;
+  }
+
+  /** Slack's page where a person lets a company app act for them. */
+  authorizeUrl(fields: Record<string, string>): string {
+    const url = new URL('/oauth/v2/authorize', this.baseUrl);
+    url.search = new URLSearchParams(fields).toString();
+    return url.toString();
+  }
+
+  /** Trade the code of a sign-in for its key. PKCE stands in for the client secret, which Geniro never has. */
+  async signIn(exchange: {
+    clientId: string;
+    code: string;
+    verifier: string;
+    redirectUri: string;
+  }): Promise<SlackSignIn> {
+    const { body } = await this.call('oauth.v2.access', null, {
+      client_id: exchange.clientId,
+      code: exchange.code,
+      code_verifier: exchange.verifier,
+      redirect_uri: exchange.redirectUri,
+    });
+    const { team, authed_user: user } = read(SignInSchema, body);
+    return { teamId: team.id, userId: user.id, key: keyOf(user) };
+  }
+
+  /** A fresh key for one that runs out; the refresh token given is spent by it. */
+  async renewKey(clientId: string, refresh: string): Promise<SlackCompanyKey> {
+    const { body } = await this.call('oauth.v2.access', null, {
+      client_id: clientId,
+      grant_type: 'refresh_token',
+      refresh_token: refresh,
+    });
+    return keyOf(read(RenewedSchema, body));
+  }
+
+  async revoke(key: string): Promise<void> {
+    await this.call('auth.revoke', key, {});
+  }
+
+  /** The id of the app made. Its client and signing secrets are in the answer too, and are left there unread. */
+  async createApp(key: string, manifest: object): Promise<string> {
+    const { body } = await this.call('apps.manifest.create', key, {
+      manifest: JSON.stringify(manifest),
+    });
+    return read(z.object({ app_id: z.string() }), body).app_id;
+  }
+
+  /** Install an app the company app controls; where an admin has to approve it, the call asks them and is refused. */
+  async installApp(key: string, appId: string): Promise<SlackTokens> {
+    const { body } = await this.call('apps.managedInstall', key, {
+      app_id: appId,
+      request_approval: 'true',
+    });
+    const installed = read(InstalledSchema, body);
+    const tokens = {
+      appToken: installed.app_level_token,
+      botToken: installed.api_access_tokens.bot_access_token,
+    };
+    registerTokens(tokens);
+    return tokens;
+  }
+
+  async deleteApp(key: string, appId: string): Promise<void> {
+    await this.call('apps.manifest.delete', key, { app_id: appId });
+  }
+
+  /** Put an app under the company app that once made it, with its owner's key. */
+  async takeControl(key: string, appId: string): Promise<void> {
+    await this.call('apps.connectManager', key, { app_id: appId });
+  }
+
+  /** The company app lets go of an app it made; the app keeps working. */
+  async giveControl(key: string, appId: string): Promise<void> {
+    await this.call('apps.disconnectManager', key, { app_id: appId });
   }
 
   /** The channels the bot was added to. */
@@ -278,7 +387,7 @@ export class SlackApiClient {
 
   private async call(
     method: string,
-    token: string,
+    token: string | null,
     fields: Record<string, string>,
   ): Promise<{ body: unknown; scopes: string[] | null }> {
     let response: Response;
@@ -286,7 +395,7 @@ export class SlackApiClient {
     try {
       response = await fetch(`${this.baseUrl}/${method}`, {
         method: 'POST',
-        headers: { authorization: `Bearer ${token}` },
+        headers: token === null ? {} : { authorization: `Bearer ${token}` },
         body: new URLSearchParams(fields),
         redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -328,6 +437,19 @@ export class SlackApiClient {
       ? url?.protocol === 'wss:' && url.hostname.endsWith('.slack.com')
       : url?.hostname === own.hostname;
   }
+}
+
+function keyOf(user: z.infer<typeof UserKeySchema>): SlackCompanyKey {
+  const key = {
+    access: user.access_token,
+    refresh: user.refresh_token ?? null,
+    expiresAt:
+      user.expires_in === undefined
+        ? null
+        : Date.now() + user.expires_in * 1000,
+  };
+  registerCompanyKey(key);
+  return key;
 }
 
 function parsed(text: string): unknown {

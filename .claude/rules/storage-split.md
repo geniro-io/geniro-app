@@ -60,7 +60,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 ## Outside the data folder
 
 - **MCP config → each CLI's own config files**, one of two exceptions to "geniro writes only its own files" (the other: an ARCHIVED run's own CLI session transcripts are deleted with it). Written only on the user's press, through each CLI's own mechanism and lock (`daemon-mcp-config.md` → MCP config writes).
-- **Secrets → the Keychain only**: share keys, one item per MCP registry server and the two tokens of the user's Slack app. Every CLI authenticates from its own login. The browser jars above are the one kind kept outside it.
+- **Secrets → the Keychain only**: share keys, one item per MCP registry server, the two tokens of the user's Slack app and, for as long as it is needed, the key a company's Slack app gave for one bot. Every CLI authenticates from its own login. The browser jars above are the one kind kept outside it.
   - Accepted exception: an agent's `show_artifact(share: true)` receipt, or its wake after a sign-in wait, carries the whole link, so the key is also in that agent's transcript, the CLI's session file and the provider's copy. `shares_changed` and the sign-in notification never carry it.
 
 ## SQLite (`geniro.db`): runtime and history only
@@ -84,7 +84,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 
 **Dropped with the run**: `items`, `node_state`, `wall_turns`, `goal_checks` (it holds command output and what the user was shown; the goal itself stays in `run_goals`), `ui_surfaces` (never holds an obscured field's value), `review_comments`, `pull_request_follows` (handed to the next thread that opened the same pull request first), `lesson_segments`, `session_context_readings`, `monitor_stop_notes`, `thread_messages` (after each waiting one's sender is told), and `trigger_threads` with its `trigger_messages` and `trigger_cards`: the conversation in Slack a chat answers in.
 
-**Kept until Disconnect**: `slack_connections` (names and ids, never a token), `trigger_owners` and `message_triggers`, whose rows also go with their project.
+**Kept until Disconnect**: `slack_connections` (names and ids, never a token), `trigger_owners` and `message_triggers`, whose rows also go with their project. `slack_company_bots` stays past it, until the bot is deleted in Slack and its key given back, and `slack_companies` (one Client ID, which is public) for good.
 
 - A purged memory stays as an empty tombstone, so its handle is never reused. geniro never writes into any CLI's own memory store. Knowledge documents never leave for a project's repository; a Markdown export the user asks for is the one way out.
 

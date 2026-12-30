@@ -10,7 +10,7 @@ alwaysApply: false
 
 ## Who is heard
 
-- One owner a source (user decision), checked by member id and workspace. They are bound by a one-time code of ten minutes sent to the bot in a direct message, never in a channel; or, where Slack's own tool made the app, they are who Slack says signed the tool in (user decision; `TriggerSendersService.appoint`). A sign-in that names an organisation and not the workspace binds nobody: the code does.
+- One owner a source (user decision), checked by member id and workspace. They are bound by a one-time code of ten minutes sent to the bot in a direct message, never in a channel; or, where Slack's own tool or a company's app made the app, they are who Slack says signed in (user decision; `TriggerSendersService.appoint`). A sign-in that names an organisation and not the workspace binds nobody: the code does.
 - Messages and button presses pass the one check, `TriggerSendersService.admits`, before anything is stored or read. Anyone else is dropped without an answer, a row or a word in the log. A new way in goes through it.
 - Whoever is judged and what their words then change are one step (`TriggerGate`, one at a time for a source): keeping a message, settling a press, taking a start, the last look before a message goes to the agent, and every change of the owner, the app or the connection. So nothing admitted before such a change is written after it. Whether the source still has a port is asked last of all, after every other read and right before the step that cannot be taken back. In the gate only the database and a waiting card are touched, never the source or an agent; work of one conversation may wait for the gate, never the gate for it.
 - A port stands for one connection, and every post is checked against the port that stands now right before it is made: Disconnect, a new app or a dead token ends what was on its way.
@@ -55,7 +55,7 @@ The algorithm is Claude Tag's (user decision): a sign of work, the agent's own s
 
 ## The setup
 
-Three ways to the two tokens, all ending in `SlackConnectionService.connect`: Slack's own command-line tool, Slack's pages by hand, an app the user has.
+Four ways to the two tokens, all ending in `SlackConnectionService.connect`: Slack's own command-line tool, Slack's pages by hand, an app the user has, and a company's app.
 
 - **The tool** (`SlackCliService`, `SlackSetupService`) is the published release of `utils/slack-cli-release.ts`, run under `runManagedCommand` with a home and a config folder of its own in `<userData>/slack-cli` and none of the user's `SLACK_` variables: it would hand over a token it finds there instead of the new app's.
 - The user sends its command in Slack, presses Confirm and pastes the code. Before that window the page says what Confirm accepts and lets the tool do, and that the code is for nobody else.
@@ -65,6 +65,18 @@ Three ways to the two tokens, all ending in `SlackConnectionService.connect`: Sl
 - The folder goes after the setup and when it is given up; after a failure the tool stays for the next try. What a stop left behind is signed out and removed at the next launch.
 - **An app the user has** is checked before anything is kept: its scopes, both tokens, and that nothing else listens on it. Slack counts the connections of an app in its `hello`, so one is opened for that and closed; an app another computer listens on is refused, since each message would reach only one. Missing events cannot be seen from the tokens.
 - The page (`renderer/slack/slack-connect.tsx`) is a tab for each way (`WAYS`), the steps at the left and a `GuideScene` at the right. A step is ticked by what arrived, never by a press.
+
+## A company's app
+
+One person makes one Slack app for their company (`utils/slack-company-app.ts`); through it every colleague gets a bot of their own, with no server of Geniro's (user decision). `SlackCompanyService` is the one place for it.
+
+- **The line** is `geniro://slack/<Client ID>`, which is public. The Client Secret is never asked for, and one pasted by mistake is cleared, neither kept nor sent. The app has no bot and is a public client: PKCE stands in for the secret.
+- **The sign-in** opens in the user's browser on a press alone and returns to `http://localhost:<port>/v1/slack/oauth/callback`: Slack takes `localhost` and refuses `127.0.0.1`. The route is public by its exact path; its `state` is 256 bits, lasts ten minutes and is spent on first sight. A sign-in for a bot that exists counts only from the person it belongs to: Slack answers "no such app" to anybody else, which would read as deleted.
+- **The key** of the sign-in makes, changes and installs apps in the user's name, so it is held no longer than it is needed. The row says there is a key before the Keychain holds it, and before anything is made with it. Both halves are revoked, the refresh token too, and it is forgotten only once Slack confirmed that; until then it is kept and given back later, also for a bot already deleted. Past the setup it is kept only for a bot that waits for an admin or that the company's app still controls, 30 days at most.
+- **The order**: make, install, cut the bot off from the company's app (user decision: right after it is made, since whoever runs that app could reinstall the bot and read its chats), give the key back, and only then use the bot's tokens. The bot's user id is kept before it is connected: `tend` deletes a bot without one as half-made. A cut-off Slack refuses holds nothing up: the bot is connected, the page says that it is still controlled, and `tend` tries again.
+- What a key is kept for is looked at after the launch and after a refusal, never by a poll of Slack: an admin's answer is asked for at a press.
+- A bot whose row matches the connection's `botUserId` is the connected one; any other with an app is one left in Slack, which the page names until it is deleted. To delete or install one again, the company's app is given control back first; Slack lets only the same app take it.
+- **Disconnect** forgets the tokens first, then deletes the bot where the user left that ticked. It waits behind a bot that is being made, which then connects nothing. A bot whose access Slack ended is not called left behind.
 
 ## The Slack app
 

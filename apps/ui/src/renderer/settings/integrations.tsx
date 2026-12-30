@@ -90,7 +90,11 @@ function SlackIntegration({
       loading={<LoadingState className="h-auto">Loading…</LoadingState>}>
       {(status) =>
         apis === null ? null : (
-          <KeepsFocus shows={status.state === SlackState.None}>
+          <KeepsFocus
+            shows={[
+              status.state === SlackState.None,
+              ...status.company.left.map(({ id }) => id),
+            ].join()}>
             {status.state === SlackState.None ? (
               <SlackConnect
                 api={apis.slack}
@@ -119,12 +123,13 @@ function SlackIntegration({
   );
 }
 
-/** Once connecting or disconnecting replaced what was pressed, the keyboard goes on from what stands there now. */
+/** Once connecting, disconnecting or a row that went took away what was pressed, the keyboard goes on from what stands there now. */
 function KeepsFocus({
   shows,
   children,
 }: {
-  shows: boolean;
+  /** Names what stands there; another name is another screen. */
+  shows: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null);

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { MessageComposer } from './message-composer';
+import type { StagedAttachment } from './use-attachments';
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -13,17 +14,22 @@ function render(
   look: 'line' | 'thread' | 'dock',
   actions: React.ReactNode = <button type="button">Send</button>,
   queued?: React.ReactNode,
+  attachments: StagedAttachment[] = [],
 ): HTMLElement {
   ({ root, container: host } = openRoot());
   act(() => {
     root!.render(
       <MessageComposer
         look={look}
-        attachments={[]}
+        attachments={attachments}
         onRemoveAttachment={() => {}}
         onAttachFiles={() => {}}
         onPasteImages={() => false}
-        textareaProps={{ 'aria-label': 'Message' }}
+        textareaProps={{
+          'aria-label': 'Message',
+          value: '',
+          onChange: () => {},
+        }}
         actions={actions}
         queued={queued}>
         <span data-testid="chip">claude</span>
@@ -77,6 +83,38 @@ describe('MessageComposer one-line look', () => {
     expect(
       send.closest('[data-slot="composer-actions"]')!.parentElement!.className,
     ).toContain('ml-auto');
+  });
+});
+
+describe('MessageComposer one-line look on a phone', () => {
+  const PICTURE: StagedAttachment = {
+    key: 'picture',
+    mediaType: 'image/png',
+    data: '',
+    preview: 'data:image/png;base64,',
+    name: 'shot.png',
+    owner: null,
+  };
+
+  it('keeps one row while nothing is typed or attached', () => {
+    const card = render('line');
+
+    expect(card.hasAttribute('data-empty')).toBe(true);
+    expect(card.querySelector('textarea')!.className).not.toContain(
+      'max-sm:basis-full',
+    );
+  });
+
+  it('gives the field its own row once something is attached, so its hint is not squeezed', () => {
+    const card = render('line', undefined, undefined, [PICTURE]);
+    const field = card.querySelector('textarea')!;
+
+    expect(field.className).toContain('max-sm:basis-full');
+    expect(field.className).toContain('max-sm:order-first');
+    expect(card.hasAttribute('data-empty')).toBe(false);
+    expect(
+      card.querySelector('[data-testid="chip"]')!.parentElement!.className,
+    ).toContain('max-sm:grow');
   });
 });
 

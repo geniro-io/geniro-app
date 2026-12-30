@@ -590,6 +590,8 @@ export function useThreadNotices({
     needsYouFailed,
     standingFlag,
     activeDecision,
+    activeStill:
+      activeRun === null ? null : (needs.get(activeRun.id)?.still ?? null),
     decisionShown,
   };
 }

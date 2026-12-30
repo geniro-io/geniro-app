@@ -942,6 +942,22 @@
  */
 .image-viewer-picture.image-viewer-picture {
   pointer-events: auto;
+  /* The library turns iOS's long-press menu off, and this is where a phone saves a picture. */
+  -webkit-touch-callout: default;
+}
+
+/*
+ * On iOS a finger resting 0.4s on a picture lifts it, and the swipe that
+ * follows scrolls nothing.
+ */
+@media (pointer: coarse) {
+  .picture-opener,
+  .picture-opener img {
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 /*

@@ -574,6 +574,8 @@ export interface SuggestedRepliesSettings {
     model: string | null;
     /** What the agent's list called the model when it was picked, for when the list drops it; null when it had no name but its id. */
     modelName: string | null;
+    effort: string | null;
+    modelParameters: Record<string, string>;
     configDir: string | null;
   } | null;
 }

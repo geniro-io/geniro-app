@@ -10,6 +10,7 @@ import {
   groupingOf,
 } from './board-display';
 import { type RowState, RowStateMark, rowStateWords } from './board-state';
+import { shortDay } from './due-date';
 import { doneWords } from './epic-look';
 import { PriorityGlyph } from './priority-glyph';
 import { taskIdentifier } from './task-identifier';
@@ -117,6 +118,16 @@ export const TaskRow = memo(function TaskRow({
   const { has, state } = shownOf(display, rowState);
   const identifier = has('id') ? taskIdentifier(taskKey, task.number) : null;
   const quiet = isClosed(task.status);
+  const created = has('created') ? shortDay(task.createdAt) : null;
+  const createdMark =
+    created === null ? null : (
+      <span
+        data-slot="row-created"
+        title={`Created ${created}`}
+        className="min-w-[46px] shrink-0 text-right text-[12.5px] whitespace-nowrap text-hint tabular-nums max-sm:text-[13px]">
+        {created}
+      </span>
+    );
   const glyphs = (
     <>
       {by === 'status' ? null : <StatusGlyph status={task.status} />}
@@ -172,7 +183,10 @@ export const TaskRow = memo(function TaskRow({
               className="min-w-[40px] shrink-[100]"
             />
           ) : null}
-          {has('due') ? <DueMark task={task} className="ml-auto" /> : null}
+          <span className="ml-auto flex shrink-0 items-center gap-[8px] empty:hidden">
+            {has('due') ? <DueMark task={task} /> : null}
+            {createdMark}
+          </span>
         </span>
       </button>
     );
@@ -246,6 +260,7 @@ export const TaskRow = memo(function TaskRow({
         {has('due') ? (
           <DueMark task={task} className="min-w-[46px] text-right" />
         ) : null}
+        {createdMark}
       </span>
     </button>
   );

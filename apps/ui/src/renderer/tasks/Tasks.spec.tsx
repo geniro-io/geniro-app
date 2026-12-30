@@ -1614,6 +1614,21 @@ describe('how the tasks are displayed', () => {
     expect(cardNode(el).textContent).toContain('ui');
   });
 
+  it('dates every row by the day its task was created, until Created is put away', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ createdAt: '2025-01-05T12:00:00.000Z' }),
+    ]);
+    const el = await board();
+    const date = (): string | null | undefined =>
+      cardNode(el).querySelector('[data-slot="row-created"]')?.textContent;
+    expect(date()).toBe('Jan 5, 2025');
+
+    await openDisplay(el);
+    await pressButton('Created');
+
+    expect(date()).toBeUndefined();
+  });
+
   it('starts a task in the group of its type', async () => {
     mocks.reconcileTasks.mockResolvedValue([card({ type: TaskType.Bug })]);
     const el = await board();

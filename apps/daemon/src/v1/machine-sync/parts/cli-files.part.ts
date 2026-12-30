@@ -407,7 +407,7 @@ export class CliFilesPart
       }
       if (withKeys > 0) {
         stayed.push(
-          `${counted(withKeys, 'rule')} in ${own.file} with a key written in stayed on this Mac.`,
+          `${counted(withKeys, 'rule')} in ${own.file} ${withKeys === 1 ? 'holds' : 'hold'} a key, so not sent.`,
         );
       }
       const size =

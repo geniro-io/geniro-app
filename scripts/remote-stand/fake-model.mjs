@@ -8,6 +8,7 @@
  *   @@ slow 30                 write one word a second, 30 of them
  *   @@ fail 529                answer the call with that status
  *   @@ say done                say it
+ *   @@ heard Be brief.         say whether these words were sent to the model, but for a script
  * After the last step it answers with the last tool result in short.
  */
 import { createServer } from 'node:http';
@@ -59,7 +60,7 @@ function textOf(content) {
 }
 
 /** The step this call is for. A call that offers no such tool (a title, a summary) just talks. */
-function nextStep(turns, tools) {
+function nextStep(turns, tools, body) {
   const at = turns.findLastIndex(
     ({ role, text }) => role === 'user' && /^@@ /m.test(text),
   );
@@ -88,6 +89,16 @@ function nextStep(turns, tools) {
   if (verb === 'say') {
     return { say: rest };
   }
+  if (verb === 'heard') {
+    const sent = JSON.stringify(body).replaceAll(
+      /@@ heard (?:[^"\\]|\\[^n"])*/g,
+      '',
+    );
+    const words = JSON.stringify(rest).slice(1, -1);
+    return {
+      say: `${sent.includes(words) ? 'Heard' : 'Never heard'}: ${rest}`,
+    };
+  }
   const tool = tools.find(
     (name) => name === verb || name.endsWith(`__${verb}`),
   );
@@ -100,6 +111,7 @@ async function anthropic(body, send) {
   const step = nextStep(
     anthropicTurns(body),
     (body.tools ?? []).map(({ name }) => name),
+    body,
   );
   if (step.status) {
     return step;
@@ -170,7 +182,7 @@ async function openai(body, send) {
       ? tool.tools.map(({ name }) => name)
       : [tool.name ?? tool.type],
   );
-  const step = nextStep(openaiTurns(body), tools);
+  const step = nextStep(openaiTurns(body), tools, body);
   if (step.status) {
     return step;
   }

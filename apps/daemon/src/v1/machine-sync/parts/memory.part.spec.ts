@@ -323,7 +323,7 @@ describe('the memory of a Mac on a server', () => {
         { memoryIndex: `- ${day.handle} [global] Release day` },
       );
     const marked = await there(runId).feedback(
-      agentOf(runId) as never,
+      agentOf(runId),
       'agent',
       day.handle,
       'helped',

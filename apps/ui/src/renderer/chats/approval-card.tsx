@@ -1324,7 +1324,7 @@ function QuestionCard({
                         }}
                         onClick={() => setActiveTab(qi)}
                         className={cn(
-                          'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline max-sm:h-[30px] max-sm:min-w-touch max-sm:justify-center',
+                          'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline-inset max-sm:h-[30px] max-sm:min-w-touch max-sm:justify-center',
                           PHONE_TOUCH_REACH_TALL_CLASS,
                           selected
                             ? 'bg-accent text-foreground'

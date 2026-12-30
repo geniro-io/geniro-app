@@ -32192,6 +32192,31 @@ export interface TaskDtoStartRequest {
 /**
  * 
  * @export
+ * @interface TaskExistingFolder
+ */
+export interface TaskExistingFolder {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    folder: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    worktreeOf: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    branch: string | null;
+}
+/**
+ * 
+ * @export
  * @interface TaskFile
  */
 export interface TaskFile {
@@ -32480,6 +32505,12 @@ export interface TaskWorkplaceDto {
      * @memberof TaskWorkplaceDto
      */
     workingThreads: Array<WorkingThread>;
+    /**
+     * 
+     * @type {TaskExistingFolder}
+     * @memberof TaskWorkplaceDto
+     */
+    existing: TaskExistingFolder | null;
 }
 
 

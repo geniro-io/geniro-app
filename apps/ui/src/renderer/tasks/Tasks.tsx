@@ -133,6 +133,7 @@ import {
 import { type BoardApi, useBoard } from './use-board';
 import type { EditAnswer } from './use-description-editor';
 import { useEpic, usePlanEpic } from './use-epic';
+import { useTaskRunArchived } from './use-task-run-archived';
 import { useTaskViews } from './use-task-views';
 
 /** Columns a card moves through with Alt and the left or right arrow. */
@@ -666,6 +667,13 @@ export function Tasks({
 
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [runTaskId, setRunTaskId] = useState<string | null>(null);
+  const runTask = work.find((row) => row.id === runTaskId) ?? null;
+  const { run: runChat } = useTaskRunArchived(
+    apis?.chats ?? null,
+    apis?.teams ?? null,
+    runTask?.runAttached ? runTask.runId : null,
+    client,
+  );
   const [draft, setDraft] = useState<NewTaskDraft | null>(null);
   const [draftKept, setDraftKept] = useState<NewTaskDraft>({
     projectId: null,
@@ -1215,7 +1223,6 @@ export function Tasks({
   const openProject =
     openTaskRow === null ? null : projectById.get(openTaskRow.projectId);
 
-  const runTask = work.find((row) => row.id === runTaskId) ?? null;
   const runProject = projectById.get(runTask?.projectId ?? '') ?? null;
   const card =
     absent !== null ? (
@@ -1479,6 +1486,7 @@ export function Tasks({
         projectFolder={runProject?.folder ?? null}
         teams={teams}
         agents={agents}
+        chatRun={runChat}
         starting={runTaskId !== null && board.startingTaskIds.has(runTaskId)}
         onClose={() => setRunTaskId(null)}
         refusal={

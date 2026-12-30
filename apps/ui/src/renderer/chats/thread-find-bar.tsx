@@ -81,6 +81,15 @@ export function ThreadFindBar({
   // Not `autoFocus`: the field would hold focus before the opener is read.
   useLayoutEffect(() => inputRef.current?.focus(), []);
 
+  const counter = hits.length === 0 ? null : `${current + 1} of ${hits.length}`;
+  // The counter takes room from the field, and a browser does not follow its caret then.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (input !== null && input.selectionStart === input.value.length) {
+      input.scrollLeft = input.scrollWidth;
+    }
+  }, [counter]);
+
   const go = (index: number): void => {
     if (hits.length === 0) {
       return;
@@ -132,9 +141,9 @@ export function ThreadFindBar({
           }}
           className="h-full min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-hint max-sm:text-[16px] max-sm:placeholder:text-[15px]"
         />
-        {hits.length === 0 ? null : (
+        {counter === null ? null : (
           <span className="shrink-0 text-[12px] whitespace-nowrap text-hint tabular-nums">
-            {current + 1} of {hits.length}
+            {counter}
           </span>
         )}
         <span

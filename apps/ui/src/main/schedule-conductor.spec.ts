@@ -112,7 +112,10 @@ afterEach(() => {
 });
 
 /** Lets the starts the sweep did not wait for go on. */
-const begun = () => new Promise((resolve) => setImmediate(resolve));
+const begun = (): Promise<void> =>
+  new Promise((resolve) => {
+    setImmediate(resolve);
+  });
 
 describe('ScheduleConductor', () => {
   it('starts the next run while a server still answers for the one before, and begins neither twice', async () => {

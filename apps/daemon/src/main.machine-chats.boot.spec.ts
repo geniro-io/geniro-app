@@ -1613,10 +1613,12 @@ describe('a chat of this Mac on the user’s server', () => {
         });
         expect(schedule.status, JSON.stringify(schedule.body)).toBe(201);
         const path = `/v1/schedules/${schedule.body.id}`;
-        const fires = async () =>
-          (await ask(mac, 'GET', `${path}/fires`)).body.fires.filter(
-            ({ state }: { state: string }) => state !== 'skipped',
-          );
+        const fires = async () => {
+          const all: { state: string; runId: string | null }[] = (
+            await ask(mac, 'GET', `${path}/fires`)
+          ).body.fires;
+          return all.filter(({ state }) => state !== 'skipped');
+        };
         const runNow = () => ask(mac, 'POST', `${path}/run-now`);
         const busy = { status: 409, body: { code: 'SCHEDULE_RUN_ACTIVE' } };
         await runNow();
@@ -1648,7 +1650,7 @@ describe('a chat of this Mac on the user’s server', () => {
             { state: 'started', runId: expect.any(String) },
           ]);
         });
-        const [{ runId }] = await fires();
+        const runId = (await fires())[0]!.runId;
         expect(await runNow()).toMatchObject(busy);
         writeFileSync(work, '');
         await vi.waitFor(async () =>

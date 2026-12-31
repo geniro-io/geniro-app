@@ -7,6 +7,7 @@ import {
 import { CommandCenterDoneDismissal } from '../../../v1/command-center/entity/command-center-done-dismissal.entity';
 import { CommandCenterNotice } from '../../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../../v1/command-center/entity/command-center-roster.entity';
+import { CommandCenterStartGroup } from '../../../v1/command-center/entity/command-center-start-group.entity';
 import { CommandCenterThreadStart } from '../../../v1/command-center/entity/command-center-thread-start.entity';
 import { KnowledgeAddress } from '../../../v1/knowledge/entity/knowledge-address.entity';
 import { KnowledgeDocument } from '../../../v1/knowledge/entity/knowledge-document.entity';
@@ -76,6 +77,7 @@ export async function standFixtureDb() {
         ArtifactShare,
         CommandCenterRosterEntry,
         CommandCenterThreadStart,
+        CommandCenterStartGroup,
         CommandCenterNotice,
         CommandCenterDoneDismissal,
         MemberAssessmentRecord,

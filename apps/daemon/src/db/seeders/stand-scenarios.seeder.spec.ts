@@ -3303,6 +3303,59 @@ describe('StandScenariosSeeder', () => {
     }, 20_000);
   });
 
+  describe('the stub claude in a manager chat', () => {
+    it('asks start_thread for as many threads as the message names, on every such message', async () => {
+      await seed(['manager-empty']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const geniro = await openGeniroStandIn(
+        () => '{"status":"asked","startId":"s"}',
+      );
+      const stream = openStub(stub, [
+        ...STUB_ARGV,
+        '--mcp-config',
+        geniro.config,
+      ]);
+      try {
+        stream.child.stdin.write(userText(STAND_STUB_PROMPTS.startTwoChats));
+        await until(
+          () => resultsOf(stream.lines).length === 1,
+          'the first turn to end',
+        );
+        stream.child.stdin.write(userText(STAND_STUB_PROMPTS.startOneChat));
+        await until(
+          () => resultsOf(stream.lines).length === 2,
+          'the second turn to end',
+        );
+        stream.child.stdin.end();
+        expect(await stream.exit).toBe(0);
+        expect(
+          geniro
+            .toolCalls()
+            .map(({ name, arguments: input }) => [
+              name,
+              input.project,
+              input.title,
+              input.saved_agent ?? null,
+            ]),
+        ).toEqual(
+          [
+            ['Check the product page on a phone', 'Grace'],
+            ['Send the back-in-stock email', null],
+            ['Check the product page on a phone', 'Grace'],
+          ].map(([title, saved]) => [
+            'start_thread',
+            'Shop website',
+            title,
+            saved,
+          ]),
+        );
+        expect(resultsOf(stream.lines)[0]!.result).toContain('2 chats');
+      } finally {
+        await geniro.close();
+      }
+    }, 20_000);
+  });
+
   describe('the stub claude putting a team into named states', () => {
     const QUESTION = 'Stand: which export format ships first?';
     const ALL_STATES = [

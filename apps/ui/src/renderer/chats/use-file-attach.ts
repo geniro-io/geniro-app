@@ -12,13 +12,6 @@ import type { PickedImageOptions } from './use-attachments';
 export const CHAT_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 
 /**
- * How long one upload may take. The daemon client's ordinary 30s budget is
- * for a request that carries a few bytes; a 25MB file over a phone's Wi-Fi —
- * or a tunnel — is a transfer, and failing it half way is worse than waiting.
- */
-export const CHAT_UPLOAD_TIMEOUT_MS = 5 * 60_000;
-
-/**
  * The message text with attached file paths added at its end, one per line.
  *
  * A line each rather than the space-joined run a paste inserts at the caret:

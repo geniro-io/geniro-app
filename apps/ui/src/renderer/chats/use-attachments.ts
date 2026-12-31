@@ -10,6 +10,7 @@ import {
   useOwnLiveValue,
 } from '../components/live-value';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { isRemoteRuntime } from '../remote/remote-session';
 import {
   browserImageCodec,
   type ImageCodec,
@@ -27,12 +28,25 @@ import {
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 8;
 
+/** What one picture may weigh leaving a phone: the most a message carries still crosses a 28KB/s uplink inside the five minutes a request gets. */
+export const PHONE_ATTACHMENT_BYTES = 700 * 1024;
+
 /** The heaviest picture taken in to be shrunk: past this, decoding it can exhaust a phone. */
 export const MAX_SOURCE_IMAGE_BYTES = 50 * 1024 * 1024;
 
 const ACCEPTED: string[] = Object.values(AttachmentMediaType);
 
 export const ACCEPTED_IMAGE_TYPES = ACCEPTED.join(',');
+
+const acceptedTypeOf = (file: File): AttachmentMediaType | null =>
+  ACCEPTED.includes(file.type) ? (file.type as AttachmentMediaType) : null;
+
+/** What a message's picture is brought down to on this device; a GIF keeps the daemon's cap, so it goes on moving. */
+function sentLimitOf(file: File): number {
+  return isRemoteRuntime() && file.type !== AttachmentMediaType.ImageGif
+    ? PHONE_ATTACHMENT_BYTES
+    : MAX_ATTACHMENT_BYTES;
+}
 
 /** Shrinking draws one still frame, so a GIF is taken only at a size it can travel at. */
 function sourceLimitOf(file: File): number {
@@ -147,13 +161,11 @@ async function readNormalized(
   codec: ImageCodec,
   mustOpen: boolean,
 ): Promise<{ mediaType: AttachmentMediaType; data: string }> {
-  const mediaType = ACCEPTED.includes(file.type)
-    ? (file.type as AttachmentMediaType)
-    : null;
+  const mediaType = acceptedTypeOf(file);
   const image = await normalizeImage(
     file,
     mediaType,
-    MAX_ATTACHMENT_BYTES,
+    sentLimitOf(file),
     codec,
   ).catch(async (err: unknown) => {
     if (mediaType === null) {
@@ -171,6 +183,39 @@ async function readNormalized(
     mediaType: image.mediaType,
     data: await readAsBase64(image.blob),
   };
+}
+
+/** A task's picture as this device sends it: one too heavy for a phone's uplink is shrunk as a message's is. */
+export async function pictureToSend(
+  file: File,
+  codec: ImageCodec = browserImageCodec,
+): Promise<File> {
+  if (
+    !isRemoteRuntime() ||
+    !file.type.startsWith('image/') ||
+    file.type === AttachmentMediaType.ImageGif ||
+    file.size <= PHONE_ATTACHMENT_BYTES
+  ) {
+    return file;
+  }
+  const image = await normalizeImage(
+    file,
+    acceptedTypeOf(file),
+    PHONE_ATTACHMENT_BYTES,
+    codec,
+  ).catch(() => null);
+  if (image === null || image.blob.size >= file.size) {
+    return file;
+  }
+  const extension =
+    image.mediaType === AttachmentMediaType.ImageJpeg ? 'jpg' : 'png';
+  return new File(
+    [image.blob],
+    image.mediaType === file.type
+      ? file.name
+      : `${file.name.replace(/\.\w+$/, '')}.${extension}`,
+    { type: image.mediaType },
+  );
 }
 
 /**

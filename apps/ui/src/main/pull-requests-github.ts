@@ -9,6 +9,7 @@ import type {
   PullRequestUnread,
 } from '../shared/contracts';
 import { GITHUB_HOST, type PullRequestRef } from '../shared/pull-request-ref';
+import { EMPTY_ANSWERS_TO_STOP } from './cli-run';
 import { boundedDiff } from './git-patch';
 import {
   collectCommits,
@@ -727,13 +728,15 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     >();
     const refused = new Set<string>();
     let signedOut = false;
+    let empty = 0;
+    let stoppedBy: 'rate-limit' | 'failed' | undefined;
     // SEQUENTIAL: each iteration is a process talking to GitHub, and a thread spanning six
     // repositories would otherwise open six at once on the first paint.
     for (const [repo, group] of byRepo) {
       const numbers = [...group.numbers];
       for (
         let at = 0;
-        at < numbers.length && !signedOut;
+        at < numbers.length && !signedOut && stoppedBy === undefined;
         at += PULL_REQUESTS_PER_QUERY
       ) {
         const batch = numbers.slice(at, at + PULL_REQUESTS_PER_QUERY);
@@ -756,6 +759,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
           signedOut = true;
           break;
         }
+        empty = result.stdout === '' ? empty + 1 : 0;
         const rows = parsePullRequests(result.stdout);
         for (const number of notFoundNumbers(result.stdout)) {
           unread.set(`${repo}#${number}`, 'not-found');
@@ -770,6 +774,9 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
             : 'failed';
           for (const number of batch) {
             unread.set(`${repo}#${number}`, why);
+          }
+          if (empty === EMPTY_ANSWERS_TO_STOP) {
+            stoppedBy = why;
           }
         }
         for (const row of rows ?? []) {
@@ -790,7 +797,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
       if (refused.has(`${ref.owner}/${ref.repo}`)) {
         return { pullRequest, access: noAccess(ref.owner, ref.repo) };
       }
-      const why = unread.get(key);
+      const why = unread.get(key) ?? stoppedBy;
       return why === undefined ? { pullRequest } : { pullRequest, unread: why };
     });
   },

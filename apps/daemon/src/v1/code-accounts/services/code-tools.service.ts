@@ -82,6 +82,7 @@ export class CodeToolsService {
       command: binary,
       args,
       env: { ...STORED_LOGINS_ONLY, ...options.env },
+      endGroupOnExit: true,
     });
   }
 

@@ -1,6 +1,4 @@
-import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
-import { promisify } from 'node:util';
 
 import {
   type GitChange,
@@ -18,6 +16,7 @@ import {
   type PullRequestRef as ParsedPullRequestRef,
   pullRequestRefOf,
 } from '../shared/pull-request-ref';
+import { runCli } from './cli-run';
 import {
   ACCOUNT_UNKNOWN,
   accountBinary,
@@ -32,8 +31,6 @@ import type { FollowedAnswer, FollowLogin } from './pull-request-follow-reader';
 import { GITHUB_PROVIDER } from './pull-requests-github';
 import { GITLAB_PROVIDER } from './pull-requests-gitlab';
 import { resolveBinary } from './resolve-binary';
-
-const execFileAsync = promisify(execFile);
 
 /** A `gh` or `glab` call is a round trip to the host, not a local ref read. */
 const CLI_TIMEOUT_MS = 15_000;
@@ -115,30 +112,13 @@ function cliRunner(
   maxBuffer = 1024 * 1024,
   timeout = CLI_TIMEOUT_MS,
 ): ProviderContext['run'] {
-  return async (args) => {
-    try {
-      const { stdout, stderr } = await execFileAsync(binary, [...args], {
-        cwd: homedir(),
-        timeout,
-        maxBuffer,
-        env: withAccount(neutralEnv(), account),
-      });
-      return { stdout, stderr };
-    } catch (err) {
-      // `gh api graphql` exits 1 when one alias fails (a deleted pull request)
-      // and still prints the data it has for the others.
-      const { stdout, stderr, killed } = err as {
-        stdout?: unknown;
-        stderr?: unknown;
-        killed?: unknown;
-      };
-      return {
-        stdout: typeof stdout === 'string' ? stdout : '',
-        stderr: typeof stderr === 'string' ? stderr : '',
-        ended: killed === true ? 'cut-off' : 'failed',
-      };
-    }
-  };
+  return (args) =>
+    runCli(binary, args, {
+      cwd: homedir(),
+      env: withAccount(neutralEnv(), account),
+      timeout,
+      maxBuffer,
+    });
 }
 
 export type FollowTarget =
@@ -307,6 +287,30 @@ async function askProviders<Answer>(
   return outcomes;
 }
 
+interface Sweep {
+  running: Promise<PullRequestRefResult[]>;
+  /** One more after it, which everyone who asked meanwhile shares. */
+  next?: Promise<PullRequestRefResult[]>;
+}
+
+/** By the pull requests asked about. */
+const sweeps = new Map<string, Sweep>();
+
+function startSweep(
+  key: string,
+  refs: readonly PullRequestRef[],
+): Promise<PullRequestRefResult[]> {
+  const sweep: Sweep = { running: sweepPullRequests(refs) };
+  sweeps.set(key, sweep);
+  const done = (): void => {
+    if (sweep.next === undefined) {
+      sweeps.delete(key);
+    }
+  };
+  void sweep.running.then(done, done);
+  return sweep.running;
+}
+
 /**
  * Live state for pull requests and merge requests a THREAD opened, addressed by
  * URL rather than by branch.
@@ -333,8 +337,25 @@ async function askProviders<Answer>(
  * and a row that links to it while saying nothing about its state is better
  * than a row that vanishes — and `access` says what is missing when that is the
  * reason.
+ *
+ * The same pull requests are never asked about twice at once. A request made
+ * meanwhile waits for a reading of its own, not for the one under way, which may
+ * have passed the pull request that was merged since.
  */
-export async function readPullRequestsByRef(
+export function readPullRequestsByRef(
+  refs: readonly PullRequestRef[],
+): Promise<PullRequestRefResult[]> {
+  const key = JSON.stringify(refs);
+  const held = sweeps.get(key);
+  if (held === undefined) {
+    return startSweep(key, refs);
+  }
+  const again = (): Promise<PullRequestRefResult[]> => startSweep(key, refs);
+  held.next ??= held.running.then(again, again);
+  return held.next;
+}
+
+async function sweepPullRequests(
   refs: readonly PullRequestRef[],
 ): Promise<PullRequestRefResult[]> {
   const outcomes = await askProviders(

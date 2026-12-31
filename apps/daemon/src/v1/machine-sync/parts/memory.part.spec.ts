@@ -6,7 +6,6 @@ import { Memory } from '../../memory/entity/memory.entity';
 import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
 import { markedMemory } from '../../memory/utils/memory-travel';
 import { Run } from '../../runs/entity/run.entity';
-import { handlesOf } from '../services/home-store';
 import {
   agentOf,
   chatThere,
@@ -18,6 +17,7 @@ import {
   OTHER_PROJECT,
   PROJECT,
 } from '../__tests__/mac-and-server';
+import { handlesOf } from '../services/home-store';
 
 const HERE = { projectId: PROJECT, teamSlug: null };
 const USER = { kind: 'user' } as const;

@@ -250,7 +250,8 @@ export function ThreadDock({
                     : followUpPlaceholder({
                         archived: false,
                         working: streaming && !activeRunHeld,
-                        team: activeRun !== null && isSavedTeamThread(activeRun),
+                        team:
+                          activeRun !== null && isSavedTeamThread(activeRun),
                         narrow: narrowViewport,
                       }),
               onKeyDown: (event) => {

@@ -8,11 +8,9 @@ import type {
 import { ErrorText } from '../components/error-text';
 import { MemberAvatar } from '../components/member-avatar';
 import { Button } from '../components/ui/button';
-import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { startingStanding } from './agent-standing';
 import { WorkRow, WorkRows } from './block-shell';
-import { CALL_ROW_LINE_CLASS } from './call-block';
 import { SavedAgentsContext } from './run-agents-context';
 import { RunStatusIcon } from './run-status';
 import { readAgentsStarted } from './system-row-view';
@@ -101,6 +99,13 @@ function PendingRow({
           )}
         </span>
       }
+      detail={
+        <span
+          data-slot="pending-agent-wait"
+          className="block truncate max-sm:text-[13px]">
+          {cause === null ? words : `Waiting: ${cause}`}
+        </span>
+      }
       state={
         <span className="inline-flex items-center gap-[8px]">
           <Button
@@ -115,18 +120,11 @@ function PendingRow({
         </span>
       }
       notice={
-        <>
-          <p
-            data-slot="pending-agent-wait"
-            className={cn(CALL_ROW_LINE_CLASS, 'min-h-[24px] pl-[48px]')}>
-            {cause === null ? words : `Waiting: ${cause}`}
-          </p>
-          {refused === null ? null : (
-            <ErrorText className="m-0 pr-[12px] pb-[8px] pl-[48px] text-[12px]">
-              {refused}
-            </ErrorText>
-          )}
-        </>
+        refused === null ? null : (
+          <ErrorText className="m-0 pr-[12px] pb-[8px] pl-[48px] text-[12px]">
+            {refused}
+          </ErrorText>
+        )
       }
     />
   );

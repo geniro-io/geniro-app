@@ -263,6 +263,7 @@ export function AgentStartCard({
     ({ member }) => member.approval !== members[0]!.member.approval,
   );
   const accounts = otherAccounts(proposal);
+  const leadsWithList = asked || reason === null;
 
   return (
     <TranscriptCard
@@ -290,8 +291,12 @@ export function AgentStartCard({
         wraps
       />
       {settledFold.collapsed ? null : (
-        <div className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]">
-          {asked || reason === null ? null : (
+        <div
+          className={cn(
+            'flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]',
+            leadsWithList && 'pt-[6px]',
+          )}>
+          {leadsWithList ? null : (
             <ClampedText
               text={reason}
               lines={2}

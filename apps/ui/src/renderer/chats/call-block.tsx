@@ -1057,11 +1057,7 @@ function CallStateMark({
   );
 }
 
-/** The second line every row of an ordinary chat's calls keeps, so a call that ends moves nothing. */
-export const CALL_ROW_LINE_CLASS =
-  'm-0 -mt-[6px] truncate pr-[12px] pb-[8px] text-[12px] leading-[16px] text-muted-foreground max-sm:text-[13px] max-sm:leading-[20px]';
-
-/** What the callee last said, before that what it runs on, and once it is over how it ended. */
+/** A call's second line in an ordinary chat: what the callee last said, before that what it runs on, and once it is over how it ended. */
 function CallRowLine({
   block,
   standing,
@@ -1103,12 +1099,12 @@ function CallRowLine({
         .filter((part) => part !== null)
         .join(' · '));
   return (
-    <p
+    <span
       data-slot="call-row-line"
       title={text}
-      className={cn(CALL_ROW_LINE_CLASS, 'min-h-[24px] pl-[70px]')}>
+      className="block truncate max-sm:text-[13px]">
       {text}
-    </p>
+    </span>
   );
 }
 
@@ -1228,6 +1224,11 @@ const CallRow = memo(function CallRow({
           )}
         </span>
       }
+      detail={
+        twoLines && notes.length === 0 && stall === null ? (
+          <CallRowLine block={block} standing={standing} nodes={nodes} />
+        ) : null
+      }
       state={
         <CallStateMark
           standing={standing}
@@ -1238,14 +1239,13 @@ const CallRow = memo(function CallRow({
       }
       notice={
         <>
-          {notes.length === 0 ? (
-            twoLines && stall === null ? (
-              <CallRowLine block={block} standing={standing} nodes={nodes} />
-            ) : null
-          ) : (
+          {notes.length === 0 ? null : (
             <div
               data-slot="call-row-notes"
-              className="flex min-w-0 flex-col gap-[2px] pr-[12px] pb-[8px] pl-[70px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+              className={cn(
+                'flex min-w-0 flex-col gap-[2px] pr-[12px] pb-[8px] pl-[70px] text-[12px] text-muted-foreground max-sm:text-[13px]',
+                twoLines && '-mt-[6px]',
+              )}>
               {notes}
             </div>
           )}

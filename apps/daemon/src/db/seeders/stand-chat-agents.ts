@@ -237,7 +237,11 @@ const saidIn = (
   callId: string | null,
   memberId: string,
   item: SeedItem,
-): SeedItem => ({ ...item, memberId, payload: { ...(item.payload as object), callId } });
+): SeedItem => ({
+  ...item,
+  memberId,
+  payload: { ...(item.payload as object), callId },
+});
 
 const statusWords = (names: readonly string[]): string =>
   names.length > 3
@@ -373,26 +377,32 @@ function writeAgentsChat(
         ]),
     ...begun
       .filter(({ helper }) => helper.row.status !== 'running')
-      .map((one): SeedItem => ({
-        kind: 'call_result',
-        memberId: SINGLE_AGENT_NODE,
-        payload: {
-          callId: one.callId,
-          callerNodeId: SINGLE_AGENT_NODE,
-          calleeNodeId: one.memberId,
-          mode: 'async',
-          sessionId: null,
-          ...(one.helper.row.status === 'completed'
-            ? { status: 'ok', result: one.helper.row.line ?? '' }
-            : {
-                status: 'error',
-                error:
-                  one.helper.row.status === 'cancelled'
-                    ? 'CALLEE_CANCELLED: you stopped it'
-                    : (one.helper.row.line ?? 'failed'),
-              }),
+      .flatMap((one): SeedItem[] => [
+        saidIn(one.callId, one.memberId, {
+          kind: 'status',
+          payload: { nodeId: one.memberId, status: one.helper.row.status },
+        }),
+        {
+          kind: 'call_result',
+          memberId: SINGLE_AGENT_NODE,
+          payload: {
+            callId: one.callId,
+            callerNodeId: SINGLE_AGENT_NODE,
+            calleeNodeId: one.memberId,
+            mode: 'async',
+            sessionId: null,
+            ...(one.helper.row.status === 'completed'
+              ? { status: 'ok', result: one.helper.row.line ?? '' }
+              : {
+                  status: 'error',
+                  error:
+                    one.helper.row.status === 'cancelled'
+                      ? 'CALLEE_CANCELLED: you stopped it'
+                      : (one.helper.row.line ?? 'failed'),
+                }),
+          },
         },
-      })),
+      ]),
   ];
   const working = spec.helpers.some(
     ({ row }) => row.status === 'running' || row.status === 'pending',

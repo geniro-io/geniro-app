@@ -33,6 +33,7 @@ const daily: ScheduleRepeat = {
 const START: StartScheduleFireInput = {
   branch: null,
   folder: '/tmp/geniro-schedules-repo',
+  elsewhere: false,
 };
 
 describe('ScheduleProposalsService (in-memory sqlite)', () => {

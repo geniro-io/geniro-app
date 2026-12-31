@@ -44,6 +44,7 @@ import type { RunGroupsService } from '../../agents/services/run-groups.service'
 import type { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -85,6 +86,7 @@ import { TaskLinkService } from './task-link.service';
 import { TaskRunsService } from './task-runs.service';
 import { TaskWorkplaceService } from './task-workplace.service';
 import { TasksService } from './tasks.service';
+import { UnlinksThereService } from './unlinks-there.service';
 
 const stand = vi.hoisted(() => ({ on: false }));
 vi.mock('../../../environments', async (importOriginal) => {
@@ -411,6 +413,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         status: 'running',
         agentKind: null,
         cwd: worktree,
+        location: input.location ?? null,
         taskId: input.taskId ?? null,
         taskInstructions: input.taskInstructions ?? null,
       });
@@ -1671,11 +1674,43 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   });
 
   describe('an Unlink of a card whose thread works on a server', () => {
-    const onServer = async (): Promise<{
-      task: { id: string };
-      told: () => unknown[];
-    }> => {
-      service.onModuleInit();
+    let links: MachineLinks;
+    let unlinks: UnlinksThereService;
+    const ask = vi.fn(async (_runId: string, _ask: unknown) => undefined);
+    const told = (): unknown[] => ask.mock.calls.map(([, asked]) => asked);
+    const reach = (state: 'ready' | 'no-answer'): void =>
+      links.set({
+        machines: [
+          {
+            id: 'a',
+            name: 'A',
+            geniroId: 'a-geniro',
+            state,
+            silentSince: null,
+            port: 4000,
+            session: 'a-session-of-twenty-characters',
+          },
+        ],
+      });
+    const TAKEN_BACK = {
+      kind: 'taskInstructions',
+      text: expect.stringContaining('The user unlinked this card'),
+    };
+    let task: { id: string };
+
+    beforeEach(async () => {
+      ask.mockReset();
+      links = new MachineLinks();
+      reach('ready');
+      unlinks = new UnlinksThereService(
+        em,
+        tasks,
+        taskDao,
+        runDao,
+        machineActs,
+        links,
+      );
+      unlinks.onApplicationBootstrap();
       await library.agents.create({
         agent: {
           name: 'Rosa',
@@ -1685,31 +1720,60 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         },
         location: 'machine:a',
       });
-      const task = await seed({ agentKind: null });
+      task = await seed({ agentKind: null });
       await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
       await linkCard(task.id, linkedToLinear());
       machineRuns.add('agent-run-1', 'a');
-      const ask = vi.fn(async (_runId: string, _ask: unknown) => undefined);
       machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
-      return { task, told: () => ask.mock.calls.map(([, asked]) => asked) };
-    };
-    const TAKEN_BACK = {
-      kind: 'taskInstructions',
-      text: expect.stringContaining('The user unlinked this card'),
-    };
+    });
 
-    it('takes the leave back there', async () => {
-      const { task, told } = await onServer();
+    afterEach(() => unlinks.onModuleDestroy());
+
+    it('takes the leave back there, once', async () => {
       await service.start(task.id, start({ branch: undefined }));
       expect(told()).toEqual([]);
 
       await tasks.unlinkTracker(task.id);
+      await unlinks.tell();
+      await unlinks.tell();
 
       expect(told()).toEqual([TAKEN_BACK]);
     });
 
+    it('holds up nothing on the board while the server keeps it waiting', async () => {
+      await service.start(task.id, start({ branch: undefined }));
+      const answer = Promise.withResolvers<undefined>();
+      ask.mockReturnValueOnce(answer.promise);
+
+      await tasks.unlinkTracker(task.id);
+      await vi.waitFor(() => expect(told()).toHaveLength(1));
+      await tasks.withCurrentCard(task.id, async (card) =>
+        expect(card.trackerKind).toBeNull(),
+      );
+      answer.resolve(undefined);
+    });
+
+    it.each(['it was silent', 'it failed to take it'])(
+      'is told once the server is back, when %s',
+      async (what) => {
+        await service.start(task.id, start({ branch: undefined }));
+        if (what === 'it was silent') {
+          reach('no-answer');
+        } else {
+          ask.mockRejectedValue(new Error('no answer'));
+        }
+        await tasks.unlinkTracker(task.id);
+        await unlinks.tell();
+        expect(told()).toHaveLength(what === 'it was silent' ? 0 : 2);
+        ask.mockReset();
+
+        reach('no-answer');
+        reach('ready');
+        await vi.waitFor(() => expect(told()).toEqual([TAKEN_BACK]));
+      },
+    );
+
     it('goes through while the start still waits for the server, and is told to it after', async () => {
-      const { task, told } = await onServer();
       const create = startAgentRun.getMockImplementation()!;
       startAgentRun.mockImplementationOnce(async (agentId, input) => {
         await tasks.unlinkTracker(task.id);
@@ -1718,7 +1782,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       await service.start(task.id, start({ branch: undefined }));
 
-      expect(told()).toEqual([TAKEN_BACK]);
+      await vi.waitFor(() => expect(told()).toEqual([TAKEN_BACK]));
     });
   });
 

@@ -814,6 +814,9 @@ export interface RunTargetLevel {
 }
 
 /** A thread started in a project's folder with no board card (`TaskRunsService.startProjectRun`). */
+/** A run made ready for this Mac whose agent works on another machine by now, or the other way round. */
+export const RUN_PLACE_CHANGED = 'RUN_PLACE_CHANGED';
+
 export interface ProjectRunStart extends Pick<
   StartTaskRun,
   | 'customInstructions'
@@ -825,6 +828,8 @@ export interface ProjectRunStart extends Pick<
   projectId: string;
   /** The folder the caller read, the project's or {@link ownFolder}: refused once it is another. */
   folder?: string;
+  /** Whether the caller made it ready for another machine: refused once it goes to the other kind of place. */
+  elsewhere?: boolean;
   /** The folder the epic of this run names for itself, which stands in for the project's. */
   ownFolder?: string | null;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */

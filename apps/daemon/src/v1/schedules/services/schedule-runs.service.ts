@@ -59,10 +59,9 @@ export class ScheduleRunsService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.machineActs.answers('busy', async (runId) => {
-      const run = await this.runDao.getById(runId, this.em.fork());
-      return { busy: run !== null && this.isBusy(run) };
-    });
+    this.machineActs.answers('archiveIdle', async (runId) => ({
+      archived: await this.chats.archiveIdle(runId, (run) => this.isBusy(run)),
+    }));
     this.liveWork.changes().subscribe((runId) => this.recheck(runId));
     this.bus.allDeleted().subscribe((runId) => this.recheck(runId));
     this.bus.allChanged().subscribe((runs) => {
@@ -242,15 +241,21 @@ export class ScheduleRunsService implements OnModuleInit {
         continue;
       }
       try {
-        // The copy says nothing of the monitors and commands left on a server.
-        if (
-          !this.isGoneThere(run) &&
-          (await this.machineActs.ask(run.id, { kind: 'busy' })).busy
-        ) {
+        if (this.isGoneThere(run)) {
+          await this.machineActs.done(run.id, { kind: 'archive' });
+          await this.chats.archive(run.id);
           continue;
         }
-        await this.machineActs.done(run.id, { kind: 'archive' });
-        await this.chats.archive(run.id);
+        // Judged where the chat runs, in one step with the archive.
+        const { archived } = await this.machineActs.ask(run.id, {
+          kind: 'archiveIdle',
+        });
+        if (
+          archived &&
+          (await this.machineActs.done(run.id, { kind: 'archived' }))
+        ) {
+          await this.chats.archive(run.id);
+        }
       } catch (error) {
         this.logger.warn(
           `could not archive scheduled chat ${run.id}: ${error instanceof Error ? error.message : String(error)}`,

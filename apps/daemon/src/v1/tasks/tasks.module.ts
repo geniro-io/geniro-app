@@ -34,6 +34,7 @@ import { TaskEventBus } from './services/task-events.bus';
 import { TaskFilesService } from './services/task-files.service';
 import { TaskImageService } from './services/task-image.service';
 import { TaskLinkService } from './services/task-link.service';
+import { UnlinksThereService } from './services/unlinks-there.service';
 import { TaskMergeService } from './services/task-merge.service';
 import { TaskQueueService } from './services/task-queue.service';
 import { TaskRunsService } from './services/task-runs.service';
@@ -118,6 +119,7 @@ import { TasksService } from './services/tasks.service';
     RefusedStartsService,
     TaskWorkplaceService,
     TaskLinkService,
+    UnlinksThereService,
   ],
   exports: [
     TaskDao,

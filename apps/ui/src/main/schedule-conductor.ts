@@ -102,6 +102,7 @@ export class ScheduleConductor {
           takenCode: 'SCHEDULE_FIRE_TAKEN',
           body: ({ folder }) => ({
             folder,
+            elsewhere: fire.elsewhere === true,
             twelveHourClock: this.deps.twelveHourClock(),
           }),
           elsewhere: fire.elsewhere === true,

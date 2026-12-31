@@ -239,8 +239,9 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     const labels = composeLabelInstructions(
       await this.labelInstructions.forTask(task),
     );
-    const writeBlock = (): Promise<void> =>
-      this.tasks.withCurrentCard(task.id, (card) =>
+    const elsewhere = this.acts.isElsewhere(run.id);
+    const writeBlock = (): Promise<void> => {
+      const write = (card: Task): Promise<void> =>
         this.writeTaskInstructions(
           run,
           composeTaskInstructions(
@@ -251,10 +252,12 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
             task.parentId !== null,
             trackerOf(card),
           ),
-        ),
-      );
+        );
+      return elsewhere
+        ? this.tasks.tellThere(run.id, task.id, write)
+        : this.tasks.withCurrentCard(task.id, write);
+    };
     // Before anything is linked: a server that does not answer leaves the card as it was.
-    const elsewhere = this.acts.isElsewhere(run.id);
     if (elsewhere) {
       await writeBlock();
     }

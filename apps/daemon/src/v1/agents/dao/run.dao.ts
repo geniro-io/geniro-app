@@ -1799,13 +1799,42 @@ export class RunDao extends BaseDao<Run> {
   async listTaskInstructions(
     taskId: string,
     txEm?: EntityManager,
-  ): Promise<{ id: string; taskInstructions: string }[]> {
+  ): Promise<
+    { id: string; location: string | null; taskInstructions: string }[]
+  > {
     const rows = await this.getRepo(txEm).find(
       { taskId, taskInstructions: { $ne: null } },
-      { fields: ['id', 'taskInstructions'], disableIdentityMap: true },
+      {
+        fields: ['id', 'location', 'taskInstructions'],
+        disableIdentityMap: true,
+      },
     );
-    return rows.map(({ id, taskInstructions }) => ({
+    return rows.map(({ id, location, taskInstructions }) => ({
       id,
+      location,
+      taskInstructions: taskInstructions ?? '',
+    }));
+  }
+
+  /** The threads of cards that work on other machines, with the block each was last known to have. */
+  async cardThreadsElsewhere(): Promise<
+    { id: string; taskId: string; location: string; taskInstructions: string }[]
+  > {
+    const rows = await this.getRepo(this.em.fork()).find(
+      {
+        location: { $ne: null },
+        taskId: { $ne: null },
+        taskInstructions: { $ne: null },
+      },
+      {
+        fields: ['id', 'taskId', 'location', 'taskInstructions'],
+        disableIdentityMap: true,
+      },
+    );
+    return rows.map(({ id, taskId, location, taskInstructions }) => ({
+      id,
+      taskId: taskId ?? '',
+      location: location ?? '',
       taskInstructions: taskInstructions ?? '',
     }));
   }

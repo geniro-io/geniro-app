@@ -40,6 +40,7 @@ const at = (hour: number, minute = 0, day = 15): Date =>
 const START: StartScheduleFireInput = {
   branch: 'geniro/sched-nightly-20300115-1158',
   folder: '/tmp/geniro-schedules-repo',
+  elsewhere: false,
 };
 
 describe('ScheduleFiresService (in-memory sqlite)', () => {
@@ -1007,6 +1008,9 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         h.startProjectRun.mockImplementation((input) =>
           runs.startProjectRun(input as ProjectRunStart),
         );
+        h.worksElsewhere.mockImplementation((named, of) =>
+          runs.worksElsewhere(named, of),
+        );
       });
 
       afterEach(() => {
@@ -1024,13 +1028,58 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         );
         const { fire } = await claimed();
         const outcome = await h.fires
-          .start(fire.id, { branch: null, folder: project.folder })
+          .start(fire.id, {
+            branch: null,
+            folder: project.folder,
+            elsewhere: false,
+          })
           .then(
             () => 'started',
             (error: unknown) => (error as BaseException).errorCode,
           );
         return { outcome, fire: (await db.fireDao.read(fire.id))! };
       };
+
+      it.each([
+        ['this Mac', 'machine:dev', null],
+        ['a server', null, 'machine:dev'],
+      ])(
+        'hands it out again when its agent was moved to %s meanwhile',
+        async (_where, from, to) => {
+          await agents.create({
+            agent: { name: 'Grace', agent: 'claude', approval: 'auto' },
+            location: from,
+          });
+          await db.projectDao.updateById(
+            project.id,
+            { agentId: 'grace' },
+            db.em.fork(),
+          );
+          const { fire } = await claimed();
+          const [ready] = (await h.fires.claimDue()).fires;
+          await agents.save('grace', {
+            agent: { name: 'Grace', agent: 'claude', approval: 'auto' },
+            location: to,
+          });
+
+          await expect(
+            h.fires.start(fire.id, {
+              branch: from === null ? ready!.branch : null,
+              folder: project.folder,
+              elsewhere: ready!.elsewhere,
+            }),
+          ).rejects.toMatchObject({ errorCode: 'SCHEDULE_FIRE_TAKEN' });
+
+          expect(startAgentRun).not.toHaveBeenCalled();
+          expect(await db.fireDao.read(fire.id)).toMatchObject({
+            state: 'claimed',
+            branch: null,
+          });
+          expect((await h.fires.claimDue()).fires).toMatchObject([
+            { fireId: fire.id, elsewhere: to !== null },
+          ]);
+        },
+      );
 
       it('starts it as a run nobody watches', async () => {
         const { outcome, fire } = await fired({});
@@ -1079,6 +1128,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
             h.fires.start(fire.id, {
               branch: null,
               folder: fires[0]!.folder,
+              elsewhere: false,
             }),
           ).rejects.toMatchObject({
             errorCode: 'RUN_PROJECT_MOVED',

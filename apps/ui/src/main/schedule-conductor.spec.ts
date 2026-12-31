@@ -149,6 +149,7 @@ describe('ScheduleConductor', () => {
           startSha: START_SHA,
           startDirty: false,
           folder: '/repo',
+          elsewhere: false,
           twelveHourClock: true,
         }),
       },

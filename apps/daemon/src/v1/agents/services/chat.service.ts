@@ -555,6 +555,7 @@ function parsePayload(raw: string): unknown {
  * run through {@link ChatService.restatusAfterOffTurnEvent}.
  */
 const DELEGATE_ROW_LEASE_MS = 5 * 60 * 1000;
+const CHAT_AT_WORK = 'CHAT_AT_WORK';
 /** The newest host turn prompts kept, so Retry can send a failed one again. */
 const HELD_HOST_PROMPTS = 64;
 const STOPPED_BEFORE_LAUNCH = 'the chat was stopped before the agent started';
@@ -5065,11 +5066,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * and a shelved conversation has no next turn until it comes back — at which
    * point it re-opens like any other cold chat.
    */
-  async archive(runId: string, closeTaskId?: string): Promise<RunWire> {
+  async archive(
+    runId: string,
+    closeTaskId?: string,
+    isBusy?: (run: Run) => boolean,
+  ): Promise<RunWire> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (!run) {
       throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    // No await from here to the claim below, so no turn begins in between.
+    if (isBusy?.(run) === true) {
+      throw new ConflictException(CHAT_AT_WORK, 'the chat is at work');
     }
     const card =
       closeTaskId === undefined
@@ -5150,6 +5159,31 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     } finally {
       this.archiving.delete(runId);
       await card?.release();
+    }
+  }
+
+  /**
+   * Archives the chat unless `isBusy` says it is at work: false then, and
+   * nothing of it was touched.
+   */
+  async archiveIdle(
+    runId: string,
+    isBusy: (run: Run) => boolean,
+  ): Promise<boolean> {
+    if (await this.isArchived(runId)) {
+      return true;
+    }
+    try {
+      await this.archive(runId, undefined, isBusy);
+      return true;
+    } catch (error) {
+      if (
+        error instanceof ConflictException &&
+        error.errorCode === CHAT_AT_WORK
+      ) {
+        return false;
+      }
+      throw error;
     }
   }
 

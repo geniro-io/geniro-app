@@ -10859,6 +10859,31 @@ describe('ChatService', () => {
       expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
     });
 
+    it('leaves a chat alone whose turn began before a clean-up came to it', async () => {
+      const { service, claude, runDao } = setup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: process.cwd(),
+      });
+      const isBusy = (row: { status: string }): boolean =>
+        row.status === 'running';
+      const release = claude.stallBeforeSpawn();
+      const sending = service.sendMessage(run.id, 'go');
+      await drain();
+
+      expect(await service.archiveIdle(run.id, isBusy)).toBe(false);
+      release();
+      await sending;
+
+      expect(claude.start).toHaveBeenCalledOnce();
+      expect((await runDao.getById(run.id))?.archivedAt ?? null).toBeNull();
+
+      claude.finish();
+      await drain();
+      expect(await service.archiveIdle(run.id, isBusy)).toBe(true);
+      expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
+    });
+
     it('aborts a crossing turn while the archive is STILL IN FLIGHT', async () => {
       // The other half of the guard, and the one the `archiving` Set alone can
       // answer: here the row has NOT been written yet, so `archivedAt` is still

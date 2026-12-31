@@ -8,6 +8,7 @@ import { MachineActs } from '../../machines/services/machine-acts.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
+import type { Run } from '../../runs/entity/run.entity';
 import { fakeLiveWork } from '../../tasks/__tests__/fake-live-work';
 import type { TaskRunsService } from '../../tasks/services/task-runs.service';
 import type { SchedulesChangedEvent } from '../schedules.types';
@@ -34,14 +35,27 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     listByRun: (runId: string) => (approvalRuns.has(runId) ? [{}] : []),
   } as unknown as ApprovalRegistry;
   const archive = vi.fn(async (_runId: string) => undefined);
-  const chats = { archive } as unknown as ChatService;
+  const chats = {
+    archive,
+    archiveIdle: async (runId: string, isBusy: (run: Run) => boolean) => {
+      const run = await db.runDao.getById(runId, db.em.fork());
+      if (run === null || isBusy(run)) {
+        return false;
+      }
+      await archive(runId);
+      return true;
+    },
+  } as unknown as ChatService;
   let started = 0;
   const startProjectRun = vi.fn(async (_input: unknown) => ({
     runId: `started-run-${(started += 1)}`,
   }));
+  const worksElsewhere = vi.fn(
+    async (..._asked: Parameters<TaskRunsService['worksElsewhere']>) => false,
+  );
   const taskRuns = {
     startProjectRun,
-    worksElsewhere: async () => false,
+    worksElsewhere,
   } as unknown as TaskRunsService;
   const adapters = {
     for: () => adapterReadingLimits,
@@ -105,6 +119,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     live,
     approvalRuns,
     archive,
+    worksElsewhere,
     bus,
     startProjectRun,
     schedules,

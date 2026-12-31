@@ -91,6 +91,11 @@ export const startScheduleFireSchema = startTaskRunSchema
       .describe(
         "The project folder the worktree was cut from: refused once the schedule's project has another",
       ),
+    elsewhere: z
+      .boolean()
+      .describe(
+        'Whether it was made ready for another machine, with no worktree cut: handed out again once its agent works in another place',
+      ),
     twelveHourClock: z
       .boolean()
       .optional()

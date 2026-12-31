@@ -242,12 +242,37 @@ export class TasksService implements OnModuleInit {
     this.epicTouched = touched;
   }
 
-  /** Tells a run on another machine, whose row here is only a copy, its block after an Unlink; `TaskRunsService` owns it and depends on this service. */
-  private tellUnlinked: (runId: string, block: string) => Promise<void> =
-    async () => undefined;
+  /** Tells the threads on other machines what an Unlink took back; `UnlinksThereService` owns it and depends on this service. */
+  tellUnlinksThere: () => void = () => undefined;
 
-  useUnlinked(tell: (runId: string, block: string) => Promise<void>): void {
-    this.tellUnlinked = tell;
+  useUnlinksThere(tell: () => void): void {
+    this.tellUnlinksThere = tell;
+  }
+
+  /** By thread of another machine, what is on its way to it. */
+  private readonly toldThere = new Map<string, Promise<unknown>>();
+
+  /**
+   * Hands `send` the card as it stands when its turn comes. One thing after
+   * another for one thread, so an older block never lands on a newer one; the
+   * line of the project waits for no machine.
+   */
+  tellThere<T>(
+    runId: string,
+    taskId: string,
+    send: (card: Task) => Promise<T>,
+  ): Promise<T> {
+    const mine = (this.toldThere.get(runId) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(async () => send(await this.require(taskId, this.em.fork())));
+    this.toldThere.set(runId, mine);
+    const done = (): void => {
+      if (this.toldThere.get(runId) === mine) {
+        this.toldThere.delete(runId);
+      }
+    };
+    mine.then(done, done);
+    return mine;
   }
 
   private touchEpics(...epicIds: (string | null)[]): void {
@@ -874,16 +899,17 @@ export class TasksService implements OnModuleInit {
   private async forgetTracker(
     taskId: string,
     em: EntityManager,
-  ): Promise<{ runId: string; block: string }[]> {
-    const forgotten = [];
+  ): Promise<void> {
     for (const run of await this.runDao.listTaskInstructions(taskId, em)) {
-      if (tellsOfTracker(run.taskInstructions)) {
-        const block = withTrackerUnlinked(run.taskInstructions);
-        await this.runDao.setTaskInstructions(run.id, block, em);
-        forgotten.push({ runId: run.id, block });
+      // The row of a thread elsewhere is a copy: it says so once that machine took it.
+      if (run.location === null && tellsOfTracker(run.taskInstructions)) {
+        await this.runDao.setTaskInstructions(
+          run.id,
+          withTrackerUnlinked(run.taskInstructions),
+          em,
+        );
       }
     }
-    return forgotten;
   }
 
   /** Makes a linked card an ordinary one: its text stays and is the user's to edit, and `sourceRef` still names the issue. */
@@ -891,19 +917,15 @@ export class TasksService implements OnModuleInit {
     const { projectId } = await this.require(taskId, this.em.fork());
     return this.serialized(projectId, async () => {
       const em = this.em.fork();
-      const { task, forgotten } = await em.transactional(async (tx) => {
+      const task = await em.transactional(async (tx) => {
         const card = await this.require(taskId, tx);
         letGoOfTracker(card);
         await tx.flush();
-        return {
-          task: card,
-          forgotten: await this.forgetTracker(card.id, tx),
-        };
+        await this.forgetTracker(card.id, tx);
+        return card;
       });
       this.announceInPlace(task);
-      await Promise.all(
-        forgotten.map(({ runId, block }) => this.tellUnlinked(runId, block)),
-      );
+      this.tellUnlinksThere();
       return this.wireOf(task, em);
     });
   }

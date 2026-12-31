@@ -119,13 +119,14 @@ describe('ScheduleRunsService busy (in-memory sqlite)', () => {
     },
   );
 
-  it('answers from its own row whether a chat is still at work', async () => {
+  it('archives no chat still at work for the Mac that keeps its copy', async () => {
     await lastRun({ status: 'completed' });
     h.live.hold('r1', 'monitor');
 
     await expect(
-      h.machineActs.perform('r1', { kind: 'busy' }),
-    ).resolves.toEqual({ busy: true });
+      h.machineActs.perform('r1', { kind: 'archiveIdle' }),
+    ).resolves.toEqual({ archived: false });
+    expect(h.archive).not.toHaveBeenCalled();
   });
 
   it('reads each schedule’s last run off its newest fire, with why it did not run', async () => {
@@ -308,20 +309,19 @@ describe('ScheduleRunsService.archiveBeyondKept (in-memory sqlite)', () => {
     }
     h.machineRuns.add('r1', 'dev');
     h.machineRuns.add('r2', 'dev');
-    const there = vi.fn(async (runId: string) => {
+    const there = vi.fn(async () => undefined);
+    const ask = vi.fn(async (runId: string) => {
       if (runId === 'r2') {
         throw new Error('not answering');
       }
+      return { archived: true };
     });
-    h.machineActs.use({
-      file: vi.fn(),
-      act: there,
-      ask: async () => ({ busy: false }),
-    });
+    h.machineActs.use({ file: vi.fn(), act: there, ask });
 
     await h.runs.archiveBeyondKept(scheduleId);
 
-    expect(there).toHaveBeenCalledWith('r1', { kind: 'archive' });
+    expect(ask).toHaveBeenCalledWith('r1', { kind: 'archiveIdle' });
+    expect(there.mock.calls).toEqual([['r1', { kind: 'archived' }]]);
     expect(h.archive.mock.calls.map(([id]) => id)).toEqual(['r1']);
   });
 
@@ -331,12 +331,12 @@ describe('ScheduleRunsService.archiveBeyondKept (in-memory sqlite)', () => {
     }
     h.machineRuns.add('r1', 'dev');
     const there = vi.fn(async () => undefined);
-    const ask = vi.fn(async () => ({ busy: true }));
+    const ask = vi.fn(async () => ({ archived: false }));
     h.machineActs.use({ file: vi.fn(), act: there, ask });
 
     await h.runs.archiveBeyondKept(scheduleId);
 
-    expect(ask).toHaveBeenCalledWith('r1', { kind: 'busy' });
+    expect(ask).toHaveBeenCalledWith('r1', { kind: 'archiveIdle' });
     expect(there).not.toHaveBeenCalled();
     expect(h.archive.mock.calls.map(([id]) => id)).toEqual(['r2']);
   });

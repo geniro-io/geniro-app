@@ -1,12 +1,17 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
-import { ConflictException, NotFoundException } from '@packages/common';
+import {
+  BaseException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import { environment } from '../../../environments';
 import { detailOf } from '../../../utils/error-detail';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
+import { RUN_PLACE_CHANGED } from '../../tasks/tasks.types';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
 import type { StartScheduleFireInput } from '../dto/schedules.dto';
 import type { Schedule } from '../entity/schedule.entity';
@@ -41,6 +46,12 @@ import {
 const SKIPPED_BUSY_REASON = 'previous run still working';
 
 type RunRefusedListener = (approved: ApprovedRun, why: Error) => void;
+
+const taken = (fireId: string): ConflictException =>
+  new ConflictException(
+    'SCHEDULE_FIRE_TAKEN',
+    `fire ${fireId} is not waiting to be started`,
+  );
 
 /** Whether a fire approved on a card would still run what the card showed. */
 function stillApproved(fire: ScheduleFire, schedule: Schedule): boolean {
@@ -412,10 +423,7 @@ export class ScheduleFiresService {
         branch: input.branch,
       }))
     ) {
-      throw new ConflictException(
-        'SCHEDULE_FIRE_TAKEN',
-        `fire ${fireId} is not waiting to be started`,
-      );
+      throw taken(fireId);
     }
     const em = this.em.fork();
     const schedule = await this.schedules.find(fire.scheduleId, em);
@@ -439,7 +447,7 @@ export class ScheduleFiresService {
     const place =
       input.branch !== null
         ? `branch ${input.branch}`
-        : (await this.taskRuns.worksElsewhere(schedule, project))
+        : input.elsewhere
           ? 'another machine'
           : 'project folder';
     let runId: string;
@@ -447,6 +455,7 @@ export class ScheduleFiresService {
       ({ runId } = await this.taskRuns.startProjectRun({
         projectId: schedule.projectId,
         folder: input.folder,
+        elsewhere: input.elsewhere,
         title: `${schedule.name} — ${at}`,
         prompt: schedule.prompt,
         target: {
@@ -467,6 +476,16 @@ export class ScheduleFiresService {
         agentOptions: input.agentOptions,
       }));
     } catch (error) {
+      if (
+        error instanceof BaseException &&
+        error.errorCode === RUN_PLACE_CHANGED
+      ) {
+        await this.fireDao.transition(fireId, 'started', {
+          state: 'claimed',
+          branch: null,
+        });
+        throw taken(fireId);
+      }
       const why = error instanceof Error ? error : new Error(String(error));
       await this.fireDao.transition(fireId, 'started', {
         state: 'failed',

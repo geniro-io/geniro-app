@@ -53,6 +53,7 @@ import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
   type ProjectRunStart,
+  RUN_PLACE_CHANGED,
   type ResolvedAgentTarget,
   type ResolvedRunTarget,
   type RunTargetLevel,
@@ -121,6 +122,8 @@ function placeOf({ inCheckout, elsewhere }: PlacedTaskRun): TaskRunPlace {
 /** What a new run is made with, whichever start makes it. */
 interface NewRunSpec {
   runId?: string;
+  /** Where it was judged to run, so what is made ready and what starts agree. */
+  location: string | null;
   cwd: string;
   /** See `PlacedTeamRunInput`. */
   openingNote?: string;
@@ -206,11 +209,6 @@ export class TaskRunsService implements OnModuleInit {
 
   onModuleInit(): void {
     this.executor.setStartedByCard((run) => this.startedByCard(run));
-    this.tasks.useUnlinked(async (runId, block) => {
-      if (this.machineActs.isElsewhere(runId)) {
-        await this.unlinkElsewhere(runId, block);
-      }
-    });
   }
 
   async start(taskId: string, input: StartTaskRun): Promise<TaskWire> {
@@ -534,6 +532,7 @@ export class TaskRunsService implements OnModuleInit {
       const brief = this.brief(task, input);
       const start = (card: Task): Promise<{ id: string }> =>
         this.newRun(target, {
+          location: placed.location ?? null,
           cwd: placed.cwd,
           freshCopy: placed.freshCopy,
           title: task.title,
@@ -551,9 +550,7 @@ export class TaskRunsService implements OnModuleInit {
         });
       const run =
         placed.elsewhere === true
-          ? await this.startElsewhere(taskId, start, (card) =>
-              cardInstructions(labelInstructions, 'team', placed, card),
-            )
+          ? await this.startElsewhere(taskId, start)
           : await this.tasks.withCurrentCard(taskId, start);
       runId = run.id;
       const wire = await this.recordRun(taskId, run.id, placed);
@@ -584,7 +581,6 @@ export class TaskRunsService implements OnModuleInit {
         'its project, or the project’s folder, was changed while the run was being prepared',
       );
     }
-    const cwd = this.projectRunFolder(project, input);
     const target = resolveRunTarget(
       [input.target, projectLevel(project)],
       input.startedBy,
@@ -595,8 +591,15 @@ export class TaskRunsService implements OnModuleInit {
         `${RUN_TARGET_PROBLEM_REASON[target.reason]} (${project.id})`,
       );
     }
-    const elsewhere =
-      (await this.workplaces.locationOf(target, project.id)) !== null;
+    const location = await this.workplaces.locationOf(target, project.id);
+    const elsewhere = location !== null;
+    if (input.elsewhere !== undefined && input.elsewhere !== elsewhere) {
+      throw new ConflictException(
+        RUN_PLACE_CHANGED,
+        'its agent was moved to another place while the run was being prepared',
+      );
+    }
+    const cwd = this.projectRunFolder(project, input);
     if (input.needsGeniroTools === true && elsewhere) {
       throw new BadRequestException(
         'AGENT_ELSEWHERE',
@@ -605,6 +608,7 @@ export class TaskRunsService implements OnModuleInit {
     }
     const run = await this.newRun(target, {
       runId: input.runId,
+      location,
       cwd,
       openingNote: elsewhere ? input.schedule?.firstRow : undefined,
       freshCopy: input.schedule !== undefined,
@@ -746,6 +750,7 @@ export class TaskRunsService implements OnModuleInit {
     if (target.kind === 'saved-agent') {
       return this.startAgent(target.agentId, spec.startedBy, {
         ...common,
+        location: spec.location,
         freshCopy: spec.freshCopy,
         openingNote: spec.openingNote,
         prompt: spec.prompt,
@@ -908,33 +913,12 @@ export class TaskRunsService implements OnModuleInit {
   private async startElsewhere(
     taskId: string,
     start: (card: Task) => Promise<{ id: string }>,
-    blockOf: (card: Task) => string,
   ): Promise<{ id: string }> {
-    const before = await this.tasks.withCurrentCard(
-      taskId,
-      async (card) => card,
+    const run = await start(
+      await this.tasks.withCurrentCard(taskId, async (card) => card),
     );
-    const run = await start(before);
-    await this.tasks.withCurrentCard(taskId, async (card) => {
-      if (trackerOf(before) !== null && trackerOf(card) === null) {
-        await this.unlinkElsewhere(
-          run.id,
-          withTrackerUnlinked(blockOf(before)),
-        );
-      }
-    });
+    this.tasks.tellUnlinksThere();
     return run;
-  }
-
-  /** The user's Unlink stands though the machine is silent: the block itself has the agent look at the card before each change. */
-  private async unlinkElsewhere(runId: string, text: string): Promise<void> {
-    await this.machineActs
-      .ask(runId, { kind: 'taskInstructions', text })
-      .catch((error: unknown) => {
-        this.logger.warn(
-          `the thread ${runId} could not be told that its card was unlinked: ${String(error)}`,
-        );
-      });
   }
 
   /**
@@ -951,7 +935,7 @@ export class TaskRunsService implements OnModuleInit {
     try {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
-      await this.tasks.withCurrentCard(task.id, (card) =>
+      await this.tasks.tellThere(run.id, task.id, (card) =>
         this.machineActs.ask(run.id, {
           kind: 'taskInstructions',
           text: cardInstructions(labelInstructions, 'team', input, card),
@@ -1105,7 +1089,7 @@ export class TaskRunsService implements OnModuleInit {
     });
     try {
       const message = await this.continuation(task, input, run, em);
-      await this.tasks.withCurrentCard(task.id, async (card) => {
+      const write = async (card: Task): Promise<void> => {
         await this.machineActs.ask(run.id, {
           kind: 'taskInstructions',
           text: composeTaskInstructions(
@@ -1120,7 +1104,10 @@ export class TaskRunsService implements OnModuleInit {
             trackerOf(card),
           ),
         });
-      });
+      };
+      await (this.machineActs.isElsewhere(run.id)
+        ? this.tasks.tellThere(run.id, task.id, write)
+        : this.tasks.withCurrentCard(task.id, write));
       await this.tell(run, message, input);
       return await this.tasks.get(task.id);
     } catch (error) {

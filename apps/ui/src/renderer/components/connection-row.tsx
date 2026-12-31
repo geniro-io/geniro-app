@@ -259,7 +259,7 @@ export function ProfileLine({
       className={cn(
         'items-center gap-x-[10px] text-[12.5px] leading-[18px]',
         phone
-          ? 'flex min-h-touch py-[4px] text-[13.5px]'
+          ? 'flex min-h-touch gap-x-[12px] py-[4px] text-[13.5px]'
           : 'grid min-h-[32px] grid-cols-[8px_minmax(0,2fr)_minmax(0,5fr)_auto_28px]',
       )}>
       <AccountDot color={profile.color} />

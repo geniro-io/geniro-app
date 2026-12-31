@@ -417,10 +417,10 @@ const memberSettingsShape = {
       'Absolute path to the agent config directory this member runs under',
     ),
   /**
-   * The MCP servers this member's turns run WITHOUT — the member's own switches
-   * over the servers its profile loads (see {@link McpServerNamesSchema}). A
-   * MEMBER field: each pool member carries its own list, since a member is a
-   * different profile as often as a different CLI.
+   * The MCP servers this member's turns run WITHOUT, on its own account and on
+   * every pool member's (see {@link McpServerNamesSchema} and
+   * `poolMembersOf`). A pool member's own list, from before the switches were
+   * shared, still keeps its names off there.
    */
   mcpDisabled: McpServerNamesSchema.optional().describe(
     'MCP servers this member’s turns run without, by name; omitted = none switched off',
@@ -428,7 +428,9 @@ const memberSettingsShape = {
   /**
    * The ONLY MCP servers of the user's this member's turns load, beside
    * geniro's own — account connectors included, so one added later stays off.
-   * A MEMBER field, like {@link mcpDisabled}.
+   * Nothing writes it any more: `PickedConnectionsService` turns a stored one
+   * into {@link mcpDisabled} once the account's connections can be read, and
+   * until then it goes on applying.
    */
   mcpAllowed: McpServerNamesSchema.optional().describe(
     'The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server. Applied only by a CLI that can (GET /v1/capabilities mcpAllowLists); on any other the member loads every server',

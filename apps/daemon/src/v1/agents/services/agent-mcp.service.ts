@@ -30,6 +30,8 @@ import {
   ensureFolderlessDir,
   folderlessDirPath,
 } from '../utils/folderless-dir';
+import { isHostMcpServerName } from '../utils/host-question';
+import { MCP_GATEWAY_SERVER_PREFIX } from '../utils/mcp-gateway';
 import { mcpMismatchNotice } from '../utils/mcp-mismatch-notice';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
@@ -645,6 +647,32 @@ export class AgentMcpService {
       }
     }
     return targets;
+  }
+
+  /**
+   * Every connection of one account by name: its own listing, asked and waited
+   * for, and whatever its turns ever reported in any folder. Null when the
+   * agent app would not list them; Geniro's own servers are left out.
+   */
+  async everyNameOf(
+    agent: AgentKind,
+    configDir: string | null,
+  ): Promise<string[] | null> {
+    const listing = await this.list(agent, null, { configDir, blocking: true });
+    if (listing.unavailableReason !== null || listing.pending) {
+      return null;
+    }
+    const reported = this.harvest
+      .readingsOf(agent)
+      .filter((report) => report.configDir === configDir)
+      .flatMap((report) => report.servers);
+    return [
+      ...new Set([...listing.servers, ...reported].map(({ name }) => name)),
+    ].filter(
+      (name) =>
+        !isHostMcpServerName(name) &&
+        !name.startsWith(MCP_GATEWAY_SERVER_PREFIX),
+    );
   }
 
   /**

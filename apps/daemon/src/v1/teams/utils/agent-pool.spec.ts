@@ -85,18 +85,18 @@ describe('poolMemberNode', () => {
     expect(poolMemberNode(node, 3)).not.toHaveProperty('autoCompactPercent');
   });
 
-  it('a pool member keeps its OWN allow-list, never member 1’s', () => {
+  it('a pool member loads no more than the member picked, whatever it picked itself', () => {
     const node: TeamMember = {
       ...pooled(),
       mcpAllowed: ['codegraph'],
       pool: [{ agent: 'claude', mcpAllowed: ['notes'] }, { agent: 'codex' }],
     };
     expect(poolMemberNode(node, 1)?.mcpAllowed).toEqual(['codegraph']);
-    expect(poolMemberNode(node, 2)?.mcpAllowed).toEqual(['notes']);
-    expect(poolMemberNode(node, 3)).not.toHaveProperty('mcpAllowed');
+    expect(poolMemberNode(node, 2)?.mcpAllowed).toEqual([]);
+    expect(poolMemberNode(node, 3)?.mcpAllowed).toEqual(['codegraph']);
   });
 
-  it('a member runs without its OWN switched-off MCP servers, never member 1’s', () => {
+  it('what is off for the member is off on every pool member, and what only one of those has off stays off there', () => {
     const node: TeamMember = {
       ...pooled(),
       mcpDisabled: ['codegraph'],
@@ -106,13 +106,14 @@ describe('poolMemberNode', () => {
       ],
     };
     expect(poolMemberNode(node, 1)?.mcpDisabled).toEqual(['codegraph']);
-    expect(poolMemberNode(node, 2)?.mcpDisabled).toEqual(['playwright']);
-    // A member naming none switches nothing off — member 1's list names
-    // another profile's servers.
-    expect(poolMemberNode(node, 3)).not.toHaveProperty('mcpDisabled');
+    expect(poolMemberNode(node, 2)?.mcpDisabled).toEqual([
+      'codegraph',
+      'playwright',
+    ]);
+    expect(poolMemberNode(node, 3)?.mcpDisabled).toEqual(['codegraph']);
   });
 
-  it('a member runs without its OWN registry switches, never member 1’s', () => {
+  it('Geniro servers switched off for the member are off on every pool member', () => {
     const node: TeamMember = {
       ...pooled(),
       mcpRegistryDisabled: ['global/codegraph'],
@@ -125,9 +126,12 @@ describe('poolMemberNode', () => {
       'global/codegraph',
     ]);
     expect(poolMemberNode(node, 2)?.mcpRegistryDisabled).toEqual([
+      'global/codegraph',
       'global/notes',
     ]);
-    expect(poolMemberNode(node, 3)).not.toHaveProperty('mcpRegistryDisabled');
+    expect(poolMemberNode(node, 3)?.mcpRegistryDisabled).toEqual([
+      'global/codegraph',
+    ]);
   });
 
   it('a pool member runs its own approval mode, else the team member’s', () => {

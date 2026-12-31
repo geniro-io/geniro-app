@@ -27,9 +27,43 @@ export function poolSize(node: TeamMember): number {
   return 1 + (node.pool?.length ?? 0);
 }
 
-/** Every member's CLI settings, member 1 first. */
+/** Every member's CLI settings, member 1 first, each with the connection switches it runs under. */
 export function poolMembersOf(node: TeamMember): TeamAgentPoolMember[] {
-  return [memberSettingsOf(node), ...(node.pool ?? [])];
+  return [
+    memberSettingsOf(node),
+    ...(node.pool ?? []).map((entry) => withAgentSwitches(node, entry)),
+  ];
+}
+
+/**
+ * The connection switches are the team member's, one set for every account it
+ * runs on: what is off for it is off for each pool member. What only a pool
+ * member has off, from before the switches were shared, stays off there.
+ *
+ * TWIN: `switchesOn` in `apps/ui/src/renderer/teams/seat-switches.ts`.
+ */
+function withAgentSwitches(
+  node: TeamMember,
+  entry: TeamAgentPoolMember,
+): TeamAgentPoolMember {
+  const off = (field: 'mcpDisabled' | 'mcpRegistryDisabled'): object => {
+    const names = [
+      ...new Set([...(node[field] ?? []), ...(entry[field] ?? [])]),
+    ];
+    return names.length === 0 ? {} : { [field]: names };
+  };
+  const { mcpDisabled: _, mcpRegistryDisabled: _ids, ...rest } = entry;
+  const own = entry.mcpAllowed;
+  const mcpAllowed =
+    own === undefined || node.mcpAllowed === undefined
+      ? (own ?? node.mcpAllowed)
+      : own.filter((name) => node.mcpAllowed!.includes(name));
+  return {
+    ...rest,
+    ...off('mcpDisabled'),
+    ...off('mcpRegistryDisabled'),
+    ...(mcpAllowed === undefined ? {} : { mcpAllowed }),
+  };
 }
 
 /**
@@ -46,9 +80,6 @@ const MEMBER_FIELDS = [
   'modelParameters',
   'configDir',
   'autoCompactPercent',
-  // The servers a member runs WITHOUT — the CLI's by name, Geniro's by id — are
-  // its own, so member 1's list is never a member 2's: omitted means none
-  // switched off.
   'mcpDisabled',
   'mcpAllowed',
   'mcpRegistryDisabled',

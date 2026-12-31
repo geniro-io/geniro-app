@@ -57,6 +57,7 @@ import { TeamChangeService } from './services/team-change.service';
 import { TeamChangeLogService } from './services/team-change-log.service';
 import { TeamChatService } from './services/team-chat.service';
 import { TeamExecutorService } from './services/team-executor.service';
+import { PickedConnectionsService } from './services/picked-connections.service';
 import { TeamHealthService } from './services/team-health.service';
 import { TeamInstructionReviewService } from './services/team-instruction-review.service';
 import { TeamLibraryService } from './services/team-library.service';
@@ -174,6 +175,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamCardsService,
     ChatTeamService,
     AgentCallsService,
+    PickedConnectionsService,
     TeamHealthService,
     CliProfilesService,
   ],

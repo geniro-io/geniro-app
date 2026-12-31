@@ -19455,7 +19455,10 @@ describe('TeamExecutorService — agent calls', () => {
         member: 2,
       });
       await drain();
-      expect(harness.cursor.starts[0]!.input.mcpDisabled).toEqual(['slack']);
+      expect(harness.cursor.starts[0]!.input.mcpDisabled).toEqual([
+        'linear',
+        'slack',
+      ]);
       completeTurn(harness.cursor.starts[0]!, 'ok');
       await second;
 

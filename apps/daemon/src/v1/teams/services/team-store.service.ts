@@ -42,7 +42,10 @@ import {
   namesOf,
   placeRefusal,
 } from '../../agent-library/utils/library-scope';
-import { agentPartOf } from '../../agent-library/utils/saved-agent-resolve';
+import {
+  agentPartOf,
+  basedAgent,
+} from '../../agent-library/utils/saved-agent-resolve';
 import { serializeAgentYaml } from '../../agent-library/utils/saved-agent-yaml';
 import { checkRepeatedBlocks } from '../../agents/utils/instruction-policy';
 import type { AgentKind } from '../../runs/runs.types';
@@ -57,10 +60,24 @@ import {
   TEAM_SLUG_MAX_LENGTH,
   type TeamChanges,
   type TeamLocation,
+  type TeamMember,
+  type TeamOverlayMember,
   type TeamWire,
   type UnreadableTeam,
 } from '../teams.types';
-import { backUpTeam, moveTeamToBackups } from '../utils/team-backup';
+import {
+  canSwitch,
+  changeWithSwitches,
+  type NamesOfAccount,
+  offOf,
+  withEverySwitch,
+} from '../utils/picked-connections';
+import {
+  backUpFile,
+  backUpTeam,
+  moveTeamToBackups,
+  TEAM_BACKUP_DIR,
+} from '../utils/team-backup';
 import {
   parseTeamDefinition,
   serializeBasedTeam,
@@ -74,7 +91,11 @@ import {
   teamJsonSchema,
 } from '../utils/team-json-schema';
 import { TEAM_SUFFIX, TEAMS_DIR_NAME } from '../utils/team-library-paths';
-import { settingsAsleep, withForAgent } from '../utils/team-overlay';
+import {
+  changedMember,
+  settingsAsleep,
+  withForAgent,
+} from '../utils/team-overlay';
 import {
   type AgentReader,
   ledTeam,
@@ -1037,6 +1058,263 @@ export class TeamStoreService {
         held.source,
       );
     });
+  }
+
+  /**
+   * Put switches in place of every list of picked connections in both
+   * libraries: what a list left out is switched off by name, so nothing that
+   * was off turns on, and what an account gets later loads as it does for every
+   * agent. An agent with an account `namesOf` could not read keeps its lists,
+   * and so do all that stand on it. Answers the files written, each copied to
+   * its library's backups first; one unreadable file and nothing is written.
+   */
+  async switchPicked(namesOf: NamesOfAccount): Promise<string[]> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      if (files.unreadable.size > 0 || files.agents.unreadable.length > 0) {
+        return [];
+      }
+      const definitionOf = (id: string): AgentDefinition | undefined =>
+        files.agents.agents.get(id)?.definition;
+      const rootOf = (id: string): string => {
+        const definition = definitionOf(id);
+        return definition !== undefined && isBasedAgent(definition)
+          ? definition.basedOn
+          : id;
+      };
+      const agentIds = [...files.agents.agents.keys()];
+      const slugs = [...files.teams.keys()];
+      const teams = new Map(
+        slugs.map((slug) => [slug, this.wireOf(files, slug)]),
+      );
+      const waiting = new Set<string>();
+      for (const id of agentIds) {
+        if (!canSwitch(this.agents.wireOf(files.agents, id).agent, namesOf)) {
+          waiting.add(rootOf(id));
+        }
+      }
+      for (const { team, uses } of teams.values()) {
+        for (const member of team.members) {
+          const agentId = uses[member.id];
+          if (agentId !== undefined && !canSwitch(member, namesOf)) {
+            waiting.add(rootOf(agentId));
+          }
+        }
+      }
+      const moves = (agentId: string | undefined): boolean =>
+        agentId !== undefined && !waiting.has(rootOf(agentId));
+
+      const agents = new Map(files.agents.agents);
+      const after: TeamFiles = {
+        ...files,
+        teams: new Map(files.teams),
+        agents: { ...files.agents, agents },
+      };
+      const putAgent = (id: string, definition: AgentDefinition): void => {
+        const held = files.agents.agents.get(id)!;
+        if (!sameJson(definition, held.definition)) {
+          agents.set(id, {
+            id,
+            definition,
+            source: serializeAgentYaml(definition, held.source),
+          });
+        }
+      };
+      const moving = agentIds.filter(moves);
+      for (const id of moving) {
+        const definition = definitionOf(id)!;
+        if (!isBasedAgent(definition)) {
+          putAgent(id, withEverySwitch(definition, namesOf));
+        }
+      }
+      for (const id of moving) {
+        const definition = definitionOf(id)!;
+        if (isBasedAgent(definition)) {
+          const base = this.agents.wireOf(after.agents, definition.basedOn);
+          putAgent(id, {
+            ...definition,
+            changes: changeWithSwitches(
+              definition.changes,
+              this.agents.wireOf(files.agents, id).agent,
+              (changes) =>
+                basedAgent(base.agent, definition.name, changes).agent,
+              namesOf,
+            ),
+          });
+        }
+      }
+      const changeOf = (
+        slug: string,
+        id: string,
+        change: TeamOverlayMember | undefined,
+        under: TeamMember | undefined,
+      ): TeamOverlayMember | undefined => {
+        const wire = teams.get(slug)!;
+        const before = wire.team.members.find((member) => member.id === id);
+        if (
+          before === undefined ||
+          under === undefined ||
+          !moves(wire.uses[id])
+        ) {
+          return change;
+        }
+        const next = changeWithSwitches(
+          change ?? {},
+          before,
+          (laid) => changedMember(under, laid),
+          namesOf,
+        );
+        return change === undefined && Object.keys(next).length === 0
+          ? undefined
+          : next;
+      };
+      for (const [slug, { document, source }] of files.teams) {
+        if (document.kind !== 'own') {
+          continue;
+        }
+        const { under } = this.wireOf(after, slug);
+        const definition: OwnTeamDefinition = {
+          ...document.definition,
+          members: document.definition.members.map(({ changes, ...ref }) => {
+            const next = changeOf(
+              slug,
+              ref.id,
+              changes,
+              under.members.find((member) => member.id === ref.id),
+            );
+            return next === undefined ? ref : { ...ref, changes: next };
+          }),
+        };
+        if (!sameJson(definition, document.definition)) {
+          after.teams.set(slug, {
+            document: { kind: 'own', definition },
+            source: serializeOwnTeam(definition, source),
+          });
+        }
+      }
+      for (const [slug, { document, source }] of files.teams) {
+        if (document.kind !== 'based') {
+          continue;
+        }
+        const { under } = this.wireOf(after, slug);
+        const held = document.definition.changes.members ?? {};
+        const members = Object.fromEntries(
+          [
+            ...new Set([
+              ...Object.keys(held),
+              ...under.members.map((member) => member.id),
+            ]),
+          ].flatMap((id) => {
+            const next = changeOf(
+              slug,
+              id,
+              held[id],
+              under.members.find((member) => member.id === id),
+            );
+            return next === undefined ? [] : [[id, next]];
+          }),
+        );
+        if (!sameJson(members, held)) {
+          const definition: BasedTeamDefinition = {
+            ...document.definition,
+            changes: { ...document.definition.changes, members },
+          };
+          after.teams.set(slug, {
+            document: { kind: 'based', definition },
+            source: serializeBasedTeam(definition, source),
+          });
+        }
+      }
+
+      const assertSame = (
+        name: string,
+        before: Omit<TeamMember, 'id'>,
+        now: Omit<TeamMember, 'id'>,
+      ): void => {
+        const expected = withEverySwitch(before, namesOf);
+        if (
+          !sameJson(offOf(expected), offOf(now)) ||
+          [now, ...(now.pool ?? [])].some(
+            (runner) => runner.mcpAllowed !== undefined,
+          )
+        ) {
+          throw new InternalException(
+            'PICKED_CONNECTIONS_NOT_MOVED',
+            `${name} would not keep the connections it has off`,
+          );
+        }
+      };
+      for (const id of moving) {
+        assertSame(
+          id,
+          this.agents.wireOf(files.agents, id).agent,
+          this.agents.wireOf(after.agents, id).agent,
+        );
+      }
+      for (const [slug, { team, uses }] of teams) {
+        const now = this.wireOf(after, slug).team.members;
+        team.members.forEach((member, at) => {
+          if (moves(uses[member.id])) {
+            assertSame(`${slug}: ${member.id}`, member, now[at]!);
+          }
+        });
+      }
+
+      const changedAgents = agentIds.filter(
+        (id) => agents.get(id) !== files.agents.agents.get(id),
+      );
+      const changedTeams = slugs.filter(
+        (slug) => after.teams.get(slug) !== files.teams.get(slug),
+      );
+      for (const id of changedAgents) {
+        await backUpFile(
+          join(this.agents.directory, TEAM_BACKUP_DIR),
+          id,
+          files.agents.agents.get(id)!.source,
+        );
+      }
+      for (const slug of changedTeams) {
+        await backUpTeam(this.dir, slug, files.teams.get(slug)!.source);
+      }
+      if (changedAgents.length + changedTeams.length > 0) {
+        await this.agents.commit([
+          ...changedAgents.map((id) => ({
+            path: this.agents.pathOf(id),
+            content: agents.get(id)!.source,
+          })),
+          ...changedTeams.map((slug) => ({
+            path: this.fileFor(slug),
+            content: after.teams.get(slug)!.source,
+          })),
+        ]);
+        for (const slug of changedTeams) {
+          await this.announce(slug);
+        }
+      }
+      return [...changedAgents, ...changedTeams];
+    });
+  }
+
+  /** Every saved agent and every team's member as it runs; what cannot be put together is left out. */
+  async everyRunner(): Promise<Omit<TeamMember, 'id'>[]> {
+    const files = await this.files();
+    const read = <T>(work: () => T[]): T[] => {
+      try {
+        return work();
+      } catch {
+        return [];
+      }
+    };
+    return [
+      ...[...files.agents.agents.keys()].flatMap((id) =>
+        read(() => [this.agents.wireOf(files.agents, id).agent]),
+      ),
+      ...[...files.teams.keys()].flatMap((slug) =>
+        read<Omit<TeamMember, 'id'>>(
+          () => this.wireOf(files, slug).team.members,
+        ),
+      ),
+    ];
   }
 
   /** The file of a team based on another as it stands, or null when `slug` is not one. */

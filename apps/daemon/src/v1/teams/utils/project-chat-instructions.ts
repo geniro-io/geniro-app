@@ -75,9 +75,6 @@ function membersYaml(team: Team): string {
       ...(member.mcpDisabled === undefined
         ? {}
         : { mcpDisabled: member.mcpDisabled }),
-      ...(member.mcpAllowed === undefined
-        ? {}
-        : { mcpAllowed: member.mcpAllowed }),
       ...(member.mcpRegistryDisabled === undefined
         ? {}
         : { mcpRegistryDisabled: member.mcpRegistryDisabled }),
@@ -148,7 +145,7 @@ it fits one answer, else its outline; then read the members, blocks or stages
 a change touches, or \`search\` for the words it names.
 
 What it holds for each member's Model group, MCP switches
-(\`mcpDisabled\`: the servers it runs without; \`mcpAllowed\`: the only servers it runs with) and pool:
+(\`mcpDisabled\`: the servers it runs without, on every account of its pool) and pool:
 
 \`\`\`yaml
 ${membersYaml(target.team)}

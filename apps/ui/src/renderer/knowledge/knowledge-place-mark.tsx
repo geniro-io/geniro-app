@@ -43,6 +43,7 @@ export function KnowledgePlaceGlyph({
         size={20}
         max={MAX_AVATARS}
         ringClassName={band ? 'ring-muted' : undefined}
+        restClassName={band ? 'bg-background' : undefined}
         total={place.portrait.length}
         people={place.portrait.map((member) => ({
           key: member.id,

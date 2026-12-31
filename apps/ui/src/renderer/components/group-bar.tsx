@@ -70,7 +70,11 @@ export function GroupBar({
           </span>
         )}
       </button>
-      {help === undefined ? null : <HelpHint subject={label}>{help}</HelpHint>}
+      {help === undefined ? null : (
+        <HelpHint subject={label} reach="past">
+          {help}
+        </HelpHint>
+      )}
       {children === undefined || children === null ? null : (
         <span className="ml-auto flex shrink-0 items-center gap-[8px]">
           {children}

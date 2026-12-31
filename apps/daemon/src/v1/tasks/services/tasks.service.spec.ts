@@ -35,7 +35,9 @@ import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { linkedToLinear } from '../__tests__/linked-card';
+import { TasksController } from '../controllers/tasks.controller';
 import { TaskDao } from '../dao/task.dao';
+import { CreateTaskDto } from '../dto/task.dto';
 import { Task } from '../entity/task.entity';
 import type { TaskChangedEvent } from '../tasks.types';
 import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
@@ -144,6 +146,65 @@ describe('TasksService (in-memory sqlite)', () => {
       folder: '/tmp/geniro-tasks-spec',
     });
     projectId = project.id;
+  });
+
+  describe('a Create pressed again after its answer was lost', () => {
+    const id = '0b5c9a52-6f0e-4d0b-9c39-0f8f6b1f7a10';
+    const press = (body: Record<string, unknown>) =>
+      (Reflect.construct(TasksController, [service]) as TasksController).create(
+        CreateTaskDto.schema.parse({ projectId, title: 'Once', id, ...body }),
+      );
+
+    it('answers with the card the first press made, one after another or together', async () => {
+      const first = await press({});
+      const again = await press({});
+      const together = await Promise.all([press({}), press({})]);
+
+      expect([again, ...together].map((card) => card.id)).toEqual([
+        first.id,
+        first.id,
+        first.id,
+      ]);
+      expect(await service.listForProject(projectId)).toHaveLength(1);
+      expect(changes).toHaveLength(1);
+    });
+
+    it('leaves what the card has become since as it is', async () => {
+      const { id: cardId } = await press({ status: 'todo' });
+      await service.moveStatus(cardId, { from: 'todo', to: 'in_progress' });
+      await service.update(cardId, { title: 'Renamed on the Mac' });
+
+      expect(await press({ status: 'todo' })).toMatchObject({
+        id: cardId,
+        status: 'in_progress',
+        title: 'Renamed on the Mac',
+      });
+    });
+
+    it('refuses it for another project, naming where the card is', async () => {
+      await press({});
+      const other = await projectDao.create({
+        name: 'Other',
+        folder: '/tmp/geniro-tasks-spec-other',
+      });
+
+      await expect(press({ projectId: other.id })).rejects.toMatchObject({
+        errorCode: 'TASK_ALREADY_CREATED',
+        message: expect.stringContaining('Board'),
+      });
+      expect(await service.listForProject(other.id)).toEqual([]);
+    });
+
+    it('makes the task again when its first card was deleted meanwhile', async () => {
+      const { id: cardId } = await press({});
+      await taskDao.deleteById(cardId, em);
+
+      const again = await press({});
+
+      expect(
+        (await service.listForProject(projectId)).map((c) => c.id),
+      ).toEqual([again.id]);
+    });
   });
 
   it('refuses a move whose `from` is stale — the second of two boards loses', async () => {

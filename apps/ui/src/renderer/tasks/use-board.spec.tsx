@@ -1849,6 +1849,107 @@ describe('creating a card with what the dialog staged', () => {
   });
 });
 
+describe('a card whose Create is pressed again after a lost answer', () => {
+  const ID = '0b5c9a52-6f0e-4d0b-9c39-0f8f6b1f7a10';
+  const lostAnswer = (): never => {
+    throw new FetchError(
+      new DOMException('timed out', 'TimeoutError'),
+      'daemon POST /v1/tasks failed (no answer): timed out',
+    );
+  };
+
+  /** A daemon that made the card on the first press, whose answer never came. */
+  async function pressTwice(
+    first: CreateTaskDto,
+    second: CreateTaskDto,
+    since: Partial<TaskDto> = {},
+  ) {
+    const base = stubApis();
+    const held = {
+      ...task({
+        id: ID,
+        title: first.title,
+        description: first.description ?? null,
+        status: first.status ?? 'backlog',
+      }),
+      ...since,
+    };
+    const createTask = vi
+      .fn()
+      .mockImplementationOnce(lostAnswer)
+      .mockResolvedValue(held);
+    const updateTask = vi.fn(
+      async ({ updateTaskDto }: { updateTaskDto: UpdateTaskDto }) =>
+        ({ ...held, title: updateTaskDto.title ?? held.title }) as TaskDto,
+    );
+    const moveTaskStatus = vi.fn(async () => held);
+    const reconcileTasks = vi.fn(async () => [held]);
+    const board = await mount({
+      ...base.apis,
+      tasks: {
+        ...base.apis.tasks,
+        createTask,
+        updateTask,
+        moveTaskStatus,
+        reconcileTasks,
+      },
+    } as unknown as DaemonApis);
+    await act(async () => {
+      await board.current.createTask(first).catch(() => undefined);
+    });
+    await act(async () => {
+      await board.current.createTask(second);
+    });
+    return { board, updateTask, moveTaskStatus };
+  }
+
+  const press: CreateTaskDto = {
+    id: ID,
+    projectId: 'p1',
+    title: 'Bug',
+    status: 'todo',
+  };
+
+  it('stands on the board once, though the board had read it already', async () => {
+    const { board, updateTask } = await pressTwice(press, press);
+
+    expect(board.current.tasks.map((row) => row.id)).toEqual([ID]);
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('takes what was changed between the presses, and only that', async () => {
+    const { board, updateTask, moveTaskStatus } = await pressTwice(
+      { ...press, dueDate: '2027-01-05', labels: ['ui'] },
+      {
+        ...press,
+        title: 'Bug in the drop',
+        status: 'backlog',
+        labels: ['ui'],
+      },
+    );
+
+    expect(updateTask).toHaveBeenCalledWith({
+      taskId: ID,
+      updateTaskDto: { title: 'Bug in the drop', dueDate: null },
+    });
+    expect(moveTaskStatus).toHaveBeenCalledWith({
+      taskId: ID,
+      moveTaskStatusDto: { from: 'todo', to: 'backlog' },
+    });
+    expect(board.current.tasks.map((row) => row.id)).toEqual([ID]);
+  });
+
+  it('leaves a card an agent has started in its column', async () => {
+    const { moveTaskStatus } = await pressTwice(
+      press,
+      { ...press, status: 'backlog' },
+      { status: 'in_progress' },
+    );
+
+    expect(moveTaskStatus).not.toHaveBeenCalled();
+  });
+});
+
 describe('a board that keeps up with the daemon', () => {
   const cardChanged = { taskId: 't1', projectId: 'p1', status: 'todo' };
 

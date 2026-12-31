@@ -125,7 +125,16 @@ export const createTaskSchema = z.object({
   source: TaskSourceSchema.optional(),
   sourceRef: z.string().min(1).max(TASK_SOURCE_REF_MAX).optional(),
 });
-export class CreateTaskDto extends createZodDto(createTaskSchema) {}
+export class CreateTaskDto extends createZodDto(
+  createTaskSchema.extend({
+    id: z
+      .uuid()
+      .optional()
+      .describe(
+        'The id the card takes, chosen by the client; the same request sent again under it is answered with the card it made',
+      ),
+  }),
+) {}
 
 /**
  * What a client may change about a card — its OWN fields, and nothing of the

@@ -25,6 +25,7 @@ import {
 import { failureCause } from '../strip-failure';
 import { attachEach, fileNameOf, uploadRefusal } from './attach-files';
 import type { NewTaskAttachments } from './new-task-dialog';
+import { createTaskOnce, type LostCreates } from './repeated-create';
 import {
   readAsBase64,
   referencesStagedImage,
@@ -742,6 +743,8 @@ export function useBoard(
     [apis],
   );
 
+  const lostCreates = useRef<LostCreates>(new Map());
+
   /**
    * Create a card, then write what the dialog staged for it.
    *
@@ -768,12 +771,11 @@ export function useBoard(
       }
       const { description: typed = '', ...fields } = dto;
       const bare = stripStagedImages(typed).trim();
-      let task = await apis.tasks.createTask({
-        createTaskDto: {
-          ...fields,
-          ...(bare === '' ? {} : { description: bare }),
-        },
-      });
+      let task = await createTaskOnce(
+        apis.tasks,
+        { ...fields, ...(bare === '' ? {} : { description: bare }) },
+        lostCreates.current,
+      );
       const created = task;
       const keep = (answered: TaskDto): void => {
         task = answered;
@@ -785,7 +787,12 @@ export function useBoard(
           ),
         );
       };
-      setTasks((current) => [...current, created]);
+      setTasks((current) =>
+        current.some((row) => row.id === created.id)
+          ? current
+          : [...current, created],
+      );
+      keep(created);
       onCreated?.();
       // Pinned from the create: every call below answers with the whole card,
       // and none of them may be aimed by whatever the previous one answered.

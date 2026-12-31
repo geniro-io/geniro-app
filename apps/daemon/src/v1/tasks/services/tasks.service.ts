@@ -783,6 +783,33 @@ export class TasksService implements OnModuleInit {
     return this.wireOf(created, em);
   }
 
+  /** {@link create} for a client's press, which may be repeated under the same `id`. */
+  createOnce(input: NewTask): Promise<TaskWire> {
+    const { id, ...named } = input;
+    if (id === undefined) {
+      return this.create(named);
+    }
+    return this.serialized(input.projectId, async () => {
+      const em = this.em.fork();
+      const held = await this.taskDao.getByIdIncludingDeleted(id, em);
+      if (held === null) {
+        return this.create(input);
+      }
+      if (held.deletedAt !== null) {
+        return this.create(named);
+      }
+      if (held.projectId !== input.projectId) {
+        const { name, taskKey } = await this.requireProject(held.projectId, em);
+        const card = taskIdentifier(taskKey, held.number);
+        throw new ConflictException(
+          'TASK_ALREADY_CREATED',
+          `This task is already in ${name}${card === null ? '' : ` as ${card}`}. Delete it there to create it in another project.`,
+        );
+      }
+      return this.wireOf(held, em);
+    });
+  }
+
   /** File a card for the issue its `sourceRef` names, unless a live card of the project already stands for it. */
   createForRef(input: NewTask & { sourceRef: string }): Promise<TaskWire> {
     return this.serialized(input.projectId, async () => {

@@ -8274,6 +8274,12 @@ export interface CreateTaskDto {
      * @memberof CreateTaskDto
      */
     sourceRef?: string;
+    /**
+     * The id the card takes, chosen by the client; the same request sent again under it is answered with the card it made
+     * @type {string}
+     * @memberof CreateTaskDto
+     */
+    id?: string;
 }
 
 

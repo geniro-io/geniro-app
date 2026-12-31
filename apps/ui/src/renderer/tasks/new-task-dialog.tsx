@@ -30,6 +30,8 @@ import {
   DICTATING_TITLE,
   useDictatingInto,
 } from '../dictation/field-dictation';
+import { randomId } from '../random-id';
+import { failureCause } from '../strip-failure';
 import { TaskAttachments } from './task-attachments';
 import type {
   TaskFieldsContext,
@@ -144,6 +146,19 @@ function stagedUpload(file: File, index: number): TaskFile {
 const UPLOAD_ID_PREFIX = 'upload:';
 
 const nobody = (): null => null;
+
+function createFailureOf(err: unknown, noun: 'task' | 'initiative'): string {
+  const { kind } = failureCause(err);
+  const why =
+    kind === 'timeout'
+      ? "Geniro didn't answer in time"
+      : kind === 'unreachable'
+        ? 'The connection to Geniro was lost'
+        : null;
+  return why === null
+    ? describeDaemonError(err)
+    : `${why}, so the ${noun} may have been created. Press the button again; it won't be created twice.`;
+}
 
 /**
  * The name of the project deleted under the open dialog, until the user picks
@@ -274,6 +289,7 @@ export function NewTaskDialog({
   // Every opening is a card of its own: words said for the last one never land in this one.
   const dialogId = useId();
   const [opening, setOpening] = useState(0);
+  const [cardId, setCardId] = useState(randomId);
   const descriptionDraft = `${dialogId}:${opening}`;
   const dictating = useDictatingInto([
     descriptionDraft,
@@ -312,6 +328,7 @@ export function NewTaskDialog({
       setCreating(false);
       setFailure(null);
       setOpening((count) => count + 1);
+      setCardId(randomId());
       resetPaste();
     }
   }, [open, status, type, resetPaste, title, description]);
@@ -342,6 +359,7 @@ export function NewTaskDialog({
     } = draft;
     const typedDescription = description.get().trim();
     const input: NewTaskInput = {
+      id: cardId,
       title: title.get().trim(),
       type: draft.type,
       status: isEpic ? TaskStatus.Backlog : draft.status,
@@ -373,7 +391,7 @@ export function NewTaskDialog({
     try {
       await onCreate(input, { images: pictures, files, uploads }, plan);
     } catch (err: unknown) {
-      setFailure(describeDaemonError(err));
+      setFailure(createFailureOf(err, isEpic ? 'initiative' : 'task'));
       setCreating(false);
     }
   };

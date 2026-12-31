@@ -98,7 +98,7 @@ export class TasksController {
   @ApiOperation({ operationId: 'createTask' })
   @ZodResponse({ status: 201, type: TaskDto })
   create(@Body() dto: CreateTaskDto): Promise<TaskWire> {
-    return this.tasks.create(dto);
+    return this.tasks.createOnce(dto);
   }
 
   /**

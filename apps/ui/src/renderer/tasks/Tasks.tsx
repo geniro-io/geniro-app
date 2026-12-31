@@ -82,11 +82,7 @@ import {
 } from '../projects/project-meaning';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { useTeamLibrary } from '../teams/use-team-library';
-import {
-  AutopilotControl,
-  autopilotStuck,
-  StoppedAutopilots,
-} from './autopilot-control';
+import { AutopilotControl, StoppedAutopilots } from './autopilot-control';
 import { blockedDetails, blockedSentence } from './blocked-words';
 import {
   groupedBy,
@@ -1112,9 +1108,10 @@ export function Tasks({
   );
   const canTake = !showsEpics && listedTrackers.length > 0;
   const queue = picked === null ? null : (board.queues.get(picked.id) ?? null);
-  /** A phone names the layout in the same row, which leaves no room for "Autopilot stopped". */
+  /** A phone names the layout in the same row, which leaves no room for "Autopilot stopped" or "waits until". */
   const shortAutopilot =
-    canTake || (phone && (picked === null || autopilotStuck(picked)));
+    canTake ||
+    (phone && (picked === null || autopilotStateOf(picked).state === 'paused'));
   const autopilot =
     picked === null ? (
       <StoppedAutopilots
@@ -1572,22 +1569,20 @@ export function Tasks({
             }
           />
           {phone && !showsEpics && projects.length > 0 ? (
-            <div className="flex h-[52px] shrink-0 items-center justify-between px-[8px]">
-              <span className="flex min-w-0 items-center">
-                {showFilter}
-                {displayButton}
-                {canTake ? (
-                  <Button
-                    variant="ghost"
-                    size="bar"
-                    aria-label="Take tasks"
-                    className="text-foreground"
-                    onClick={showTake}>
-                    <Download className="size-[17px]" aria-hidden />
-                  </Button>
-                ) : null}
-              </span>
-              {autopilot}
+            <div className="flex h-[52px] shrink-0 items-center px-[8px]">
+              {showFilter}
+              {displayButton}
+              {canTake ? (
+                <Button
+                  variant="ghost"
+                  size="bar"
+                  aria-label="Take tasks"
+                  className="text-foreground"
+                  onClick={showTake}>
+                  <Download className="size-[17px]" aria-hidden />
+                </Button>
+              ) : null}
+              <span className="ml-auto flex min-w-0">{autopilot}</span>
             </div>
           ) : null}
           <div className="relative flex min-h-0 flex-1 flex-col">

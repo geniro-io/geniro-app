@@ -187,21 +187,22 @@ describe('carrying a card with a finger', () => {
     expect(onPlaceTask).not.toHaveBeenCalled();
   });
 
-  it('holds the board still under a carried card, and only then', () => {
+  it('holds the board and its columns still under a carried card, and only then', () => {
     const { root } = draw();
     const card = cardOf(root, 'a');
-    const scrolls = (): boolean =>
-      trackOf(root).classList.contains('overflow-x-auto') &&
-      [...root.querySelectorAll('[data-slot="phone-column-cards"]')].every(
-        (list) => list.classList.contains('overflow-y-auto'),
-      );
+    const scrolls = (): boolean[] => [
+      trackOf(root).classList.contains('overflow-x-auto'),
+      card
+        .closest('[data-slot="phone-column-cards"]')!
+        .classList.contains('overflow-y-auto'),
+    ];
 
     touch(card, 'touchstart', [150, 50]);
-    expect(scrolls()).toBe(true);
+    expect(scrolls()).toEqual([true, true]);
     hold();
-    expect(scrolls()).toBe(false);
+    expect(scrolls()).toEqual([false, false]);
     touch(card, 'touchend');
-    expect(scrolls()).toBe(true);
+    expect(scrolls()).toEqual([true, true]);
   });
 
   it.each([

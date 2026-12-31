@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import { HOLD_MS, SLOP_PX } from '../components/use-long-press';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { HOLD_MS, SLOP_PX } from '../components/use-long-press';
 
 /** Where a card would land: `before` null puts it last, or anywhere while the order is not by hand. */
 export interface DropTarget {
@@ -127,7 +127,6 @@ export function useTouchCardDrag({
           top: box.top - room.top,
           width: box.width,
         });
-        frame = requestAnimationFrame(pull);
       };
       const timer = setTimeout(lift, HOLD_MS);
 
@@ -143,6 +142,9 @@ export function useTouchCardDrag({
         event.preventDefault();
         if (ghost.current !== null) {
           ghost.current.style.translate = `${x - start.x}px ${y - start.y}px`;
+        }
+        if (frame === 0 && Math.hypot(x - start.x, y - start.y) > SLOP_PX) {
+          frame = requestAnimationFrame(pull);
         }
         const side = nearSide();
         leftSides ||= side === 0;

@@ -13,8 +13,12 @@ export const DIALOG_EXITS = [
     exit: 'Escape',
     leave: () => {
       act(() => {
-        document.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        (document.activeElement ?? document).dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            bubbles: true,
+            cancelable: true,
+          }),
         );
       });
     },

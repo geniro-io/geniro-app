@@ -874,6 +874,8 @@ describe('RunConfigPicker — leaving a new setup', () => {
       (selector) => {
         const onClose = open();
         typeInto(selector, 'Morning triage');
+        // Escape from inside the editor drops the editor alone, not the window.
+        document.querySelector<HTMLElement>(selector)!.blur();
 
         leave();
         expect(leaveAsked()).toBe(true);

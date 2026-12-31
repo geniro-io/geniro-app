@@ -75,6 +75,7 @@ function editor(): HTMLTextAreaElement {
 
 function type(el: HTMLTextAreaElement, value: string): void {
   act(() => {
+    el.focus();
     Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
       'value',

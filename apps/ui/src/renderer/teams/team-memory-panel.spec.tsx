@@ -223,6 +223,34 @@ describe('TeamMemoryPanel', () => {
     expect(document.querySelector('[data-slot="memory-form"]')).toBeNull();
   });
 
+  it.each(['input', 'textarea'])(
+    'asks before an Escape inside the new note’s %s drops what was typed',
+    async (tag) => {
+      const { apis } = fakeApis();
+      await render(apis);
+      await press(button(container, 'New note'));
+      const field = (): HTMLInputElement | HTMLTextAreaElement | null =>
+        document.querySelector(`[data-slot="memory-form"] ${tag}`);
+      await fill(field()!, 'Two reviewers per change');
+
+      await act(async () => {
+        field()!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await settle();
+
+      expect(document.body.textContent).toContain(
+        'Your edits to this note are lost.',
+      );
+      expect(field()?.value).toBe('Two reviewers per change');
+    },
+  );
+
   it('drops a half-written new note on Cancel without asking', async () => {
     const { apis, memories } = fakeApis();
     await render(apis);

@@ -232,6 +232,13 @@ const TWELVE: readonly Helper[] = [
 
 const slugOf = (name: string): string => name.toLowerCase();
 
+/** A row a called agent wrote in its own conversation. */
+const saidIn = (
+  callId: string | null,
+  memberId: string,
+  item: SeedItem,
+): SeedItem => ({ ...item, memberId, payload: { ...(item.payload as object), callId } });
+
 const statusWords = (names: readonly string[]): string =>
   names.length > 3
     ? `Started ${names.length} agents.`
@@ -349,18 +356,20 @@ function writeAgentsChat(
           callId: one.callId,
         },
       },
-      {
-        ...reply(`Reading what ${one.helper.name} needs to change.`),
-        memberId: one.memberId,
-      },
+      saidIn(
+        one.callId,
+        one.memberId,
+        reply(`Reading what ${one.helper.name} needs to change.`),
+      ),
     ]),
     ...(asked === undefined
       ? []
       : [
-          {
-            ...questionCardItem(`${runId}-question`, questions),
-            memberId: asked.memberId,
-          },
+          saidIn(
+            asked.callId,
+            asked.memberId,
+            questionCardItem(`${runId}-question`, questions),
+          ),
         ]),
     ...begun
       .filter(({ helper }) => helper.row.status !== 'running')
@@ -384,11 +393,16 @@ function writeAgentsChat(
               }),
         },
       })),
-    turnComplete(),
   ];
   const working = spec.helpers.some(
     ({ row }) => row.status === 'running' || row.status === 'pending',
   );
+  // Older than the run row, so a replay of this ended turn settles nothing
+  // while agents still work.
+  items.push({
+    ...turnComplete(),
+    ...(working ? { secondsAgo: spec.minutesAgo * 60 + 60 } : {}),
+  });
   writeChat(em, {
     id: spec.id,
     title: spec.title,

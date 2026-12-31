@@ -15,6 +15,13 @@ export function isTeamThread(
   return Boolean(run.teamId) && run.teamOrigin !== 'agent';
 }
 
+/** A saved team's run; a chat that started agents of its own stays a chat. */
+export function isSavedTeamThread(
+  run: Pick<RunDto, 'teamId' | 'teamOrigin'>,
+): boolean {
+  return Boolean(run.teamId) && !run.teamOrigin;
+}
+
 /** A saved agent's chat or a chat that became a team: its lead's approval can still change. */
 export function takesLeadApproval(
   run: Pick<RunDto, 'teamOrigin'> | null | undefined,

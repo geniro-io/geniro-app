@@ -900,6 +900,28 @@ export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
   };
 }
 
+/** What a start card asks, by who thought of it and how many it starts, to follow "wants to". */
+export function startAskWords({ asked, members }: ParsedRunStart): string {
+  const one = members.length === 1 ? members[0]!.member.name : null;
+  if (asked) {
+    return `start ${one ?? `${members.length} agents`}`;
+  }
+  return one === null
+    ? `split this between ${members.length} agents`
+    : `give part of this to ${one}`;
+}
+
+/** What a `run_team` card asks for, to follow "wants to". */
+export function runAskWords(input: unknown): string {
+  const proposal = readTeamProposal(input);
+  if (proposal?.mode === 'calls-pause') {
+    return 'keep calling agents';
+  }
+  return proposal?.mode === 'run-start'
+    ? startAskWords(proposal)
+    : 'change this chat’s agents';
+}
+
 /** What a `propose_team` card asks for, to follow "wants to". */
 export function teamAskWords(input: unknown): string {
   const proposal = readTeamProposal(input);

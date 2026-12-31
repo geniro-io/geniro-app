@@ -1059,7 +1059,7 @@ function CallStateMark({
 
 /** The second line every row of an ordinary chat's calls keeps, so a call that ends moves nothing. */
 export const CALL_ROW_LINE_CLASS =
-  'm-0 truncate pr-[12px] pb-[8px] text-[12px] leading-[16px] text-muted-foreground max-sm:text-[13px] max-sm:leading-[20px]';
+  'm-0 -mt-[6px] truncate pr-[12px] pb-[8px] text-[12px] leading-[16px] text-muted-foreground max-sm:text-[13px] max-sm:leading-[20px]';
 
 /** What the callee last said, before that what it runs on, and once it is over how it ended. */
 function CallRowLine({

@@ -13,11 +13,12 @@ import {
   GOAL_CHECK_CARD,
   PROPOSE_SCHEDULE,
   PROPOSE_TEAM,
+  RUN_TEAM,
   THREAD_QUESTION_CARD,
 } from '../chats/geniro-tool';
 import { settleQuestionDraft } from '../chats/question-draft';
 import { scheduleAskWords } from '../chats/schedule-proposal-payload';
-import { teamAskWords } from '../chats/team-proposal-payload';
+import { runAskWords, teamAskWords } from '../chats/team-proposal-payload';
 import { payloadString } from '../chats/transcript-payload';
 import {
   type AnswerRefusal,
@@ -124,6 +125,9 @@ export function askLineOf(request: OpenRequest): string {
   }
   if (tool === PROPOSE_TEAM) {
     return `Wants to ${teamAskWords(input)}`;
+  }
+  if (tool === RUN_TEAM) {
+    return `Wants to ${runAskWords(input)}`;
   }
   const call = readAgentCallRequest(tool, input);
   if (call !== null) {

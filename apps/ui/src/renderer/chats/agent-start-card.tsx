@@ -30,6 +30,7 @@ import {
   type ProposalOutcome,
   proposalScanText,
   type RunStartMember,
+  startAskWords,
 } from './team-proposal-payload';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import { useThreadFlag } from './thread-ui-memory';
@@ -45,15 +46,9 @@ const AGENTS_SHOWN = 4;
 const listed = (names: readonly string[]): string =>
   new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
 
-/** What the card asks, by who thought of it and how many it starts. */
-function startQuestion({ asked, members }: ParsedRunStart): string {
-  const one = members.length === 1 ? members[0]!.member.name : null;
-  if (asked) {
-    return `Start ${one ?? `${members.length} agents`}?`;
-  }
-  return one === null
-    ? `Split this between ${members.length} agents?`
-    : `Give part of this to ${one}?`;
+function startQuestion(start: ParsedRunStart): string {
+  const words = startAskWords(start);
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}?`;
 }
 
 /** How freely the agents work, in one line; null when they differ and each row says its own. */

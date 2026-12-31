@@ -15,8 +15,9 @@ import { targetInProject } from '../chats/target-options';
 import type { TargetTeam } from '../chats/target-select';
 import type { CodeAccountsClient } from '../code-accounts/use-code-accounts';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
-import { useOwnLiveValue } from '../components/live-value';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
+import { holdsWords } from '../components/overlay-closers';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Spinner } from '../components/ui/spinner';
@@ -114,6 +115,8 @@ export function RunTaskDialog({
   /** What was typed for a run that was refused, by card. */
   const refusedPrompts = useRef(new Map<string, string>());
   const [refused, setRefused] = useState(false);
+  const [keptPrompt, setKeptPrompt] = useState<string | null>(null);
+  const promptKept = useLiveValueFact(prompt, (text) => text === keptPrompt);
   const shownTaskId = open ? (task?.id ?? null) : null;
   const shownTaskIdRef = useRef(shownTaskId);
   shownTaskIdRef.current = shownTaskId;
@@ -123,7 +126,9 @@ export function RunTaskDialog({
   // any of them would still be sitting there for the next card.
   useEffect(() => {
     if (shownTaskId !== null) {
-      prompt.set(refusedPrompts.current.get(shownTaskId) ?? '');
+      const left = refusedPrompts.current.get(shownTaskId) ?? null;
+      prompt.set(left ?? '');
+      setKeptPrompt(left);
       setRefused(false);
     }
   }, [shownTaskId, prompt]);
@@ -181,12 +186,14 @@ export function RunTaskDialog({
     }
     const typed = prompt.get();
     refusedPrompts.current.delete(task.id);
+    setKeptPrompt(null);
     setRefused(false);
     if ((await onRun(typed.trim(), needsConfirm)) !== false) {
       return;
     }
     refusedPrompts.current.set(task.id, typed);
     if (shownTaskIdRef.current === task.id) {
+      setKeptPrompt(typed);
       setRefused(true);
       // The folder may be what refused it: the next press answers its present state.
       retry();
@@ -247,6 +254,7 @@ export function RunTaskDialog({
 
             <div
               data-slot="run-task-field"
+              {...holdsWords(true, { kept: promptKept })}
               className={cn(
                 FIELD_BOX_CLASS,
                 'flex shrink-0 flex-col rounded-card',

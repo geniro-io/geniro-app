@@ -653,7 +653,7 @@ export function ThreadReplyComposer({
           suggestion={suggestion}
           dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
           textareaProps={{
-            ...holdsWords(hasContent && !sending),
+            ...holdsWords(hasContent && !sending, { kept: true }),
             rows: 2,
             autoFocus: true,
             'aria-label': `Reply to ${title}`,

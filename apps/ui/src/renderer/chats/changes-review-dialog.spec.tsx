@@ -21,7 +21,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { createLiveValue } from '../components/live-value';
-import { overlaysHoldInput } from '../components/overlay-closers';
+import { overlaysTypedWords } from '../components/overlay-closers';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
@@ -2555,12 +2555,12 @@ describe('ChangesReviewDialog — leaving for another section', () => {
       )!,
       'src/a',
     );
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
 
     const field = document.createElement('textarea');
     document.querySelector('[data-slot="review-feed"]')!.append(field);
     field.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('lost');
   });
 });
 

@@ -28,6 +28,7 @@ import {
   READY,
   session,
 } from '../code-accounts/__tests__/fake-code-api';
+import { typedWordsIn, wordsHolderOf } from '../components/overlay-closers';
 import type * as RemoteSession from '../remote/remote-session';
 import { aTask } from './__tests__/fixtures';
 import { RunTaskDialog } from './run-task-dialog';
@@ -158,6 +159,16 @@ describe('RunTaskDialog after a refused run', () => {
     await show(null);
     await show(aTask());
     expect(prompt().value).toBe('The tests still fail');
+    const held = () => typedWordsIn([wordsHolderOf(prompt(), document.body)]);
+    expect(held()).toBe('kept');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(prompt(), 'The tests still fail on CI');
+      prompt().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(held()).toBe('lost');
   });
 });
 

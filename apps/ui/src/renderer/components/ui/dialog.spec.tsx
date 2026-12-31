@@ -11,7 +11,7 @@ import { shareCoveredStrip } from '../alert-strip';
 import {
   closeOverlays,
   holdsWords,
-  overlaysHoldInput,
+  overlaysTypedWords,
 } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
@@ -835,10 +835,10 @@ describe('Dialog — what a tab press would lose', () => {
   it('holds nothing until the user types into one of its fields', () => {
     renderForm();
 
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
     typeInto(field('Name'), 'Morning check');
 
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('lost');
   });
 
   it('holds words typed in a card that sends them only while that card has some', () => {
@@ -856,18 +856,43 @@ describe('Dialog — what a tab press would lose', () => {
       </div>
     );
     draw(card(true));
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
     typeInto(field('Answer'), 'my own words');
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('lost');
 
     draw(card(false));
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
 
     draw(card(true));
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('lost');
 
     draw(null);
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
+  });
+
+  it('says whether the words typed stay once it closes', () => {
+    const draw = (other: boolean): void =>
+      act(() => {
+        root.render(
+          <Dialog open onClose={() => {}} title="Needs you">
+            <div {...holdsWords(true, { kept: true })}>
+              <input aria-label="Answer" />
+            </div>
+            {other ? (
+              <div {...holdsWords(true)}>
+                <input aria-label="Note" />
+              </div>
+            ) : null}
+          </Dialog>,
+        );
+      });
+    draw(true);
+    typeInto(field('Answer'), 'my own words');
+    expect(overlaysTypedWords()).toBe('kept');
+    typeInto(field('Note'), 'not on a Friday');
+    expect(overlaysTypedWords()).toBe('partly-kept');
+    draw(false);
+    expect(overlaysTypedWords()).toBe('kept');
   });
 
   it('forgets what was typed once it closes', () => {
@@ -882,7 +907,7 @@ describe('Dialog — what a tab press would lose', () => {
       );
     });
 
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
   });
 });
 

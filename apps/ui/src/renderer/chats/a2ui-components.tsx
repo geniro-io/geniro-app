@@ -70,6 +70,7 @@ import {
   useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 import { Button, buttonVariants } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Chip } from '../components/ui/chip';
@@ -829,6 +830,7 @@ function TextFieldView({
       highlighted={highlighted}>
       {variant === 'longText' ? (
         <Textarea
+          {...holdsWords(text !== '', { kept: true })}
           value={text}
           placeholder={placeholder}
           disabled={render.inert}
@@ -836,6 +838,7 @@ function TextFieldView({
         />
       ) : (
         <Input
+          {...holdsWords(text !== '', { kept: variant !== 'obscured' })}
           type={
             variant === 'number'
               ? 'number'

@@ -3,15 +3,38 @@ import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from './components/confirm-dialog';
 import {
   closeOverlays,
-  overlaysHoldInput,
+  overlaysTypedWords,
+  type TypedWords,
   watchOverlays,
 } from './components/overlay-closers';
 import { DialogTakesBackContext } from './components/ui/dialog';
 import { focusOnNothing } from './components/ui/return-focus';
 
+const QUESTIONS = {
+  lost: {
+    title: 'Leave without saving?',
+    confirmVariant: 'destructive',
+    words:
+      'What you typed in the open window is not saved yet and will be lost.',
+  },
+  'partly-kept': {
+    title: 'Leave without saving?',
+    confirmVariant: 'destructive',
+    words:
+      'Some of what you typed is not saved yet and will be lost. The rest is kept.',
+  },
+  kept: {
+    title: 'Leave this window?',
+    confirmVariant: 'default',
+    words:
+      'What you typed is kept. You will find it when you open the window again.',
+  },
+} as const satisfies Record<NonNullable<TypedWords>, object>;
+
 /**
  * Leaving the open windows and pages for another place of the app: each closes
- * through its own way out, and text typed in one is asked about first.
+ * through its own way out, and text typed in one is asked about first, saying
+ * whether it stays.
  */
 export function useLeaveWindows<T>({
   onLeave,
@@ -27,7 +50,10 @@ export function useLeaveWindows<T>({
   noteFocus: () => void;
   question: React.JSX.Element;
 } {
-  const [pending, setPending] = useState<{ to: T } | null>(null);
+  const [pending, setPending] = useState<{
+    to: T;
+    words: NonNullable<TypedWords>;
+  } | null>(null);
   const focusBefore = useRef<Element | null>(null);
   const focusWindowOnKeep = useRef(false);
   useEffect(() => {
@@ -52,8 +78,11 @@ export function useLeaveWindows<T>({
       return;
     }
     return watchOverlays(() => {
-      if (!overlaysHoldInput()) {
+      const words = overlaysTypedWords();
+      if (words === null) {
         setPending(null);
+      } else if (words !== pending.words) {
+        setPending({ to: pending.to, words });
       }
     });
   }, [pending]);
@@ -61,12 +90,14 @@ export function useLeaveWindows<T>({
     closeOverlays();
     onLeave(to);
   };
+  const asked = QUESTIONS[pending?.words ?? 'lost'];
   return {
     leaveFor: (to) => {
-      if (overlaysHoldInput()) {
-        setPending({ to });
-      } else {
+      const words = overlaysTypedWords();
+      if (words === null) {
         leave(to);
+      } else {
+        setPending({ to, words });
       }
     },
     noteFocus: () => {
@@ -78,7 +109,8 @@ export function useLeaveWindows<T>({
       <DialogTakesBackContext.Provider value>
         <ConfirmDialog
           open={pending !== null}
-          title="Leave without saving?"
+          title={asked.title}
+          confirmVariant={asked.confirmVariant}
           confirmLabel="Leave"
           busyLabel="Leaving…"
           cancelLabel="Keep editing"
@@ -92,7 +124,7 @@ export function useLeaveWindows<T>({
               leave(pending.to);
             }
           }}>
-          What you typed in the open window is not saved yet and will be lost.
+          {asked.words}
         </ConfirmDialog>
       </DialogTakesBackContext.Provider>
     ),

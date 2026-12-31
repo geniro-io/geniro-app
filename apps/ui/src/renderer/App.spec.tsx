@@ -5632,7 +5632,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
     window.location.hash = '#/chats';
     await boot();
     const close = vi.fn();
-    const unregister = registerOverlayCloser(close, () => true);
+    const unregister = registerOverlayCloser(close, () => 'lost');
     onTestFinished(unregister);
 
     await act(async () => menuRow('teams').click());

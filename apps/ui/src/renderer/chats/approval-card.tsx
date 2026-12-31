@@ -1226,7 +1226,9 @@ function QuestionCard({
   const card = (
     <TranscriptCard
       data-slot="question-card"
-      {...holdsWords(pending && !responded && typedAnything)}
+      {...holdsWords(pending && !responded && typedAnything, {
+        kept: runId !== null && requestId !== null,
+      })}
       data-collapsed={collapsed}
       needsYou={pending}
       // A page never stands loose under a plain line: the two share one block.

@@ -31,6 +31,7 @@ import {
   useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { SegmentedControl } from '../components/ui/segmented-control';
@@ -1073,6 +1074,7 @@ function CloseGoalDialog({
           onSelect={setStatus}
         />
         <LiveTextarea
+          {...holdsWords(hasEvidence, { kept: true })}
           aria-label="Evidence"
           placeholder="What shows it — a test run, a link, a file, or why it was dropped"
           text={evidence}

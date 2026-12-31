@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typedWordsIn, wordsHolderOf } from '../components/overlay-closers';
 import { dropQueuedEdits, editorOf } from './queued-edits';
 import {
   QueuedStrip,
@@ -185,6 +186,26 @@ describe('QueuedStrip', () => {
 
     expect(onEdit).not.toHaveBeenCalled();
     expect(container!.textContent).toContain('keep me');
+  });
+
+  it('says the words typed over a queued message stay once its window closes', () => {
+    render(
+      <QueuedStrip
+        {...base}
+        messages={[message('a', 'run the tests')]}
+        steerUnavailableReason={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={noop}
+      />,
+    );
+    click(byLabel('Edit queued message 1'));
+    type(editor(1)!, 'run the tests again');
+
+    expect(typedWordsIn([wordsHolderOf(editor(1)!, document.body)])).toBe(
+      'kept',
+    );
   });
 
   it('keeps the editor open when a DIFFERENT row leaves the queue', () => {

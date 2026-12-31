@@ -452,9 +452,8 @@ describe('useSharedCapabilities', () => {
 describe('useCapabilitiesAt', () => {
   const onServer = async (state: MachinePlace['state']) => {
     let latest: CapabilitiesState | null = null;
-    const getCapabilities = vi.fn(
-      ({ location }: { location?: string } = {}) =>
-        Promise.resolve(caps(location === 'machine:dev' ? 'fail' : 'pass')),
+    const getCapabilities = vi.fn(({ location }: { location?: string } = {}) =>
+      Promise.resolve(caps(location === 'machine:dev' ? 'fail' : 'pass')),
     );
     const capabilitiesApi = api(getCapabilities);
     function Probe(): null {

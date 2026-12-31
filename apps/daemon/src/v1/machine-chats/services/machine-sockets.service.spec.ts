@@ -130,3 +130,58 @@ it('takes back the words an agent was writing when the machine went quiet, once'
   ]);
   sockets.stop();
 });
+
+it('has the whole copy of a machine’s chats before it answers, and asks nothing of one that does not', async () => {
+  const links = new MachineLinks();
+  const runs = new MachineRuns();
+  runs.add('first', 'dev');
+  runs.add('second', 'dev');
+  runs.add('elsewhere', 'other');
+  const asked: string[] = [];
+  let arrive: () => void = () => undefined;
+  const sockets = new MachineSocketsService(
+    links,
+    {} as MachineClient,
+    runs,
+    {} as AgentEventBus,
+    {
+      catchUp: (runId: string) => {
+        asked.push(runId);
+        return new Promise<void>((resolve) => {
+          arrive = resolve;
+        });
+      },
+    } as unknown as MachineCopiesService,
+    {} as MachineSync,
+    {} as HomeDoor,
+    {} as ProfileIdentityService,
+    {} as MachineOwnChats,
+  );
+
+  await sockets.catchUp('dev');
+  expect(asked).toEqual([]);
+
+  links.set({
+    machines: [
+      {
+        id: 'dev',
+        name: 'Dev server',
+        geniroId: 'g',
+        state: 'ready',
+        silentSince: null,
+        port: 48_200,
+        session: 'a-session-token-of-its-own',
+      },
+    ],
+  });
+  let isThere = false;
+  const caughtUp = sockets.catchUp('dev').then(() => {
+    isThere = true;
+  });
+  arrive();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(isThere).toBe(false);
+  arrive();
+  await caughtUp;
+  expect(asked).toEqual(['first', 'second']);
+});

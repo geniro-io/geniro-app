@@ -196,7 +196,7 @@ export class MachineSocketsService {
         }
       }
       const connection = ++connections;
-      void this.catchUpAll(link.id).then(() => {
+      void this.catchUp(link.id).then(() => {
         if (connection === connections) {
           this.copies.setHeard(link.id, true);
         }
@@ -285,7 +285,11 @@ export class MachineSocketsService {
     this.bus.publishRunStatus(event);
   }
 
-  private async catchUpAll(machineId: string): Promise<void> {
+  /** Brings every copy of the machine's chats to where they stand now; nothing where it does not answer. */
+  async catchUp(machineId: string): Promise<void> {
+    if (this.links.open(machineId) === null) {
+      return;
+    }
     const watchedFirst = this.runs
       .on(machineId)
       .toSorted(

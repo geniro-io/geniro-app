@@ -31,6 +31,7 @@ import {
   MachineCodeService,
   refusalAsHttp,
 } from '../services/machine-code.service';
+import { MachineSocketsService } from '../services/machine-sockets.service';
 
 /** The user's other machines a chat can be started on. */
 @Controller('v1/machines')
@@ -42,6 +43,7 @@ export class MachinesController {
     private readonly runs: MachineRuns,
     private readonly code: MachineCodeService,
     private readonly sync: MachineSync,
+    private readonly sockets: MachineSocketsService,
   ) {}
 
   @Get()
@@ -62,13 +64,16 @@ export class MachinesController {
     return this.links.places();
   }
 
-  /** Brings the two in step now, and answers once they are or cannot be. */
+  /** Brings the two in step now, their chats too, and answers once they are or cannot be. */
   @Post(':machineId/look')
   @UseGuards(DesktopOnlyGuard)
   @HttpCode(204)
   @ApiOperation({ operationId: 'lookAtMachine' })
-  look(@Param('machineId') machineId: string): Promise<void> {
-    return this.sync.again(machineId);
+  async look(@Param('machineId') machineId: string): Promise<void> {
+    await Promise.all([
+      this.sync.again(machineId),
+      this.sockets.catchUp(machineId),
+    ]);
   }
 
   /** Where the chat works, for its browser: the `localhost` it means is there. */

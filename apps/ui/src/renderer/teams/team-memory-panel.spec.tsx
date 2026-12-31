@@ -115,6 +115,14 @@ async function settle(ms = 0): Promise<void> {
   });
 }
 
+// The Back, then the step forward after which the window asks.
+async function platformBack(): Promise<void> {
+  await afterPopstate(() => history.back(), 'the platform back');
+  for (let turn = 0; turn < 20; turn++) {
+    await settle();
+  }
+}
+
 async function render(
   apis: DaemonApis,
   client: DaemonClient | null = null,
@@ -234,8 +242,7 @@ describe('TeamMemoryPanel', () => {
       'Two reviewers per change',
     );
 
-    await afterPopstate(() => history.back(), 'the platform back');
-    await settle();
+    await platformBack();
 
     expect(document.body.textContent).toContain(
       'Your edits to this note are lost.',
@@ -267,20 +274,61 @@ describe('TeamMemoryPanel', () => {
       document.body.textContent.includes('Your edits to this note are lost.');
     const pushState = vi.spyOn(history, 'pushState');
 
-    await afterPopstate(() => history.back(), 'the platform back');
-    await settle();
+    await platformBack();
     expect(asked()).toBe(true);
     expect(pushState).not.toHaveBeenCalled();
 
     await press(confirmInDialog('Cancel'));
     await settle();
-    await afterPopstate(() => history.back(), 'the second platform back');
-    await settle();
+    await platformBack();
 
     expect(asked()).toBe(true);
     expect(field()?.value).toBe('Two reviewers per change');
     pushState.mockRestore();
   });
+
+  it.each([
+    { raised: 'the platform’s Back', raise: platformBack },
+    {
+      raised: 'its ✕',
+      raise: () =>
+        press(
+          document.querySelector<HTMLButtonElement>(
+            '[data-slot="dialog-close"]',
+          )!,
+        ),
+    },
+  ])(
+    'takes a Back over its question, raised by $raised, as Keep editing',
+    async ({ raise }) => {
+      history.replaceState(null, '');
+      history.pushState(null, '');
+      const { apis } = fakeApis();
+      await act(async () => {
+        root.render(
+          <DialogTakesBackContext.Provider value>
+            <Harness apis={apis} client={null} />
+          </DialogTakesBackContext.Provider>,
+        );
+      });
+      await settle();
+      await press(button(container, 'New note'));
+      const field = (): HTMLTextAreaElement | null =>
+        document.querySelector<HTMLTextAreaElement>(
+          '[data-slot="memory-form"] textarea',
+        );
+      await fill(field()!, 'Two reviewers per change');
+      const asked = (): boolean =>
+        document.body.textContent.includes('Your edits to this note are lost.');
+
+      await raise();
+      expect(asked()).toBe(true);
+      await platformBack();
+
+      expect(asked()).toBe(false);
+      expect(field()?.value).toBe('Two reviewers per change');
+    },
+  );
 
   it('offers a second press with the named handles after a near-duplicate refusal', async () => {
     const { apis, memories } = fakeApis();

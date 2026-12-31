@@ -704,8 +704,8 @@ export function usePhoneBackEntry(
     overFrame?: boolean;
     /** A way back that steps over a frame's entries has begun; the page closes once it lands. */
     onLeaving?: () => void;
-    /** Asked as a platform Back would close the page; true keeps it open. */
-    keeps?: () => boolean;
+    /** Asked as a platform Back would close the page; true keeps it open, and so does a function, run once the page is on its entry again. */
+    keeps?: () => boolean | (() => void);
   } = {},
 ): () => void {
   const stacked = stackedOwners.join(' ');
@@ -961,16 +961,16 @@ export function usePhoneBackEntry(
         // A stacked page popped, and this page's own entry is current again.
         // When no open page held the entry popped, the back was meant for
         // this page: pop its own entry too.
-        if (
-          !poppedOpenPage &&
-          above !== null &&
-          !held.has(above) &&
-          keepsRef.current?.() !== true
-        ) {
-          leaveFocusedField();
-          pushedRef.current = false;
-          poppingRef.current = true;
-          goBack(1);
+        if (!poppedOpenPage && above !== null && !held.has(above)) {
+          const kept = keepsRef.current?.();
+          if (typeof kept === 'function') {
+            kept();
+          } else if (kept !== true) {
+            leaveFocusedField();
+            pushedRef.current = false;
+            poppingRef.current = true;
+            goBack(1);
+          }
         }
         return;
       }
@@ -999,7 +999,11 @@ export function usePhoneBackEntry(
         }
         return;
       }
-      if (landedUnder && keepsRef.current?.() === true) {
+      const kept = landedUnder ? keepsRef.current?.() : undefined;
+      if (kept !== undefined && kept !== false) {
+        if (typeof kept === 'function') {
+          afterNextPop(kept);
+        }
         history.forward();
         return;
       }

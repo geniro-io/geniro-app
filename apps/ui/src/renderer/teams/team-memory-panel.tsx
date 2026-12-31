@@ -86,7 +86,9 @@ export function TeamMemoryPanel({
       onClose={close}
       draft={{
         unsaved: editor.unsaved,
+        mayAsk: editor.unsaved,
         asking: editor.leaving,
+        stay: editor.stay,
         drop: editor.discard,
       }}
       title={current?.kind === 'edit' ? 'Edit note' : 'New note'}

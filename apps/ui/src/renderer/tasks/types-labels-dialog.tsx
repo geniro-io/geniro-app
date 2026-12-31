@@ -354,7 +354,10 @@ function OpenTypesLabelsDialog({
         closeHeld={closing}
         draft={{
           unsaved: () => refusedEdits().length > 0,
+          // Closing writes what is pending, and asks about what that write refuses.
+          mayAsk: () => drafts.current.size > 0,
           asking: closing || asking !== null,
+          stay: () => setAsking(null),
           drop: dropRefused,
         }}
         label="Task instructions"

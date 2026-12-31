@@ -204,9 +204,10 @@ export function swallowFollowingTap(near: DOMRect): () => void {
  * `DialogTakesBackContext` holds a browser history entry while open, so the
  * platform's Back closes the top one; the ✕, Escape and the
  * backdrop pop that entry rather than close beside it, so every way out runs
- * `onClose` exactly once. Where a platform Back would lose typed words it asks
- * first, unless `draft` or `asksOnClose` leaves that to `onClose`. A viewer's ✕
- * is 44px and sits inside the safe area.
+ * `onClose` exactly once; a `draft` whose `onClose` may ask keeps the entry.
+ * Where a platform Back would lose typed words it asks first, unless `draft` or
+ * `asksOnClose` leaves that to `onClose`. A viewer's ✕ is 44px and sits inside
+ * the safe area.
  *
  * In the desktop window it also keeps clear of the macOS window buttons
  * (`window-controls.ts`): a card stays below the title bar's band, and a
@@ -298,12 +299,17 @@ export function Dialog({
   /**
    * Edits the dialog keeps until its own Save, which `onClose` asks about
    * before it drops them. The phone's tab bar asks for itself while they are
-   * `unsaved`, then closes through `drop`. While the dialog's question is up
-   * (`asking`) the dialog holds no Back entry and Cancel gives it a new one: a
-   * Back may have raised the question, and the browser's own Back skips an
-   * entry pushed right after a Back.
+   * `unsaved`, then closes through `drop`. While `onClose` `mayAsk`, no way
+   * out takes the dialog's Back entry ahead of it, so the dialog still holds
+   * it under the question (`asking`) and a Back there is `stay`.
    */
-  draft?: { unsaved: () => boolean; asking: boolean; drop: () => void };
+  draft?: {
+    unsaved: () => boolean;
+    mayAsk: () => boolean;
+    asking: boolean;
+    stay: () => void;
+    drop: () => void;
+  };
   /** `onClose` itself asks before it drops typed words, so a platform Back adds no question. */
   asksOnClose?: boolean;
 }): React.JSX.Element | null {
@@ -318,25 +324,31 @@ export function Dialog({
   const sheet = narrow && phoneSheet;
   const scrimRef = React.useRef<HTMLDivElement | null>(null);
   const [leaving, setLeaving] = React.useState(false);
-  const holdsEntry =
-    open &&
-    dismissible &&
-    draft?.asking !== true &&
-    (isViewer || takesBack || sheet);
+  const holdsEntry = open && dismissible && (isViewer || takesBack || sheet);
   usePhoneBackHold(open && closeHeld);
   const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
+  const onCloseRef = React.useRef(closeIfFree);
+  onCloseRef.current = closeIfFree;
   const draftRef = React.useRef(draft);
   draftRef.current = draft;
   const typedRef = React.useRef(new Set<Element>());
   const [backAsked, setBackAsked] = React.useState<Loss | null>(null);
-  // A Back while the question is up is Keep editing.
-  const keepsOnBack = useLatestCallback((): boolean => {
+  // A Back while a question of the window's is up is Keep editing.
+  const keepsOnBack = useLatestCallback((): boolean | (() => void) => {
     if (backAsked !== null) {
       setBackAsked(null);
       return true;
     }
-    if (draftRef.current !== undefined || asksOnClose || closeHeld) {
+    if (asksOnClose || closeHeld) {
       return false;
+    }
+    const held = draftRef.current;
+    if (held !== undefined) {
+      if (held.asking) {
+        held.stay();
+        return true;
+      }
+      return held.mayAsk() && (() => onCloseRef.current());
     }
     const loss = lossOf(typedWordsIn(typedRef.current));
     setBackAsked(loss);
@@ -348,11 +360,19 @@ export function Dialog({
     closeIfFree,
     {
       overFrame: true,
-      passWhenClosed: !isViewer,
+      // A draft may close by itself on the entry it kept, which a later Back then steps over.
+      passWhenClosed: !isViewer || draft !== undefined,
       onLeaving: () => setLeaving(true),
       keeps: keepsOnBack,
     },
   );
+  const dismiss = useLatestCallback((): void => {
+    if (draftRef.current?.mayAsk() === true) {
+      onCloseRef.current();
+    } else {
+      close();
+    }
+  }, []);
   React.useEffect(() => {
     if (!open) {
       setLeaving(false);
@@ -370,10 +390,8 @@ export function Dialog({
   const limitedByTabBar = dismissible && tabBarShown && !coversTabBar;
   // The Escape layer must not re-register on a render: that would move an OUTER
   // dialog back to the top of the stack, over the dialog the user opened last.
-  // `close` is stable and reads the latest `onClose` itself; the rest goes
+  // `dismiss` is stable and reads the latest `onClose` itself; the rest goes
   // through refs.
-  const onCloseRef = React.useRef(closeIfFree);
-  onCloseRef.current = closeIfFree;
   const dismissibleRef = React.useRef(dismissible && !closeHeld);
   dismissibleRef.current = dismissible && !closeHeld;
   const initialFocusRef = React.useRef(initialFocus);
@@ -388,12 +406,12 @@ export function Dialog({
     return pushEscapeLayer({
       close: () => {
         if (dismissibleRef.current) {
-          close();
+          dismiss();
         }
       },
       surface: () => cardRef.current,
     });
-  }, [open, close]);
+  }, [open, dismiss]);
 
   React.useEffect(() => {
     if (!open || !dismissible) {
@@ -459,14 +477,14 @@ export function Dialog({
 
   const backdropPress = useBackdropPress(
     cardRef,
-    dismissible && !closeHeld ? close : undefined,
+    dismissible && !closeHeld ? dismiss : undefined,
   );
 
   useSheetDrag({
     panel: cardRef,
     scrim: scrimRef,
     enabled: open && sheet && dismissible && !closeHeld,
-    onDismiss: close,
+    onDismiss: dismiss,
   });
 
   const trapCardTab = (event: React.KeyboardEvent): void => {
@@ -508,7 +526,7 @@ export function Dialog({
                   event.currentTarget.getBoundingClientRect(),
                 );
               }
-              close();
+              dismiss();
             }
       }>
       {phonePage || windowPage ? (
@@ -719,7 +737,7 @@ export function Dialog({
             <DialogTakesBackContext.Provider
               value={isViewer || takesBack || sheet}>
               <ViewerCloseContext.Provider
-                value={isViewer && dismissible ? close : null}>
+                value={isViewer && dismissible ? dismiss : null}>
                 {children}
               </ViewerCloseContext.Provider>
             </DialogTakesBackContext.Provider>

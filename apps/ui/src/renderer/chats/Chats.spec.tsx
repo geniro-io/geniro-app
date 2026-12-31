@@ -40970,7 +40970,9 @@ describe('Chats — a chat on a server of the user’s own', () => {
       expect(
         new Set(
           api.copyChatFile.mock.calls.map(
-            ([asked]) => asked.copyChatFileDto.once,
+            ([asked]) =>
+              (asked as { copyChatFileDto: { once?: string } }).copyChatFileDto
+                .once,
           ),
         ),
       ).toEqual(new Set([sent.sendMessageDto.clientMessageId]));

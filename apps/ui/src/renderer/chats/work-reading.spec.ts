@@ -117,8 +117,14 @@ describe('workReadingOf', () => {
   });
 
   it('never says a waiting chat is at work, and shows no clock while it waits on the user', () => {
-    const asks = read(live(RUNNING, { run: { awaiting: 'question' } }));
-    expect(asks).toMatchObject({ status: 'needs-input', clock: null });
+    const asks = read(
+      live(RUNNING, { said: 'One thing first', run: { awaiting: 'question' } }),
+    );
+    expect(asks).toMatchObject({
+      status: 'needs-input',
+      clock: null,
+      line: null,
+    });
     expect(needsTheUser(asks)).toBe(true);
   });
 

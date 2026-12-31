@@ -270,7 +270,7 @@ export function WorkRow({
 }: {
   /** One line at every width: nothing wraps under the title on a phone. */
   oneLine?: boolean;
-  /** The leading face stands on the title's line however many lines follow it. */
+  /** The leading face and the state stand on the title's line however many lines follow it. */
   topped?: boolean;
   leading?: React.ReactNode;
   title: React.ReactNode;
@@ -320,7 +320,11 @@ export function WorkRow({
           {leading}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-[2px] roomy:gap-[5px]">
+      <span
+        className={cn(
+          'flex min-w-0 flex-1 flex-col gap-[2px]',
+          !topped && 'roomy:gap-[5px]',
+        )}>
         <RowText className="text-foreground">{title}</RowText>
         {detail === undefined || detail === null ? null : (
           <RowText className="text-[12px] text-muted-foreground">
@@ -396,7 +400,7 @@ export function WorkRow({
         data-slot="work-row-state"
         className={cn(
           'flex h-[1lh] shrink-0 items-center compact:order-1',
-          !oneLine && 'self-start',
+          (topped || !oneLine) && 'self-start',
           figuresUnderState && 'roomy:col-start-2 roomy:row-start-1',
         )}>
         {state}

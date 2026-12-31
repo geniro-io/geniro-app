@@ -81,7 +81,8 @@ function useAskedStarts(
   left: readonly AskedStart[];
   leaving: ReadonlySet<string>;
   error: string | null;
-  dontStart: (workId: string) => void;
+  /** Null where no daemon stands behind the card. */
+  dontStart: ((workId: string) => void) | null;
 } {
   const store = useContext(StartGroupsContext);
   const { group } = useStartGroup(groupId);
@@ -98,13 +99,10 @@ function useAskedStarts(
           ),
         );
   const dontStart = (workId: string): void => {
-    if (store === null) {
-      return;
-    }
     setError(null);
     setLeaving((held) => new Set([...held, workId]));
     void store
-      .decline(groupId, workId)
+      ?.decline(groupId, workId)
       .catch((err: unknown) =>
         setError(
           daemonErrorCode(err) === 'START_ANSWERED'
@@ -122,7 +120,7 @@ function useAskedStarts(
     left: left.length === 0 ? works : left,
     leaving,
     error,
-    dontStart,
+    dontStart: store === null ? null : dontStart,
   };
 }
 
@@ -222,7 +220,7 @@ export function ThreadStartsCard({
                 open={rows.isOpen(`chat:${work.workId}`)}
                 onToggle={() => rows.toggle(`chat:${work.workId}`)}
                 aside={
-                  open && !sending && works.length > 1 ? (
+                  open && !sending && works.length > 1 && dontStart !== null ? (
                     <DontStart
                       title={work.title}
                       busy={leaving.has(work.workId)}

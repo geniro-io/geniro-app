@@ -311,7 +311,7 @@ export function useDockSelection(
   }
   const shownId = requests[index]?.id;
   useEffect(() => {
-    lastIndex.current = index;
+    lastIndex.current = index === -1 ? null : index;
     if (shownId !== undefined && shownId !== chosen) {
       setChosen(shownId);
     }

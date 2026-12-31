@@ -239,16 +239,20 @@ export function workReadingOf(
     };
   }
   const reported = claimed !== undefined && claimed.done.failed !== true;
+  // What it asks stands under the row, so its words would only push it down.
+  const asks = (card.run.awaiting ?? null) !== null;
   return {
     ...base,
     state: 'live',
     attention: null,
     line: reported
       ? preview(claimed.done.summary)
-      : (agentRowSays(
-          { line: null, title: preview(card.said) ?? where },
-          standing,
-        ) ?? where),
+      : asks
+        ? null
+        : (agentRowSays(
+            { line: null, title: preview(card.said) ?? where },
+            standing,
+          ) ?? where),
     ended: reported,
   };
 }

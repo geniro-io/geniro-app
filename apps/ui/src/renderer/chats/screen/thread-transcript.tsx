@@ -480,84 +480,86 @@ export function ThreadTranscript({
             {firstScreen}
             <div ref={transcriptEndRef} />
           </div>
-        </StartedWorksScope>
 
-        {/* Between the scroller and the composer, and drawn OVER
+          {/* Between the scroller and the composer, and drawn OVER
                   the transcript from a zero-height row — see
                   `jump-to-latest.tsx` for why it cannot take part in the
                   column's sizing. */}
-        {/* Offered whenever the newest message is not what is on
+          {/* Offered whenever the newest message is not what is on
                     screen, which is TWO states rather than one. `aboveTail` is
                     the scroll position; `awayFromTail` is a window fetched
                     around a search hit, whose own bottom is somewhere in the
                     middle of the conversation — there the button is the only way
                     back, and it has to FETCH rather than scroll. */}
-        <div
-          ref={transcriptFloatsRef}
-          data-slot="transcript-floats"
-          style={FLOAT_COLUMN_GUTTER}
-          className="pointer-events-none relative z-10 h-0 has-[~[data-slot=pinned-request]>[data-answering]]:hidden">
-          <JumpToLatest
-            endRef={transcriptEndRef}
-            visible={(aboveTail || awayFromTail) && !latestCoversLanding}
-            count={arrivedBelowCount}
-            catchUp={shownCatchUp}
-            onRetry={retryCatchUp}
-            onJump={awayFromTail ? backToTail : jumpToLatest}
-          />
-        </div>
-
-        <div
-          data-slot="composer-lines"
-          style={DOCK_COLUMN_GUTTER}
-          className={cn(
-            'flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-request-open]]:[&_[data-slot=composer-shelf]:not(:has([data-slot=running-monitors]))]:hidden',
-            PANELS_NO_ROOM_CLASS,
-          )}>
-          {activeRun !== null && activeDecision !== null && decisionShown ? (
-            <EpicThreadAsk
-              runId={activeRun.id}
-              flag={activeRun.flag}
-              fallback={
-                <DecisionStrip
-                  needsYou={activeDecision.text}
-                  still={activeStill}
-                  onDismiss={
-                    onDismissDecision === undefined
-                      ? undefined
-                      : () =>
-                          onDismissDecision(
-                            activeRun.id,
-                            activeDecision.finishKey,
-                          )
-                  }
-                />
-              }
+          <div
+            ref={transcriptFloatsRef}
+            data-slot="transcript-floats"
+            style={FLOAT_COLUMN_GUTTER}
+            className="pointer-events-none relative z-10 h-0 has-[~[data-slot=pinned-request]>[data-answering]]:hidden">
+            <JumpToLatest
+              endRef={transcriptEndRef}
+              visible={(aboveTail || awayFromTail) && !latestCoversLanding}
+              count={arrivedBelowCount}
+              catchUp={shownCatchUp}
+              onRetry={retryCatchUp}
+              onJump={awayFromTail ? backToTail : jumpToLatest}
             />
-          ) : null}
-          <WaitingMessagesStrip
-            messages={waitingMessages.messages}
-            onDeliver={waitingMessages.deliver}
-            onRemove={waitingMessages.remove}
-          />
-          {managerChat ? null : pluginStrip}
-          {composerLine}
-          {composerShelf}
-          {managerChat ? pluginStrip : null}
-          {activeRun && !compactComposer && !streaming && !activeRun.teamId ? (
-            <PromptCacheNotice
-              expiresAt={activeRun.promptCacheExpiresAt}
-              ttlMs={activeRun.promptCacheTtlMs}
-              ttlReason={activeRun.promptCacheTtlReason}
-              contextTokens={activeRun.contextTokens}
-            />
-          ) : null}
-          {composerAlert === null ? null : (
-            <div data-slot="composer-alert">{composerAlert}</div>
-          )}
-        </div>
+          </div>
 
-        {/* OUTSIDE the scroller, not `sticky` inside it: a sticky row
+          <div
+            data-slot="composer-lines"
+            style={DOCK_COLUMN_GUTTER}
+            className={cn(
+              'flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-request-open]]:[&_[data-slot=composer-shelf]:not(:has([data-slot=running-monitors]))]:hidden',
+              PANELS_NO_ROOM_CLASS,
+            )}>
+            {activeRun !== null && activeDecision !== null && decisionShown ? (
+              <EpicThreadAsk
+                runId={activeRun.id}
+                flag={activeRun.flag}
+                fallback={
+                  <DecisionStrip
+                    needsYou={activeDecision.text}
+                    still={activeStill}
+                    onDismiss={
+                      onDismissDecision === undefined
+                        ? undefined
+                        : () =>
+                            onDismissDecision(
+                              activeRun.id,
+                              activeDecision.finishKey,
+                            )
+                    }
+                  />
+                }
+              />
+            ) : null}
+            <WaitingMessagesStrip
+              messages={waitingMessages.messages}
+              onDeliver={waitingMessages.deliver}
+              onRemove={waitingMessages.remove}
+            />
+            {managerChat ? null : pluginStrip}
+            {composerLine}
+            {composerShelf}
+            {managerChat ? pluginStrip : null}
+            {activeRun &&
+            !compactComposer &&
+            !streaming &&
+            !activeRun.teamId ? (
+              <PromptCacheNotice
+                expiresAt={activeRun.promptCacheExpiresAt}
+                ttlMs={activeRun.promptCacheTtlMs}
+                ttlReason={activeRun.promptCacheTtlReason}
+                contextTokens={activeRun.contextTokens}
+              />
+            ) : null}
+            {composerAlert === null ? null : (
+              <div data-slot="composer-alert">{composerAlert}</div>
+            )}
+          </div>
+
+          {/* OUTSIDE the scroller, not `sticky` inside it: a sticky row
                   still belongs to the scrolled content, so it can be scrolled
                   past and it overlaps the messages it floats above. Here the
                   card is a sibling of the transcript and the composer, which
@@ -567,27 +569,28 @@ export function ThreadTranscript({
                   It sits ABOVE the composer because that is where the answer
                   gets typed — the question and the reply belong on the same
                   edge of the screen. */}
-        {docked ? (
-          <ComposerPicturesContext.Provider
-            value={attachments.attachments.length}>
-            <AnsweringContext.Provider value={answeringInDock}>
-              <PinnedRequests
-                key={activeRunId ?? undefined}
-                requests={own}
-                others={others}
-                renderCard={(card) =>
-                  card.kind === 'sign-ins'
-                    ? renderSignInsCard(card.rows)
-                    : renderRequestDockCard(card)
-                }
-                askerOf={dockAskerOf}
-                reveal={dockReveal}
-                onRevealed={dockRevealed}
-                onLeave={dockLeft}
-              />
-            </AnsweringContext.Provider>
-          </ComposerPicturesContext.Provider>
-        ) : null}
+          {docked ? (
+            <ComposerPicturesContext.Provider
+              value={attachments.attachments.length}>
+              <AnsweringContext.Provider value={answeringInDock}>
+                <PinnedRequests
+                  key={activeRunId ?? undefined}
+                  requests={own}
+                  others={others}
+                  renderCard={(card) =>
+                    card.kind === 'sign-ins'
+                      ? renderSignInsCard(card.rows)
+                      : renderRequestDockCard(card)
+                  }
+                  askerOf={dockAskerOf}
+                  reveal={dockReveal}
+                  onRevealed={dockRevealed}
+                  onLeave={dockLeft}
+                />
+              </AnsweringContext.Provider>
+            </ComposerPicturesContext.Provider>
+          ) : null}
+        </StartedWorksScope>
       </SettingsNoticesScope>
     </TranscriptContexts>
   );

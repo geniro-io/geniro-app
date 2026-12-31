@@ -166,6 +166,15 @@ describe('PinnedRequests over the requests of other chats', () => {
     ).toBe('half');
   });
 
+  it('shows the first card of a part that stood empty until then', () => {
+    const { el, redraw } = draw(<Dock own={[]} others={[]} />);
+    redraw(<Dock own={[]} others={[asked('a')]} />);
+    redraw(<Dock own={[OWN]} others={[asked('a')]} />);
+    expect(openCard(el)).toBe('own');
+    press(el, 'button[data-part="others"]:not([hidden])');
+    expect(openCard(el)).toBe('a');
+  });
+
   it('folds back on Escape with the keyboard on its line, never on the page', () => {
     const { el } = draw(<Dock own={[]} others={[asked('a')]} />);
     press(el, 'button[data-part="others"]:not([hidden])');

@@ -187,7 +187,7 @@ export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
         )
       : [];
     const range = { fromSeq, toSeq: Math.max(fromSeq, toSeq) };
-    const checker = this.config.checkChoice();
+    const checker = this.config.checkPlace(null, null)?.choice ?? null;
     const estimate = await this.estimates.estimate(
       run,
       range,
@@ -303,6 +303,7 @@ export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
     const source = run ?? {
       id: segment.runId,
       agentKind: null,
+      cwd: null,
       configDir: null,
       model: null,
       effort: null,
@@ -310,7 +311,7 @@ export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
       modelParameters: null,
     };
     const range = { fromSeq: segment.fromSeq, toSeq: segment.toSeq };
-    const checker = this.config.checkChoice();
+    const checker = this.config.checkPlace(null, null)?.choice ?? null;
     return {
       id: segment.id,
       runId: segment.runId,

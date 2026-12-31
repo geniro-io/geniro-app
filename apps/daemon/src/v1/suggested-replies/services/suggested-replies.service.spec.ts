@@ -34,13 +34,13 @@ import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ApprovalRegistry } from '../../agents/services/approval-registry';
-import type { ChatMetricsService } from '../../agents/services/chat-metrics.service';
 import type { ConfigDirPinService } from '../../agents/services/config-dir-pin.service';
 import type { EffortsService } from '../../agents/services/efforts.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ModelVocabularyStore } from '../../agents/services/model-vocabulary.store';
 import type { ModelsService } from '../../agents/services/models.service';
 import { ThreadExcerptService } from '../../agents/services/thread-excerpt.service';
+import { backgroundServices } from '../../background-jobs/__tests__/background-services';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -72,6 +72,7 @@ vi.mock('../../agents/utils/executable-on-path', async (importOriginal) => ({
 const installed = vi.hoisted(() => new Set<string>());
 
 const OWN = 'this-profile';
+const RESETS = new Date(Date.now() + 3 * 24 * 60 * 60_000).toISOString();
 const HAIKU: SuggestedRepliesConfig = {
   enabled: true,
   writer: 'chosen',
@@ -120,6 +121,7 @@ describe('suggested replies (in-memory sqlite)', () => {
   let reply: () => Promise<AgentPlainAnswer>;
   let models: { id: string; label: string; resolvedModel?: string }[] | null;
   let planUse: number | null;
+  let background: ReturnType<typeof backgroundServices>;
   let awaiting: RunAwaiting | null;
   let team: { rootsWorking: number; held: boolean };
   let pin: string | null;
@@ -178,6 +180,13 @@ describe('suggested replies (in-memory sqlite)', () => {
     bus = new AgentEventBus();
     bus.allSideSpends().subscribe((spend) => spends.push(spend));
     signIns = new AccountSignIns();
+    background = backgroundServices({
+      signIns,
+      planWindow: (configDir) =>
+        planUse === null || configDir === '/p/spare'
+          ? null
+          : { label: 'Current week', percent: planUse, resetsAt: RESETS },
+    });
     config = new SuggestedRepliesConfigService();
     const adapterOf = (agent: AgentKind) => ({
       getConfig: () => ({
@@ -222,6 +231,9 @@ describe('suggested replies (in-memory sqlite)', () => {
       } as unknown as ConfigDirPinService,
       items,
       nodes,
+      background.accounts,
+      background.standIns,
+      background.registry,
     );
     writers.onModuleInit();
     replies = new SuggestedRepliesService(
@@ -241,7 +253,7 @@ describe('suggested replies (in-memory sqlite)', () => {
       writers,
       excerpts,
       adapters,
-      { knownPlanUse: () => planUse } as unknown as ChatMetricsService,
+      background.accounts,
       days,
       new UsageEventDao(em),
       bus,
@@ -476,6 +488,7 @@ describe('suggested replies (in-memory sqlite)', () => {
     );
     await expect(replies.figures()).resolves.toEqual({
       days: 30,
+      written: 1,
       shown: 1,
       used: 1,
       sentAsIs: 1,
@@ -568,7 +581,7 @@ describe('suggested replies (in-memory sqlite)', () => {
       expect(asked).toHaveLength(miss);
       vi.setSystemTime(Date.now() + 5 * 60_000);
     }
-    expect(writers.status()).toEqual({
+    expect(writers.status()).toMatchObject({
       state: 'not_answering',
       needsUser: true,
       agent: 'claude',
@@ -625,6 +638,88 @@ describe('suggested replies (in-memory sqlite)', () => {
       }
       expect(asked).toHaveLength(4);
       expect(writers.status()).toMatchObject({ state: 'ready' });
+    },
+  );
+
+  it('says which limit holds the one model of every chat, by the CLI’s own words too, and asks on the account put in its place', async () => {
+    reply = async () => ({
+      text: null,
+      usage: null,
+      failure: 'limited',
+      said: "You've hit your weekly limit · resets Jan 3, 2099 at 3pm (Asia/Tbilisi)",
+    });
+    await reason();
+    const account = { agentKind: AgentKind.Claude, configDir: '/p/work' };
+    expect(writers.status().hold).toMatchObject({
+      account,
+      cause: 'limit',
+      window: 'weekly',
+      resetsAt: '2099-01-03T11:00:00.000Z',
+    });
+    await said('user', 'Yes');
+    await said('assistant', 'Tests are green');
+    await expect(reason()).resolves.toBe('near_limit');
+    expect(asked).toHaveLength(1);
+
+    reply = async () => answer('merge it | 62');
+    await background.registry.run({
+      jobIds: [],
+      choice: {
+        agentKind: AgentKind.Claude,
+        model: 'sonnet',
+        effort: null,
+        contextWindow: null,
+        modelParameters: {},
+        configDir: '/p/spare',
+      },
+      later: { account, on: true },
+    });
+    await expect(reason()).resolves.toBeNull();
+    expect(asked.at(-1)).toMatchObject({
+      model: 'haiku',
+      configDir: '/p/spare',
+    });
+    expect(writers.status()).toMatchObject({
+      hold: null,
+      standIn: { choice: { configDir: '/p/spare' } },
+    });
+
+    signIns.lapsedOn(AgentKind.Claude, '/p/spare');
+    expect(writers.status()).toMatchObject({
+      state: 'signed_out',
+      standIn: { choice: { configDir: '/p/spare' } },
+    });
+    await expect(background.registry.list({ limit: 5 })).resolves.toMatchObject(
+      {
+        holds: [
+          {
+            hold: { account: { configDir: '/p/spare' }, cause: 'signed_out' },
+            suggestedReplies: true,
+            standsIn: true,
+          },
+        ],
+      },
+    );
+  });
+
+  it.each(['thread', 'light'] as const)(
+    'never sends a chat to the account put in place of its own: %s',
+    async (writer) => {
+      config.set({ enabled: true, writer, chosen: null });
+      await background.standIns.set({
+        account: { agentKind: AgentKind.Claude, configDir: '/p/own' },
+        choice: {
+          agentKind: AgentKind.Claude,
+          model: null,
+          effort: null,
+          contextWindow: null,
+          modelParameters: {},
+          configDir: '/p/spare',
+        },
+        until: RESETS,
+      });
+      await replies.suggest('run-1');
+      expect(asked).toEqual([expect.objectContaining({ configDir: '/p/own' })]);
     },
   );
 

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
 import { AgentsModule } from '../agents/agents.module';
+import { BackgroundJobsModule } from '../background-jobs/background-jobs.module';
 import { UsageEventDao } from '../stats/dao/usage-event.dao';
 import { TeamsModule } from '../teams/teams.module';
 import { SuggestedRepliesController } from './controllers/suggested-replies.controller';
@@ -20,7 +21,7 @@ import { SuggestedReplyWriterService } from './services/suggested-reply-writer.s
  * here, which `StatsModule` does not export.
  */
 @Module({
-  imports: [AgentsModule, TeamsModule],
+  imports: [AgentsModule, BackgroundJobsModule, TeamsModule],
   controllers: [
     ThreadSuggestedReplyController,
     SuggestedRepliesController,

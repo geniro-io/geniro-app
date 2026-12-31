@@ -64,6 +64,7 @@ export function ShellTop({
     setActivityPage,
     appProcesses,
     agentSlots,
+    capabilities,
   } = shellData;
   const { practice, openManager, offerOpen, answerOffer } = practiceParts;
   const { countWorking } = daemonParts;
@@ -73,6 +74,7 @@ export function ShellTop({
     openThreadFromTitleBar,
     backgroundJobs,
     backgroundHistory,
+    backgroundLogin,
     openLessonsReview,
     menu,
   } = shellActions;
@@ -161,6 +163,13 @@ export function ShellTop({
                 history={backgroundHistory}
                 processes={appProcesses}
                 slots={agentSlots}
+                background={{
+                  jobsApi: apis.backgroundJobs,
+                  agentsApi: apis.agents,
+                  capabilities: capabilities.capabilities,
+                  capabilitiesLoading: capabilities.loading,
+                  login: backgroundLogin,
+                }}
                 onOpenThread={(runId) =>
                   leaveFor(() =>
                     runId === inbox.view.get().manager?.run.id

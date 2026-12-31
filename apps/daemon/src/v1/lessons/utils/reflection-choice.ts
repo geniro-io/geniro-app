@@ -1,21 +1,16 @@
 import { readModelParameters } from '../../agents/utils/model-parameters';
+import type { BackgroundModelChoice } from '../../background-jobs/background-jobs.types';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import type { LessonModelChoice, ReflectLessons } from '../lessons.types';
 
 /** What a reflection or a check on one thread runs as. */
-export interface ReflectionChoice {
-  agentKind: AgentKind;
-  model: string | null;
-  effort: string | null;
-  configDir: string | null;
-  contextWindow: string | null;
-  modelParameters: Record<string, string>;
-}
+export type ReflectionChoice = BackgroundModelChoice;
 
 export type ReflectionSource = Pick<
   Run,
   | 'agentKind'
+  | 'cwd'
   | 'configDir'
   | 'model'
   | 'effort'

@@ -117,6 +117,21 @@ export class LessonSegmentDao extends BaseDao<LessonSegment> {
     );
   }
 
+  /** Write these fields only while the stretch still stands as it was read; false once it moved on. */
+  async updateWhile(
+    id: string,
+    stands: Pick<LessonSegment, 'status' | 'checkRunId'>,
+    fields: Partial<LessonSegment>,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    return (
+      (await this.getRepo(txEm).nativeUpdate(
+        { id, status: stands.status, checkRunId: stands.checkRunId },
+        { ...fields, updatedAt: new Date() },
+      )) > 0
+    );
+  }
+
   /** Drop every segment of the runs a teardown deletes. */
   async deleteOfRuns(
     runIds: readonly string[],

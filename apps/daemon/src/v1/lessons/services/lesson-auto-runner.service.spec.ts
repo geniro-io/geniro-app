@@ -2,6 +2,10 @@ import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunDao } from '../../agents/dao/run.dao';
+import {
+  backgroundServices,
+  noPins,
+} from '../../background-jobs/__tests__/background-services';
 import type { RunStatus } from '../../runs/runs.types';
 import type { LessonSegmentDao } from '../dao/lesson-segment.dao';
 import type { LessonSegment } from '../entity/lesson-segment.entity';
@@ -30,6 +34,7 @@ type SegmentSeed = {
   reflectionRunId?: string | null;
   checkRunId?: string | null;
   attempts?: number;
+  waitsFor?: string;
 };
 
 function segmentOf(seed: SegmentSeed): LessonSegment {
@@ -45,6 +50,8 @@ function segmentOf(seed: SegmentSeed): LessonSegment {
     attempts: seed.attempts ?? 0,
     skipReason: null,
     failReason: null,
+    waitsFor: seed.waitsFor ?? null,
+    runsOn: null,
   } as LessonSegment;
 }
 
@@ -63,6 +70,7 @@ function setUp(options: {
   const started: { runId: string; closer: LessonSegmentCloser }[] = [];
   const reflectionAbandoned: string[] = [];
   const checkAbandoned: string[] = [];
+  const resumed: string[] = [];
   const published: (string | null)[] = [];
 
   const segments = {
@@ -108,11 +116,15 @@ function setUp(options: {
       rows.get(segment.id)!.status = 'failed';
     },
     releaseDeleted: async () => undefined,
+    resume: async (segment: LessonSegment) => {
+      resumed.push(segment.id);
+    },
   } as unknown as LessonCheckService;
   const events = new LessonsEventBus();
   events.allChanges().subscribe(({ runId }) => published.push(runId));
 
-  const config = new LessonsConfigService();
+  const { accounts, standIns } = backgroundServices();
+  const config = new LessonsConfigService(standIns, noPins);
   if (options.unconfigured !== true) {
     config.set(DEFAULT_LESSONS_CONFIG);
   }
@@ -124,6 +136,7 @@ function setUp(options: {
     checks,
     events,
     config,
+    accounts,
   );
   return {
     runner,
@@ -132,6 +145,7 @@ function setUp(options: {
     started,
     reflectionAbandoned,
     checkAbandoned,
+    resumed,
     published,
     async look() {
       runner.kick();
@@ -265,6 +279,40 @@ describe('LessonAutoRunner', () => {
 
     expect(checkAbandoned).toEqual(['stale']);
     expect(reflectionAbandoned).toEqual([]);
+  });
+
+  it('starts a check that waited for its account once the reset has passed, and holds up no other stretch before that', async () => {
+    const waiting = (leaseUntil: Date) => ({
+      id: 'c',
+      status: 'checking' as const,
+      leaseUntil,
+      waitsFor: JSON.stringify({
+        hold: {
+          account: { agentKind: 'codex', configDir: null },
+          cause: 'limit',
+          window: 'weekly',
+          usedPercent: 100,
+          resetsAt: leaseUntil.toISOString(),
+        },
+        model: null,
+      }),
+    });
+    const before = setUp({
+      segments: [
+        waiting(new Date(NOW.getTime() + 60_000)),
+        { id: 'q', runId: 'run-q' },
+      ],
+    });
+    await before.look();
+    expect(before.resumed).toEqual([]);
+    expect(before.started.map(({ runId }) => runId)).toEqual(['run-q']);
+
+    const after = setUp({
+      segments: [waiting(new Date(NOW.getTime() - 1_000))],
+    });
+    await after.look();
+    expect(after.resumed).toEqual(['c']);
+    expect(after.checkAbandoned).toEqual([]);
   });
 
   it('leaves a stretch alone while its lease has not yet run out', async () => {

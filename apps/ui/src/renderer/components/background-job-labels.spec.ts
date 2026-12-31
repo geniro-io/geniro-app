@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { backgroundJob, JOBS_NOW } from '../__fixtures__/background-jobs';
+import {
+  backgroundJob,
+  JOBS_NOW,
+  LIMIT_HOLD,
+} from '../__fixtures__/background-jobs';
+import { formatDayTime } from '../chats/relative-time';
 import {
   backgroundJobMeta,
   backgroundJobResult,
@@ -44,15 +49,21 @@ describe('backgroundJobResult', () => {
         backgroundJob({ status: 'failed', error: null, lessons: null }),
       ),
     ).toBe('Failed');
-    expect(
-      backgroundJobResult(
-        backgroundJob({
-          status: 'queued',
-          error: "You've hit your weekly limit",
-          lessons: null,
-        }),
-      ),
-    ).toBe("Waiting to try again: You've hit your weekly limit");
+  });
+
+  it('says until when a queued job waits for its account, and nothing of what an earlier try cost', () => {
+    const waiting = backgroundJob({
+      status: 'queued',
+      wait: LIMIT_HOLD,
+      endedAt: null,
+      lessons: null,
+    });
+    expect(backgroundJobResult(waiting, JOBS_NOW)).toBe(
+      `Waits until ${formatDayTime(new Date(LIMIT_HOLD.resetsAt!))}`,
+    );
+    expect(backgroundJobMeta(waiting, JOBS_NOW, 'Claude · Default')).toBe(
+      'Claude · Default · 10m ago',
+    );
   });
 });
 

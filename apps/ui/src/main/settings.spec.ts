@@ -262,28 +262,31 @@ describe('readSettings', () => {
     });
   });
 
-  it('a memory sort’s choice survives a read, and a malformed one costs only that key', () => {
-    const choice = {
-      agent: 'codex',
-      configDir: null,
-      model: 'gpt-5.4',
-      effort: 'high',
-      contextWindow: '272k',
-      modelParameters: { fast: 'on' },
-    };
-    writeRaw({ lastMemoryTriage: choice });
+  it.each(['lastMemoryTriage', 'lastBackgroundChoice'] as const)(
+    'a remembered model choice survives a read, and a malformed one costs only that key: %s',
+    (key) => {
+      const choice = {
+        agent: 'codex',
+        configDir: null,
+        model: 'gpt-5.4',
+        effort: 'high',
+        contextWindow: '272k',
+        modelParameters: { fast: 'on' },
+      };
+      writeRaw({ [key]: choice });
 
-    expect(readSettings().lastMemoryTriage).toEqual(choice);
+      expect(readSettings()[key]).toEqual(choice);
 
-    writeRaw({
-      lastMemoryTriage: { ...choice, agent: 'gemini' },
-      onboardingComplete: true,
-    });
+      writeRaw({
+        [key]: { ...choice, agent: 'gemini' },
+        onboardingComplete: true,
+      });
 
-    const settings = readSettings();
-    expect(settings.lastMemoryTriage).toBeNull();
-    expect(settings.onboardingComplete).toBe(true);
-  });
+      const settings = readSettings();
+      expect(settings[key]).toBeNull();
+      expect(settings.onboardingComplete).toBe(true);
+    },
+  );
 
   it('the command center manager’s choice survives a read, and a choice on a CLI this build lacks costs only that key', () => {
     expect(readSettings().lastManagerConfig).toBeNull();

@@ -12,7 +12,8 @@ export const BACKGROUND_JOBS_HISTORY_PAGE = 20;
 
 /**
  * The title bar's background work: every active job, read on mount, on every `background_jobs_changed` and after a
- * reconnect. Nothing polls: a job's every move is announced. A failed read
+ * reconnect. Nothing polls: a job's every move is announced, and only a limit's
+ * reset is not, so the list is read again at the soonest one. A failed read
  * keeps the last answer and says why.
  */
 export function useBackgroundJobs(
@@ -51,7 +52,35 @@ export function useBackgroundJobs(
     };
   }, [apis, client, read]);
 
+  const resetsAt = soonestReset(data);
+  useEffect(() => {
+    if (resetsAt === null) {
+      return;
+    }
+    const timer = setTimeout(
+      read,
+      Math.min(
+        Math.max(resetsAt - Date.now(), 0) + AFTER_RESET_MS,
+        LONGEST_TIMER_MS,
+      ),
+    );
+    return () => clearTimeout(timer);
+  }, [resetsAt, data, read]);
+
   return { data, error, retry: read };
+}
+
+/** The daemon looks at its queue once a minute, so a hold can outlive its reset by that much. */
+const AFTER_RESET_MS = 5_000;
+/** A browser fires a longer timer at once. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
+function soonestReset(list: BackgroundJobListDto | null): number | null {
+  const ends = [
+    ...(list?.holds.map(({ hold }) => hold.resetsAt) ?? []),
+    ...(list?.standIns.map(({ until }) => until) ?? []),
+  ].flatMap((iso) => (iso === null ? [] : [Date.parse(iso)]));
+  return ends.length === 0 ? null : Math.min(...ends);
 }
 
 /** The full history, page by page, while its page is open. */

@@ -273,6 +273,12 @@ export interface ModelSettingsSelectProps {
   inherited?: InheritedModelSettings;
   /** Offers the CLI itself as the first setting, for a surface whose control names both. */
   onAgentChange?: (agent: CliKind) => void;
+  /** The CLIs `onAgentChange` offers; absent offers every one. */
+  agentKinds?: readonly CliKind[];
+  /** False while no account is chosen yet, the default one included: the account row asks for one. */
+  accountPicked?: boolean;
+  /** What stands at the right of an account in the list, by its folder, `''` for the default one. */
+  accountHints?: Readonly<Record<string, string>>;
   /**
    * `chip` names the model; `row` is a whole settings row, "Model" at the left
    * and "Claude · Opus · High" at the right.
@@ -340,6 +346,8 @@ export function modelSettingsRows(
     customModel = false,
     namedModelOnly = false,
     modelName = null,
+    accountPicked = true,
+    accountHints,
   } = p;
   const efforts = p.efforts.map((entry) => ({
     ...entry,
@@ -513,8 +521,9 @@ export function modelSettingsRows(
                   subLabel: shortenPath(profile.dir),
                   title: profile.dir,
                   icon: <IdCard />,
-                  checked: profile.dir === configDir,
+                  checked: accountPicked && profile.dir === configDir,
                   accent: profile.color,
+                  hint: accountHints?.[profile.dir],
                 })),
               },
             ]
@@ -532,7 +541,8 @@ export function modelSettingsRows(
                   subLabel: shortenPath(path),
                   title: path,
                   icon: <IdCard />,
-                  checked: path === configDir,
+                  checked: accountPicked && path === configDir,
+                  hint: accountHints?.[path],
                 })),
               },
             ]
@@ -542,7 +552,8 @@ export function modelSettingsRows(
             {
               value: encode(PROFILE, PROFILE_DEFAULT),
               label: 'Default account',
-              checked: configDir === null,
+              checked: accountPicked && configDir === null,
+              hint: accountHints?.[''],
             },
             {
               value: encode(PROFILE, PROFILE_BROWSE),
@@ -683,7 +694,7 @@ export function modelSettingsRows(
           hint: agentShortName(identities, p.agentKind),
           submenu: [
             {
-              items: CLI_KINDS.map((kind) => ({
+              items: (p.agentKinds ?? CLI_KINDS).map((kind) => ({
                 value: encode(AGENT, kind),
                 label: agentDisplayName(identities, kind),
                 icon: <AgentGlyph icon={agentIconName(identities, kind)} />,
@@ -982,6 +993,9 @@ export function ModelSettingsSelect(
     namedModelOnly = false,
     modelName = null,
     inherited,
+    agentKinds,
+    accountPicked = true,
+    accountHints,
   } = props;
   /**
    * The named profiles by VALUE — what a row reads off each one — so the memo
@@ -1002,6 +1016,11 @@ export function ModelSettingsSelect(
    */
   const recentsKey = JSON.stringify(recentConfigDirs);
   const inheritedKey = JSON.stringify(inherited ?? null);
+  const accountsKey = JSON.stringify([
+    accountPicked,
+    accountHints ?? null,
+    agentKinds ?? null,
+  ]);
   // Memoized, and ABOVE the readout return below rather than beside the render
   // it feeds: a hook cannot sit after a conditional return. The rows are ~40
   // objects plus a JSX icon per axis, rebuilt on every render of a component
@@ -1051,6 +1070,7 @@ export function ModelSettingsSelect(
       approval,
       withheld,
       inheritedKey,
+      accountsKey,
     ],
   );
   // Every row here opens a second level, and a phone's select sheet lists only
@@ -1125,9 +1145,11 @@ export function ModelSettingsSelect(
   const label = part === 'account' ? 'Account' : 'Model';
   const wholeText =
     part === 'account'
-      ? configDir === null
-        ? 'Default'
-        : configDirName(configDir, configProfiles)
+      ? !accountPicked
+        ? 'Choose an account…'
+        : configDir === null
+          ? 'Default'
+          : configDirName(configDir, configProfiles)
       : [
           agentShortName(identities, agentKind),
           modelText,
@@ -1162,11 +1184,16 @@ export function ModelSettingsSelect(
           ),
         ].join(' · ')
       : undefined;
+  const accountColor = settingsUnder
+    ? chipProfile?.color
+    : accountHints !== undefined && accountPicked
+      ? configProfiles.find((entry) => entry.dir === configDir)?.color
+      : undefined;
   const triggerLabel =
     look === 'row' ? (
       <>
-        {part === 'account' && settingsUnder && chipProfile?.color ? (
-          <PaletteDot color={chipProfile.color} size="sm" />
+        {part === 'account' && accountColor !== undefined ? (
+          <PaletteDot color={accountColor} size="sm" />
         ) : null}
         <OwnValue own={own !== null} below={own?.below}>
           {wholeText}

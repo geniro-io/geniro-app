@@ -323,7 +323,7 @@ function SameAs({
         aria-haspopup="listbox"
         aria-expanded={open}
         title="Say which other connection it is the same as"
-        className="first:-ml-[8px]"
+        className="first:-ml-[8px] max-sm:-ml-[8px]"
         onClick={() => setOpen((was) => !was)}>
         <Link2 aria-hidden="true" />
         Same as…
@@ -757,7 +757,7 @@ export function AppConnectionRow({
                 variant="ghost"
                 size="sm"
                 title={`Forget that it is the same as Geniro’s ${copied.copy.server.name}`}
-                className="first:-ml-[8px]"
+                className="first:-ml-[8px] max-sm:-ml-[8px]"
                 onClick={() =>
                   parts
                     .filter(
@@ -773,7 +773,7 @@ export function AppConnectionRow({
               variant="ghost"
               size="sm"
               title={`Open ${copied.copy.server.name}, which this one is a copy of`}
-              className="first:-ml-[8px]"
+              className="first:-ml-[8px] max-sm:-ml-[8px]"
               onClick={() => actions.onOpenServer(copied.copy!.server)}>
               Change for every agent
             </Button>

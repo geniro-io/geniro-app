@@ -49,10 +49,11 @@ done`,
   start|restart)
     [ "$1" = restart ] || [ ! -e "$MACHINE/running" ] || exit 0
     package=$(readlink "$GENIRO_INSTALL_ROOT/opt/geniro/current")
+    [ "$1" != start ] || [ ! -e "$MACHINE/comes-back-else" ] || echo stranger > "$package/behaviour"
     echo "$package" > "$MACHINE/running"
     echo "$1 $(cat "$package/VERSION")" >> "$MACHINE/starts"
     grep -q migrates "$package/behaviour" && echo 2 > "$MACHINE/data" || true ;;
-  stop) [ ! -e "$MACHINE/unstoppable" ] || exit 1; rm -f "$MACHINE/running" ;;
+  stop) [ ! -e "$MACHINE/unstoppable" ] || exit 1; rm -f "$MACHINE/running"; [ ! -e "$MACHINE/stop-complains" ] ;;
   is-active) [ -e "$MACHINE/running" ] ;;
   enable) echo "$*" >> "$MACHINE/enabled" ;;
 esac`,
@@ -236,6 +237,10 @@ exec "$next/install.sh"`,
     cutOff: (version) => writeFileSync(join(dir, 'cut-off'), version),
     /** The service that runs does not stop when it is told to. */
     refuseToStop: () => writeFileSync(join(dir, 'unstoppable'), ''),
+    /** It stops, and `systemctl` says it failed all the same. */
+    complainOnStop: () => writeFileSync(join(dir, 'stop-complains'), ''),
+    /** The version put back reads other data than it did. */
+    comeBackAsAnother: () => writeFileSync(join(dir, 'comes-back-else'), ''),
     /** Something of the owner's own in the folder of the program. */
     put: (name) => writeFileSync(join(target, name), ''),
     holds: (name) => existsSync(join(target, name)),
@@ -409,14 +414,38 @@ describe('installing Geniro on a server', () => {
     assert.equal(box.runs(), '1.0.0');
   });
 
-  it('never takes the version that would not stop for the one before', () => {
+  it('puts nothing back under a new version that would not stop, and says it runs on', () => {
     const box = machine();
     box.install('1.0.0', 'healthy');
     box.refuseToStop();
-    const { said } = box.install('2.0.0', 'stranger');
+    const { status, said } = box.install('2.0.0', 'stranger');
 
+    assert.equal(status, 1);
+    assert.match(said, /could not be stopped and still runs/);
     assert.doesNotMatch(said, /runs again/);
-    assert.match(said, /does not answer yet/);
+    assert.equal(box.current(), '2.0.0');
+    assert.equal(box.runs(), '2.0.0');
+  });
+
+  it('puts the version before back where stopping failed and nothing runs any more', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    box.complainOnStop();
+    const { said } = box.install('2.0.0', 'sick');
+
+    assert.match(said, /The version before runs again/);
+    assert.equal(box.runs(), '1.0.0');
+  });
+
+  it('never calls another Geniro of that number the version before running again', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    box.comeBackAsAnother();
+    const { status, said } = box.install('2.0.0', 'sick');
+
+    assert.equal(status, 1);
+    assert.match(said, /another Geniro answers .* reads other data/);
+    assert.doesNotMatch(said, /runs again|was not changed/);
   });
 
   it('clears away nothing in its folder but its own packages', () => {

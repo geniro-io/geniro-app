@@ -175,7 +175,10 @@ undo() {
   if [ -z "$previous" ]; then
     exit 1
   fi
-  as_root systemctl stop geniro || true
+  if ! as_root systemctl stop geniro && as_root systemctl is-active --quiet geniro; then
+    echo "The new one could not be stopped and still runs, so the version before was NOT put back. It is kept in $previous." >&2
+    exit 1
+  fi
   data_now=$(data_version)
   if [ "$data_before" = unknown ] || [ "$data_now" != "$data_before" ]; then
     as_root systemctl start geniro || true
@@ -189,10 +192,12 @@ undo() {
   fi
   as_root systemctl daemon-reload
   as_root systemctl start geniro
-  if wait_for "$(cat "$previous/VERSION")" >/dev/null; then
-    echo "Your data was not changed. The version before runs again." >&2
-  else
+  if ! back_id=$(wait_for "$(cat "$previous/VERSION")"); then
     echo "Your data was not changed. The version before was put back and does not answer yet: geniro status" >&2
+  elif [ -n "$own_id" ] && [ "$back_id" != "$own_id" ]; then
+    echo "The version before was put back, but another Geniro answers than the one that ran here, so it reads other data." >&2
+  else
+    echo "Your data was not changed. The version before runs again." >&2
   fi
   exit 1
 }

@@ -326,7 +326,9 @@ async function scenario(servers) {
   const declined = await until('the refusal', async () => {
     const { claude } = await app.rows(one);
     return (
-      claude.state !== 'working' && /not finished/.test(claude.note) && claude
+      claude.state !== 'working' &&
+      /before it was finished/.test(claude.note) &&
+      claude
     );
   });
   console.log(`    ${declined.note}`);

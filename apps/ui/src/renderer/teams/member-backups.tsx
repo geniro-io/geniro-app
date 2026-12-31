@@ -413,7 +413,7 @@ function BackupSettings({
       )}
       <ValueRow
         data-slot="backup-connections"
-        label="Connections"
+        label="MCP servers"
         value={
           signIns.length === 0 ? (
             (backupDiffers(switches, backup) ?? `Same as ${whose}`)

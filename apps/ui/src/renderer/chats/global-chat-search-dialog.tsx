@@ -36,7 +36,7 @@ import type { RunStatusKind } from './run-status';
 import {
   ArchivedMark,
   isQuietThread,
-  isTeamThread,
+  isSavedTeamThread,
   QUIET_TITLE_CLASS,
   runLabel,
   RunStatusGlyph,
@@ -405,7 +405,7 @@ function SearchHitCard({
   onJump: (hit: GlobalChatSearchHit, thread?: ChatSearchThread) => void;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const isTeam = run !== undefined && isTeamThread(run);
+  const isTeam = run !== undefined && isSavedTeamThread(run);
   const label =
     run === undefined
       ? (hit.title ?? 'Untitled chat')

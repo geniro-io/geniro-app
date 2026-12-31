@@ -182,8 +182,8 @@ function MeasuredStart({
       key: 'cli',
       label:
         entry.repoFiles === null
-          ? 'Added by the agent app, repository files included'
-          : 'Added by the agent app',
+          ? 'Added by the CLI, repository files included'
+          : 'Added by the CLI',
       tokens: entry.cliRemainderTokens,
       share: entry.cliRemainderShare,
       unavailableReason: entry.cliRemainderUnavailableReason,
@@ -245,8 +245,8 @@ function MeasuredStart({
         </li>
         <li data-slot="fresh-session-mcp">
           {entry.mcpServers === null
-            ? `Connections: not measured — ${entry.mcpServersUnavailableReason ?? 'unknown'}.`
-            : `Connections as reported ${dayRangeTitle(entry.mcpServers.harvestedAt, entry.mcpServers.harvestedAt)}: ${entry.mcpServers.names.join(', ') || 'none'}.`}
+            ? `MCP servers: not measured — ${entry.mcpServersUnavailableReason ?? 'unknown'}.`
+            : `MCP servers as reported ${dayRangeTitle(entry.mcpServers.harvestedAt, entry.mcpServers.harvestedAt)}: ${entry.mcpServers.names.join(', ') || 'none'}.`}
         </li>
         {entry.notMeasured.map(({ part, reason }) => (
           <li key={part} data-slot="fresh-session-not-measured">
@@ -277,7 +277,7 @@ function ContextReadingBlock({
   return (
     <details data-slot="fresh-session-reading">
       <summary className="cursor-pointer text-muted-foreground">
-        The agent app’s own breakdown
+        The CLI’s own breakdown
       </summary>
       <div className="mt-[8px] flex flex-col gap-[8px] text-muted-foreground">
         <p className="m-0">
@@ -310,7 +310,7 @@ function ContextReadingBlock({
         ) : null}
         {servers.length > 0 ? (
           <ReadingList
-            title="Connections in the window"
+            title="MCP servers in the window"
             slot="fresh-session-servers">
             {servers.map((server) => (
               <ReadingRow
@@ -321,9 +321,8 @@ function ContextReadingBlock({
             ))}
             {namesOnly ? (
               <li data-slot="fresh-session-names-only">
-                A tool known by name only adds just its name, which the agent
-                app does not count; its schema loads when the tool is first
-                used.
+                A tool known by name only adds just its name, which the CLI does
+                not count; its schema loads when the tool is first used.
               </li>
             ) : null}
           </ReadingList>
@@ -350,7 +349,7 @@ function ContextReadingBlock({
         ) : null}
         {reading.reserved.length > 0 ? (
           <ReadingList
-            title="Held back by the agent app, not in the request"
+            title="Held back by the CLI, not in the request"
             slot="fresh-session-reserved">
             {reading.reserved.map((part) => (
               <ReadingRow
@@ -369,14 +368,14 @@ function ContextReadingBlock({
           ) : null}
           {reading.cliTotalTokens !== null ? (
             <li data-slot="fresh-session-cli-total">
-              Agent app’s total: {formatTokens(reading.cliTotalTokens)} tokens
+              CLI’s total: {formatTokens(reading.cliTotalTokens)} tokens
             </li>
           ) : null}
           {reading.firstRequestLessCliTotalTokens !== null ? (
             <li data-slot="fresh-session-request-vs-total">
               {reading.firstRequestLessCliTotalTokens < 0
-                ? `The agent app’s total is ${formatTokens(-reading.firstRequestLessCliTotalTokens)} tokens above the first request: its parts add up to more than the model received, so none of the request is left unitemised.`
-                : `Not itemised by the agent app: ${formatTokens(reading.firstRequestLessCliTotalTokens)} tokens of the first request (tool names it does not count, fixed overhead).`}
+                ? `The CLI’s total is ${formatTokens(-reading.firstRequestLessCliTotalTokens)} tokens above the first request: its parts add up to more than the model received, so none of the request is left unitemised.`
+                : `Not itemised by the CLI: ${formatTokens(reading.firstRequestLessCliTotalTokens)} tokens of the first request (tool names it does not count, fixed overhead).`}
             </li>
           ) : null}
         </ul>
@@ -389,7 +388,7 @@ function inWindowFigure(server: FreshSessionContextServer): string {
   const tools = (count: number): string =>
     `${count} ${count === 1 ? 'tool' : 'tools'}`;
   if (server.inWindowTokens === null) {
-    return `${tools(server.loadedToolCount)} loaded, not counted by the agent app`;
+    return `${tools(server.loadedToolCount)} loaded, not counted by the CLI`;
   }
   if (server.loadedToolCount === 0) {
     return `${tools(server.toolCount)} by name only`;

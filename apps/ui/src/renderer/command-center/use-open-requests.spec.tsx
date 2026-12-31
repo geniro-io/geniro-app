@@ -12,6 +12,8 @@ import {
   OVERLAY_VIEW_PROPOSAL,
   RECORDED_NEW_PROPOSAL,
   RECORDED_REPLACE_PROPOSAL,
+  RUN_CHANGE_PROPOSAL,
+  RUN_START_PROPOSAL,
 } from '../chats/__fixtures__/member-team-proposals';
 import {
   markOption,
@@ -724,6 +726,19 @@ describe('askLineOf and askKindOf', () => {
       ),
     ).toBe('Wants to delete the schedule Weekly project updates');
   });
+
+  it.each([
+    ['agents asked for', RUN_START_PROPOSAL],
+    ['a change of the agents', RUN_CHANGE_PROPOSAL],
+    ['a card it cannot read', {}],
+  ])(
+    'says what a card about this chat’s agents asks for %s, never the name of its tool',
+    (_what, input) => {
+      expect(
+        askLineOf(requestWith({ toolName: 'run_team', input })),
+      ).not.toContain('run_team');
+    },
+  );
 
   it.each([
     ['a new team', RECORDED_NEW_PROPOSAL, 'add the team Review Pair'],

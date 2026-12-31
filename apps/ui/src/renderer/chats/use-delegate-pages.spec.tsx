@@ -243,7 +243,9 @@ describe('a sub-agent card reads its own earlier steps', () => {
     const failed = container.querySelector(
       '[data-slot="delegate-steps-failed"]',
     );
-    expect(failed?.textContent).toContain('Couldn’t load this helper’s steps.');
+    expect(failed?.textContent).toContain(
+      'Couldn’t load this sub-agent’s steps.',
+    );
     expect(listRunItems).toHaveBeenCalledTimes(1);
 
     await act(async () => {

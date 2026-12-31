@@ -482,7 +482,7 @@ describe('RunWaterfallDialog', () => {
     expect(table?.textContent).toContain('68%');
     expect(table?.textContent).not.toContain('1%');
     // No sub-agent called anything, so there is no column for them.
-    expect(table?.textContent).not.toContain('Helpers');
+    expect(table?.textContent).not.toContain('Sub-agents');
   });
 
   it("opens with focus on the page, not on the first figure's explanation", () => {

@@ -185,7 +185,7 @@ function PluginServerRow({
               role="status"
               tabIndex={-1}
               className="flex min-w-0 items-center gap-1 text-muted-foreground focus-outline"
-              title="Geniro’s chats load it from the agent app’s own settings">
+              title="Geniro’s chats load it from the CLI’s own settings">
               <Check aria-hidden="true" className="size-3 shrink-0" />
               <span className="min-w-0 truncate">
                 in config as {server.copiedAs}
@@ -198,7 +198,7 @@ function PluginServerRow({
               variant="secondary"
               size="sm"
               busy={adding}
-              title="Copy it into the agent app’s own settings so Geniro’s chats load it"
+              title="Copy it into the CLI’s own settings so Geniro’s chats load it"
               onClick={() => {
                 if (plugin.variables.length === 0) {
                   void submit({});

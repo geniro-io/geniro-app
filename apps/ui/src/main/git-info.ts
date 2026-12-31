@@ -216,7 +216,7 @@ export async function switchBranch(
     return {
       ok: false,
       branch: info.branch,
-      error: `${branch} is checked out in another copy of this repository — this folder stays on ${info.branch ?? 'a detached HEAD'}`,
+      error: `${branch} is checked out in another worktree — this folder stays on ${info.branch ?? 'a detached HEAD'}`,
       dirty: false,
       worktree: held.path,
     };
@@ -556,7 +556,7 @@ export async function carryChangesToBranch(
     return {
       ok: false,
       branch: info.branch,
-      error: `${branch} is checked out in another copy of this repository — this folder stays on ${info.branch ?? 'a detached HEAD'}`,
+      error: `${branch} is checked out in another worktree — this folder stays on ${info.branch ?? 'a detached HEAD'}`,
       stashLeft: null,
     };
   }

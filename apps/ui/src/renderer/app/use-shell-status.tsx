@@ -153,7 +153,7 @@ export function useShellStatus({
       ...(mcpWaiting === 0
         ? {}
         : {
-            mcp: `${plural(mcpWaiting, 'connection')} ${mcpWaiting === 1 ? 'needs' : 'need'} you`,
+            mcp: `${plural(mcpWaiting, 'MCP server')} ${mcpWaiting === 1 ? 'needs' : 'need'} you`,
           }),
     };
   }, [documentsWaiting, schedulesWaiting, mcpWaiting, settingsDetail]);

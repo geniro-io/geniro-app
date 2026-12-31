@@ -18,6 +18,8 @@ paths:
   - "apps/ui/src/renderer/chats/chat-place-menu*"
   - "apps/ui/src/renderer/chats/thread-details*"
   - "apps/ui/src/renderer/chats/chat-list-*"
+  - "apps/ui/src/renderer/chats/chat-row-agents*"
+  - "apps/ui/src/renderer/components/list-rest*"
   - "apps/ui/src/renderer/chats/chat-row-look*"
   - "apps/ui/src/renderer/chats/group-header*"
   - "apps/ui/src/renderer/chats/subagent-block*"
@@ -52,7 +54,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 - One list (`thread-details.tsx`), never tabs again; a row opens its page in the same column with Back (`thread-inspector.tsx`), and the page is remembered per thread. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it.
 - Agents, Goals, History, Notes, and Time and cost are always in the list. Any other row is there only while it has something to show and joins in its own fixed place, never reordering the rest. A remembered page with nothing left to show falls back to the list without being forgotten.
-- The agent app, the account and what pins it are on the agent's own page, each agent its own; the last row of the list is the project or the folder alone, and a chat with neither has no such row (user decision 2026-12-28).
+- The CLI, the account and what pins it are on the agent's own page, each agent its own; the last row of the list is the project or the folder alone, and a chat with neither has no such row (user decision 2026-12-28).
 - No Context row: the composer's ring opens the whole readout. The switch that fixes a thread's pull requests is also in ⋯, since its row is not there before the first pull request.
 - An agent's page, its card in the transcript and its lane in Time and cost take one avatar colour, from the member's id; a chat's only agent has its name and its CLI's glyph in all three.
 - It is always a column beside the thread, never a sheet over it: the chat list folds first, then a newer side pane replaces the older, then the thread gives up width. On a phone it is a full-screen page.
@@ -80,7 +82,9 @@ A line marked (user decision) is not reopened without asking the user.
 ## Looks redundant, is not
 
 - The task list in both the transcript and the inspector (the user wants both). The shelf's Steps, Changes, pull requests, Watching and Agents restate Details on purpose; nothing else does.
-- The chat-list row is two lines (owner decision); do not add a third. Every row keeps its state glyph, and only the open row has a bar at its left edge (user decision 2026-12-27). Classes shared by a chat, the Manager and the section headers: `chats/chat-row-look.ts`. Marks stand at the right end of the second line, except a waiting decision: its flag and word are one badge at the start of that line (user decision 2026-12-30). Who runs the chat is not on the row. A search hit is drawn from the same row parts (`chats/thread-row-parts.tsx`), never the folder path.
+- **Agents under a chat** (user decision 2026-12-31): an ordinary chat's agents stand under its row, one line each, four at most, the last then counting the rest by state with what needs the user first (`chat-row-agents.tsx` over `RunDto.agentRows`). They are rows of their own, never a part of the chat's press; one opens that agent's conversation. Their words are `agentRowStanding`'s, a thread's own. A saved team's run has none. A group that changes its height waits until the list is at rest and leaves what is in view where it was (`components/list-rest.ts`, shared with the Inbox stack).
+- A chat that started agents stays a chat in every word (`isSavedTeamThread`): "Message the agent…", "2 agents", "Delete chat".
+- The chat-list row itself is two lines (owner decision); do not add a third. Every row keeps its state glyph, and only the open row has a bar at its left edge (user decision 2026-12-27). Classes shared by a chat, the Manager and the section headers: `chats/chat-row-look.ts`. Marks stand at the right end of the second line, except a waiting decision: its flag and word are one badge at the start of that line (user decision 2026-12-30). Who runs the chat is not on the row. A search hit is drawn from the same row parts (`chats/thread-row-parts.tsx`), never the folder path.
 - The ⋯ of a row and of a group stays on a phone beside the long press (`components/use-long-press.ts`), which is only a second way to it.
 - One button beside the list's title holds everything that narrows it (`chats/chat-list-menu.tsx`): what is shown, dates, project, the Needs you card's switch, New group. Never a row of filters under the header (user decision 2026-12-27). Move up and Move down stand only where the user's own order holds: pinned chats and groups. A pin the list does not show keeps its place when the shown ones are reordered.
 - The tail `ResizeObserver` watches the scroller itself as well as its children, because a shrinking viewport fires nothing else.

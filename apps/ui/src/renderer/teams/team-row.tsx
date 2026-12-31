@@ -106,8 +106,8 @@ function SetupMark({
       data-blocking={blocking || undefined}
       title={
         mcpCheckedAt === null
-          ? 'Connections not checked yet'
-          : `Connections last checked ${formatUpdated(mcpCheckedAt)}`
+          ? 'MCP not checked yet'
+          : `MCP last checked ${formatUpdated(mcpCheckedAt)}`
       }
       className={cn(
         'flex shrink-0 items-center gap-[6px] whitespace-nowrap',

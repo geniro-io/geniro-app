@@ -2,6 +2,8 @@
 description: Chats page — calls, instances and delegates, the agents a chat called, system chats (analyses, builder and project chats), the run waterfall
 paths:
   - "apps/ui/src/renderer/chats/call-*"
+  - "apps/ui/src/renderer/chats/pending-agent-calls*"
+  - "apps/ui/src/renderer/chats/agents-started-row*"
   - "apps/ui/src/renderer/chats/use-call-*"
   - "apps/ui/src/renderer/chats/use-recent-call-messages*"
   - "apps/ui/src/renderer/chats/working-agent*"
@@ -57,7 +59,8 @@ paths:
 
 ## Surfaces (user decisions)
 
-- The calls of a turn are rows of ONE card with no header, never a card per call. A row is one line: the face, the name, what it was asked, the state glyph and the call's time; words stand by the glyph only where they say more than working or done. The totals over every call stand at the foot when there are several (overlapping time counts once).
+- The calls of a turn are rows of ONE card with no header, never a card per call. A row is one line: the face, the name, what it was asked, the state glyph and the call's time; words stand by the glyph only where they say more than working or done. In an ordinary chat it keeps a second line, part of the row's press: what the agent last said, then how its report begins (the daemon's `line`, the words of its row in the chat list), so a call that ends well moves nothing. A saved team's rows stay one line. The totals over every call stand at the foot when there are several (overlapping time counts once).
+- Agents a chat started that have not begun are rows of the same card at the foot of its thread (`pending-agent-calls.tsx`), saying what they wait for, each with **Don’t start**. The "Started N agents" line above the calls quotes the user's request when no card was shown.
 - What the row does not say stands under it unopened only where the user acts on it: what the call waits for, why it failed or was stopped, a pool hand-off, a stalled call's buttons.
 - Who works is said by the Agents chip at the end of the shelf (`working-agents-chip.tsx`: a face in its spinning ring and the count of live agents, user decision 2026-12-28) and in Details under Called agents. Both draw the same rows (`called-agents.tsx`), only once a member has been called, never for the lead alone. The header has no member faces.
 - An opened row starts with its facts (`CallFacts`: who called, role, CLI and model, context, folder, task), then shows the brief, the callee's newest three steps (never a tool result or a delegate's row; folded once a result stands), the result or the failure's reason, nested calls, helpers, a message box and Show the whole conversation, whose dialog reads its own rows without moving the window (`use-call-pages.ts`).
@@ -69,7 +72,7 @@ paths:
 - One order (`orderSubagentThreads`) and one row (`SubagentRow` / `SubagentFacts`) everywhere; a figure nothing measured is not drawn.
 - A delegate's generic title is its id tail. `resultIsOwn` is decided structurally, never by matching a CLI's prose. A `SendMessage` is not a delegation.
 - Shells listed in the panel are the main thread's only.
-- Adjacent sub-agent cards of a turn are one Helpers block of rows (user decision; `groupSubagentRuns`, `SubagentActivityBlock`): any other entry breaks the run, each row keeps its own jump anchor, and the New messages line is drawn between rows. Inside a call row a sub-agent is a boxed row with no header.
+- Adjacent sub-agent cards of a turn are one Sub-agents block of rows (user decision; `groupSubagentRuns`, `SubagentActivityBlock`): any other entry breaks the run, each row keeps its own jump anchor, and the New messages line is drawn between rows. Inside a call row a sub-agent is a boxed row with no header.
 - A sub-agent row's type is cut to a share of the block so its title never collapses; under a 720px block the plate keeps one figure.
 
 ## System chats

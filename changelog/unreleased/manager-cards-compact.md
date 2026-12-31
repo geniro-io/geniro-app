@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- A page an answered question was about stands in one block with your answer instead of lying loose under it, in every chat
+- An artifact an answered question was about stands in one block with your answer instead of lying loose under it, in every chat
 - Messages before a question that could not be read offer **Retry**, and showing them again asks once more, instead of keeping the error until a reload
 - A picture or a file named in another chat's question is read from that chat's folder, not from the Manager's
 - Bold text that holds code no longer shows its asterisks in chat previews

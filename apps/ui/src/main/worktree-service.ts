@@ -30,6 +30,7 @@ import {
 import { isTriggerStart } from './trigger-conductor';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
+import { addFullCopy, clearUnfinishedCopy } from './worktree-lfs';
 import { readWorktreeEntries } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -601,14 +602,16 @@ async function addWorktree(
   },
 ): Promise<void> {
   if (reuseBranch) {
-    await git(folder, ['worktree', 'add', path, branch]);
+    await addFullCopy(folder, path, [path, branch], log);
     return;
   }
   const base = await serverBaseOf(folder, log, owner);
-  await git(folder, [
-    ...['worktree', 'add', '-b', branch, path],
-    ...(base === null ? [] : [base]),
-  ]);
+  await addFullCopy(
+    folder,
+    path,
+    ['-b', branch, path, ...(base === null ? [] : [base])],
+    log,
+  );
 }
 
 /**
@@ -676,6 +679,7 @@ async function prepareTaskWorktree(
   const path = taskWorktreePath(input.taskId);
   mkdirSync(worktreesRoot(), { recursive: true });
   const existing = readRegistry().find((row) => row.path === path);
+  await clearUnfinishedCopy(input.folder, path);
 
   if (existsSync(path)) {
     const standing = await branchCheckedOutAt(input.folder, path);
@@ -702,7 +706,7 @@ async function prepareTaskWorktree(
       if (dirty !== false) {
         throw new Error(
           dirty === true
-            ? `this task's separate copy at ${path} has uncommitted changes — commit or clear them before running it again`
+            ? `this task's worktree at ${path} has uncommitted changes — commit or clear them before running it again`
             : `a directory already exists at ${path} and git cannot say what is in it — clear it before running this task again`,
         );
       }
@@ -714,7 +718,7 @@ async function prepareTaskWorktree(
         throw new Error(
           head === null
             ? `a directory already exists at ${path} and git cannot say what is in it — clear it before running this task again`
-            : `this task's separate copy at ${path} is ${head === 'detached' ? 'on a detached HEAD' : 'in the middle of a merge or rebase'} — finish or clear it before running it again`,
+            : `this task's worktree at ${path} is ${head === 'detached' ? 'on a detached HEAD' : 'in the middle of a merge or rebase'} — finish or clear it before running it again`,
         );
       }
       await removeWorktree(
@@ -816,6 +820,7 @@ export async function prepareFireWorktree(
   const path = fireWorktreePath(input.fireId);
   mkdirSync(worktreesRoot(), { recursive: true });
   const existing = readFireRegistry().find((row) => row.path === path);
+  await clearUnfinishedCopy(input.folder, path);
 
   if (existsSync(path)) {
     if (
@@ -831,7 +836,7 @@ export async function prepareFireWorktree(
     }
     if (readdirSync(path).length !== 0) {
       throw new Error(
-        `a directory already exists at ${path} and is not this run's separate copy — clear it before the run is retried`,
+        `a directory already exists at ${path} and is not this run's worktree — clear it before the run is retried`,
       );
     }
     rmSync(path, { recursive: true, force: true });
@@ -1369,7 +1374,7 @@ async function removeStandingWorktree(
   }
   const folder = record?.folder ?? (await repositoryOf(path));
   if (folder === null) {
-    return { removed: false, reason: 'git does not call it a separate copy' };
+    return { removed: false, reason: 'git does not call it a worktree' };
   }
   const entries = await readWorktreeEntries(gitStdoutIn(folder));
   if (
@@ -1378,7 +1383,7 @@ async function removeStandingWorktree(
   ) {
     return {
       removed: false,
-      reason: 'git does not list it as a separate copy of its repository',
+      reason: 'git does not list it as a worktree of its repository',
     };
   }
   const head = await readHeadState(path, record?.branch ?? '');

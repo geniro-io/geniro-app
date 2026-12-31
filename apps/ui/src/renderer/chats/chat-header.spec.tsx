@@ -417,7 +417,7 @@ describe('ChatHeader — on a phone', () => {
     [{ status: 'held', waits: { waitsFor: 'agents' } }, 'On agents'],
     [{ status: 'held', waits: { waitsFor: 'usage-limit' } }, 'Usage limit'],
     [{ status: 'held', waits: { scripts: ['ask_user'] } }, 'On a script'],
-    [{ status: 'running', waits: { subagents: 2 } }, 'On 2 helpers'],
+    [{ status: 'running', waits: { subagents: 2 } }, 'On 2 sub-agents'],
     [{ status: 'held' }, 'Waiting'],
   ] as const)('shortens the state: %o reads %s', (state, words) => {
     stubPhoneViewport();

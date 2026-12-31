@@ -491,7 +491,7 @@ export const SHOTS = [
   {
     name: 'sharing',
     out: `${DOCS}/sharing.png`,
-    steps: [{ go: '#/settings/sharing' }, { waitText: 'Shared pages' }],
+    steps: [{ go: '#/settings/sharing' }, { waitText: 'Where shared artifacts are stored' }],
   },
   {
     name: 'remote-access',

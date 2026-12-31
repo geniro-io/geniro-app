@@ -174,6 +174,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     workerName: null,
     joinedAgents: [],
     pendingAgentCalls: [],
+    agentRows: [],
     taskIdentifier: null,
     workplace: null,
     scheduleId: null,
@@ -1385,7 +1386,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await orm.em.fork().find(Item, { runId: 'run-1', kind: 'system' })
     ).map((row) => (JSON.parse(row.payload) as { message: string }).message);
     expect(notices).toEqual([
-      `This chat now works in its task's separate copy ${worktree}.`,
+      `This chat now works in its task's worktree ${worktree}.`,
     ]);
   });
 
@@ -2036,7 +2037,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         kind: 'error',
         role: null,
         payload: JSON.stringify({
-          message: 'the Agent app exited with code 1',
+          message: 'the CLI exited with code 1',
         }),
       });
 
@@ -3526,6 +3527,27 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           scheduleFireId: 'fire-1',
         });
       });
+
+      it.each([
+        ['a schedule', () => service.startProjectRun(scheduled())],
+        [
+          'the manager',
+          () => service.startProjectRun(cardless({ startedBy: 'manager' })),
+        ],
+        ['a board card', async () => service.start((await seed()).id, start())],
+      ])(
+        'opens the chat of %s with a message nobody typed, so its words start no agents',
+        async (_name, begin) => {
+          cutFireWorktree('fire-1');
+
+          await begin();
+
+          expect(sendMessage).toHaveBeenCalledTimes(1);
+          expect(sendMessage.mock.calls[0]![3] ?? {}).not.toHaveProperty(
+            'typedAt',
+          );
+        },
+      );
 
       it('makes a chat no user started', async () => {
         cutFireWorktree('fire-1');

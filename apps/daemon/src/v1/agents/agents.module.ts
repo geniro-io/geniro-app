@@ -256,6 +256,7 @@ import { TurnFolderService } from './services/turn-folder.service';
 import { UnmeasuredContextStore } from './services/unmeasured-context.store';
 import { UnrecordedSpendStore } from './services/unrecorded-spend.store';
 import { UserQuestionBroker } from './services/user-question.broker';
+import { UsersWordsService } from './services/users-words.service';
 import { WallWorkService } from './services/wall-work.service';
 import { WriteFailureNotices } from './services/write-failure.notices';
 import { CHILD_JOURNAL_FILE_NAME } from './utils/child-journal';
@@ -312,6 +313,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ChatShellsService,
     ChatHistoryService,
     RunStateService,
+    UsersWordsService,
     ChatService,
     ChatSearchService,
     RunNamedPathsService,
@@ -983,6 +985,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // outside a turn, and the team module, which adds its own sources.
     RunLiveWork,
     RunStateService,
+    UsersWordsService,
     // What a team member's button tools and the team press route reuse:
     // the publish (over `ChatActionsService`, the rows' one writer) and the
     // press beside it.

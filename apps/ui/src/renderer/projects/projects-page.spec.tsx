@@ -1301,7 +1301,7 @@ describe('Projects page', () => {
     expect(pageTitle(view)).toBe('One');
 
     await ask({ projectId: 'p1', section: 'tools' });
-    expect(pageTitle(view)).toBe('Connections');
+    expect(pageTitle(view)).toBe('MCP servers');
 
     await ask({ projectId: 'p1', section: 'autopilot' });
     expect(pageTitle(view)).toBe('Autopilot');

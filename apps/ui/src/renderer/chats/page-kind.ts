@@ -23,7 +23,7 @@ const PAGE_KIND: Record<ArtifactKind, PageKindLook> = {
   review: { word: 'Review', icon: SearchCheck },
   comparison: { word: 'Comparison', icon: Columns2 },
   prototype: { word: 'Prototype', icon: MousePointerClick },
-  other: { word: 'Page', icon: File },
+  other: { word: 'Artifact', icon: File },
 };
 
 /** The look of a page's kind; null for a page that has none. */

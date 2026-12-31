@@ -436,7 +436,7 @@ function CopyGroups({
   const bodyId = useId();
   return (
     <SettingsGroup
-      title="In your agent apps’ own settings"
+      title="In your CLIs’ own settings"
       count={copies.length}
       actions={
         <ShowAllButton
@@ -824,7 +824,7 @@ export function McpServerDetails({
         </>
       }
       scrim={scrim}
-      phoneBar={{ title: 'Connections' }}>
+      phoneBar={{ title: 'MCP servers' }}>
       <div data-slot="mcp-server-fix" className="flex flex-col gap-[10px]">
         {problem.text === null ? null : (
           <p className="text-[13px] leading-[18px] wrap-anywhere max-sm:text-[15px] max-sm:leading-[22px]">
@@ -916,7 +916,7 @@ export function McpServerDetails({
         )}
         {server.cliCopyOff ? (
           <ServerFact
-            label="The apps’ own copies"
+            label="The CLIs’ own copies"
             value="Off in Geniro’s chats"
           />
         ) : null}

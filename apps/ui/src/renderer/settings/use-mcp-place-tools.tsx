@@ -89,7 +89,7 @@ export function useMcpPlaceTools({
         type="button"
         variant="ghost"
         size="sm"
-        title={`Add a connection to ${placeName}`}
+        title={`Add an MCP server to ${placeName}`}
         onClick={() => setAdding({})}>
         <Plus aria-hidden="true" />
         Add
@@ -98,7 +98,7 @@ export function useMcpPlaceTools({
         type="button"
         variant="ghost"
         size="sm"
-        title={`Bring what your agent apps use into ${placeName}`}
+        title={`Bring what your CLIs use into ${placeName}`}
         onClick={() => setMoving(true)}>
         <Import aria-hidden="true" />
         Bring in…

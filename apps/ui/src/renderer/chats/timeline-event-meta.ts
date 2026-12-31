@@ -256,7 +256,7 @@ export function eventSentence(
     case ChatTimelineEventKind.Page:
       return {
         name: null,
-        words: `Page published${event.text === null ? '' : ` · ${event.text}`}`,
+        words: `Artifact published${event.text === null ? '' : ` · ${event.text}`}`,
       };
     case ChatTimelineEventKind.Goal:
       return { name: null, words: 'Goal achieved' };

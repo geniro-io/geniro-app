@@ -2056,7 +2056,7 @@ describe('App — Look around Geniro', () => {
 
   describe('the MCP migration popup', () => {
     const popup = (): boolean =>
-      document.body.textContent?.includes('Bring in connections') ?? false;
+      document.body.textContent?.includes('Bring in MCP servers') ?? false;
     const settled: Partial<Settings> = {
       featureGuideShown: true,
       lastChatTarget: 'claude',
@@ -2922,7 +2922,7 @@ describe('App — the Projects address', () => {
     });
     const back = (): HTMLButtonElement | null =>
       container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Back to Connections"]',
+        'button[aria-label="Back to MCP servers"]',
       );
     await waitUntil(() => back() !== null);
     await act(async () => back()!.click());
@@ -4496,6 +4496,23 @@ describe('App — phone pages and the tab bar', () => {
     expect(location.hash).toBe('#/settings/fast-actions');
   });
 
+  it('opens Settings at the GitHub accounts from the link that names them', async () => {
+    const scrolled: (string | null)[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (): void {
+      scrolled.push(this.getAttribute('data-setting-id'));
+    };
+    try {
+      await followLink('#/settings/integrations/github');
+      await waitUntil(() => scrolled.length > 0);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+
+    expect(currentSection()).toBe('integrations');
+    expect(scrolled).toEqual(['integrations.github']);
+  });
+
   it('goes to the phone’s list of sections when a link names Settings alone', async () => {
     await pressTab('Settings');
     await waitForSettings();
@@ -5679,7 +5696,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
       {
         page: 'mcp',
         open: '#/mcp/p1',
-        shows: 'get no connections',
+        shows: 'get no MCP servers',
         listed: 'main [data-slot="empty-state"]',
         detail: '[data-slot="mcp-project-gets"]',
       },

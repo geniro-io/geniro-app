@@ -41,8 +41,8 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 - `node scripts/stand/fake-tracker.mjs start` serves both on loopback, sign-in included, and prints `{"port","pid","env"}`; `--many` gives more issues than one list holds. Boot the stand with that `env` in `GENIRO_STAND_TRACKERS`, seed `linked-tasks`, and Connect opens the fake sign-in. A stand without it knows no tracker address but the real ones: press Connect on none.
 - Its other commands change what it answers: an issue renamed, rewritten, moved or deleted, a tracker or one of its tools silent (`silence RetrieveEntities`) or failing (`fail`), fields left out (`omit jira status,labels`), sign-ins ended, and `log`, every tool call so far. Run it without arguments for the list.
 - `Connect` and Sign in open the Mac's browser: replace `window.open` first (`cdp.mjs <launch id> eval`) and load the address with `curl -L`.
-- The list to bring in from the agent apps is read from the stand's own home: write `<profile>/home/.claude.json` with `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"},"jira":{"type":"http","url":"https://mcp.atlassian.com/v1/mcp/authv2"}}}`, reload, then Agents → Connections → **Bring in…**; **Hide** moves a row under **Hidden**. Listing contacts nobody, but never press **Bring in** on a row there: it goes to the real address.
-- An agent's own connections: Connect both trackers, then Agents → an agent → **Connections** → **2 connections**. The agent apps are stubs, so the window also says it couldn't list the app's own.
+- The list to bring in from the CLIs is read from the stand's own home: write `<profile>/home/.claude.json` with `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"},"jira":{"type":"http","url":"https://mcp.atlassian.com/v1/mcp/authv2"}}}`, reload, then Agents → MCP servers → **Bring in…**; **Hide** moves a row under **Hidden**. Listing contacts nobody, but never press **Bring in** on a row there: it goes to the real address.
+- An agent's own MCP servers: Connect both trackers, then Agents → an agent → **MCP servers** → **2 MCP servers**. The CLIs are stubs, so the window also says it couldn't list the CLI's own.
 
 ## Seeds
 
@@ -76,6 +76,7 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 | `epics`                                                                          | the board of one project: every type, an epic in every phase you act on, a thread of every state, a stopped and an empty project |
 | `saved-agents`                                                                   | saved agents, teams made of them and four projects, each on a team of its own based on the shared one                            |
 | `linked-tasks`                                                                   | cards linked to issues of Linear: fresh, old, not found, a long key, done, in an epic; cards an agent filed; an empty project   |
+| `chat-agents`                                                                    | agents under chats in the list: every state of a row, one, four and twelve of them, three start cards                           |
 | `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |
 
 - `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review, one that writes to the manager (open the Manager, then Check now), and a card that waits with the tools of its agent step. Their commands really run; no schedule fires on a stand.

@@ -2109,6 +2109,22 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** Every chat whose user turned down a suggestion to split the work — read once after listen. */
+  async listRunsDecliningAgents(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { agentSuggestionsDeclinedAt: { $ne: null }, archivedAt: null },
+      { disableIdentityMap: true },
+    );
+  }
+
+  /** Every chat with agents under it in the list — read once after listen. */
+  async listRunsWithAgentRows(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { agentRows: { $ne: null } },
+      { disableIdentityMap: true },
+    );
+  }
+
   /** Every run standing on a team proposal card — the boot rehydration's read. */
   async listRunsWithPendingTeamProposal(txEm?: EntityManager): Promise<Run[]> {
     return this.getRepo(txEm).find(

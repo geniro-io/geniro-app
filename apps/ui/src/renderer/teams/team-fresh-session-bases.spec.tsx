@@ -129,7 +129,7 @@ describe('TeamFreshSessionBases', () => {
     ]);
     expect(
       el.querySelector('[data-slot="fresh-session-names-only"]')?.textContent,
-    ).toContain('which the agent app does not count');
+    ).toContain('which the CLI does not count');
     expect(
       el.querySelector('[data-slot="fresh-session-servers"]')?.textContent,
     ).not.toContain('29.6k');
@@ -179,7 +179,7 @@ describe('TeamFreshSessionBases', () => {
       '[data-slot="fresh-session-request-vs-total"]',
     )?.textContent;
     expect(line).toBe(
-      'The agent app’s total is 1.5k tokens above the first request: its parts add up to more than the model received, so none of the request is left unitemised.',
+      'The CLI’s total is 1.5k tokens above the first request: its parts add up to more than the model received, so none of the request is left unitemised.',
     );
     expect(el.textContent).not.toContain('−');
   });

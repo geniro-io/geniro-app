@@ -405,7 +405,7 @@ afterEach(async () => {
 
 const openRoot = mountRoots();
 
-describe('Connections page', () => {
+describe('MCP servers page', () => {
   it('says a failure in plain words with its project, and keeps the reported text behind Copy details', async () => {
     const reported = 'Version negotiation probe failed: fetch failed';
     api.getMcpRegistryOverview.mockResolvedValue({
@@ -582,7 +582,7 @@ describe('Connections page', () => {
     await renderPage();
 
     expect(document.querySelector('[data-slot="mcp-cli-banner"]')).toBeNull();
-    await fromMenu('Bring in from your agent apps…');
+    await fromMenu('Bring in from your CLIs…');
     const row = document.querySelector<HTMLElement>('[data-mcp-key="k-keyed"]');
     expect(row?.dataset.group).toBe('blocked');
     expect(buttonIn(row!, 'Add by hand…')).toBeDefined();
@@ -787,7 +787,7 @@ describe('Signing in', () => {
     });
     await renderPage({ remote: true });
 
-    expect(document.body.textContent).toContain('No connections yet');
+    expect(document.body.textContent).toContain('No MCP servers yet');
     expect(document.body.textContent).toContain('on your Mac');
     expect(document.body.textContent).not.toContain('Bring in');
   });
@@ -809,7 +809,7 @@ describe('Signing in', () => {
     expect(offers()).toBe(1);
   });
 
-  it('says once on a paired phone where connections are edited, and offers no sign-in there', async () => {
+  it('says once on a paired phone where MCP servers are edited, and offers no sign-in there', async () => {
     await renderPage({ remote: true });
 
     expect(document.body.textContent?.match(/on your Mac/g)).toHaveLength(1);
@@ -1618,7 +1618,7 @@ describe('Every place on one page', () => {
     expect(
       document.querySelector('[data-slot="mcp-project-gets"]')?.textContent,
     ).toContain(
-      'get 2 connections: 1 of its own, 1 every project gets. 1 more waits on you.',
+      'get 2 MCP servers: 1 of its own, 1 every project gets. 1 more waits on you.',
     );
     expect(document.querySelector('[data-mcp-server="api-db"]')).toBeNull();
     const linear = switchNamed('Use linear in this project');
@@ -1632,7 +1632,7 @@ describe('Every place on one page', () => {
   });
 
   it.each(['computer', 'phone'])(
-    'says on a %s while one project is shown that a connection of another one needs the user, who comes from the page’s count',
+    'says on a %s while one project is shown that an MCP server of another one needs the user, who comes from the page’s count',
     async (device) => {
       if (device === 'phone') {
         stubPhoneViewport();
@@ -1647,7 +1647,7 @@ describe('Every place on one page', () => {
         document
           .querySelector('[data-slot="mcp-project-gets"]')
           ?.textContent?.replaceAll('\u00a0', ' ');
-      expect(words()).toContain('1 connection of another project needs you.');
+      expect(words()).toContain('1 MCP server of another project needs you.');
 
       show([LINEAR, ownOf('p-web', 'web-db', { status: 'failed' })]);
       await emit({ scope: 'p-api', reason: 'changed' });
@@ -1727,7 +1727,7 @@ describe('Every place on one page', () => {
     ],
     ['nothing it does not hold', { signedIn: false }, null],
   ])(
-    'names what leaves the Keychain with a deleted connection: %s',
+    'names what leaves the Keychain with a deleted MCP server: %s',
     async (_what, holds, words) => {
       show([{ ...LINEAR, ...holds }]);
       await renderPage();
@@ -1796,7 +1796,7 @@ describe('Every place on one page', () => {
       unreadable: [],
     });
     await renderPage({ place: 'p-web' });
-    await fromMenu('Bring in from your agent apps…');
+    await fromMenu('Bring in from your CLIs…');
     await press(buttonIn(document.body, 'Add by hand…'));
     await settle();
 
@@ -2002,7 +2002,7 @@ describe('The shell’s copy of the list', () => {
   });
 });
 
-describe('Connections of the accounts agents run on', () => {
+describe('MCP servers of the accounts agents run on', () => {
   const aConnection = (label: string, off = false) => ({
     name: `claude.ai ${label}`,
     label,
@@ -2043,7 +2043,7 @@ describe('Connections of the accounts agents run on', () => {
     document.querySelector<HTMLButtonElement>(
       `[role="switch"][aria-label="${label}"]`,
     )!;
-  const ALL = 'All connections of your Claude account';
+  const ALL = 'All MCP servers of your Claude account';
   const GMAIL = 'Gmail for every agent';
   const isOn = (label: string): string | null =>
     switchNamed(label).getAttribute('aria-checked');
@@ -2110,7 +2110,7 @@ describe('Connections of the accounts agents run on', () => {
     expect(api.setMcpRegistryServerEnabled).not.toHaveBeenCalled();
   });
 
-  it('keeps out every connection of the account, the ones the filter hides too, and none of Geniro’s servers', async () => {
+  it('keeps out every MCP server of the account, the ones the filter hides too, and none of Geniro’s servers', async () => {
     api.listAccountConnections.mockResolvedValue(
       answer(
         claude({
@@ -2227,7 +2227,7 @@ describe('Connections of the accounts agents run on', () => {
       await renderPage();
       await narrow('Comes from', 'Claude account');
       expect(document.body.textContent).not.toContain(
-        'No connection is like that',
+        'No MCP server is like that',
       );
       await press(buttonIn(accountGroup(), press_));
 
@@ -2339,13 +2339,13 @@ describe('Connections of the accounts agents run on', () => {
       refresh: 'true',
     });
     expect(
-      document.querySelector('[aria-label="Search connections"]'),
+      document.querySelector('[aria-label="Search MCP servers"]'),
     ).not.toBeNull();
 
     const reads = api.listAccountConnections.mock.calls.length;
     await press(
       document.querySelector<HTMLElement>(
-        '[aria-label="More for connections"]',
+        '[aria-label="More for MCP servers"]',
       ),
     );
     await press(
@@ -2401,7 +2401,7 @@ describe('Connections of the accounts agents run on', () => {
     expect(switchNamed(ALL).disabled).toBe(false);
   });
 
-  it('asks the agent app only on a press, follows it until it answers, and offers one switch for an account that has only one', async () => {
+  it('asks the CLI only on a press, follows it until it answers, and offers one switch for an account that has only one', async () => {
     vi.useFakeTimers();
     const chatgpt: AccountConnectionGroup = {
       ...claude(),

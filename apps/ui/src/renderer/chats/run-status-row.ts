@@ -80,6 +80,9 @@ export function runStatusRowFields(
   if (event.taskList !== undefined) {
     fields.taskList = event.taskList;
   }
+  if (event.agentRows !== undefined) {
+    fields.agentRows = event.agentRows;
+  }
   if (event.stages !== undefined) {
     fields.stages = event.stages;
   }

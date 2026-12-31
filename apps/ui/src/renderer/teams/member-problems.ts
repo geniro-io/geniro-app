@@ -99,7 +99,7 @@ function collapseServerRepeats(
         ...problem,
         server: null,
         servers: members.flatMap((entry) => entry.servers),
-        message: `${members.length} connections ${SERVER_REPEAT_TEXT[problem.kind]} for ${who}.`,
+        message: `${members.length} MCP servers ${SERVER_REPEAT_TEXT[problem.kind]} for ${who}.`,
       },
     ];
   });

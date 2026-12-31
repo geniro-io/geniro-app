@@ -53,7 +53,7 @@ const KIND_META: Record<
 > = {
   artifact: {
     icon: LayoutTemplate,
-    noun: 'an interactive page',
+    noun: 'an interactive artifact',
     label: 'Artifact',
   },
   chart: { icon: BarChart3, noun: 'a chart', label: 'Chart' },

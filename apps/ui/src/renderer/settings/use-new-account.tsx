@@ -82,7 +82,7 @@ export function useNewAccount({
     }
     if (profiles.length >= MAX_CONFIG_PROFILES) {
       throw new Error(
-        `Geniro keeps at most ${MAX_CONFIG_PROFILES} accounts across all agent apps. Remove one first.`,
+        `Geniro keeps at most ${MAX_CONFIG_PROFILES} accounts across all CLIs. Remove one first.`,
       );
     }
     const dir = await window.geniro.createConfigProfileDir(kind, request.name);
@@ -117,7 +117,7 @@ export function useNewAccount({
     await onCreated(kind, dir);
     if (copyError !== null) {
       onError(
-        `${request.name} was created, but its connections were not copied: ${copyError}`,
+        `${request.name} was created, but its MCP servers were not copied: ${copyError}`,
       );
     }
   };

@@ -27,7 +27,7 @@ import type { RegistryServers } from './node-mcp-switches';
 const LISTING_DEBOUNCE_MS = 500;
 
 /** Shown when the daemon could not be reached at all and said nothing itself. */
-const LOAD_FAILURE = 'could not load connections';
+const LOAD_FAILURE = 'could not load MCP servers';
 
 /**
  * Whether a daemon error says "the input you gave me is wrong" rather than

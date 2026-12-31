@@ -10,6 +10,6 @@
 - **Agents panel:** on a narrow panel the lead's name stays readable; the context figures give way first, down to their ring
 - **Stats:** a tile's small trend chart no longer runs over its caption in a narrow window
 - **Charts:** a chart's first label under the axis is no longer cut at the edge
-- **Artifacts:** the page viewer shows one share button instead of two identical ones
+- **Artifacts:** the artifact viewer shows one share button instead of two identical ones
 - **Agents chip:** the chip above the message box shows the agent's face and the working count without a second number covering the initials
 - **Pinned cards:** a tall card's buttons stay at the bottom of the pinned panel instead of falling below its edge, with the same side padding as the card

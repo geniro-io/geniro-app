@@ -143,7 +143,7 @@ function firstOf(folder: string, args: string[]): Promise<string | null> {
 }
 
 /**
- * The commit a new copy of `folder` is cut from, or null for its own HEAD.
+ * The commit a new worktree of `folder` is cut from, or null for its own HEAD.
  *
  * On a main branch with no commit of its own the copy starts from the default
  * branch as the server holds it now (user decision 2026-12-29), and from what
@@ -186,7 +186,7 @@ export async function serverBaseOf(
   if (own !== '') {
     log(
       'info',
-      `a new copy of ${folder} starts from its own ${current}: ${own === null ? `git could not compare it with origin/${branch}` : `it holds ${own}, which origin/${branch} does not`}`,
+      `a new worktree of ${folder} starts from its own ${current}: ${own === null ? `git could not compare it with origin/${branch}` : `it holds ${own}, which origin/${branch} does not`}`,
     );
     return null;
   }
@@ -210,12 +210,12 @@ export async function serverBaseOf(
   if (failure === null) {
     log(
       'info',
-      `a new copy of ${folder} starts from origin/${branch}, ${commit}`,
+      `a new worktree of ${folder} starts from origin/${branch}, ${commit}`,
     );
   } else {
     log(
       'warn',
-      `a new copy of ${folder} starts from origin/${branch} as last fetched, ${commit}: ${failure}`,
+      `a new worktree of ${folder} starts from origin/${branch} as last fetched, ${commit}: ${failure}`,
     );
   }
   return commit;

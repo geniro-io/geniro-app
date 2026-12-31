@@ -15,7 +15,7 @@ import { SessionPicker } from '../session-picker';
 import { ShellOutputDialog } from '../shell-output-dialog';
 import { shellStopText } from '../shell-stop';
 import { SubagentDetail } from '../subagent-block';
-import { isTeamThread, runLabel } from '../thread-row-parts';
+import { isSavedTeamThread, runLabel } from '../thread-row-parts';
 import { subagentNamed, subagentTitle } from '../transcript-groups';
 import type { ChatsScreen } from './chats-screen';
 import type { AgentFactsPart } from './use-agent-facts';
@@ -284,9 +284,9 @@ export function ChatDialogs({
           // `Sub-agent · sub-agent`, which names nothing twice.
           detailSubagent
             ? subagentNamed(detailSubagent)
-              ? `Helper · ${subagentTitle(detailSubagent)}`
+              ? `Sub-agent · ${subagentTitle(detailSubagent)}`
               : subagentTitle(detailSubagent)
-            : 'Helper'
+            : 'Sub-agent'
         }
         className="max-w-2xl">
         {detailSubagent ? (
@@ -338,13 +338,13 @@ export function ChatDialogs({
 
       <ConfirmDialog
         open={subagentCancelAsk !== null}
-        title="Send now and stop the helpers?"
+        title="Send now and stop the sub-agents?"
         confirmLabel="Stop them and send"
         busyLabel="Sending…"
         onCancel={() => answerCancelAsk(false)}
         onConfirm={() => answerCancelAsk(true)}>
         {subagentCancelAsk?.detail ??
-          'Sending this now cancels the helpers still running, and whatever they have not finished is lost.'}{' '}
+          'Sending this now cancels the sub-agents still running, and whatever they have not finished is lost.'}{' '}
         Keep it queued and it goes out when this turn ends.
       </ConfirmDialog>
 
@@ -357,7 +357,7 @@ export function ChatDialogs({
         busy={deleteBusy}
         error={deleteError}
         title={
-          deleting && isTeamThread(deleting) ? 'Delete run' : 'Delete chat'
+          deleting && isSavedTeamThread(deleting) ? 'Delete run' : 'Delete chat'
         }
         confirmLabel="Delete"
         busyLabel="Deleting…"

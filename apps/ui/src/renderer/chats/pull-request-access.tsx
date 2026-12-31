@@ -3,6 +3,14 @@ import { TerminalIcon } from 'lucide-react';
 import type { PullRequestAccess } from '../../shared/contracts';
 import { Button } from '../components/ui/button';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { formatRoute } from '../routing';
+import { ChatLink } from './browser/chat-link';
+
+const GITHUB_ACCOUNTS = formatRoute({
+  view: 'settings',
+  section: 'integrations',
+  setting: 'github',
+});
 
 const ACTION_VERB: Record<
   Exclude<PullRequestAccess['reason'], 'no-access'>,
@@ -15,7 +23,7 @@ const ACTION_VERB: Record<
 
 /** What is missing, in one sentence, for a pull request or merge request whose state could not be read. */
 export function pullRequestAccessText(access: PullRequestAccess): string {
-  const { cli, host, path, reason } = access;
+  const { account, cli, host, path, reason } = access;
   const what = cli === 'glab' ? 'GitLab' : 'GitHub';
   const noun = cli === 'glab' ? 'merge requests' : 'pull requests';
   switch (reason) {
@@ -24,7 +32,9 @@ export function pullRequestAccessText(access: PullRequestAccess): string {
     case 'signed-out':
       return cli === 'glab'
         ? `Not signed in to ${host} on this Mac.`
-        : 'Not signed in to GitHub on this Mac.';
+        : account === undefined
+          ? 'Not signed in to GitHub on this Mac.'
+          : `GitHub account ${account} is signed out.`;
     case 'no-access':
       return `No access to ${path ?? 'this project'} on ${host}.`;
     case 'outdated-cli':
@@ -45,8 +55,9 @@ function buttonLabel(access: PullRequestAccess): string | null {
 /**
  * Says in place why a pull request has no state, as muted text: never a toast
  * or a red mark, because a missing CLI is the user's setup, not a failure. The
- * button hands the fixing command to the user's own terminal, so it is absent
- * on a paired device, where that terminal is another computer.
+ * button hands the fixing command to the user's own terminal, or opens the
+ * accounts for a GitHub sign-in. It is absent on a paired device, where that
+ * terminal is another computer.
  */
 export function PullRequestAccessNote({
   access,
@@ -58,12 +69,18 @@ export function PullRequestAccessNote({
   const [executable, ...args] = command ?? [];
   const canRun =
     label !== null && executable !== undefined && !isRemoteRuntime();
+  const signsInHere =
+    access.reason === 'signed-out' && access.cli === 'gh' && !isRemoteRuntime();
   return (
     <div
       data-slot="pull-request-access"
       className="mx-2 mt-1 mb-2 flex flex-col items-start gap-[6px] rounded-lg bg-muted p-2 type-meta text-muted-foreground">
       <span>{pullRequestAccessText(access)}</span>
-      {canRun ? (
+      {signsInHere ? (
+        <Button asChild variant="outline" size="sm">
+          <ChatLink href={GITHUB_ACCOUNTS}>Sign in</ChatLink>
+        </Button>
+      ) : canRun ? (
         <Button
           type="button"
           variant="outline"

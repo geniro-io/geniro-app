@@ -719,8 +719,8 @@ export function BlockToolFooter({
           data-slot="block-footer-context"
           title={
             contextWindowTokens === null
-              ? 'How full this agent’s context window is. This agent app reports no token usage per reply, so this is the only token figure it gives.'
-              : `Context window ${formatTokens(contextTokens)} of ${formatTokens(contextWindowTokens)}. This agent app reports no token usage per reply, so this is the only token figure it gives.`
+              ? 'How full this agent’s context window is. This CLI reports no token usage per reply, so this is the only token figure it gives.'
+              : `Context window ${formatTokens(contextTokens)} of ${formatTokens(contextWindowTokens)}. This CLI reports no token usage per reply, so this is the only token figure it gives.`
           }
           className="whitespace-nowrap tabular-nums">
           {formatTokens(contextTokens)} ctx

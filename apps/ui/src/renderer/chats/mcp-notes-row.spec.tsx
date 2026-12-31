@@ -146,17 +146,17 @@ describe('McpNotesRow', () => {
     expect(row.textContent).toContain('Not working in this reply:');
     const [project, global] = places(row);
     expect(project?.textContent).toBe(
-      'ManifestOS project: google-docs (no answer in 30 s). Open ManifestOS’s connections',
+      'ManifestOS project: google-docs (no answer in 30 s). Open ManifestOS’s MCP servers',
     );
     expect(global?.textContent).toBe(
-      'Every project: playwright (no answer in 30 s). Open Connections',
+      'Every project: playwright (no answer in 30 s). Open MCP servers',
     );
     expect(project?.querySelector('a')?.getAttribute('href')).toBe(
       '#/projects/p-1/tools',
     );
     expect(global?.querySelector('a')?.getAttribute('href')).toBe('#/mcp');
     expect(row.textContent).toContain(
-      'The agent app’s own copy stays on for playwright, google-docs.',
+      'The CLI’s own copy stays on for playwright, google-docs.',
     );
     act(() => {
       global?.querySelector('a')?.click();

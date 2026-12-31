@@ -514,6 +514,8 @@ describe('computeAgentActivity — a call turn the daemon says is over', () => {
     startedAt: '2026-11-15T12:00:00.000Z',
     endedAt: '2026-11-15T12:05:00.000Z',
     status: 'completed',
+    launchId: null,
+    line: null,
     queued: false,
     member: null,
     activity: null,
@@ -1044,7 +1046,7 @@ describe('subagentThreadsByAgent', () => {
     // row — so "which spinner is which piece of work" had no answer on screen.
     expect(
       labelOf({ id: 'toolu_01ADkfzGRTjn5M6mo', label: null, kind: null }),
-    ).toBe('Helper n5M6mo');
+    ).toBe('Sub-agent n5M6mo');
     // Two unnamed delegates are two DIFFERENT rows, which is the whole point.
     expect(
       labelOf({ id: 'toolu_01ADkfzGRTjn5M6mo', label: null, kind: null }),

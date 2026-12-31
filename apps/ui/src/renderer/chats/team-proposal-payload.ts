@@ -195,12 +195,26 @@ export type RunChange =
       task: string | null;
     };
 
-/** A run_team start card: this chat becomes the team, led by its own agent. */
+/** One agent a start card begins, with the task it is given whole. */
+export interface RunStartMember {
+  member: RunCardMember;
+  task: string;
+  /** The task in a few words; null on a card raised before it was sent. */
+  title: string | null;
+  /** It runs on an account other than this chat's. */
+  otherAccount: boolean;
+}
+
+/** A run_team start card: agents this chat's own one leads. */
 export interface ParsedRunStart extends ProposalCommon {
   mode: 'run-start';
+  /** The user asked for it; false: the agent's own suggestion. */
+  asked: boolean;
+  /** Start takes this chat out of plan mode. */
+  leavesPlan: boolean;
   plan: string[];
   lead: RunCardMember;
-  members: { member: RunCardMember; task: string }[];
+  members: RunStartMember[];
 }
 
 /** A run_team change card: the running team's roster or instructions, for this run only. */
@@ -219,12 +233,6 @@ export interface ParsedCallsPause extends ProposalCommon {
 
 export type ParsedTeamProposal =
   ParsedLibraryProposal | ParsedRunProposal | ParsedCallsPause;
-
-export function isRunProposal(
-  proposal: ParsedTeamProposal,
-): proposal is ParsedRunProposal {
-  return proposal.mode === 'run-start' || proposal.mode === 'run-change';
-}
 
 const NOT_SAVED_CAUSES = [
   'changed',
@@ -700,15 +708,20 @@ function readRunMember(raw: unknown): RunCardMember | null {
   };
 }
 
-function readRunStartMember(
-  raw: unknown,
-): { member: RunCardMember; task: string } | null {
+function readRunStartMember(raw: unknown): RunStartMember | null {
   const entry = record(raw);
   if (entry === null || !isString(entry.task)) {
     return null;
   }
   const member = readRunMember(entry.member);
-  return member === null ? null : { member, task: entry.task };
+  return member === null
+    ? null
+    : {
+        member,
+        task: entry.task,
+        title: trimmedText(entry.title),
+        otherAccount: entry.otherAccount === true,
+      };
 }
 
 function readRunChangeValue(raw: unknown): RunChangeValue | null {
@@ -772,12 +785,20 @@ function readRunProposal(
   common: ProposalCommon,
 ): ParsedRunProposal | null {
   if (proposal.mode === 'run-start') {
-    const plan = stringList(proposal.plan);
+    const plan = stringList(proposal.plan ?? []);
     const lead = readRunMember(proposal.lead);
     const members = readList(proposal.members, readRunStartMember);
     return plan === null || lead === null || members === null
       ? null
-      : { ...common, mode: 'run-start', plan, lead, members };
+      : {
+          ...common,
+          mode: 'run-start',
+          asked: proposal.asked !== false,
+          leavesPlan: proposal.leavesPlan === true,
+          plan,
+          lead,
+          members,
+        };
   }
   const changes = readList(proposal.changes, readRunChange);
   return changes === null ? null : { ...common, mode: 'run-change', changes };
@@ -877,6 +898,28 @@ export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
     onlyHere: readOverlay(proposal.onlyHere),
     project: readProject(proposal.project),
   };
+}
+
+/** What a start card asks, by who thought of it and how many it starts, to follow "wants to". */
+export function startAskWords({ asked, members }: ParsedRunStart): string {
+  const one = members.length === 1 ? members[0]!.member.name : null;
+  if (asked) {
+    return `start ${one ?? `${members.length} agents`}`;
+  }
+  return one === null
+    ? `split this between ${members.length} agents`
+    : `give part of this to ${one}`;
+}
+
+/** What a `run_team` card asks for, to follow "wants to". */
+export function runAskWords(input: unknown): string {
+  const proposal = readTeamProposal(input);
+  if (proposal?.mode === 'calls-pause') {
+    return 'keep calling agents';
+  }
+  return proposal?.mode === 'run-start'
+    ? startAskWords(proposal)
+    : 'change this chat’s agents';
 }
 
 /** What a `propose_team` card asks for, to follow "wants to". */

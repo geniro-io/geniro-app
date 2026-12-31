@@ -21,10 +21,10 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
     words: 'reflections lessons cost',
   },
   nativeMemoryOff: {
-    label: 'Turn off the agent apps’ own memory',
+    label: 'Turn off the CLIs’ own memory',
     description: 'New chats use only these notes, never two notebooks.',
     words: "each CLI's own memory off native memory",
-    why: 'Some agent apps keep a notebook of their own. On: new chats ignore those and use only this shared memory, so an agent never has two notebooks that disagree. Import the old notes first so you do not lose them; a successful import turns this on for you.',
+    why: 'Some CLIs keep a notebook of their own. On: new chats ignore those and use only this shared memory, so an agent never has two notebooks that disagree. Import the old notes first so you do not lose them; a successful import turns this on for you.',
   },
   reflections: {
     label: 'When',
@@ -82,10 +82,10 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   },
   import: {
     label: 'Import notes',
-    description: 'Bring in what each agent app kept in its own memory.',
+    description: 'Bring in what each CLI kept in its own memory.',
     words: 'import from claude cli notes',
     desktopOnly: true,
-    why: "Claude and other agent apps keep their own notes in files on this Mac. Import shows you those notes and lets you pick which ones to copy into this memory. The originals are only read, never changed. A successful import also turns off the agent apps' own memory.",
+    why: "Claude and other CLIs keep their own notes in files on this Mac. Import shows you those notes and lets you pick which ones to copy into this memory. The originals are only read, never changed. A successful import also turns off the CLIs' own memory.",
   },
   export: {
     label: 'Export notes',

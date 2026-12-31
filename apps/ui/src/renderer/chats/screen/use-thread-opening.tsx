@@ -164,8 +164,6 @@ export function useThreadOpening({
   // A hosted surface shows one conversation; a queue left under any other run
   // (one thrown away, an analysis replaced) can never be drawn or sent.
   const { forgetRun, queues: queuedByRun } = messageQueue;
-  const openQueued =
-    activeRunId === null ? 0 : (queuedByRun[activeRunId]?.length ?? 0);
   useEffect(() => {
     if (!isHosted || activeRunId === null) {
       return;
@@ -496,7 +494,7 @@ export function useThreadOpening({
         if (agent === null) {
           return {
             unavailableReason:
-              'This team no longer says which agent app runs this agent',
+              'This team no longer says which CLI runs this agent',
             interrupts: false,
           };
         }
@@ -729,7 +727,6 @@ export function useThreadOpening({
     shownCatchUp,
     taskWorktreeOf,
     setOwnPoolMember,
-    openQueued,
     resolveCallReading,
     callChannel,
     notSent,

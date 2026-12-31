@@ -13,7 +13,7 @@
 - **Autopilot:** with a project picked, its button says whether it is on, off, stopped or waits for your usage limit; with all projects listed it shows only the stopped ones. A task it cannot start is explained in one plain sentence
 - **Phone:** Tasks, Initiatives and Scheduled are one row of tabs, a task is one scroll with its buttons under your thumb, and New task keeps its type, status and agent in one line above the keyboard
 - **Phone:** a long list of projects has a search field, and the task instructions open as a page
-- Plainer names: Starts after (was Blocked by), Separate copy and Project folder (Worktree and Checkout) and Task instructions (Label instructions)
+- Plainer names: Starts after (was Blocked by), Project folder (Checkout) and Task instructions (Label instructions)
 
 ### Fixed
 

@@ -1132,6 +1132,22 @@ export class Run extends TimestampsEntity {
   callsPause: string | null = null;
 
   /**
+   * When the user last answered "Not now" to a suggestion to split the work:
+   * the chat's agent suggests it no more, and until they next write no saved
+   * agent new to the chat is called.
+   */
+  @Property({ type: DateTimeType, nullable: true })
+  agentSuggestionsDeclinedAt: Date | null = null;
+
+  /** JSON `AgentStarts`: the suggestion already made on this message, and the user's words already spent on a start. */
+  @Property({ type: 'text', nullable: true })
+  agentStarts: string | null = null;
+
+  /** JSON `RunAgentRow[]`: the agents under this chat in the list. `RunAgentRowsService` alone writes it. */
+  @Property({ type: 'text', nullable: true })
+  agentRows: string | null = null;
+
+  /**
    * `'chat'` for a chat promoted in place into a team run it leads (a chat
    * team, `teamId` `chat:<runId>`): its team lives only in this run and is
    * never a library team. Null for every other run.

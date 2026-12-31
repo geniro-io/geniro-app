@@ -36,22 +36,73 @@ interface RunGrants {
 @Injectable()
 export class ChatGrants {
   private readonly runs = new Map<string, RunGrants>();
+  /** Chats that may call no agent new to them, by the names of those already there. */
+  private readonly declined = new Map<string, ReadonlySet<string>>();
+  /** Calls let past the permission card because they would be refused anyway. */
+  private readonly unasked = new Map<string, Set<string>>();
 
   /** Whether a gateway call, or a call of an agent, needs no card in this run. */
   allows(runId: string, toolName: string, input?: unknown): boolean {
     const grants = this.runs.get(runId);
-    if (grants === undefined) {
-      return false;
-    }
     const agent = calledAgentOf(HOST_MCP_SERVER_NAME, toolName, input);
     if (agent !== null) {
-      return grants.agents.has(agent);
+      return (
+        this.allowsAgent(runId, agent) || this.refusesUnasked(runId, agent)
+      );
+    }
+    if (grants === undefined) {
+      return false;
     }
     const call = parseGatewayToolName(toolName);
     if (call === null) {
       return false;
     }
     return grants.servers.has(call.server) || grants.tools.has(toolName);
+  }
+
+  /** Whether calling this agent needs no card in this run. */
+  allowsAgent(runId: string, agent: string): boolean {
+    return (
+      this.runs.get(runId)?.agents.has(agent.trim().toLowerCase()) ?? false
+    );
+  }
+
+  /** The user pressed Start on these agents: what "Always in this chat" gives each. */
+  grantAgents(runId: string, names: readonly string[]): void {
+    const { agents } = this.grantsOf(runId);
+    for (const name of names) {
+      agents.add(name.trim().toLowerCase());
+    }
+  }
+
+  /** The user said "Not now": a call of an agent outside `here` is refused, so no card asks about it. */
+  declineNewAgents(runId: string, here: ReadonlySet<string>): void {
+    this.declined.set(runId, here);
+  }
+
+  declinesNewAgents(runId: string): boolean {
+    return this.declined.has(runId);
+  }
+
+  liftDecline(runId: string): void {
+    this.declined.delete(runId);
+  }
+
+  /** Whether this call came past the card only because it was to be refused; asked once per call. */
+  takeUnasked(runId: string, agent: string): boolean {
+    return this.unasked.get(runId)?.delete(agent.trim().toLowerCase()) ?? false;
+  }
+
+  private refusesUnasked(runId: string, agent: string): boolean {
+    const here = this.declined.get(runId);
+    if (here === undefined || here.has(agent)) {
+      this.unasked.get(runId)?.delete(agent);
+      return false;
+    }
+    const unasked = this.unasked.get(runId) ?? new Set<string>();
+    unasked.add(agent);
+    this.unasked.set(runId, unasked);
+    return true;
   }
 
   /** Whether a script's command needs no card in this run. */
@@ -154,5 +205,7 @@ export class ChatGrants {
 
   forget(runId: string): void {
     this.runs.delete(runId);
+    this.declined.delete(runId);
+    this.unasked.delete(runId);
   }
 }

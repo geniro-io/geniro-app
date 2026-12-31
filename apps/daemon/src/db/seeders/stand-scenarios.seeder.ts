@@ -93,6 +93,7 @@ import {
   ANSWERED_CARDS_RUN_ID,
   writeAnsweredCards,
 } from './stand-answered-cards';
+import { writeChatAgents } from './stand-chat-agents';
 import { EPICS_TEAM, EPICS_TEAM_ID, writeEpics } from './stand-epics';
 import {
   RICH_GOAL_LINE,
@@ -245,6 +246,7 @@ export const STAND_SCENARIO_NAMES = [
   'saved-agents',
   'team-results',
   'plugins',
+  'chat-agents',
   'readme',
 ] as const;
 
@@ -562,6 +564,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'changes-by-pr': writeChangesByPullRequest,
   'many-changes': writeManyChanges,
   plugins: writePluginThreads,
+  'chat-agents': writeChatAgents,
   readme: writeReadme,
 };
 

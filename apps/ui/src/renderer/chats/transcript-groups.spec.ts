@@ -4173,7 +4173,7 @@ describe('toolGroupSummary', () => {
     ])[0] as ToolGroupEntry;
 
     expect(toolGroupSummary(group.pairs)).toBe(
-      'Searched 2 times, fetched 1 page, called 2 connection tools',
+      'Searched 2 times, fetched 1 page, called 2 MCP tools',
     );
   });
 
@@ -5368,6 +5368,8 @@ describe('withLiveText', () => {
         startedAt: '2026-11-15T12:00:00.000Z',
         endedAt: null,
         status: 'running',
+        launchId: null,
+        line: null,
         queued: false,
         member: null,
         activity: null,

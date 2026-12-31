@@ -577,6 +577,34 @@ cat "${binDir}/answer-$count.json"
     );
   });
 
+  it('reads another project though a large one never answers', async () => {
+    const api = join(binDir, 'api.json');
+    installGlabShim(
+      authStatus([{ host: HOST, state: 'success' }]),
+      answerOf([mergeRequest(1)]),
+    );
+    writeFileSync(
+      join(binDir, 'glab'),
+      `#!/bin/sh
+printf '%s\\n' "$*" >> "${argsLog}"
+[ "$1" = "auth" ] && { cat "${join(binDir, 'auth.json')}"; exit; }
+case "$*" in *=group/large*) exit 1 ;; esac
+cat "${api}"
+`,
+    );
+
+    const results = await readPullRequestsByRef([
+      ...Array.from({ length: 40 }, (_, at) => ref('group/large', at + 1)),
+      ref('group/web', 1),
+    ]);
+
+    expect(results.at(-1)?.pullRequest?.state).toBe('open');
+    expect(results[0]).toMatchObject({ pullRequest: null, unread: 'failed' });
+    expect(
+      glabCalls().filter((call) => call.includes('=group/large')).length,
+    ).toBeLessThan(5);
+  });
+
   it('drops a merge request whose URL is not https', async () => {
     installGlabShim(
       authStatus([{ host: HOST, state: 'success' }]),

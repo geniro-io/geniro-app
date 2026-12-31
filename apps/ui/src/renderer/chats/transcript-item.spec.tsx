@@ -169,7 +169,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
     );
 
     expect(note()).toContain(
-      `Change its agent app, model or account, or wait: the usage limit resets at ${formatClockTime(new Date(resetsAt).toISOString())}, and Geniro starts it again right after.`,
+      `Change its CLI, model or account, or wait: the usage limit resets at ${formatClockTime(new Date(resetsAt).toISOString())}, and Geniro starts it again right after.`,
     );
   });
 
@@ -225,7 +225,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
     );
 
     expect(note()).toBe(
-      'Change its agent app, model or account for this chat; the conversation carries on.',
+      'Change its CLI, model or account for this chat; the conversation carries on.',
     );
   });
 
@@ -237,7 +237,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
     );
 
     expect(note()).toBe(
-      'Change its agent app, model or account for this chat; the conversation carries on.',
+      'Change its CLI, model or account for this chat; the conversation carries on.',
     );
   });
 
@@ -1274,7 +1274,7 @@ describe('TranscriptItem — message rows, delegated work', () => {
         })}
       />,
     );
-    expect(container.textContent).toContain('helper');
+    expect(container.textContent).toContain('sub-agent');
   });
 });
 
@@ -1481,7 +1481,7 @@ describe('turn_complete — how long the turn worked', () => {
     const title =
       container.querySelector('[title]')?.getAttribute('title') ?? '';
     expect(title).toBe(
-      'How long the agent worked, as the agent app itself measured it',
+      'How long the agent worked, as the CLI itself measured it',
     );
     expect(title).not.toContain('own work');
   });

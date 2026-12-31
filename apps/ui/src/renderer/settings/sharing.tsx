@@ -540,7 +540,7 @@ function PlaceRow({
         busyLabel="Removing…"
         onClose={() => setRemoving(false)}
         onConfirm={onRemove}>
-        Pages are no longer shared there. Links already shared to it keep
+        Artifacts are no longer shared there. Links already shared to it keep
         working until you revoke them.
       </MenuQuestion>
     </li>
@@ -586,7 +586,7 @@ function SharedRow({
             type="button"
             size="sm"
             variant="secondary"
-            title="Build this page's full link, key included, so you can copy it."
+            title="Build this artifact's full link, key included, so you can copy it."
             onClick={onShowLink}>
             Get link
           </Button>
@@ -613,7 +613,7 @@ function SharedRow({
         busyLabel="Revoking…"
         onClose={() => setRevoking(false)}
         onConfirm={onRevoke}>
-        The shared page is deleted where it was uploaded, and the link stops
+        The shared artifact is deleted where it was uploaded, and the link stops
         opening for everyone who has it. This cannot be undone.
       </MenuQuestion>
     </li>
@@ -890,7 +890,7 @@ export function Sharing({
       variant="secondary"
       size="sm"
       className="gap-[6px]"
-      title="Set up a new storage place to upload shared pages to."
+      title="Set up a new storage place to upload shared artifacts to."
       disabled={sharing === null}
       onClick={() => {
         setPlaceError(null);
@@ -964,7 +964,7 @@ export function Sharing({
                   <RowText
                     wrapOnPhone
                     className="text-[12.5px] text-muted-foreground">
-                    Set up a storage place to upload shared pages to.
+                    Set up a storage place to upload shared artifacts to.
                   </RowText>
                   {addButton}
                 </Row>
@@ -1031,9 +1031,9 @@ export function Sharing({
             <ConfirmActionButton
               variant="ghost"
               size="sm"
-              title="Revoke every shared page at once, including the ones not shown."
-              question={`Stop sharing all ${shares.length} pages?`}
-              description="Every shared page is deleted where it was uploaded, and none of the links opens again. This cannot be undone."
+              title="Revoke every shared artifact at once, including the ones not shown."
+              question={`Stop sharing all ${shares.length} artifacts?`}
+              description="Every shared artifact is deleted where it was uploaded, and none of the links opens again. This cannot be undone."
               confirmLabel="Stop all"
               busyLabel="Stopping…"
               onConfirm={revokeAll}>
@@ -1060,12 +1060,12 @@ export function Sharing({
             />
           </SettingsPanelRow>
           <DataState
-            what="shared pages"
+            what="shared artifacts"
             data={sharesRead}
             error={sharesError}
             loading={
               <LoadingState className="h-auto">
-                Loading shared pages…
+                Loading shared artifacts…
               </LoadingState>
             }
             onRetry={readShares}
@@ -1096,7 +1096,7 @@ export function Sharing({
           limit={SHOWN_LIMIT}
           expanded={sharesExpanded}
           onToggle={() => setSharesExpanded(!sharesExpanded)}
-          noun="pages"
+          noun="artifacts"
         />
       </SettingsGroup>
     </SettingsGroups>
@@ -1147,7 +1147,7 @@ function DestinationForm({
         <Field
           label="Kind of place"
           htmlFor={`${id}-kind`}
-          help="Which program uploads the encrypted page: Google Cloud's gcloud, Amazon's aws, or a program of your own. Geniro runs it with the sign-in you already have on this Mac and keeps no password of its own. A link an agent shares is also kept in that chat's transcript and by the agent's provider.">
+          help="Which program uploads the encrypted artifact: Google Cloud's gcloud, Amazon's aws, or a program of your own. Geniro runs it with the sign-in you already have on this Mac and keeps no password of its own. A link an agent shares is also kept in that chat's transcript and by the agent's provider.">
           <div id={`${id}-kind`}>
             <SegmentedControl
               ariaLabel="Kind of place"
@@ -1166,14 +1166,14 @@ function DestinationForm({
         {field(
           'name',
           'Name',
-          'Company pages',
+          'Company artifacts',
           'Only for you: how this place is listed here and in the Share to picker.',
         )}
         {field(
           'linkBase',
           'Link address',
-          'https://pages.example.com',
-          'The web address the uploaded pages are opened from. A shared link is this address, then the folder below (if any), then a random name for the page, then the key after #.',
+          'https://artifacts.example.com',
+          'The web address the uploaded artifacts are opened from. A shared link is this address, then the folder below (if any), then a random name for the artifact, then the key after #.',
           'Use a domain of your own. A shared one (storage.googleapis.com, s3.amazonaws.com) lets any other page on it read the key from a link.',
         )}
         {kind === 'command' ? (
@@ -1183,10 +1183,10 @@ function DestinationForm({
               htmlFor={`${id}-upload`}
               help={
                 <>
-                  The program that uploads a page, then its arguments, one per
-                  line. It is run directly, never through a shell. {'{file}'}{' '}
-                  becomes the encrypted page on this Mac and {'{object}'} the
-                  name it gets in storage.
+                  The program that uploads an artifact, then its arguments, one
+                  per line. It is run directly, never through a shell.{' '}
+                  {'{file}'} becomes the encrypted artifact on this Mac and{' '}
+                  {'{object}'} the name it gets in storage.
                 </>
               }>
               <LiveTextarea
@@ -1201,7 +1201,7 @@ function DestinationForm({
               hint={
                 <>
                   One argument per line; run directly, never through a shell.
-                  {' {object}'} is the name of the page in storage.
+                  {' {object}'} is the name of the artifact in storage.
                 </>
               }>
               <LiveTextarea
@@ -1238,13 +1238,13 @@ function DestinationForm({
               'bucket',
               'Bucket',
               'company-share',
-              'The storage bucket pages are uploaded to. It must already exist, and your own sign-in must be allowed to write to it.',
+              'The storage bucket artifacts are uploaded to. It must already exist, and your own sign-in must be allowed to write to it.',
             )}
             {field(
               'prefix',
               'Folder in the bucket',
               'reports (optional)',
-              'An optional folder inside the bucket, so shared pages stay apart from everything else in it.',
+              'An optional folder inside the bucket, so shared artifacts stay apart from everything else in it.',
             )}
             {kind === 's3' && (
               <>
@@ -1288,7 +1288,7 @@ function DestinationForm({
           type="button"
           size="sm"
           busy={saving}
-          title="Save this place. Nothing is uploaded until a page is shared."
+          title="Save this place. Nothing is uploaded until an artifact is shared."
           onClick={onSave}>
           Add place
         </Button>

@@ -7,6 +7,8 @@ paths:
   - "apps/daemon/src/v1/teams/services/team-library*"
   - "apps/daemon/src/v1/teams/services/library-exchange*"
   - "apps/daemon/src/v1/teams/services/agent-calls*"
+  - "apps/daemon/src/v1/teams/services/run-agent-rows*"
+  - "apps/daemon/src/v1/agents/**/result-line*"
   - "apps/daemon/src/v1/teams/services/saved-agent-card*"
   - "apps/daemon/src/v1/teams/utils/team-resolve*"
   - "apps/daemon/src/v1/teams/utils/team-split*"
@@ -53,15 +55,22 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 ## Calls from a chat
 
 - Any chat but a system one gets the call tools. The tick says whether OTHER agents may call this one; the user's own chat may call any agent it can see. Default: off.
-- The first call of a plain chat turns it into a chat its agent leads (`promoteChat`) once its turn ends; a running command, a monitor or an open card holds the call, which says what it waits for and goes by itself. An accepted call is stored (`Run.pendingAgentCalls`) before it is acknowledged, so a restart does not lose it.
+- The first call or start (`run_team`: `daemon-host-tools-team-proposal.md`) of a plain chat turns it into a chat its agent leads (`promoteChat`) once its turn ends; a running command, a monitor or an open card holds the calls, which say what they wait for (`hold`) and go by themselves. In a chat that leads agents already they are made inside its running pass, else in one of their own that opens no lead turn (`openCallPass`).
+- An accepted call is stored (`Run.pendingAgentCalls`) before it is acknowledged, so a restart does not lose it. It is known by its `launchId`, which `call_started` repeats: names, titles and call ids recur, and two alike must both start, each once. A cause that passes is tried again; one that does not (a CLI not installed, an agent deleted) ends the call as failed with its reason.
+- Stop takes back every call not begun yet, at the press, never one accepted later; **Don't start** takes back one and tells the lead.
 - In a saved team's run only the lead or the user brings an agent in; it joins that run only. The team's file is never written. Its colleagues hear of it in their next message, never through their instructions: those are in `sessionKey`, and a change would restart every kept process.
 - A called agent is never freer than the chat that calls it (`heldTo`), and one with no account of its own runs on the lead's when the CLI is the same. Both are read from the pool slot running now (`ownRunner`), never from one picked for the next turn.
 - A run where nobody can answer refuses an agent that asks (`NEEDS_PERSON`), never waits; a schedule worked by a saved agent that asks, or whose backup does, is refused before a thread is made, by the start itself, on the copy of the agent the run takes (`startRun`). Nobody can answer where the autopilot or a schedule had the last word (`Run.attended`, null follows how the run was started).
 - A chat its agent leads is run again through its own route (`POST /v1/teams/runs/:runId/retry`): the failed message again, as the lead's turn, with `retryOf`. A saved team's run has none (`NOT_A_CHAT_RUN`).
 - Only a turn a message of the user's opened is run again. A turn Geniro opened, a called agent's answer among them, is refused, never replaced by an earlier message (the plain chat's answered turns bound it), and the transcript and the Inbox offer no Retry for it (`unsendableRows`, `retryRefused`).
 - The approval of such a chat is changed for its lead alone (`PUT …/members/:memberId/approval`), from its next turn; everyone it called is held to a stricter one and never made freer. A chat a board card started works in `auto` on every pass, so its mode is neither offered (`leadTakesApproval`) nor taken.
-- The chat's turn slot is held from the check for what is in the way until the run is a team (`claimTurn`), and an accepted call leaves `Run.pendingAgentCalls` only once the pass has made it.
+- The chat's turn slot is held from the check for what is in the way until the run is a team (`claimTurn`), and an accepted call leaves `Run.pendingAgentCalls` only once the pass has made it. Until then it is kept from every other attempt to start it (`beingMade`): a card that stood long leaves several, all let go at once.
 - `CALLS_PER_MESSAGE` calls without a word from the user pause a chat: a card with the user there, `CALLS_SPENT` under the autopilot. A saved team's run has no such pause. Each call takes its place in the run's queue before it is made (`takeCall`), so calls made at once cannot share the last one.
+
+## The agents under a chat
+
+- `Run.agentRows` (`RunAgentRowsService`, its one writer) is what the chat list draws under an ordinary chat: one row a conversation of its lead with an agent, and one a call not begun yet. A row stands while its agent works or waits, and after its end until the user next types in the chat; a press on a card, a queued message and Geniro's own turns remove none. A saved team's run and a system chat have none.
+- `line` is the first line of the agent's report that says something, unmarked, or why it failed without what that tells its caller to do (`withoutCallerHints`; `utils/result-line.ts`), one text for the list and the transcript; the renderer never cuts one of its own.
 
 ## The manager as a saved agent
 

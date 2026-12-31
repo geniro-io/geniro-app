@@ -470,6 +470,8 @@ export interface CallBlockEntry {
     waitsFor: readonly NamedWait[];
   };
   lastOutputAt?: string;
+  /** How the LATEST call ended in one line, as the daemon words it for the chat list too. */
+  resultLine?: string;
   /**
    * The callee was woken inside this open call — by its monitors or the calls
    * it waited for — and has said nothing since, so its words from before the
@@ -1993,7 +1995,7 @@ export function subagentTitle(block: SubagentBlockEntry): string {
     // So the identity is what is shown, because it is what is known. Its tail
     // rather than the whole: `toolu_01AD1kjdJCqfkzGRTjn5M6mo` is twenty-odd
     // characters of prefix shared by every row, and it is the end that differs.
-    `Helper ${subagentRef(block.id)}`
+    `Sub-agent ${subagentRef(block.id)}`
   );
 }
 
@@ -5934,7 +5936,7 @@ function foldToolGroup(pairs: readonly ToolPair[]): {
   // ACCOUNTED for so a group that MIXES delegations with real work still reads
   // as its breakdown rather than falling through to the "Used N tools" line.
   if (mcpCalls > 0) {
-    parts.push(`called ${plural(mcpCalls, 'connection tool')}`);
+    parts.push(`called ${plural(mcpCalls, 'MCP tool')}`);
   }
   return { parts, accounted };
 }

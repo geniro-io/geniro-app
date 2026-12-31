@@ -192,6 +192,7 @@ import type { UsageRegistryService } from '../../stats/services/usage-registry.s
 import type { SystemAnalysisHistoryService } from '../../system-analysis/services/system-analysis-history.service';
 import { BOARD_TOOLS } from '../../tasks/utils/board-tools';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
+import type { AgentStartsService } from '../../teams/services/agent-starts.service';
 import { CallBroker } from '../../teams/services/call-broker.service';
 import type { ChatTeamService } from '../../teams/services/chat-team.service';
 import type { StageService } from '../../teams/services/stage.service';
@@ -471,6 +472,7 @@ function service(
       scheduleProposals: {} as ScheduleProposalsService,
       teamProposals: {} as TeamProposalService,
       chatTeams: {} as ChatTeamService,
+      agentStarts: {} as AgentStartsService,
       shares,
       memory,
       knowledge,
@@ -5552,6 +5554,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       scheduleProposals: {} as ScheduleProposalsService,
       teamProposals: {} as TeamProposalService,
       chatTeams: {} as ChatTeamService,
+      agentStarts: {} as AgentStartsService,
       shares: fakeShares(false).service,
       memory: fakeMemory(false).service,
       knowledge: fakeKnowledge(false).service,
@@ -5671,6 +5674,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       scheduleProposals: {} as ScheduleProposalsService,
       teamProposals,
       chatTeams: {} as ChatTeamService,
+      agentStarts: {} as AgentStartsService,
       shares: fakeShares(false).service,
       memory: fakeMemory(false).service,
       knowledge: fakeKnowledge(false).service,
@@ -6033,6 +6037,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
           ]),
       } as unknown as TeamProposalService,
       chatTeams: {} as ChatTeamService,
+      agentStarts: {} as AgentStartsService,
       shares: fakeShares(false).service,
       memory: fakeMemory(false).service,
       knowledge: fakeKnowledge(false).service,
@@ -6170,6 +6175,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         scheduleProposals: {} as ScheduleProposalsService,
         teamProposals: proposals as unknown as TeamProposalService,
         chatTeams: {} as ChatTeamService,
+        agentStarts: {} as AgentStartsService,
         shares: fakeShares(false).service,
         memory: fakeMemory(false).service,
         knowledge: fakeKnowledge(false).service,
@@ -6338,6 +6344,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       scheduleProposals: {} as ScheduleProposalsService,
       teamProposals: { propose } as unknown as TeamProposalService,
       chatTeams: {} as ChatTeamService,
+      agentStarts: {} as AgentStartsService,
       shares: fakeShares(false).service,
       memory: fakeMemory(false).service,
       knowledge: fakeKnowledge(false).service,
@@ -6439,6 +6446,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         scheduleProposals: {} as ScheduleProposalsService,
         teamProposals: teamProposals as TeamProposalService,
         chatTeams: {} as ChatTeamService,
+        agentStarts: {} as AgentStartsService,
         shares: fakeShares(false).service,
         memory: fakeMemory(false).service,
         knowledge: fakeKnowledge(false).service,

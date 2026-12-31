@@ -101,6 +101,11 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'settings', section: 'knowledge' },
   },
   {
+    label: 'the GitHub accounts in Settings',
+    hash: '#/settings/integrations/github',
+    route: { view: 'settings', section: 'integrations', setting: 'github' },
+  },
+  {
     label: 'the knowledge list',
     hash: '#/knowledge',
     route: { view: 'knowledge', documentId: null },

@@ -261,11 +261,11 @@ function SharePanel({
         share.sharedBy === 'agent' &&
         share.status !== 'live' && (
           <p className="text-xs font-medium">
-            An agent tried to share this page
+            An agent tried to share this artifact
           </p>
         )}
       <p className="text-xs text-muted-foreground">
-        Encrypted on this Mac — anyone with the link can open the page.
+        Encrypted on this Mac — anyone with the link can open the artifact.
       </p>
       {awaitsSignIn(share) && (
         <div className="flex flex-col gap-2" data-slot="artifact-share-sign-in">
@@ -289,7 +289,7 @@ function SharePanel({
         awaitsSignIn(share) ? null : sharing.listUnread !== null ? (
           <div className="flex flex-col items-start gap-2">
             <ErrorText className="text-xs">
-              Could not check whether this page is shared.
+              Could not check whether this artifact is shared.
             </ErrorText>
             <Button
               type="button"
@@ -361,7 +361,7 @@ function SharePanel({
                   className="max-sm:h-touch"
                   disabled={busy}
                   question="Revoke this link?"
-                  description="The shared page is deleted where it was uploaded, and the link stops opening for everyone who has it. This cannot be undone."
+                  description="The shared artifact is deleted where it was uploaded, and the link stops opening for everyone who has it. This cannot be undone."
                   confirmLabel="Revoke"
                   busyLabel="Revoking…"
                   onConfirm={() => revoke(share.id)}>
@@ -405,8 +405,8 @@ export function ArtifactShareStrip({
       className="mb-1.5"
       message={
         sharing.signIn === null
-          ? `${signInReason(share)} — this page is not shared yet. Sign in to ${signInLabel(share)} on your Mac.`
-          : `${signInReason(share)} — this page is not shared yet.`
+          ? `${signInReason(share)} — this artifact is not shared yet. Sign in to ${signInLabel(share)} on your Mac.`
+          : `${signInReason(share)} — this artifact is not shared yet.`
       }
       action={
         sharing.signIn === null ? undefined : (

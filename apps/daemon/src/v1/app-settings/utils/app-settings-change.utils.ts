@@ -460,7 +460,7 @@ function changeRowsOf(
           values.commitAttribution.addressTemplate,
         ),
         ...flagRow(
-          'Agent app and model line in commits',
+          'CLI and model line in commits',
           current.commitAttribution.agentTrailer,
           values.commitAttribution.agentTrailer,
         ),

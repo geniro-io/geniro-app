@@ -45,14 +45,14 @@ const listing = (names: string[]): AgentMcpListing => ({
 });
 
 const trigger = (el: HTMLElement): HTMLButtonElement =>
-  el.querySelector<HTMLButtonElement>('[aria-label="Connections"]')!;
+  el.querySelector<HTMLButtonElement>('[aria-label="MCP servers"]')!;
 
 describe('McpDialogButton', () => {
   it('leads from an app’s own switches to the ones for every agent, only where there are some', () => {
     const onOpenChange = vi.fn();
     const window_ = (offered: boolean) => (
       <McpDialogButton
-        title="Connections"
+        title="MCP servers"
         open
         onOpenChange={onOpenChange}
         listing={listing(['claude.ai Gmail'])}

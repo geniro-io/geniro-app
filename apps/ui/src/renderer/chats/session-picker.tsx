@@ -116,8 +116,8 @@ export function SessionPicker({
             take it out of the list rather than squeezing the sentence that
             explains the dialog or the row that filters it. */}
         <p className="shrink-0 text-sm text-muted-foreground">
-          Chats you already have with these CLIs on this Mac. Picking one
-          opens it here and carries on where it left off.
+          Chats you already have with these CLIs on this Mac. Picking one opens
+          it here and carries on where it left off.
         </p>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -280,9 +280,7 @@ function SessionRow({
       <button
         type="button"
         disabled={disabled || busy || !resumable}
-        title={
-          resumable ? undefined : 'This CLI recorded no folder for it'
-        }
+        title={resumable ? undefined : 'This CLI recorded no folder for it'}
         onClick={() => onResume(row)}
         className={cn(
           'flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left',

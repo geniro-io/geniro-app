@@ -630,12 +630,12 @@ describe('CallBlock', () => {
       );
     }
 
-    it('keeps one still line while ten helpers start and finish tools', () => {
+    it('keeps one still line while ten sub-agents start and finish tools', () => {
       const rows = [...opening(), ...delegateFrames()];
 
       const lines = pendingLines(rows, opening().length);
 
-      expect(new Set(lines)).toEqual(new Set(['Waiting on 10 helpers']));
+      expect(new Set(lines)).toEqual(new Set(['Waiting on 10 sub-agents']));
     });
 
     it('counts down as they finish, in the singular at one, and goes back to its word after the last', () => {
@@ -646,9 +646,9 @@ describe('CallBlock', () => {
       const lines = pendingLines(rows, opening().length);
 
       expect(lines).toEqual([
-        'Waiting on 10 helpers',
-        ...[9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Waiting on ${n} helpers`),
-        'Waiting on 1 helper',
+        'Waiting on 10 sub-agents',
+        ...[9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Waiting on ${n} sub-agents`),
+        'Waiting on 1 sub-agent',
         'Working',
       ]);
     });
@@ -696,11 +696,11 @@ describe('CallBlock', () => {
       shutCard(saying(backgrounded()));
 
       expect(stateMark()?.getAttribute('title')).toBe(
-        'Poet: Waiting on 10 helpers. The call stays open until then.',
+        'Poet: Waiting on 10 sub-agents. The call stays open until then.',
       );
-      expect(stateWords()).toBe('Waiting on 10 helpers');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
       expand();
-      expect(stateWords()).toBe('Waiting on 10 helpers');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
     });
 
     it('takes the wait off the shut band while a tool of its own runs', () => {
@@ -716,7 +716,7 @@ describe('CallBlock', () => {
       expect(stateWords()).toBe('Working');
     });
 
-    it('counts the helpers the daemon holds and the window does not', () => {
+    it('counts the sub-agents the daemon holds and the window does not', () => {
       const rows = opening().slice(0, 2);
       const block = groupTranscript(rows)[0];
       if (block?.type !== 'call-block') {
@@ -733,7 +733,7 @@ describe('CallBlock', () => {
       );
       expand();
 
-      expect(stateWords()).toBe('Waiting on 3 helpers');
+      expect(stateWords()).toBe('Waiting on 3 sub-agents');
     });
   });
 
@@ -2849,6 +2849,6 @@ describe('a call updates cut off twice, and once more before its caller read of 
 
     expect(eventCards()).toEqual(['call-2', 'call-3']);
     expect(container.textContent).toContain('All green.');
-    expect(container.textContent).toContain('Agent app exited with code 1');
+    expect(container.textContent).toContain('CLI exited with code 1');
   });
 });

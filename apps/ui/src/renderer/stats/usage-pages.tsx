@@ -222,8 +222,8 @@ export function UsageDetailRows({
         </ValueRows>
       </SettingsGroup>
       <p className="px-[4px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
-        A dash means the CLI did not report the figure. It is never shown
-        as zero.
+        A dash means the CLI did not report the figure. It is never shown as
+        zero.
       </p>
     </div>
   );

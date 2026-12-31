@@ -88,8 +88,8 @@ function tilesOf(
           {activity.threadsWithWorkedTime === 0
             ? ''
             : ` (${plural(activity.threadsWithWorkedTime, 'chat', 'chats')})`}
-          ; time spent waiting on you is left out, and a CLI that reports
-          no timing is not counted.
+          ; time spent waiting on you is left out, and a CLI that reports no
+          timing is not counted.
         </p>
       ),
     },

@@ -2431,8 +2431,7 @@ function AgentAccountRows({
   const seats =
     agent.ownPool === undefined && members.length > 1 ? members : [seat];
   const accountOf = ({ configDir }: PoolMember): string =>
-    accountConfigDir({ configDir, configDirPin: pin }) ??
-    'The CLI’s default';
+    accountConfigDir({ configDir, configDirPin: pin }) ?? 'The CLI’s default';
   const one = seats.every(
     (each) => each.agent === seat.agent && accountOf(each) === accountOf(seat),
   );

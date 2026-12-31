@@ -144,7 +144,7 @@ describe('FeatureTour', () => {
   it('Next goes to the next feature and wraps from And more to Chats', async () => {
     await mount();
     await click(buttonStartingWith('Next:'));
-    expect(current()).toBe('Agent apps');
+    expect(current()).toBe('CLIs');
 
     for (let step = 2; step < TOUR_FEATURES.length; step++) {
       await click(buttonStartingWith('Next:'));
@@ -158,10 +158,10 @@ describe('FeatureTour', () => {
 
   it('names the published identities in the agents one-liner', async () => {
     await mount(PUBLISHED_IDENTITIES);
-    await click(featureButton('Agent apps'));
+    await click(featureButton('CLIs'));
 
     expect(container.querySelector('section h2')?.textContent).toBe(
-      'Agent apps · Claude (long name), Cursor (long name), Grok Build and Codex (long name), each on your own account.',
+      'CLIs · Claude (long name), Cursor (long name), Grok Build and Codex (long name), each on your own account.',
     );
   });
 });
@@ -209,7 +209,7 @@ function cues(): HTMLElement[] {
 
 const ANIMATED_SCENES: [string, readonly number[]][] = [
   ['Chats', CHATS_CUES],
-  ['Agent apps', AGENTS_CUES],
+  ['CLIs', AGENTS_CUES],
   ['Teams', TEAMS_CUES],
   ['Team on the fly', DYNAMIC_CUES],
   ['Manager and Needs you', COMMAND_CUES],

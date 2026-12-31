@@ -24,7 +24,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 - One list (`thread-details.tsx`), never tabs again; a row opens its page in the same column with Back (`thread-inspector.tsx`), and the page is remembered per thread. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it.
 - Agents, Goals, History, Notes, and Time and cost are always in the list. Any other row is there only while it has something to show and joins in its own fixed place, never reordering the rest. A remembered page with nothing left to show falls back to the list without being forgotten.
-- The agent app, the account and what pins it are on the agent's own page, each agent its own; the last row of the list is the project or the folder alone, and a chat with neither has no such row (user decision 2026-12-28).
+- The CLI, the account and what pins it are on the agent's own page, each agent its own; the last row of the list is the project or the folder alone, and a chat with neither has no such row (user decision 2026-12-28).
 - No Context row: the composer's ring opens the whole readout. The switch that fixes a thread's pull requests is also in ⋯, since its row is not there before the first pull request.
 - An agent's page, its card in the transcript and its lane in Time and cost take one avatar colour, from the member's id; a chat's only agent has its name and its CLI's glyph in all three.
 - It is always a column beside the thread, never a sheet over it: the chat list folds first, then a newer side pane replaces the older, then the thread gives up width. On a phone it is a full-screen page.

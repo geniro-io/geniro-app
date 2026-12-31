@@ -496,10 +496,10 @@ describe('where the task works', () => {
   });
 
   it.each<[boolean | null, boolean, string]>([
-    [null, true, 'Separate copy'],
+    [null, true, 'Worktree'],
     [null, false, 'Project folder'],
     [false, true, 'Project folder'],
-    [true, false, 'Separate copy'],
+    [true, false, 'Worktree'],
   ])(
     'with the card at %s and the project at %s reads %s',
     (createWorktree, project, words) => {
@@ -529,7 +529,7 @@ describe('where the task works', () => {
     undefined;
 
   it.each<[TaskRunPlace, boolean, string | undefined]>([
-    ['worktree', false, 'Last run in a separate copy'],
+    ['worktree', false, 'Last run in a worktree'],
     ['checkout', true, 'Last run in the project folder'],
     ['worktree', true, undefined],
   ])(
@@ -547,7 +547,7 @@ describe('where the task works', () => {
         '[role="menu"][aria-label="Works in"] [aria-label="Last run"]',
       );
       expect(panel?.textContent).toContain(
-        place === 'worktree' ? 'In a separate copy' : 'In the project folder',
+        place === 'worktree' ? 'In a worktree' : 'In the project folder',
       );
       expect(panel?.textContent).toContain('geniro/one-1');
     },
@@ -555,7 +555,7 @@ describe('where the task works', () => {
 
   it.each<[string, boolean | null]>([
     ['Same as project', null],
-    ['Separate copy', true],
+    ['Worktree', true],
     ['Project folder', false],
   ])('saves %s as %s', (label, saved) => {
     const { onChange } = renderRunConfig({

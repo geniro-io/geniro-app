@@ -3741,7 +3741,9 @@ ${RESUMED}
         );
         expect(events.at(-2)).toMatchObject({
           type: 'notice',
-          message: expect.stringContaining('Waiting for 1 background sub-agent'),
+          message: expect.stringContaining(
+            'Waiting for 1 background sub-agent',
+          ),
         });
         expect(events.at(-1)).toEqual({ type: 'turn_held', open: 1 });
 

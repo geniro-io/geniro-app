@@ -114,7 +114,7 @@ describe('useMemberFixes', () => {
   });
 
   it.each(['mcp_needs_auth', 'mcp_duplicate', 'mcp_geniro_problem'] as const)(
-    'opens the agent’s connections on the one named for %s, a backup’s too, and signs in to nothing',
+    'opens the agent’s MCP servers on the one named for %s, a backup’s too, and signs in to nothing',
     (kind) => {
       const startMcpLogin = vi.fn();
       const { fixOf, openConnections } = mount({

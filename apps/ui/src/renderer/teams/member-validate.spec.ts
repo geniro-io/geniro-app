@@ -136,7 +136,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
       {
         field: 'settings',
         message: expect.stringContaining(
-          'This agent: the switched-off connection name',
+          'This agent: the switched-off MCP server name',
         ),
       },
       {
@@ -167,7 +167,7 @@ describe('validateMember mcpAllowed', () => {
       {
         field: 'settings',
         message: expect.stringContaining(
-          'This agent: the allowed connection name',
+          'This agent: the allowed MCP server name',
         ),
       },
       {

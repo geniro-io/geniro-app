@@ -2096,8 +2096,8 @@ export function Settings({
                               <InstructionPreview text={hostPreamble} />
                               {backgroundWorkNotes.length > 0 ? (
                                 <p className="type-description text-muted-foreground max-sm:text-[13px]">
-                                  Then each CLI is told what happens to
-                                  work it leaves running when its reply ends:
+                                  Then each CLI is told what happens to work it
+                                  leaves running when its reply ends:
                                 </p>
                               ) : null}
                               {backgroundWorkNotes.map((entry) => (

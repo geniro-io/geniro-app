@@ -167,12 +167,12 @@ describe('a thread and an agent in the same state say the same words', () => {
       }),
     ],
     [
-      'Waiting on 2 helpers',
+      'Waiting on 2 sub-agents',
       { subagentsOut: 2 },
       agentStanding({ status: 'held', waits: [wait('sub-agents', '', 2)] }),
     ],
     [
-      'Waiting on 2 helpers',
+      'Waiting on 2 sub-agents',
       { status: 'running', callsWaiting: 'sub-agents', subagentsOut: 2 },
       agentStanding({ status: 'held', waits: [wait('sub-agents', '', 2)] }),
     ],
@@ -338,7 +338,7 @@ describe('standingTail', () => {
     ],
     [
       { status: 'held' as const, waits: [wait('sub-agents', '', 2)] },
-      'Waiting on 2 helpers',
+      'Waiting on 2 sub-agents',
     ],
   ])('ends the conversation on what the agent does: %j', (reading, text) => {
     expect(standingTail(agentStanding(reading))?.wait).toBe(text);

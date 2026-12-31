@@ -229,7 +229,7 @@ describe('the tools row', () => {
         cell.className,
       ]),
     );
-    expect(headers['Helper']).toContain('@[32rem]:table-cell');
+    expect(headers['Sub-agent']).toContain('@[32rem]:table-cell');
     expect(headers['Last call']).toContain('@[26rem]:table-cell');
     expect(headers['First seen']).toContain('@[26rem]:table-cell');
     expect(headers['Calls']).not.toContain('hidden');
@@ -351,16 +351,16 @@ describe('the tools row', () => {
       '[data-slot="tool-card"]',
     )!;
     const text = card.textContent ?? '';
-    expect(text).toContain('20 (5 helper)');
+    expect(text).toContain('20 (5 sub-agent)');
     expect(text).toContain('4 (1 refused)');
     expect(text).toContain('16 ok · 3 failed · 1 refused');
     expect(text).toContain('2s');
     expect(text).toContain('2,048 chars');
     expect(
       card.querySelector('[data-slot="tool-card-kind"]')?.textContent,
-    ).toBe('Agent app tool · Claude');
+    ).toBe('CLI tool · Claude');
     const byCli = [...card.querySelectorAll('section')].find(
-      (section) => section.querySelector('h3')?.textContent === 'By agent app',
+      (section) => section.querySelector('h3')?.textContent === 'By CLI',
     );
     expect(
       [...(byCli?.querySelectorAll('li span') ?? [])].map(
@@ -370,7 +370,7 @@ describe('the tools row', () => {
     expect(text).not.toContain('Claude Code');
     expect(text).toContain('Alpha');
     expect(text).toContain('No project');
-    expect(text).toContain('Helper');
+    expect(text).toContain('Sub-agent');
     expect(text).not.toContain('Offered in sessions');
   });
 
@@ -407,7 +407,7 @@ describe('the tools row', () => {
     const card = document.querySelector<HTMLElement>(
       '[data-slot="tool-card"]',
     )!;
-    expect(card.textContent).toContain('100 (5 helper · 50 script)');
+    expect(card.textContent).toContain('100 (5 sub-agent · 50 script)');
     const calls = [
       ...card.querySelectorAll<HTMLElement>('[data-slot="tool-card-figure"]'),
     ].find((figure) => figure.querySelector('dt')?.textContent === 'Calls');
@@ -419,7 +419,7 @@ describe('the tools row', () => {
       [...(whoCalled?.querySelectorAll('li > span:first-child') ?? [])].map(
         (label) => label.textContent,
       ),
-    ).toEqual(['Direct', 'Helper', 'Geniro script', 'Agent app code mode']);
+    ).toEqual(['Direct', 'Sub-agent', 'Geniro script', 'CLI code mode']);
   });
 
   it('writes the retention setting when it changes', async () => {

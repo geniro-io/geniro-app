@@ -700,8 +700,8 @@ describe('the expanded readout the meter opens onto', () => {
     await act(async () => {});
 
     const text = container.textContent ?? '';
-    expect(text).toContain('Connections');
-    expect(text).toContain('1 connection · 109.3k');
+    expect(text).toContain('MCP servers');
+    expect(text).toContain('1 MCP server · 109.3k');
     // The plural comes from the caller, not from an appended `s` — the first
     // block counts CATEGORIES, and deriving it printed "2 categorys" in the
     // running app.

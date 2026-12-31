@@ -163,7 +163,7 @@ describe('ProjectDeleteDialog — the agents and teams the project holds', () =>
   });
 });
 
-describe('ProjectDeleteDialog — the connections the project holds', () => {
+describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
   it('shows the chosen fate, and keeping them moves them before the project is deleted', async () => {
     const calls: string[] = [];
     const apis = apisWith(
@@ -172,11 +172,11 @@ describe('ProjectDeleteDialog — the connections the project holds', () => {
     );
     await mount(apis);
 
-    expect(document.body.textContent).toContain('2 connections');
+    expect(document.body.textContent).toContain('2 MCP servers');
     expect(document.body.textContent).toContain('linear, sentry');
-    expect(fateOf('Connections').textContent).toBe('Delete');
+    expect(fateOf('MCP servers').textContent).toBe('Delete');
     expect(document.body.textContent).toContain('They go with the project.');
-    await pickFate('Connections', 'Keep for every project');
+    await pickFate('MCP servers', 'Keep for every project');
     await press(buttonWith('Delete project'));
 
     expect(apis.mcpRegistry.moveProjectMcpServersToGlobal).toHaveBeenCalledWith(
@@ -205,17 +205,17 @@ describe('ProjectDeleteDialog — the connections the project holds', () => {
     );
     await mount(apis);
 
-    await pickFate('Connections', 'Keep for every project');
+    await pickFate('MCP servers', 'Keep for every project');
     await press(buttonWith('Delete project'));
 
     expect(calls).toEqual(['move']);
     expect(apis.projects.deleteProject).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(
-      'Not deleted — these connections could not be kept for every project: its keys could not be read from the Keychain: the login keychain is locked',
+      'Not deleted — these MCP servers could not be kept for every project: its keys could not be read from the Keychain: the login keychain is locked',
     );
   });
 
-  it('names the connection every project already has and moves nothing while it is there', async () => {
+  it('names the MCP server every project already has and moves nothing while it is there', async () => {
     const calls: string[] = [];
     const apis = apisWith(
       [
@@ -232,7 +232,7 @@ describe('ProjectDeleteDialog — the connections the project holds', () => {
     );
     await mount(apis);
 
-    await pickFate('Connections', 'Keep for every project');
+    await pickFate('MCP servers', 'Keep for every project');
 
     expect(document.body.textContent).toContain(
       'linear is a name every project already has, so none of them can be kept.',

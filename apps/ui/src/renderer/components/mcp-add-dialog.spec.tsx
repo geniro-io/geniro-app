@@ -190,7 +190,7 @@ describe('McpAddDialog — Edit JSON', () => {
       />,
     );
     await settle();
-    const editor = byLabel<HTMLTextAreaElement>('Connections');
+    const editor = byLabel<HTMLTextAreaElement>('MCP servers');
     expect(JSON.parse(editor.value)).toEqual(DOC.servers);
     expect(document.body.textContent).toContain('/Users/me/.claude.json');
     // Unchanged: nothing to save.
@@ -262,7 +262,7 @@ describe('McpAddDialog — Edit JSON', () => {
       />,
     );
     await settle();
-    const editor = byLabel<HTMLTextAreaElement>('Connections');
+    const editor = byLabel<HTMLTextAreaElement>('MCP servers');
     type(editor, '{ "other": { "url": "https://x" } }');
     click(button('Save'));
     await settle();
@@ -287,13 +287,13 @@ describe('McpAddDialog — Edit JSON', () => {
     );
     render(element());
     await settle();
-    const editor = byLabel<HTMLTextAreaElement>('Connections');
+    const editor = byLabel<HTMLTextAreaElement>('MCP servers');
     type(editor, '{}');
     act(() => {
       root!.render(element());
     });
     await settle();
     expect(read).toHaveBeenCalledTimes(1);
-    expect(byLabel<HTMLTextAreaElement>('Connections').value).toBe('{}');
+    expect(byLabel<HTMLTextAreaElement>('MCP servers').value).toBe('{}');
   });
 });

@@ -226,8 +226,8 @@ describe('ThreadInspector', () => {
     ];
 
     expect(words([agent(CHAT_AGENT_KEY)], CHAT_AGENT_KEY)).toEqual([
-      'Agent appclaude',
-      'AccountThe agent app’s default',
+      'CLIclaude',
+      'AccountThe CLI’s default',
     ]);
     expect(
       words(
@@ -236,17 +236,14 @@ describe('ThreadInspector', () => {
         { configDirPin: { effective: '/profiles/team', source: '/p/s.json' } },
       ),
     ).toEqual([
-      'Agent appclaude',
+      'CLIclaude',
       'Account/profiles/team',
       'Pinned by/p/s.json — over this chat’s /profiles/personal',
     ]);
-    expect(words(team, 'Ada')).toEqual([
-      'Agent appclaude',
-      'Account/profiles/work',
-    ]);
+    expect(words(team, 'Ada')).toEqual(['CLIclaude', 'Account/profiles/work']);
     expect(words(team, 'Grace')).toEqual([
-      'Agent appcodex, claude',
-      'Account1 · codex · The agent app’s default2 · claude · /profiles/lab',
+      'CLIcodex, claude',
+      'Account1 · codex · The CLI’s default2 · claude · /profiles/lab',
     ]);
   });
 
@@ -372,7 +369,7 @@ describe('ThreadInspector', () => {
     expect(value('ask Mira')).toBe('NotesYours · 1 of 2');
   });
 
-  it('says a switch of a connection that did not land', () => {
+  it('says a switch of an MCP server that did not land', () => {
     const onDismissMcpToggleError = vi.fn();
     const el = render(
       inspector({

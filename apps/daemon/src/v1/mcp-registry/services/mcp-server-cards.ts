@@ -775,9 +775,7 @@ export class MoveMcpServersCard
           server.target !== target ||
           movedFileHashOf(server) !== file
         ) {
-          skipped.push(
-            `${name}: changed in the CLI since the card was shown`,
-          );
+          skipped.push(`${name}: changed in the CLI since the card was shown`);
         } else {
           moving.push(item);
         }

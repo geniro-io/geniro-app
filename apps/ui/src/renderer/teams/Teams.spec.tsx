@@ -2921,7 +2921,7 @@ describe('Teams — what a member’s panel says about its approvals and backups
 
     expect(
       document.querySelector('[data-slot="member-approval-note"]')?.textContent,
-    ).toContain('This agent app does not offer');
+    ).toContain('This CLI does not offer');
   });
 
   it('says nothing there while the CLI offers the mode', async () => {
@@ -3142,7 +3142,7 @@ describe('Teams — a member’s MCP switches', () => {
     }));
   }
 
-  it('opens the member’s connections from its warning, with the Geniro servers and the CLI copy of one switched off', async () => {
+  it('opens the member’s MCP servers from its warning, with the Geniro servers and the CLI copy of one switched off', async () => {
     mockLinearMcpFailure();
     await openBuilder();
     await selectMember('Lead');
@@ -3169,7 +3169,7 @@ describe('Teams — a member’s MCP switches', () => {
     act(() => {
       document.body
         .querySelector<HTMLElement>(
-          '[aria-label="Change linear in Connections"]',
+          '[aria-label="Change linear in MCP servers"]',
         )!
         .click();
     });
@@ -3712,7 +3712,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     ).toBe('≈145k tokens');
     expect(block?.textContent).toContain('Geniro instructions~36k25%');
     expect(block?.textContent).toContain('Repository files~17.9k12%');
-    expect(block?.textContent).toContain('Added by the agent app~91.1k63%');
+    expect(block?.textContent).toContain('Added by the CLI~91.1k63%');
     expect(block?.textContent).toContain('3 requests');
     expect(
       block?.querySelector('[data-slot="fresh-session-mcp"]')?.textContent,
@@ -3735,10 +3735,10 @@ describe('Teams — a member’s always-on instruction size', () => {
       'Repository files: not measured — REPO-REASON.',
     );
     expect(pooled?.textContent).toContain(
-      'Connections: not measured — MCP-REASON.',
+      'MCP servers: not measured — MCP-REASON.',
     );
     expect(pooled?.textContent).toContain(
-      'Added by the agent app, repository files included',
+      'Added by the CLI, repository files included',
     );
     expect(
       [
@@ -3748,7 +3748,7 @@ describe('Teams — a member’s always-on instruction size', () => {
       ].map((row) => row.textContent),
     ).toEqual([
       'Geniro instructions: not measured — BLOCK-REASON.',
-      'Added by the agent app: not measured — REMAINDER-REASON.',
+      'Added by the CLI: not measured — REMAINDER-REASON.',
     ]);
     expect(
       primary?.querySelector('[data-slot="fresh-session-part-unmeasured"]'),

@@ -321,8 +321,8 @@ function ContextReadingBlock({
             ))}
             {namesOnly ? (
               <li data-slot="fresh-session-names-only">
-                A tool known by name only adds just its name, which the CLI does not count; its schema loads when the tool is first
-                used.
+                A tool known by name only adds just its name, which the CLI does
+                not count; its schema loads when the tool is first used.
               </li>
             ) : null}
           </ReadingList>

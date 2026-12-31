@@ -19129,6 +19129,52 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it('starts both conversations of a member without what its Mac switched off last, though an older answer comes after it', async () => {
+      const { service, claude, callBroker, runDao, run } = await startPoolRun();
+      runDao.runs.get(run.id)!.home = '{}';
+      let connected = true;
+      const answers: ((switches: object) => void)[] = [];
+      Object.assign((service as unknown as { runTeams: object }).runTeams, {
+        home: {
+          isConnected: () => connected,
+          ask: () =>
+            new Promise((resolve) => {
+              answers.push((switches) => resolve({ switches }));
+            }),
+        },
+      });
+      const converse = async (title: string) => {
+        await callBroker.callAgent(run.id, 'orch', {
+          title,
+          agent: 'helper',
+          message: title,
+          mode: 'async',
+        });
+        await drain();
+      };
+      await converse('one');
+      await converse('two');
+      expect(answers).toHaveLength(2);
+
+      const OFF = { mcpDisabled: ['figma'] };
+      answers[1]!(OFF);
+      await drain();
+      answers[0]!({});
+      await drain();
+      answers[2]?.(OFF);
+      await drain();
+      connected = false;
+      await converse('three');
+
+      expect(
+        claude.starts.slice(1).map(({ input }) => input.mcpDisabled),
+      ).toEqual([['figma'], ['figma'], ['figma']]);
+      for (const start of claude.starts) {
+        completeTurn(start, 'done');
+      }
+      await drain();
+    });
+
     it('starts on the member the caller NAMED and hands the call on when that member hits its usage limit', async () => {
       const { claude, cursor, callBroker, itemDao, run } = await startPoolRun();
 

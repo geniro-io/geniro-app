@@ -60,10 +60,10 @@ import { TeamStoreService } from './team-store.service';
 export class RunTeamService implements OnModuleInit {
   private readonly logger = new Logger(RunTeamService.name);
   private readonly copies = new KeyedChain();
-  /** By run and member, the questions of its Mac still out, and the newest one whose answer was kept. */
+  /** By run and member, the questions of its Mac still out, and the newest one that was answered. */
   private readonly asking = new Map<
     string,
-    { out: number; asked: number; kept: number }
+    { out: number; asked: number; answered: number }
   >();
 
   constructor(
@@ -173,6 +173,7 @@ export class RunTeamService implements OnModuleInit {
   /**
    * Those of the Geniro the chat was started from, which keeps the saved team
    * or agent. The run's own copy holds the last it said, for while it is away.
+   * An answer a later question overtook says what was so before: asked again.
    */
   private async switchesAtHome(
     run: Run,
@@ -183,23 +184,26 @@ export class RunTeamService implements OnModuleInit {
       return this.heldSwitchesOf(run, member, em);
     }
     const key = `${run.id}::${member.id}`;
-    const asking = this.asking.get(key) ?? { out: 0, asked: 0, kept: 0 };
+    const asking = this.asking.get(key) ?? {
+      out: 0,
+      asked: 0,
+      answered: 0,
+    };
     this.asking.set(key, asking);
     asking.out += 1;
-    asking.asked += 1;
-    const turn = asking.asked;
     try {
-      const { switches } = await this.home.ask(run.id, {
-        kind: 'connections',
-        member: { id: member.id, agent: member.agent },
-      });
+      let turn: number;
+      let switches: AccountSwitches | null;
+      do {
+        asking.asked += 1;
+        turn = asking.asked;
+        ({ switches } = await this.home.ask(run.id, {
+          kind: 'connections',
+          member: { id: member.id, agent: member.agent },
+        }));
+        await this.keepNewest(run.id, member, { asking, turn, switches });
+      } while (turn < asking.answered);
       if (switches !== null) {
-        await this.changing(run.id, async () => {
-          if (turn > asking.kept) {
-            await this.keepAnswer(run.id, member, switches);
-            asking.kept = turn;
-          }
-        });
         return switches;
       }
     } catch (error) {
@@ -226,6 +230,30 @@ export class RunTeamService implements OnModuleInit {
       team.members.find(({ id }) => id === member.id) ?? member,
       member,
     );
+  }
+
+  private keepNewest(
+    runId: string,
+    member: TeamMember,
+    {
+      asking,
+      turn,
+      switches,
+    }: {
+      asking: { answered: number };
+      turn: number;
+      switches: AccountSwitches | null;
+    },
+  ): Promise<void> {
+    return this.changing(runId, async () => {
+      if (turn < asking.answered) {
+        return;
+      }
+      if (switches !== null) {
+        await this.keepAnswer(runId, member, switches);
+      }
+      asking.answered = turn;
+    });
   }
 
   private async keepAnswer(

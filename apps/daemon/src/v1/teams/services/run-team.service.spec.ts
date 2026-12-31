@@ -371,15 +371,17 @@ describe('RunTeamService', () => {
         }
       });
 
-      it('hold as it said last, though an older answer comes after it', async () => {
+      it('are those it said last for both conversations of one, though an older answer comes after it', async () => {
         const first = there.connectionSwitchesOf('run-1', engineer);
         await vi.waitFor(() => expect(answers).toHaveLength(1));
         const second = there.connectionSwitchesOf('run-1', engineer);
         await vi.waitFor(() => expect(answers).toHaveLength(2));
         answers[1]!.say({ mcpDisabled: ['figma'] });
-        await second;
+        await expect(second).resolves.toEqual({ mcpDisabled: ['figma'] });
         answers[0]!.say({});
-        await first;
+        await vi.waitFor(() => expect(answers).toHaveLength(3));
+        answers[2]!.say({ mcpDisabled: ['figma'] });
+        await expect(first).resolves.toEqual({ mcpDisabled: ['figma'] });
 
         connected = false;
         await expect(

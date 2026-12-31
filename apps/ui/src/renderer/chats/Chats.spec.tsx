@@ -53,6 +53,7 @@ import { withHistoryPages } from '../__tests__/history-page';
 import { InTheShell } from '../__tests__/in-the-shell';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
+import { savedAgentWrites } from '../agents/agent-write-signals';
 import type {
   CommandCenterCard,
   ItemDto as ChatItem,
@@ -12625,6 +12626,7 @@ describe('Chats team runs', () => {
       slug: 'review-team',
       runTeamDto: {
         runId: expect.any(String),
+        location: null,
         cwd: '/proj',
         prompt: 'build it',
       },
@@ -12746,6 +12748,7 @@ describe('Chats team runs', () => {
       slug: 'review-team',
       runTeamDto: {
         runId: expect.any(String),
+        location: null,
         cwd: '/proj',
         prompt: 'build it',
         customInstructions: 'Always answer in British English.',
@@ -17857,6 +17860,7 @@ describe('Chats queued messages', () => {
       slug: 'review-team',
       runTeamDto: {
         runId: expect.any(String),
+        location: null,
         cwd: '/proj',
         prompt: 'what is wrong here',
         images: [{ mediaType: 'image/png', data: PNG_BASE64 }],
@@ -40788,12 +40792,68 @@ describe('Chats — a chat on a server of the user’s own', () => {
       await pickSetting(container, 'Runs on', 'Dev server');
       await act(async () => release());
 
-      expect(startedWith(start.mock.calls[0]![0])).not.toHaveProperty(
+      expect(startedWith(start.mock.calls[0]![0])).toHaveProperty(
         'location',
+        null,
       );
       expect(modelTrigger(container).textContent).toContain('Dev server');
     },
   );
+
+  it.each([
+    ['the server to this Mac', 'machine:dev', null],
+    ['this Mac to the server', null, 'machine:dev'],
+  ])(
+    'starts a saved agent where it stood at the press, though its place moves from %s meanwhile',
+    async (_moved, before, after) => {
+      answeredBy('a saved agent');
+      const placedAt = (location: string | null) => ({
+        agents: [{ ...aSavedAgent('ada'), location }],
+        unreadable: [],
+      });
+      agentLibraryApi.listSavedAgents.mockResolvedValue(placedAt(before));
+      agentLibraryApi.startSavedAgentRun.mockResolvedValue({
+        ...run1,
+        id: 'r-first',
+      });
+      const container = await mountAmid(dev);
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const read = window.geniro.getSettings;
+      window.geniro.getSettings = vi.fn(async () => {
+        await held;
+        return read();
+      });
+      await writeAndSend(container, 'one');
+      expect(agentLibraryApi.startSavedAgentRun).not.toHaveBeenCalled();
+
+      agentLibraryApi.listSavedAgents.mockResolvedValue(placedAt(after));
+      await act(async () => savedAgentWrites.set((count) => count + 1));
+      await act(async () => release());
+
+      expect(
+        startedWith(agentLibraryApi.startSavedAgentRun.mock.calls[0]![0]),
+      ).toHaveProperty('location', before);
+    },
+  );
+
+  it('leaves the place to the daemon for a saved agent the library did not read', async () => {
+    answeredBy('a saved agent');
+    agentLibraryApi.listSavedAgents.mockRejectedValue(new Error('no answer'));
+    agentLibraryApi.startSavedAgentRun.mockResolvedValue({
+      ...run1,
+      id: 'r-first',
+    });
+    const container = await mountAmid(dev);
+
+    await writeAndSend(container, 'one');
+
+    expect(
+      startedWith(agentLibraryApi.startSavedAgentRun.mock.calls[0]![0]),
+    ).not.toHaveProperty('location');
+  });
 
   it.each([
     ['a CLI', 409, 'MACHINE_ANSWER_LOST'],

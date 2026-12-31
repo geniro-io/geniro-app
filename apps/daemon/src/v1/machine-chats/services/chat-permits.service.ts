@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import {
   type BrowserHostCardInput,
+  HOME_CARD_TOOLS,
   HOST_BROWSER_HOST_CARD,
   SINGLE_AGENT_NODE,
 } from '../../agents/chat.types';
@@ -13,6 +14,7 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { BROWSER_SESSION_OPTION } from '../../agents/services/browser.broker';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
 import type { Run } from '../../runs/entity/run.entity';
+import { cardWaitsForMac } from '../../agents/utils/host-resource-card';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import { isUnattendedApproval } from '../../teams/utils/unattended';
 import { MachineCopyDao } from '../dao/machine-copy.dao';
@@ -30,18 +32,27 @@ interface Press {
   method: string;
   path: string;
   body: unknown;
+  /** A device paired with this Mac pressed it. */
+  guest?: boolean;
+}
+
+/** What went with a yes. */
+interface Yes {
+  answer?: string;
+  optionId?: string;
 }
 
 const verdictSchema = z.object({
   allow: z.boolean(),
+  answer: z.string().optional(),
   optionId: z.string().optional(),
 });
 const askedVerdictSchema = z.object({
   ask: verdictSchema.extend({
     kind: z.literal('answerCard'),
     request: z.string(),
-    /** A manager passes it on: no yes of the user's own. */
-    userWords: z.undefined().optional(),
+    /** What the user said to the manager that passes it on. */
+    userWords: z.string().optional(),
   }),
 });
 const approvalSchema = z.object({ approval: z.string() });
@@ -56,6 +67,9 @@ const MEMBER_APPROVAL = /\/members\/([^/?]+)\/approval$/;
  */
 @Injectable()
 export class ChatPermits {
+  /** By chat and card, the user's yes that passed on to its machine. */
+  private readonly yeses = new Map<string, Yes>();
+
   constructor(
     private readonly rows: MachineCopyDao,
     private readonly runs: RunDao,
@@ -108,16 +122,55 @@ export class ChatPermits {
       await this.copies.setUnattended(press.runId, mode.memberId, false);
     }
     const answer = answeredIn(press);
-    const host =
-      answer?.allow === true
-        ? await this.hostOf(press.runId, answer.card)
-        : null;
-    if (answer === null || host === null) {
+    if (answer?.allow !== true) {
       return () => undefined;
     }
-    return answer.forAll
+    const row = await this.rowOf(press.runId, answer.card);
+    if (row === null) {
+      return () => undefined;
+    }
+    if (HOME_CARD_TOOLS.has(row.toolName)) {
+      return this.remember(press, answer, row);
+    }
+    if (row.toolName !== HOST_BROWSER_HOST_CARD || answer.byManager) {
+      return () => undefined;
+    }
+    return answer.optionId === BROWSER_SESSION_OPTION
       ? this.hosts.approveAll(press.runId, answer.card)
-      : this.hosts.approve(press.runId, host, answer.card);
+      : this.hosts.approve(
+          press.runId,
+          (row.input as BrowserHostCardInput).host,
+          answer.card,
+        );
+  }
+
+  /** The user's yes to a card about what this Mac keeps, once. */
+  takePress(runId: string, card: string): Yes | null {
+    const key = yesKey(runId, card);
+    const yes = this.yeses.get(key) ?? null;
+    this.yeses.delete(key);
+    return yes;
+  }
+
+  /** What only the Mac itself may approve is no yes from anywhere else. */
+  private remember(
+    { runId, guest }: Press,
+    answer: Answered,
+    row: { toolName: string; input: unknown },
+  ): () => void {
+    if (
+      (guest === true || answer.byManager) &&
+      cardWaitsForMac(row.toolName, row.input)
+    ) {
+      return () => undefined;
+    }
+    const key = yesKey(runId, answer.card);
+    const { answer: text, optionId } = answer;
+    this.yeses.set(key, {
+      ...(text === undefined ? {} : { answer: text }),
+      ...(optionId === undefined ? {} : { optionId }),
+    });
+    return () => this.yeses.delete(key);
   }
 
   /** What holds once the machine took it. */
@@ -177,12 +230,15 @@ export class ChatPermits {
     );
   }
 
-  /** The site a card asks about, by the row the user read. */
-  private async hostOf(runId: string, card: string): Promise<string | null> {
-    const read = async (): Promise<string | null> => {
-      const payload = await this.rows.cardOf(runId, card);
-      return payload?.toolName === HOST_BROWSER_HOST_CARD
-        ? (payload.input as BrowserHostCardInput).host
+  /** The card as the user read it. */
+  async rowOf(
+    runId: string,
+    card: string,
+  ): Promise<{ toolName: string; input: unknown } | null> {
+    const read = async () => {
+      const row = await this.rows.cardOf(runId, card);
+      return typeof row?.toolName === 'string'
+        ? { toolName: row.toolName, input: row.input }
         : null;
     };
     const known = await read();
@@ -215,22 +271,36 @@ function modeIn({
 }
 
 /** By the user's own verdict alone: a program may answer no card that opens a site. */
-function answeredIn({
-  path,
-  body,
-}: Press): { card: string; allow: boolean; forAll: boolean } | null {
+function answeredIn({ path, body }: Press): Answered | null {
   const pressed = VERDICT.exec(path)?.[1];
   const own = verdictSchema.safeParse(body);
   const relayed = askedVerdictSchema.safeParse(body);
   const answer =
     pressed !== undefined && own.success
-      ? { ...own.data, request: decodeURIComponent(pressed) }
+      ? {
+          ...own.data,
+          request: decodeURIComponent(pressed),
+          userWords: undefined,
+        }
       : relayed.data?.ask;
   return answer === undefined
     ? null
     : {
         card: answer.request,
         allow: answer.allow,
-        forAll: answer.optionId === BROWSER_SESSION_OPTION,
+        answer: answer.answer,
+        optionId: answer.optionId,
+        byManager: answer.userWords !== undefined,
       };
+}
+
+interface Answered extends Yes {
+  card: string;
+  allow: boolean;
+  /** The manager passes on what the user said to it. */
+  byManager: boolean;
+}
+
+function yesKey(runId: string, card: string): string {
+  return `${runId}\n${card}`;
 }

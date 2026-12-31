@@ -81,6 +81,16 @@ export type ChatAskOf<Kind extends ChatAsk['kind']> = Extract<
   { kind: Kind }
 >;
 
+/** Who keeps what an agent's card changes: each prepares its own cards and writes them. */
+export const HomeCardChannelSchema = z.enum([
+  'resource',
+  'schedule',
+  'team',
+  'instructions',
+  'plugin',
+]);
+export type HomeCardChannel = z.infer<typeof HomeCardChannelSchema>;
+
 /**
  * What a chat needs of the Geniro it was started from, asked by the one it
  * runs on: that Geniro's board, saved chats, other threads and browser. It says
@@ -112,6 +122,21 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
     memberId: z.string().min(1).max(200),
     op: z.looseObject({ kind: z.string() }),
   }),
+  z
+    .object({
+      kind: z.literal('cardPrepare'),
+      memberId: z.string().min(1).max(200),
+      channel: HomeCardChannelSchema,
+      args: z.record(z.string(), z.unknown()),
+    })
+    .describe('A card that changes what this Geniro keeps: checked, not shown'),
+  z
+    .object({
+      kind: z.literal('cardWrite'),
+      channel: HomeCardChannelSchema,
+      request: z.string().min(1).max(500),
+    })
+    .describe('Written only after the user’s own press on that very card'),
 ]);
 export type HomeAsk = z.infer<typeof HomeAskSchema>;
 export type HomeAskOf<Kind extends HomeAsk['kind']> = Extract<

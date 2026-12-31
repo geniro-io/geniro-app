@@ -24,6 +24,8 @@ export const CHAT_UNKNOWN = 'CHAT_NOT_OF_THIS_MAC';
 
 export const MAC_AWAY =
   'The Mac this chat was started from is not connected now, and this is there. Go on without it, or try again later.';
+/** Its answer was lost: what was asked may be done. */
+export const MAC_LEFT_CODE = 'MAC_LEFT';
 const MAC_LEFT =
   'The Mac this chat was started from stopped answering. What was asked may be done there: look before you ask again.';
 
@@ -33,6 +35,8 @@ export interface HomeAnswers {
   browser: BrowserOutcome;
   agents: { agents: SavedAgentWire[] };
   agent: { agent: SavedAgentWire } | { refused: string; reason: string };
+  cardPrepare: unknown;
+  cardWrite: unknown;
 }
 type Kind = keyof HomeAnswers;
 type Doer<Of extends Kind> = (
@@ -136,7 +140,7 @@ export class HomeAsks {
         throw new BaseException(code, 409, { description: message });
       }
     }
-    throw new ConflictException('MAC_LEFT', MAC_LEFT);
+    throw new ConflictException(MAC_LEFT_CODE, MAC_LEFT);
   }
 
   /** Done here for a chat of this Geniro that runs on another machine. */

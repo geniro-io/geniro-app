@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { HomeAsks } from './services/home-asks.service';
+import { HomeCards } from './services/home-cards.service';
 import { MachineActs } from './services/machine-acts.service';
 import { MachineClient } from './services/machine-client.service';
 import { MachineLinks } from './services/machine-links.service';
@@ -16,6 +17,7 @@ import { RunHomes } from './services/run-homes.registry';
     RunHomes,
     MachineActs,
     HomeAsks,
+    HomeCards,
   ],
   exports: [
     MachineLinks,
@@ -24,6 +26,7 @@ import { RunHomes } from './services/run-homes.registry';
     RunHomes,
     MachineActs,
     HomeAsks,
+    HomeCards,
   ],
 })
 export class MachinesModule {}

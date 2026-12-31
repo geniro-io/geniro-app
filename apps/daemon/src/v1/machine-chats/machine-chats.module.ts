@@ -17,11 +17,13 @@ import { TasksModule } from '../tasks/tasks.module';
 import { TeamsModule } from '../teams/teams.module';
 import { MachineExchangeController } from './controllers/machine-exchange.controller';
 import { MachinesController } from './controllers/machines.controller';
+import { HomeCardDao } from './dao/home-card.dao';
 import { MachineCopyDao } from './dao/machine-copy.dao';
 import { MachineStartDao } from './dao/machine-start.dao';
 import { RemovedCopyDao } from './dao/removed-copy.dao';
 import { ChatPermits } from './services/chat-permits.service';
 import { CopiedCards } from './services/copied-cards.service';
+import { HomeCardsKeeper } from './services/home-cards-keeper.service';
 import { HomeDoor } from './services/home-door.service';
 import { MachineChatsInterceptor } from './services/machine-chats.interceptor';
 import { MachineCodeService } from './services/machine-code.service';
@@ -50,11 +52,13 @@ import { TravellingFiles } from './services/travelling-files.service';
     MainOnlyGuard,
     MachineCopyDao,
     MachineStartDao,
+    HomeCardDao,
     RemovedCopyDao,
     MachineExchangeService,
     CopiedCards,
     MachineCopiesService,
     ChatPermits,
+    HomeCardsKeeper,
     HomeDoor,
     MachineOwnChats,
     MachineSocketsService,

@@ -399,6 +399,18 @@ export const HOST_RESOURCE_CARD_TOOLS = [
 export type HostResourceCardTool = (typeof HOST_RESOURCE_CARD_TOOLS)[number];
 
 /**
+ * Every card that changes what the Geniro of its chat keeps. One raised on
+ * another machine is checked and written by the Geniro the chat was started from.
+ */
+export const HOME_CARD_TOOLS: ReadonlySet<string> = new Set([
+  ...HOST_RESOURCE_CARD_TOOLS,
+  'propose_team',
+  'propose_schedule',
+  HOST_PLUGIN_TOOL,
+  HOST_PROJECT_INSTRUCTIONS_TOOL,
+]);
+
+/**
  * The team tools of every chat: read the library, and propose a team or a
  * change to one on a card the user approves. The daemon writes the file, never
  * the agent.

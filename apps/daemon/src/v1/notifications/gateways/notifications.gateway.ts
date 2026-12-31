@@ -19,6 +19,7 @@ import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { enforceWsHandshakeAuth } from '../../../auth/ws-auth';
 import { AgentLibraryEventBus } from '../../agent-library/services/agent-library-events.bus';
 import {
+  HOME_CARD_TOOLS,
   MAX_ANSWER_LENGTH,
   MAX_OPTION_ID_LENGTH,
 } from '../../agents/chat.types';
@@ -1131,8 +1132,23 @@ export class NotificationsGateway
       ? this.verdictElsewhere(
           parsed,
           cameViaRemote(client.handshake.headers ?? {}),
+          client.id,
         )
       : this.verdict(data, client);
+  }
+
+  /** A yes in this Geniro's own window to a card about what the Mac of its chat keeps. */
+  private waitsForHome({ runId, requestId, allow }: ExtractedVerdict): boolean {
+    return (
+      allow &&
+      this.homeAsks?.isAway(runId) === true &&
+      this.approvals
+        .listByRun(runId)
+        .some(
+          (card) =>
+            card.requestId === requestId && HOME_CARD_TOOLS.has(card.toolName),
+        )
+    );
   }
 
   verdict(data: unknown, client?: Socket): WsResponse<VerdictAck> {
@@ -1159,7 +1175,8 @@ export class NotificationsGateway
         parsed.requestId,
         parsed.allow,
         via,
-      )
+      ) ||
+      this.waitsForHome(parsed)
     ) {
       return {
         event: 'verdict_ack',
@@ -1224,6 +1241,7 @@ export class NotificationsGateway
   private async verdictElsewhere(
     { runId, requestId, ...verdict }: ExtractedVerdict,
     guest: boolean,
+    socketId: string,
   ): Promise<WsResponse<VerdictAck>> {
     const status = await this.machineChats
       ?.act({
@@ -1241,6 +1259,9 @@ export class NotificationsGateway
             ? ('expired' as const)
             : ('invalid' as const),
       );
+    if (status === 'applied') {
+      this.expectCardReport(runId, requestId, socketId);
+    }
     return {
       event: 'verdict_ack',
       data: { runId, requestId, status: status ?? 'invalid' },

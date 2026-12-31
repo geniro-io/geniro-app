@@ -48,6 +48,8 @@ const seen = vi.hoisted(() => {
     ready: Promise.withResolvers<void>(),
     listeners: new Map<string, (...args: unknown[]) => unknown>(),
     made: {} as Record<string, unknown>,
+    /** Whether the windows of the servers may go. */
+    mayLeaveServers: true,
   };
   return { said, say, part, classOf, state };
 });
@@ -202,6 +204,7 @@ vi.mock('./machine-code/code-door', () => ({
 }));
 vi.mock('./machines/machine-windows', () => ({
   MachineWindows: seen.classOf('machineWindows', {
+    mayLeave: async () => seen.state.mayLeaveServers,
     shutdown: async () => undefined,
   }),
 }));
@@ -526,6 +529,7 @@ describe('a quit', () => {
 
     expect(said()).toEqual([
       'edits settled',
+      'machineWindows.mayLeave',
       'updates.stop',
       'machineWindows.shutdown',
       'autopilot.stop',
@@ -548,5 +552,23 @@ describe('a quit', () => {
       'machines.stop',
       'app.quit',
     ]);
+  });
+
+  it('tears nothing down while edits in the window of a server keep it', async () => {
+    await launched();
+    said();
+    seen.state.mayLeaveServers = false;
+    const quit = () =>
+      seen.state.listeners.get('before-quit')?.({ preventDefault: vi.fn() });
+
+    quit();
+    await vi.waitFor(() =>
+      expect(seen.said).toContain('machineWindows.mayLeave'),
+    );
+    expect(said()).toEqual(['edits settled', 'machineWindows.mayLeave']);
+
+    seen.state.mayLeaveServers = true;
+    quit();
+    await vi.waitFor(() => expect(seen.said).toContain('app.quit'));
   });
 });

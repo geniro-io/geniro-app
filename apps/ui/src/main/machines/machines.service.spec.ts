@@ -105,6 +105,9 @@ function world(machines: Machine[] = [BOX]) {
     } as AccessLeft,
     /** Looks for what chats there wrote, and what stood when each was taken. */
     lookedLast: [] as { id: string; isListed: boolean; isReached: boolean }[],
+    whileLooking: async () => undefined as void,
+    /** What the page of a machine kept cannot be erased. */
+    isStorageStuck: false,
     /** The step that fails. */
     fails: null as Step | null,
     /** The step held until `release`. */
@@ -237,6 +240,9 @@ function world(machines: Machine[] = [BOX]) {
         state.paired.delete(id);
       },
       forget: async (id) => {
+        if (state.isStorageStuck) {
+          throw new Error('the storage is in use');
+        }
         state.paired.delete(id);
       },
     },
@@ -246,6 +252,7 @@ function world(machines: Machine[] = [BOX]) {
         isListed: state.machines.some((machine) => machine.id === id),
         isReached: state.openTunnels > 0,
       });
+      await state.whileLooking();
     },
     windows: {
       open: async ({ id }, _port, signal) => {
@@ -675,6 +682,26 @@ describe('MachinesService', () => {
     expect(state.lookedLast).toEqual([
       { id: BOX.id, isListed: true, isReached: true },
     ]);
+  });
+
+  it('takes back the way in that stands when it goes, though another came while it looked for the last work', async () => {
+    const { state, service } = world();
+    state.whileLooking = async () => {
+      state.machines = state.machines.map((machine) => ({
+        ...machine,
+        access: KEYED.access,
+      }));
+    };
+    await service.remove(BOX.id);
+    expect(state.machines).toEqual([]);
+    expect(state.takenBack).toEqual([{ access: KEYED.access, through: null }]);
+  });
+
+  it('takes back the way in though the data of the page could not be erased here', async () => {
+    const { state, service } = world();
+    state.isStorageStuck = true;
+    await service.remove(BOX.id);
+    expect(state.takenBack).toEqual([{ access: BOX.access, through: null }]);
   });
 
   it('says that the server still trusts this Mac, and the key it kept, instead of a success', async () => {

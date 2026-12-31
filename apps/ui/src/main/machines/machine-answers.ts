@@ -28,7 +28,10 @@ const pairingSchema = identitySchema.extend({
 
 const acceptedSchema = z.object({ accepted: z.literal(true) });
 
-const sessionSchema = z.object({ paired: z.boolean() });
+const sessionSchema = z.object({
+  paired: z.boolean(),
+  owner: z.boolean().optional(),
+});
 
 const titlesSchema = z.array(z.string().max(100)).max(50);
 /** A sign-in's name as `MachineLogin.id` gives it. */

@@ -1,11 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { z } from 'zod';
@@ -58,7 +52,7 @@ export class AccessKeys {
     name: string,
     right: AccessKeyRight,
   ): { secret: string; key: AccessKeyInfo } {
-    const file = this.read();
+    const file = this.load();
     const secret = `${ACCESS_KEY_PREFIX}${randomBytes(32).toString('base64url')}`;
     const key: AccessKeyInfo = {
       id: randomUUID(),
@@ -74,9 +68,9 @@ export class AccessKeys {
     return { secret, key };
   }
 
-  /** Whether there was such a key. */
+  /** Whether there was such a key. Throws where the file cannot be opened: the key may stand in it still. */
   revoke(id: string): boolean {
-    const file = this.read();
+    const file = this.load();
     const keys = file.keys.filter((key) => key.id !== id);
     if (keys.length === file.keys.length) {
       return false;
@@ -118,16 +112,33 @@ export class AccessKeys {
   }
 
   rememberPort(port: number): void {
-    this.write({ ...this.read(), port });
+    this.write({ ...this.load(), port });
   }
 
   private read(): KeysFile {
-    if (!existsSync(this.filePath)) {
+    try {
+      return this.load();
+    } catch {
       return { port: null, keys: [] };
+    }
+  }
+
+  private load(): KeysFile {
+    let text: string;
+    try {
+      text = readFileSync(this.filePath, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { port: null, keys: [] };
+      }
+      throw new Error(
+        'The access keys cannot be read now. Nothing was changed. Try again.',
+        { cause: error },
+      );
     }
     let raw: unknown;
     try {
-      raw = JSON.parse(readFileSync(this.filePath, 'utf8'));
+      raw = JSON.parse(text);
     } catch {
       return { port: null, keys: [] };
     }

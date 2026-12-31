@@ -800,6 +800,21 @@ async function mayLeaveEdits(leaving: Leaving): Promise<boolean> {
   }
 }
 
+async function mayQuit(): Promise<boolean> {
+  if (!(await mayLeaveEdits('quit'))) {
+    return false;
+  }
+  return machineWindows.mayLeave().catch((error: unknown) => {
+    void reportMainLog(
+      supervisor.getHandle(),
+      'error',
+      `could not ask about unsaved edits on a server: ${String(error)}`,
+      { source: 'unsaved-edits' },
+    );
+    return true;
+  });
+}
+
 function createWindow(): void {
   // Asked, not applied: `themeSource` is already current (set at launch and by
   // every theme change), so this path only needs to KNOW what is being painted.
@@ -1353,7 +1368,7 @@ function main(): void {
       return;
     }
     quitAsked = true;
-    void mayLeaveEdits('quit').then((leave) => {
+    void mayQuit().then((leave) => {
       if (leave) {
         quitNow();
         return;

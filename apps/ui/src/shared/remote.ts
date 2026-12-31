@@ -194,6 +194,8 @@ export type RemoteGatewayState = Omit<RemoteAccessState, 'tunnel'>;
 export interface RemoteSessionState {
   paired: boolean;
   deviceId: string | null;
+  /** The owner of this server, let in over SSH: more than a paired phone. */
+  owner?: true;
 }
 
 /** The answer to a pairing that succeeded. */

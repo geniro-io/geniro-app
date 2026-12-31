@@ -301,6 +301,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       const state: RemoteSessionState = {
         paired: true,
         deviceId: signedIn.device.id,
+        ...(signedIn.device.owner === true ? { owner: true } : {}),
       };
       return { status: 200, body: state };
     },

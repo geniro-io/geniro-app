@@ -9,6 +9,7 @@ import type { EgressProxy } from '../browser/egress-proxy';
 import { raiseWindow, showWindow } from '../headless';
 import { installSessionProxy } from '../network-lockdown';
 import { siteAdmitted } from '../plugin-site-admission';
+import { SAVE_EDITS_TIMEOUT_MS } from '../unsaved-edits';
 import { readSession } from './machine-answers';
 import type { HeldSession } from './machine-connection';
 import { markMachineContents } from './own-windows';
@@ -18,6 +19,8 @@ const COOKIE_LIFE_S = 365 * 24 * 60 * 60;
 const RELOAD_AFTER_FAILURE_MS = 3_000;
 /** How long a quit waits for a page to put its drafts away. */
 const CLOSE_WAIT_MS = 2_000;
+/** A page saves its edits as it is told to close, and closes once they are saved. */
+const CLOSE_AGAIN_MS = 300;
 
 export interface MachineWindowsDeps {
   /** What every window of the app gets: links, menu, the pinned top frame. */
@@ -39,6 +42,10 @@ export class MachineWindows {
   >();
   private readonly proxies = new Map<string, Promise<EgressProxy | null>>();
   private leaving = false;
+  /** Windows that hold edits a close would lose, while a quit gives them time to be saved. */
+  private holding: Set<BrowserWindow> | null = null;
+  /** Machines whose page still stands where another sign-in was. */
+  private readonly signedInAnew = new Set<string>();
 
   constructor(private readonly deps: MachineWindowsDeps) {}
 
@@ -51,13 +58,14 @@ export class MachineWindows {
     const origin = originOf(localPort);
     const known = this.windows.get(machine.id);
     if (known !== undefined && !known.win.isDestroyed()) {
-      if (known.origin !== origin) {
+      if (this.signedInAnew.delete(machine.id) || known.origin !== origin) {
         known.origin = origin;
         await known.win.loadURL(origin);
       }
       raiseWindow(known.win);
       return;
     }
+    this.signedInAnew.delete(machine.id);
     const own = await this.preparedSession(machine.id);
     signal.throwIfAborted();
     const title = `Geniro — ${machine.name}`;
@@ -89,7 +97,9 @@ export class MachineWindows {
       }
     });
     win.webContents.on('will-prevent-unload', (event) => {
-      if (this.leaving || mayDiscard(win)) {
+      if (this.holding !== null) {
+        this.holding.add(win);
+      } else if (this.leaving || mayDiscard(win)) {
         event.preventDefault();
       }
     });
@@ -115,6 +125,27 @@ export class MachineWindows {
     const proxy = this.proxies.get(machineId);
     this.proxies.delete(machineId);
     void proxy?.then((started) => started?.close());
+  }
+
+  /**
+   * Whether the app may quit. A page closes by itself once its edits are saved;
+   * about those that stay unsaved the user is asked, and may go on editing.
+   */
+  async mayLeave(): Promise<boolean> {
+    const holding = (this.holding = new Set<BrowserWindow>());
+    try {
+      const wins = [...this.windows.values()].map(({ win }) => win);
+      await Promise.all(wins.map((win) => closedOnceSaved(win)));
+    } finally {
+      this.holding = null;
+    }
+    return [...holding].every((win) => {
+      if (win.isDestroyed()) {
+        return true;
+      }
+      showWindow(win);
+      return mayDiscard(win);
+    });
   }
 
   /** The app quits: the pages may keep their drafts, and ask nothing. */
@@ -157,7 +188,8 @@ export class MachineWindows {
     if (!response.ok) {
       throw new Error('This machine stopped answering. Try again.');
     }
-    return { token, accepted: readSession(await response.text()).paired };
+    const { paired, owner } = readSession(await response.text());
+    return { token, accepted: paired && owner === true };
   }
 
   async keep(
@@ -173,6 +205,7 @@ export class MachineWindows {
       sameSite: 'strict',
       expirationDate: Math.floor(Date.now() / 1000) + COOKIE_LIFE_S,
     });
+    this.signedInAnew.add(machineId);
   }
 
   /** The page's own data stays: only what signs it in goes. */
@@ -236,6 +269,19 @@ const cookieWith = (token: string): string =>
 async function tokenOf(own: Session): Promise<string | null> {
   const [cookie] = await own.cookies.get({ name: REMOTE_SESSION_COOKIE });
   return cookie?.value ?? null;
+}
+
+async function closedOnceSaved(win: BrowserWindow): Promise<void> {
+  for (
+    let left = SAVE_EDITS_TIMEOUT_MS;
+    left > 0 && !win.isDestroyed();
+    left -= CLOSE_AGAIN_MS
+  ) {
+    win.close();
+    await new Promise((resolve) => {
+      setTimeout(resolve, CLOSE_AGAIN_MS);
+    });
+  }
 }
 
 function mayDiscard(win: BrowserWindow): boolean {

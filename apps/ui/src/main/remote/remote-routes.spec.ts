@@ -112,6 +112,23 @@ describe('createRemoteRoutes: session', () => {
     expect(body.paired).toBe(true);
     expect(body.deviceId).toBe(before.id);
   });
+
+  it('tells the owner’s sign-in from a paired phone’s', () => {
+    const session = (owner: boolean) => {
+      const token = deps.pairing.mintSessionToken();
+      const device = deps.deviceRegistry.add({
+        token,
+        label: 'Mac',
+        address: HOME,
+        ...(owner ? { owner: true } : {}),
+      });
+      return createRemoteRoutes(deps).session(
+        makeReq({ signedIn: { token, device } }),
+      ).body;
+    };
+    expect(session(true)).toMatchObject({ paired: true, owner: true });
+    expect(session(false)).not.toHaveProperty('owner');
+  });
 });
 
 describe('createRemoteRoutes: pair', () => {

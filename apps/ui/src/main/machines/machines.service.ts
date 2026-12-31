@@ -257,10 +257,12 @@ export class MachinesService {
   }
 
   async remove(id: string): Promise<RemovedMachine> {
-    const machine = this.deps.machines().find((known) => known.id === id);
-    if (machine !== undefined) {
+    const listed = () => this.deps.machines().find((known) => known.id === id);
+    if (listed() !== undefined) {
       await this.deps.lastLook(id);
     }
+    // It may have been given a new way in meanwhile, and that is the one to take back.
+    const machine = listed();
     const leaving = this.leavingOf(id);
     leaving.abort(new Error(REMOVED));
     const ended = this.drop(id, REMOVED);
@@ -268,7 +270,12 @@ export class MachinesService {
     this.deps.linked();
     // A session it was about to store must be forgotten too.
     await ended;
-    await this.deps.session.forget(id);
+    // Its page's data staying here must not leave this Mac let in there.
+    await this.deps.session.forget(id).catch((error: unknown) => {
+      if (machine !== undefined) {
+        this.logOf(machine, error);
+      }
+    });
     this.leaving.delete(id);
     this.deps.changed();
     // The server takes this Mac's access, and erases the sign-ins only with no Mac left.

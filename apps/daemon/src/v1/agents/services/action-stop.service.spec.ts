@@ -8,6 +8,7 @@ import {
 } from '../../diagnostics/utils/redact';
 import type { ActionSpec } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
+import type { RunDao } from '../dao/run.dao';
 import type { ProcessUsageRow } from '../utils/process-usage';
 import {
   RUN_ID_ENV,
@@ -15,6 +16,7 @@ import {
   type ScannedProcess,
 } from '../utils/run-process-scan';
 import { ActionStopService } from './action-stop.service';
+import type { AgentSessionRegistry } from './agent-session.registry';
 import { RunProcessAttribution } from './run-process-attribution.service';
 import {
   RunProcessReaper,
@@ -90,6 +92,10 @@ function setup(
       callId?: string;
       parentToolUseId?: string;
     }[];
+    /** Commands the agent still waits on. */
+    waited?: { id: string; command: string }[];
+    /** The pids a live session recorded for each call. */
+    recorded?: Record<string, number[]>;
     reaper?: RunProcessReaperOptions;
   } = {},
 ): { service: ActionStopService; signals: [number, NodeJS.Signals][] } {
@@ -149,12 +155,29 @@ function setup(
             createdAt: new Date(0),
           })),
       ),
+    openToolCallsOf: () =>
+      Promise.resolve(
+        (options.waited ?? []).map(({ id, command }) => ({
+          payload: JSON.stringify({ id, name: 'Bash', input: { command } }),
+          memberId: null,
+        })),
+      ),
   } as unknown as ItemDao;
   return {
     service: new ActionStopService(
       { fork: () => ({}) } as unknown as EntityManager,
       itemDao,
       reaper,
+      {
+        getById: (id: string) => Promise.resolve({ id, teamId: null }),
+      } as unknown as RunDao,
+      {
+        recordedGroupsOf: (_runId: string, callId: string) =>
+          options.recorded?.[callId]?.map((pid) => ({
+            pgid: pid,
+            members: [{ pid, startedAt: pid * 10 }],
+          })) ?? null,
+      } as unknown as AgentSessionRegistry,
     ),
     signals,
   };
@@ -244,6 +267,31 @@ describe('ActionStopService.resolve', () => {
 
     expect(await service.resolve(RUN, null, { shell: 'bg2' })).toEqual({
       reason: expect.stringContaining('reads the same as another'),
+    });
+  });
+
+  it('never takes the process of a command the agent waits on that is written the same, once its own is over', async () => {
+    const { service } = setup({
+      waited: [{ id: 'call-2', command: SERVER }],
+    });
+
+    expect(await service.resolve(RUN, null, { shell: 'bg1' })).toEqual({
+      reason: expect.stringContaining('reads the same as another'),
+    });
+  });
+
+  it('never takes a process a session recorded for another command, whatever it reads as', async () => {
+    const { service } = setup({
+      shells: [shellOpen('call-1', 'bg1'), shellOpen('call-2', 'bg2')],
+      calls: [
+        { id: 'call-1', command: SERVER },
+        { id: 'call-2', command: 'bash start.sh' },
+      ],
+      recorded: { 'call-2': [12, 13] },
+    });
+
+    expect(await service.resolve(RUN, null, { shell: 'bg1' })).toEqual({
+      reason: expect.stringContaining('"bg1" runs no process of this chat'),
     });
   });
 

@@ -9,6 +9,7 @@ import type {
   ActionStopSpec,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
+import { RunDao } from '../dao/run.dao';
 import { maskedCommand } from '../utils/command-text';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
 import {
@@ -18,8 +19,13 @@ import {
   type StrandedShell,
   strandedShells,
 } from '../utils/open-shells';
-import { readCommands } from '../utils/process-descendants';
+import {
+  groupSubtree,
+  isGroupAnchored,
+  readCommands,
+} from '../utils/process-descendants';
 import type { StopCandidate } from '../utils/run-process-scan';
+import { AgentSessionRegistry } from './agent-session.registry';
 import { RunProcessReaper } from './run-process-reaper.service';
 
 /** A stop target's command as the card shows it; argv can run long. */
@@ -41,6 +47,8 @@ export class ActionStopService {
     private readonly em: EntityManager,
     private readonly itemDao: ItemDao,
     private readonly reaper: RunProcessReaper,
+    private readonly runDao: RunDao,
+    private readonly sessions: AgentSessionRegistry,
   ) {}
 
   /**
@@ -102,8 +110,8 @@ export class ActionStopService {
   }
 
   /**
-   * The commands of every other background command of the run still open, so
-   * a looser reading of this one never takes a process of theirs.
+   * Every other command the run has open, in the background or waited on, so
+   * this one never takes a process of theirs.
    */
   private async otherCommands(
     runId: string,
@@ -111,7 +119,7 @@ export class ActionStopService {
     memberId: string | null,
     shell: StrandedShell,
     em: EntityManager,
-  ): Promise<string[]> {
+  ): Promise<{ callId: string | null; command: string }[]> {
     const others = membersOf(runRows).flatMap((memberRows) =>
       strandedShells(memberRows).filter(
         (open) =>
@@ -120,18 +128,50 @@ export class ActionStopService {
           ),
       ),
     );
-    const calls = await this.itemDao.toolCallsByIds(
-      runId,
-      others.flatMap((open) =>
-        open.toolCallId === null ? [] : [open.toolCallId],
+    const [calls, waited] = await Promise.all([
+      this.itemDao.toolCallsByIds(
+        runId,
+        others.flatMap((open) =>
+          open.toolCallId === null ? [] : [open.toolCallId],
+        ),
+        em,
       ),
-      em,
+      this.itemDao.openToolCallsOf(
+        (await this.runDao.getById(runId, em)) ?? { id: runId },
+        em,
+      ),
+    ]);
+    return [
+      ...others.flatMap((open) => {
+        const call = launchingCallOf(open, calls);
+        const command =
+          call === undefined ? null : shellCommandOf(call.payload);
+        return command === null ? [] : [{ callId: open.toolCallId, command }];
+      }),
+      ...waited.flatMap((call) => {
+        const payload = asRecord(parseJsonColumn(call.payload));
+        const callId = asString(payload?.id);
+        const command = asString(asRecord(payload?.input)?.command);
+        return command === null ||
+          (callId === shell.toolCallId && call.memberId === memberId)
+          ? []
+          : [{ callId, command }];
+      }),
+    ];
+  }
+
+  /** The pids among `candidates` that a live session recorded for a call. */
+  private recordedFor(
+    runId: string,
+    callId: string | null,
+    candidates: readonly StopCandidate[],
+  ): Set<number> {
+    const groups =
+      callId === null ? null : this.sessions.recordedGroupsOf(runId, callId);
+    return groupSubtree(
+      candidates,
+      (groups ?? []).filter((group) => isGroupAnchored(group, candidates)),
     );
-    return others.flatMap((open) => {
-      const call = launchingCallOf(open, calls);
-      const command = call === undefined ? null : shellCommandOf(call.payload);
-      return command === null ? [] : [command];
-    });
   }
 
   private async resolveShell(
@@ -195,11 +235,26 @@ export class ActionStopService {
         reason: `geniro cannot tell which process "${shellId}" is — the call that started it names no command; ${NAME_A_PID}`,
       };
     }
+    const others = await this.otherCommands(
+      runId,
+      runRows,
+      memberId,
+      shell,
+      em,
+    );
     const candidates = await this.reaper.stopCandidates(runId);
-    const { own, alike } = readCommands(candidates, [
-      command,
-      ...(await this.otherCommands(runId, runRows, memberId, shell, em)),
-    ]).of(0);
+    const its = this.recordedFor(runId, shell.toolCallId, candidates);
+    const theirs = new Set(
+      others.flatMap(({ callId }) => [
+        ...this.recordedFor(runId, callId, candidates),
+      ]),
+    );
+    const { own, alike } = readCommands(
+      candidates.filter(({ pid }) =>
+        its.size > 0 ? its.has(pid) : !theirs.has(pid),
+      ),
+      [command, ...others.map((other) => other.command)],
+    ).of(0);
     if (own.length + alike.length === 0) {
       return {
         reason: `"${shellId}" runs no process of this chat that can be stopped; ${NAME_A_PID}`,
@@ -212,7 +267,7 @@ export class ActionStopService {
         reason: `the command of "${shellId}" matches ${own.length} separate processes of this chat, so geniro cannot tell which one is that shell; ${NAME_A_PID}`,
       };
     }
-    if (own.length === 0) {
+    if (alike.length > 0) {
       return {
         reason: `the command of "${shellId}" reads the same as another running command of this chat, so geniro cannot tell which process is that shell; ${NAME_A_PID}`,
       };

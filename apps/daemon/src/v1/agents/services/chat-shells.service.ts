@@ -1,5 +1,5 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
 import type { Item } from '../../runs/entity/item.entity';
@@ -71,6 +71,8 @@ const ENDS_UNLISTED =
  */
 @Injectable()
 export class ChatShellsService {
+  private readonly logger = new Logger(ChatShellsService.name);
+
   constructor(
     private readonly em: EntityManager,
     private readonly itemDao: ItemDao,
@@ -308,8 +310,14 @@ export class ChatShellsService {
     if (table === null) {
       return { killed: false, reason: TABLE_UNREADABLE };
     }
-    const { mayBeIts } = this.apartFromOthers(runId, command, open, table);
+    const { mayBeIts, own, alike } = this.apartFromOthers(
+      runId,
+      command,
+      open,
+      table,
+    );
     if (
+      own.length + alike.length > 0 ||
       commandNeedles(shell.command).some(
         (needle) => pidsRunningCommand(mayBeIts, needle).length > 0,
       )
@@ -366,8 +374,9 @@ export class ChatShellsService {
   /**
    * What a detached command runs: the processes its session recorded for it,
    * whatever they read as, or, with none of them left in `table`, the one tree
-   * of the run's `candidates` that reads as it. `alike` when what would be ended
-   * may as well be another command's; null when the candidates are unread.
+   * of the run's `candidates` that reads as it. `alike` when any of what would
+   * be ended may as well be another command's; null when the candidates are
+   * unread.
    */
   private async detachedRows(
     runId: string,
@@ -378,7 +387,7 @@ export class ChatShellsService {
   ): Promise<PlainProcess[] | 'alike' | null> {
     const recorded = this.recordedRows(runId, pressed.id, table);
     if (recorded !== null) {
-      const { mayBeIts, own, shared } = this.apartFromOthers(
+      const { mayBeIts, own, alike, shared } = this.apartFromOthers(
         runId,
         pressed,
         open,
@@ -387,9 +396,16 @@ export class ChatShellsService {
         new Set(recorded.map(({ pid }) => pid)),
       );
       const its = withDescendants(mayBeIts, own);
-      return mayBeIts.some(({ pid }) => shared.has(pid) && !its.has(pid))
-        ? 'alike'
-        : mayBeIts;
+      const readIn = new Set(
+        mayBeIts
+          .filter(({ pid }) => own.includes(pid) || alike.includes(pid))
+          .map(({ pgid }) => pgid),
+      );
+      const isUnsure =
+        readIn.size > 1 ||
+        mayBeIts.some(({ pid }) => shared.has(pid) && !its.has(pid)) ||
+        (own.length === 0 && mayBeIts.length < recorded.length);
+      return isUnsure ? 'alike' : mayBeIts;
     }
     const rows = await candidates();
     if (rows === null) {
@@ -471,37 +487,77 @@ export class ChatShellsService {
    * Runs `stop`, a Stop of the run's processes by pid, and closes each detached
    * command it ended: one that ran in any of `pids` and of which nothing runs
    * any more. Its CLI may never write that end, and the command would then go
-   * on being listed and counted as running. One the CLI closed meanwhile, or
-   * whose processes cannot be told from another's, is left alone.
+   * on being listed and counted as running. One the CLI closed meanwhile, whose
+   * processes cannot be told from another's, or whose end is not certain, stays
+   * as it is, and so does every one when `hasStopped` finds the stop ended
+   * nothing.
    */
   async closingEnded<T>(
     runId: string,
     pids: readonly number[],
     stop: () => Promise<T>,
+    hasStopped: (answer: T) => boolean,
   ): Promise<T> {
     const run = await this.runDao.getById(runId, this.em.fork());
-    const before = (run && (await this.stopTargets(run, 'fresh'))) ?? [];
-    const answer = await stop();
-    const hit = before.filter((command) =>
-      command.pids.some((pid) => pids.includes(pid)),
+    const hit = ((run && (await this.stopTargets(run, 'fresh'))) ?? []).filter(
+      (command) => command.pids.some((pid) => pids.includes(pid)),
     );
-    const table =
-      run === null || hit.length === 0 ? null : await scanPlainTable();
-    if (run === null || table === null) {
+    const before = hit.length === 0 ? null : await scanPlainTable();
+    const answer = await stop();
+    if (run === null || before === null || !hasStopped(answer)) {
       return answer;
     }
-    const alive = new Set(table.map(({ pid }) => pid));
-    const ended = new Set(
-      hit
-        .filter((command) => !command.pids.some((pid) => alive.has(pid)))
-        .map(({ callId }) => callId),
-    );
-    for (const { id, shell, waited } of await this.openCommands(run)) {
-      if (ended.has(id) && shell !== null && !waited) {
-        await this.close(runId, shell);
+    try {
+      const ended = await this.endedOf(runId, hit, before);
+      for (const { id, shell, waited } of await this.openCommands(run)) {
+        if (ended.has(id) && shell !== null && !waited) {
+          await this.close(runId, shell);
+        }
       }
+    } catch (err) {
+      this.logger.warn(
+        `run ${runId}: stopped its processes, but could not take the commands they ran off the list: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
     return answer;
+  }
+
+  /**
+   * Which of `commands` left nothing running since `before`: none of their
+   * processes, nothing in the groups these ran in, and no process of the run
+   * that appeared meanwhile with no parent left to say whose it is.
+   */
+  private async endedOf(
+    runId: string,
+    commands: readonly CommandStopTargets[],
+    before: readonly PlainProcess[],
+  ): Promise<Set<string>> {
+    const [table, candidates] = await Promise.all([
+      scanPlainTable(),
+      this.reaper.readoutCandidates(runId, 'fresh'),
+    ]);
+    const known = new Set(before.map(({ pid }) => pid));
+    if (
+      table === null ||
+      candidates === null ||
+      candidates.some(({ pid, ppid }) => ppid === 1 && !known.has(pid))
+    ) {
+      return new Set();
+    }
+    return new Set(
+      commands
+        .filter((command) => {
+          const groups = new Set(
+            before
+              .filter(({ pid }) => command.pids.includes(pid))
+              .map(({ pgid }) => pgid),
+          );
+          return !table.some(
+            ({ pid, pgid }) => command.pids.includes(pid) || groups.has(pgid),
+          );
+        })
+        .map(({ callId }) => callId),
+    );
   }
 
   /**
@@ -746,11 +802,11 @@ export class ChatShellsService {
       table,
       held,
     );
-    const unsure =
+    const isUnsure =
       held.size === 0
         ? isAmbiguous(own, alike)
-        : own.length === 0 && alike.some((pid) => shared.has(pid));
-    return unsure
+        : own.length + alike.length > 1 || alike.some((pid) => shared.has(pid));
+    return isUnsure
       ? 'alike'
       : [...withDescendants(table, own.length === 0 ? alike : own)];
   }
@@ -913,7 +969,7 @@ function isAmbiguous(
   own: readonly number[],
   alike: readonly number[],
 ): boolean {
-  return own.length > 1 || (own.length === 0 && alike.length > 0);
+  return own.length > 1 || alike.length > 0;
 }
 
 /** `pids` with everything they started, in tree order. */

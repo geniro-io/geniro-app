@@ -4,6 +4,12 @@ import { decodePsText } from './process-usage';
 import type { PlainProcess } from './run-process-scan';
 import { runPs } from './run-ps';
 
+/**
+ * How much of a command {@link isCommandRunning} compares: `ps` may lack the
+ * end of what the agent wrote, such as a redirection its shell took off.
+ */
+const COMMAND_MATCH_CHARS = 120;
+
 /** One row of the process table, as `ps` reports it. */
 export interface ProcessRow {
   pid: number;
@@ -163,26 +169,23 @@ export function isCommandRunning(
 }
 
 /**
- * The processes whose command line holds the whole of `command`: a CLI wraps
- * what it runs, so the wrapper and the command it wraps are two rows for one
- * thing, and both are this answer.
+ * The processes whose command line holds the start of `command`: a CLI wraps
+ * what it runs, so the wrapper and the command it wraps are both this answer.
  *
- * The WHOLE text, never the start of it: two commands of one agent routinely
- * begin with the same long `cd "…" &&`. A line that a shell rewrote reads as
- * nothing, which costs a Stop its answer and never another command its life.
+ * It says only whether a command is still alive. Another that begins the same
+ * matches too, so what a Stop ends is {@link readCommands}'s to say.
  */
 export function pidsRunningCommand(
   processes: readonly ProcessRow[],
   command: string,
 ): number[] {
-  const written = normalizeCommand(command);
-  const unquoted = withoutQuoting(command);
+  const needle = normalizeCommand(command).slice(0, COMMAND_MATCH_CHARS);
+  // An empty needle would match every row.
+  if (needle === '') {
+    return [];
+  }
   return processes
-    .filter(
-      (row) =>
-        holdsWhole(linesOf(row).written, written) ||
-        holdsWhole(linesOf(row).unquoted, unquoted),
-    )
+    .filter((row) => linesOf(row).written.includes(needle))
     .map((row) => row.pid);
 }
 
@@ -357,9 +360,9 @@ export interface CommandsReading {
  *
  * A process is the command's whose text it holds the most of, and so is all it
  * started: of `serve` and `serve --open`, a line reading `serve --open` runs
- * the second. A command's whole text decides first; the single commands it runs
- * are looser, so they are looked for only for a command found nowhere whole,
- * and only among what no whole text claims.
+ * the second. The single commands a command runs count as its text too, unless
+ * it is found whole: once their shells are gone, `serve > log` and `serve`
+ * leave the same line, and nothing in it says which of them it is.
  *
  * The table never carries the agent's quoting as written: claude evals the
  * command from a single-quoted string (each `'` written `'"'"'`), and the
@@ -377,56 +380,67 @@ export function readCommands(
   const texts = commands.map(needleSets);
   const byWhole = readersOf(
     rows,
-    texts.map(({ whole }) => whole),
+    texts.map(({ whole }) => ({ whole, parts: [] })),
   );
   const foundWhole = new Set(rows.flatMap(({ pid }) => byWhole(pid)));
-  const unclaimed = rows.filter(({ pid }) => byWhole(pid).length === 0);
-  const byPart = readersOf(
-    unclaimed,
-    texts.map(({ parts }, index) => (foundWhole.has(index) ? [] : parts)),
-  );
+  const needles = texts.map(({ whole, parts }, index) => ({
+    whole,
+    parts: foundWhole.has(index) ? [] : parts,
+  }));
+  const readers = readersOf(rows, needles);
   return {
     of: (index) => {
-      const { whole, parts } = texts[index] ?? { whole: [], parts: [] };
-      return foundWhole.has(index)
-        ? topsRunning(rows, whole, index, byWhole)
-        : topsRunning(unclaimed, parts, index, byPart);
+      const { whole, parts } = needles[index] ?? { whole: [], parts: [] };
+      return topsRunning(rows, [...whole, ...parts], index, readers);
     },
     othersOf: (index) =>
       new Set(
         rows
           .map(({ pid }) => pid)
-          .filter((pid) => {
-            const readers = [...byWhole(pid), ...byPart(pid)];
-            return readers.length > 0 && !readers.includes(index);
-          }),
+          .filter(
+            (pid) => readers(pid).length > 0 && !readers(pid).includes(index),
+          ),
       ),
   };
 }
 
+/** A line of a shell handed a script, which shows that script whole. */
+const SHELL_SCRIPT_LINE =
+  /^(?:\S*\/)?(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-\w*c\w*\s/;
+
 /** Which of the commands, by index into `needles`, a process belongs to: those that read best the topmost process over it that any of them reads. */
 function readersOf(
   rows: readonly ProcessRow[],
-  needles: readonly (readonly string[])[],
+  needles: readonly { whole: readonly string[]; parts: readonly string[] }[],
 ): (pid: number) => readonly number[] {
-  const texts = needles.map((own) => specific(own.map(withoutQuoting)));
+  const texts = needles.map(({ whole, parts }) => ({
+    whole: specific(whole.map(withoutQuoting)),
+    parts: specific(parts.map(withoutQuoting)),
+  }));
   const best = new Map<number, number[]>();
   for (const row of rows) {
     const line = linesOf(row).unquoted;
-    let longest = 0;
-    let readers: number[] = [];
-    texts.forEach((own, index) => {
-      const held = Math.max(
+    const longestIn = (own: readonly string[]): number =>
+      Math.max(
         0,
         ...own
           .filter((text) => holdsWhole(line, text))
           .map(({ length }) => length),
       );
-      if (held > longest) {
-        longest = held;
+    const showsScript = SHELL_SCRIPT_LINE.test(line);
+    let most = 0;
+    let readers: number[] = [];
+    texts.forEach(({ whole, parts }, index) => {
+      const heldWhole = longestIn(whole);
+      const held = Math.max(
+        heldWhole > 0 && showsScript ? heldWhole + 0.5 : heldWhole,
+        longestIn(parts),
+      );
+      if (held > most) {
+        most = held;
         readers = [];
       }
-      if (held > 0 && held === longest) {
+      if (held > 0 && held === most) {
         readers.push(index);
       }
     });

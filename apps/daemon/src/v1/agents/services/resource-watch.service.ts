@@ -157,6 +157,7 @@ export class ResourceWatchService
         this.reaper.stopRecorded(target.runId, [
           { pid: target.pid, startedAt: target.startedAt },
         ]),
+      (answer) => answer.stopped.length > 0,
     );
     if (this.alerts.get(key)?.id === alertId) {
       this.drop(key);

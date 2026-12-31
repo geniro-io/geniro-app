@@ -244,6 +244,8 @@ export class ActionPressService {
         runId,
         (action.spec.targets ?? []).map(({ pid }) => pid),
         () => this.stops.stop(runId, action.spec),
+        ({ state, alreadyStopped }) =>
+          state === 'stopped' && alreadyStopped !== true,
       );
       return await this.actions.serialize(runId, async () => {
         // The agent may remove or replace the button while it stops; a failure

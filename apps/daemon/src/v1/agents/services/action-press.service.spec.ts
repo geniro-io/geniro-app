@@ -422,13 +422,15 @@ describe('ActionPressService (in-memory sqlite)', () => {
         new ActionCommandRegistry(),
         items,
         {
-          closingEnded: (
+          closingEnded: async (
             runId: string,
             pids: readonly number[],
             stop: () => Promise<unknown>,
+            hasStopped: (answer: unknown) => boolean,
           ) => {
-            closing.push([runId, pids]);
-            return stop();
+            const answer = await stop();
+            closing.push([runId, pids, hasStopped(answer)]);
+            return answer;
           },
         } as unknown as ChatShellsService,
       );
@@ -446,7 +448,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
       expect(stopCalls).toEqual([
         ['run-a', { kind: 'stop', targets: TARGETS }],
       ]);
-      expect(closing).toEqual([['run-a', [48211]]]);
+      expect(closing).toEqual([['run-a', [48211], true]]);
       expect(result.outcome).toMatchObject({
         state: 'stopped',
         via: 'desktop',
@@ -467,6 +469,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         state: 'stopped',
         alreadyStopped: true,
       });
+      expect(closing).toEqual([['run-a', [48211], false]]);
       expect(await actions.live('run-a')).toEqual([]);
     });
 
@@ -486,6 +489,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         error:
           'pid 48211 is no longer a process this chat may stop; stopped none',
       });
+      expect(closing).toEqual([['run-a', [48211], false]]);
       expect(await actions.live('run-a')).toMatchObject([
         { seq, lastOutcome: { state: 'failed' } },
       ]);

@@ -299,8 +299,11 @@ describe('a Stop of one command, over real processes', () => {
       const startedAt = (await commandOf(top))!.startedAt!;
       expect(await targets('a')).toContain(top);
 
-      await shells.closingEnded(RUN, [top], () =>
-        reaper.stopRecorded(RUN, [{ pid: top, startedAt }]),
+      await shells.closingEnded(
+        RUN,
+        [top],
+        () => reaper.stopRecorded(RUN, [{ pid: top, startedAt }]),
+        ({ stopped }) => stopped.length > 0,
       );
 
       expect(await sleepsOf('1')).toHaveLength(0);

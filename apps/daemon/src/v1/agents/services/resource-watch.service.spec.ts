@@ -82,14 +82,16 @@ function setup(
       gone: [],
     }),
   );
-  const closing: [string, readonly number[]][] = [];
-  const closingEnded = <T>(
+  const closing: [string, readonly number[], boolean][] = [];
+  const closingEnded = async <T>(
     runId: string,
     pids: readonly number[],
     stop: () => Promise<T>,
+    hasStopped: (answer: T) => boolean,
   ): Promise<T> => {
-    closing.push([runId, pids]);
-    return stop();
+    const answer = await stop();
+    closing.push([runId, pids, hasStopped(answer)]);
+    return answer;
   };
   const logger = { log: vi.fn(), warn: vi.fn() };
   const bus = new ResourceAlertEventBus();
@@ -224,10 +226,23 @@ describe('ResourceWatchService', () => {
     expect(t.stopRecorded).toHaveBeenCalledWith('run-1', [
       { pid: 4242, startedAt: 5_000 },
     ]);
-    expect(t.closing).toEqual([['run-1', [4242]]]);
+    expect(t.closing).toEqual([['run-1', [4242], true]]);
     expect(result).toEqual({ stoppedPids: [4242] });
     expect(t.watch.list().alerts).toEqual([]);
     expect(t.published).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes no command off the list when its process had already gone', async () => {
+    const t = setup({
+      samples: [[sample(9 * GIB)]],
+      candidates: [candidate(4242, 5_000)],
+    });
+    t.stopRecorded.mockResolvedValueOnce({ stopped: [], gone: [4242] });
+    await t.watch.tick();
+
+    await t.watch.stop(t.watch.list().alerts[0]?.id ?? '');
+
+    expect(t.closing).toEqual([['run-1', [4242], false]]);
   });
 
   it('raises thread-growth once three windows of samples show the rate', async () => {

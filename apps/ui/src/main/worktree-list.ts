@@ -7,6 +7,8 @@ export interface WorktreeEntry {
   branch: string | null;
   /** git still lists it, but its directory is gone. */
   prunable: boolean;
+  /** Why it is locked, '' for a lock without a reason, null when it is not. */
+  lockReason: string | null;
 }
 
 /**
@@ -29,6 +31,7 @@ export function parseWorktreeList(
         head: null,
         branch: null,
         prunable: false,
+        lockReason: null,
       };
       entries.push(current);
     } else if (current === null) {
@@ -39,6 +42,8 @@ export function parseWorktreeList(
       current.branch = field.slice('branch '.length);
     } else if (field === 'prunable' || field.startsWith('prunable ')) {
       current.prunable = true;
+    } else if (field === 'locked' || field.startsWith('locked ')) {
+      current.lockReason = field.slice('locked '.length);
     }
   }
   return entries;
@@ -61,15 +66,15 @@ export async function readWorktreeEntries(
     return parseWorktreeList(framed, '\0');
   }
   const version = await run(['version']);
-  if (version === null || !predatesListZ(version)) {
+  if (version === null || !predatesGit236(version)) {
     return null;
   }
   const plain = await run(['worktree', 'list', '--porcelain']);
   return plain === null ? null : parseWorktreeList(plain.trimEnd(), '\n');
 }
 
-/** Whether `git version` names a git before 2.36. */
-function predatesListZ(version: string): boolean {
+/** Whether `git version` names a git before 2.36, whose `worktree list` knows no `-z` and which has no `hook run`. */
+export function predatesGit236(version: string): boolean {
   const match = /git version (\d+)\.(\d+)/.exec(version);
   if (match === null) {
     return false;

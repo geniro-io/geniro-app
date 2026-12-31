@@ -10,6 +10,7 @@ const RECORDS = [
   'worktree /repo/wt',
   'HEAD 2222222222222222222222222222222222222222',
   'detached',
+  'locked still being made',
   'prunable gitdir file points to non-existent location',
   '',
 ];
@@ -20,12 +21,19 @@ const PARSED = [
     head: '1'.repeat(40),
     branch: 'refs/heads/main',
     prunable: false,
+    lockReason: null,
   },
-  { path: '/repo/wt', head: '2'.repeat(40), branch: null, prunable: true },
+  {
+    path: '/repo/wt',
+    head: '2'.repeat(40),
+    branch: null,
+    prunable: true,
+    lockReason: 'still being made',
+  },
 ];
 
 describe('parseWorktreeList', () => {
-  it('reads each record in git’s order, with its branch and prunable mark', () => {
+  it('reads each record in git’s order, with its branch, prunable mark and lock reason', () => {
     expect(parseWorktreeList([...RECORDS, ''].join('\0'))).toEqual(PARSED);
   });
 

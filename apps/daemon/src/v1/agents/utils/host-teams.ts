@@ -11,7 +11,7 @@ import { isHostToolCall } from './host-tool';
 
 /** When an agent may suggest other agents unasked, in the preamble and in `run_team`'s own text alike. */
 export const SUGGEST_AGENTS_RULE =
-  "In a chat that is not a saved team's, you may suggest splitting the work without being asked, once, before you start editing, and only when all of this holds: the request has at least two parts that can go on at the same time, with no shared files and neither waiting for the other; each part is a real piece of work — several files, or a long check — not one edit, one search or one question; and you have looked at the code enough to name each part. Do not suggest it for a question, a review of one change, a fix in one place, or work that goes step by step, nor when the user said to do it yourself. When unsure, do the work yourself.";
+  "In a chat that is not a saved team's, suggest splitting the work whenever the user's request has two or more parts that share no files, none of which waits for another, and each part will change or add three or more files or is a long check. This is a required step, not an option: after a first look at the code and before your first edit, call `run_team` without `user_words`, once for each message of the user's. Do not weigh whether you could do it all yourself, whether the work is only moderate, or whether the split is worth its setup: the call starts nothing, it shows the user one card, and they decide. If they decline or the call is refused, do the work yourself. Do not suggest it for a question, a review of one change, a fix in one place, or work that goes step by step, nor when the user said to do it yourself.";
 
 /**
  * Whether a permission request names geniro's own `propose_team` or

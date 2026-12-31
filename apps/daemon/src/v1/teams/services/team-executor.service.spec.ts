@@ -31883,6 +31883,44 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       },
     );
 
+    it.each([
+      ['a saved agent', 'grace', 'NEEDS_PERSON'],
+      ['a team', null, 'started'],
+    ])(
+      'holds a scheduled start sent by another computer to asking only for %s',
+      async (_name, agentId, expected) => {
+        const { service: overlays } = await overlaysFor({});
+        const { service, runDao } = setup(4868, {
+          overlays,
+          projectScope: placedIn(null),
+        });
+
+        const outcome = await service
+          .startGivenTeam({
+            slug: 'grace',
+            team: teamOf([member('a', { approval: 'ask' })]),
+            given: {
+              name: 'Grace',
+              agentId,
+              projectInstructions: null,
+              commitIdentity: null,
+              home: null,
+            },
+            cwd: dir,
+            prompt: 'go',
+            startedUnattended: true,
+          })
+          .then(
+            () => 'started',
+            (error: unknown) => (error as BaseException).errorCode,
+          );
+        await drain();
+
+        expect(outcome).toBe(expected);
+        expect(runDao.runs.size).toBe(expected === 'started' ? 1 : 0);
+      },
+    );
+
     it('runs the project’s default team on its overlay, keeping the shared team as the base', async () => {
       const { library, service: overlays } = await overlaysFor({
         p1: 'dev',

@@ -3059,7 +3059,9 @@ export class TeamExecutorService
       ? everyMemberInAuto(effective.team)
       : effective.team;
     const [asks] =
-      alone !== null && input.startedUnattended ? membersThatAsk(runTeam) : [];
+      agentId !== null && input.startedUnattended
+        ? membersThatAsk(runTeam)
+        : [];
     if (asks !== undefined) {
       throw new BadRequestException(
         'NEEDS_PERSON',

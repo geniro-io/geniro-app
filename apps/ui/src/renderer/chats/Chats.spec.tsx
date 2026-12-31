@@ -40978,6 +40978,48 @@ describe('Chats — a chat on a server of the user’s own', () => {
     },
   );
 
+  it.each([
+    ['sends it once', false, 2],
+    ['leaves a paused queue standing', true, 1],
+  ])(
+    'holds a queued message the server refused for a sign-in and, when one changes, %s',
+    async (_outcome, paused, sends) => {
+      api.listChats.mockResolvedValue([{ ...there, status: 'running' }]);
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'go')]);
+      api.sendChatMessage
+        .mockRejectedValueOnce(
+          new Error(
+            `daemon POST /v1/chats/r1/messages failed (409): ${JSON.stringify({ code: 'RUN_AWAITS_SIGN_IN', message: 'Signed out on Dev server.' })}`,
+          ),
+        )
+        .mockResolvedValue(msg(2, 'user', 'and then?'));
+      const made = makeClient();
+      const container = await mount(made.client, undefined, {}, amid(dev));
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        typeIntoComposer(container, 'and then?');
+      });
+      await clickEl(container.querySelector('button[aria-label="Queue"]')!);
+      await act(async () => made.emitItem(terminal(1)));
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      if (paused) {
+        await clickEl(
+          [...container.querySelectorAll('button')].find(
+            (button) => button.textContent === 'Pause',
+          )!,
+        );
+      }
+
+      await act(async () => made.fireSignInsChanged());
+      await act(async () => made.fireSignInsChanged());
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(sends);
+      expect(
+        container.querySelector('[aria-label="Queued messages"]') !== null,
+      ).toBe(paused);
+    },
+  );
+
   it('starts nothing and keeps the message when the question about settings files is closed', async () => {
     window.geniro.getMachineFiles = vi.fn(async () => ({
       files: ['.env'],

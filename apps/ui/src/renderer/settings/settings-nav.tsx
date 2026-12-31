@@ -10,6 +10,7 @@ import {
 import { SearchField } from '../components/search-panel';
 import { SideColumnToggle } from '../components/side-column';
 import { cn } from '../components/ui/utils';
+import { joinNames } from '../onboarding/tour-content';
 import { MacOnlySections } from './mac-only-sections';
 import type { CatalogEntry } from './settings-catalog';
 import {
@@ -40,8 +41,8 @@ export interface SettingsNavProps {
   query: LiveValue<string>;
   /** The settings a search text finds; the list reads it as the text is typed. */
   resultsOf: (query: string) => readonly CatalogEntry[];
-  /** Whether a paired device's search finds something only the Mac shows. */
-  onMacOnly: (query: string) => boolean;
+  /** Where a paired device's search finds something only the Mac shows. */
+  macOnlySectionsOf: (query: string) => readonly SettingsSection[];
   onPick: (entry: CatalogEntry) => void;
   resultCount: (entry: CatalogEntry) => number;
   /** Puts the column away; a phone, whose list is a page, draws no control for it. */
@@ -211,19 +212,22 @@ function sectionsOf(
 function SearchResults({
   query,
   resultsOf,
-  onMacOnly,
+  macOnlySectionsOf,
   onPick,
   resultCount,
 }: SettingsNavProps): React.JSX.Element {
   const text = useLiveValue(query);
   const results = resultsOf(text);
   if (results.length === 0) {
+    const onTheMac = [...new Set(macOnlySectionsOf(text))].map(
+      (section) => SECTION_LABEL[section],
+    );
     return (
       <p
         data-slot="settings-search-empty"
         className="px-[16px] pt-[12px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
-        {onMacOnly(text)
-          ? 'You set this up in Geniro on your Mac.'
+        {onTheMac.length > 0
+          ? `You set this up in Geniro on your Mac, in Settings → ${joinNames(onTheMac)}.`
           : 'No setting matches.'}
       </p>
     );

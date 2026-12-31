@@ -1,11 +1,11 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Bell,
+  Blocks,
   BookOpen,
   Bot,
   Brain,
   ChartColumn,
-  GitBranch,
   GitCommitHorizontal,
   HardDrive,
   KeyRound,
@@ -27,7 +27,6 @@ import {
  */
 export type SettingsSection =
   | 'agents'
-  | 'code-accounts'
   | 'instructions'
   | 'fast-actions'
   | 'plugins'
@@ -38,6 +37,7 @@ export type SettingsSection =
   | 'machines'
   | 'access-keys'
   | 'sharing'
+  | 'integrations'
   | 'general'
   | 'notifications'
   | 'usage'
@@ -68,7 +68,6 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
     title: 'Agents',
     sections: [
       'agents',
-      'code-accounts',
       'instructions',
       'fast-actions',
       'plugins',
@@ -78,7 +77,13 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
   { title: 'What agents know', sections: ['memory', 'knowledge'] },
   {
     title: 'Access',
-    sections: ['remote-access', 'machines', 'access-keys', 'sharing'],
+    sections: [
+      'remote-access',
+      'machines',
+      'access-keys',
+      'integrations',
+      'sharing',
+    ],
   },
 ];
 
@@ -87,7 +92,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] =
 
 export const SECTION_LABEL: Record<SettingsSection, string> = {
   agents: 'Agent apps',
-  'code-accounts': 'GitHub and GitLab',
   instructions: 'Instructions',
   'fast-actions': 'Saved prompts',
   plugins: 'Plugins',
@@ -98,6 +102,7 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
   machines: 'Machines',
   'access-keys': 'Access keys',
   sharing: 'Sharing',
+  integrations: 'Integrations',
   general: 'General',
   notifications: 'Notifications',
   usage: 'Usage',
@@ -109,7 +114,6 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
 
 export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   agents: Bot,
-  'code-accounts': GitBranch,
   instructions: ScrollText,
   'fast-actions': Zap,
   plugins: Puzzle,
@@ -120,6 +124,7 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   machines: Server,
   'access-keys': KeyRound,
   sharing: Share2,
+  integrations: Blocks,
   general: SlidersHorizontal,
   notifications: Bell,
   usage: ChartColumn,

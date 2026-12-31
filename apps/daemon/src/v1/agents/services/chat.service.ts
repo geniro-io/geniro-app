@@ -5731,6 +5731,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         input: event.input,
         question: isQuestion,
         origin: cardOrigin,
+        agentCall: true,
         respond: (allow, answer, optionId) => {
           const { delivered, record } = deliverApprovalAnswer(
             adapter,
@@ -10207,6 +10208,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 input: event.input,
                 question: isQuestion,
                 origin: cardOrigin,
+                agentCall: true,
                 respond: (allow, answer, pickedOptionId) => {
                   // A gateway grant is Geniro's to keep, not the CLI's: the
                   // CLI is answered with a one-time allow.

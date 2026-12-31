@@ -810,6 +810,7 @@ describe('RunTaskDialog where the code host has no login', () => {
           mainBranch: false,
           workingThreads: [],
           changedFiles: 0,
+          continues: false,
           existing: null,
           ...place,
         },
@@ -886,6 +887,7 @@ describe('RunTaskDialog where the code host has no login', () => {
         mainBranch,
         workingThreads: [],
         changedFiles: 0,
+        continues: false,
         existing: null,
       });
       expect(warned()).toBe(warns);
@@ -943,6 +945,7 @@ describe('RunTaskDialog where the code host has no login', () => {
             mainBranch: false,
             workingThreads: [],
             changedFiles: 0,
+            continues: false,
             existing,
           },
         }),

@@ -1,5 +1,5 @@
 import type { DaemonHandle } from '../shared/contracts';
-import { readFinishedScheduleFires } from './finished-schedule-fires';
+import { readFinishedFires } from './finished-fires';
 import { readFinishedTasks } from './finished-tasks';
 import { finishedChats } from './machine-chats/finished-chats';
 import type { FinishedOracle } from './worktree-service';
@@ -23,7 +23,7 @@ export function finishedOracles(handle: () => DaemonHandle | null): {
     };
   return {
     task: asked(readFinishedTasks),
-    'schedule-fire': asked(readFinishedScheduleFires),
+    'schedule-fire': asked(readFinishedFires),
     chat: finishedChats(handle),
   };
 }

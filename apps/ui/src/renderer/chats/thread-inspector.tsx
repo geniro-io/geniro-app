@@ -102,6 +102,7 @@ export interface ThreadInspectorProps {
     | 'card'
     | 'scheduleId'
     | 'startedWith'
+    | 'startedFrom'
   >;
   agents: Omit<AgentsPageProps, 'shown' | 'onShow'>;
   helpers: Pick<

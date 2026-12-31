@@ -59,7 +59,7 @@ Once the server is in the list, your Mac gets it ready. The window **Set up <nam
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent apps                       | The server installs the agent apps your Mac has, each with its vendor's own installer.                                                                                      |
 | Git name, time zone and language | The server takes the name and email your Mac's git signs with, unless it has its own, and shows and schedules everything in your Mac's time zone.                           |
-| GitHub                           | `gh` on the server gets the sign-in of `gh` on your Mac: of the account **Settings → GitHub and GitLab** uses by default, when you chose one.                               |
+| GitHub                           | `gh` on the server gets the sign-in of `gh` on your Mac: of the account **Settings → Integrations** uses by default, when you chose one.                               |
 | Claude                           | You press **Sign in to Claude** once. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
 | Codex                            | You press **Continue with ChatGPT** once. Each server then gets a session of its own, which it renews by itself.                                                            |
 | Memory and knowledge             | What agents remember and the documents they read go to the server, and what an agent there writes down comes back.                                                          |
@@ -226,6 +226,7 @@ Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` to
 - For chats started from the Mac: the manager in Command Center neither shows you their questions nor answers them. Answer in the chat itself.
 - For chats started from the server's own window: MCP servers you sign in to with a browser. Those with a key work.
 - For chats started from the Mac: earlier versions of a knowledge document, and how often an entry was read there does not count on the Mac.
+- Slack. It is connected on your Mac alone, and a team a Slack message starts works on the Mac.
 - Choosing between several GitHub accounts in the server's own window: `gh` there keeps its sign-ins in a file, and Geniro can choose only those kept in a Keychain. The account `gh` works as is the one that is used.
 - What you switch off for your accounts while the server does not answer reaches it when it is back. A turn that goes on there until then keeps what it was allowed.
 - Export of memory and deleting it for good.

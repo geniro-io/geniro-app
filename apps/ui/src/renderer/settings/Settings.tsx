@@ -51,6 +51,7 @@ import { CHANGELOG } from '../changelog/changelog-data';
 import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
+import { useWayBack } from '../components/came-from';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
@@ -124,7 +125,6 @@ import { MEMORY_SETTINGS } from './catalog/memory';
 import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
 import { USAGE_SETTINGS } from './catalog/usage';
 import { ChangelogPage } from './changelog';
-import { CodeAccountsSettings } from './code-accounts';
 import {
   type ConfigProfileEdit,
   ConfigProfileList,
@@ -138,6 +138,7 @@ import {
 } from './fast-actions';
 import { FoundSettingContext } from './found-setting';
 import { GitCommits } from './git-commits';
+import { IntegrationsSettings } from './integrations';
 import { Knowledge } from './knowledge';
 import { MacOnlySections } from './mac-only-sections';
 import { Machines } from './machines';
@@ -445,6 +446,8 @@ export function Settings({
   active = true,
   section = 'general',
   onSectionChange,
+  opensAt = null,
+  onOpenedAt,
   onAddMcpByHand,
   sectionOpen = false,
   onSectionOpenChange,
@@ -494,6 +497,9 @@ export function Settings({
    */
   section?: SettingsSection;
   onSectionChange?: (next: SettingsSection) => void;
+  /** The setting of that pane another screen opened Settings for: scrolled to and tinted once, as a search result is. */
+  opensAt?: CatalogEntry | null;
+  onOpenedAt?: () => void;
   /** Opens Add server on the Connections page for a CLI server the move window could not copy. */
   onAddMcpByHand?: (server: McpDiscoveredServer) => void;
   /**
@@ -587,10 +593,15 @@ export function Settings({
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [bannerSlot, setBannerSlot] = useState<HTMLElement | null>(null);
-  const [found, setFound] = useState<CatalogEntry | null>(null);
+  const [found, setFound] = useState<CatalogEntry | null>(opensAt);
+  useEffect(() => onOpenedAt?.(), [onOpenedAt]);
   /** The page Memory opens inside itself. */
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const lessonsShown = section === 'memory' && lessonsOpen;
+  const wayBack = useWayBack(
+    'settings',
+    section === 'integrations' ? section : null,
+  );
   const memoryScroll = useRef(0);
   const closeLessons = usePhoneBackEntry(
     SETTINGS_PAGE_BACK_OWNER,
@@ -1655,13 +1666,17 @@ export function Settings({
                 values={navValues}
                 query={searchQuery}
                 resultsOf={searchResultsOf}
-                onMacOnly={(text) =>
-                  remote &&
-                  searchSettings(SETTINGS_CATALOG, text, false).some(
-                    (entry) =>
-                      entry.desktopOnly ||
-                      (!onServer && hiddenSections.includes(entry.section)),
-                  )
+                macOnlySectionsOf={(text) =>
+                  remote
+                    ? searchSettings(SETTINGS_CATALOG, text, false)
+                        .filter(
+                          (entry) =>
+                            entry.desktopOnly ||
+                            (!onServer &&
+                              hiddenSections.includes(entry.section)),
+                        )
+                        .map((entry) => entry.section)
+                    : []
                 }
                 onPick={pickSetting}
                 resultCount={(entry) =>
@@ -1699,6 +1714,8 @@ export function Settings({
                 <PageHeader
                   title={pageTitle}
                   edgeLead={listToggle}
+                  onBack={lessonsShown ? undefined : wayBack?.go}
+                  cameFrom={wayBack}
                   parents={
                     lessonsShown
                       ? [{ label: SECTION_LABEL.memory, onPress: closeLessons }]
@@ -2421,12 +2438,6 @@ export function Settings({
                         />
                       </SettingsGroup>
                     </SettingsGroups>
-                  ) : section === 'code-accounts' ? (
-                    <CodeAccountsSettings
-                      api={apis?.codeAccounts ?? null}
-                      projects={apis?.projects ?? null}
-                      active={active}
-                    />
                   ) : section === 'fast-actions' ? (
                     <FastActionsPane
                       actions={fastActions}
@@ -2455,6 +2466,12 @@ export function Settings({
                     <AccessKeys />
                   ) : section === 'sharing' ? (
                     <Sharing api={apis?.shares ?? null} />
+                  ) : section === 'integrations' ? (
+                    <IntegrationsSettings
+                      apis={apis}
+                      client={client}
+                      active={active}
+                    />
                   ) : section === 'storage' ? (
                     <Storage
                       api={apis?.storage ?? null}

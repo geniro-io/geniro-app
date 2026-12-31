@@ -123,6 +123,7 @@ const EVERYTHING: Partial<ThreadDetailsProps> = {
   card: { projectId: 'p1', taskId: 't1', identifier: 'AT-7' },
   scheduleId: 'nightly',
   startedWith: 'Nightly script',
+  startedFrom: 'slack',
   helpers: '3 · 1 running',
   commands: [shell('s1', 'pnpm dev')],
   watching: 1,
@@ -164,6 +165,7 @@ describe('ThreadDetails', () => {
       'details-task',
       'details-schedule',
       'details-started-with',
+      'details-source',
       'details-agents',
       'details-helpers',
       'details-goals',
@@ -176,6 +178,9 @@ describe('ThreadDetails', () => {
       'details-place',
       'details-plugin',
     ]);
+    expect(row(render(EVERYTHING), 'details-source')!.textContent).toBe(
+      'Started fromSlack',
+    );
     const bare = rowNames(render());
     expect(everything.filter((slot) => bare.includes(slot))).toEqual(bare);
   });

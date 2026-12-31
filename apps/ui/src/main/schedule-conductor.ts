@@ -1,18 +1,6 @@
 import type { DaemonHandle } from '../shared/contracts';
-import {
-  daemonPost,
-  daemonPostRead,
-  daemonRead,
-  DaemonRefusal,
-  isRefusedForGood,
-  messageOf,
-  refusalLineOf,
-  reportFailure,
-  runSnapshotOf,
-  type RunStartDeps,
-  workPlaceOf,
-  type Worktree,
-} from './task-run-start';
+import { type FireStartDeps, startFire } from './fire-start';
+import { daemonPostRead, daemonRead, messageOf } from './task-run-start';
 
 const TICK_INTERVAL_MS = 20_000;
 
@@ -33,33 +21,17 @@ interface DueFire {
   elsewhere?: boolean;
 }
 
-export interface ScheduleConductorDeps extends Pick<
-  RunStartDeps,
-  | 'gitStamp'
-  | 'agentOptions'
-  | 'customInstructions'
-  | 'replyLanguage'
-  | 'fetchTimeoutMs'
-> {
+export interface ScheduleConductorDeps extends FireStartDeps {
   /** The daemon to talk to, or null while none is running. */
   handle: () => DaemonHandle | null;
   /** Whether any schedule is enabled, after each read: the daemon stays open while one is. */
   holdDaemon: (held: boolean) => void;
   /** Whether a plugin's schedule has a run ahead, which the daemon starts itself while it is up. */
   holdForPlugins: (held: boolean) => void;
-  log: (message: string) => void;
   /** Whether this Mac shows a 12-hour clock, read at each start: a run's chat names its time in it. */
   twelveHourClock: () => boolean;
   /** Injectable so a spec drives the tick without a real clock. */
   intervalMs?: number;
-  prepareFireWorktree: (input: {
-    fireId: string;
-    scheduleId: string;
-    folder: string;
-    branch: string;
-    projectId: string;
-  }) => Promise<Worktree>;
-  discardFireWorktree: (fireId: string) => Promise<unknown>;
   settleFireWorktree: (fireId: string) => Promise<unknown>;
   /** The fires whose worktrees this app still holds. */
   standingFireIds: () => string[];
@@ -72,7 +44,7 @@ export interface ScheduleConductorDeps extends Pick<
 
 /**
  * The tick that starts the runs of due schedules, and collects the worktrees of
- * the ones that are over.
+ * the ones that are over, those of chats a message started included.
  *
  * It lives in main for the autopilot's reasons: no window is needed for a fire
  * to start, and the worktree is git's to make. The daemon decides what is due,
@@ -119,7 +91,18 @@ export class ScheduleConductor {
       }
       this.deps.holdDaemon(due.anyEnabled);
       for (const fire of due.fires) {
-        await this.startFire(handle, fire);
+        await startFire(this.deps, handle, {
+          fireId: fire.fireId,
+          ownerId: fire.scheduleId,
+          projectId: fire.projectId,
+          folder: fire.folder,
+          branch: fire.branch,
+          label: `schedule "${fire.scheduleName}"`,
+          route: `/v1/schedules/fires/${encodeURIComponent(fire.fireId)}`,
+          takenCode: 'SCHEDULE_FIRE_TAKEN',
+          body: { twelveHourClock: this.deps.twelveHourClock() },
+          elsewhere: fire.elsewhere === true,
+        });
       }
       await this.settleFinished(handle);
     } catch (error) {
@@ -169,85 +152,6 @@ export class ScheduleConductor {
     }
   }
 
-  private async startFire(handle: DaemonHandle, fire: DueFire): Promise<void> {
-    let worktree: Worktree | null;
-    try {
-      worktree =
-        fire.elsewhere === true
-          ? null
-          : await this.deps.prepareFireWorktree({
-              fireId: fire.fireId,
-              scheduleId: fire.scheduleId,
-              folder: fire.folder,
-              branch: fire.branch,
-              projectId: fire.projectId,
-            });
-    } catch (error) {
-      const line = messageOf(error).trim() || 'git failed without saying why';
-      this.deps.log(
-        `schedule "${fire.scheduleName}" could not prepare a worktree: ${line}`,
-      );
-      await this.reportFailed(handle, fire, line);
-      return;
-    }
-
-    try {
-      await daemonPost(
-        handle,
-        `/v1/schedules/fires/${encodeURIComponent(fire.fireId)}/runs`,
-        {
-          branch: worktree?.branch ?? null,
-          twelveHourClock: this.deps.twelveHourClock(),
-          ...(await runSnapshotOf(this.deps, worktree?.path ?? fire.folder)),
-        },
-        this.deps.fetchTimeoutMs,
-      );
-      this.deps.log(
-        `schedule "${fire.scheduleName}" began ${worktree === null ? 'on another machine' : workPlaceOf(worktree)}`,
-      );
-    } catch (error) {
-      if (isTaken(error)) {
-        return;
-      }
-      this.deps.log(
-        `schedule "${fire.scheduleName}" did not begin: ${messageOf(error)}`,
-      );
-      if (!isRefusedForGood(error)) {
-        return;
-      }
-      await this.reportFailed(handle, fire, refusalLineOf(error));
-      if (worktree === null) {
-        return;
-      }
-      await this.deps
-        .discardFireWorktree(fire.fireId)
-        .catch((cleanupError: unknown) => {
-          this.deps.log(
-            `schedule "${fire.scheduleName}" could not release its worktree: ${messageOf(cleanupError)}`,
-          );
-        });
-    }
-  }
-
-  private async reportFailed(
-    handle: DaemonHandle,
-    fire: DueFire,
-    line: string,
-  ): Promise<void> {
-    try {
-      await reportFailure(
-        this.deps,
-        handle,
-        `/v1/schedules/fires/${encodeURIComponent(fire.fireId)}/failed`,
-        line,
-      );
-    } catch (error) {
-      this.deps.log(
-        `schedule "${fire.scheduleName}" could not report its failure: ${messageOf(error)}`,
-      );
-    }
-  }
-
   private async settleFinished(handle: DaemonHandle): Promise<void> {
     const standing = this.deps.standingFireIds();
     if (standing.length === 0) {
@@ -284,13 +188,5 @@ function isDueFire(value: unknown): value is DueFire {
     typeof fire.projectId === 'string' &&
     typeof fire.folder === 'string' &&
     typeof fire.branch === 'string'
-  );
-}
-
-function isTaken(error: unknown): boolean {
-  return (
-    error instanceof DaemonRefusal &&
-    error.status === 409 &&
-    error.code === 'SCHEDULE_FIRE_TAKEN'
   );
 }

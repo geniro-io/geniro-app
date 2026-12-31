@@ -136,7 +136,7 @@ export class GithubAccountService implements OnModuleInit {
     if (inFile) {
       throw new BadRequestException(
         'CODE_ACCOUNT_IN_FILE',
-        `gh keeps the login of ${login} in a file, not in the Keychain, so Geniro can’t choose it. Sign in to it again in Settings → GitHub and GitLab.`,
+        `gh keeps the login of ${login} in a file, not in the Keychain, so Geniro can’t choose it. Sign in to it again in Settings → Integrations.`,
       );
     }
   }
@@ -280,10 +280,10 @@ export class GithubAccountService implements OnModuleInit {
   ): Promise<string | null> {
     const uses = `This thread uses the GitHub account ${login}`;
     if (gh === null) {
-      return `${uses}, and gh is not installed. Its GitHub commands fail until you install it in Settings → GitHub and GitLab.`;
+      return `${uses}, and gh is not installed. Its GitHub commands fail until you install it in Settings → Integrations.`;
     }
     if ((await this.tools.ghKnowsAccounts()) !== true) {
-      return `${uses}, and gh on this ${HOST_NOUN} is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → GitHub and GitLab.`;
+      return `${uses}, and gh on this ${HOST_NOUN} is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → Integrations.`;
     }
     if (await this.holdsToken(login, await this.noAccountFolder())) {
       return null;
@@ -292,8 +292,8 @@ export class GithubAccountService implements OnModuleInit {
       return `${uses}, and gh on this server works as another account or as none. Its GitHub commands fail until you run gh auth login on the server as ${login}.`;
     }
     return (await this.holdsToken(login))
-      ? `${uses}, and gh keeps its login in a file, not in the Keychain, where one project alone can’t use it. Its GitHub commands fail until you sign in again in Settings → GitHub and GitLab.`
-      : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → GitHub and GitLab.`;
+      ? `${uses}, and gh keeps its login in a file, not in the Keychain, where one project alone can’t use it. Its GitHub commands fail until you sign in again in Settings → Integrations.`
+      : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → Integrations.`;
   }
 
   /**
@@ -356,7 +356,7 @@ export class GithubAccountService implements OnModuleInit {
 
   private choiceUnreadable(): BadRequestException {
     return unusable(
-      `Which GitHub account to use could not be read from ${this.choicePath()}, so nothing was started. Choose an account again in Settings → GitHub and GitLab.`,
+      `Which GitHub account to use could not be read from ${this.choicePath()}, so nothing was started. Choose an account again in Settings → Integrations.`,
     );
   }
 }

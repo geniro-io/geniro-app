@@ -2009,6 +2009,7 @@ export class DaemonClient {
   private readonly schedulesChangedListeners = new Set<
     (event: SchedulesChangedEvent) => void
   >();
+  private readonly triggersChangedListeners = new Set<() => void>();
   private readonly savedAgentsChangedListeners = new Set<
     (event: SavedAgentsChangedEvent) => void
   >();
@@ -2301,6 +2302,12 @@ export class DaemonClient {
           for (const listener of this.schedulesChangedListeners) {
             listener(schedule);
           }
+        }
+      }
+      // TWIN PARSER: the daemon's `TriggersChanged`, which carries nothing.
+      if (event === 'triggers_changed') {
+        for (const listener of this.triggersChangedListeners) {
+          listener();
         }
       }
       if (event === 'embeddings_changed') {
@@ -2699,6 +2706,14 @@ export class DaemonClient {
     this.schedulesChangedListeners.add(listener);
     return () => {
       this.schedulesChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every change of the Slack connection, its owner or a trigger, client-wide. */
+  onTriggersChanged(listener: () => void): () => void {
+    this.triggersChangedListeners.add(listener);
+    return () => {
+      this.triggersChangedListeners.delete(listener);
     };
   }
 

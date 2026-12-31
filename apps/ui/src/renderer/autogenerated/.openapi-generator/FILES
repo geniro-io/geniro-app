@@ -27,6 +27,7 @@ apis/ProjectsApi.ts
 apis/PullRequestsApi.ts
 apis/SchedulesApi.ts
 apis/SharesApi.ts
+apis/SlackApi.ts
 apis/SpeechApi.ts
 apis/StatsApi.ts
 apis/StorageApi.ts
@@ -35,6 +36,7 @@ apis/SystemAnalysesApi.ts
 apis/TaskViewsApi.ts
 apis/TasksApi.ts
 apis/TeamsApi.ts
+apis/TriggersApi.ts
 apis/index.ts
 index.ts
 models/index.ts

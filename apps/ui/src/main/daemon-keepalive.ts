@@ -2,13 +2,14 @@ import { io, type Socket } from 'socket.io-client';
 
 import type { DaemonHandle } from '../shared/contracts';
 
-/** Why the daemon is held open: an armed project's autopilot, an approved thread start waiting, an enabled schedule, a plugin's schedule, a pull request still followed, or a Geniro no window ever listens for. */
+/** Why the daemon is held open: an armed project's autopilot, an approved thread start waiting, an enabled schedule, a plugin's schedule, a pull request still followed, a place outside a message may come from, or a Geniro no window ever listens for. */
 export type KeepAliveReason =
   | 'armed-project'
   | 'thread-start'
   | 'schedules'
   | 'plugin-schedules'
   | 'pull-requests'
+  | 'triggers'
   | 'windowless';
 
 /** One change of the board, as the daemon announces it. */

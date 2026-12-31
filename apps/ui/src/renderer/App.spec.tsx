@@ -265,6 +265,9 @@ vi.mock('./daemon-client', () => ({
     onTaskChanged(): () => void {
       return () => {};
     }
+    onTriggersChanged(): () => void {
+      return () => {};
+    }
     onSignInsChanged(): () => void {
       return () => {};
     }
@@ -348,19 +351,51 @@ vi.mock('./agents/agents-page', () => ({
     </>
   ),
 }));
-vi.mock('./teams/Teams', () => ({
-  Teams: (props: {
-    homeSignal?: number;
-    openRequest?: TeamOpenRequest | null;
-  }) => (
+vi.mock('./teams/Teams', async () => {
+  const { useWayBack } = await import('./components/came-from');
+  const BackFromTeam = ({ slug }: { slug: string }) => {
+    const wayBack = useWayBack('teams', slug);
+    return (
+      <button type="button" onClick={() => wayBack?.go()}>
+        back from the team
+      </button>
+    );
+  };
+  const Teams = (props: TeamsScreenInput) => (
     <>
+      <button
+        type="button"
+        onClick={() => {
+          props.onTeamShown?.('crew-b');
+          props.onSectionShown?.('triggers');
+        }}>
+        show a team
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          props.onTeamShown?.('crew-a');
+          props.onSectionShown?.(null);
+        }}>
+        show the linked team
+      </button>
+      <BackFromTeam slug="crew-a" />
+      <button
+        type="button"
+        onClick={() => props.onOpenSettings?.('integrations')}>
+        integrations from a team
+      </button>
       <output data-slot="teams-home-signal">{props.homeSignal ?? 0}</output>
       <output data-slot="teams-open-request">
         {props.openRequest?.slug ?? ''}
       </output>
+      <output data-slot="teams-open-section">
+        {props.openRequest?.section ?? ''}
+      </output>
     </>
-  ),
-}));
+  );
+  return { Teams };
+});
 interface ProjectChoice {
   chosenProjectId: string | null;
   onChooseProject: (projectId: string | null) => void;
@@ -447,6 +482,10 @@ import { changesPlanOf } from './chats/use-changes-source';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { ReviewController } from './chats/use-review-comments';
 import type { WaitReading } from './chats/waiting';
+import {
+  codeAccounts,
+  githubAccount,
+} from './code-accounts/__tests__/fake-code-api';
 import type { InboxStore } from './command-center/inbox-store';
 import type { ManagerPaneProps } from './command-center/manager-pane';
 import { CoveredAlertStrip } from './components/alert-strip';
@@ -458,7 +497,7 @@ import type * as remoteSessionModule from './remote/remote-session';
 import type * as scheduledModule from './scheduled/Scheduled';
 import { aTask } from './tasks/__tests__/fixtures';
 import type * as tasksModule from './tasks/Tasks';
-import type { TeamOpenRequest } from './teams/screen/teams-screen';
+import type { TeamsScreenInput } from './teams/screen/teams-screen';
 import { teamLibraryWrites } from './teams/team-write-signals';
 
 (
@@ -3653,9 +3692,9 @@ describe('App — a task’s own address', () => {
               : 'other');
         return `${page} ${location.hash}`;
       };
-      const goBack = async (): Promise<string> => {
+      const goBackTo = async (page: string): Promise<void> => {
         await back();
-        return onPage();
+        await waitUntil(() => onPage() === page);
       };
       const chain = async (): Promise<void> => {
         await pressShown('[data-board-row][aria-label^="Guest payments"]');
@@ -3663,9 +3702,9 @@ describe('App — a task’s own address', () => {
         await link('#/initiatives/p1/t4');
         expect(onPage()).toBe('Task: Delta #/initiatives/p1/t4');
 
-        expect(await goBack()).toBe('Task: Alpha #/initiatives/p1/t1');
-        expect(await goBack()).toBe('initiative #/initiatives/p1/e1');
-        expect(await goBack()).toBe('list #/initiatives');
+        await goBackTo('Task: Alpha #/initiatives/p1/t1');
+        await goBackTo('initiative #/initiatives/p1/e1');
+        await goBackTo('list #/initiatives');
       };
       await start('#/tasks');
       await pressShown('[data-section-tab="initiatives"]');
@@ -5177,6 +5216,154 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     expect(railCurrent()).toBe('Settings');
     expect(chatSearchSignal() ?? '0').toBe('0');
+  });
+});
+
+describe('App — Settings → Integrations and the teams it starts', () => {
+  const named = (label: string): HTMLButtonElement | undefined =>
+    [...container.querySelectorAll('button')].find(
+      (node) =>
+        node.textContent?.trim() === label ||
+        node.getAttribute('aria-label') === label,
+    );
+  const press = async (label: string): Promise<void> => {
+    await waitUntil(() => named(label) !== undefined);
+    await act(async () => named(label)!.click());
+    await flush();
+  };
+  const CREW_A = { slug: 'crew-a', name: 'Crew A' };
+  const FROM_DEV = {
+    id: 't1',
+    team: CREW_A,
+    runs: CREW_A,
+    enabled: true,
+    placeName: 'dev',
+  };
+
+  async function launch(
+    hash: string,
+    state: 'connected' | 'none',
+    triggers: object[],
+    others: Record<string, unknown> = {},
+  ): Promise<void> {
+    history.replaceState(null, '', hash);
+    runtimeOverride.remote = false;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        const answer =
+          pathname === '/v1/slack'
+            ? {
+                state,
+                problem: null,
+                sharedWithAnother: false,
+                workspace: null,
+                botName: null,
+                owner: null,
+                code: null,
+                createAppUrl: '',
+              }
+            : pathname === '/v1/triggers'
+              ? { triggers }
+              : (others[pathname] ?? null);
+        return answer === null
+          ? Promise.reject(new Error('not in this spec'))
+          : Promise.resolve(Response.json(answer));
+      }),
+    );
+    await act(async () => root.render(<App />));
+    await flush();
+  }
+
+  const { scrollIntoView } = Element.prototype;
+  let scrolledTo: (string | null)[];
+  beforeEach(() => {
+    scrolledTo = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.getAttribute('data-setting-id'));
+    };
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = scrollIntoView;
+    runtimeOverride.remote = null;
+    vi.unstubAllGlobals();
+  });
+
+  for (const [when, state, triggers] of [
+    ['before Slack is connected', 'none', []],
+    ['while only another team starts from Slack', 'connected', [FROM_DEV]],
+  ] as const) {
+    it(`leads back to the team it was opened from ${when}`, async () => {
+      await launch('#/teams', state, [...triggers]);
+      await press('show a team');
+      await press('integrations from a team');
+      expect(location.hash).toBe('#/settings/integrations');
+      await waitUntil(
+        () =>
+          container.querySelector('[data-setting-id~="integrations.slack"]') !==
+          null,
+      );
+      await waitUntil(() => scrolledTo.includes('integrations.slack'));
+      await press('Back to the team');
+      expect(location.hash).toBe('#/teams');
+      expect(
+        container.querySelector('[data-slot="teams-open-request"]')
+          ?.textContent,
+      ).toBe('');
+    });
+  }
+
+  it('shows the GitHub accounts a project leads to, and leads back to the project', async () => {
+    await launch('#/projects/p1', 'none', [], {
+      '/v1/projects': [
+        aProject({ id: 'p1', name: 'One', githubAccount: 'alex-rivera' }),
+      ],
+      '/v1/code-accounts': codeAccounts({
+        github: { accounts: [githubAccount('alex-rivera')] },
+      }),
+    });
+    const row = (): HTMLButtonElement | null =>
+      container.querySelector('[data-slot="code-account-row"] button');
+    await waitUntil(() => row() !== null);
+    await act(async () => row()!.click());
+    const all = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"], button'),
+    ].find((item) => item.textContent?.trim() === 'All accounts');
+    await act(async () => all!.click());
+    await flush();
+    expect(location.hash).toBe('#/settings/integrations');
+    await waitUntil(() => scrolledTo.includes('integrations.github'));
+    await press('Back to the project');
+    expect(location.hash).toBe('#/projects/p1');
+  });
+
+  it('leads back to the page of the team it was opened from, after a visit to another team', async () => {
+    await launch('#/teams', 'connected', [FROM_DEV]);
+    const asked = (): (string | null | undefined)[] =>
+      ['request', 'section'].map(
+        (what) =>
+          container.querySelector(`[data-slot="teams-open-${what}"]`)
+            ?.textContent,
+      );
+    await press('show a team');
+    await press('integrations from a team');
+    const listed = (): HTMLAnchorElement | null =>
+      container.querySelector('[data-slot="team-from-slack"]');
+    await waitUntil(() => listed() !== null);
+    await act(async () => listed()!.click());
+    await waitUntil(() => asked()[0] === 'crew-a');
+    expect(asked()).toEqual(['crew-a', 'triggers']);
+    await press('show the linked team');
+    await press('back from the team');
+    expect(location.hash).toBe('#/settings/integrations');
+    await press('Back to the team');
+    expect(asked()).toEqual(['crew-b', 'triggers']);
   });
 });
 

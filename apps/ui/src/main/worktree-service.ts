@@ -29,6 +29,7 @@ import {
   SAFE_CONFIG,
 } from './git-safe-config';
 import { settingsFileMark } from './settings-file-mark';
+import { isTriggerStart } from './trigger-conductor';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
 import { readWorktreeEntries } from './worktree-list';
@@ -64,7 +65,7 @@ export interface TaskWorktreeRecord {
   kept?: string;
 }
 
-/** The worktree of one scheduled fire, keyed by the fire rather than a task. */
+/** The worktree of one scheduled fire, or of one chat a message started (`isTriggerStart`), keyed by the fire rather than a task. */
 export interface FireWorktreeRecord {
   owner: 'schedule-fire';
   fireId: string;
@@ -102,10 +103,13 @@ type OwnerKind = 'task' | 'schedule-fire' | 'chat';
 /** Who says, for each kind of owner, that its work is over. A kind without one is kept. */
 export type FinishedOracles = Partial<Record<OwnerKind, FinishedOracle>>;
 
-const OWNER_WORDS: Record<
-  OwnerKind,
-  { unasked: string; open: string; rescue: string }
-> = {
+interface OwnerWords {
+  unasked: string;
+  open: string;
+  rescue: string;
+}
+
+const OWNER_WORDS: Record<OwnerKind, OwnerWords> = {
   task: {
     unasked: 'the app could not ask whether its card is finished',
     open: 'its card is still open — finish or delete the card first',
@@ -122,6 +126,19 @@ const OWNER_WORDS: Record<
     rescue: 'chat',
   },
 };
+
+/** A chat a message started has its copy under a fire's record. */
+const MESSAGE_WORDS: OwnerWords = {
+  unasked: 'the app could not ask whether its chat is finished',
+  open: 'its chat still works there — archive or delete the chat first',
+  rescue: 'chat',
+};
+
+function wordsOf(record: WorktreeRecord): OwnerWords {
+  return isFireRecord(record) && isTriggerStart(record.fireId)
+    ? MESSAGE_WORDS
+    : OWNER_WORDS[ownerOf(record).kind];
+}
 
 function ownerOf(record: WorktreeRecord): { kind: OwnerKind; id: string } {
   if (!('owner' in record)) {
@@ -882,7 +899,7 @@ export async function prepareFireWorktree(
   const real = realDirectoryOf(input.folder);
   if (real === null) {
     throw new Error(
-      `the folder ${input.folder} does not exist — set the project's folder to the folder the schedule works in`,
+      `the folder ${input.folder} does not exist — set the project's folder to the folder the agent works in`,
     );
   }
   if (!isInRepository(real)) {
@@ -901,7 +918,7 @@ export async function prepareFireWorktree(
     }
     if (readdirSync(path).length !== 0) {
       throw new Error(
-        `a directory already exists at ${path} and is not this scheduled run's separate copy — clear it before the run is retried`,
+        `a directory already exists at ${path} and is not this run's separate copy — clear it before the run is retried`,
       );
     }
     rmSync(path, { recursive: true, force: true });
@@ -1311,8 +1328,7 @@ async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
  * rescued.
  */
 function rescueCommitMessage(record: WorktreeRecord): string {
-  const { kind, id } = ownerOf(record);
-  return `chore(geniro): unfinished work from ${OWNER_WORDS[kind].rescue} ${id}`;
+  return `chore(geniro): unfinished work from ${wordsOf(record).rescue} ${ownerOf(record).id}`;
 }
 
 /**
@@ -1620,10 +1636,10 @@ async function removeStandingWorktree(
     const { kind, id } = ownerOf(record);
     const finished = await oracles[kind]?.([id]).catch(() => null);
     if (finished === undefined || finished === null) {
-      return { removed: false, reason: OWNER_WORDS[kind].unasked };
+      return { removed: false, reason: wordsOf(record).unasked };
     }
     if (!finished.has(id)) {
-      return { removed: false, reason: OWNER_WORDS[kind].open };
+      return { removed: false, reason: wordsOf(record).open };
     }
   }
   if (record !== undefined && !existsSync(record.folder)) {

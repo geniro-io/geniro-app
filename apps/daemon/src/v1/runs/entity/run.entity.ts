@@ -16,6 +16,7 @@ import type {
   RunGroupColor,
 } from '../../agents/chat.types';
 import { PAYLOAD_REFS_VERSION } from '../../agents/utils/payload-refs';
+import type { TriggerSource } from '../../triggers/triggers.types';
 import type {
   AgentKind,
   AnalysisPurpose,
@@ -663,6 +664,10 @@ export class Run extends TimestampsEntity {
   /** The one fire of {@link scheduleId} this run was opened for. */
   @Property({ type: 'string', nullable: true })
   scheduleFireId: string | null = null;
+
+  /** The messenger a message opened this run from; it outlives the link to that conversation. */
+  @Property({ type: 'string', nullable: true })
+  startedFrom: TriggerSource | null = null;
 
   /**
    * True for a chat the autopilot or a schedule opened, for good: whoever writes

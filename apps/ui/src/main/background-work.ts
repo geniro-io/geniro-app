@@ -2,8 +2,8 @@ import type { DaemonHandle } from '../shared/contracts';
 import { AutopilotConductor } from './autopilot-conductor';
 import { useCodeAccountDaemon } from './code-account-env';
 import { DaemonKeepAlive, type TaskChange } from './daemon-keepalive';
+import { readFinishedFires } from './finished-fires';
 import { finishedOracles } from './finished-oracles';
-import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { countChangedFiles, readGitStamp } from './git-info';
 import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
 import { PullRequestMerger } from './pull-request-merge';
@@ -14,6 +14,7 @@ import { readSettings, rememberMergeMethod } from './settings';
 import { currentTwelveHourClock } from './system-clock';
 import type { RunStartDeps } from './task-run-start';
 import { ThreadStartConductor } from './thread-start-conductor';
+import { TriggerConductor } from './trigger-conductor';
 import {
   prepareFireWorktree,
   prepareWorktree,
@@ -39,8 +40,8 @@ export interface BackgroundWorkDeps {
 
 /**
  * The work that goes on with no window open: the autopilot, the starts the
- * command center filed, schedules, what becomes of pull requests, and the
- * worktrees all of them leave behind. The app on a Mac and Geniro without a
+ * command center filed, schedules, chats a message starts, what becomes of pull
+ * requests, and the worktrees all of them leave behind. The app on a Mac and Geniro without a
  * window run this one set.
  */
 export class BackgroundWork {
@@ -51,6 +52,7 @@ export class BackgroundWork {
   private readonly autopilot: AutopilotConductor;
   private readonly threadStarts: ThreadStartConductor;
   private readonly schedules: ScheduleConductor;
+  private readonly triggers: TriggerConductor;
   private readonly mergeWatcher: PullRequestMergeWatcher;
   private readonly stateWatcher: PullRequestStateWatcher;
   private readonly followWatcher: PullRequestFollowWatcher;
@@ -104,18 +106,29 @@ export class BackgroundWork {
       holdDaemon: hold('thread-start'),
       log: info('thread-starts'),
     });
+    const fireWorktrees = {
+      prepareFireWorktree: (input: Parameters<typeof prepareFireWorktree>[0]) =>
+        prepareFireWorktree(input, worktreeLog),
+      discardFireWorktree: pruneFireWorktree,
+    };
     this.schedules = new ScheduleConductor({
       ...this.runStart,
       handle,
       holdDaemon: hold('schedules'),
       holdForPlugins: hold('plugin-schedules'),
-      prepareFireWorktree: (input) => prepareFireWorktree(input, worktreeLog),
-      discardFireWorktree: pruneFireWorktree,
+      ...fireWorktrees,
       settleFireWorktree,
       twelveHourClock: currentTwelveHourClock,
       standingFireIds: () => readFireRegistry().map((row) => row.fireId),
-      finishedFires: readFinishedScheduleFires,
+      finishedFires: readFinishedFires,
       log: info('schedules'),
+    });
+    this.triggers = new TriggerConductor({
+      ...this.runStart,
+      handle,
+      holdDaemon: hold('triggers'),
+      ...fireWorktrees,
+      log: info('triggers'),
     });
     this.mergeWatcher = new PullRequestMergeWatcher({
       handle,
@@ -144,6 +157,7 @@ export class BackgroundWork {
     this.autopilot.start();
     this.threadStarts.start();
     this.schedules.start();
+    this.triggers.start();
     this.mergeWatcher.start();
     this.stateWatcher.start();
     this.followWatcher.start();
@@ -164,6 +178,7 @@ export class BackgroundWork {
     }
     this.collectWorktrees();
     void this.schedules.tick();
+    void this.triggers.tick();
     void this.stateWatcher.tick();
     void this.followWatcher.tick();
   }
@@ -187,6 +202,7 @@ export class BackgroundWork {
       () => this.autopilot.stop(),
       () => this.threadStarts.stop(),
       () => this.schedules.stop(),
+      () => this.triggers.stop(),
       () => this.mergeWatcher.stop(),
       () => this.stateWatcher.stop(),
       () => this.followWatcher.stop(),

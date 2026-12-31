@@ -377,6 +377,7 @@ export function ThreadInspectorPane({
             : null,
         scheduleId: activeRun.scheduleId ?? null,
         startedWith: activeRun.startedWith ?? null,
+        startedFrom: activeRun.startedFrom,
       }}
       agents={{
         agents: shownAgents,

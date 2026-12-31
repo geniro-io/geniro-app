@@ -493,6 +493,7 @@ describe('NotificationsGateway', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
       teamAnalyses,
     );
     const emit = vi.fn();

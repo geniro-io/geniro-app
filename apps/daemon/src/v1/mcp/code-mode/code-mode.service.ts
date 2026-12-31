@@ -1644,6 +1644,7 @@ export class CodeModeService {
             input: args,
             question: false,
             origin: 'geniro',
+            agentCall: true,
             deferred: true,
             get standing(): boolean {
               return script.handedBack;

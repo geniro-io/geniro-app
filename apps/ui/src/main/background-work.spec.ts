@@ -89,6 +89,19 @@ it('asks its daemon whose GitHub account to act as, with and without a window', 
   }
 });
 
+it('asks at once for the chats messages wait to start', async () => {
+  const asked = vi.fn(async (_url: string) =>
+    Response.json({ starts: [], listening: true }),
+  );
+  vi.stubGlobal('fetch', asked);
+  socket.held.clear();
+  work(false).daemonCameUp(HANDLE);
+  await vi.waitFor(() => expect(socket.held).toContain('triggers'));
+  expect(asked.mock.calls.map(([url]) => url)).toContain(
+    'http://127.0.0.1:1/v1/triggers/due',
+  );
+});
+
 describe('a Geniro no window listens for', () => {
   it('collects the copy of a finished card and of a deleted one, and leaves one an agent works in', async () => {
     windowless().daemonCameUp(HANDLE);

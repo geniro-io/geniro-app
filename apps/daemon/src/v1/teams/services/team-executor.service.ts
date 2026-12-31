@@ -449,6 +449,7 @@ import {
   type RunStatus,
   type TaskRunPlace,
 } from '../../runs/runs.types';
+import type { TriggerSource } from '../../triggers/triggers.types';
 import {
   CALL_MODES,
   type CalleePoolPlan,
@@ -711,10 +712,14 @@ export interface StartTeamRunInput {
   /** The autopilot or a schedule opened it, not the user. See `Run.startedUnattended`. */
   startedUnattended?: boolean;
   startedBy?: StartedBy;
+  /** The messenger its first message came from. */
+  startedFrom?: TriggerSource;
   /** Shared working folder every member runs in. */
   cwd: string;
   /** The user's task — seeds every member's prompt. */
   prompt: string;
+  /** What the user's row keeps when it must not hold `prompt` itself. */
+  storedPrompt?: string;
   /** Pictures pasted with the task, for the agents the trigger feeds. */
   images?: SendMessageImage[];
   /**
@@ -938,6 +943,8 @@ interface RunContext {
   cwd: string;
   /** The user's task — seeds every member's prompt. */
   seedPrompt: string;
+  /** {@link StartTeamRunInput.storedPrompt}, when this pass writes the seed row. */
+  storedSeed?: string;
   /** The member this pass starts and a message goes to: the run's lead as the pass begins. */
   lead: string | null;
   /** The run's snapshotted global instructions; every member composes it. */
@@ -3139,6 +3146,7 @@ export class TeamExecutorService
           input.startedBy === undefined
             ? null
             : JSON.stringify(input.startedBy),
+        startedFrom: input.startedFrom ?? null,
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).
@@ -3242,6 +3250,7 @@ export class TeamExecutorService
       {
         cwd,
         seedPrompt: input.prompt,
+        storedSeed: input.storedPrompt,
         lead,
         customInstructions: run.customInstructions,
         replyLanguage: run.replyLanguage,
@@ -3682,6 +3691,8 @@ export class TeamExecutorService
     resends?: readonly string[],
     /** {@link SendExtras.byPerson}; left out for a message of geniro's own. */
     byPerson?: boolean,
+    /** {@link SendExtras.ownTurn}. */
+    ownTurn?: boolean,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
@@ -3762,7 +3773,7 @@ export class TeamExecutorService
           backgroundWork,
           said.storedText,
           review,
-          { resends, ...byPersonActs },
+          { resends, ownTurn, ...byPersonActs },
         );
       },
       pressTrace,
@@ -3925,6 +3936,12 @@ export class TeamExecutorService
     extras?: SendExtras,
   ): Promise<ItemWire> {
     const driving = this.drivesStarting.get(run.id);
+    if (
+      extras?.ownTurn === true &&
+      (driving !== undefined || this.liveRuns.has(run.id))
+    ) {
+      throw runBusy('this team is working');
+    }
     if (driving !== undefined) {
       await driving.ready;
       if (driving.stopped) {
@@ -9389,6 +9406,7 @@ export class TeamExecutorService
           // re-derives it (`PendingApproval.question`).
           question: isQuestion,
           origin: cliCardOrigin(event, isQuestion),
+          agentCall: true,
           respond: (allow, answer, pickedOptionId) => {
             openCards.delete(cardId);
             // A gateway grant is Geniro's to keep, not the CLI's.
@@ -15088,7 +15106,10 @@ export class TeamExecutorService
           null,
           'message',
           'user',
-          messagePayload({ text: seedPrompt }, run.seedAttachments),
+          messagePayload(
+            { text: seedPrompt, storedText: run.storedSeed },
+            run.seedAttachments,
+          ),
           run.seedMessageId,
         );
       });

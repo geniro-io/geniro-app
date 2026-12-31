@@ -45,6 +45,7 @@ export function threadInspectorProps(
       card: null,
       scheduleId: null,
       startedWith: null,
+      startedFrom: null,
     },
     agents: { agents: [], onOpenThread: noop },
     helpers: { workflows: [] },

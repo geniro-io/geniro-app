@@ -482,6 +482,7 @@ export function threadIdentityOf(
       run.project === null || run.project === undefined
         ? null
         : (projectColors.get(run.project.id) ?? null),
+    startedFrom: run.startedFrom,
   };
 }
 
@@ -521,7 +522,7 @@ export function threadIdentitiesOf(
 export function workingChatsOf(
   identities: ReadonlyMap<string, ThreadIdentity>,
 ): WorkingChat[] {
-  return [...identities].flatMap(([runId, { title, status }]) =>
+  return [...identities].flatMap(([runId, { title, status, startedFrom }]) =>
     (status?.attention === 'working' || status?.silent === true) && status.glyph
       ? [
           {
@@ -530,6 +531,7 @@ export function workingChatsOf(
             status: status.glyph,
             silent: status.silent === true,
             text: status.text,
+            startedFrom: startedFrom ?? null,
           },
         ]
       : [],

@@ -211,6 +211,9 @@ importers:
       transcribe-cpp:
         specifier: 0.6.0
         version: 0.6.0
+      ws:
+        specifier: ^8.21.3
+        version: 8.21.3
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -239,6 +242,9 @@ importers:
       '@types/proper-lockfile':
         specifier: ^4.1.4
         version: 4.1.4
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
       kysely:
         specifier: 0.29.10
         version: 0.29.10

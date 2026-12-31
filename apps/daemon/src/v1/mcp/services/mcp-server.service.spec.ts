@@ -64,6 +64,7 @@ import {
   HOST_NOTIFY_TOOL,
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
+  HOST_POST_REPLY_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
@@ -118,6 +119,7 @@ import { MetricsBroker } from '../../agents/services/metrics.broker';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
+import { OutsideReplyBroker } from '../../agents/services/outside-reply.broker';
 import { PlanBroker } from '../../agents/services/plan.broker';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
@@ -412,6 +414,8 @@ function service(
     new CommandCenterBroker(),
     new CommandCenterOpsBroker(),
   ),
+  // Not installed unless a case installs one: the tool is not listed.
+  outsideReplies = new OutsideReplyBroker(),
 ): McpServerService {
   return new McpServerService(
     createMcpTools({
@@ -482,6 +486,7 @@ function service(
       // Never asked by the cases that list tools.
       mcpServers: {} as McpAgentToolsService,
       codeMode,
+      outsideReplies,
     }),
     {
       token: 'launch',
@@ -563,6 +568,8 @@ async function everyHostEntries(): Promise<{
     new CommandCenterOpsBroker(),
   );
   taskLinks.install({ attach: noop, detach: noop });
+  const outsideReplies = new OutsideReplyBroker();
+  outsideReplies.install({ offers: () => true, reply: noop });
   const analysis = new AnalysisBroker();
   analysis.register('run-1', 'agent', {
     turn: {
@@ -625,6 +632,7 @@ async function everyHostEntries(): Promise<{
     resourceCards,
     undefined,
     taskLinks,
+    outsideReplies,
   );
   const listedOn = async (runId: string): Promise<ToolListing[]> =>
     (
@@ -4414,6 +4422,8 @@ const PREAMBLE_EXEMPT: Readonly<Record<string, string>> = {
   [HOST_TEAM_CHANGE_TOOL]:
     'analysis and builder chats only; their brief names it',
   [HOST_LESSONS_TOOL]: 'lessons reflections only; their brief names it',
+  [HOST_POST_REPLY_TOOL]:
+    'chats started from a messenger only; the note with each message names it',
   ...Object.fromEntries(
     HOST_BROWSER_TOOLS.filter(
       (name) => !BROWSER_TOOLS_IN_PREAMBLE.includes(name),

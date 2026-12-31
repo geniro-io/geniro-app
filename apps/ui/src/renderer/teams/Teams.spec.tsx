@@ -340,6 +340,13 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     libraryExchange: { getLibraryExportOptions, exportLibrary },
     memories: { listMemories },
     projects: { listProjects, createProject, startProjectChat },
+    slack: {
+      slackStatus: vi.fn(async () => ({
+        state: 'connected',
+        workspace: { id: 'T1', name: 'Acme' },
+      })),
+    },
+    triggers: { listTriggers: vi.fn(async () => ({ triggers: [] })) },
     knowledge: {
       knowledgeCounts,
       listKnowledge,
@@ -425,6 +432,7 @@ function fakeClient(): DaemonClient {
     onUsageRecorded: () => () => {},
     onMemoryChanged: () => () => {},
     onKnowledgeChanged: () => () => {},
+    onTriggersChanged: () => () => {},
   } as unknown as DaemonClient;
 }
 
@@ -711,6 +719,7 @@ afterEach(() => {
 
 /** Where a chat opens on the Chats screen, asked by run id. */
 const onOpenThread = vi.fn();
+const onSectionShown = vi.fn();
 const onOpenAgent = vi.fn();
 const onOpenKnowledge = vi.fn();
 let cameFrom: CameFrom | null = null;
@@ -738,6 +747,7 @@ async function paint(
                 onFirstLaunchHandled={onFirstLaunchHandled}
                 openRequest={open?.request ?? null}
                 onOpenRequestHandled={open?.onHandled}
+                onSectionShown={onSectionShown}
                 onOpenProject={openProject}
                 onOpenThread={onOpenThread}
                 onOpenAgent={onOpenAgent}
@@ -985,7 +995,8 @@ async function openSection(
     | 'stats'
     | 'improvements'
     | 'tools'
-    | 'first-read',
+    | 'first-read'
+    | 'triggers',
 ): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
     `[data-section-row="${section}"]`,
@@ -4881,19 +4892,10 @@ describe('first team from onboarding', () => {
 });
 
 describe('Teams — a team another screen asked to open', () => {
-  const SAVED = {
-    slug: 'review-pair',
-    name: 'Review Pair',
-    description: null,
+  const SAVED = teamSummary('review-pair', 'Review Pair', {
     memberCount: 3,
     stageCount: 2,
-    agentCounts: [],
-    portrait: [],
-    projectId: null,
-    basedOn: null,
-    insteadOf: null,
-    updatedAt: '2026-10-21T10:00:00.000Z',
-  };
+  });
 
   it('opens it once the screen is on view, and hands the request back', async () => {
     listTeams.mockImplementation(async () => [SAVED]);
@@ -4911,6 +4913,58 @@ describe('Teams — a team another screen asked to open', () => {
 
     expect(getTeam).toHaveBeenCalledWith({ slug: 'review-pair' });
     expect(onHandled).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens it on the section the way back names, and tells which section stands open', async () => {
+    listTeams.mockImplementation(async () => [SAVED]);
+    await paint(true, undefined, undefined, {
+      request: { slug: 'review-pair', section: 'triggers' },
+      onHandled: vi.fn(),
+    });
+
+    expect(
+      document.body.querySelector('[data-slot="team-triggers"]'),
+    ).not.toBeNull();
+    expect(onSectionShown).toHaveBeenLastCalledWith('triggers');
+
+    await backToTeams();
+    expect(onSectionShown).toHaveBeenLastCalledWith(null);
+  });
+
+  it('goes back from a section a link opened to where the link was, and by the path to the team', async () => {
+    listTeams.mockImplementation(async () => [SAVED]);
+    const go = vi.fn();
+    const openLinked = async (): Promise<void> => {
+      cameFrom = {
+        label: 'Settings',
+        page: 'Settings',
+        fromView: 'settings',
+        view: 'teams',
+        id: 'review-pair',
+        go,
+        forget: vi.fn(),
+      };
+      await paint(true, undefined, undefined, {
+        request: { slug: 'review-pair', section: 'triggers', linked: true },
+        onHandled: vi.fn(),
+      });
+    };
+    await openLinked();
+    await act(async () =>
+      document.body
+        .querySelector<HTMLButtonElement>('[aria-label="Back to Settings"]')!
+        .click(),
+    );
+    await wait(0);
+    expect(go).toHaveBeenCalledOnce();
+
+    await openLinked();
+    await press('Dev Team');
+    expect(
+      document.body.querySelector('[data-slot="team-triggers"]'),
+    ).toBeNull();
+    expect(go).toHaveBeenCalledOnce();
+    expect(onSectionShown).toHaveBeenLastCalledWith(null);
   });
 
   it('asks before discarding edits it could not write, then opens the request', async () => {
@@ -6856,6 +6910,44 @@ describe('Teams — a team based on another', () => {
     expect(memberNames()).toEqual(['Lead', 'QA']);
   });
 
+  it('opens what starts it on a page of its own', async () => {
+    basedDisk(base());
+    await openBuilder();
+    await openSection('triggers');
+    expect(container.textContent).toContain(
+      'Nothing in Slack starts this team',
+    );
+  });
+
+  it('names its base and itself over a section a link opened, each a way there', async () => {
+    basedDisk(base());
+    listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
+    const go = vi.fn();
+    cameFrom = {
+      label: 'Settings',
+      page: 'Settings',
+      fromView: 'settings',
+      view: 'teams',
+      id: 'dev-team',
+      go,
+      forget: vi.fn(),
+    };
+    await paint(true, undefined, undefined, {
+      request: { slug: 'dev-team', section: 'triggers', linked: true },
+      onHandled: vi.fn(),
+    });
+    await wait(0);
+    expect(
+      [...container.querySelectorAll('[data-slot="page-header-parent"]')].map(
+        ({ textContent }) => textContent,
+      ),
+    ).toEqual(['Settings', 'Core Team', 'Dev Team']);
+    await press('Dev Team');
+    expect(container.querySelector('[data-slot="team-triggers"]')).toBeNull();
+    expect(container.textContent).toContain('Different here');
+    expect(go).not.toHaveBeenCalled();
+  });
+
   it('on a phone, opens and writes an edit to its differences', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: true,
@@ -6928,6 +7020,21 @@ describe('Teams — agents a team is made of', () => {
         inOrder.includes(node),
       ),
     ).toEqual(inOrder);
+  });
+
+  it('opens what starts the team on a page of its own', async () => {
+    await openBuilder();
+    await openSection('triggers');
+    expect(container.textContent).toContain(
+      'Nothing in Slack starts this team',
+    );
+  });
+
+  it('opens nothing for what starts the team on a phone, where the Mac sets it', async () => {
+    runtime.remote = true;
+    await openBuilder();
+    expect(container.textContent).toContain('TriggersOn your Mac');
+    expect(container.querySelector('[data-section-row="triggers"]')).toBeNull();
   });
 
   it('offers a shared team’s new agent no single project, which the team could not take', async () => {

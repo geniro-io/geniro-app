@@ -35,7 +35,7 @@ describe('SettingsNav search results', () => {
           hidden: [],
           query: createLiveValue('agent'),
           resultsOf: () => [MEMORY_SETTINGS.agentNotes],
-          onMacOnly: () => false,
+          macOnlySectionsOf: () => [],
           onPick: () => undefined,
           resultCount: () => 0,
           onHide: () => undefined,

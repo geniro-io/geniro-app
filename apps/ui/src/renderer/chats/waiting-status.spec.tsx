@@ -75,7 +75,10 @@ const wait = (key: string, chatRunId: string | null): InboxWait => ({
 
 const TWO: InboxViewOverrides = {
   ...needs(2),
-  waits: [wait('request:t1:q1', 't1'), wait('item:i1', null)],
+  waits: [
+    { ...wait('request:t1:q1', 't1'), startedFrom: 'slack' },
+    wait('item:i1', null),
+  ],
 };
 
 describe('WaitingStatus', () => {
@@ -106,7 +109,11 @@ describe('WaitingStatus', () => {
     expect(button(view)?.getAttribute('title')).toBeNull();
 
     act(() => button(view)?.click());
-    expect(rows()).toHaveLength(2);
+    expect(
+      rows().map(
+        (row) => row.querySelector('[data-slot="source-mark"]') !== null,
+      ),
+    ).toEqual([true, false]);
     act(() => rows()[0]!.click());
     expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('t1');
     expect(rows()).toHaveLength(0);

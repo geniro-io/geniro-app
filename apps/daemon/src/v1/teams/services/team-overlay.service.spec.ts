@@ -287,6 +287,15 @@ describe('TeamOverlayService', () => {
     });
   });
 
+  it('names the agent a team misses', async () => {
+    await based('dev-web', 'p1', {}, 'Dev web');
+    await rm(store.agents.pathOf('reviewer'));
+
+    expect((await service.refusalOf('dev', 'p1'))?.reason).toMatch(
+      /“Dev”.*'reviewer'/,
+    );
+  });
+
   it('writes a file under the home folder with ~', async () => {
     await based('dev-web', 'p1', {}, 'Dev web');
     await writeFile(store.locate('dev').path, 'name: [');

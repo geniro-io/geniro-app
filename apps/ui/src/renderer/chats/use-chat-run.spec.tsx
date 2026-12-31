@@ -64,6 +64,7 @@ const run1: ChatRun = {
   location: null,
   machine: null,
   scheduleId: null,
+  startedFrom: null,
   project: null,
   analysisSourceRunId: null,
   analysisSourceSeq: null,

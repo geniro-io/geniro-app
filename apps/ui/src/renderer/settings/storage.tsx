@@ -1389,7 +1389,7 @@ function worktreeState(worktree: StorageWorktree): string {
     return 'not a separate copy';
   }
   if (worktree.fireId !== null) {
-    return 'a scheduled run';
+    return worktree.fireId.startsWith('msg-') ? 'a chat' : 'a scheduled run';
   }
   if (worktree.taskId === null) {
     return 'not tracked by the board';

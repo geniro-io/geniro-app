@@ -14,6 +14,7 @@ import {
   RunStatusSchema,
   TaskRunPlaceSchema,
 } from '../runs/runs.types';
+import type { TriggerSource } from '../triggers/triggers.types';
 
 /**
  * The board's columns, and the whole vocabulary a task's status may take.
@@ -790,15 +791,23 @@ export interface ProjectRunStart extends Pick<
   | 'startDirty'
 > {
   projectId: string;
+  /** The project's folder as the caller read it: refused once the project was pointed elsewhere. */
+  folder?: string;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
   worktree?: string;
+  /** The id the run takes; absent, it gets one of its own. */
+  runId?: string;
   title: string;
   prompt: string;
+  /** What the user's row keeps when it must not hold `prompt` itself. */
+  storedPrompt?: string;
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
   startedBy: TaskRunStarter;
   /** The work is done on this Mac's board, which an agent on another machine cannot reach. */
   needsGeniroTools?: true;
+  /** The messenger the prompt was written in, for a team's run. */
+  startedFrom?: TriggerSource;
   /**
    * A schedule's run: it works in the fire's own worktree when main cut one
    * (`worktree`), is linked to its schedule, and opens with `firstRow`.

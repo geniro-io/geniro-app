@@ -20,6 +20,7 @@ import { useLiveValueFact } from './live-value';
 import { DataState, LoadFailed, LoadingState } from './load-state';
 import { formatCpu, formatGigabytes } from './process-figures';
 import { ShowAllButton, useShowAll } from './show-all';
+import { SourceMark } from './source-mark';
 import { TITLE_BAR_CONTROL } from './title-bar';
 import { Button } from './ui/button';
 import { Popover } from './ui/popover';
@@ -375,6 +376,7 @@ function WorkingChatRow({
       <span className="min-w-0 flex-1 truncate font-medium text-foreground">
         {chat.title}
       </span>
+      {chat.startedFrom ? <SourceMark source={chat.startedFrom} /> : null}
       <span className="max-w-[45%] shrink-0 truncate text-muted-foreground">
         {chat.text}
       </span>

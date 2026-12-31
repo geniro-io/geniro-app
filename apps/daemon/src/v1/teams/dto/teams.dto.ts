@@ -32,6 +32,7 @@ import {
   SetRunMemberApprovalResultSchema,
   SetRunMemberAutoCompactRequestSchema,
   SetRunMemberAutoCompactResultSchema,
+  SetRunMemberConnectionsRequestSchema,
   SetRunMemberSettingsRequestSchema,
   SetRunMemberSettingsResultSchema,
   StageMoveRequestSchema,
@@ -286,6 +287,9 @@ export class SetTeamRunPoolMemberDto extends createZodDto(
 ) {}
 export class SetPoolMemberResultDto extends createZodDto(
   SetPoolMemberResultSchema,
+) {}
+export class SetRunMemberConnectionsDto extends createZodDto(
+  SetRunMemberConnectionsRequestSchema,
 ) {}
 export class SetRunMemberSettingsDto extends createZodDto(
   SetRunMemberSettingsRequestSchema,

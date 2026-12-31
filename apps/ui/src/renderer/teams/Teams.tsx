@@ -40,7 +40,6 @@ export function Teams({
   onTeamShown,
   onSectionShown,
   onOpenSettings,
-  onOpenMcpServers,
   onOpenProject,
   onOpenThread,
   onOpenAgent,
@@ -58,7 +57,6 @@ export function Teams({
     onTeamShown,
     onSectionShown,
     onOpenSettings,
-    onOpenMcpServers,
     onOpenProject,
     onOpenThread,
     onOpenAgent,
@@ -116,6 +114,7 @@ export function Teams({
     loadingParts,
     savingParts,
     editParts,
+    teamFacts,
   });
   const backParts = useTeamBackEntries({
     screen,

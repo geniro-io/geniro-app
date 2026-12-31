@@ -21,7 +21,7 @@ export function configDirToken(path: string): string {
   return `${CONFIG_DIR_TOKEN_PREFIX}${digest}>`;
 }
 
-/** The team with every member's and pool member's `configDir` tokenized. */
+/** The team with every `configDir` its members, their pools and their accounts name tokenized. */
 export function redactConfigDirs(team: Team): Team {
   return swapConfigDirs(team, (_agent, configDir) => configDirToken(configDir));
 }
@@ -83,7 +83,7 @@ export type ConfigDirSwap = (
   configDir: string,
 ) => string;
 
-/** The team with every member's and pool member's `configDir` replaced. */
+/** The team with every `configDir` its members, their pools and their accounts name replaced. */
 export function swapConfigDirs(team: Team, swap: ConfigDirSwap): Team {
   return {
     ...team,
@@ -92,8 +92,11 @@ export function swapConfigDirs(team: Team, swap: ConfigDirSwap): Team {
       ...(member.pool === undefined
         ? {}
         : {
-            pool: member.pool.map((entry) => swapped(entry, entry.agent, swap)),
+            pool: swappedEach(member.pool, swap),
           }),
+      ...(member.mcpByAccount === undefined
+        ? {}
+        : { mcpByAccount: swappedEach(member.mcpByAccount, swap) }),
     })),
   };
 }
@@ -140,10 +143,11 @@ export function swapOverlayConfigDirs(
                 ...(member.pool === undefined
                   ? {}
                   : {
-                      pool: member.pool.map((entry) =>
-                        swapped(entry, entry.agent, swap),
-                      ),
+                      pool: swappedEach(member.pool, swap),
                     }),
+                ...(member.mcpByAccount === undefined
+                  ? {}
+                  : { mcpByAccount: swappedEach(member.mcpByAccount, swap) }),
               },
             ]),
           ),
@@ -159,6 +163,13 @@ function swapped<T extends { configDir?: string | null }>(
   return typeof holder.configDir === 'string'
     ? { ...holder, configDir: swap(agent, holder.configDir) }
     : holder;
+}
+
+function swappedEach<T extends { agent: AgentKind; configDir?: string }>(
+  holders: readonly T[],
+  swap: ConfigDirSwap,
+): T[] {
+  return holders.map((holder) => swapped(holder, holder.agent, swap));
 }
 
 /** An overlay's diff with the folder on each `configDir:` line replaced by what `nameOf` calls it. */
@@ -178,10 +189,11 @@ export function nameConfigDirLines(
 /** Every profile a team names, with the CLI that runs under it. */
 export function profilesOf(team: Team): { path: string; agent: AgentKind }[] {
   return team.members.flatMap((member) =>
-    [member, ...(member.pool ?? [])].flatMap((holder) =>
-      holder.configDir === undefined
-        ? []
-        : [{ path: holder.configDir, agent: holder.agent }],
+    [member, ...(member.pool ?? []), ...(member.mcpByAccount ?? [])].flatMap(
+      (holder) =>
+        holder.configDir === undefined
+          ? []
+          : [{ path: holder.configDir, agent: holder.agent }],
     ),
   );
 }

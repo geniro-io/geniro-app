@@ -246,6 +246,7 @@ function signatureOf(
       side.mcpDisabled,
       side.mcpRegistryDisabled,
       side.mcpAllowed,
+      side.mcpByAccount,
     ]),
     extraText,
   ]);

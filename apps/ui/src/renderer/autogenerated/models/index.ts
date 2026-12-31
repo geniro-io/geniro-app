@@ -1707,6 +1707,30 @@ export interface AgentMcpServer {
      * @memberof AgentMcpServer
      */
     plugin?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMcpServer
+     */
+    sameKey?: string | null;
+    /**
+     * Whether `sameKey` is the user’s word rather than what was read
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    sameSaid?: boolean;
+    /**
+     * Whether the CLI’s own settings of this account define it, the same in every folder
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    inUserConfig?: boolean;
+    /**
+     * Whether Geniro ever saw it work on this account, so a lost sign-in is told from one never made
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    everWorked?: boolean;
 }
 
 
@@ -15099,6 +15123,12 @@ export interface LibraryPlace {
      * @memberof LibraryPlace
      */
     projectId: string | null;
+    /**
+     * The teams that keep connection switches of their own for it: the place itself, or a team based on it
+     * @type {Array<LibraryPlaceOwnConnectionsInInner>}
+     * @memberof LibraryPlace
+     */
+    ownConnectionsIn?: Array<LibraryPlaceOwnConnectionsInInner>;
 }
 
 
@@ -15116,6 +15146,25 @@ export const LibraryPlaceKindEnum = {
 } as const;
 export type LibraryPlaceKindEnum = typeof LibraryPlaceKindEnum[keyof typeof LibraryPlaceKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface LibraryPlaceOwnConnectionsInInner
+ */
+export interface LibraryPlaceOwnConnectionsInInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlaceOwnConnectionsInInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlaceOwnConnectionsInInner
+     */
+    name: string;
+}
 /**
  * 
  * @export
@@ -15594,6 +15643,45 @@ export interface MarkRunReadDto {
      */
     seq: number;
 }
+/**
+ * 
+ * @export
+ * @interface McpAccountSwitches
+ */
+export interface McpAccountSwitches {
+    /**
+     * The CLI whose account it is
+     * @type {AgentKind}
+     * @memberof McpAccountSwitches
+     */
+    agent: AgentKind;
+    /**
+     * Its config directory; omitted = the CLI’s default account
+     * @type {string}
+     * @memberof McpAccountSwitches
+     */
+    configDir?: string;
+    /**
+     * MCP servers off on this account alone, by the name the CLI gives them there
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpDisabled?: Array<string>;
+    /**
+     * The only MCP servers this account loads besides geniro’s own; an older setting, never to be added
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpAllowed?: Array<string>;
+    /**
+     * Geniro registry servers off on this account alone, by id
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpRegistryDisabled?: Array<string>;
+}
+
+
 /**
  * 
  * @export
@@ -28227,7 +28315,7 @@ export interface SavedAgent {
      */
     configDir?: string;
     /**
-     * MCP servers this member’s turns run without, by name; omitted = none switched off
+     * MCP servers this member’s turns run without on every account, by name; omitted = none switched off
      * @type {Array<string>}
      * @memberof SavedAgent
      */
@@ -28244,6 +28332,12 @@ export interface SavedAgent {
      * @memberof SavedAgent
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * What single accounts of this member run without, beside mcpDisabled and mcpRegistryDisabled; omitted = none has switches of its own
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SavedAgent
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
@@ -28301,6 +28395,12 @@ export interface SavedAgentChanges {
      * @memberof SavedAgentChanges
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * Replaces what single accounts of the member run without in this project; [] = nothing; omitted = the team’s
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SavedAgentChanges
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * What this member does — shown to every other member
      * @type {string}
@@ -28440,6 +28540,52 @@ export interface SavedLoginCheckDto {
      */
     loginUnreadable: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface SayMcpServersSameDto
+ */
+export interface SayMcpServersSameDto {
+    /**
+     * 
+     * @type {Array<SayMcpServersSameDtoServersInner>}
+     * @memberof SayMcpServersSameDto
+     */
+    servers: Array<SayMcpServersSameDtoServersInner>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SayMcpServersSameDto
+     */
+    same: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SayMcpServersSameDtoServersInner
+ */
+export interface SayMcpServersSameDtoServersInner {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    name: string;
+}
+
+
 /**
  * 
  * @export
@@ -29469,6 +29615,37 @@ export const SetRunMemberAutoCompactResultDtoReachesEnum = {
 } as const;
 export type SetRunMemberAutoCompactResultDtoReachesEnum = typeof SetRunMemberAutoCompactResultDtoReachesEnum[keyof typeof SetRunMemberAutoCompactResultDtoReachesEnum];
 
+/**
+ * 
+ * @export
+ * @interface SetRunMemberConnectionsDto
+ */
+export interface SetRunMemberConnectionsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpDisabled: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpRegistryDisabled: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpAllowed: Array<string> | null;
+    /**
+     * 
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpByAccount: Array<McpAccountSwitches>;
+}
 /**
  * 
  * @export
@@ -35544,7 +35721,7 @@ export interface TeamMember {
      */
     configDir?: string;
     /**
-     * MCP servers this member’s turns run without, by name; omitted = none switched off
+     * MCP servers this member’s turns run without on every account, by name; omitted = none switched off
      * @type {Array<string>}
      * @memberof TeamMember
      */
@@ -35561,6 +35738,12 @@ export interface TeamMember {
      * @memberof TeamMember
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * What single accounts of this member run without, beside mcpDisabled and mcpRegistryDisabled; omitted = none has switches of its own
+     * @type {Array<McpAccountSwitches>}
+     * @memberof TeamMember
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
@@ -35867,6 +36050,12 @@ export interface TeamOverlayMember {
      * @memberof TeamOverlayMember
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * Replaces what single accounts of the member run without in this project; [] = nothing; omitted = the team’s
+     * @type {Array<McpAccountSwitches>}
+     * @memberof TeamOverlayMember
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
 }
 
 

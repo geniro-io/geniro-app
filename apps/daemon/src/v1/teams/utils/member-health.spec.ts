@@ -200,6 +200,39 @@ describe('memberHealthOf — MCP', () => {
     ]);
   });
 
+  it('asks for a sign-in only to what worked before, on this account or another of the member’s', () => {
+    const waiting = (name: string, everWorked: boolean) => ({
+      name,
+      status: 'needs_auth' as const,
+      everWorked,
+    });
+    const health = memberHealthOf(
+      'a',
+      facts(
+        configuration({
+          mcp: {
+            servers: [
+              waiting('never', false),
+              waiting('lost', true),
+              waiting('elsewhere', false),
+            ],
+            checking: false,
+          },
+        }),
+        configuration({
+          mcp: {
+            servers: [{ name: 'elsewhere', status: 'connected' }],
+            checking: false,
+          },
+        }),
+      ),
+    );
+    expect(health.problems.map(({ server }) => server)).toEqual([
+      'lost',
+      'elsewhere',
+    ]);
+  });
+
   it('skips the CLI servers whose copy Geniro serves and switches off on its turns', () => {
     const health = memberHealthOf(
       'a',

@@ -30,6 +30,8 @@ export interface MemberProblem {
   agent: AgentKind | null;
   configDir: string | null;
   server: string | null;
+  /** The model a finding is about, where it is one. */
+  model?: string | null;
   /** Every MCP server the finding names: its own, or those a collapsed row stands for. */
   servers: readonly string[];
   poolMember: number | null;
@@ -140,6 +142,7 @@ export function memberProblemsOf(
       configDir: problem.configDir,
       server: problem.server,
       servers: problem.server === null ? [] : [problem.server],
+      ...(problem.kind === 'model_not_offered' ? { model: problem.model } : {}),
       poolMember: problem.poolMember,
     }))
     .sort((a, b) => Number(b.level === 'error') - Number(a.level === 'error'));

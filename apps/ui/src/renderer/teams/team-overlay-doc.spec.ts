@@ -7,9 +7,7 @@ import {
   ownPartsOf,
   settingsAsleep,
   type TeamOverlay,
-  withMemberMcpAllowed,
-  withMemberMcpDisabled,
-  withMemberMcpRegistryDisabled,
+  withMemberConnections,
   withMemberPatch,
   withMemberPool,
   withMemberSettings,
@@ -103,37 +101,48 @@ describe('editing an overlay', () => {
     expect(withMemberPool(pooled, 'lead', undefined)).toEqual({ members: {} });
   });
 
-  it('replaces the MCP switches whole, [] running every server, and keeps them through an agent switch', () => {
-    const off = withMemberMcpDisabled({}, 'lead', ['figma']);
-    expect(effectiveMemberOf(LEAD, off).mcpDisabled).toEqual(['figma']);
-    expect(
-      effectiveMemberOf(LEAD, withMemberMcpDisabled({}, 'lead', []))
-        .mcpDisabled,
-    ).toBeUndefined();
+  it('keeps connections of its own whole, so nothing below shows through, until it follows the ones below again', () => {
+    const below: TeamMember = {
+      ...LEAD,
+      mcpAllowed: ['codegraph'],
+      mcpRegistryDisabled: ['global/x'],
+      pool: [{ agent: 'claude', configDir: '/work', mcpDisabled: ['notion'] }],
+    };
+    const own = withMemberConnections({}, 'lead', { mcpDisabled: ['figma'] });
+    const member = effectiveMemberOf(below, own);
+    expect(member).toMatchObject({
+      mcpDisabled: ['figma'],
+      mcpByAccount: [],
+      pool: below.pool,
+    });
+    expect(member.mcpAllowed).toBeUndefined();
+    expect(member.mcpRegistryDisabled).toBeUndefined();
+    expect(own.members?.lead).not.toHaveProperty('pool');
+
     expect(
       effectiveMemberOf(LEAD, {
-        members: { lead: { settings: { agent: 'codex' } } },
+        members: {
+          lead: { ...own.members!.lead, settings: { agent: 'codex' } },
+        },
       }).mcpDisabled,
-    ).toEqual(['linear']);
-    expect(withMemberMcpDisabled(off, 'lead', undefined)).toEqual({
-      members: {},
-    });
+    ).toEqual(['figma']);
+    expect(withMemberConnections(own, 'lead', null)).toEqual({ members: {} });
   });
 
-  it('reads the allow list override as omitted = the team’s, null = every server, array = only those', () => {
-    const team: TeamMember = { ...LEAD, mcpAllowed: ['codegraph'] };
-    expect(effectiveMemberOf(team, {}).mcpAllowed).toEqual(['codegraph']);
-    const all = withMemberMcpAllowed({}, 'lead', null);
-    expect(all).toEqual({ members: { lead: { mcpAllowed: null } } });
-    expect(effectiveMemberOf(team, all).mcpAllowed).toBeUndefined();
-    const only = withMemberMcpAllowed({}, 'lead', ['figma']);
-    expect(effectiveMemberOf(team, only).mcpAllowed).toEqual(['figma']);
+  it('still holds to the lists of a backup written before accounts had any', () => {
+    const below: TeamMember = {
+      ...LEAD,
+      mcpByAccount: [{ agent: 'claude', mcpDisabled: ['notion'] }],
+    };
+    const pool = [
+      { agent: 'claude' as const, configDir: '/work', mcpDisabled: ['slack'] },
+    ];
     expect(
-      effectiveMemberOf(LEAD, withMemberMcpAllowed({}, 'lead', [])).mcpAllowed,
-    ).toEqual([]);
-    expect(withMemberMcpAllowed(only, 'lead', undefined)).toEqual({
-      members: {},
-    });
+      effectiveMemberOf(below, { members: { lead: { pool } } }).mcpByAccount,
+    ).toMatchObject([
+      { mcpDisabled: ['notion'] },
+      { configDir: '/work', mcpDisabled: ['slack'] },
+    ]);
   });
 
   it('restores every setting, the pool and the MCP switches, keeping the extra instructions and other members', () => {
@@ -159,31 +168,6 @@ describe('editing an overlay', () => {
     expect(
       withTeamSettings({ members: { lead: { pool: [] } } }, 'lead'),
     ).toEqual({ members: {} });
-  });
-});
-
-describe('withMemberMcpRegistryDisabled', () => {
-  it('writes the member list of Geniro server ids, [] runs every server, and undefined goes back to the team', () => {
-    const teamMember: TeamMember = {
-      ...LEAD,
-      mcpRegistryDisabled: ['global/x'],
-    };
-    const on = withMemberMcpRegistryDisabled({ members: {} }, 'lead', [
-      'global/demo',
-    ]);
-    expect(effectiveMemberOf(teamMember, on).mcpRegistryDisabled).toEqual([
-      'global/demo',
-    ]);
-
-    const none = withMemberMcpRegistryDisabled(on, 'lead', []);
-    expect(
-      effectiveMemberOf(teamMember, none).mcpRegistryDisabled,
-    ).toBeUndefined();
-
-    const back = withMemberMcpRegistryDisabled(on, 'lead', undefined);
-    expect(effectiveMemberOf(teamMember, back).mcpRegistryDisabled).toEqual([
-      'global/x',
-    ]);
   });
 });
 

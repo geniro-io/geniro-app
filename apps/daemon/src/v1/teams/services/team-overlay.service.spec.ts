@@ -11,13 +11,23 @@ import { join } from 'node:path';
 
 import { applyPatch } from 'diff';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
-import type { Team, TeamChanges, TeamMember } from '../teams.types';
-import { configDirToken } from '../utils/config-dir-redaction';
+import {
+  type Team,
+  type TeamChanges,
+  TeamChangesSchema,
+  type TeamMember,
+} from '../teams.types';
+import {
+  configDirToken,
+  redactOverlaySource,
+} from '../utils/config-dir-redaction';
+import { changesText } from '../utils/team-overlay';
 import {
   type OverlayProfileResolver,
   TeamOverlayService,
@@ -757,6 +767,43 @@ describe('TeamOverlayService', () => {
         { resolveProfiles: resolver(codexTeam) },
       ),
     ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
+  });
+
+  it('keeps what is off on one profile through a read, a proposal and its write', async () => {
+    const off = [
+      {
+        agent: 'claude' as const,
+        configDir: '/profiles/work',
+        mcpDisabled: ['github'],
+      },
+    ];
+    const { team } = await store.get('dev');
+    const kept = await service.writeOverlay(
+      'dev',
+      'p1',
+      { members: { lead: { mcpByAccount: off } } },
+      null,
+    );
+    const before = (await service.storedOverlay('dev', 'p1'))!.overlay;
+    const read = redactOverlaySource(changesText(before))!;
+    expect(read).not.toContain('/profiles/work');
+
+    const proposed = await service.prepareChange(
+      'dev',
+      team,
+      'p1',
+      TeamChangesSchema.parse(parse(read)),
+      {
+        resolveProfiles: (overlay, recorded) =>
+          knownCliProfiles().resolveOverlay(overlay, team, recorded),
+      },
+    );
+    if (!proposed.ok) {
+      throw new Error(proposed.message);
+    }
+    await service.writeOverlay('dev', 'p1', proposed.overlay, kept.hash);
+
+    expect((await service.storedOverlay('dev', 'p1'))!.overlay).toEqual(before);
   });
 
   it('writes the differences and then the team, putting them back when the team write fails', async () => {

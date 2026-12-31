@@ -13,7 +13,7 @@ export const PENDING_RETRY_MS = 1000;
 /**
  * Read, and read again every {@link PENDING_RETRY_MS} for as long as the answer
  * says the daemon is still reading. SHARED by both MCP hooks — the chat
- * panel's `useAgentMcp` and the team builder's `useNodeMcp` — so the cadence
+ * panel's `useAgentMcp` and the team builder's `useNodeMcps` — so the cadence
  * and the loop exist once.
  *
  * The loop lives here, outside React state: each answer goes to `land`, and the

@@ -8,15 +8,11 @@ const noop = (): void => undefined;
 function Lines(): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[8px]">
-      <McpSwitchScope switches={{ of: 'agent' }} onOpenConnections={noop} />
-      <McpSwitchScope switches={{ of: 'agent' }} />
       <McpSwitchScope
-        switches={{ of: 'app', app: 'Example', reach: 'repository' }}
+        switches={{ app: 'Example', reach: 'repository' }}
         onOpenConnections={noop}
       />
-      <McpSwitchScope
-        switches={{ of: 'app', app: 'Example', reach: 'everywhere' }}
-      />
+      <McpSwitchScope switches={{ app: 'Example', reach: 'everywhere' }} />
     </div>
   );
 }
@@ -24,7 +20,7 @@ function Lines(): React.JSX.Element {
 const meta = {
   title: 'Components/McpSwitchScope',
   component: McpSwitchScope,
-  args: { switches: { of: 'agent' } },
+  args: { switches: { app: 'Example', reach: 'folder' } },
 } satisfies Meta<typeof McpSwitchScope>;
 
 export default meta;

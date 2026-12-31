@@ -17,6 +17,7 @@ import {
 } from '../../agent-library/utils/saved-agent-resolve';
 import { compactChanges } from '../../agent-library/utils/saved-agent-yaml';
 import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
+import type { AgentKind } from '../../runs/runs.types';
 import {
   type ExchangedAgent,
   type ExchangedBasedAgent,
@@ -38,6 +39,7 @@ import type {
 } from '../services/team-store.service';
 import {
   type BasedTeamDefinition,
+  type McpAccountSwitches,
   type OwnTeamDefinition,
   type Team,
   type TeamChanges,
@@ -101,6 +103,33 @@ function sharedPool(pool: SavedAgent['pool']): SavedAgent['pool'] {
   );
 }
 
+/** Account switches without the account folders, so each says what one CLI runs without, whatever its account. */
+function sharedByAccount(
+  accounts: SavedAgent['mcpByAccount'],
+): SavedAgent['mcpByAccount'] {
+  const byAgent = new Map<AgentKind, McpAccountSwitches>();
+  for (const { agent, mcpDisabled, mcpAllowed } of accounts ?? []) {
+    const held = byAgent.get(agent);
+    const allowed = held?.mcpAllowed;
+    byAgent.set(agent, {
+      agent,
+      mcpDisabled: [
+        ...new Set([...(held?.mcpDisabled ?? []), ...(mcpDisabled ?? [])]),
+      ],
+      mcpAllowed:
+        allowed === undefined || mcpAllowed === undefined
+          ? (allowed ?? mcpAllowed)
+          : allowed.filter((name) => mcpAllowed.includes(name)),
+    });
+  }
+  return accounts === undefined
+    ? undefined
+    : [...byAgent.values()].filter(
+        ({ mcpDisabled, mcpAllowed }) =>
+          mcpDisabled!.length > 0 || mcpAllowed !== undefined,
+      );
+}
+
 /** An agent without what is this Mac's: accounts, addresses, pictures, Geniro's servers, and its mode. */
 export function sharedAgent(agent: SavedAgent): ExchangedOwnAgent {
   const {
@@ -108,17 +137,27 @@ export function sharedAgent(agent: SavedAgent): ExchangedOwnAgent {
     configDir: _configDir,
     commitEmail: _commitEmail,
     mcpRegistryDisabled: _registry,
+    mcpByAccount,
     pool,
     ...rest
   } = agent;
   return pictureless({
     ...rest,
+    ...(mcpByAccount === undefined
+      ? {}
+      : { mcpByAccount: sharedByAccount(mcpByAccount) }),
     ...(pool === undefined ? {} : { pool: sharedPool(pool) }),
   });
 }
 
 function sharedMemberChange<T extends TeamOverlayMember>(change: T): T {
-  const { mcpRegistryDisabled: _registry, settings, pool, ...rest } = change;
+  const {
+    mcpRegistryDisabled: _registry,
+    mcpByAccount,
+    settings,
+    pool,
+    ...rest
+  } = change;
   const {
     approval: _approval,
     configDir: _configDir,
@@ -127,6 +166,7 @@ function sharedMemberChange<T extends TeamOverlayMember>(change: T): T {
   return compactMemberChange({
     ...rest,
     settings: kept,
+    mcpByAccount: sharedByAccount(mcpByAccount),
     ...(pool === undefined ? {} : { pool: sharedPool(pool) }),
   }) as T;
 }

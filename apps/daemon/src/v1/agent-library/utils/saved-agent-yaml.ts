@@ -51,7 +51,17 @@ export function serializeAgentYaml(
       ? { ...definition, changes: compactChanges(definition.changes) }
       : definition,
     existing,
+    existing ? readOrNull(() => parseAgentYaml(existing)) : null,
   );
+}
+
+/** What a file says, or null for one that cannot be read, of which nothing is kept. */
+export function readOrNull<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
 }
 
 /** Differences with the empty ones dropped, so a cleared one leaves no key behind. */

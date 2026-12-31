@@ -18,6 +18,7 @@ import {
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { SegmentedControl } from './ui/segmented-control';
+import { Select } from './ui/select';
 import { Spinner } from './ui/spinner';
 import { Textarea } from './ui/textarea';
 
@@ -38,6 +39,13 @@ export interface McpConfigActions {
   ) => Promise<AgentMcpConfigDto>;
   /** Add one server through the CLI's own mechanism. */
   add: (server: McpServerDraft) => Promise<AgentMcpConfigDto>;
+}
+
+/** One of the accounts a new connection can go to. */
+export interface McpChangeAccount {
+  key: string;
+  name: string;
+  actions: McpConfigActions;
 }
 
 export type McpChangeMode = 'add' | 'json';
@@ -75,7 +83,8 @@ export function McpAddDialog({
   open,
   onClose,
   title,
-  actions,
+  actions: ownActions,
+  accounts = [],
   onChanged,
   initialMode = 'add',
 }: {
@@ -83,17 +92,25 @@ export function McpAddDialog({
   onClose: () => void;
   title: string;
   actions: McpConfigActions;
+  /** Every account of the agent, its own first; with two or more the dialog asks which one. */
+  accounts?: readonly McpChangeAccount[];
   /** Called after a write landed, so the listing beneath can be re-read. */
   onChanged: () => void;
   initialMode?: McpChangeMode;
 }): React.JSX.Element | null {
+  const accountId = useId();
   const [mode, setMode] = useState<McpChangeMode>(initialMode);
   const [writing, setWriting] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const account =
+    accounts.find(({ key }) => key === picked) ?? accounts.at(0) ?? null;
+  const actions = account?.actions ?? ownActions;
   // A fresh dialog every time it opens: a half-typed form from an earlier
   // open belongs to a press the user abandoned.
   useEffect(() => {
     if (open) {
       setMode(initialMode);
+      setPicked(null);
     }
   }, [open, initialMode]);
   return (
@@ -104,6 +121,25 @@ export function McpAddDialog({
       title={title}
       className="max-w-xl">
       <div className="flex flex-col gap-3">
+        {accounts.length > 1 ? (
+          <Field label="Account" htmlFor={accountId}>
+            <Select
+              id={accountId}
+              aria-label="Account"
+              value={account?.key ?? null}
+              disabled={writing}
+              groups={[
+                {
+                  items: accounts.map(({ key, name }) => ({
+                    value: key,
+                    label: name,
+                  })),
+                },
+              ]}
+              onValueChange={setPicked}
+            />
+          </Field>
+        ) : null}
         <SegmentedControl
           ariaLabel="How to change the connections"
           size="sm"
@@ -124,6 +160,7 @@ export function McpAddDialog({
           />
         ) : (
           <JsonEditor
+            key={account?.key}
             actions={actions}
             busy={writing}
             onBusyChange={setWriting}

@@ -2001,3 +2001,103 @@ describe('TaskDetail — the run’s own figures', () => {
     ).toContain('Worked 42m · $3.18');
   });
 });
+
+describe('TaskDetail — a file pasted into the description', () => {
+  const PASTED = '/docs/plan.pdf';
+  const before = document.execCommand;
+  afterEach(() => {
+    document.execCommand = before;
+  });
+
+  const field = (): HTMLTextAreaElement =>
+    container!.querySelector<HTMLTextAreaElement>('#task-description')!;
+
+  const write = (text: string): void => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(), text);
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
+  const press = async (name: string): Promise<void> => {
+    await act(async () => {
+      buttonNamed(container!, name).click();
+    });
+  };
+
+  /** Opens the card's description and pastes a file of this computer into it. */
+  function pasteFile(onSave = saveSpy()) {
+    const onAttachFiles = vi.fn();
+    window.geniro = createPreloadStub({ filePath: () => PASTED });
+    unmountPrevious();
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <TaskDetail
+          task={task({ description: 'See ' })}
+          onClose={vi.fn()}
+          onSave={onSave}
+          onAttachFiles={onAttachFiles}
+        />,
+      );
+    });
+    act(() => {
+      container!
+        .querySelector<HTMLElement>('[data-slot="task-description"]')!
+        .click();
+    });
+    document.execCommand = vi.fn((_command, _ui, value) => {
+      write(`${field().value}${value}`);
+      return true;
+    });
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: { files: [new File(['x'], 'plan.pdf')] },
+    });
+    act(() => {
+      field().dispatchEvent(paste);
+    });
+    return { onSave, onAttachFiles };
+  }
+
+  it('attaches nothing when the edit is cancelled', async () => {
+    const { onAttachFiles } = pasteFile();
+
+    await press('Cancel');
+
+    expect(onAttachFiles).not.toHaveBeenCalled();
+  });
+
+  it('attaches the file once the text naming it is saved', async () => {
+    const { onAttachFiles } = pasteFile();
+
+    await press('Save');
+
+    expect(onAttachFiles.mock.calls).toEqual([[[PASTED]]]);
+  });
+
+  it('attaches nothing for a path deleted before the save', async () => {
+    const { onSave, onAttachFiles } = pasteFile();
+    write('See nothing');
+
+    await press('Save');
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onAttachFiles).not.toHaveBeenCalled();
+  });
+
+  it('attaches once, on the save that is taken after a refused one', async () => {
+    const onSave = saveSpy();
+    onSave.mockResolvedValueOnce('refused').mockResolvedValue('saved');
+    const { onAttachFiles } = pasteFile(onSave);
+    await press('Save');
+    expect(onAttachFiles).not.toHaveBeenCalled();
+
+    await press('Try again');
+
+    expect(onAttachFiles.mock.calls).toEqual([[[PASTED]]]);
+  });
+});

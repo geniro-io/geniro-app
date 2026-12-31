@@ -265,13 +265,18 @@ export function NewTaskDialog({
   const parentRef = useRef(parent);
   parentRef.current = parent;
   const [files, setFiles] = useState<string[]>([]);
+  /** Files pasted into the description: the card's only while its text still names them. */
+  const [pastedPaths, setPastedPaths] = useState<readonly string[]>([]);
   const [uploads, setUploads] = useState<File[]>([]);
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const addFiles = useLatestCallback((paths: readonly string[]): void => {
     setFiles((current) => [...new Set([...current, ...paths])]);
   }, []);
-  const paste = useStagedDescriptionPaste(addFiles);
+  const addPasted = useLatestCallback((paths: readonly string[]): void => {
+    setPastedPaths((current) => [...current, ...paths]);
+  }, []);
+  const paste = useStagedDescriptionPaste(addPasted);
   const { reset: resetPaste } = paste;
   // Every opening is a card of its own: words said for the last one never land in this one.
   const dialogId = useId();
@@ -308,6 +313,7 @@ export function NewTaskDialog({
       description.set('');
       setDraft(blankDraft(status, type, parentRef.current));
       setFiles([]);
+      setPastedPaths([]);
       // Every staged list, the phone's too: one this reset missed was handed
       // to the NEXT card's create, uploading the previous task's files again.
       setUploads([]);
@@ -373,7 +379,18 @@ export function NewTaskDialog({
     setCreating(true);
     setFailure(null);
     try {
-      await onCreate(input, { images: pictures, files, uploads }, plan);
+      const named = pastedPaths.filter((path) =>
+        typedDescription.includes(path),
+      );
+      await onCreate(
+        input,
+        {
+          images: pictures,
+          files: [...new Set([...files, ...named])],
+          uploads,
+        },
+        plan,
+      );
     } catch (err: unknown) {
       setFailure(describeDaemonError(err));
       setCreating(false);

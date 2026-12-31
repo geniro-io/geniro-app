@@ -756,6 +756,58 @@ describe('a new task with everything set', () => {
   });
 });
 
+describe('a file pasted into a new card’s description', () => {
+  const before = document.execCommand;
+  afterEach(() => {
+    document.execCommand = before;
+  });
+
+  const write = (text: string): void => {
+    const field = document.body.querySelector<HTMLTextAreaElement>(
+      '#new-task-description',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
+  it.each([
+    ['still names it', 'Read /docs/plan.pdf', ['/docs/plan.pdf']],
+    ['no longer names it', 'Read nothing', []],
+  ])(
+    'creates the card with the file only while its text %s',
+    async (_case, text, files) => {
+      window.geniro = createPreloadStub({
+        filePath: () => '/docs/plan.pdf',
+      });
+      const { onCreate } = open();
+      typeTitle('Read the plan');
+      document.execCommand = vi.fn((_command, _ui, value) => {
+        write(String(value));
+        return true;
+      });
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', {
+        value: { files: [new File(['x'], 'plan.pdf')] },
+      });
+      act(() => {
+        document.body
+          .querySelector('#new-task-description')!
+          .dispatchEvent(paste);
+      });
+      write(text);
+
+      await act(async () => submit());
+
+      expect(onCreate.mock.calls[0]![1].files).toEqual(files);
+    },
+  );
+});
+
 describe('a new task on a phone', () => {
   const real = window.matchMedia;
   afterEach(() => {

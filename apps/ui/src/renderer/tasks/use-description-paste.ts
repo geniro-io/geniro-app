@@ -50,8 +50,9 @@ export function readAsBase64(file: File): Promise<string> {
  * `![name](path)`. Anything ELSE the clipboard carries as a file already IS a
  * path, so `insertPastedFilePaths` writes that path verbatim — a `.pdf`, a
  * `.csv`, a source file — which is exactly what a description wants, since the
- * agent that reads it can open the thing. It joins the card's files too: only
- * those go along to an agent on another computer.
+ * agent that reads it can open the thing. It joins the card's files once the
+ * text that names it is saved: only those go along to an agent on another
+ * computer.
  *
  * The reference is a PATH in both cases rather than an inline `data:` URL, and
  * that is the decision the rest follows from: a description is a brief an AGENT
@@ -76,7 +77,7 @@ export function useDescriptionPaste({
    * and the text it was pasted behind.
    */
   onFieldGone: (reference: string, before: string) => void;
-  /** Files whose paths were pasted into the text: they are the card's from now on. */
+  /** Files whose paths were pasted into the text. */
   onFiles?: (paths: readonly string[]) => void;
 }): {
   /** Attach to the textarea. Returns whether it swallowed the paste. */

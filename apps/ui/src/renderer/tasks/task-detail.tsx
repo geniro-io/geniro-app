@@ -367,6 +367,8 @@ export function TaskDetail({
     onSave: (title) => onSave({ title }),
     onLetGo: () => onLetGo?.(),
   });
+  /** Files pasted into the description: the card's once a save keeps their paths. */
+  const pastedPaths = useRef<readonly string[]>([]);
   const {
     editing: editingBody,
     text: body,
@@ -375,8 +377,21 @@ export function TaskDetail({
   } = useDescriptionEditor({
     taskId: task.id,
     saved: task.description ?? '',
-    onSave: (description, expectedDescription) =>
-      onSave({ description, expectedDescription }),
+    onSave: async (description, expectedDescription) => {
+      const pasted = pastedPaths.current;
+      const answer =
+        (await onSave({ description, expectedDescription })) ?? 'saved';
+      if (answer === 'saved') {
+        pastedPaths.current = pastedPaths.current.filter(
+          (path) => !pasted.includes(path),
+        );
+        const kept = pasted.filter((path) => description.includes(path));
+        if (kept.length > 0) {
+          void onAttachFiles?.(kept);
+        }
+      }
+      return answer;
+    },
     onLetGo: () => onLetGo?.(),
     readSaved: async () => {
       if (tasksApi === null) {
@@ -385,6 +400,14 @@ export function TaskDetail({
       return (await tasksApi.readTask({ taskId: task.id })).description ?? '';
     },
   });
+  const cancelBody = (): void => {
+    pastedPaths.current = [];
+    bodyEditor.cancel();
+  };
+  const takeSavedBody = (): void => {
+    pastedPaths.current = [];
+    bodyEditor.takeSaved();
+  };
   const saveFields = (patch: Parameters<typeof onSave>[0]): void => {
     void onSave(patch);
   };
@@ -434,7 +457,9 @@ export function TaskDetail({
     tasksApi,
     onFieldGone: (reference, before) =>
       void bodyEditor.placeLate(reference, before),
-    onFiles: (paths) => void onAttachFiles?.(paths),
+    onFiles: (paths) => {
+      pastedPaths.current = [...pastedPaths.current, ...paths];
+    },
   });
   const cutsWorktrees = useCutsWorktrees(
     tasksApi,
@@ -894,7 +919,7 @@ export function TaskDetail({
           if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
             event.preventDefault();
             event.stopPropagation();
-            bodyEditor.cancel();
+            cancelBody();
           }
         }}
       />
@@ -927,7 +952,7 @@ export function TaskDetail({
                       ? `${bodyOverLimit.toLocaleString('en-US')} over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`
                       : undefined
                   }
-                  onReload={bodyEditor.takeSaved}
+                  onReload={takeSavedBody}
                 />
               </span>
             )}
@@ -937,7 +962,7 @@ export function TaskDetail({
                 variant="ghost"
                 size="sm"
                 onMouseDown={keepFieldFocus}
-                onClick={bodyEditor.cancel}>
+                onClick={cancelBody}>
                 Cancel
               </Button>
               <Button

@@ -39,6 +39,7 @@ const at = (hour: number, minute = 0, day = 15): Date =>
 
 const START: StartScheduleFireInput = {
   branch: 'geniro/sched-nightly-20300115-1158',
+  folder: '/tmp/geniro-schedules-repo',
 };
 
 describe('ScheduleFiresService (in-memory sqlite)', () => {
@@ -910,7 +911,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
     it('runs in the project folder with no worktree when main cut no branch', async () => {
       const { fire } = await claimed();
 
-      await h.fires.start(fire.id, { branch: null });
+      await h.fires.start(fire.id, { ...START, branch: null });
 
       expect(h.startProjectRun).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1022,10 +1023,12 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
           db.em.fork(),
         );
         const { fire } = await claimed();
-        const outcome = await h.fires.start(fire.id, { branch: null }).then(
-          () => 'started',
-          (error: unknown) => (error as BaseException).errorCode,
-        );
+        const outcome = await h.fires
+          .start(fire.id, { branch: null, folder: project.folder })
+          .then(
+            () => 'started',
+            (error: unknown) => (error as BaseException).errorCode,
+          );
         return { outcome, fire: (await db.fireDao.read(fire.id))! };
       };
 
@@ -1039,6 +1042,59 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         );
         expect(fire.runId).toBe('agent-run');
       });
+
+      it.each([
+        [
+          'its project was given another folder',
+          () =>
+            db.projectDao.updateById(
+              project.id,
+              { folder: '/tmp/geniro-schedules-elsewhere' },
+              db.em.fork(),
+            ),
+        ],
+        [
+          'it was moved to another project',
+          async (scheduleId: string) =>
+            h.schedules.update(scheduleId, {
+              projectId: (await db.seedProject({ agentId: 'grace' })).id,
+            }),
+        ],
+      ])(
+        'starts nothing in the copy cut before %s',
+        async (_what, change: (scheduleId: string) => Promise<unknown>) => {
+          await agents.create({
+            agent: { name: 'Grace', agent: 'claude', approval: 'auto' },
+          });
+          await db.projectDao.updateById(
+            project.id,
+            { agentId: 'grace' },
+            db.em.fork(),
+          );
+          const { schedule, fire } = await claimed();
+          const { fires } = await h.fires.claimDue();
+          await change(schedule.id);
+
+          await expect(
+            h.fires.start(fire.id, {
+              branch: null,
+              folder: fires[0]!.folder,
+            }),
+          ).rejects.toMatchObject({
+            errorCode: 'RUN_PROJECT_MOVED',
+            statusCode: 400,
+          });
+
+          expect(startAgentRun).not.toHaveBeenCalled();
+          expect(await db.fireDao.read(fire.id)).toMatchObject({
+            state: 'failed',
+            reason:
+              'its project, or the project’s folder, was changed while the run was being prepared',
+            runId: null,
+          });
+          expect(await h.fires.finishedWorktrees([fire.id])).toEqual([fire.id]);
+        },
+      );
     });
 
     it('keeps the file and the parser line of a refused start beside its sentence', async () => {

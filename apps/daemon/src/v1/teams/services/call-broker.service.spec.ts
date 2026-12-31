@@ -5175,6 +5175,7 @@ describe('CallBroker — message_agent', () => {
       }),
     ).toMatchObject({ status: 'ok', result: { state: 'queued' } });
     expect(items.some((item) => item.kind === 'call_answer')).toBe(false);
+    broker.unregisterRun('run-1');
   });
 
   it('says a call that FINISHED while the caller was busy has finished, and how to collect and continue it', async () => {

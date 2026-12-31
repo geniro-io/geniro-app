@@ -1473,6 +1473,10 @@ export const STAND_STUB_PROMPTS = {
   outcomeMonitor: 'stand:outcome-monitor',
   /** A chat that records one outcome on every turn: its first, which also starts a monitor that prints once the release file exists, each later message and the monitor's wake. With `--plain` in the first message the outcome asks nothing. */
   outcomeAgain: 'stand:outcome-again',
+  /** A thread that raises a flag, asks one question card and, once that is answered, works on until the release file exists. */
+  flagThenAsk: 'stand:flag-then-ask',
+  /** The same with the question first, so the flag is raised after its answer. */
+  askThenFlag: 'stand:ask-then-flag',
   /** A team lead that calls the builder with `monitorTeamMember` and ends its turn. */
   monitorTeamLead: 'stand:monitor-team-lead',
   /** A member that starts a geniro monitor, ends its turn and reports once the monitor prints at the release file. */
@@ -1945,6 +1949,26 @@ const outcomeAgainTurn = (first) => {
     useGeniroTools(server, 'Recording the same outcome again.', [record]).then((texts) => say('record_outcome answered: ' + texts[0]));
   } };
 };
+const flagTurn = (flagFirst) => () => {
+  const server = geniroServer();
+  const tools = ['Bash', 'AskUserQuestion', geniroToolName(server, 'notify_user')];
+  const turn = holdingMessages(tools);
+  const flag = () => useGeniroTools(server, 'The export is built; I need your choice.', [
+    { name: 'notify_user', input: { message: 'The billing export is built: try it and choose which format ships first.' } },
+  ]);
+  const ask = () => askCard(FORMAT_QUESTIONS);
+  send(initLine(tools));
+  (flagFirst ? flag().then(ask) : ask().then(flag)).then(() => {
+    const toolUseId = newId('toolu');
+    send(assistantLine([{ type: 'text', text: 'Building the large export now. The two formats are on the preview page, and every row links to its invoice.' }, { type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Build the export' } }], null, 'stand-stub', usage, 'tool_use'));
+    waitForRelease(() => {
+      send(toolResultLine(null, toolUseId, 'released', false));
+      say('The export is built.');
+      turn.release();
+    });
+  });
+  return turn;
+};
 const conversationFile = () => {
   const server = geniroServer();
   const key = server ? new URL(server.url).pathname : SESSION_ID;
@@ -2088,6 +2112,8 @@ const BEHAVIOURS = {
   backgroundTeamLead: backgroundTeamLeadTurn,
   backgroundTeamMember: backgroundMemberTurn(true),
   outcomeMonitor: outcomeMonitorTurn,
+  flagThenAsk: flagTurn(true),
+  askThenFlag: flagTurn(false),
   outcomeAgain: outcomeAgainTurn,
   monitorTeamLead: builderLeadTurn('monitor'),
   monitorTeamMember: monitorMemberTurn,

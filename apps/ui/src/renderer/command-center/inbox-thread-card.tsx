@@ -18,7 +18,11 @@ import {
 import { cn } from '../components/ui/utils';
 import { EpicThreadAsk } from '../tasks/epic-thread-ask';
 import { OpenChatButton } from './attention-frame';
-import { decisionTextOf, outcomeOutdatedOf } from './board-attention';
+import {
+  decisionAt,
+  decisionTextOf,
+  outcomeOutdatedOf,
+} from './board-attention';
 import { stillWorkingOf } from './card-view';
 import type { InboxAction, InboxCardKind } from './inbox-actions';
 import {
@@ -165,16 +169,19 @@ export function InboxThreadCard({
                       ? null
                       : (outcome?.needsYou ?? null)))
               }
+              askedAt={kind === 'decision' ? decisionAt(card) : null}
+              ask={
+                kind === 'decision' ? (
+                  <EpicThreadAsk
+                    runId={runId}
+                    flag={card.run.flag}
+                    fallback={null}
+                  />
+                ) : null
+              }
               reply={reply}
               memoryKey={`attention:${cardKey}:summary`}
             />
-            {kind === 'decision' ? (
-              <EpicThreadAsk
-                runId={runId}
-                flag={card.run.flag}
-                fallback={null}
-              />
-            ) : null}
             {pages === null ? null : (
               <InboxCardPages
                 runId={runId}

@@ -570,7 +570,7 @@ export class TaskRunsService implements OnModuleInit {
     if (input.folder !== undefined && input.folder !== project.folder) {
       throw new BadRequestException(
         'RUN_PROJECT_MOVED',
-        'the project was given another folder meanwhile',
+        'its project, or the project’s folder, was changed while the run was being prepared',
       );
     }
     const cwd = this.projectRunFolder(project, input);

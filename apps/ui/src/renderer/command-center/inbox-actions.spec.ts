@@ -56,11 +56,11 @@ describe('inboxActionsOf', () => {
       },
     },
     {
-      name: 'a decision: Reply leads, Archive and Hide are two presses',
+      name: 'a decision: Reply leads, Got it stands before Archive',
       state: card('decision'),
       expected: {
         primary: 'reply',
-        row: ['archive', 'dismiss', 'go-to-thread'],
+        row: ['dismiss', 'archive', 'go-to-thread'],
         more: [],
       },
     },
@@ -122,12 +122,12 @@ describe('inboxActionsOf on a phone', () => {
       },
     },
     {
-      name: 'a decision: the same row as a finished chat',
+      name: 'a decision: Got it stands on the row with Archive',
       state: card('decision'),
       expected: {
         primary: 'reply',
-        row: ['archive'],
-        more: ['dismiss', 'go-to-thread'],
+        row: ['dismiss', 'archive'],
+        more: ['go-to-thread'],
       },
     },
     {

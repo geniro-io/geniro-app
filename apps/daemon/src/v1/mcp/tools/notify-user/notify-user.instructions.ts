@@ -3,7 +3,7 @@ export function notifyUserInstructions(): string {
   return (
     'Raise a flag for the user: there is something they themselves must now decide, check, try or do, ' +
     'and only then. It puts a card with your message in this thread, sends the user a notification, and ' +
-    'makes the thread show as needing their decision everywhere in this app until they write to it. ' +
+    'makes the thread show as needing their decision everywhere in this app until they write to it or answer a question an agent asks in it. ' +
     'Use it when you end your turn with such a request. It matters most while something you started still ' +
     'runs in the background (a monitor, a dev server, a watcher, a long command), since the thread may ' +
     "then read only as waiting on that work. While a monitor runs, record_outcome's `needs_you` is not " +

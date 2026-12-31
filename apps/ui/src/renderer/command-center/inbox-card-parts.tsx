@@ -4,7 +4,7 @@ import { useContext } from 'react';
 import { ClampedMarkdown } from '../chats/clamped-markdown';
 import type { PublishedArtifact } from '../chats/published-artifact';
 import { CompactPageList } from '../chats/question-attachments';
-import { formatRelativeTime } from '../chats/relative-time';
+import { formatAgo, formatRelativeTime } from '../chats/relative-time';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { AttentionBar } from '../components/attention-bar';
 import { SourceMark } from '../components/source-mark';
@@ -12,6 +12,7 @@ import { ThreadFace } from '../components/thread-face';
 import type { ThreadIdentity } from '../components/thread-head';
 import { PullRequestLabel } from '../components/thread-labels';
 import { PaletteDot } from '../components/ui/palette-dot';
+import { cn } from '../components/ui/utils';
 import { CARD_VERB } from './inbox-words';
 import type { AttentionKind } from './use-attention-cards';
 
@@ -49,7 +50,8 @@ export function InboxCardStatus({
 
 /**
  * A card's top: who works the chat, its title on up to two lines, and one line
- * under it — "Claude asks · acme-api · 9m", its pull request at the end.
+ * under it — "Claude asks · acme-api · 9m", its pull request at the end. A
+ * decision says what is asked and since when in the block right below instead.
  */
 export function InboxCardTop({
   kind,
@@ -60,6 +62,7 @@ export function InboxCardTop({
   identity: ThreadIdentity;
   at: string | null;
 }): React.JSX.Element {
+  const saysAsk = kind !== 'decision';
   const who =
     identity.agentLabel ??
     (identity.face.kind === 'manager' ? 'Manager' : 'Agent');
@@ -80,11 +83,18 @@ export function InboxCardTop({
           data-kind={kind}
           className={LINE_CLASS}>
           <span className="min-w-0 truncate">
-            {who}{' '}
-            <span
-              className={kind === 'failed' ? 'text-destructive' : undefined}>
-              {CARD_VERB[kind]}
-            </span>
+            {who}
+            {saysAsk ? (
+              <>
+                {' '}
+                <span
+                  className={
+                    kind === 'failed' ? 'text-destructive' : undefined
+                  }>
+                  {CARD_VERB[kind]}
+                </span>
+              </>
+            ) : null}
           </span>
           {identity.project === null ? null : (
             <span className="flex min-w-0 shrink-[2] items-center gap-[6px]">
@@ -96,7 +106,7 @@ export function InboxCardTop({
               <span className="truncate">{identity.project}</span>
             </span>
           )}
-          {at === null ? null : <LineAge at={at} />}
+          {at === null || !saysAsk ? null : <LineAge at={at} />}
           {identity.startedFrom ? (
             <SourceMark source={identity.startedFrom} />
           ) : null}
@@ -132,20 +142,25 @@ export interface InboxCardSummary {
 }
 
 /**
- * What happened and what is needed from the user: the agent's own summary,
- * then what it said the user must decide or do, or that nothing is needed.
+ * Why the card is here and what happened: what the agent said the user must
+ * decide or do and since when, then its own summary, or that nothing is needed.
  * `needsYou` null — the agent did not say — draws neither. Once the user
  * answered (`reply`), their answer stands where the decision stood.
  */
 export function InboxCardOutcome({
   summary,
   needsYou,
+  askedAt = null,
+  ask = null,
   reply = null,
   memoryKey,
 }: {
   /** Markdown; a recorded summary is short, a message of the agent's is folded. */
   summary: InboxCardSummary | null;
   needsYou: string | null;
+  askedAt?: string | null;
+  /** The controls that answer what is asked, right under it. */
+  ask?: React.ReactNode;
   /** The user's message to the thread written after its outcome. */
   reply?: { text: string; at: string } | null;
   memoryKey?: string;
@@ -155,12 +170,39 @@ export function InboxCardOutcome({
   if (summary === null && asked === null && replied === null) {
     return null;
   }
+  const decision = asked !== null && asked !== '';
   const updatedAt = summary?.updatedAt ?? null;
   const later = plainFirstLine(summary?.later ?? null);
   return (
     <div
       data-slot="inbox-card-outcome"
-      className="flex min-w-0 flex-col gap-[10px]">
+      className={cn(
+        'flex min-w-0 flex-col',
+        decision ? 'gap-[16px]' : 'gap-[10px]',
+      )}>
+      {decision ? (
+        <section
+          data-slot="inbox-card-needs-you"
+          className="relative flex min-w-0 flex-col gap-1 rounded-lg bg-attention-soft py-[10px] pr-[12px] pl-[14px]">
+          <AttentionBar inset="card" />
+          <h4 className={SECTION_LABEL_CLASS}>
+            <Flag aria-hidden="true" className="size-[13px] text-attention" />
+            Your decision
+            {askedAt === null ? null : (
+              <time
+                dateTime={askedAt}
+                data-slot="inbox-card-asked"
+                className="font-normal tabular-nums">
+                · asked {formatAgo(askedAt)}
+              </time>
+            )}
+          </h4>
+          <p className="text-[16px] leading-[1.4] font-semibold wrap-anywhere text-foreground">
+            {asked}
+          </p>
+        </section>
+      ) : null}
+      {ask}
       {summary === null ? null : (
         <section
           data-slot="inbox-card-what-happened"
@@ -227,27 +269,14 @@ export function InboxCardOutcome({
           </time>
         </p>
       )}
-      {asked === null ? null : asked === '' ? (
+      {asked === '' ? (
         <p
           data-slot="inbox-card-no-action"
           className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
           <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
           No action needed from you
         </p>
-      ) : (
-        <section
-          data-slot="inbox-card-needs-you"
-          className="relative flex min-w-0 flex-col gap-1 rounded-lg bg-attention-soft py-[10px] pr-[12px] pl-[14px]">
-          <AttentionBar inset="card" />
-          <h4 className={SECTION_LABEL_CLASS}>
-            <Flag aria-hidden="true" className="size-[13px] text-attention" />
-            Your decision
-          </h4>
-          <p className="text-[16px] leading-[1.4] font-semibold wrap-anywhere text-foreground">
-            {asked}
-          </p>
-        </section>
-      )}
+      ) : null}
     </div>
   );
 }

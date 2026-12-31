@@ -249,6 +249,8 @@ beforeAllDaemon(async () => {
     'other',
     'program',
     'deleted',
+    'moved-from',
+    'moved-to',
   ]) {
     mkdirSync(join(root, folder));
   }
@@ -686,6 +688,9 @@ describe('a chat of this Mac on the user’s server', () => {
       await vi.waitFor(() => expect(copiesAsked()).toBeGreaterThan(before));
       gateway.cut();
       await push('no-answer');
+      await vi.waitFor(async () =>
+        expect((await row(server, runId)).status).toBe('completed'),
+      );
       await ask(server, 'POST', `/v1/chats/${runId}/messages`, {
         text: 'FAIL',
         clientMessageId: randomUUID(),
@@ -1307,7 +1312,7 @@ describe('a chat of this Mac on the user’s server', () => {
       mac,
       'POST',
       `/v1/schedules/fires/${due.fireId}/runs`,
-      { branch: null },
+      { branch: null, folder: due.folder },
     );
     expect(fired.status, JSON.stringify(fired.body)).toBe(201);
     expect(door.asked.at(-1)?.body).toMatchObject({ freshCopy: true });
@@ -1321,6 +1326,44 @@ describe('a chat of this Mac on the user’s server', () => {
         [{ state: 'done' }],
       ),
     );
+  });
+
+  it('starts no schedule there once its project was given another folder', async () => {
+    const projectId = await projectAt('moved-from');
+    const schedule = await ask(mac, 'POST', '/v1/schedules', {
+      projectId,
+      name: 'Moved',
+      prompt: 'Look around',
+      target: { agentId: await agentNamed('Radia', { location: LOCATION }) },
+      repeat: {
+        kind: 'manual',
+        time: null,
+        date: null,
+        weekday: null,
+        everyHours: null,
+      },
+    });
+    expect(schedule.status, JSON.stringify(schedule.body)).toBe(201);
+    await ask(mac, 'POST', `/v1/schedules/${schedule.body.id}/run-now`);
+    const [due] = (await ask(mac, 'POST', '/v1/schedules/due')).body.fires;
+    const moved = await ask(mac, 'PATCH', `/v1/projects/${projectId}`, {
+      folder: join(root, 'moved-to'),
+    });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    const asked = door.asked.length;
+
+    const fired = await ask(
+      mac,
+      'POST',
+      `/v1/schedules/fires/${due.fireId}/runs`,
+      { branch: null, folder: due.folder },
+    );
+
+    expect(fired).toMatchObject({
+      status: 400,
+      body: { code: 'RUN_PROJECT_MOVED' },
+    });
+    expect(door.asked).toHaveLength(asked);
   });
 
   it('runs a card again in the thread it has there, and stops that with the card', async () => {
@@ -2122,7 +2165,7 @@ describe('a chat of this Mac on the user’s server', () => {
       mac,
       'POST',
       `/v1/schedules/fires/${due.fireId}/runs`,
-      { branch: null },
+      { branch: null, folder: due.folder },
     );
     expect(fired.status, JSON.stringify(fired.body)).toBe(201);
     await same(fired.body.runId);

@@ -84,6 +84,7 @@ function deps(
       path: `/wt/sched-${fireId}`,
       branch: 'geniro/sched-nightly-20261204-0300',
       reused: false,
+      folder: '/repo',
     })),
     discardFireWorktree: vi.fn(async () => true),
     settleFireWorktree: vi.fn(async () => ({ removed: true })),
@@ -147,6 +148,7 @@ describe('ScheduleConductor', () => {
           branch: 'geniro/sched-nightly-20261204-0300',
           startSha: START_SHA,
           startDirty: false,
+          folder: '/repo',
           twelveHourClock: true,
         }),
       },
@@ -161,6 +163,7 @@ describe('ScheduleConductor', () => {
         path: '/repo',
         branch: null,
         reused: false,
+        folder: '/repo',
       })),
     });
 
@@ -184,13 +187,30 @@ describe('ScheduleConductor', () => {
     expect(starts).toEqual([
       {
         fireId: 'f1',
-        body: expect.objectContaining({ branch: null }),
+        body: expect.objectContaining({ branch: null, folder: '/repo' }),
       },
     ]);
     expect(failures).toMatchObject([
       { fireId: 'f2', reason: expect.stringContaining('No key') },
     ]);
     expect(d.discardFireWorktree).not.toHaveBeenCalled();
+  });
+
+  it('names the folder a standing worktree was cut from, not the one its project has by now', async () => {
+    const { fetchMock, starts } = daemon([dueFire('f1')]);
+    vi.stubGlobal('fetch', fetchMock);
+    const d = deps({
+      prepareFireWorktree: vi.fn(async () => ({
+        path: '/wt/sched-f1',
+        branch: 'geniro/sched-nightly-20261204-0300',
+        reused: true,
+        folder: '/repo-before',
+      })),
+    });
+
+    await new ScheduleConductor(d).tick();
+
+    expect(starts[0]?.body.folder).toBe('/repo-before');
   });
 
   it('reports a failed prepare and starts nothing', async () => {

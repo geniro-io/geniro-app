@@ -8,6 +8,7 @@ import {
   type SeqRange,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
+import { newestAnswerAfter } from '../utils/answered-question';
 import { budgetedReads } from '../utils/before-deadline';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
 import { isOwnTurnEnd } from '../utils/own-turn-end';
@@ -154,7 +155,8 @@ export class RunOutcomeHistoryService {
   /**
    * Whether repeating the record at `seq` is news. A turn that ended since counts
    * only for a record that `asks`: the turn writing now is then a later one,
-   * which sets the standing question aside when it ends.
+   * which sets the standing question aside when it ends. So does the user's
+   * answer to a question of the thread's agents.
    */
   async repeatIsNews(
     runId: string,
@@ -169,6 +171,9 @@ export class RunOutcomeHistoryService {
     }
     if (!asks) {
       return false;
+    }
+    if ((await newestAnswerAfter(this.itemDao, runId, seq, em)) !== null) {
+      return true;
     }
     const ends = await this.itemDao.ownFlowRows(
       [{ runId, kind: 'turn_complete', after: seq, newest: TURN_ENDS_LOOKED }],

@@ -175,6 +175,24 @@ describe('PinnedRequests over the requests of other chats', () => {
     expect(openCard(el)).toBe('a');
   });
 
+  it('takes the keyboard from the line onto the card it opens, so Escape folds it again', () => {
+    const { el } = draw(<Dock own={[OWN]} others={[asked('a')]} />);
+    const line = el.querySelector<HTMLButtonElement>(
+      'button[data-part="others"]:not([hidden])',
+    )!;
+    line.focus();
+    act(() => line.click());
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.dataset.dockCard).toBe('a');
+    act(() => {
+      focused.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(openCard(el)).toBe('own');
+    expect((document.activeElement as HTMLElement).dataset.part).toBe('others');
+  });
+
   it('folds back on Escape with the keyboard on its line, never on the page', () => {
     const { el } = draw(<Dock own={[]} others={[asked('a')]} />);
     press(el, 'button[data-part="others"]:not([hidden])');

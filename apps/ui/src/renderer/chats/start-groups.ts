@@ -87,6 +87,24 @@ export class StartGroups {
     }
   }
 
+  /** Settles once every one of these groups that is watched has been answered for. */
+  whenRead(groupIds: readonly string[]): Promise<void> {
+    const reading = (): boolean =>
+      groupIds.some((id) => this.watchers.has(id) && !this.readings.has(id));
+    return new Promise((resolve) => {
+      if (!reading()) {
+        resolve();
+        return;
+      }
+      const off = this.subscribe(() => {
+        if (!reading()) {
+          off();
+          resolve();
+        }
+      });
+    });
+  }
+
   async decline(groupId: string, workId: string): Promise<void> {
     try {
       await this.source.decline(groupId, workId);
@@ -124,7 +142,6 @@ export class StartGroups {
       return;
     }
     this.watchers.delete(groupId);
-    this.readings.delete(groupId);
     if (this.watchers.size === 0) {
       this.stop?.();
       this.stop = null;

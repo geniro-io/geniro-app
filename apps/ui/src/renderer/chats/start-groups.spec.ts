@@ -80,6 +80,44 @@ describe('StartGroups', () => {
     await vi.waitFor(() => expect(store.get('g1').error).toBeNull());
   });
 
+  it('says when every group on screen was answered for, a failed read included', async () => {
+    let answer: (group: StartGroupDto) => void = () => undefined;
+    const { store } = storeOf((id) =>
+      id === 'g1'
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.reject(new Error('boom')),
+    );
+    let ready = false;
+    store.watch('g1');
+    store.watch('g2');
+    void store.whenRead(['g1', 'g2', 'nobody-draws-it']).then(() => {
+      ready = true;
+    });
+    await vi.waitFor(() => expect(store.get('g2').error).not.toBeNull());
+    expect(ready).toBe(false);
+
+    answer(startGroup('g1', [startWork('a')]));
+    await vi.waitFor(() => expect(ready).toBe(true));
+  });
+
+  it('draws a chat opened again from its last answer, before the next one', async () => {
+    const { store, reads } = storeOf(async (id) =>
+      startGroup(id, [startWork('a')]),
+    );
+    store.watch('g1')();
+    await settle();
+    const leave = store.watch('g1');
+    await vi.waitFor(() => expect(store.get('g1').group).not.toBeNull());
+    leave();
+
+    reads.mockReturnValue(Promise.withResolvers<StartGroupDto>().promise);
+    store.watch('g1');
+    expect(store.get('g1').group).not.toBeNull();
+    await store.whenRead(['g1']);
+  });
+
   it('reads the group again after a refused Don’t start, so the row says what became of it', async () => {
     const { store, reads, decline } = storeOf(async (id) =>
       startGroup(id, [startWork('a')]),

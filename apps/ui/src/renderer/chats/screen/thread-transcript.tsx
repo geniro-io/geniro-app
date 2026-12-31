@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 
 import { Spinner } from '../../components/ui/spinner';
 import { cn } from '../../components/ui/utils';
@@ -24,6 +24,7 @@ import { drawInBlocks } from '../row-blocks';
 import { SenderRow } from '../sender-row';
 import { SettingsNoticesScope } from '../settings-notices-scope';
 import { StartedWorksScope } from '../started-works-scope';
+import { keepReaderSteady } from '../steady-transcript';
 import { CallActivityUnit, TranscriptEntryView } from '../transcript-entry';
 import {
   entryStartSeq,
@@ -140,7 +141,8 @@ export function ThreadTranscript({
     retryCatchUp,
     streaming,
   } = openRun;
-  const { revealCallBlock, pageOlderUntilVisible } = transcriptScroll;
+  const { revealCallBlock, pageOlderUntilVisible, steadyReader } =
+    transcriptScroll;
   const {
     activeRun,
     mark,
@@ -194,6 +196,11 @@ export function ThreadTranscript({
     entries,
     signInParts,
   });
+  const oldRowsLive = managerChat || startsLayout.blocks.size > 0;
+  useEffect(
+    () => (oldRowsLive ? keepReaderSteady(steadyReader) : undefined),
+    [oldRowsLive, steadyReader, activeRunId],
+  );
   const dockLeft = useDockFade(docked, activeRunId);
   const { standingFlag, activeDecision, activeStill, decisionShown } =
     threadNotices;

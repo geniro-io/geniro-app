@@ -209,7 +209,7 @@ export function ThreadStartCard({
         ? outcome('declined')
         : null
       : start.answer === 'refused'
-        ? outcome('failed', { reason: start.reason })
+        ? null
         : start.startId === null
           ? taskOutcomeOf(task, reported)
           : liveOutcomeOf(live);

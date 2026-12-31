@@ -5,6 +5,7 @@ import { stubCssZoom } from '../__tests__/stub-css-zoom';
 import {
   awaitsOlderRows,
   holdReadingPlace,
+  payBackShift,
   READING_ANCHOR_MAX_MS,
   READING_ANCHOR_SETTLE_MS,
   type ReadingAnchorClock,
@@ -378,5 +379,39 @@ describe('readReadingPlace and restoreReadingPlace', () => {
       top: 50,
     });
     expect(measured).not.toHaveBeenCalled();
+  });
+});
+
+describe('payBackShift', () => {
+  it('pays a shift already made at once, and leaves it to the hold while one is out', () => {
+    const { scroller, setOffset } = makeScroller([0, 337, 1_037]);
+    scroller.scrollTop = 350;
+    const clock = manualClock();
+    payBackShift(scroller, 37, () => false, clock);
+    expect(scroller.scrollTop).toBe(387);
+
+    holdReadingPlace(scroller, clock);
+    setOffset(1, 374);
+    payBackShift(scroller, 37, () => false, clock);
+    expect(scroller.scrollTop).toBe(387);
+    clock.step();
+    expect(scroller.scrollTop).toBe(424);
+  });
+
+  it('lifts the rows in the same frame under a finger, and trades the lift for a scroll once it lets go', () => {
+    const { scroller, rows } = makeScroller([0, 337, 1_037]);
+    scroller.scrollTop = 350;
+    const clock = manualClock();
+    let gesture = true;
+    payBackShift(scroller, 37, () => gesture, clock);
+    expect(scroller.scrollTop).toBe(350);
+    expect(rows[0]!.style.marginTop).toBe('-37px');
+
+    clock.step();
+    expect(rows[0]!.style.marginTop).toBe('-37px');
+    gesture = false;
+    clock.step();
+    expect(rows[0]!.style.marginTop).toBe('');
+    expect(scroller.scrollTop).toBe(387);
   });
 });

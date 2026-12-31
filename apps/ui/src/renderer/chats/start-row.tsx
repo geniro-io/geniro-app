@@ -1,5 +1,8 @@
+import { Fragment } from 'react';
+
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Tag } from '../components/ui/tag';
+import { cn } from '../components/ui/utils';
 
 /** The mark of a chat worked by whoever its project runs, since nobody was named. */
 export function ProjectDefaultTag(): React.JSX.Element {
@@ -7,6 +10,22 @@ export function ProjectDefaultTag(): React.JSX.Element {
     <Tag data-slot="project-default" className="shrink-0 font-normal">
       project default
     </Tag>
+  );
+}
+
+/** Wraps between "acme-web", "claude-opus-5" and "auto-approves", never inside one. */
+function WholeParts({ text }: { text: string }): React.JSX.Element {
+  const parts = text.split(' · ');
+  return (
+    <>
+      {parts.map((part, at) => (
+        <Fragment key={at}>
+          <span className="inline-block max-w-full truncate align-bottom">
+            {at === parts.length - 1 ? part : `${part} ·`}
+          </span>{' '}
+        </Fragment>
+      ))}
+    </>
   );
 }
 
@@ -24,6 +43,7 @@ export function StartRow({
   open,
   onToggle,
   aside,
+  stacks = false,
   children,
 }: {
   slot: string;
@@ -35,10 +55,14 @@ export function StartRow({
   open: boolean;
   onToggle: () => void;
   aside?: React.ReactNode;
+  /** In a narrow card the name takes the first line and what it is for its own. */
+  stacks?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <li data-slot={slot} className="@container/start-row flex min-w-0 flex-col">
+    <li
+      data-slot={slot}
+      className={cn('flex min-w-0 flex-col', stacks && '@container/start-row')}>
       <div className="flex min-w-0 items-start">
         <button
           type="button"
@@ -47,21 +71,34 @@ export function StartRow({
           className="flex min-w-0 flex-1 items-start gap-[10px] px-[12px] py-[8px] text-left font-normal transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent/50 max-sm:py-[10px]">
           <span className="flex h-[36px] shrink-0 items-center">{face}</span>
           <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-            <span className="flex min-w-0 items-baseline gap-x-[6px] text-[13px] leading-[18px] max-sm:text-[15px] @max-[400px]/start-row:flex-wrap max-sm:leading-[20px]">
+            <span
+              className={cn(
+                'flex min-w-0 items-baseline gap-x-[6px] text-[13px] leading-[18px] max-sm:text-[15px] max-sm:leading-[20px]',
+                stacks && '@max-[400px]/start-row:flex-wrap',
+              )}>
               <span
                 title={name}
-                className="max-w-[60%] shrink-0 truncate font-medium">
+                className={cn(
+                  'truncate font-medium',
+                  stacks ? 'min-w-0' : 'max-w-[60%] shrink-0',
+                )}>
                 {name}
               </span>
               {tag}
               <span
                 title={what}
-                className="min-w-0 truncate text-muted-foreground @max-[400px]/start-row:line-clamp-2 @max-[400px]/start-row:basis-full @max-[400px]/start-row:whitespace-normal">
+                className={cn(
+                  'truncate text-muted-foreground',
+                  // The title gives way first, down to a few words, so the name is whole while there is room.
+                  stacks
+                    ? 'min-w-[80px] shrink-[9999] @max-[400px]/start-row:line-clamp-2 @max-[400px]/start-row:basis-full @max-[400px]/start-row:whitespace-normal'
+                    : 'min-w-0',
+                )}>
                 {what}
               </span>
             </span>
             <span className="text-[12px] leading-[16px] break-words text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
-              {runsOn}
+              {stacks ? <WholeParts text={runsOn} /> : runsOn}
             </span>
           </span>
           <span className="flex h-[36px] shrink-0 items-center text-hint">

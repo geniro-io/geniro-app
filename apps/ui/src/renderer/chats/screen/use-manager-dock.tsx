@@ -9,7 +9,6 @@ import {
   useDockSelection,
 } from '../pinned-requests';
 import { threadQuestionRelayOfRow } from '../thread-question-card';
-import { useThreadFlag } from '../thread-ui-memory';
 import { payloadString } from '../transcript-item';
 import { AnsweringContext, type WorkAsks } from '../work-asks';
 import type { ChatDockCard, ShownDockCard } from './chats-shared';
@@ -51,7 +50,7 @@ export function useManagerDock({
   const own = managerChat
     ? dockShown.filter((card) => !foldsInManager(card))
     : dockShown;
-  const [open, setOpen] = useThreadFlag('others-in-dock', false);
+  const [open, setOpen] = useState(false);
   const anyRelayed = relayed.length > 0;
   const hadRelayedRef = useRef(anyRelayed);
   useEffect(() => {

@@ -530,6 +530,8 @@ export function PinnedRequests<T extends DockCard>({
     (card) => card.id === shownId && card.kind === 'request' && waits(card),
   );
   const openPart = (next: DockPart): void => {
+    enterCard.current =
+      document.activeElement?.matches(`button[data-part="${next}"]`) === true;
     others?.onOpenChange(next === 'others');
     if (next === 'own') {
       setOwnFolded(false);
@@ -537,6 +539,8 @@ export function PinnedRequests<T extends DockCard>({
   };
   const dockRef = useRef<HTMLDivElement>(null);
   const refocus = useRef<DockPart | null>(null);
+  /** The line that held the keyboard gave way to its card, which takes it. */
+  const enterCard = useRef(false);
   const foldPart = (): void => {
     refocus.current = part;
     if (part === 'own') {
@@ -597,17 +601,24 @@ export function PinnedRequests<T extends DockCard>({
   );
   useLayoutEffect(() => {
     const line = refocus.current;
+    const entering = enterCard.current && !asLine;
     refocus.current = null;
-    const focused = document.activeElement;
+    enterCard.current = false;
     // The browser lets go of a field hidden under it only at the next frame.
     if (
-      line !== null &&
-      (focusLost() || (focused?.closest('[hidden]') ?? null) !== null)
+      !focusLost() &&
+      (document.activeElement?.closest('[hidden]') ?? null) === null
     ) {
+      return;
+    }
+    const next = entering
+      ? '[data-dock-card]:not([hidden])'
+      : line === null
+        ? null
+        : `button[data-part="${line}"]:not([hidden])`;
+    if (next !== null) {
       dockRef.current
-        ?.querySelector<HTMLElement>(
-          `button[data-part="${line}"]:not([hidden])`,
-        )
+        ?.querySelector<HTMLElement>(next)
         ?.focus({ preventScroll: true });
     }
   }, [asLine, part]);

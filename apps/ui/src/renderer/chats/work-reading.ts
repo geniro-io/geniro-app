@@ -13,7 +13,7 @@ import { agentRowSays } from './chat-row-agents';
 import type { ClaimedFinish } from './claimed-finishes';
 import { isSettledRunStatus, type RunStatusKind } from './run-status';
 import { startFailureOf } from './start-failures';
-import type { ThreadBoard } from './thread-done-context';
+import { doneRowKey, type ThreadBoard } from './thread-done-context';
 import { rowFateOf, rowFateWords } from './thread-row-fate';
 
 /** Where a started chat stands, as its row draws it. */
@@ -40,6 +40,8 @@ export interface WorkReading {
   line: string | null;
   /** The text behind a failure's sentence. */
   detail: string | null;
+  /** What its agent wrote after the answer it marked. */
+  later: string | null;
   /** The report is the row's news, rather than what the chat says meanwhile. */
   ended: boolean;
   /** From its start to its return, or to now while `to` is null; null draws no time. */
@@ -60,6 +62,7 @@ const bare = (
   card: null,
   line,
   detail: null,
+  later: null,
   ended: false,
   clock: null,
 });
@@ -100,6 +103,37 @@ export function workReportOf(
   return outcome ?? card.report ?? claimed?.done.summary ?? card.said;
 }
 
+/** What the user last did with the finish the row shows, in the words of any chat's row; null for nothing. */
+function fateLineOf(
+  work: StartGroupWork,
+  card: BoardThread,
+  board: ThreadBoard,
+  claimed: ClaimedFinish | undefined,
+): string | null {
+  const done = claimed?.done ?? {
+    runId: card.run.id,
+    title: work.title,
+    handle: '',
+    summary: null,
+    pullRequest: null,
+    ...(card.finishKey === null ? {} : { finishKey: card.finishKey }),
+  };
+  const seq = claimed === undefined ? 0 : Math.max(...claimed.seqs);
+  const fate = rowFateOf(
+    done,
+    seq,
+    claimed?.followed !== true,
+    new Map([[doneRowKey(done.runId, seq), claimed?.next ?? null]]),
+    card,
+    board,
+  );
+  if (fate.kind === 'untouched') {
+    return null;
+  }
+  const { label, detail } = rowFateWords(fate, done, card);
+  return detail === undefined ? label : `${label} ${detail}`;
+}
+
 function endedLineOf(
   work: StartGroupWork,
   card: BoardThread,
@@ -109,27 +143,22 @@ function endedLineOf(
   standing: AgentStanding,
 ): string | null {
   if (claimed?.followed === true) {
-    return preview(claimed.done.summary);
+    return (
+      fateLineOf(work, card, board, claimed) ?? preview(claimed.done.summary)
+    );
   }
   if (attention === 'decision') {
     return preview(
       decisionTextOf(card.run, outcomeOutdatedOf(card)) ?? card.report,
     );
   }
-  if (attention === null && card.finishKey !== null) {
-    const done = claimed?.done ?? {
-      runId: card.run.id,
-      title: work.title,
-      handle: '',
-      summary: null,
-      pullRequest: null,
-      finishKey: card.finishKey,
-    };
-    const seq = claimed === undefined ? 0 : Math.max(...claimed.seqs);
-    const fate = rowFateOf(done, seq, true, null, card, board);
-    if (fate.kind !== 'untouched') {
-      const { label, detail } = rowFateWords(fate, done, card);
-      return detail === undefined ? label : `${label} ${detail}`;
+  if (
+    attention === null &&
+    (card.finishKey !== null || (card.reply ?? null) !== null)
+  ) {
+    const fate = fateLineOf(work, card, board, claimed);
+    if (fate !== null) {
+      return fate;
     }
   }
   return agentRowSays(
@@ -211,10 +240,13 @@ export function workReadingOf(
     };
   }
   const standing = threadStanding(card.run, card.held === true);
-  const attention =
+  const waits =
     claimed?.followed === true
       ? null
       : boardAttentionOf(card, board.dismissals, board.dismissalsKnown);
+  const replied = (card.reply ?? null) !== null;
+  // Its finish was answered: it waits on nothing until the chat has news again.
+  const attention = replied && waits === 'finished' ? null : waits;
   const over = isSettledRunStatus(standing.status) || card.column === 'done';
   const base = {
     status: standing.status,
@@ -224,6 +256,7 @@ export function workReadingOf(
       (standing.status === 'running' || standing.status === 'completed'),
     card,
     detail: null,
+    later: null,
     clock:
       standing.status === 'needs-input' ? null : clockOf(work, over, claimed),
   };
@@ -235,10 +268,15 @@ export function workReadingOf(
       state: 'ended',
       attention,
       line: still === null ? line : stillLineOf(still, line ?? ''),
+      later: claimed?.followed === true ? null : (card.later ?? null),
       ended: true,
     };
   }
   const reported = claimed !== undefined && claimed.done.failed !== true;
+  const trace =
+    replied || claimed?.followed === true
+      ? fateLineOf(work, card, board, claimed)
+      : null;
   // What it asks stands under the row, so its words would only push it down.
   const asks = (card.run.awaiting ?? null) !== null;
   return {
@@ -247,19 +285,24 @@ export function workReadingOf(
     clock: reported ? null : base.clock,
     state: 'live',
     attention: null,
-    line: reported
-      ? preview(claimed.done.summary)
-      : asks
-        ? null
-        : (agentRowSays(
-            { line: null, title: preview(card.said) ?? where },
-            standing,
-          ) ?? where),
+    line: asks
+      ? null
+      : (trace ??
+        (reported
+          ? preview(claimed.done.summary)
+          : (agentRowSays(
+              { line: null, title: preview(card.said) ?? where },
+              standing,
+            ) ?? where))),
     ended: reported,
   };
 }
 
 /** The row that must stay in sight however long the list is. */
 export function needsTheUser({ status, attention }: WorkReading): boolean {
-  return status === 'needs-input' || attention === 'decision';
+  return (
+    status === 'needs-input' ||
+    attention === 'decision' ||
+    attention === 'failed'
+  );
 }

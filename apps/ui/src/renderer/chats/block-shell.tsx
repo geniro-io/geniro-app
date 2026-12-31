@@ -7,6 +7,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { formatExactUsd, formatTokens } from './agent-activity';
 import { ClampedMarkdown } from './clamped-markdown';
@@ -421,6 +422,9 @@ export function WorkRow({
           !oneLine && 'compact:flex-wrap compact:gap-y-[4px]',
           fold !== undefined &&
             'cursor-pointer transition-colors duration-fast hover:bg-accent max-sm:min-h-touch',
+          // Its words go on under it, and the two are one press.
+          topped &&
+            '[@media(hover:hover)]:[&:has(+[data-slot=work-under]:hover)]:bg-accent',
         )}>
         {fold === undefined ? (
           <span className={contentClass}>{content}</span>
@@ -434,7 +438,11 @@ export function WorkRow({
             className={cn(
               contentClass,
               'rounded-md text-left text-[13px] font-normal focus-outline',
-              topped && 'self-start max-sm:text-[15px]',
+              topped &&
+                cn(
+                  'self-start max-sm:text-[15px]',
+                  PHONE_TOUCH_REACH_TALL_CLASS,
+                ),
             )}>
             {content}
           </button>

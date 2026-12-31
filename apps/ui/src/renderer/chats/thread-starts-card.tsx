@@ -1,5 +1,5 @@
 import { MessageSquarePlus, X } from 'lucide-react';
-import { useContext, useId, useMemo, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
 import { SettingsList } from '../components/settings-panel';
@@ -37,6 +37,9 @@ import { WorkerFace } from './worker-face';
 /** Chats the card lists before "Show 8 more". */
 const CHATS_SHOWN = 4;
 
+/** How long an answer may be on its way before the card says why. */
+const LATE_ANSWER_MS = 8_000;
+
 function startLabel(count: number): string {
   return count <= 1
     ? 'Start'
@@ -70,6 +73,22 @@ function DontStart({
         <X aria-hidden="true" />
       </Button>
     </span>
+  );
+}
+
+/** An answer on its way, and why it takes long once it does. */
+function SendingLine(): React.JSX.Element {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), LATE_ANSWER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p role="status" className="m-0 text-xs text-muted-foreground">
+      {late
+        ? 'Still sending. Geniro isn’t answering yet; it gets your answer once it does.'
+        : 'Sending…'}
+    </p>
   );
 }
 
@@ -212,6 +231,7 @@ export function ThreadStartsCard({
               <StartRow
                 key={work.workId}
                 slot="start-chat"
+                stacks
                 face={<WorkerFace runsAs={work.runsAs} />}
                 name={work.runsAs.name}
                 tag={work.runsAs.byDefault ? <ProjectDefaultTag /> : null}
@@ -256,7 +276,7 @@ export function ThreadStartsCard({
           {expired && verdict === null ? (
             <ExpiredFoot className="px-0 pb-0" />
           ) : sending ? (
-            <p className="m-0 text-xs text-muted-foreground">Sending…</p>
+            <SendingLine />
           ) : verdict === null ? (
             <VerdictForm
               note={verdictNote}
@@ -265,7 +285,7 @@ export function ThreadStartsCard({
               approveHeld={leaving.size > 0}
               declineLabel="Not now"
               declineVariant="secondary"
-              placeholder="Add a note for the Manager"
+              placeholder="Add a note"
             />
           ) : (
             <CardVerdict

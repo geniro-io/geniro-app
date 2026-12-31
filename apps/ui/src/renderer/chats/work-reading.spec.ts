@@ -158,9 +158,9 @@ describe('workReadingOf', () => {
       line: 'Pick a way',
     });
     expect(needsTheUser(decides)).toBe(true);
-    expect(
-      read(live({ status: 'failed', failure: 'Out of credits' })),
-    ).toMatchObject({ status: 'failed', line: 'Out of credits' });
+    const failed = read(live({ status: 'failed', failure: 'Out of credits' }));
+    expect(failed).toMatchObject({ status: 'failed', line: 'Out of credits' });
+    expect(needsTheUser(failed)).toBe(true);
   });
 
   it('keeps the report its row took once the chat finished again, whose news stands below', () => {
@@ -182,6 +182,49 @@ describe('workReadingOf', () => {
       ended: true,
       line: 'The first report.',
     });
+  });
+
+  it('keeps the user’s reply as the row’s trace, at work or back with nothing new, and waits on them no more', () => {
+    const reply = { at: '2026-11-27T09:20:00.000Z', text: 'Take **both**' };
+    const back = {
+      ...live({ column: 'done', outcome: { summary: 'Shipped.' } }),
+      reply,
+    };
+    expect(read(back)).toMatchObject({
+      state: 'ended',
+      attention: null,
+      line: 'You replied: Take both',
+    });
+    expect(
+      read({ ...live(RUNNING, { said: 'On it' }), reply }, {}, finish()),
+    ).toMatchObject({ state: 'live', line: 'You replied: Take both' });
+    expect(
+      read({ ...live({ status: 'failed', failure: 'Out of credits' }), reply }),
+    ).toMatchObject({ attention: 'failed', line: 'Out of credits' });
+  });
+
+  it('keeps that trace once the chat finished again, when its next row recorded the reply', () => {
+    expect(
+      read(
+        live({ column: 'done', report: 'The second report.' }),
+        {},
+        finish({
+          followed: true,
+          next: {
+            answered: { at: '2026-11-27T09:20:00.000Z', text: 'Take both' },
+          },
+        }),
+      ).line,
+    ).toBe('You replied: Take both');
+  });
+
+  it('shows what the agent wrote after the answer it marked', () => {
+    const answered = {
+      ...live({ column: 'done', report: 'The plan.' }),
+      later: 'And one more thing.',
+    };
+    expect(read(answered).later).toBe('And one more thing.');
+    expect(read(answered, {}, finish({ followed: true })).later).toBeNull();
   });
 
   it('states only what became of the start where there is no board', () => {

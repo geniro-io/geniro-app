@@ -8,7 +8,7 @@ import { tabId, tabPanelId, TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
 import { INTEGRATIONS_SETTINGS } from '../settings/catalog/integrations';
 import { SlackByHand } from './slack-by-hand';
-import { SLACK_STATE } from './slack-connection';
+import { SLACK_STATE, SlackMark } from './slack-connection';
 import { SlackOneCommand, type SlackSetupApi } from './slack-one-command';
 import { SlackOwnApp } from './slack-own-app';
 
@@ -49,6 +49,7 @@ export function SlackConnect({
   return (
     <SettingsGroup
       title={INTEGRATIONS_SETTINGS.slack.label}
+      titleDot={<SlackMark />}
       settingId={INTEGRATIONS_SETTINGS.slack.id}
       note={<StatusDot {...SLACK_STATE[status.state]} />}>
       <TabStrip

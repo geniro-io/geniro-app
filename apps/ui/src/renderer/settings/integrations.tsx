@@ -11,7 +11,11 @@ import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { formatRoute } from '../routing';
 import { SlackConnect } from '../slack/slack-connect';
-import { PLACES_WAIT, SlackConnection } from '../slack/slack-connection';
+import {
+  PLACES_WAIT,
+  SlackConnection,
+  SlackMark,
+} from '../slack/slack-connection';
 import { useTriggersRead } from '../slack/use-triggers-read';
 import { teamLibraryWrites } from '../teams/team-write-signals';
 import { INTEGRATIONS_SETTINGS } from './catalog/integrations';
@@ -66,7 +70,7 @@ const HOW_IT_WORKS = [
   {
     label: 'How it connects',
     description:
-      'As you, straight from your Mac, with no Geniro server in between. GitHub and GitLab use your own logins; Slack uses an app of your own and listens only to you.',
+      'Straight from your Mac, with no Geniro server: your own GitHub and GitLab logins, and a Slack app of your own that hears only you.',
   },
   {
     label: 'Where it is used',
@@ -80,6 +84,7 @@ function SlackOnYourMac(): React.JSX.Element {
   return (
     <SettingsGroup
       title={INTEGRATIONS_SETTINGS.slack.label}
+      titleDot={<SlackMark />}
       settingId={INTEGRATIONS_SETTINGS.slack.id}>
       <SettingsPanel>
         <SettingsPanelRow label="Your Slack app">

@@ -198,7 +198,7 @@ export class SlackConnectionService
     if (this.cli.holdsSignIn()) {
       throw new ConflictException(
         'SLACK_TOOL_SIGNED_IN',
-        'Slack’s tool may still be signed in, and no app is connected before Slack says that it is not. Press Try again under Make a new app, or connect this app later: Geniro stops waiting after 15 minutes',
+        'Slack’s tool may still be signed in, so no app can be connected yet. Press Try again under Make a new app, or come back in 15 minutes at most',
       );
     }
   }

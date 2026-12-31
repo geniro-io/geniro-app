@@ -21,6 +21,7 @@ import {
 } from './attention-kinds';
 import {
   type BoardAttention,
+  decisionAt,
   decisionTextOf,
   outcomeOutdatedOf,
 } from './board-attention';
@@ -79,7 +80,8 @@ function ManagerChatRow({
   const { icon: Glyph } = ATTENTION_GROUP_LOOK[ATTENTION_GROUP_OF[kind]];
   const line = lineOf(chat, report);
   const word = kind === 'decision' ? decisionWordOf(card) : 'Open';
-  const at = card.run.lastActivityAt ?? null;
+  const at =
+    kind === 'decision' ? decisionAt(card) : (card.run.lastActivityAt ?? null);
   const time =
     at === null ? null : (
       <time

@@ -21,6 +21,7 @@ import {
   useThreadUnarchive,
 } from '../components/thread-archive';
 import {
+  acknowledgeDecisionAction,
   dismissCardAction,
   type ThreadCardSecondaryAction,
 } from '../components/thread-card-actions';
@@ -152,7 +153,11 @@ export function useChatCardActions({
         }
         return dismissals === null
           ? null
-          : dismissCardAction(title, () => dismissals.dismiss(runId, null));
+          : (kind === 'decision'
+              ? acknowledgeDecisionAction
+              : dismissCardAction)(title, () =>
+              dismissals.dismiss(runId, null),
+            );
       case 'reply':
         return replyParts.toggle === null
           ? null

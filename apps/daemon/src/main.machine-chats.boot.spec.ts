@@ -64,6 +64,12 @@ interface Reply {
   body: any;
 }
 
+interface Frame {
+  id: string | undefined;
+  event: string;
+  data: any;
+}
+
 async function ask(
   { info }: BootedDaemon,
   method: string,
@@ -955,6 +961,94 @@ describe('a chat of this Mac on the user’s server', () => {
     }),
     Infinity,
   );
+
+  /** A program that follows the chat on this Mac; it hangs up once `enough` says so. */
+  async function follow(
+    runId: string,
+    enough: (frames: Frame[]) => boolean,
+  ): Promise<Frame[]> {
+    const { info } = mac;
+    const response = await fetch(
+      `http://${info.host}:${info.port}/api/v1/chats/${runId}/events`,
+      {
+        headers: {
+          authorization: `Bearer ${info.token}`,
+          'x-geniro-key': Buffer.from(
+            JSON.stringify({ id: KEY_ID, name: 'Nightly', right: 'read' }),
+          ).toString('base64url'),
+        },
+      },
+    );
+    expect(response.status).toBe(200);
+    const frames: Frame[] = [];
+    let rest = '';
+    const decoder = new TextDecoder();
+    for await (const chunk of response.body!) {
+      rest += decoder.decode(chunk, { stream: true });
+      const blocks = rest.split('\n\n');
+      rest = blocks.pop()!;
+      for (const block of blocks) {
+        const event = /^event: (.*)$/m.exec(block)?.[1];
+        if (event !== undefined) {
+          const id = /^id: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)![1]!;
+          frames.push({ id, event, data: JSON.parse(data) });
+        }
+        if (enough(frames)) {
+          return frames;
+        }
+      }
+    }
+    return frames;
+  }
+
+  it('tells a program of no end while rows of it are still on their way', async () => {
+    const release = join(root, 'release-long');
+    const runId = await start(`WORK ${release}`);
+    await same(runId);
+    gateway.cut();
+    await push('no-answer');
+    writeFileSync(release, '');
+    await vi.waitFor(async () =>
+      expect((await row(server, runId)).status).toBe('completed'),
+    );
+    const database = new DatabaseSync(join(root, 'server', 'geniro.db'));
+    const said = database
+      .prepare("select * from items where run_id = ? and role = 'user'")
+      .get(runId)!;
+    const columns = Object.keys(said);
+    const add = database.prepare(
+      `insert into items (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`,
+    );
+    const { last } = database
+      .prepare('select max(seq) as last from items where run_id = ?')
+      .get(runId) as { last: number };
+    const written = last + 1_000;
+    database.exec('begin');
+    for (let seq = last + 1; seq <= written; seq += 1) {
+      const copy = { ...said, id: randomUUID(), seq };
+      add.run(...columns.map((column) => copy[column as keyof typeof copy]));
+    }
+    database.exec('commit');
+    database.close();
+
+    const second = gateway.holdCopy({ of: runId, after: 1 });
+    gateway.mend();
+    await push();
+    await second.asked;
+    const frames = await follow(runId, (heard) => {
+      const states = heard.filter(({ event }) => event === 'state');
+      if (states.length === 2) {
+        second.release();
+      }
+      return states.length >= 2 && states.at(-1)!.data.status !== 'running';
+    });
+
+    expect(frames.at(-1)!.data.status).toBe('completed');
+    expect(Number(frames.findLast(({ id }) => id !== undefined)!.id)).toBe(
+      written,
+    );
+  });
 
   const asTheyStand = async (
     path: string,

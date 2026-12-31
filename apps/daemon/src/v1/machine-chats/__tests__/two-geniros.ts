@@ -106,7 +106,12 @@ export class Gateway {
   private lost = 0;
   /** A path whose requests are answered with a failure. */
   failing: string | null = null;
-  private held: { asked: () => void; released: Promise<void> } | null = null;
+  private held: {
+    path: string;
+    after: number;
+    asked: () => void;
+    released: Promise<void>;
+  } | null = null;
   private readonly sockets = new Set<Socket>();
   private port = 0;
   private open = true;
@@ -167,11 +172,15 @@ export class Gateway {
           },
           (answer) => {
             let released = Promise.resolve();
-            if (this.held !== null && path.endsWith('/copy')) {
-              const { asked } = this.held;
-              ({ released } = this.held);
-              this.held = null;
-              asked();
+            if (this.held !== null && path.endsWith(this.held.path)) {
+              if (this.held.after > 0) {
+                this.held.after -= 1;
+              } else {
+                const { asked } = this.held;
+                ({ released } = this.held);
+                this.held = null;
+                asked();
+              }
             }
             void released.then(() => {
               if (this.startFailed && isStart) {
@@ -274,13 +283,18 @@ export class Gateway {
     this.startFailed = true;
   }
 
-  holdCopy(): { asked: Promise<void>; release: () => void } {
+  /** `of` holds a copy of that chat alone, after `after` of its copies went through. */
+  holdCopy({ of = '', after = 0 } = {}): {
+    asked: Promise<void>;
+    release: () => void;
+  } {
     let release = (): void => undefined;
     const released = new Promise<void>((resolve) => {
       release = resolve;
     });
     const asked = new Promise<void>((resolve) => {
-      this.held = { asked: resolve, released };
+      const path = of === '' ? '/copy' : `/${of}/copy`;
+      this.held = { path, after, asked: resolve, released };
     });
     return { asked, release };
   }

@@ -378,7 +378,10 @@ export class MachineCopiesService {
             error instanceof Error ? error : new Error(String(error)),
         );
       }
-      if (JSON.stringify(state?.wire) !== JSON.stringify(page.wire)) {
+      if (
+        !page.more &&
+        JSON.stringify(state?.wire) !== JSON.stringify(page.wire)
+      ) {
         await this.announce(runId);
       }
       if (page.run.status !== 'running' && page.tables === null && !page.more) {
@@ -420,13 +423,18 @@ export class MachineCopiesService {
     const wire = RunWireSchema.safeParse(page.wire);
     const written = await this.rows.fork().transactional(async (em) => {
       // Read inside: the user may have pinned, regrouped or deleted it since the page was asked for.
-      const now = (await this.rows.runRow(runId, em)) ?? first?.own;
+      const here = await this.rows.runRow(runId, em);
+      const now = here ?? first?.own;
       if (now === undefined || !this.runs.follows(runId, link.id)) {
         return false;
       }
-      const before = stateOf(now);
       await this.rows.addItems(ofRun(runId, page.items), em);
       await this.rows.rewriteItems(runId, page.rewritten, em);
+      // The row says how the chat stands there, so it waits for the last of the rows.
+      if (page.more && here !== undefined && first === undefined) {
+        return true;
+      }
+      const before = stateOf(now);
       const tables = { ...before?.tables };
       for (const { name, digest, rows } of page.tables ?? []) {
         await this.rows.replaceSideTable(runId, name, rows, em);

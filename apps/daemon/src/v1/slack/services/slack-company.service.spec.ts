@@ -76,13 +76,23 @@ async function waiting(): Promise<Daemon> {
   return built;
 }
 
-/** Slack still lets the company app control the connected bot. */
-async function controlled(): Promise<Daemon> {
-  slack.refusals.set('apps.disconnectManager', 'ratelimited');
-  const built = await joined();
-  expect((await view(built)).bot?.control).toBe('held');
-  slack.refusals.clear();
+/** The bot is installed, and Slack did not say that the company app let go of it. */
+async function heldBack(
+  refusal = 'ratelimited',
+  built = daemon(),
+): Promise<Daemon> {
+  slack.refusals.set('apps.disconnectManager', refusal);
+  await built.company.join(COMPANY_CLIENT_ID, NAME);
+  await press(built);
+  await until(built, 'control');
   return built;
+}
+
+/** The connected bot lost its access, was installed again and is held back since. */
+async function heldBackAgain(): Promise<Daemon> {
+  const built = await joined();
+  await accessEnds(built);
+  return heldBack('ratelimited', built);
 }
 
 /** Slack refuses the bot's tokens the next time the connection is opened. */
@@ -463,37 +473,215 @@ describe('a bot through the company’s app', () => {
 });
 
 describe('a company app that did not let go of the bot yet', () => {
-  it('is said, and let go at the next launch, its key given back then', async () => {
-    const built = await controlled();
-    expect(keysLeft()).toEqual({ inSlack: 2, inKeychain: 1 });
-    const again = await restarted(built);
-    again.company.onApplicationBootstrap();
-    await vi.waitFor(async () => {
-      expect((await view(again)).bot?.control).toBe('given');
-      expect(keysLeft()).toEqual(NONE);
+  it('keeps the bot from being connected, and its tokens from being used at all', async () => {
+    const built = await heldBack();
+    expect(await built.status.read()).toMatchObject({
+      state: 'none',
+      company: {
+        bot: null,
+        left: [],
+        task: {
+          phase: 'control',
+          step: 2,
+          problem: expect.stringContaining('asked to wait'),
+        },
+      },
     });
-    expect(slack.company.made[0]!.controlled).toBe(false);
+    expect(slack.asked.has('auth.test')).toBe(false);
+    expect(slack.asked.has('apps.connections.open')).toBe(false);
+    expect(keysLeft()).toEqual({ inSlack: 2, inKeychain: 1 });
   });
 
-  it('is let go at a press, without asking the person again', async () => {
-    const built = await controlled();
+  it('is asked again at the next launch, and the bot is connected once Slack confirms it', async () => {
+    const built = await heldBack();
+    built.close();
+    const again = daemon();
+    again.company.onApplicationBootstrap();
+    await vi.waitFor(() =>
+      expect(
+        slack.company.did.filter((did) => did === 'apps.disconnectManager'),
+      ).toHaveLength(2),
+    );
+    await until(again, 'control');
+    expect(slack.connections).toBe(0);
+
+    slack.refusals.clear();
+    again.company.onApplicationBootstrap();
+    await connected(again);
+    await until(again, null);
+    expect(await again.status.read()).toMatchObject({
+      owner: { userId: OWNER },
+      company: { bot: { control: 'given' }, left: [] },
+    });
+    expect(slack.company.made).toEqual([
+      expect.objectContaining({ controlled: false, deleted: false }),
+    ]);
+    expect(keysLeft()).toEqual(NONE);
+  });
+
+  it('is asked at a press, without another install or another Allow', async () => {
+    const built = await heldBack();
+    slack.refusals.clear();
     await built.company.release();
+    await connected(built);
     await until(built, null);
-    expect((await view(built)).bot?.control).toBe('given');
+    expect(
+      slack.company.did.filter((did) => did === 'apps.managedInstall'),
+    ).toHaveLength(1);
     expect(keysLeft()).toEqual(NONE);
   });
 
   it('asks for Allow once more when the kept key works no more', async () => {
-    const built = await controlled();
+    const built = await heldBack();
+    slack.refusals.clear();
     slack.company.keys.clear();
     await built.company.release();
-    await until(built, 'failed');
-    expect((await view(built)).bot?.control).toBe('stuck');
+    await vi.waitFor(async () => {
+      expect(await task(built)).toMatchObject({
+        phase: 'control',
+        problem: expect.stringMatching(/then Allow in Slack$/),
+      });
+    });
+    expect(slack.connections).toBe(0);
     await built.company.release();
     await press(built);
-    await until(built, null);
-    expect((await view(built)).bot?.control).toBe('given');
+    await connected(built);
     expect(keysLeft()).toEqual(NONE);
+  });
+
+  it.each(['app_not_found', 'invalid_app_id', 'internal_error'])(
+    'is not taken to have let go when Slack answers %s, and the bot can be deleted instead',
+    async (refusal) => {
+      const built = await heldBack(refusal);
+      expect(slack.connections).toBe(0);
+      await built.company.deleteLeft((await task(built))!.botId!);
+      await vi.waitFor(async () => {
+        expect(await bots()).toEqual([]);
+      });
+      expect(slack.company.made[0]!.deleted).toBe(true);
+      expect(keysLeft()).toEqual(NONE);
+      slack.refusals.clear();
+      await joined(built);
+    },
+  );
+
+  it.each(['app_not_managed', 'app_not_owned_by_manager_app'])(
+    'has let go when Slack answers %s',
+    async (refusal) => {
+      slack.refusals.set('apps.disconnectManager', refusal);
+      const built = await joined();
+      expect((await view(built)).bot?.control).toBe('given');
+    },
+  );
+
+  it('leaves the user free to go another way when Slack deletes nothing either', async () => {
+    const built = await heldBack();
+    slack.refusals.set('apps.manifest.delete', 'internal_error');
+    await built.company.deleteLeft((await task(built))!.botId!);
+    await until(built, 'failed');
+    expect(await view(built)).toMatchObject({
+      task: { purpose: 'delete' },
+      left: [{ name: NAME, control: 'held' }],
+    });
+    await built.connection.connect(OTHER_TOKENS);
+    slack.refusals.clear();
+    built.company.connectedOtherwise();
+    await vi.waitFor(() => expect(keysLeft()).toEqual(NONE));
+    expect((await built.connection.status()).botUserId).toBe('UBOT2');
+    expect((await view(built)).left).toEqual([
+      expect.objectContaining({ control: 'given' }),
+    ]);
+  });
+
+  it('gives way to an app connected meanwhile, and is still asked to let go', async () => {
+    const built = await heldBack();
+    await built.connection.connect(OTHER_TOKENS);
+    slack.refusals.clear();
+    built.company.connectedOtherwise();
+    await vi.waitFor(() => expect(keysLeft()).toEqual(NONE));
+    expect(slack.company.made[0]!.controlled).toBe(false);
+    expect((await built.connection.status()).botUserId).toBe('UBOT2');
+    expect(await view(built)).toMatchObject({
+      task: null,
+      left: [{ name: NAME, control: 'given' }],
+    });
+  });
+
+  it('keeps the bot out by every way: its tokens pasted by hand are refused too', async () => {
+    const built = await heldBack();
+    await expect(built.connection.connect(TOKENS)).rejects.toThrow(
+      'still controls this bot',
+    );
+    expect(slack.asked.has('auth.test')).toBe(false);
+    expect((await built.connection.status()).state).toBe('none');
+  });
+
+  it('keeps a bot that was installed again out as well, over a restart too', async () => {
+    const built = await heldBackAgain();
+    expect(await built.status.read()).toMatchObject({
+      state: 'failed',
+      company: { bot: { control: 'held' }, task: { phase: 'control' } },
+    });
+    const { connections } = slack;
+    built.close();
+    const again = daemon();
+    again.connection.onApplicationBootstrap();
+    await vi.waitFor(async () => {
+      expect(await again.connection.status()).toMatchObject({
+        state: 'offline',
+        problem: expect.stringContaining('still controls this bot'),
+      });
+    });
+    expect(slack.connections).toBe(connections);
+
+    slack.refusals.clear();
+    await again.company.release();
+    await connected(again);
+    await until(again, null);
+    expect((await view(again)).bot?.control).toBe('given');
+    expect((await again.status.read()).owner?.userId).toBe(OWNER);
+  });
+
+  it('opens a standing connection again once it let go, where the bot could not be installed again', async () => {
+    const built = await joined();
+    await accessEnds(built);
+    slack.refusals.set('apps.managedInstall', 'restricted_action');
+    slack.refusals.set('apps.disconnectManager', 'ratelimited');
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await until(built, 'failed');
+    built.close();
+    const again = daemon();
+    again.connection.onApplicationBootstrap();
+    await vi.waitFor(async () => {
+      expect((await again.connection.status()).state).toBe('offline');
+    });
+    slack.refusals.clear();
+    again.company.onApplicationBootstrap();
+    await connected(again);
+    expect((await view(again)).bot?.control).toBe('given');
+  });
+
+  it('is told of after Disconnect, and connects nothing once it lets go then', async () => {
+    const built = await heldBackAgain();
+    await built.company.disconnect();
+    await vi.waitFor(async () => {
+      expect((await view(built)).left).toEqual([
+        expect.objectContaining({
+          name: '@geniro_anna',
+          control: 'held',
+          accessEnded: false,
+        }),
+      ]);
+    });
+    slack.refusals.clear();
+    built.company.onApplicationBootstrap();
+    await vi.waitFor(() => expect(keysLeft()).toEqual(NONE));
+    await quiet();
+    expect((await built.connection.status()).state).toBe('none');
+    expect((await view(built)).left).toEqual([
+      expect.objectContaining({ control: 'given' }),
+    ]);
   });
 });
 

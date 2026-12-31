@@ -373,17 +373,37 @@ describe('Settings → Integrations', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
-  it('says that the company’s app still controls the bot, and tries again at a press', async () => {
+  it('says that a bot that lost its access is not connected again while the company’s app controls it, and tries again at a press', async () => {
     slack.slackStatus.mockResolvedValue(
       slackStatus({
         ...CONNECTED,
-        company: { bot: { ...company, control: SlackCompanyControl.Held } },
+        state: SlackState.Failed,
+        accessEnded: true,
+        company: {
+          bot: { ...company, control: SlackCompanyControl.Held },
+          task: {
+            purpose: SlackCompanyPurpose.Join,
+            phase: SlackCompanyPhase.Control,
+            botId: company.id,
+            clientId: company.clientId,
+            name: company.name,
+            authorizeUrl: null,
+            step: 2,
+            undone: [],
+            problem: 'Slack asked to wait',
+            installUrl: null,
+          },
+        },
       }),
     );
     slack.releaseSlackCompanyBot.mockResolvedValue(throughCompany());
     await mount();
     expect(shown()).toContain('still controls @geniro');
-    expect(shown()).not.toContain('no longer controls it');
+    expect(shown()).toContain('is not connected before that ends');
+    expect(shown()).toContain('Slack asked to wait');
+    expect(shown()).toContain('Disconnect');
+    expect(shown()).not.toContain('Slack ended the access');
+    expect(shown()).not.toContain('Connect again');
     await press('Try now');
     expect(slack.releaseSlackCompanyBot).toHaveBeenCalledOnce();
   });

@@ -338,6 +338,7 @@ export function daemon(profileId = PROFILE) {
   const api = new SlackApiClient(baseUrl);
   const connection = new SlackConnectionService(
     connections,
+    new SlackCompanyDao(em),
     secrets,
     api,
     profileOwning(profileId),

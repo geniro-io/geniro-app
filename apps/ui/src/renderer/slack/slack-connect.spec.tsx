@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { slackStatus } from '../__fixtures__/slack-status';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
+  SlackCompanyControl,
   SlackCompanyPhase,
   SlackCompanyPurpose,
   type SlackCompanyTask,
@@ -360,6 +361,27 @@ describe('a bot through the company’s app', () => {
     expect(api.checkSlackCompanyBot).not.toHaveBeenCalled();
   });
 
+  it('says that the bot is not connected while the company’s app controls it, and leaves Try now and a way out', async () => {
+    await mount()(
+      joining({
+        phase: SlackCompanyPhase.Control,
+        botId: 'b1',
+        step: 2,
+        problem: 'Slack asked to wait. Try again in a minute',
+      }),
+    );
+    expect(shown()).toContain('Waits for your company’s app to let go');
+    expect(shown()).toContain('The bot is not connected before that ends');
+    expect(shown()).toContain('Slack asked to wait');
+    expect(disabled('Open Slack')).toBe(true);
+    await press('Try now');
+    expect(api.releaseSlackCompanyBot).toHaveBeenCalledOnce();
+    await press('Delete the bot');
+    expect(api.deleteSlackCompanyBot).toHaveBeenCalledExactlyOnceWith({
+      id: 'b1',
+    });
+  });
+
   it('keeps the bot that waits for an admin at hand while another one could not be deleted', async () => {
     const { task } = joining({
       botId: 'new',
@@ -409,7 +431,7 @@ describe('a bot through the company’s app', () => {
       joining({
         phase: SlackCompanyPhase.Failed,
         step: 4,
-        undone: [2],
+        undone: [3],
         problem: 'the bot is made, but not connected',
       }),
     );
@@ -423,8 +445,8 @@ describe('a bot through the company’s app', () => {
     expect(states).toEqual({
       'Bot made': 'done',
       'Bot installed': 'done',
-      'Control handed over to you': 'held',
-      'Permissions given back': 'done',
+      'Control handed over to you': 'done',
+      'Permissions given back': 'held',
       'Tokens in your Keychain': 'failed',
     });
     await press('Try again');
@@ -447,6 +469,7 @@ describe('a bot through the company’s app', () => {
               id: 'b1',
               clientId: CLIENT_ID,
               name: '@geniro_anna',
+              control: SlackCompanyControl.Given,
               accessEnded: false,
             },
           ],

@@ -19,6 +19,7 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { ALLOW_GUIDE } from './slack-company-guides';
 import { clientIdOfLine, companyLine, lineNote } from './slack-company-line';
+import { heldBackWords } from './slack-company-rows';
 import {
   HINT_CLASS,
   STEP_TITLE_CLASS,
@@ -34,7 +35,11 @@ import { openSlackPage, useCompanyPress } from './use-company-press';
 
 export type SlackJoinApi = Pick<
   SlackApi,
-  'joinSlackCompany' | 'checkSlackCompanyBot' | 'cancelSlackCompanyTask'
+  | 'joinSlackCompany'
+  | 'checkSlackCompanyBot'
+  | 'cancelSlackCompanyTask'
+  | 'releaseSlackCompanyBot'
+  | 'deleteSlackCompanyBot'
 >;
 
 /** The longest name Slack takes for an app. */
@@ -90,6 +95,7 @@ export function SlackJoin({
   const waiting = phase === SlackCompanyPhase.Allow;
   const working = phase === SlackCompanyPhase.Working;
   const approval = phase === SlackCompanyPhase.Approval;
+  const heldBack = phase === SlackCompanyPhase.Control;
   const failed = phase === SlackCompanyPhase.Failed;
   const step = task?.step ?? null;
   const said = task?.problem ?? null;
@@ -102,7 +108,7 @@ export function SlackJoin({
   const note = lineNote(line);
   const named = name.trim() !== '';
   const now =
-    working || approval || (failed && step !== null)
+    working || approval || heldBack || (failed && step !== null)
       ? 4
       : clientId === null
         ? 1
@@ -116,7 +122,7 @@ export function SlackJoin({
       STEP_TITLE_CLASS,
       stateOf(number) === 'ahead' && 'text-muted-foreground',
     );
-  const standing = waiting || working || approval;
+  const standing = waiting || working || approval || heldBack;
   const join = (): void => {
     if (clientId !== null) {
       void press(() =>
@@ -142,7 +148,7 @@ export function SlackJoin({
           again === null ? 'Join with your company’s line' : 'Connect again'
         }
         action={
-          onBack === undefined || standing ? undefined : (
+          onBack === undefined || (standing && !heldBack) ? undefined : (
             <Button
               type="button"
               variant="ghost"
@@ -225,7 +231,13 @@ export function SlackJoin({
                   size="sm"
                   variant={now === 3 ? 'default' : 'secondary'}
                   busy={busy && !standing}
-                  disabled={clientId === null || !named || working || approval}
+                  disabled={
+                    clientId === null ||
+                    !named ||
+                    working ||
+                    approval ||
+                    heldBack
+                  }
                   onClick={join}>
                   Open Slack
                 </Button>
@@ -266,7 +278,9 @@ export function SlackJoin({
                     ? install === null
                       ? 'Waits for your Slack admin'
                       : 'Waits for you to install it in Slack'
-                    : words}
+                    : heldBack && index === 2
+                      ? 'Waits for your company’s app to let go'
+                      : words}
                 </Work>
               ))}
             </WorkList>
@@ -280,7 +294,7 @@ export function SlackJoin({
       </div>
       <WayFoot
         className="min-h-[67px]"
-        refusal={approval || refusedAtSlack ? refusal : problem}
+        refusal={approval || heldBack || refusedAtSlack ? refusal : problem}
         actions={
           approval ? (
             <>
@@ -309,6 +323,30 @@ export function SlackJoin({
                 </Button>
               )}
             </>
+          ) : heldBack ? (
+            <>
+              {again === null && typeof task?.botId === 'string' ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void press(() =>
+                      api.deleteSlackCompanyBot({ id: task.botId! }),
+                    )
+                  }>
+                  Delete the bot
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                busy={busy}
+                onClick={() => void press(() => api.releaseSlackCompanyBot())}>
+                Try now
+              </Button>
+            </>
           ) : failed && step !== null ? (
             <Button
               type="button"
@@ -327,9 +365,11 @@ export function SlackJoin({
             (install === null
               ? 'The request is sent. Come back here once it is approved, within 30 days.'
               : 'Your admin approved the bot. Install it in Slack, then press Check again.'))
-          : working
-            ? 'Slack is making your bot. You can leave this page.'
-            : foot?.words}
+          : heldBack
+            ? `Your company’s app still controls the bot. ${heldBackWords(said ?? 'Geniro tries again by itself')}`
+            : working
+              ? 'Slack is making your bot. You can leave this page.'
+              : foot?.words}
       </WayFoot>
     </div>
   );
@@ -345,6 +385,7 @@ function workOf(index: number, task: SlackCompanyTask | null): WorkState {
   }
   switch (task.phase) {
     case SlackCompanyPhase.Approval:
+    case SlackCompanyPhase.Control:
       return 'held';
     case SlackCompanyPhase.Failed:
       return 'failed';

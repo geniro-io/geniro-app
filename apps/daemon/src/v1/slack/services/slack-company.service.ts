@@ -53,6 +53,7 @@ import { SlackSetupService } from './slack-setup.service';
 
 const WORK = 'company';
 const INSTALL_STEP = 1;
+const RELEASE_STEP = 2;
 const SIGN_IN_MS = 10 * 60_000;
 /** A key this close to its end is renewed before it is used. */
 const RENEW_BEFORE_MS = 60_000;
@@ -73,6 +74,9 @@ const NOT_TAKEN_BACK = 'Slack did not take your permissions back yet';
 const NO_COMPANY_APPS =
   'This Slack does not let a company app make bots. Make a new app of your own instead';
 
+const NOT_FOUND =
+  'Slack does not find this bot any more. If it was deleted there, delete it here too';
+
 const WORDS: Readonly<Record<string, string>> = {
   ...APP_REFUSALS,
   service_limits_exceeded:
@@ -84,6 +88,8 @@ const WORDS: Readonly<Record<string, string>> = {
   app_approval_request_eligible:
     'An admin of this Slack has to approve the bot, and Slack did not send them the request',
   ratelimited: 'Slack asked to wait. Try again in a minute',
+  app_not_found: NOT_FOUND,
+  invalid_app_id: NOT_FOUND,
 };
 
 const REQUEST_PENDING = 'app_approval_request_pending';
@@ -104,8 +110,8 @@ const NO_SUCH_APP: ReadonlySet<string> = new Set([
   'invalid_app_id',
   'invalid_app',
 ]);
+/** Slack's own word that the company app controls the bot no more. `app_not_found` is none: Slack says it of an app that is only out of reach too. */
 const NOT_CONTROLLED: ReadonlySet<string> = new Set([
-  ...NO_SUCH_APP,
   'app_not_managed',
   'app_not_owned_by_manager_app',
 ]);
@@ -155,8 +161,10 @@ export class SlackCompanyService
   /** Whatever changes a bot or its key, one after the other. */
   private readonly works = new KeyedChain();
   private attempt: Attempt | null = null;
-  /** What came of asking for the bot that waits for an admin; null until it is asked for again. */
+  /** What came of asking for the bot that waits; null until it is asked for again. */
   private waitNews: string | null = null;
+  /** The tokens of the bot that waits for its release, for this run of Geniro alone: Slack gives them again with another install. */
+  private unused: { botId: string; tokens: SlackTokens } | null = null;
   private tending: NodeJS.Timeout | undefined;
   private tendAt = Infinity;
   private tries = 0;
@@ -187,7 +195,7 @@ export class SlackCompanyService
     const bots = await this.bots();
     const { attempt } = this;
     const own = connectedOf(bots, status);
-    const waiting = bots.find(({ asked }) => asked);
+    const waiting = bots.find((bot) => bot.asked || isHeldBack(bot));
     const waits = waiting === undefined ? null : this.waitingTask(waiting);
     return {
       createAppUrl: CREATE_COMPANY_APP_URL,
@@ -218,6 +226,7 @@ export class SlackCompanyService
           id: bot.id,
           clientId: bot.clientId,
           name: labelOf(bot),
+          control: controlOf(bot),
           accessEnded: bot.accessEnded,
         })),
       owed: bots
@@ -255,16 +264,21 @@ export class SlackCompanyService
   }
 
   private waitingTask(bot: SlackCompanyBot): SlackCompanyTask {
+    const heldBack = isHeldBack(bot);
     return {
       purpose: 'join',
-      phase: 'approval',
+      phase: heldBack ? 'control' : 'approval',
       botId: bot.id,
       clientId: bot.clientId,
       name: bot.name,
       authorizeUrl: null,
-      step: INSTALL_STEP,
+      step: heldBack ? RELEASE_STEP : INSTALL_STEP,
       undone: [],
-      problem: this.waitNews,
+      problem: !heldBack
+        ? this.waitNews
+        : bot.keySince === null
+          ? 'The permissions you gave ended before that. Press Try now, then Allow in Slack'
+          : `${this.waitNews ?? 'Slack did not confirm it yet'}. Geniro tries again by itself`,
       installUrl: bot.installUrl,
     };
   }
@@ -338,9 +352,17 @@ export class SlackCompanyService
     await this.begin('join', bot, bot);
   }
 
-  /** Have the company app let go of the connected bot now. */
+  /** Have the company app let go of the bot now; one that waited for that alone is connected then. */
   async release(): Promise<void> {
-    const own = connectedOf(await this.bots(), await this.connection.status());
+    const bots = await this.bots();
+    const heldBack = bots.find(isHeldBack);
+    if (heldBack !== undefined) {
+      this.refuseBesideTool();
+      this.setup.cancel();
+      await this.begin('join', heldBack, heldBack);
+      return;
+    }
+    const own = connectedOf(bots, await this.connection.status());
     if (own === undefined || controlOf(own) === 'given') {
       return;
     }
@@ -439,7 +461,8 @@ export class SlackCompanyService
         const own = connectedOf(await this.bots(), status);
         if (own !== undefined) {
           const installedAgain =
-            attempt?.bot?.id === own.id && attempt.installed;
+            isHeldBack(own) ||
+            (attempt?.bot?.id === own.id && attempt.installed);
           giveUp(own);
           own.accessEnded =
             status.accessEnded &&
@@ -553,18 +576,7 @@ export class SlackCompanyService
     if (this.attempt !== null) {
       this.end(this.attempt);
     }
-    const attempt: Attempt = {
-      purpose,
-      phase: 'working',
-      clientId,
-      name,
-      bot,
-      installed: false,
-      step: null,
-      problem: null,
-      stop: new AbortController(),
-      signIn: null,
-    };
+    const attempt = newAttempt(purpose, bot, { clientId, name });
     this.attempt = attempt;
     let held: SlackCompanyKey | null;
     try {
@@ -582,6 +594,10 @@ export class SlackCompanyService
               ) {
                 await this.letGo(attempt.bot);
                 attempt.bot = await now();
+              }
+              if (attempt.bot?.awaitsRelease && purpose === 'delete') {
+                giveUp(attempt.bot);
+                await this.dao.saveBot(attempt.bot);
               }
               return attempt.bot === null ? null : this.heldKey(attempt.bot);
             });
@@ -631,48 +647,63 @@ export class SlackCompanyService
     person: SlackSignIn | null,
   ): void {
     this.tell(attempt, { phase: 'working' });
-    void this.works
-      .run(WORK, async () => {
-        try {
-          if (person !== null) {
-            attempt.bot ??= await this.keeperOf(attempt, person);
-            await this.hold(attempt.bot, key);
-          }
-          if (attempt.purpose === 'join') {
-            await this.bring(attempt, attempt.bot!, key);
-          } else if (attempt.purpose === 'delete') {
-            await this.remove(attempt.bot!, key);
-          } else {
-            await this.free(attempt.bot!, key);
-            if (!(await this.settle(attempt.bot!, key))) {
-              throw new Error(NOT_TAKEN_BACK);
-            }
-          }
-        } catch (error) {
-          if (
-            isKeyGone(error) &&
-            attempt.bot !== null &&
-            attempt.bot.keySince !== null
-          ) {
-            const end = await this.giveBack(key);
-            if (end !== 'later') {
-              await this.doneWithKey(attempt.bot, end);
-            }
-          }
-          throw error;
-        } finally {
-          if (attempt.bot !== null) {
-            await this.settle(attempt.bot, key);
-          }
+    void this.through(
+      attempt,
+      this.works.run(WORK, () => this.carryOut(attempt, key, person)),
+    );
+  }
+
+  /** End the attempt by what comes of its work. */
+  private async through(attempt: Attempt, work: Promise<void>): Promise<void> {
+    try {
+      await work;
+      this.end(attempt);
+    } catch (error) {
+      if (!(error instanceof SlackApiError)) {
+        this.logger.warn(`a Slack company bot failed: ${wordsOf(error)}`);
+      }
+      this.fail(attempt, wordsOf(error));
+    }
+  }
+
+  private async carryOut(
+    attempt: Attempt,
+    key: SlackCompanyKey,
+    person: SlackSignIn | null,
+  ): Promise<void> {
+    try {
+      if (person !== null) {
+        attempt.bot ??= await this.keeperOf(attempt, person);
+        await this.hold(attempt.bot, key);
+      }
+      if (attempt.purpose === 'join') {
+        await this.bring(attempt, attempt.bot!, key);
+      } else if (attempt.purpose === 'delete') {
+        await this.remove(attempt.bot!, key);
+      } else {
+        await this.free(attempt.bot!, key);
+        this.connection.reopen();
+        if (!(await this.settle(attempt.bot!, key))) {
+          throw new Error(NOT_TAKEN_BACK);
         }
-      })
-      .then(() => this.end(attempt))
-      .catch((error: unknown) => {
-        if (!(error instanceof SlackApiError)) {
-          this.logger.warn(`a Slack company bot failed: ${wordsOf(error)}`);
+      }
+    } catch (error) {
+      if (
+        isKeyGone(error) &&
+        attempt.bot !== null &&
+        attempt.bot.keySince !== null
+      ) {
+        const end = await this.giveBack(key);
+        if (end !== 'later') {
+          await this.doneWithKey(attempt.bot, end);
         }
-        this.fail(attempt, wordsOf(error));
-      });
+      }
+      throw error;
+    } finally {
+      if (attempt.bot !== null) {
+        await this.settle(attempt.bot, key);
+      }
+    }
   }
 
   private async bring(
@@ -683,10 +714,12 @@ export class SlackCompanyService
     const { signal } = attempt.stop;
     this.admit(bot, (await this.connection.settled()).botUserId);
     signal.throwIfAborted();
-    this.tell(attempt, { step: 0 });
+    const heldBack = isHeldBack(bot);
+    this.tell(attempt, { step: heldBack ? RELEASE_STEP : 0 });
     bot.unfinishedSince = new Date();
     await this.dao.saveBot(bot);
     if (
+      !heldBack &&
       bot.appId !== null &&
       bot.installed &&
       !(await this.regain(bot, key, signal))
@@ -710,10 +743,17 @@ export class SlackCompanyService
       await this.dao.saveBot(bot);
     }
     signal.throwIfAborted();
-    this.tell(attempt, { step: INSTALL_STEP });
-    const tokens = await this.install(bot, bot.appId, key);
+    let tokens =
+      heldBack && this.unused?.botId === bot.id ? this.unused.tokens : null;
     if (tokens === null) {
-      return;
+      if (!heldBack) {
+        this.tell(attempt, { step: INSTALL_STEP });
+      }
+      tokens = await this.install(bot, bot.appId, key);
+      if (tokens === null) {
+        return;
+      }
+      this.unused = { botId: bot.id, tokens };
     }
     attempt.installed = true;
     Object.assign(bot, {
@@ -721,14 +761,12 @@ export class SlackCompanyService
       asked: false,
       installUrl: null,
       accessEnded: false,
+      awaitsRelease: true,
     });
     await this.dao.saveBot(bot);
-    this.tell(attempt, { step: 2 });
-    await this.free(bot, key).catch((error: unknown) => {
-      this.logger.warn(
-        `the Slack company app still controls the bot: ${wordsOf(error)}`,
-      );
-    });
+    this.tell(attempt, { step: RELEASE_STEP });
+    await this.free(bot, key);
+    this.unused = null;
     this.tell(attempt, { step: 3 });
     // Before the bot's tokens are used, so that using them shows they outlive the key.
     await this.settle(bot, key);
@@ -877,7 +915,7 @@ export class SlackCompanyService
         throw error;
       }
     }
-    bot.controlled = false;
+    Object.assign(bot, { controlled: false, awaitsRelease: false });
     await this.dao.saveBot(bot);
   }
 
@@ -982,7 +1020,7 @@ export class SlackCompanyService
       return true;
     }
     if (bot.asked || bot.controlled) {
-      this.tendIn(bot.asked ? LOOK_AGAIN_MS : TEND_AGAIN_MS[0]!);
+      this.tendIn(bot.asked ? LOOK_AGAIN_MS : this.nextTry());
       return false;
     }
     const end = await this.giveBack(key);
@@ -1061,10 +1099,14 @@ export class SlackCompanyService
     }, ms).unref();
   }
 
+  private nextTry(): number {
+    return TEND_AGAIN_MS[Math.min(this.tries, TEND_AGAIN_MS.length - 1)]!;
+  }
+
   private async tend(): Promise<void> {
     let again: number | null = null;
     const soon = (): void => {
-      again = TEND_AGAIN_MS[Math.min(this.tries, TEND_AGAIN_MS.length - 1)]!;
+      again = this.nextTry();
     };
     await this.works
       .run(WORK, async () => {
@@ -1083,7 +1125,7 @@ export class SlackCompanyService
             const came = await this.letGo(bot);
             if (came === 'admin') {
               again ??= LOOK_AGAIN_MS;
-            } else if (came === 'user') {
+            } else if (came === 'again') {
               soon();
             } else {
               this.events.publish();
@@ -1110,23 +1152,28 @@ export class SlackCompanyService
     }
   }
 
-  /** End what the key of one bot is kept for, and then the key, unless an admin or the user is still waited for; an error where it has to be tried again. */
+  /** End what the key of one bot is kept for, and then the key, unless an admin or the user is still waited for; `again` or an error where it has to be tried again. */
   private async letGo(
     bot: SlackCompanyBot,
-  ): Promise<'admin' | 'user' | 'done'> {
+  ): Promise<'admin' | 'again' | 'done'> {
     if (bot.keySince === null) {
       return 'done';
     }
     const old = keptTooLong(bot);
     const status = await this.connection.status();
     const elsewhere =
-      !bot.installed && status.state !== 'none' && !connectedOf([bot], status);
+      (!bot.installed || bot.awaitsRelease) &&
+      status.state !== 'none' &&
+      !connectedOf([bot], status);
     if (!old && !elsewhere) {
       if (bot.asked) {
         return 'admin';
       }
       if (!bot.installed && isFresh(bot.unfinishedSince)) {
-        return 'user';
+        return 'again';
+      }
+      if (isHeldBack(bot)) {
+        return this.goOnWith(bot);
       }
     }
     giveUp(bot);
@@ -1156,7 +1203,26 @@ export class SlackCompanyService
       throw new Error(NOT_TAKEN_BACK);
     }
     await this.doneWithKey(bot, end);
+    if (connectedOf([bot], status)) {
+      this.connection.reopen();
+    }
     return 'done';
+  }
+
+  /** By itself, what a press on Try now does; it only waits for the user once Slack needs their Allow. */
+  private async goOnWith(bot: SlackCompanyBot): Promise<'again' | 'done'> {
+    if (this.attempt?.phase === 'allow' || this.attempt?.phase === 'working') {
+      return 'again';
+    }
+    const key = await this.heldKey(bot);
+    if (key === null) {
+      return 'done';
+    }
+    const attempt = newAttempt('join', bot, bot);
+    this.attempt = attempt;
+    this.events.publish();
+    await this.through(attempt, this.carryOut(attempt, key, null));
+    return isHeldBack(bot) && bot.keySince !== null ? 'again' : 'done';
   }
 
   private async bots(): Promise<SlackCompanyBot[]> {
@@ -1171,12 +1237,13 @@ export class SlackCompanyService
     }
   }
 
-  /** A bot that waits for an admin goes on waiting, whatever came of asking for it. */
+  /** A bot that waits goes on waiting, whatever came of asking for it. */
   private fail(attempt: Attempt, problem: string): void {
     if (
       this.attempt === attempt &&
       attempt.purpose === 'join' &&
-      attempt.bot?.asked === true
+      attempt.bot !== null &&
+      (attempt.bot.asked || isHeldBack(attempt.bot))
     ) {
       this.waitNews = problem;
       this.end(attempt);
@@ -1211,7 +1278,40 @@ function isNamed(
 
 /** Nobody waits for the bot any more. */
 function giveUp(bot: SlackCompanyBot): void {
-  Object.assign(bot, { asked: false, installUrl: null, unfinishedSince: null });
+  Object.assign(bot, {
+    asked: false,
+    installUrl: null,
+    unfinishedSince: null,
+    awaitsRelease: false,
+  });
+}
+
+/** Everything about the bot is done but the one thing it is not connected without. */
+function isHeldBack({
+  awaitsRelease,
+  controlled,
+  asked,
+}: SlackCompanyBot): boolean {
+  return awaitsRelease && controlled && !asked;
+}
+
+function newAttempt(
+  purpose: Attempt['purpose'],
+  bot: SlackCompanyBot | null,
+  { clientId, name }: { clientId: string; name: string },
+): Attempt {
+  return {
+    purpose,
+    phase: 'working',
+    clientId,
+    name,
+    bot,
+    installed: false,
+    step: null,
+    problem: null,
+    stop: new AbortController(),
+    signIn: null,
+  };
 }
 
 function keptTooLong({ keySince }: SlackCompanyBot): boolean {
@@ -1237,7 +1337,9 @@ function controlOf(bot: SlackCompanyBot): SlackCompanyControl {
 function undoneOf(bot: SlackCompanyBot | null): number[] {
   return bot === null
     ? []
-    : [...(bot.controlled ? [2] : []), ...(bot.keySince === null ? [] : [3])];
+    : bot.keySince === null
+      ? []
+      : [3];
 }
 
 function labelOf({ botName, name }: SlackCompanyBot): string {

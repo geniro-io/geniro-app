@@ -9,6 +9,7 @@ import { BadRequestException, ConflictException } from '@packages/common';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import type { SlackSetup, SlackSetupPhase, SlackTokens } from '../slack.types';
+import { appIdOf } from '../utils/slack-app';
 import { APP_REFUSALS } from '../utils/slack-refusals';
 import {
   SlackCliError,
@@ -414,7 +415,7 @@ function newAttempt(phase: SlackSetupPhase): Attempt {
 }
 
 function pageOfApp({ tokens }: MadeApp): string | null {
-  return pageOf(tokens.appToken.split('-')[2]);
+  return pageOf(appIdOf(tokens.appToken));
 }
 
 function pageOf(appId: string | null | undefined): string | null {

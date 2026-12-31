@@ -84,10 +84,10 @@ export const SlackCompanyTaskSchema = z
       .enum(['join', 'delete', 'release'])
       .meta({ id: 'SlackCompanyPurpose' }),
     phase: z
-      .enum(['allow', 'working', 'approval', 'failed'])
+      .enum(['allow', 'working', 'approval', 'control', 'failed'])
       .meta({ id: 'SlackCompanyPhase' })
       .describe(
-        '`allow` waits for the press in the browser, `approval` for an admin of the workspace',
+        '`allow` waits for the press in the browser, `approval` for an admin of the workspace, `control` for Slack to confirm that the company app let go of the bot, which is not connected before that',
       ),
     botId: z.string().nullable(),
     clientId: z.string(),
@@ -143,6 +143,7 @@ export const SlackCompanySchema = z
             id: z.string(),
             clientId: z.string(),
             name: z.string(),
+            control: SlackCompanyControlSchema,
             accessEnded: z
               .boolean()
               .describe('Slack ended its tokens, so it may be gone already'),

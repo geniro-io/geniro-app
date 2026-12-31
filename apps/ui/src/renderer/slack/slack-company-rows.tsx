@@ -146,7 +146,7 @@ export function LeftBotRows({
   onStatus: (status: SlackStatusDto) => void;
 }): React.JSX.Element[] {
   const { left, owed, task } = status.company;
-  const bots = left.map(({ id, name, accessEnded }) => (
+  const bots = left.map(({ id, name, accessEnded, control }) => (
     <PressRow
       key={id}
       api={api}
@@ -158,9 +158,13 @@ export function LeftBotRows({
       }
       label={`${name} ${accessEnded ? 'may still be' : 'is still'} in Slack`}
       description={
-        accessEnded
-          ? 'Slack ended its access. Delete it, or it may stay in the list of apps.'
-          : 'Geniro no longer uses it. Delete it, or it stays in the list of apps.'
+        control === SlackCompanyControl.Held
+          ? 'Geniro no longer uses it. Your company’s app still controls it, and Geniro tries again by itself to end that. Deleting the bot ends it too.'
+          : control === SlackCompanyControl.Stuck
+            ? 'Geniro no longer uses it, and your company’s app still controls it. Delete the bot to end that.'
+            : accessEnded
+              ? 'Slack ended its access. Delete it, or it may stay in the list of apps.'
+              : 'Geniro no longer uses it. Delete it, or it stays in the list of apps.'
       }
       allow="Press Allow in Slack, and Geniro deletes it."
       action="Delete it"
@@ -180,7 +184,18 @@ export function LeftBotRows({
   ];
 }
 
-const SPY = 'Whoever runs that app could read your chats with the bot.';
+/** Why a bot the company's app controls is not connected, and what comes next. */
+export function heldBackWords(next: string): string {
+  return `The bot is not connected before that ends: whoever runs that app could read your chats with it. ${sentence(next)}`;
+}
+
+/** Whether the company's app may still control the bot, so that nothing connects it. */
+export function isHeldBack({ control }: SlackCompanyBot): boolean {
+  return (
+    control === SlackCompanyControl.Held ||
+    control === SlackCompanyControl.Stuck
+  );
+}
 
 /** What is still to be undone of a bot the company's app made. */
 export function ControlRow({
@@ -198,6 +213,9 @@ export function ControlRow({
   onStatus: (status: SlackStatusDto) => void;
 }): React.JSX.Element | null {
   const { task } = status.company;
+  const its =
+    task?.purpose === SlackCompanyPurpose.Release ||
+    (task?.purpose === SlackCompanyPurpose.Join && task.botId === bot.id);
   if (bot.control === SlackCompanyControl.Given) {
     return null;
   }
@@ -206,7 +224,7 @@ export function ControlRow({
     <PressRow
       api={api}
       onStatus={onStatus}
-      task={task?.purpose === SlackCompanyPurpose.Release ? task : null}
+      task={its ? task : null}
       label={
         returning
           ? 'Slack has not taken your permissions back yet'
@@ -215,9 +233,13 @@ export function ControlRow({
       description={
         returning
           ? `Geniro uses them no more and tries again by itself. You can also end them ${END_BY_HAND}`
-          : bot.control === SlackCompanyControl.Stuck
-            ? `${SPY} Press Allow in Slack once more to end it.`
-            : `${SPY} Slack did not end it yet, and Geniro tries again by itself.`
+          : heldBackWords(
+              task?.phase === SlackCompanyPhase.Control && task.problem !== null
+                ? task.problem
+                : bot.control === SlackCompanyControl.Stuck
+                  ? 'Press Allow in Slack once more to end it'
+                  : 'Geniro tries again by itself',
+            )
       }
       allow="Press Allow in Slack, and Geniro ends it."
       action="Try now"

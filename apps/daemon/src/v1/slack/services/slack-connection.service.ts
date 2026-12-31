@@ -15,6 +15,7 @@ import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import { TriggerPorts } from '../../triggers/services/trigger-ports.registry';
 import { TriggerSendersService } from '../../triggers/services/trigger-senders.service';
 import type { TriggerSender } from '../../triggers/triggers.types';
+import { SlackCompanyDao } from '../dao/slack-company.dao';
 import { SlackConnectionDao } from '../dao/slack-connection.dao';
 import { SlackConnection } from '../entity/slack-connection.entity';
 import type {
@@ -26,6 +27,7 @@ import type {
   SlackTokens,
 } from '../slack.types';
 import {
+  appIdOf,
   CREATE_SLACK_APP_URL,
   SCOPE_WORDS,
   SLACK_BOT_SCOPES,
@@ -77,6 +79,7 @@ export class SlackConnectionService
 
   constructor(
     private readonly dao: SlackConnectionDao,
+    private readonly companies: SlackCompanyDao,
     private readonly secrets: SlackSecretsService,
     private readonly api: SlackApiClient,
     private readonly profiles: ProfileIdentityService,
@@ -106,6 +109,14 @@ export class SlackConnectionService
           )
           .unref();
       });
+  }
+
+  /** What kept the connection from being opened is over: try again now. */
+  reopen(): void {
+    if (this.live === null) {
+      clearTimeout(this.resuming);
+      this.resumeUntilDone(0);
+    }
   }
 
   onModuleDestroy(): void {
@@ -162,7 +173,9 @@ export class SlackConnectionService
     checkShape(tokens);
     registerTokens(tokens);
     await this.changes.run(SOURCE, async () => {
+      await this.refuseControlled(tokens);
       const app = await this.checked(tokens);
+      await this.refuseControlled(tokens, app);
       const credentials = { ...tokens, app };
       const standing = await this.own();
       if (standing === null) {
@@ -197,6 +210,27 @@ export class SlackConnectionService
       }
     });
     return this.status();
+  }
+
+  /** Whoever runs a company's app could read what is said to a bot it controls, so such a bot is never connected. */
+  private async refuseControlled(
+    { appToken }: SlackTokens,
+    app?: SlackApp,
+  ): Promise<void> {
+    const bots = await this.companies.botsOf(await this.profiles.ownId());
+    if (
+      bots.some(
+        ({ controlled, appId, botUserId }) =>
+          controlled &&
+          (appId === appIdOf(appToken) ||
+            (app !== undefined && botUserId === app.botUserId)),
+      )
+    ) {
+      throw new ConflictException(
+        'SLACK_STILL_CONTROLLED',
+        'Your company’s app still controls this bot, so it cannot be connected yet',
+      );
+    }
   }
 
   private async connectFirst(credentials: SlackCredentials): Promise<void> {
@@ -326,6 +360,7 @@ export class SlackConnectionService
       this.tell('failed', 'the Slack tokens are no longer in the Keychain');
       return;
     }
+    await this.refuseControlled(credentials, credentials.app);
     await this.adopt(row, credentials);
   }
 

@@ -30288,6 +30288,7 @@ export const SlackCompanyPhase = {
     Allow: 'allow',
     Working: 'working',
     Approval: 'approval',
+    Control: 'control',
     Failed: 'failed'
 } as const;
 export type SlackCompanyPhase = typeof SlackCompanyPhase[keyof typeof SlackCompanyPhase];
@@ -30317,7 +30318,7 @@ export interface SlackCompanyTask {
      */
     purpose: SlackCompanyPurpose;
     /**
-     * `allow` waits for the press in the browser, `approval` for an admin of the workspace
+     * `allow` waits for the press in the browser, `approval` for an admin of the workspace, `control` for Slack to confirm that the company app let go of the bot, which is not connected before that
      * @type {SlackCompanyPhase}
      * @memberof SlackCompanyTask
      */
@@ -30398,12 +30399,20 @@ export interface SlackLeftBot {
      */
     name: string;
     /**
+     * 
+     * @type {SlackCompanyControl}
+     * @memberof SlackLeftBot
+     */
+    control: SlackCompanyControl;
+    /**
      * Slack ended its tokens, so it may be gone already
      * @type {boolean}
      * @memberof SlackLeftBot
      */
     accessEnded: boolean;
 }
+
+
 /**
  * 
  * @export

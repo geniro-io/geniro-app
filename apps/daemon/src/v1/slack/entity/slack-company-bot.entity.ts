@@ -69,6 +69,10 @@ export class SlackCompanyBot extends TimestampsEntity {
   @Property({ type: 'boolean' })
   controlled = false;
 
+  /** Slack installed it, and it is connected only once the company app let go of it. */
+  @Property({ type: 'boolean' })
+  awaitsRelease = false;
+
   /** Since when the Keychain holds a key of the company app for it; null while it holds none. */
   @Property({ type: DateTimeType, nullable: true })
   keySince: Date | null = null;

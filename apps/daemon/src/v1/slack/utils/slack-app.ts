@@ -61,6 +61,11 @@ export function slackAppManifestNamed(name: string): object {
   };
 }
 
+/** The app a pair of tokens belongs to, as its app token names it. */
+export function appIdOf(appToken: string): string | undefined {
+  return appToken.split('-')[2];
+}
+
 /** What the app cannot do without each permission, in the words after "The app may not". */
 export const SCOPE_WORDS: Record<(typeof SLACK_BOT_SCOPES)[number], string> = {
   'app_mentions:read': 'see its mentions',

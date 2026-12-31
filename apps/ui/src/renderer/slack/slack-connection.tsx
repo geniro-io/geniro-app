@@ -30,6 +30,7 @@ import {
 } from './slack-colleagues';
 import {
   ControlRow,
+  isHeldBack,
   LeftBotRows,
   type SlackCompanyRowsApi,
 } from './slack-company-rows';
@@ -115,8 +116,12 @@ export function SlackConnection({
   const { bot } = status.company;
   const failed = status.state === SlackState.Failed;
   const join = joinOf(status);
+  const heldBack = bot !== null && isHeldBack(bot);
   const joining =
-    failed && join !== null && join.phase !== SlackCompanyPhase.Failed;
+    failed &&
+    !heldBack &&
+    join !== null &&
+    join.phase !== SlackCompanyPhase.Failed;
   if (joining && !again) {
     setAgain(true);
   }
@@ -219,7 +224,7 @@ export function SlackConnection({
         </ConfirmActionButton>
       }>
       <SettingsPanel>
-        {bot === null || failed ? null : (
+        {bot === null ? null : (
           <ControlRow
             api={api}
             status={status}
@@ -230,15 +235,17 @@ export function SlackConnection({
         )}
         <SettingsPanelRow
           label={status.workspace?.name ?? 'Slack'}
-          error={problem ?? undefined}
+          error={heldBack ? undefined : (problem ?? undefined)}
           description={
-            status.state === SlackState.Offline
-              ? `${sentence(status.problem ?? 'Slack cannot be reached')} Geniro keeps trying.`
-              : status.state === SlackState.Connected
-                ? bot === null
-                  ? `Write to ${botOf(status)} or mention it`
-                  : `Write to ${botOf(status)} or mention it. ${madeBy(bot)}`
-                : 'Geniro is connecting to Slack.'
+            heldBack
+              ? `Geniro connects ${botOf(status)} once your company’s app lets go of it.`
+              : status.state === SlackState.Offline
+                ? `${sentence(status.problem ?? 'Slack cannot be reached')} Geniro keeps trying.`
+                : status.state === SlackState.Connected
+                  ? bot === null
+                    ? `Write to ${botOf(status)} or mention it`
+                    : `Write to ${botOf(status)} or mention it. ${madeBy(bot)}`
+                  : 'Geniro is connecting to Slack.'
           }>
           {bot === null ? (
             <Button
@@ -248,7 +255,7 @@ export function SlackConnection({
               onClick={() => setReplacing(true)}>
               New tokens
             </Button>
-          ) : failed ? (
+          ) : failed && !heldBack ? (
             <Button
               ref={opener}
               type="button"

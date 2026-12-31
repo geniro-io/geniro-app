@@ -76,13 +76,17 @@ async function settle(): Promise<void> {
   }
 }
 
-async function mount(): Promise<void> {
+async function mount(): Promise<(next: DaemonClient) => Promise<void>> {
   const { root } = openRoot();
-  const apis = { slack, triggers } as unknown as DaemonApis;
-  act(() => {
-    root.render(<IntegrationsSettings apis={apis} client={client} />);
-  });
-  await settle();
+  const show = async (from: DaemonClient): Promise<void> => {
+    const apis = { slack, triggers } as unknown as DaemonApis;
+    act(() => {
+      root.render(<IntegrationsSettings apis={apis} client={from} />);
+    });
+    await settle();
+  };
+  await show(client);
+  return show;
 }
 
 const shown = (): string => document.body.textContent ?? '';
@@ -394,6 +398,15 @@ describe('Settings → Integrations', () => {
     expect(shown()).not.toContain('Disconnect');
     await press('Back');
     expect(shown()).toContain('Disconnect');
+  });
+
+  it('shows how Slack stands for a daemon started anew', async () => {
+    slack.slackStatus.mockResolvedValue(CONNECTED);
+    const show = await mount();
+    expect(shown()).toContain('Disconnect');
+    slack.slackStatus.mockResolvedValue(NOT_SET_UP);
+    await show({ ...client } as DaemonClient);
+    expect(shown()).not.toContain('Disconnect');
   });
 
   it('puts the keyboard on Try now when Back leaves a Connect again that waits for the company’s app', async () => {

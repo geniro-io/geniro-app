@@ -263,12 +263,15 @@ export function WorkRow({
   notice,
   fold,
   oneLine = false,
+  topped = false,
   children,
   className,
   ...props
 }: {
   /** One line at every width: nothing wraps under the title on a phone. */
   oneLine?: boolean;
+  /** The leading face stands on the title's line however many lines follow it. */
+  topped?: boolean;
   leading?: React.ReactNode;
   title: React.ReactNode;
   /** One muted line under the title. */
@@ -300,10 +303,20 @@ export function WorkRow({
   const content = (
     <>
       {fold === undefined ? null : (
-        <FoldChevron open={open} className="-mr-[4px] size-[14px] text-hint" />
+        <FoldChevron
+          open={open}
+          className={cn(
+            '-mr-[4px] size-[14px] text-hint',
+            topped && 'mt-[3px] self-start',
+          )}
+        />
       )}
       {leading === undefined || leading === null ? null : (
-        <span className="flex shrink-0 items-center gap-[4px] text-hint">
+        <span
+          className={cn(
+            'flex shrink-0 items-center gap-[4px] text-hint',
+            topped && 'h-[1lh] self-start',
+          )}>
           {leading}
         </span>
       )}

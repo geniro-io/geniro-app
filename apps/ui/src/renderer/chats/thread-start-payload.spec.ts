@@ -32,6 +32,8 @@ const ARGS = {
 describe('readThreadStart', () => {
   it('reads the call alone while its result is out', () => {
     expect(readThreadStart(pair(ARGS, null))).toEqual({
+      savedAgent: null,
+      groupId: null,
       title: 'CI-1233: Case page slow',
       project: 'ManifestOS',
       brief: 'Find why',

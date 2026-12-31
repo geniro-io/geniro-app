@@ -88,6 +88,11 @@ export interface HostedThread {
   }) => readonly SystemChatAction[];
   /** What an empty conversation says it is for. */
   emptyText: string;
+  /**
+   * Drawn last in the conversation until the user has written in it, in place
+   * of `emptyText`; `put` writes a request into the message box, unsent.
+   */
+  firstScreen?: ((put: (request: string) => void) => React.ReactNode) | null;
   composerLabel: string;
   composerPlaceholder: string;
   /** Called as a turn's ending arrives, before a queued message goes out behind it. */

@@ -23,14 +23,17 @@ export interface ThreadStart {
   project: string | null;
   brief: string | null;
   agent: string | null;
+  savedAgent: string | null;
   team: string | null;
   /** The board card the call filed, once its result names one. */
   taskId: string | null;
   /** The start of a thread filed with no card, once its result names one. */
   startId: string | null;
+  /** The group its turn started, whose rows draw it; null on a call answered before groups. */
+  groupId: string | null;
   identifier: string | null;
   /** How the daemon answered the call; null while it has not. */
-  answer: 'card_shown' | 'starting' | 'refused' | null;
+  answer: 'asked' | 'card_shown' | 'starting' | 'refused' | null;
   /** Why it was refused, or the error text of a call that failed. */
   reason: string | null;
 }
@@ -63,12 +66,14 @@ export function readThreadStart(pair: ToolPair): ThreadStart {
     project: stringField(args, 'project'),
     brief: stringField(args, 'brief'),
     agent: stringField(args, 'agent'),
+    savedAgent: stringField(args, 'saved_agent'),
     team: stringField(args, 'team'),
   };
   const pending = {
     ...base,
     taskId: null,
     startId: null,
+    groupId: null,
     identifier: null,
     answer: null,
     reason: null,
@@ -83,13 +88,14 @@ export function readThreadStart(pair: ToolPair): ThreadStart {
   const taskId = stringField(filed, 'taskId');
   const startId = stringField(filed, 'startId');
   if (
-    (status === 'card_shown' || status === 'starting') &&
+    (status === 'asked' || status === 'card_shown' || status === 'starting') &&
     (taskId !== null || startId !== null)
   ) {
     return {
       ...base,
       taskId,
       startId,
+      groupId: stringField(filed, 'groupId'),
       identifier: stringField(filed, 'identifier'),
       answer: status,
       reason: null,

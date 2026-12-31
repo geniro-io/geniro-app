@@ -11,7 +11,6 @@ import { useMinuteNow } from '../chats/use-minute-clock';
 import { SourceMark } from '../components/source-mark';
 import { ThreadCardMoreMenu } from '../components/thread-card-actions';
 import { TranscriptCard } from '../components/transcript-card';
-import { Button } from '../components/ui/button';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -27,9 +26,8 @@ import {
   outcomeOutdatedOf,
 } from './board-attention';
 import { stillWorkingOf } from './card-view';
-import { decisionWordOf } from './inbox-words';
+import { ManagerChatButton, useManagerChatEnd } from './manager-chat-end';
 import { stillLineOf } from './still-working';
-import { useChatCardActions } from './use-chat-card-actions';
 
 /** A chat that waits on the user, as the Manager's message lists it. */
 export interface ManagerChat {
@@ -71,16 +69,14 @@ function ManagerChatRow({
   const phone = useNarrowViewport();
   const report = useContext(ThreadReportsContext)?.get(runId);
   const lineId = useId();
-  const { identity, goTo, actions, replyParts, pressOf } = useChatCardActions({
+  const { identity, replyParts, word, press, more } = useManagerChatEnd({
     kind,
     card,
-    onRetry: board.retry,
-    suggests: false,
+    board,
   });
   const { title } = identity;
   const { icon: Glyph } = ATTENTION_GROUP_LOOK[ATTENTION_GROUP_OF[kind]];
   const line = lineOf(chat, report);
-  const word = kind === 'decision' ? decisionWordOf(card) : 'Open';
   const at =
     kind === 'decision' ? decisionAt(card) : (card.run.lastActivityAt ?? null);
   const time =
@@ -91,15 +87,6 @@ function ManagerChatRow({
         {formatRelativeTime(at, now)}
       </time>
     );
-  // A chat that only finished has nothing to settle, so its card is not what opens.
-  const press =
-    kind === 'finished' || board.openCard === undefined
-      ? goTo
-      : (): void => board.openCard?.(runId);
-  const more = [actions.primary, ...actions.row, ...actions.more]
-    .filter((action) => action !== null)
-    .map(pressOf)
-    .filter((action) => action !== null);
   const text = (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="flex min-w-0 items-baseline gap-[8px]">
@@ -154,16 +141,7 @@ function ManagerChatRow({
           </>
         )}
         {phone || press === null ? null : (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            data-slot="manager-chat-open"
-            aria-label={`${word}: ${title}`}
-            onClick={press}
-            className="min-w-[72px]">
-            {word}
-          </Button>
+          <ManagerChatButton word={word} title={title} onPress={press} />
         )}
         {more.length === 0 ? null : (
           <ThreadCardMoreMenu

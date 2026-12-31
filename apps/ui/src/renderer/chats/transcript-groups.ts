@@ -3841,7 +3841,7 @@ export function groupTranscript(
   const heldBackCalls = heldBackCallsOf(items);
   // A `team_note` or `record_outcome` call is hidden because its row tells the
   // story — but a REFUSED one writes no row, so its call and the refusal stay
-  // on screen.
+  // on screen, as a start's do.
   const refusedCallIds = new Set<string>();
   for (const item of items) {
     const id = payloadString(item.payload, 'id');
@@ -3970,7 +3970,8 @@ export function groupTranscript(
       const callId = payloadString(item.payload, 'id');
       const tool = geniroToolOf(name, item.runId);
       const pairCard = tool === null ? undefined : PAIR_CARD_OF.get(tool);
-      if (pairCard !== undefined) {
+      const refused = callId !== null && refusedCallIds.has(callId);
+      if (pairCard !== undefined && !(tool === START_THREAD && refused)) {
         // The card is drawn from this pair, so the result must find it: the
         // call is hidden from the tool group, never from the pairing.
         const pair: ToolPair = { call: item, result: null };
@@ -4001,9 +4002,9 @@ export function groupTranscript(
         continue;
       }
       const refusedNote =
-        callId !== null &&
-        refusedCallIds.has(callId) &&
+        refused &&
         (tool === 'team_note' ||
+          tool === START_THREAD ||
           tool === 'record_outcome' ||
           tool === 'milestone' ||
           tool === 'notify_user' ||

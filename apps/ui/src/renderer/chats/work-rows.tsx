@@ -33,6 +33,7 @@ import {
   type WorkRowFold,
   WorkRows,
 } from './block-shell';
+import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
 import { ClaimedFinishesContext } from './claimed-finishes';
 import { SHOW_MORE_TOGGLE_CLASS, ShowMoreLabel } from './clamped-markdown';
@@ -275,7 +276,8 @@ function WorkRowView({
   const decides = reading.attention === 'decision';
   const archived = reading.state === 'archived';
   const line =
-    reading.line === null || (folded.open && report !== null) ? null : (
+    reading.line === null ||
+    (folded.open && plainPreview(report ?? '') === reading.line) ? null : (
       <span
         data-slot="work-line"
         title={reading.line}

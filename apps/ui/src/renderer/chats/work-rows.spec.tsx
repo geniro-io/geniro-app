@@ -137,6 +137,12 @@ describe('StartedWorks', () => {
     const toggles = el.querySelectorAll<HTMLButtonElement>(
       '[data-slot="work-row-toggle"]',
     );
+    act(() => toggles[0]!.click());
+    expect(
+      el.querySelector('[data-run="run-1"] [data-slot="work-line"]')
+        ?.textContent,
+    ).toBe('Pick a way');
+    act(() => toggles[0]!.click());
     act(() => toggles[1]!.click());
     expect(
       el.querySelector('[data-slot="work-report"]')?.textContent,

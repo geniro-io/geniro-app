@@ -111,7 +111,7 @@ describe('the settings a card puts on a chat of the machine', () => {
       { machineOf: () => 'dev' } as never,
       { catchUpSoon: vi.fn() } as never,
       { runWiresOf: async () => [] } as never,
-      {} as never,
+      { resume: async () => undefined } as never,
       { use: (given: typeof there) => (there = given) } as never,
       {} as never,
       { before: async () => () => undefined, after: vi.fn(), cardSet } as never,

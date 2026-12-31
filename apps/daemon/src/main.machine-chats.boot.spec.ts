@@ -451,7 +451,11 @@ describe('a chat of this Mac on the user’s server', () => {
       },
     );
     expect(answered.status, JSON.stringify(answered.body)).toBe(204);
-    expect(gateway.seen.at(-1)).toMatchObject({ path, via: 'remote' });
+    expect(gateway.seen).toContainEqual({
+      method: 'POST',
+      path,
+      via: 'remote',
+    });
     await settled(runId);
     await same(runId);
     expect(JSON.stringify(itemsOf('mac', runId))).toContain('Ran it');

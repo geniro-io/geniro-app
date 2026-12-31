@@ -58,8 +58,6 @@ export interface PaneSetting {
   machine: string;
   /** Why nothing can be pressed: the machine does not answer. Null while it does. */
   silence: string | null;
-  /** The command that brings it back, when one does. */
-  silenceFix: string | null;
   /** A paired phone reads: no press of a sign-in. */
   remote: boolean;
   presses: SignInPress;
@@ -97,7 +95,7 @@ const BOX = {
 } as const;
 
 /** The one place of a state: what stands now, and what to do about it. */
-function Box({
+export function Box({
   look,
   sign,
   title,
@@ -176,7 +174,7 @@ const TRY_ON_THE_MAC = 'Try again on your Mac. Other agents work without it.';
 /** How the sign-in stands, in the box under the heading. */
 function Standing({
   row,
-  setting: { machine, silence, silenceFix, remote, presses, hostCode },
+  setting: { machine, remote, presses, hostCode },
   reopened,
 }: {
   row: SignInRow;
@@ -186,14 +184,6 @@ function Standing({
 }): React.JSX.Element {
   const { title: name, note, fix, page, asksCode, signIn } = row;
   const { agent, standing, problem, everyServer, from, until } = signIn;
-  if (silence !== null && !isIn(row)) {
-    return (
-      <>
-        <Box look="warn" title={silence} />
-        {silenceFix === null ? null : <CopyCommand command={silenceFix} />}
-      </>
-    );
-  }
   if (standing === 'opening' || standing === 'giving') {
     return (
       <Box

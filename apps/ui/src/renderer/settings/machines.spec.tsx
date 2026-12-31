@@ -566,12 +566,21 @@ describe('Settings → Machines', () => {
     ];
     await show();
     await choose('Setup and sign-ins');
-    await pickAgent('codex');
     const setupWindow = document.querySelector('[data-slot="machine-setup"]')!;
-    expect(setupWindow.textContent).toContain('sudo systemctl start geniro');
-    expect(setupWindow.textContent).toContain(
-      'Home server does not answer now.',
-    );
+    const saysHow = (): void => {
+      expect(
+        setupWindow.textContent.split('Geniro is not running on this machine.'),
+      ).toHaveLength(2);
+      expect(setupWindow.textContent).toContain('sudo systemctl start geniro');
+      expect(setupWindow.textContent).toContain(
+        'Home server does not answer now.',
+      );
+    };
+    saysHow();
+    for (const agent of ['claude', 'codex']) {
+      await pickAgent(agent);
+      saysHow();
+    }
     expect(setupWindow.textContent).not.toContain('Ready for chats');
     expect(button('Start a chat here')).toBeUndefined();
   });

@@ -23,6 +23,7 @@ import { OwnSteps } from './machine-setup/own-steps';
 import { SignInMark, useEarnedNow } from './machine-setup/sign-in-mark';
 import {
   AnyAgent,
+  Box,
   PaneHeading,
   type PaneSetting,
   SignInPane,
@@ -152,7 +153,6 @@ export function SetupWindow({
   const setting: PaneSetting = {
     machine: machine.name,
     silence,
-    silenceFix: machine.fix,
     remote,
     presses: {
       press,
@@ -168,6 +168,17 @@ export function SetupWindow({
   const cueOf = (film: string): string | null =>
     played.current.has(film) ? null : film;
 
+  /** Said once, whatever is picked: it holds every sign-in and step. */
+  const silent = (className?: string): React.JSX.Element | null =>
+    silence === null ? null : (
+      <div
+        role="status"
+        data-slot="setup-silence"
+        className={cn('flex shrink-0 flex-col gap-[8px]', className)}>
+        <Box look="warn" title={silence} />
+        {machine.fix === null ? null : <CopyCommand command={machine.fix} />}
+      </div>
+    );
   const refusal =
     error === null ? null : <ErrorText className="m-0">{error}</ErrorText>;
   const pane = (actionsClassName?: string): React.JSX.Element =>
@@ -260,14 +271,7 @@ export function SetupWindow({
                   In any order. Leave out the ones you do not use.
                 </PaneHeading>
               )}
-              {silence === null ? null : (
-                <p className="m-0 text-[14px] leading-[20px] wrap-anywhere text-attention">
-                  {silence}
-                </p>
-              )}
-              {silence === null || machine.fix === null ? null : (
-                <CopyCommand command={machine.fix} />
-              )}
+              {silent()}
               <ul className="m-0 list-none divide-y divide-border p-0">
                 {signIns.length === 0 ? <Unread page /> : null}
                 {[...agents, ...hosts].map(rowOf)}
@@ -291,6 +295,7 @@ export function SetupWindow({
             <div
               data-slot="machine-setup-agent"
               className="flex h-full flex-col gap-[14px] overflow-y-auto px-[16px] pt-[14px]">
+              {silent()}
               {pane(
                 'sticky bottom-0 -mx-[16px] min-h-[60px] border-t border-border bg-background px-[16px] py-[10px] [&_button]:h-touch [&_button]:flex-1 [&_button]:text-[15px]',
               )}
@@ -335,6 +340,7 @@ export function SetupWindow({
           </div>
         </nav>
         <div className="flex min-h-0 min-w-0 flex-col">
+          {silent('px-[28px] pt-[20px]')}
           <div
             key={picked ?? ANY}
             className="flex min-h-0 flex-1 animate-fade-in flex-col gap-[12px] overflow-y-auto px-[28px] pt-[20px] pb-[14px]">

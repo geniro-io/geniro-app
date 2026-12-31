@@ -84,6 +84,23 @@ export function overlaysTypedWords(): TypedWords {
   return together([...dismissible].map((overlay) => overlay.typed()));
 }
 
+const backQuestions = new Set<() => void>();
+
+/** Registers a leave question a window raised over a platform Back, for as long as it is up. */
+export function registerBackQuestion(withdraw: () => void): () => void {
+  backQuestions.add(withdraw);
+  return () => {
+    backQuestions.delete(withdraw);
+  };
+}
+
+/** A tab press asks for every open window itself: a question a Back raised steps aside. */
+export function withdrawBackQuestions(): void {
+  for (const withdraw of [...backQuestions]) {
+    withdraw();
+  }
+}
+
 /** Closes every open overlay a tab press dismisses, each through its own close. */
 export function closeOverlays(): void {
   for (const overlay of [...dismissible]) {

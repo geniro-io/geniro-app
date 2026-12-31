@@ -30,6 +30,7 @@ import {
   useLiveValueFact,
 } from '../components/live-value';
 import { LoadingState } from '../components/load-state';
+import { holdsWords } from '../components/overlay-closers';
 import { PageAddAction } from '../components/page-add-action';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { SettingsGroup } from '../components/settings-group';
@@ -868,6 +869,8 @@ export function RunConfigEditor({
   return (
     <div
       className="flex min-h-0 flex-col gap-[10px] rounded-card bg-card p-[12px]"
+      // Done saves what was typed while the window stays open: the words leave with the editor.
+      {...holdsWords(true)}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           // Abandons this edit. Left to bubble, a dialog's own Escape would

@@ -133,6 +133,7 @@ export function PluginFileDialog({
         open={open}
         onClose={close}
         closeHeld={busy}
+        asksOnClose
         title={`Edit plugin ${name}`}
         className="max-w-[900px]">
         <div className="flex flex-col gap-3">

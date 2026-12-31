@@ -927,6 +927,40 @@ describe('RunConfigPicker — leaving a new setup', () => {
     expect(document.querySelector(NAME)).toBeNull();
   });
 
+  it.each([
+    { where: 'the window', asDialog: true },
+    { where: 'the project page', asDialog: false },
+  ])(
+    'gives an Escape to the open Agent list first, then asks, in $where',
+    ({ asDialog }) => {
+      open({ asDialog });
+      typeInto(NAME, 'Morning triage');
+      const agent = button('Who this setup starts');
+
+      click(agent);
+      expect(agent.getAttribute('aria-expanded')).toBe('true');
+      escapeInEditor();
+
+      expect(agent.getAttribute('aria-expanded')).toBe('false');
+      expect(leaveAsked()).toBe(false);
+      expect(fieldValue(NAME)).toBe('Morning triage');
+
+      escapeInEditor();
+      expect(leaveAsked()).toBe(true);
+    },
+  );
+
+  it('keeps an untouched editor when an Escape only closes the Agent list', () => {
+    open();
+    const agent = button('Who this setup starts');
+
+    click(agent);
+    escapeInEditor();
+
+    expect(agent.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector(NAME)).not.toBeNull();
+  });
+
   it('asks the same on the project page, where the editor is no window', () => {
     open({ asDialog: false });
     typeInto(NAME, 'Morning triage');

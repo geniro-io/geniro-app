@@ -223,6 +223,25 @@ describe('TeamMemoryPanel', () => {
     expect(document.querySelector('[data-slot="memory-form"]')).toBeNull();
   });
 
+  it('drops a half-written new note on Cancel without asking', async () => {
+    const { apis, memories } = fakeApis();
+    await render(apis);
+    await press(button(container, 'New note'));
+    const form = document.querySelector<HTMLElement>(
+      '[data-slot="memory-form"]',
+    )!;
+    await fill(
+      form.querySelector<HTMLTextAreaElement>('textarea')!,
+      'Two reviewers per change',
+    );
+
+    await press(button(form, 'Cancel'));
+
+    expect(document.body.textContent).not.toContain('Leave without saving?');
+    expect(document.querySelector('[data-slot="memory-form"]')).toBeNull();
+    expect(memories.createMemory).not.toHaveBeenCalled();
+  });
+
   it('asks its own question about a half-written note on the phone’s Back, and only that one', async () => {
     history.replaceState(null, '');
     const { apis } = fakeApis();

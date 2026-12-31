@@ -841,6 +841,7 @@ export function RunConfigEditor({
   onDeleteConfirm: () => void;
 }): React.JSX.Element {
   const draft = useDraftRest(draftStore);
+  const [pickingAgent, setPickingAgent] = React.useState(false);
   const promptText = React.useMemo<LiveValue<string>>(() => {
     const field = liveField(draftStore, 'prompt');
     return {
@@ -893,7 +894,7 @@ export function RunConfigEditor({
       // Done saves what was typed while the window stays open: the words leave with the editor.
       {...holdsWords(true)}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !pickingAgent) {
           // Abandons this edit. Left to bubble, a dialog's own Escape would
           // close the dialog underneath and lose the draft the same way.
           event.preventDefault();
@@ -924,6 +925,7 @@ export function RunConfigEditor({
             agentsApi={agentsApi}
             cliDetections={cliDetections}
             aria-label="Who this setup starts"
+            onOpenChange={setPickingAgent}
             onChange={(target) =>
               // Leaving a CLI drops its choices rather than keeping them
               // invisibly: their rows disappear, and a value the user can

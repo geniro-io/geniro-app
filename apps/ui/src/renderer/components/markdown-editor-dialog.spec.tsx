@@ -22,6 +22,11 @@ vi.mock('./ui/md-editor', () => ({
   ),
 }));
 
+import {
+  DIALOG_EXITS,
+  leaveAsked,
+  pressButton,
+} from '../__tests__/dialog-exits';
 import { MarkdownEditorDialog } from './markdown-editor-dialog';
 
 (
@@ -159,4 +164,46 @@ describe('MarkdownEditorDialog', () => {
     click(button('Save'));
     expect(onSave).toHaveBeenCalledWith('fits');
   });
+});
+
+describe.each(DIALOG_EXITS)(
+  'MarkdownEditorDialog — leaving through $exit',
+  ({ leave }) => {
+    it('asks before it drops what was typed, keeps it and closes on Leave', () => {
+      const onCancel = vi.fn();
+      render({ value: 'original', onCancel });
+      type(editor(), 'original, and more');
+
+      leave();
+      expect(leaveAsked()).toBe(true);
+      pressButton('Keep editing');
+      expect(onCancel).not.toHaveBeenCalled();
+      expect(editor().value).toBe('original, and more');
+
+      leave();
+      pressButton('Leave');
+      expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes at once over the text it was opened with', () => {
+      const onCancel = vi.fn();
+      render({ value: 'original', onCancel });
+
+      leave();
+
+      expect(leaveAsked()).toBe(false);
+      expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+  },
+);
+
+it('drops what was typed on Cancel without asking', () => {
+  const onCancel = vi.fn();
+  render({ value: 'original', onCancel });
+  type(editor(), 'original, and more');
+
+  click(button('Cancel'));
+
+  expect(leaveAsked()).toBe(false);
+  expect(onCancel).toHaveBeenCalledTimes(1);
 });

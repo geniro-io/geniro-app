@@ -490,9 +490,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       .filter(
         ({ task, key }) =>
           query === null ||
-          [key ?? '', task.title, task.description ?? ''].some((text) =>
-            text.toLowerCase().includes(query),
-          ),
+          [
+            key ?? '',
+            task.title,
+            task.description ?? '',
+            task.sourceRef ?? '',
+          ].some((text) => text.toLowerCase().includes(query)),
       )
       .sort(
         (a, b) =>
@@ -526,6 +529,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         priority: task.priority,
         labels: parseLabels(task.labels),
         dueDate: task.dueDate,
+        sourceRef: task.sourceRef,
         hasRun: task.runId !== null,
         waitingOn: unfinishedBlockers(
           parseBlockedBy(task.blockedBy),
@@ -596,7 +600,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       approval: parsed.data.approval ?? null,
       changesRunConfig: false,
     });
-    const created = await this.tasks.create(parsed.data);
+    const { sourceRef } = parsed.data;
+    const created =
+      sourceRef === undefined
+        ? await this.tasks.create(parsed.data)
+        : await this.tasks.createForRef({ ...parsed.data, sourceRef });
     // The folder this very call names widens nothing: only the run's own
     // folders and the project's.
     const copies =
@@ -999,6 +1007,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       ),
       dueDate: wire.dueDate,
       sourceRef: wire.sourceRef,
+      tracker: wire.tracker,
       runConfiguration: Object.fromEntries(
         TASK_RUN_CONFIG_FIELDS.map((field) => [
           field,

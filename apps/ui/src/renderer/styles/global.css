@@ -293,6 +293,21 @@
 }
 
 /*
+ * Fades what is put aside or held, all but a tracker's logo in it, whose terms
+ * forbid a faded one. Words beside a logo stand in an element of their own.
+ */
+@utility fade-but-logo-* {
+  &:not(:has([data-slot='tracker-mark'])),
+  &:has([data-slot='tracker-mark'])
+    > :not([data-slot='tracker-mark'], :has([data-slot='tracker-mark'])),
+  &
+    :has([data-slot='tracker-mark'])
+    > :not([data-slot='tracker-mark'], :has([data-slot='tracker-mark'])) {
+    opacity: calc(--value(integer) * 1%);
+  }
+}
+
+/*
  * A field's focus: the inset edge thickens to 1.5px of the secondary text. An
  * inset shadow rather than a border, so the box never changes size.
  */

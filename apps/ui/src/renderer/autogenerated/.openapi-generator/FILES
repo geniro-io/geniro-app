@@ -31,6 +31,7 @@ apis/StatsApi.ts
 apis/StorageApi.ts
 apis/SuggestedRepliesApi.ts
 apis/SystemAnalysesApi.ts
+apis/TaskTrackersApi.ts
 apis/TaskViewsApi.ts
 apis/TasksApi.ts
 apis/TeamsApi.ts

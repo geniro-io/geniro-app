@@ -475,7 +475,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
         query: {
           type: 'string',
           description:
-            'Only cards whose key, title or description contain this text (case-insensitive). Omit for any.',
+            'Only cards whose key, title, description or `sourceRef` contain this text (case-insensitive). Omit for any.',
         },
         limit: {
           type: 'integer',
@@ -490,7 +490,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
   get_task: {
     name: 'get_task',
     description:
-      'Read one card in full: key, type, title, description, column, priority, labels, due date, `blockedBy` (each card ' +
+      'Read one card in full: key, type, title, description, column, priority, labels, due date, `tracker` (the issue a linked card’s text comes from, changed only there), `blockedBy` (each card ' +
       'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not closed, so an ' +
       'armed autopilot will not start it), its own run ' +
       'configuration (a null field inherits the initiative’s, for a task of one, then the project’s, listed beside it), the agent’s report, its branch, ' +
@@ -541,7 +541,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
         },
         sourceRef: {
           type: 'string',
-          description: `The card's id in another system it was copied from (e.g. a Linear or Jira key), 1–${TASK_SOURCE_REF_MAX} characters. Optional.`,
+          description: `The key of the issue this card is for in another system (e.g. ENG-142 in Linear or Jira), 1–${TASK_SOURCE_REF_MAX} characters. A project holds one card per issue: a second is refused and the answer names the first. It links nothing: only the user links a card to its issue, with Take tasks on the board. Optional.`,
         },
       },
       required: ['project', 'type', 'title'],

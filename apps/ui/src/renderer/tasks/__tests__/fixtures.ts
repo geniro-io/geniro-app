@@ -31,6 +31,7 @@ export function aTask(over: Partial<TaskDto> = {}): TaskDto {
     blockedBy: [],
     source: TaskSource.Geniro,
     sourceRef: null,
+    tracker: null,
     folder: null,
     // The card's own run configuration — null throughout means it inherits the
     // project's, which is the ordinary state of a card nobody has configured.

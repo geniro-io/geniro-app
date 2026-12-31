@@ -42,9 +42,10 @@ import { Run } from '../../runs/entity/run.entity';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { instructionParts } from '../__tests__/fixtures';
+import { linkedToLinear } from '../__tests__/linked-card';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
-import { attachedTaskLine } from '../utils/task-prompt';
+import { attachedTaskLine, tellsOfTracker } from '../utils/task-prompt';
 import { taskWorktreesRoot } from '../utils/task-worktree';
 import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
@@ -84,6 +85,7 @@ describe('TaskLinkService (in-memory sqlite)', () => {
   /** A thread folder that is no repository. */
   let folder: string;
   let updateSettings: Mock;
+  let forTask: Mock;
   let sendMessage: Mock;
   let joinThreadMessage: Mock;
   let announceChat: Mock;
@@ -154,8 +156,9 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       all: () => new Map([['claude', { getConfig: () => ({ followUp }) }]]),
     } as unknown as AgentAdapterRegistry;
     const processes = { has: hasProcess } as unknown as ProcessRegistry;
+    forTask = vi.fn(async () => instructionParts([]));
     const labelInstructions = {
-      forTask: vi.fn(async () => instructionParts([])),
+      forTask,
     } as unknown as LabelInstructionsService;
     const broker = { install } as unknown as TaskLinkBroker;
     service = new TaskLinkService(
@@ -288,6 +291,44 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       ];
       expect(patch.taskInstructions.slice(0, expected.length)).toBe(expected);
       expect(updateSettings.mock.calls[0]?.[0]).toBe(run.id);
+    });
+
+    it('tells the thread of the tracker its card is linked to', async () => {
+      const linked = await tasks.create({
+        projectId,
+        title: 'Cart is lost',
+        tracker: linkedToLinear(),
+      });
+      const run = await chatRun();
+
+      await attachOwn(linked.id, run.id);
+
+      const [, patch] = updateSettings.mock.calls[0] as [
+        string,
+        { taskInstructions: string },
+      ];
+      expect(tellsOfTracker(patch.taskInstructions)).toBe(true);
+    });
+
+    it('gives a thread no leave to touch the issue once Unlink was pressed while its card was attached', async () => {
+      const linked = await tasks.create({
+        projectId,
+        title: 'Cart is lost',
+        tracker: linkedToLinear(),
+      });
+      const run = await chatRun();
+      forTask.mockImplementationOnce(async () => {
+        await tasks.unlinkTracker(linked.id);
+        return instructionParts([]);
+      });
+
+      await attachOwn(linked.id, run.id);
+
+      const [, patch] = updateSettings.mock.calls[0] as [
+        string,
+        { taskInstructions: string },
+      ];
+      expect(tellsOfTracker(patch.taskInstructions)).toBe(false);
     });
 
     it('takes the branch a thread folder has checked out, read from its files', async () => {

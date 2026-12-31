@@ -25,6 +25,7 @@ import {
 } from './task-row';
 import { isClosed } from './task-status';
 import { TaskTypeIcon } from './task-type-icon';
+import { TrackerChip } from './tracker-chip';
 
 /** A card of the board laid out in columns. */
 export const TaskCard = memo(function TaskCard({
@@ -67,7 +68,7 @@ export const TaskCard = memo(function TaskCard({
         'flex w-full min-w-0 cursor-pointer flex-col gap-[8px] rounded-card bg-card px-[12px] py-[10px] text-left ring-1 ring-border/60',
         CARD_BUTTON_CLASS,
         selected && 'bg-accent',
-        dragging && 'opacity-40',
+        dragging && 'fade-but-logo-40',
       )}>
       <span className="flex min-h-[20px] w-full min-w-0 items-center gap-[7px] text-[12.5px] text-hint tabular-nums">
         <TaskTypeIcon type={task.type} />
@@ -89,6 +90,13 @@ export const TaskCard = memo(function TaskCard({
       </span>
       <span className="flex w-full min-w-0 flex-wrap items-center gap-[6px] empty:hidden">
         <RowStateMark state={state} taskKey={taskKey} />
+        {!task.tracker ? null : (
+          <TrackerChip
+            tracker={task.tracker}
+            className="max-w-full"
+            statusClassName="@max-[760px]/board:hidden"
+          />
+        )}
         {project === null ? null : <ProjectPill project={project} />}
         {has('priority') ? (
           <span className={cn(PILL_CLASS, 'px-[7px]')}>

@@ -44,8 +44,11 @@ import {
  *
  * `suggestedReplyMs` is for asking a suggested reply, whose thinking answer the
  * daemon waits a minute for; under the renderer's own
- * `SUGGESTED_REPLY_TIMEOUT_MS`. No other route gets more than the ordinary
- * window.
+ * `SUGGESTED_REPLY_TIMEOUT_MS`.
+ *
+ * `trackerReadMs` is for a press that reads Linear or Jira, which the daemon
+ * gives a minute; under the renderer's own `TRACKER_ROUTE_TIMEOUT_MS`. No other
+ * route gets more than the ordinary window.
  */
 export interface DaemonResponseTimeouts {
   ordinaryMs: number;
@@ -54,6 +57,7 @@ export interface DaemonResponseTimeouts {
   pluginPressMs: number;
   systemAnalysisMs: number;
   suggestedReplyMs: number;
+  trackerReadMs: number;
 }
 
 export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
@@ -63,6 +67,7 @@ export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
   pluginPressMs: 60.5 * 60_000,
   systemAnalysisMs: 180_000,
   suggestedReplyMs: 75_000,
+  trackerReadMs: 75_000,
 };
 
 const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
@@ -72,6 +77,7 @@ const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
   [/^\/v1\/plugin-messages\/[^/]+\/items\/[^/]+\/press$/, 'pluginPressMs'],
   [/^\/v1\/system-analyses$/, 'systemAnalysisMs'],
   [/^\/v1\/chats\/[^/]+\/suggested-reply$/, 'suggestedReplyMs'],
+  [/^\/v1\/task-trackers\/(?:issues|take|refresh)$/, 'trackerReadMs'],
 ];
 
 /** The response window of one request: the ordinary one, or its route's own. */

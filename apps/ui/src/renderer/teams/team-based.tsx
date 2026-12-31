@@ -10,6 +10,7 @@ import { Field } from '../components/field';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FieldError } from '../components/ui/input';
@@ -161,7 +162,11 @@ export function SetUpForProjectDialog({
   const ready = place !== null && !unnamed && !clashes;
 
   return (
-    <Dialog open={open} onClose={onClose} title={`Set up ${baseName}`}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      holdsText={() => isTypedText(name.get(), suggested)}
+      title={`Set up ${baseName}`}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {

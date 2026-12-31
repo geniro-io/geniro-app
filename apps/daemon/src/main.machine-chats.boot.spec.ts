@@ -3665,6 +3665,8 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(again.body.runId, JSON.stringify(again.body)).toBe(runId);
     expect(await row(server, runId)).toMatchObject({ approval: 'auto' });
     expect(unasked()).toEqual([SINGLE_AGENT_NODE]);
+    // The copy still ends with the turn before for a moment.
+    await same(runId);
     await settled(runId);
 
     await ask(mac, 'PATCH', `/v1/tasks/${card}`, { approval: 'ask' });

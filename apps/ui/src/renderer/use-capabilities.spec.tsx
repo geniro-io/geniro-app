@@ -487,6 +487,44 @@ describe('useCapabilitiesAt', () => {
   it('is what this Mac says while that server does not answer', async () => {
     await expect(onServer('no-answer')).resolves.toBe('pass');
   });
+
+  it('is what this Mac says, never the last server’s, while the next one has not answered', async () => {
+    let latest: CapabilitiesState | null = null;
+    const next = Promise.withResolvers<CapabilitiesDto>();
+    const capabilitiesApi = api(({ location }: { location?: string } = {}) =>
+      location === 'machine:next'
+        ? next.promise
+        : Promise.resolve(caps(location === 'machine:dev' ? 'fail' : 'pass')),
+    );
+    const places = ['machine:dev', 'machine:next'].map((location) => ({
+      location,
+      name: location,
+      state: 'ready' as const,
+      silentSince: null,
+      agents: ['claude' as const],
+    }));
+    function Probe({ location }: { location: string }): null {
+      latest = useCapabilitiesAt(capabilitiesApi, location);
+      return null;
+    }
+    root = openRoot().root;
+    const chatOn = (location: string) =>
+      act(async () => {
+        root!.render(
+          <MachinePlacesContext.Provider value={places}>
+            <Probe location={location} />
+          </MachinePlacesContext.Provider>,
+        );
+      });
+
+    await chatOn('machine:dev');
+    expect(acceptEditsStatus(latest)).toBe('fail');
+    await chatOn('machine:next');
+    expect(acceptEditsStatus(latest)).toBe('pass');
+
+    await act(async () => next.resolve(caps('fail')));
+    expect(acceptEditsStatus(latest)).toBe('fail');
+  });
 });
 
 describe('useAgentIdentities', () => {

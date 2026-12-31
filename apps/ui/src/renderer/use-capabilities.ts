@@ -41,11 +41,8 @@ export interface CapabilitiesState {
  * because every read is a fresh object off the wire — a reference check would
  * call every re-ask a change.
  */
-function isSameAnswer(
-  held: CapabilitiesDto | null,
-  next: CapabilitiesDto,
-): boolean {
-  return held !== null && JSON.stringify(held) === JSON.stringify(next);
+function isSameAnswer(held: CapabilitiesDto, next: CapabilitiesDto): boolean {
+  return JSON.stringify(held) === JSON.stringify(next);
 }
 
 /**
@@ -80,14 +77,16 @@ export function useCapabilities(
   /** The machine asked (`RunDto.location`); null for this Mac. */
   location: string | null = null,
 ): CapabilitiesState {
-  const [capabilities, setCapabilities] = useState<CapabilitiesDto | null>(
-    null,
-  );
+  const [held, setHeld] = useState<{
+    location: string | null;
+    capabilities: CapabilitiesDto;
+  } | null>(null);
+  const capabilities = held?.location === location ? held.capabilities : null;
   const [loading, setLoading] = useState(capabilitiesApi !== null);
 
   useEffect(() => {
     if (capabilitiesApi === null) {
-      setCapabilities(null);
+      setHeld(null);
       setLoading(false);
       return;
     }
@@ -129,7 +128,12 @@ export function useCapabilities(
           // A repeat of the held answer keeps it: a probe that never settles is
           // re-asked for the whole budget above, and committing each identical
           // read would re-render the whole app on every poll.
-          setCapabilities((held) => (isSameAnswer(held, caps) ? held : caps));
+          setHeld((before) =>
+            before?.location === location &&
+            isSameAnswer(before.capabilities, caps)
+              ? before
+              : { location, capabilities: caps },
+          );
           setLoading(false);
           if (unsettled) {
             askAgain();
@@ -140,7 +144,7 @@ export function useCapabilities(
             return;
           }
           if (!answered) {
-            setCapabilities(null);
+            setHeld(null);
           }
           setLoading(false);
           askAgain();

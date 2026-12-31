@@ -57,6 +57,8 @@ export class MacAndServer {
   isShut = false;
   /** Called as the server asks for the repository. */
   whenAsked: () => void = () => undefined;
+  /** The second half of a start, as the server takes it. */
+  placing: typeof placeChat = placeChat;
   shelfUrl = '';
   private handle!: DaemonHandle;
   private readonly servers: Server[] = [];
@@ -153,7 +155,7 @@ export class MacAndServer {
         ).length;
         await putChatCode(input);
       },
-      [MACHINE_IPC.placeChat]: () => placeChat(input, this.handle),
+      [MACHINE_IPC.placeChat]: () => this.placing(input, this.handle),
       [MACHINE_IPC.packChat]: () => packChat(input),
       [MACHINE_IPC.readCode]: async () => {
         const piece = await readChatCode(input);

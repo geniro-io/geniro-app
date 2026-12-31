@@ -23,7 +23,11 @@ import {
   vi,
 } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ userData: '' }));
+const mocks = vi.hoisted(() => ({
+  userData: '',
+  /** What taking a bundle into a repository waits for, told the refs it goes under. */
+  beforeTaking: (_place: string): Promise<unknown> => Promise.resolve(),
+}));
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
 }));
@@ -34,14 +38,28 @@ vi.mock('../code-account-env', async (importOriginal) =>
   ),
 );
 
+vi.mock('./code-store', async (importOriginal) => {
+  const real = await importOriginal<typeof CodeStoreModule>();
+  return {
+    ...real,
+    takeBundle: async (...args: Parameters<typeof real.takeBundle>) => {
+      await mocks.beforeTaking(args[2]);
+      return real.takeBundle(...args);
+    },
+  };
+});
+
 import { accounts, NO_ACCOUNT } from '../__tests__/fake-code-accounts';
+import { placeChat } from '../machine-chats/chat-place';
 import { guardProfileFolders, hideDataFolder } from '../key-files';
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
 import { takeChatCode } from './chat-code';
+import type * as CodeStoreModule from './code-store';
 import { codeFolderOf } from './code-store';
 import { placeSchema } from './code-wire';
 import { localFilesOf, localFilesSchema } from './local-files';
 import { codeDir, putPiece } from './pieces';
+import { Turns } from './turns';
 
 /** Dozens of git processes on both sides. */
 const TIMEOUT_MS = 30_000;
@@ -209,6 +227,138 @@ describe(
       ).rejects.toThrow();
 
       expect(existsSync(join(project, '.git', 'shallow'))).toBe(false);
+    });
+
+    /** A project there with what is published, and a shallow clone here whose history begins where that one has nothing. */
+    async function thinClone(): Promise<{ thin: string; project: string }> {
+      two.clone();
+      two.write('b.txt', 'b');
+      two.commit('second');
+      two.publish();
+      await two.send();
+      two.write('c.txt', 'c');
+      two.commit('third');
+      two.write('d.txt', 'd');
+      two.commit('fourth');
+      const thin = join(two.root, 'thin');
+      git(two.root, 'clone', '-q', '--depth', '1', `file://${two.mac}`, 'thin');
+      git(thin, 'remote', 'set-url', 'origin', two.shelfUrl);
+      return { thin, project: two.projects[0]!.folder };
+    }
+
+    const refsOfChat = (project: string, runId: string) =>
+      git(project, 'for-each-ref', `refs/geniro/chats/${runId}`);
+    /** Something in the way of a chat's folder. */
+    const occupy = (runId: string) =>
+      two.write('x', 'x', join(two.data, 'worktrees', `chat-${runId}`));
+
+    it('takes back the cut and the refs of code it could make no folder for', async () => {
+      const { thin, project } = await thinClone();
+      occupy(OTHER_RUN);
+
+      await expect(
+        two.send({ folder: thin, runId: OTHER_RUN }),
+      ).rejects.toThrow('already exists');
+
+      expect(existsSync(join(project, '.git', 'shallow'))).toBe(false);
+      expect(refsOfChat(project, OTHER_RUN)).toBe('');
+      expect(git(project, 'rev-list', '--count', 'origin/main')).toBe('2');
+      git(project, 'fsck', '--connectivity-only');
+
+      rmSync(join(two.data, 'worktrees', `chat-${OTHER_RUN}`), {
+        recursive: true,
+      });
+      const again = await two.send({ folder: thin, runId: OTHER_RUN });
+      expect(git(again.cwd, 'log', '--format=%s')).toBe('fourth');
+      git(project, 'fsck', '--connectivity-only');
+    });
+
+    it('keeps the cut a branch it did make stands on, with the history whole to git', async () => {
+      const { thin, project } = await thinClone();
+      two.write('.env', 'KEY=1', thin);
+      two.mayTake = true;
+      const exclude = join(project, '.git', 'info', 'exclude');
+      rmSync(exclude, { force: true });
+      mkdirSync(exclude);
+
+      await expect(
+        two.send({ folder: thin, runId: OTHER_RUN }),
+      ).rejects.toThrow();
+
+      expect(refsOfChat(project, OTHER_RUN)).toBe('');
+      git(project, 'fsck', '--connectivity-only');
+      expect(
+        git(project, 'log', '--format=%s', `geniro/chat-${OTHER_RUN}`),
+      ).toBe('fourth');
+    });
+
+    it('keeps the history of a chat whose code came with another’s that then failed', async () => {
+      const { thin, project } = await thinClone();
+      const failingRun = OTHER_RUN;
+      const keptRun = '5b0e2c9a-7d14-4f6b-8a3e-1c2d9f4b6a70';
+      occupy(failingRun);
+      const arrived = new Map<string, () => Promise<unknown>>();
+      two.placing = (input, handle) => {
+        const done =
+          Promise.withResolvers<Awaited<ReturnType<typeof placeChat>>>();
+        arrived.set((input as { runId: string }).runId, () => {
+          const placing = placeChat(input, handle);
+          placing.then(done.resolve, done.reject);
+          return placing;
+        });
+        return done.promise;
+      };
+      const failing = two.send({ folder: thin, runId: failingRun });
+      const kept = two.send({ folder: thin, runId: keptRun });
+      await vi.waitFor(() => expect(arrived.size).toBe(2));
+
+      // The first is held with its cut written until the second has come as far
+      // as it can: behind it in the queue, or on to a bundle of its own.
+      const queued = vi.spyOn(Turns.prototype, 'run');
+      const release = Promise.withResolvers<void>();
+      const taking = new Set<string>();
+      mocks.beforeTaking = async (place) => {
+        taking.add(place);
+        await (place === `chats/${failingRun}` ? release.promise : failed);
+      };
+      onTestFinished(() => {
+        mocks.beforeTaking = () => Promise.resolve();
+        queued.mockRestore();
+      });
+      const failed = arrived.get(failingRun)!().catch(() => undefined);
+      await vi.waitFor(() => expect(taking).toContain(`chats/${failingRun}`));
+      void arrived.get(keptRun)!();
+      await vi.waitFor(() =>
+        expect(
+          taking.has(`chats/${keptRun}`) ||
+            queued.mock.calls.filter(([name]) => name === project).length === 2,
+        ).toBe(true),
+      );
+      release.resolve();
+
+      await expect(failing).rejects.toThrow('already exists');
+      const placed = await kept;
+      expect(git(placed.cwd, 'log', '--format=%s')).toBe('fourth');
+      expect(read(project, '.git', 'shallow')).toBe(
+        `${git(thin, 'rev-parse', 'HEAD')}\n`,
+      );
+      git(project, 'fsck', '--connectivity-only');
+    });
+
+    it('keeps what a chat that stands was started from when placing it again fails', async () => {
+      two.clone();
+      two.write('config/.env', 'KEY=1');
+      two.mayTake = true;
+      const { cwd, place } = await two.send();
+      const project = two.projects[0]!.folder;
+      const refs = refsOfChat(project, RUN);
+      rmSync(join(cwd, 'config'), { recursive: true });
+      writeFileSync(join(cwd, 'config'), 'a file now');
+
+      await expect(two.send({ again: place })).rejects.toThrow();
+
+      expect(refs).not.toBe('');
+      expect(refsOfChat(project, RUN)).toBe(refs);
     });
 
     it('works in the very folder that was picked, empty here or gone from the branch since', async () => {

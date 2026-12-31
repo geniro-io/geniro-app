@@ -18,6 +18,7 @@ import {
 } from '../machine-code/code-wire';
 import { layLocalFiles, localFilesSchema } from '../machine-code/local-files';
 import { codeDir, forgetCode } from '../machine-code/pieces';
+import { Turns } from '../machine-code/turns';
 import {
   addressesOf,
   repositoryKeyOf,
@@ -56,6 +57,8 @@ const knownProjectSchema = z.object({ id: z.string(), folder: z.string() });
 
 /** One project at a time is looked for or made for one key, whoever asks. */
 const making = new Map<string, Promise<KnownProject>>();
+/** One chat at a time takes its code into a project: each may write, and take back, where its history begins. */
+const taking = new Turns();
 
 /**
  * The first half of a start: the project of the chat's code is found, cloned or
@@ -92,29 +95,39 @@ export async function placeChat(
   const { runId, place, sent, shallow } = chatPlaceSchema.parse(input);
   const project = await projectOf(place.project, handle);
   try {
-    await takeChatCode(project.folder, runId, {
-      head: place.head,
-      work: place.work,
-      isSent: sent.includes('code'),
-      shallow,
+    return await taking.run(project.folder, async () => {
+      const takeBack = await takeChatCode(project.folder, runId, {
+        head: place.head,
+        work: place.work,
+        isSent: sent.includes('code'),
+        shallow,
+      });
+      try {
+        const files = sent.includes('files')
+          ? localFilesSchema.parse(
+              JSON.parse(await readFile(join(codeDir(runId), 'files'), 'utf8')),
+            )
+          : [];
+        const { path, reused } = await prepareChatWorktree({
+          runId,
+          folder: project.folder,
+          head: place.head,
+          work: place.work,
+          settingsFiles: files.map((file) => file.path),
+        });
+        noteSettingsLaid(
+          runId,
+          await layLocalFiles(realpathSync(path), files, { isFresh: !reused }),
+        );
+        return {
+          cwd: await insideOf(path, place.folder),
+          projectId: project.id,
+        };
+      } catch (error) {
+        await takeBack();
+        throw error;
+      }
     });
-    const files = sent.includes('files')
-      ? localFilesSchema.parse(
-          JSON.parse(await readFile(join(codeDir(runId), 'files'), 'utf8')),
-        )
-      : [];
-    const { path, reused } = await prepareChatWorktree({
-      runId,
-      folder: project.folder,
-      head: place.head,
-      work: place.work,
-      settingsFiles: files.map((file) => file.path),
-    });
-    noteSettingsLaid(
-      runId,
-      await layLocalFiles(realpathSync(path), files, { isFresh: !reused }),
-    );
-    return { cwd: await insideOf(path, place.folder), projectId: project.id };
   } finally {
     await forgetCode(runId);
   }

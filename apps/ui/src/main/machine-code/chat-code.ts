@@ -64,7 +64,10 @@ export async function commitsOf(
     }),
   ]);
   const known = types.split('\n');
-  const held = wanted.filter((_commit, at) => known[at] === 'commit');
+  const held = await wholeAmong(
+    folder,
+    wanted.filter((_commit, at) => known[at] === 'commit'),
+  );
   return {
     missing: held.length < wanted.length,
     have: [
@@ -79,7 +82,37 @@ export async function commitsOf(
   };
 }
 
-/** Files what was sent in the project, and keeps where the chat starts from under a name git never drops. */
+/**
+ * Those of `commits` that stand here with all that is before them: a refused
+ * import leaves its objects behind, with the history they were cut from gone.
+ */
+async function wholeAmong(
+  folder: string,
+  commits: readonly string[],
+): Promise<readonly string[]> {
+  const isWhole = (some: readonly string[]) =>
+    runGit(['rev-list', '--quiet', ...some, '--not', '--all'], {
+      cwd: folder,
+    }).then(
+      () => true,
+      () => false,
+    );
+  if (commits.length === 0 || (await isWhole(commits))) {
+    return commits;
+  }
+  const whole: string[] = [];
+  for (const commit of commits) {
+    if (await isWhole([commit])) {
+      whole.push(commit);
+    }
+  }
+  return whole;
+}
+
+/**
+ * Files what was sent in the project, and keeps where the chat starts from under
+ * a name git never drops. Answers how to take back what this call added.
+ */
 export async function takeChatCode(
   folder: string,
   runId: string,
@@ -94,24 +127,58 @@ export async function takeChatCode(
     isSent: boolean;
     shallow: readonly string[];
   },
-): Promise<void> {
-  if (isSent) {
-    const uncut = await cutHistory(folder, shallow);
-    try {
-      await takeBundle(folder, join(codeDir(runId), 'code'), `chats/${runId}`);
-    } catch (error) {
-      await uncut();
-      throw error;
-    }
-  }
-  for (const [name, commit] of Object.entries({ head, work })) {
-    if (commit !== null) {
+): Promise<() => Promise<void>> {
+  const before = await refsOf(folder, runId);
+  let uncut = () => Promise.resolve();
+  const takeBack = async (): Promise<void> => {
+    for (const ref of (await refsOf(folder, runId)).keys()) {
+      const was = before.get(ref);
       await runGit(
-        ['update-ref', `refs/geniro/chats/${runId}/${name}`, commit],
+        ['update-ref', ...(was === undefined ? ['-d', ref] : [ref, was])],
         { cwd: folder },
       );
     }
+    // Only now: these refs stand on the history the cut made whole.
+    await uncut();
+  };
+  try {
+    if (isSent) {
+      uncut = await cutHistory(folder, shallow);
+      await takeBundle(folder, join(codeDir(runId), 'code'), `chats/${runId}`);
+    }
+    for (const [name, commit] of Object.entries({ head, work })) {
+      if (commit !== null) {
+        await runGit(
+          ['update-ref', `refs/geniro/chats/${runId}/${name}`, commit],
+          { cwd: folder },
+        );
+      }
+    }
+  } catch (error) {
+    await takeBack();
+    throw error;
   }
+  return takeBack;
+}
+
+async function refsOf(
+  folder: string,
+  runId: string,
+): Promise<Map<string, string>> {
+  const listed = await runGit(
+    [
+      'for-each-ref',
+      '--format=%(refname) %(objectname)',
+      `refs/geniro/chats/${runId}/`,
+    ],
+    { cwd: folder },
+  );
+  return new Map(
+    listed
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => line.split(' ') as [string, string]),
+  );
 }
 
 /**
@@ -146,7 +213,16 @@ async function cutHistory(
   }
   await appendFile(path, more.map((commit) => `${commit}\n`).join(''));
   return async () => {
-    const left = (await lines()).filter((commit) => !more.includes(commit));
+    // A commit something still stands on, a chat's branch already made, keeps its cut.
+    const held = await Promise.all(
+      more.map((commit) =>
+        askGit(['for-each-ref', '--count=1', `--contains=${commit}`], {
+          cwd: folder,
+        }),
+      ),
+    );
+    const gone = more.filter((_commit, at) => held[at] === null);
+    const left = (await lines()).filter((commit) => !gone.includes(commit));
     await (left.length === 0
       ? rm(path, { force: true })
       : writeFile(path, left.map((commit) => `${commit}\n`).join('')));

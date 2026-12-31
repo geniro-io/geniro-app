@@ -131,6 +131,7 @@ export function NewChatPane({
   return (
     <MenuAnchorContext.Provider value="viewport">
       <section
+        data-chat-page=""
         className={cn(
           'relative flex min-h-0 flex-col',
           (phoneListPage ||

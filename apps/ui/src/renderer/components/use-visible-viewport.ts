@@ -64,13 +64,14 @@ const VISIBLE_VIEWPORT_PAGE =
   'max-sm:relative max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(100%,calc(var(--visible-viewport-height,100%)+max(0px,var(--tab-bar-height)-var(--page-taken,0px))))] ' +
   'max-sm:overflow-x-hidden max-sm:overflow-y-auto max-sm:overscroll-none max-sm:[scrollbar-width:none] max-sm:after:pointer-events-none max-sm:after:absolute max-sm:after:top-0 max-sm:after:left-0 max-sm:after:h-[calc(100%+1px)] max-sm:after:w-px';
 
-const CHAT_FIELD =
-  '[data-slot="composer-field"], [data-slot="pinned-request-cards"] *';
+/** Marks the pane of a chat: whatever field in it is typed in, the app's page stands over the visible part. */
+const CHAT_PAGE = 'data-chat-page';
 
-/** A field typed in on a chat's page, not in a surface that is placed by itself. */
-const onChatPage = (field: Element): boolean =>
-  field.matches(CHAT_FIELD) &&
-  field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`) === null;
+/** The chat's pane a field stands in, unless a layer of its own holds it. */
+const chatPageOf = (field: Element): Element | null =>
+  field.closest(`[popover], [${VISIBLE_VIEWPORT_SURFACE}]`) === null
+    ? field.closest(`[${CHAT_PAGE}]`)
+    : null;
 
 /** The class and style that keep the app's page over the visible part; `held` is the tab bar's (`useHeldTabBar`). */
 export function useVisiblePage(held: number | null): {
@@ -78,7 +79,9 @@ export function useVisiblePage(held: number | null): {
   style: React.CSSProperties | undefined;
 } {
   const phone = useNarrowViewport();
-  const typing = useTypedUnderKeyboard((field) => onChatPage(field) || null);
+  const typing = useTypedUnderKeyboard(
+    (field) => chatPageOf(field) !== null || null,
+  );
   return phone && typing === true
     ? {
         className: VISIBLE_VIEWPORT_PAGE,
@@ -216,23 +219,40 @@ function actionsDock(): ActionsDock {
  * shows its end when the caret is there or the whole field fits, and its
  * start otherwise. The body's bottom scroll padding, the room a docked actions
  * row takes, is out of sight.
+ *
+ * In a chat's pane the whole field comes into sight, with its scroll margin,
+ * when there is room: the browser is kept from scrolling to it
+ * ({@link holdPageStill}). A docked card scrolls to its own field
+ * (`use-keep-field-in-view.ts`).
  */
 export function keepTypedFieldInView(): void {
   const field = document.activeElement;
   if (!(field instanceof HTMLElement) || !takesTyping(field)) {
     return;
   }
-  const surface = field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`);
+  const chat = field.closest('[data-slot="pinned-request-cards"]')
+    ? null
+    : chatPageOf(field);
+  const surface = chat ?? field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`);
   const scroller = surface === null ? null : scrollerOf(field, surface);
   if (scroller === null) {
     return;
   }
   const box = field.getBoundingClientRect();
   const room = scroller.getBoundingClientRect();
-  const top = room.top;
-  const bottom =
-    room.bottom -
-    (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
+  const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(scroller);
+  const top = room.top + (parseFloat(scrollPaddingTop) || 0);
+  const bottom = room.bottom - (parseFloat(scrollPaddingBottom) || 0);
+  if (chat !== null) {
+    const style = getComputedStyle(field);
+    const above = box.top - (parseFloat(style.scrollMarginTop) || 0) - top;
+    const below =
+      box.bottom + (parseFloat(style.scrollMarginBottom) || 0) - bottom;
+    if (below - above <= bottom - top) {
+      scroller.scrollTop += Math.max(0, below) + Math.min(0, above);
+      return;
+    }
+  }
   const inSight = Math.min(box.bottom, bottom) - Math.max(box.top, top);
   if (inSight >= firstLineInset(field, box.top >= top ? 'top' : 'bottom')) {
     return;
@@ -252,7 +272,7 @@ function holdPageStill({ target }: MouseEvent): void {
     !(target instanceof HTMLElement) ||
     target === document.activeElement ||
     !focusRaisesKeyboard(target) ||
-    !onChatPage(target)
+    chatPageOf(target) === null
   ) {
     return;
   }
@@ -293,7 +313,23 @@ export function useVisibleViewport(): void {
       `${KEYBOARD_ACTIONS_LIFT_PX}px`,
     );
     let frame = 0;
+    // A chat field that takes a line would push its buttons under the keyboard.
+    const growth =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(keepTypedFieldInView);
+    let grown: Element | null = null;
+    const watchGrowth = (field: Element | null): void => {
+      if (field !== grown) {
+        growth?.disconnect();
+        grown = field;
+        if (field !== null && chatPageOf(field) !== null) {
+          growth?.observe(field);
+        }
+      }
+    };
     const write = (): void => {
+      watchGrowth(document.activeElement);
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
       const { room, pad, ground } = actionsDock();
@@ -322,6 +358,7 @@ export function useVisibleViewport(): void {
     document.addEventListener('focusin', focused);
     return () => {
       cancelAnimationFrame(frame);
+      growth?.disconnect();
       themes.disconnect();
       viewport.removeEventListener('resize', write);
       viewport.removeEventListener('scroll', write);

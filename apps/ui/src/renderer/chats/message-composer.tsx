@@ -40,6 +40,7 @@ import {
   takeSuggestionKey,
 } from './suggested-reply';
 import type { StagedAttachment } from './use-attachments';
+import { GIVES_ROOM_CLASS } from './use-room-over-keyboard';
 
 type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
 
@@ -185,6 +186,8 @@ export function MessageComposer({
       COMPOSER_TEXTAREA_GROWTH,
       FIELD_RESET_CLASS,
       FIELD_CLASS[look],
+      // Brought into sight over a phone's keyboard, its buttons come with it.
+      'max-sm:scroll-mb-[80px]',
       staged && LINE_FIELD_OWN_ROW_CLASS,
       look === 'line' && phase !== null && LINE_FIELD_YIELDS_CLASS,
       look === 'dock' && phase !== null && DOCK_FIELD_ABOVE_CLASS,
@@ -333,7 +336,8 @@ export function MessageComposer({
             {queued === undefined ? null : (
               <div
                 data-slot="composer-queue"
-                className={COMPOSER_QUEUE_CLASS.line}>
+                data-gives-room=""
+                className={cn(COMPOSER_QUEUE_CLASS.line, GIVES_ROOM_CLASS)}>
                 {queued}
               </div>
             )}
@@ -372,7 +376,8 @@ export function MessageComposer({
             {queued === undefined ? null : (
               <div
                 data-slot="composer-queue"
-                className={COMPOSER_QUEUE_CLASS.card}>
+                data-gives-room=""
+                className={cn(COMPOSER_QUEUE_CLASS.card, GIVES_ROOM_CLASS)}>
                 {queued}
               </div>
             )}

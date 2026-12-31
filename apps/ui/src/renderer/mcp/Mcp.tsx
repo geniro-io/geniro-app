@@ -578,8 +578,6 @@ export function Mcp({
     narrowed &&
     found === 0 &&
     !shownAccounts.some((account) => isAccountDrawn(account, narrowed));
-  /** Neither Geniro nor an agent app holds a connection. */
-  const nothingYet = servers?.length === 0 && accountList.length === 0;
   const showAll = (): void => {
     setFilter(ALL_CONNECTIONS);
     setSearch('');
@@ -764,7 +762,7 @@ export function Mcp({
                   </button>
                 </p>
               )}
-              {nothingYet && trackerRows !== null ? (
+              {servers.length === 0 && trackerRows !== null ? (
                 <div className="px-[8px] pt-[8px] max-sm:px-0 max-sm:pt-0">
                   {trackerRows}
                 </div>
@@ -794,7 +792,7 @@ export function Mcp({
                       : 'The search looks at names and addresses.'}
                   </EmptyState>
                 </div>
-              ) : nothingYet ? (
+              ) : servers.length === 0 && accountList.length === 0 ? (
                 <div className="flex flex-1 flex-col justify-center">
                   <EmptyState
                     icon={<Plug />}
@@ -876,7 +874,7 @@ export function Mcp({
                         {groups.needsYou.map(needsRow)}
                       </ConnectionGroup>
                     )}
-                    {nothingYet ? null : trackerRows}
+                    {servers.length === 0 ? null : trackerRows}
                     {groups.global.length === 0 ? null : (
                       <ConnectionGroup
                         id="global"

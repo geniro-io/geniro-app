@@ -2489,6 +2489,37 @@ describe('Issue trackers', () => {
     },
   );
 
+  it('shows Connect before it says that nothing is connected in Geniro', async () => {
+    api.getMcpRegistryOverview.mockResolvedValue({
+      ...listOf(),
+      trackers: trackersOf(false),
+    });
+    api.listAccountConnections.mockResolvedValue({
+      accounts: [
+        {
+          agent: 'claude',
+          account: 'Claude',
+          single: false,
+          allOff: false,
+          connections: [],
+          read: false,
+          pending: false,
+          unavailableReason: null,
+        },
+      ],
+      notSwitchable: [],
+      unreadable: false,
+    });
+    await renderPage();
+
+    const connect = document.querySelector('[aria-label="Connect Jira"]')!;
+    const nothing = document.querySelector('[data-slot="mcp-none-in-geniro"]')!;
+    expect(
+      connect.compareDocumentPosition(nothing) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
   it('offers no Connect on a paired phone, which cannot sign in', async () => {
     api.getMcpRegistryOverview.mockResolvedValue({
       ...listOf(...LIST),

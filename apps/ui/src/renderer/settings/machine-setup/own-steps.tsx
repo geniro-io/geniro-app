@@ -127,7 +127,11 @@ export function OwnSteps({
             role="alert"
             className="flex flex-col gap-[6px] pt-[3px]">
             {fix === null ? null : words}
-            <div className="flex items-end gap-[8px]">
+            <div
+              className={cn(
+                'flex gap-[8px]',
+                fix === null ? 'items-end' : 'items-center',
+              )}>
               {fix === null ? (
                 words
               ) : (

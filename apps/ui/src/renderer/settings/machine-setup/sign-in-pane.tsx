@@ -171,6 +171,7 @@ function CopyLink({ link }: { link: string }): React.JSX.Element {
 }
 
 const TRY_OR_LEAVE = 'Try again, or leave it: other agents work without it.';
+const TRY_ON_THE_MAC = 'Try again on your Mac. Other agents work without it.';
 
 /** How the sign-in stands, in the box under the heading. */
 function Standing({
@@ -264,9 +265,7 @@ function Standing({
       </>
     ) : (
       <Box look="bad" title={problem ?? note ?? 'Its CLI is not there.'}>
-        {remote
-          ? 'Try again on your Mac. Other agents work without it.'
-          : 'Other agents work without it.'}
+        {remote ? TRY_ON_THE_MAC : 'Other agents work without it.'}
       </Box>
     );
   }
@@ -276,7 +275,11 @@ function Standing({
   if (hasFailed(row) || (standing === 'in' && problem !== null)) {
     return (
       <Box look="bad" title={problem ?? undefined}>
-        {standing === 'in' ? 'The sign-in you have still works.' : TRY_OR_LEAVE}
+        {standing === 'in'
+          ? 'The sign-in you have still works.'
+          : remote
+            ? TRY_ON_THE_MAC
+            : TRY_OR_LEAVE}
       </Box>
     );
   }

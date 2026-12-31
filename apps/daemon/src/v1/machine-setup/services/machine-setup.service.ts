@@ -541,7 +541,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
               id: OWNER_ROW,
               title,
               state: 'needs-you',
-              note: 'Git has no name and email here or there, so agents cannot commit. Set them on this Mac: the server gets them within a minute.',
+              note: 'Git has no name and email. Set them on this Mac: the server gets them within a minute.',
               fix: SET_GIT_IDENTITY,
               actions: [RETRY],
             }

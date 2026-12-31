@@ -8,7 +8,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -182,7 +182,7 @@ describe('a new copy of a repository with LFS files', () => {
     async () => {
       const seen = join(mocks.userData, 'seen');
       const hook = join(repo, '.git', 'hooks', 'post-checkout');
-      mkdirSync(join(repo, '.git', 'hooks'), { recursive: true });
+      mkdirSync(dirname(hook), { recursive: true });
       writeFileSync(
         hook,
         `#!/bin/sh\ncat sound.bin > "${seen}"\necho " $3 [$GIT_LFS_SKIP_SMUDGE]" >> "${seen}"\nexit 3\n`,

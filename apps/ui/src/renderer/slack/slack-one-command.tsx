@@ -46,12 +46,15 @@ export function SlackOneCommand({
   setup,
   onStatus,
   byHand,
+  signOutRef,
 }: {
   api: SlackSetupApi;
   setup: SlackSetup | null;
   onStatus: (status: SlackStatusDto) => void;
   /** The press that leads to the way without the tool. */
   byHand: React.ReactNode;
+  /** The press that asks Slack again to sign its tool out. */
+  signOutRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element {
   const id = useId();
   const codeField = useRef<HTMLInputElement>(null);
@@ -300,7 +303,11 @@ export function SlackOneCommand({
         refusal={refusal}
         actions={
           making ? undefined : unrevoked ? (
-            <Button type="button" size="sm" onClick={() => void retry()}>
+            <Button
+              ref={signOutRef}
+              type="button"
+              size="sm"
+              onClick={() => void retry()}>
               Try again
             </Button>
           ) : (

@@ -107,10 +107,6 @@ export function SettingsGroup({
   );
 }
 
-/** While search or a link shows one setting, only its group holds the scroll place: rows that arrive above it then move nothing it shows. */
-const SHOWN_GROUP_STAYS =
-  '[&:has([data-highlight=true])>:not(:has([data-highlight=true])):not([data-highlight=true])]:[overflow-anchor:none]';
-
 /** The column a settings page's groups stand in, 28px apart. */
 export function SettingsGroups({
   className,
@@ -122,11 +118,7 @@ export function SettingsGroups({
   return (
     <div
       data-slot="settings-groups"
-      className={cn(
-        '@container flex flex-col gap-[28px]',
-        SHOWN_GROUP_STAYS,
-        className,
-      )}>
+      className={cn('@container flex flex-col gap-[28px]', className)}>
       {children}
     </div>
   );

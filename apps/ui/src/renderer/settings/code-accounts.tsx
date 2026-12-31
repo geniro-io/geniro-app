@@ -117,7 +117,10 @@ function CodeHostGroup({
       title={CODE_HOST_NAME[host]}
       titleDot={<CodeHostMark host={host} />}
       settingId={INTEGRATIONS_SETTINGS[host].id}
-      help={HELP[host]}
+      // Nothing to press before the lists are in: they move what stands under them.
+      help={
+        code.accounts === null && code.error === null ? undefined : HELP[host]
+      }
       actions={
         canAdd ? (
           <Button

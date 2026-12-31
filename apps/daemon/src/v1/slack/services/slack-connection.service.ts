@@ -235,7 +235,7 @@ export class SlackConnectionService
     if (this.cli.holdsSignIn()) {
       throw new ConflictException(
         'SLACK_TOOL_SIGNED_IN',
-        'Slack’s tool may still be signed in, so no app can be connected yet. Press Try again under Make a new app, or come back in 15 minutes at most',
+        'Slack’s tool may still be signed in, so no app can be connected yet. Finish that under Make a new app, or come back in 15 minutes at most',
       );
     }
   }

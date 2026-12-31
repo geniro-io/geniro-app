@@ -287,6 +287,35 @@ describe('the two tokens', () => {
     expect(buttons('Try again')).toHaveLength(1);
     await press('Make a new app');
     expect(shown()).toContain('Connect with one command');
+    expect(document.activeElement?.role).toBe('tab');
+  });
+
+  it('lead to the way that ends it while Slack’s own tool may still be signed in, and are sent again after', async () => {
+    api.connectSlack.mockRejectedValue(
+      refusal('SLACK_TOOL_SIGNED_IN', 'Slack’s tool may still be signed in'),
+    );
+    const render = mount();
+    const unrevoked = during({ phase: SlackSetupPhase.Unrevoked });
+    const refused = async (): Promise<void> => {
+      await press('Use an app I have');
+      await paste(document.body, 'xoxb-1-abc xapp-1-A0123-1-abc');
+      await press('Connect');
+    };
+    await render(unrevoked);
+    await refused();
+    expect(shown()).toContain('may still be signed in.');
+    expect(buttons('Try again')).toHaveLength(0);
+    await press('Go to Make a new app');
+    expect(document.activeElement).toBe(buttons('Try again')[0]);
+    await press('Try again');
+    expect(api.retrySlackSignOut).toHaveBeenCalledOnce();
+    expect(api.connectSlack).toHaveBeenCalledOnce();
+
+    await refused();
+    await render(NOTHING);
+    expect(buttons('Go to Make a new app')).toHaveLength(0);
+    await press('Try again');
+    expect(api.connectSlack).toHaveBeenCalledTimes(3);
   });
 
   it('gives the keyboard back to the press the way by hand was opened with', async () => {

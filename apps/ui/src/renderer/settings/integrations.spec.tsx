@@ -154,6 +154,84 @@ describe('Settings → Integrations', () => {
     expect(triggers.listTriggers).not.toHaveBeenCalled();
   });
 
+  describe('while GitHub, GitLab and Slack are being read', () => {
+    const groups = (): (string | null)[] =>
+      [...document.body.querySelectorAll('[data-slot="settings-group"]')].map(
+        (group) => group.getAttribute('aria-label'),
+      );
+    const open = async (codeAccountsApi: object): Promise<void> => {
+      const { root } = openRoot();
+      const apis = {
+        slack,
+        triggers,
+        codeAccounts: codeAccountsApi,
+        projects: { listProjects: async () => [] },
+      } as unknown as DaemonApis;
+      act(() => {
+        root.render(<IntegrationsSettings apis={apis} client={client} />);
+      });
+      await settle();
+    };
+
+    it('puts nothing to press under a list that is still to grow', async () => {
+      let answer = (_: unknown): void => undefined;
+      const { api } = fakeCodeApi(codeAccounts({}));
+      await open({
+        ...api,
+        listCodeAccounts: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      });
+      expect(groups()).toEqual([
+        'How it works',
+        'Slack',
+        'Teams started from Slack',
+        'GitHub',
+        'GitLab',
+      ]);
+      const pressable = (): number =>
+        document.body.querySelectorAll(
+          ':is([aria-label="GitHub"], [aria-label="GitLab"]) :is(button, a, input)',
+        ).length;
+      expect(pressable()).toBe(0);
+      await act(async () =>
+        answer(
+          codeAccounts({
+            github: { accounts: [githubAccount('alex-rivera')] },
+          }),
+        ),
+      );
+      expect(pressable()).toBeGreaterThan(0);
+    });
+
+    it('draws the accounts once Slack and its teams stand, and keeps them after', async () => {
+      const { api } = fakeCodeApi(codeAccounts({}));
+      let teams = (_: unknown): void => undefined;
+      triggers.listTriggers.mockReturnValueOnce(
+        new Promise((resolve) => {
+          teams = resolve;
+        }),
+      );
+      await open(api);
+      expect(groups()).not.toContain('GitHub');
+      teams({ triggers: [] });
+      await settle();
+      expect(groups()).toContain('GitHub');
+
+      slack.slackStatus.mockRejectedValue(new Error('no answer'));
+      act(announce);
+      await settle();
+      expect(groups()).toContain('GitHub');
+    });
+
+    it('draws the accounts also when Slack could not be read', async () => {
+      slack.slackStatus.mockRejectedValue(new Error('no answer'));
+      await open(fakeCodeApi(codeAccounts({})).api);
+      expect(groups()).toEqual(['How it works', 'GitHub', 'GitLab']);
+    });
+  });
+
   it('connects with the two tokens, and keeps them in the form when Slack refuses them', async () => {
     slack.slackStatus.mockResolvedValue(NOT_SET_UP);
     slack.connectSlack.mockRejectedValueOnce(

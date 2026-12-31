@@ -236,7 +236,12 @@ export function useThreadWork({
         .map((a) => a.id),
     );
     const daemonStartedAt = Date.parse(handle.startedAt);
+    const listed = new Set(runState.shells.map((shell) => shell.id));
     const stillRunning = (shell: ShellRun): boolean => {
+      // A server's daemon outlives this one: its own word counts, not the age.
+      if (machine !== null) {
+        return shell.trackedSeq !== null || listed.has(shell.id);
+      }
       const startedAt = Date.parse(shell.startedAt);
       // An unparseable stamp on either side proves nothing, so it decides
       // nothing: the row stands on whatever the transcript said.
@@ -293,7 +298,7 @@ export function useThreadWork({
       }
     }
     return byAgent;
-  }, [agents, handle.startedAt, transcriptShells, runState]);
+  }, [agents, handle.startedAt, machine, transcriptShells, runState]);
   /**
    * Worked time and tool count per agent — the pair each card draws under its
    * spend line, keyed like `shellsByAgent` above.

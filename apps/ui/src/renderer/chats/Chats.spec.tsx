@@ -40885,6 +40885,46 @@ describe('Chats — a chat on a server of the user’s own', () => {
     expect(modelTrigger(container).textContent).toContain('Dev server');
   });
 
+  it.each([
+    ['a server chat', () => there, ['Stop pnpm dev']],
+    [
+      'a chat of this Mac',
+      () => ({ ...run1, status: 'completed' as const }),
+      [],
+    ],
+  ])(
+    'lists a command older than this daemon in %s only where its own daemon outlives it',
+    async (_where, chat, stops) => {
+      api.listChats.mockResolvedValue([chat()]);
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'go')]);
+      api.readRunState.mockResolvedValue({
+        ...emptyRunState(),
+        shells: [
+          {
+            id: 'sh-9',
+            command: 'pnpm dev',
+            memberId: null,
+            callId: null,
+            startedAt: Date.parse(handle.startedAt) - 60_000,
+          },
+        ],
+      });
+      setInspectorOpen('r1', true);
+      const container = await mountAmid(dev);
+      await clickRun(container, 'My chat');
+
+      const rows = await runningCommands(container);
+
+      expect(
+        rows.map((shown) =>
+          shown
+            .querySelector('button[aria-label^="Stop "]')
+            ?.getAttribute('aria-label'),
+        ),
+      ).toEqual(stops);
+    },
+  );
+
   it('starts nothing and keeps the message when the question about settings files is closed', async () => {
     window.geniro.getMachineFiles = vi.fn(async () => ({
       files: ['.env'],

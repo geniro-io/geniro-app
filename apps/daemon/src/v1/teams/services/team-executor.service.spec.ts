@@ -1775,6 +1775,8 @@ function setup(
     health?: Pick<TeamHealthService, 'blockingProblems'>;
     /** The project overlays a run start applies; the shared team when absent. */
     overlays?: Pick<TeamOverlayService, 'effective' | 'agentAlone'>;
+    /** The saved teams and agents an open chat follows, when a test changes one. */
+    library?: TeamStoreService;
   } = {},
 ): {
   service: TeamExecutorService;
@@ -1897,7 +1899,8 @@ function setup(
     get: () => null,
   } as unknown as McpHarvestStore;
   const storeGet = vi.fn();
-  const teamStore = { get: storeGet } as unknown as TeamStoreService;
+  const teamStore =
+    opts.library ?? ({ get: storeGet } as unknown as TeamStoreService);
   // A real bus, tapped: run-status announcements are a wire-visible effect of
   // every status write, so the spec observes the real stream rather than a stub.
   const bus = new AgentEventBus();
@@ -19516,7 +19519,10 @@ describe('TeamExecutorService — agent calls', () => {
         member: 2,
       });
       await drain();
-      expect(harness.cursor.starts[0]!.input.mcpDisabled).toEqual(['slack']);
+      expect(harness.cursor.starts[0]!.input.mcpDisabled).toEqual([
+        'linear',
+        'slack',
+      ]);
       completeTurn(harness.cursor.starts[0]!, 'ok');
       await second;
 
@@ -31886,6 +31892,39 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
         expect(runDao.runs.size).toBe(expected === 'started' ? 1 : 0);
       },
     );
+
+    it('keeps in the chat what the saved agent has off as a second agent joins it', async () => {
+      const { library, service: overlays } = await overlaysFor({});
+      const agent = {
+        name: 'Grace',
+        agent: 'claude' as const,
+        approval: 'auto' as const,
+      };
+      const { id, hash } = await library.agents.create({ agent });
+      const { service, runDao } = setup(4871, { overlays, library });
+      const run = await service.startAgentRun(id, { cwd: dir, prompt: 'go' });
+      await drain();
+      await library.agents.save(id, {
+        agent: { ...agent, mcpDisabled: ['linear'] },
+        baseHash: hash,
+      });
+
+      const { teamSnapshot } = runDao.runs.get(run.id)!;
+      const team = JSON.parse(teamSnapshot!) as Team;
+      const applied = await service.changeRunTeam(
+        run.id,
+        { ...team, members: [...team.members, member('zed')] },
+        runTeamHashOf(teamSnapshot),
+        [],
+      );
+
+      expect(applied.status).toBe('changed');
+      const kept = JSON.parse(runDao.runs.get(run.id)!.teamSnapshot!) as Team;
+      expect(kept.members.map((one) => [one.id, one.mcpDisabled])).toEqual([
+        [id, ['linear']],
+        ['zed', undefined],
+      ]);
+    });
 
     it('runs the project’s default team on its overlay, keeping the shared team as the base', async () => {
       const { library, service: overlays } = await overlaysFor({

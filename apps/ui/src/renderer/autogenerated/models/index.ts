@@ -1707,6 +1707,30 @@ export interface AgentMcpServer {
      * @memberof AgentMcpServer
      */
     plugin?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMcpServer
+     */
+    sameKey?: string | null;
+    /**
+     * Whether `sameKey` is the user’s word rather than what was read
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    sameSaid?: boolean;
+    /**
+     * Whether the CLI’s own settings of this account define it, the same in every folder
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    inUserConfig?: boolean;
+    /**
+     * Whether Geniro ever saw it work on this account, so a lost sign-in is told from one never made
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    everWorked?: boolean;
 }
 
 
@@ -4038,6 +4062,19 @@ export const CallWaitKindEnum = {
 } as const;
 export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface CancelSlackCompanyTaskDto
+ */
+export interface CancelSlackCompanyTaskDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CancelSlackCompanyTaskDto
+     */
+    botId: string | null;
+}
 /**
  * 
  * @export
@@ -12128,6 +12165,25 @@ export interface JoinRunAgentDto {
 /**
  * 
  * @export
+ * @interface JoinSlackCompanyDto
+ */
+export interface JoinSlackCompanyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof JoinSlackCompanyDto
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof JoinSlackCompanyDto
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
  * @interface KeepRecommendationsDto
  */
 export interface KeepRecommendationsDto {
@@ -15067,6 +15123,12 @@ export interface LibraryPlace {
      * @memberof LibraryPlace
      */
     projectId: string | null;
+    /**
+     * The teams that keep connection switches of their own for it: the place itself, or a team based on it
+     * @type {Array<LibraryPlaceOwnConnectionsInInner>}
+     * @memberof LibraryPlace
+     */
+    ownConnectionsIn?: Array<LibraryPlaceOwnConnectionsInInner>;
 }
 
 
@@ -15084,6 +15146,25 @@ export const LibraryPlaceKindEnum = {
 } as const;
 export type LibraryPlaceKindEnum = typeof LibraryPlaceKindEnum[keyof typeof LibraryPlaceKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface LibraryPlaceOwnConnectionsInInner
+ */
+export interface LibraryPlaceOwnConnectionsInInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlaceOwnConnectionsInInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlaceOwnConnectionsInInner
+     */
+    name: string;
+}
 /**
  * 
  * @export
@@ -15562,6 +15643,45 @@ export interface MarkRunReadDto {
      */
     seq: number;
 }
+/**
+ * 
+ * @export
+ * @interface McpAccountSwitches
+ */
+export interface McpAccountSwitches {
+    /**
+     * The CLI whose account it is
+     * @type {AgentKind}
+     * @memberof McpAccountSwitches
+     */
+    agent: AgentKind;
+    /**
+     * Its config directory; omitted = the CLI’s default account
+     * @type {string}
+     * @memberof McpAccountSwitches
+     */
+    configDir?: string;
+    /**
+     * MCP servers off on this account alone, by the name the CLI gives them there
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpDisabled?: Array<string>;
+    /**
+     * The only MCP servers this account loads besides geniro’s own; an older setting, never to be added
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpAllowed?: Array<string>;
+    /**
+     * Geniro registry servers off on this account alone, by id
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpRegistryDisabled?: Array<string>;
+}
+
+
 /**
  * 
  * @export
@@ -28195,7 +28315,7 @@ export interface SavedAgent {
      */
     configDir?: string;
     /**
-     * MCP servers this member’s turns run without, by name; omitted = none switched off
+     * MCP servers this member’s turns run without on every account, by name; omitted = none switched off
      * @type {Array<string>}
      * @memberof SavedAgent
      */
@@ -28212,6 +28332,12 @@ export interface SavedAgent {
      * @memberof SavedAgent
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * What single accounts of this member run without, beside mcpDisabled and mcpRegistryDisabled; omitted = none has switches of its own
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SavedAgent
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
@@ -28269,6 +28395,12 @@ export interface SavedAgentChanges {
      * @memberof SavedAgentChanges
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * Replaces what single accounts of the member run without in this project; [] = nothing; omitted = the team’s
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SavedAgentChanges
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * What this member does — shown to every other member
      * @type {string}
@@ -28408,6 +28540,52 @@ export interface SavedLoginCheckDto {
      */
     loginUnreadable: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface SayMcpServersSameDto
+ */
+export interface SayMcpServersSameDto {
+    /**
+     * 
+     * @type {Array<SayMcpServersSameDtoServersInner>}
+     * @memberof SayMcpServersSameDto
+     */
+    servers: Array<SayMcpServersSameDtoServersInner>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SayMcpServersSameDto
+     */
+    same: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SayMcpServersSameDtoServersInner
+ */
+export interface SayMcpServersSameDtoServersInner {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    name: string;
+}
+
+
 /**
  * 
  * @export
@@ -29440,6 +29618,37 @@ export type SetRunMemberAutoCompactResultDtoReachesEnum = typeof SetRunMemberAut
 /**
  * 
  * @export
+ * @interface SetRunMemberConnectionsDto
+ */
+export interface SetRunMemberConnectionsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpDisabled: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpRegistryDisabled: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpAllowed: Array<string> | null;
+    /**
+     * 
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpByAccount: Array<McpAccountSwitches>;
+}
+/**
+ * 
+ * @export
  * @interface SetRunMemberSettingsDto
  */
 export interface SetRunMemberSettingsDto {
@@ -30362,6 +30571,279 @@ export interface SlackCodeDto {
 /**
  * 
  * @export
+ * @interface SlackCompany
+ */
+export interface SlackCompany {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    createAppUrl: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    clientId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    suggestedName: string;
+    /**
+     * 
+     * @type {SlackCompanyBot}
+     * @memberof SlackCompany
+     */
+    bot: SlackCompanyBot | null;
+    /**
+     * Bots that stand in Slack and that Geniro uses no more
+     * @type {Array<SlackLeftBot>}
+     * @memberof SlackCompany
+     */
+    left: Array<SlackLeftBot>;
+    /**
+     * Permissions given for a bot that Slack did not take back, beside those `bot.control` tells of
+     * @type {Array<SlackOwedPermissions>}
+     * @memberof SlackCompany
+     */
+    owed: Array<SlackOwedPermissions>;
+    /**
+     * 
+     * @type {SlackCompanyTask}
+     * @memberof SlackCompany
+     */
+    task: SlackCompanyTask | null;
+    /**
+     * 
+     * @type {SlackCompanyTask}
+     * @memberof SlackCompany
+     */
+    waiting: SlackCompanyTask | null;
+}
+/**
+ * 
+ * @export
+ * @interface SlackCompanyAppDto
+ */
+export interface SlackCompanyAppDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyAppDto
+     */
+    clientId: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackCompanyBot
+ */
+export interface SlackCompanyBot {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    name: string;
+    /**
+     * Whether the company app gave the bot up: `given`, `held` while Geniro tries again by itself, `stuck` once only a new sign-in helps, `returning` when it gave it up and Slack has not taken the permissions back
+     * @type {SlackCompanyControl}
+     * @memberof SlackCompanyBot
+     */
+    control: SlackCompanyControl;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyControl = {
+    Given: 'given',
+    Held: 'held',
+    Stuck: 'stuck',
+    Returning: 'returning'
+} as const;
+export type SlackCompanyControl = typeof SlackCompanyControl[keyof typeof SlackCompanyControl];
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyPhase = {
+    Allow: 'allow',
+    Working: 'working',
+    Approval: 'approval',
+    Control: 'control',
+    Failed: 'failed'
+} as const;
+export type SlackCompanyPhase = typeof SlackCompanyPhase[keyof typeof SlackCompanyPhase];
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyPurpose = {
+    Join: 'join',
+    Delete: 'delete',
+    Release: 'release'
+} as const;
+export type SlackCompanyPurpose = typeof SlackCompanyPurpose[keyof typeof SlackCompanyPurpose];
+
+/**
+ * 
+ * @export
+ * @interface SlackCompanyTask
+ */
+export interface SlackCompanyTask {
+    /**
+     * 
+     * @type {SlackCompanyPurpose}
+     * @memberof SlackCompanyTask
+     */
+    purpose: SlackCompanyPurpose;
+    /**
+     * `allow` waits for the press in the browser, `approval` for an admin of the workspace, `control` for Slack to confirm that the company app let go of the bot, which is not connected before that
+     * @type {SlackCompanyPhase}
+     * @memberof SlackCompanyTask
+     */
+    phase: SlackCompanyPhase;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    botId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    authorizeUrl: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof SlackCompanyTask
+     */
+    step: number | null;
+    /**
+     * Steps that were passed and that Geniro still tries again
+     * @type {Array<number>}
+     * @memberof SlackCompanyTask
+     */
+    undone: Array<number>;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    problem: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    installUrl: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SlackLeftBot
+ */
+export interface SlackLeftBot {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    name: string;
+    /**
+     * 
+     * @type {SlackCompanyControl}
+     * @memberof SlackLeftBot
+     */
+    control: SlackCompanyControl;
+    /**
+     * Slack ended its tokens, so it may be gone already
+     * @type {boolean}
+     * @memberof SlackLeftBot
+     */
+    accessEnded: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SlackOwedPermissions
+ */
+export interface SlackOwedPermissions {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackOwedPermissions
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackOwedPermissions
+     */
+    name: string;
+    /**
+     * Geniro tries no more, and Slack never said that they ended
+     * @type {boolean}
+     * @memberof SlackOwedPermissions
+     */
+    unconfirmed: boolean;
+}
+/**
+ * 
+ * @export
  * @interface SlackSetup
  */
 export interface SlackSetup {
@@ -30446,6 +30928,12 @@ export interface SlackStatusDto {
      */
     problem: string | null;
     /**
+     * It failed because Slack itself ended the tokens
+     * @type {boolean}
+     * @memberof SlackStatusDto
+     */
+    accessEnded: boolean;
+    /**
      * 
      * @type {boolean}
      * @memberof SlackStatusDto
@@ -30493,6 +30981,12 @@ export interface SlackStatusDto {
      * @memberof SlackStatusDto
      */
     setup: SlackSetup | null;
+    /**
+     * 
+     * @type {SlackCompany}
+     * @memberof SlackStatusDto
+     */
+    company: SlackCompany;
 }
 
 
@@ -35227,7 +35721,7 @@ export interface TeamMember {
      */
     configDir?: string;
     /**
-     * MCP servers this member’s turns run without, by name; omitted = none switched off
+     * MCP servers this member’s turns run without on every account, by name; omitted = none switched off
      * @type {Array<string>}
      * @memberof TeamMember
      */
@@ -35244,6 +35738,12 @@ export interface TeamMember {
      * @memberof TeamMember
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * What single accounts of this member run without, beside mcpDisabled and mcpRegistryDisabled; omitted = none has switches of its own
+     * @type {Array<McpAccountSwitches>}
+     * @memberof TeamMember
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
@@ -35550,6 +36050,12 @@ export interface TeamOverlayMember {
      * @memberof TeamOverlayMember
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * Replaces what single accounts of the member run without in this project; [] = nothing; omitted = the team’s
+     * @type {Array<McpAccountSwitches>}
+     * @memberof TeamOverlayMember
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
 }
 
 

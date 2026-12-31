@@ -20,6 +20,7 @@ import {
 } from './team-doc';
 import {
   effectiveMemberOf,
+  ownsConnections,
   type TeamOverlay,
   withAwakeMember,
   withoutCliDefaults,
@@ -487,11 +488,7 @@ export function memberMarksOf(open: OpenTeam, memberId: string): string[] {
       : []),
     ...(own?.pool === undefined ? [] : ['backups']),
     ...(own?.settings?.approval === undefined ? [] : ['approvals']),
-    ...(own?.mcpDisabled === undefined &&
-    own?.mcpRegistryDisabled === undefined &&
-    own?.mcpAllowed === undefined
-      ? []
-      : ['tools']),
+    ...(ownsConnections(own) ? ['tools'] : []),
     ...(own?.extraInstructions?.trim() ? ['+ text'] : []),
   ];
   return parts;
@@ -535,6 +532,7 @@ function withoutEmpty(value: unknown): unknown {
           key !== 'mcpDisabled' &&
           key !== 'mcpAllowed' &&
           key !== 'mcpRegistryDisabled' &&
+          key !== 'mcpByAccount' &&
           key !== 'pool' &&
           (Array.isArray(field)
             ? field.length === 0

@@ -214,15 +214,27 @@ describe('CliProfilesService', () => {
   describe('the profiles a proposed team names', () => {
     const RECORDED = '/Users/me/.claude-recorded';
     const SPARE = '/Users/me/.claude-spare';
+    const AWAY = '/Users/me/.claude-away';
     const CURRENT: Team = teamOf([
       member('coder', {
         configDir: RECORDED,
         pool: [{ agent: 'claude', configDir: SPARE }],
+        mcpByAccount: [
+          { agent: 'claude', configDir: SPARE, mcpDisabled: ['github'] },
+          { agent: 'claude', configDir: AWAY, mcpDisabled: ['linear'] },
+        ],
       }),
     ]);
     const proposing = (overrides: Partial<TeamMember>): Team => ({
       ...CURRENT,
-      members: [{ ...CURRENT.members[0]!, pool: undefined, ...overrides }],
+      members: [
+        {
+          ...CURRENT.members[0]!,
+          pool: undefined,
+          mcpByAccount: undefined,
+          ...overrides,
+        },
+      ],
     });
 
     it('keeps every one the team already records, by its token or its folder', async () => {

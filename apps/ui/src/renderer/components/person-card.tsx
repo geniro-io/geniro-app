@@ -129,7 +129,7 @@ export function PersonCard({
           {row && footed ? (
             <span
               data-slot="person-foot"
-              className="ml-auto flex max-w-[55%] min-w-0 shrink-0 items-center justify-end gap-[6px] self-center pl-[4px] text-[12px] leading-[17px] text-muted-foreground @min-[640px]/team:@max-[900px]/team:[&_[data-slot=member-model-words]]:hidden">
+              className="ml-auto flex max-w-[55%] min-w-0 shrink-0 has-data-[slot=member-problem]:max-w-[75%] items-center justify-end gap-[6px] self-center pl-[4px] text-[12px] leading-[17px] text-muted-foreground @min-[640px]/team:@max-[900px]/team:[&_[data-slot=member-model-words]]:hidden">
               {foot}
             </span>
           ) : null}

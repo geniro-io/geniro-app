@@ -24,7 +24,7 @@ const lead: TeamMember = {
 };
 
 describe('withCliSettings', () => {
-  it('starts another CLI over from its defaults, keeping what is not the CLI’s', () => {
+  it('starts another CLI over from its defaults, keeping what is not the CLI’s and every connection that was off', () => {
     const moved = withCliSettings(lead, {
       agent: 'codex',
       model: 'gpt-5.5',
@@ -37,6 +37,7 @@ describe('withCliSettings', () => {
       name: 'Manager',
       agent: 'codex',
       model: 'gpt-5.5',
+      mcpDisabled: ['github'],
       approval: 'auto',
       instructions: 'Lead the team.',
     });

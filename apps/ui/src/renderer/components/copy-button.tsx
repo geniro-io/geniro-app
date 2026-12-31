@@ -24,6 +24,8 @@ export function CopyButton({
   label = 'Copy',
   showLabel = false,
   icon,
+  variant = 'ghost',
+  onCopied,
   className,
   ...rest
 }: Omit<React.ComponentProps<'button'>, 'onClick' | 'children'> & {
@@ -35,6 +37,8 @@ export function CopyButton({
   showLabel?: boolean;
   /** Stands for what is copied, where two copy controls stand side by side. */
   icon?: React.ReactNode;
+  variant?: 'ghost' | 'secondary' | 'default';
+  onCopied?: () => void;
 }): React.JSX.Element {
   const { flash, show } = useFlash<'copied' | 'failed'>();
   const copied = flash === 'copied';
@@ -44,6 +48,7 @@ export function CopyButton({
     try {
       await writeClipboard(text);
       show('copied');
+      onCopied?.();
     } catch {
       // Shown, not only named: a phone has no tooltip to read it from.
       show('failed');
@@ -53,21 +58,30 @@ export function CopyButton({
   return (
     <Button
       type="button"
-      variant="ghost"
+      variant={variant}
       size={showLabel ? 'sm' : 'icon'}
       aria-label={failed ? `${label} failed` : label}
       title={failed ? `${label} failed` : label}
       className={cn(
-        'text-muted-foreground',
+        variant === 'ghost' && 'text-muted-foreground',
         !showLabel && PHONE_TOUCH_REACH_TIGHT_CLASS,
         className,
       )}
       onClick={() => void handleClick()}
       {...rest}>
       {copied ? (
-        <Check className="size-3.5 text-success" aria-hidden />
+        <Check
+          className={cn('size-3.5', variant !== 'default' && 'text-success')}
+          aria-hidden
+        />
       ) : failed ? (
-        <X className="size-3.5 text-destructive" aria-hidden />
+        <X
+          className={cn(
+            'size-3.5',
+            variant !== 'default' && 'text-destructive',
+          )}
+          aria-hidden
+        />
       ) : (
         (icon ?? <Copy className="size-3.5" aria-hidden />)
       )}

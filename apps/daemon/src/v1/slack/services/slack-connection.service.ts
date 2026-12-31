@@ -15,7 +15,9 @@ import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import { TriggerPorts } from '../../triggers/services/trigger-ports.registry';
 import { TriggerSendersService } from '../../triggers/services/trigger-senders.service';
 import type { TriggerSender } from '../../triggers/triggers.types';
+import { SlackCompanyDao } from '../dao/slack-company.dao';
 import { SlackConnectionDao } from '../dao/slack-connection.dao';
+import type { SlackCompanyBot } from '../entity/slack-company-bot.entity';
 import { SlackConnection } from '../entity/slack-connection.entity';
 import type {
   SlackApp,
@@ -26,6 +28,7 @@ import type {
   SlackTokens,
 } from '../slack.types';
 import {
+  appIdOf,
   CREATE_SLACK_APP_URL,
   SCOPE_WORDS,
   SLACK_BOT_SCOPES,
@@ -50,6 +53,7 @@ const RESUME_AGAIN_MS = [65_000, 2 * 60_000, 5 * 60_000, 15 * 60_000];
 
 interface Live {
   row: SlackConnection;
+  appToken: string;
   port: SlackPort;
   socket: SlackSocket;
 }
@@ -69,6 +73,7 @@ export class SlackConnectionService
   private live: Live | null = null;
   private state: SlackState = 'none';
   private problem: string | null = null;
+  private accessEnded = false;
   /** Why Slack took no message lately, while the connection itself stands. */
   private unsent: string | null = null;
   private sharedWithAnother = false;
@@ -77,6 +82,7 @@ export class SlackConnectionService
 
   constructor(
     private readonly dao: SlackConnectionDao,
+    private readonly companies: SlackCompanyDao,
     private readonly secrets: SlackSecretsService,
     private readonly api: SlackApiClient,
     private readonly cli: SlackCliService,
@@ -109,6 +115,14 @@ export class SlackConnectionService
       });
   }
 
+  /** What kept the connection from being opened is over: try again now. */
+  reopen(): void {
+    if (this.live === null) {
+      clearTimeout(this.resuming);
+      this.resumeUntilDone(0);
+    }
+  }
+
   onModuleDestroy(): void {
     this.destroyed = true;
     clearTimeout(this.resuming);
@@ -122,6 +136,7 @@ export class SlackConnectionService
     return {
       state: row === null ? 'none' : this.state,
       problem: row === null ? null : (this.problem ?? this.unsent),
+      accessEnded: row !== null && this.accessEnded,
       sharedWithAnother: this.sharedWithAnother,
       workspace: row === null ? null : { id: row.teamId, name: row.teamName },
       botName: row?.botName ?? null,
@@ -138,16 +153,24 @@ export class SlackConnectionService
     };
   }
 
+  /** How it stands once whatever changes it now is through. */
+  settled(): Promise<SlackConnectionStatus> {
+    return this.changes.run(SOURCE, () => this.status());
+  }
+
   /**
    * Check both tokens with Slack, keep them and connect; for the same workspace
    * everything set up stays. `signedIn` is the person Slack itself named at a
    * sign-in on this Mac: nobody else set the app up, so they own it without a code.
    * Every way to connect ends here, and none does while Slack's own tool is signed
-   * in: not before the tokens are used, and not before anything is kept.
+   * in; its sign-in begins only between two changes ({@link whileNoneStands}).
+   * `admit` is asked right before the first thing is kept, with the bot connected
+   * then, and throws where these tokens may not take its place.
    */
   async connect(
     pasted: SlackTokens,
     signedIn: TriggerSender | null = null,
+    admit?: (standingBot: string | null) => void,
   ): Promise<SlackConnectionStatus> {
     const tokens = {
       appToken: pasted.appToken.trim(),
@@ -157,12 +180,14 @@ export class SlackConnectionService
     registerTokens(tokens);
     await this.changes.run(SOURCE, async () => {
       this.refuseWhileToolSignedIn();
+      await this.refuseControlled(tokens);
       const app = await this.checked(tokens);
       const credentials = { ...tokens, app };
       const standing = await this.own();
       if (standing === null) {
         await this.refuseShared(tokens.appToken);
-        this.refuseWhileToolSignedIn();
+        await this.refuseControlled(tokens, app);
+        admit?.(null);
         await this.connectFirst(credentials);
       } else if (standing.teamId !== app.teamId) {
         throw new ConflictException(
@@ -174,7 +199,8 @@ export class SlackConnectionService
         if (another) {
           await this.refuseShared(tokens.appToken);
         }
-        this.refuseWhileToolSignedIn();
+        await this.refuseControlled(tokens, app);
+        admit?.(standing.botUserId);
         await this.secrets.write(standing.id, credentials);
         try {
           await this.adopt(standing, credentials, another);
@@ -194,11 +220,65 @@ export class SlackConnectionService
     return this.status();
   }
 
-  private refuseWhileToolSignedIn(): void {
+  /**
+   * Begin something no connection may be made beside, between two changes and only
+   * while nothing is connected: a change asked for later finds it begun. Null where
+   * something is connected.
+   */
+  whileNoneStands<T>(
+    begin: () => Promise<T>,
+  ): Promise<{ begun: Promise<T> } | null> {
+    return this.changes.run(SOURCE, async () =>
+      (await this.own()) === null ? { begun: begin() } : null,
+    );
+  }
+
+  refuseWhileToolSignedIn(): void {
     if (this.cli.holdsSignIn()) {
       throw new ConflictException(
         'SLACK_TOOL_SIGNED_IN',
         'Slack’s tool may still be signed in, so no app can be connected yet. Finish that under Make a new app, or come back in 15 minutes at most',
+      );
+    }
+  }
+
+  /**
+   * Write down that a company's app may control this bot, between two changes: a
+   * connection of it asked for later is refused, and nothing is written while one
+   * is open.
+   */
+  async noteControl(
+    bot: Pick<SlackCompanyBot, 'appId' | 'botUserId'>,
+    write: () => Promise<void>,
+  ): Promise<void> {
+    await this.changes.run(SOURCE, async () => {
+      const { live } = this;
+      if (
+        live !== null &&
+        this.state !== 'failed' &&
+        isBot(bot, live.appToken, live.row.botUserId)
+      ) {
+        throw new ConflictException(
+          'SLACK_BOT_CONNECTED',
+          'This bot is connected. Disconnect Slack first',
+        );
+      }
+      await write();
+    });
+  }
+
+  /** Whoever runs a company's app could read what is said to a bot it controls, so such a bot is never connected. */
+  private async refuseControlled(
+    { appToken }: SlackTokens,
+    app?: SlackApp,
+  ): Promise<void> {
+    const bots = await this.companies.botsOf(await this.profiles.ownId());
+    if (
+      bots.some((bot) => bot.controlled && isBot(bot, appToken, app?.botUserId))
+    ) {
+      throw new ConflictException(
+        'SLACK_STILL_CONTROLLED',
+        'Your company’s app still controls this bot, so it cannot be connected yet',
       );
     }
   }
@@ -322,14 +402,20 @@ export class SlackConnectionService
 
   private async resume(): Promise<void> {
     const row = await this.own();
-    if (row === null) {
+    if (row === null || this.live !== null) {
       return;
+    }
+    if (this.cli.holdsSignIn()) {
+      throw new Error(
+        'Slack’s own tool may still be signed in. The bot connects once Slack ends that, in about 15 minutes at most',
+      );
     }
     const credentials = await this.secrets.read(row.id);
     if (credentials === null) {
       this.tell('failed', 'the Slack tokens are no longer in the Keychain');
       return;
     }
+    await this.refuseControlled(credentials, credentials.app);
     await this.adopt(row, credentials);
   }
 
@@ -379,10 +465,14 @@ export class SlackConnectionService
         if (news.state === 'failed') {
           this.ports.close(SOURCE);
         }
-        this.tell(news.state, news.problem);
+        this.tell(
+          news.state,
+          news.problem,
+          news.code !== null && TOKEN_GONE.has(news.code),
+        );
       },
     });
-    this.live = { row, port, socket };
+    this.live = { row, appToken: tokens.appToken, port, socket };
     this.ports.open(port);
     this.tell('connecting', null);
     socket.start();
@@ -402,7 +492,7 @@ export class SlackConnectionService
   private noteDelivery(refusal: SlackApiError | null): void {
     if (refusal !== null && TOKEN_GONE.has(refusal.code)) {
       this.close();
-      this.tell('failed', refusal.message);
+      this.tell('failed', refusal.message, true);
       return;
     }
     const unsent = refusal?.message ?? null;
@@ -474,7 +564,7 @@ export class SlackConnectionService
       throw new BadRequestException(
         error.passing ? 'SLACK_UNREACHABLE' : 'SLACK_TOKEN_REFUSED',
         error.passing
-          ? 'Slack did not answer, try again'
+          ? `${error.message}, try again`
           : `${what} did not work: ${error.message}`,
       );
     }
@@ -484,13 +574,30 @@ export class SlackConnectionService
     return this.dao.ofProfile(await this.profiles.ownId());
   }
 
-  private tell(state: SlackState, problem: string | null): void {
+  private tell(
+    state: SlackState,
+    problem: string | null,
+    accessEnded = false,
+  ): void {
     if (this.state !== state || this.problem !== problem) {
       this.state = state;
       this.problem = problem;
+      this.accessEnded = accessEnded;
       this.events.publish();
     }
   }
+}
+
+/** Whether these tokens are the bot's; who it is may not be known on either side yet. */
+function isBot(
+  { appId, botUserId }: Pick<SlackCompanyBot, 'appId' | 'botUserId'>,
+  appToken: string,
+  tokensOf: string | undefined,
+): boolean {
+  return (
+    appId === appIdOf(appToken) ||
+    (tokensOf !== undefined && botUserId === tokensOf)
+  );
 }
 
 function checkShape({ appToken, botToken }: SlackTokens): void {

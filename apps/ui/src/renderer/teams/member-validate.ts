@@ -24,6 +24,8 @@ export const MAX_AVATAR_VALUE_LENGTH = 512;
  * `v1/teams/teams.types.ts`. Change one, change the other.
  */
 export const MAX_MEMBER_MCP_DISABLED = 100;
+/** TWIN: the daemon's constant of the same name in `v1/teams/teams.types.ts`. */
+export const MAX_MEMBER_MCP_ACCOUNTS = 50;
 export const MAX_MCP_SERVER_NAME_LENGTH = 256;
 
 /**
@@ -258,6 +260,24 @@ export function validateMember(member: TeamMember): MemberIssue[] {
     ...mcpRegistryDisabledIssues(self, 'settings', member.mcpRegistryDisabled),
     ...mcpAllowedIssues(self, 'settings', member.mcpAllowed),
   );
+  if ((member.mcpByAccount?.length ?? 0) > MAX_MEMBER_MCP_ACCOUNTS) {
+    issues.push({
+      field: 'settings',
+      message: `This agent has connections off on ${member.mcpByAccount?.length} accounts — at most ${MAX_MEMBER_MCP_ACCOUNTS} are allowed.`,
+    });
+  }
+  for (const entry of member.mcpByAccount ?? []) {
+    const owner = 'This agent on one account';
+    issues.push(
+      ...mcpDisabledIssues(owner, 'settings', entry.mcpDisabled),
+      ...mcpRegistryDisabledIssues(
+        owner,
+        'settings',
+        entry.mcpRegistryDisabled,
+      ),
+      ...mcpAllowedIssues(owner, 'settings', entry.mcpAllowed),
+    );
+  }
   (member.pool ?? []).forEach((entry, index) => {
     const owner = `Backup ${index + 1}`;
     issues.push(...mcpDisabledIssues(owner, 'pool', entry.mcpDisabled));

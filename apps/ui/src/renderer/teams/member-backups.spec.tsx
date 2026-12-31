@@ -40,7 +40,14 @@ function draw(
         memberAutoCompactPercent={undefined}
         sources={{ recentConfigDirs: {}, configProfiles: [] }}
         onChange={onChange}
-        onOpen={vi.fn()}
+        onOpenConnections={vi.fn()}
+        whose="Nick"
+        switches={{ agent: 'claude', pool: backups }}
+        memberApproval="auto"
+        capabilities={null}
+        capabilitiesLoading={false}
+        pickFolder={() => Promise.resolve('/profiles/new')}
+        signInsOf={(index) => (index === 0 ? ['sentry'] : [])}
       />,
     ),
   );
@@ -71,6 +78,24 @@ describe('MemberBackups', () => {
     pick(host, 1, 'Move down');
 
     expect(onChange).toHaveBeenCalledWith([SECOND, FIRST]);
+  });
+
+  it('opens one backup’s settings beside the list, with what it waits for, and closes them on Escape', () => {
+    const host = draw([FIRST, SECOND], vi.fn());
+    const panel = (): Element | null =>
+      document.body.querySelector('[data-slot="popover-panel"]');
+    expect(panel()).toBeNull();
+    pick(host, 1, 'Edit…');
+    expect(panel()?.textContent).toContain('Backup 1');
+    expect(panel()?.textContent).toContain('sentry needs sign-in');
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(panel()).toBeNull();
+    pick(host, 2, 'Edit…');
+    expect(panel()?.textContent).toContain('demo is off here');
   });
 
   it('removes one backup and leaves the other whole, and no list once the last is gone', () => {

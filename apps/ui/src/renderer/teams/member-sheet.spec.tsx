@@ -61,9 +61,7 @@ describe('MemberSheet — an agent that follows another', () => {
             fullScreen={fullScreen}
             active
             runsOn={() => null}
-            backups={() => null}
-            backup={() => null}
-            tools={null}
+            backups={null}
             menuItems={[]}
             onMenu={() => undefined}
             uploadAvatar={async () => ''}

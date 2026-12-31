@@ -149,12 +149,13 @@ function harness(
         unreadable: [],
       }),
   } as unknown as AgentAdapter;
+  const all = new Map<string, AgentAdapter>([
+    ['claude', new ClaudeAdapter({ homeDir: home })],
+    ['cursor-agent', cursor],
+  ]);
   const adapters = {
-    all: () =>
-      new Map<string, AgentAdapter>([
-        ['claude', new ClaudeAdapter({ homeDir: home })],
-        ['cursor-agent', cursor],
-      ]),
+    all: () => all,
+    for: (kind: string) => all.get(kind),
   } as unknown as AgentAdapterRegistry;
   const settings = {
     read: () => null,
@@ -1564,7 +1565,19 @@ describe('McpRegistryService', () => {
   });
 
   it('switches off two CLI copies asked for at the same moment, and keeps both', async () => {
-    const { service } = harness(home, []);
+    const { service, cursorSources } = harness(home, []);
+    const definition = { url: 'https://mcp.notion.example/mcp' };
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({ mcpServers: { notion: definition } }),
+    );
+    cursorSources.push({
+      scope: 'user',
+      folder: null,
+      name: 'notion',
+      definition,
+      file: null,
+    });
     await service.add(null, 'notion', NOTION);
     const copy = (cli: 'claude' | 'cursor-agent') => ({
       cli,
@@ -1584,6 +1597,31 @@ describe('McpRegistryService', () => {
       'cursor-agent',
     ]);
     expect(stored.approval).toBe('approved');
+  });
+
+  it('ties no server to itself that the CLI’s own settings do not define', async () => {
+    const { service } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+    const tie = (name: string) =>
+      service.setCopy(
+        null,
+        'notion',
+        { cli: 'claude', profile: null, scope: 'user', name },
+        false,
+      );
+
+    await expect(tie('github')).rejects.toMatchObject({
+      errorCode: 'MCP_COPY_NOT_FOUND',
+    });
+    expect((await service.get(null, 'notion')).movedFrom).toEqual([]);
+
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({ mcpServers: { github: { url: 'https://gh.example' } } }),
+    );
+    expect((await tie('github')).movedFrom).toMatchObject([
+      { cli: 'claude', scope: 'user', name: 'github' },
+    ]);
   });
 
   it('refuses an edit or an approval made on a copy that has moved on', async () => {

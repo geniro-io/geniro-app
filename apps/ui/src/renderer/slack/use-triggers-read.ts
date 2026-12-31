@@ -11,7 +11,7 @@ export interface TriggersRead<T> {
   reload: () => void;
 }
 
-/** One read of the daemon about Slack or its triggers, read again on each `triggers_changed` and after a reconnect. */
+/** One read of the daemon about Slack or its triggers, read again on each `triggers_changed`, after a reconnect and from a daemon started anew. */
 export function useTriggersRead<T>(
   read: (() => Promise<T>) | null,
   client: DaemonClient | null,
@@ -44,7 +44,7 @@ export function useTriggersRead<T>(
     if (ready) {
       reload();
     }
-  }, [ready, reload]);
+  }, [ready, client, reload]);
   useEffect(() => client?.onTriggersChanged(reload), [client, reload]);
   useEffect(() => client?.onReconnect(reload), [client, reload]);
 

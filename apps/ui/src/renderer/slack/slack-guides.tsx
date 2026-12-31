@@ -6,16 +6,16 @@ import {
 } from '../components/guide-scene';
 import { cn } from '../components/ui/utils';
 
-const API = 'api.slack.com';
-const SLACK = 'Slack · Acme';
+export const API = 'api.slack.com';
+export const SLACK = 'Slack · Acme';
 const BUTTON =
   'inline-flex h-[22px] shrink-0 items-center rounded-md border px-[8px] whitespace-nowrap';
-const PLAIN = cn(BUTTON, 'border-border-strong bg-card');
-const MAIN = cn(
+export const PLAIN = cn(BUTTON, 'border-border-strong bg-card');
+export const MAIN = cn(
   BUTTON,
   'border-transparent bg-primary text-primary-foreground',
 );
-const FIELD =
+export const FIELD =
   'flex h-[24px] min-w-0 items-center justify-between gap-[6px] rounded-md border border-border-strong bg-card px-[8px]';
 const CODE = 'min-w-0 flex-1 truncate font-mono text-[11px]';
 
@@ -27,7 +27,7 @@ function Bar({ children }: { children: string }): React.JSX.Element {
   );
 }
 
-function Page({
+export function Page({
   bar,
   title,
   children,
@@ -47,7 +47,7 @@ function Page({
   );
 }
 
-function Window({
+export function Window({
   bar,
   title,
   children,
@@ -68,7 +68,7 @@ function Window({
 }
 
 /** A page of the app's settings in Slack, the list of its pages at the left. */
-function AppPage({
+export function AppPage({
   pages,
   current,
   children,
@@ -105,14 +105,14 @@ function AppPage({
   );
 }
 
-function Title({ children }: { children: string }): React.JSX.Element {
+export function Title({ children }: { children: string }): React.JSX.Element {
   return (
     <span className="text-[12px] leading-[16px] font-semibold">{children}</span>
   );
 }
 
 /** Words the scene does not spell out, each line by its width in percent. */
-function Lines({ of }: { of: readonly number[] }): React.JSX.Element[] {
+export function Lines({ of }: { of: readonly number[] }): React.JSX.Element[] {
   return of.map((width, index) => (
     <span
       key={index}
@@ -122,7 +122,11 @@ function Lines({ of }: { of: readonly number[] }): React.JSX.Element[] {
   ));
 }
 
-function Foot({ children }: { children: React.ReactNode }): React.JSX.Element {
+export function Foot({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
   return <div className="mt-auto flex justify-end gap-[6px]">{children}</div>;
 }
 
@@ -140,7 +144,7 @@ function Composer({ children }: { children: string }): React.JSX.Element {
   );
 }
 
-function Row({
+export function Row({
   spot,
   children,
 }: {
@@ -206,25 +210,30 @@ export const COMMAND_GUIDE: Guide = {
   ],
 };
 
+/** Slack's page for a new app, the manifest filled in. */
+export function manifestScreen(appName: string): React.JSX.Element {
+  return (
+    <Page bar={API} title="Create from a manifest">
+      <span className={FIELD}>
+        <span className="truncate">{`{ "name": "${appName}", … }`}</span>
+      </span>
+      <span>Workspace</span>
+      <GuideSpot name="workspace" className={cn(FIELD, '-mt-[6px]')}>
+        <span>Acme</span>
+        <span>▾</span>
+      </GuideSpot>
+      <Foot>
+        <GuideSpot name="next" className={MAIN}>
+          Next
+        </GuideSpot>
+      </Foot>
+    </Page>
+  );
+}
+
 export const CREATE_GUIDE: Guide = {
   screens: {
-    workspace: (
-      <Page bar={API} title="Create from a manifest">
-        <span className={FIELD}>
-          <span className="truncate">{'{ "name": "Geniro", … }'}</span>
-        </span>
-        <span>Workspace</span>
-        <GuideSpot name="workspace" className={cn(FIELD, '-mt-[6px]')}>
-          <span>Acme</span>
-          <span>▾</span>
-        </GuideSpot>
-        <Foot>
-          <GuideSpot name="next" className={MAIN}>
-            Next
-          </GuideSpot>
-        </Foot>
-      </Page>
-    ),
+    workspace: manifestScreen('Geniro'),
     review: (
       <Page bar={API} title="Review your app">
         <Lines of={[80, 65, 72, 40]} />

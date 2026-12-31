@@ -189,6 +189,10 @@ export function useAppPages() {
   const [mcpPlace, setMcpPlace] = useState<string | null>(
     initialRoute?.view === 'mcp' ? initialRoute.projectId : null,
   );
+  /** The connection to open there, by name. */
+  const [mcpServerRequest, setMcpServerRequest] = useState<string | null>(
+    initialRoute?.view === 'mcp' ? (initialRoute.server ?? null) : null,
+  );
   const knowledgeDraftRef = useRef<KnowledgeDraft | null>(null);
   const knowledgeListRef = useRef<KnowledgeListPlace>({
     narrowing: ALL_DOCUMENTS,
@@ -255,6 +259,7 @@ export function useAppPages() {
     setManagerMessage,
     phase,
     setMcpPlace,
+    setMcpServerRequest,
     setStatusError,
     setPhase,
     statusError,
@@ -266,6 +271,7 @@ export function useAppPages() {
     setThreadDraft,
     taskWaits,
     mcpPlace,
+    mcpServerRequest,
     setProcessesRequest,
     chatLaunch,
     setOpenRunId,

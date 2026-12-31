@@ -380,6 +380,9 @@ export function useCliLogin(
       }
       setError(null);
       setErrorTarget(null);
+      setLogin((held) =>
+        held !== null && isLoginOver(held.session) ? null : held,
+      );
       const profile = input.configDir ?? null;
       const target: CliLoginTarget = {
         kind: input.kind,

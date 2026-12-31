@@ -22,7 +22,8 @@ export type Route =
   | { view: 'scheduled'; scheduleId: string | null }
   | { view: 'projects'; projectId: string | null; section?: ProjectSection }
   | { view: 'knowledge'; documentId: string | null }
-  | { view: 'mcp'; projectId: string | null }
+  /** `server` opens one connection, by name, of that project or of the global list. */
+  | { view: 'mcp'; projectId: string | null; server?: string }
   | { view: 'command-center' }
   | { view: 'settings'; section: SettingsSection | null };
 
@@ -99,7 +100,7 @@ export function parseRoute(hash: string): Route | null {
       case 'knowledge':
         return { view: 'knowledge', documentId: id };
       case 'mcp':
-        return { view: 'mcp', projectId: id };
+        return mcpRoute(id, rawSection);
       case 'settings': {
         if (id === LEGACY_MCP_SECTION) {
           return { view: 'mcp', projectId: null };
@@ -173,6 +174,19 @@ function projectRoute(
     : { view: 'projects', projectId, section };
 }
 
+/** What an address names the global list by, where a project's id would stand. */
+const EVERY_PROJECT_MCP = 'global';
+
+/** The Connections page on one place, and on one connection of it when the address names it. */
+function mcpRoute(place: string, rawServer: string | undefined): Route | null {
+  const projectId = place === EVERY_PROJECT_MCP ? null : place;
+  if (rawServer === undefined || rawServer === '') {
+    return { view: 'mcp', projectId };
+  }
+  const server = decodeId(rawServer);
+  return server === null ? null : { view: 'mcp', projectId, server };
+}
+
 /** The page of the board on one card, named by its project and its own id. */
 function taskRoute(
   view: 'tasks' | 'initiatives',
@@ -207,8 +221,12 @@ function idOf(route: Route): string | null {
       return route.slug;
     case 'tasks':
     case 'projects':
-    case 'mcp':
       return route.projectId;
+    case 'mcp':
+      return (
+        route.projectId ??
+        (route.server === undefined ? null : EVERY_PROJECT_MCP)
+      );
     case 'initiatives':
       return route.projectId ?? null;
     case 'scheduled':
@@ -236,7 +254,9 @@ export function formatRoute(route: Route): string {
       ? route.section
       : route.view === 'tasks' || route.view === 'initiatives'
         ? route.taskId
-        : undefined;
+        : route.view === 'mcp'
+          ? route.server
+          : undefined;
   return `#/${route.view}/${encodeURIComponent(id)}${
     tail === undefined ? '' : `/${encodeURIComponent(tail)}`
   }`;

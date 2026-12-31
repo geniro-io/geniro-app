@@ -430,7 +430,8 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     for (const { server, source, identity } of switching) {
       if (
         DECLARED.has(source.scope) ||
-        copies.get(movedKey(source))?.identity === identity
+        copies.get(movedKey({ ...source, profile: query.configDir }))
+          ?.identity === identity
       ) {
         cliOff.add(source.name);
         if (servers.has(server)) {

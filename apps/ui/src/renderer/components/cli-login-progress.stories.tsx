@@ -102,7 +102,7 @@ const meta = {
   // `InlineVariant` override renders the inline host inside the band's card.
   decorators: [
     (story, context) =>
-      context.args.variant === 'inline' ? (
+      context.args.variant === 'inline' || context.args.variant === 'box' ? (
         <InlineHost>{story()}</InlineHost>
       ) : (
         <BandHost>{story()}</BandHost>
@@ -164,6 +164,11 @@ export const ShareTimedOut: Story = {
     scope: 'share',
     variant: 'inline',
   },
+};
+
+/** Under a connection's row in its window. */
+export const BoxUnderAConnection: Story = {
+  args: { server: 'sentry', scope: 'server', variant: 'box' },
 };
 
 export const InlineVariant: Story = {

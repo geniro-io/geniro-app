@@ -79,6 +79,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onBrowseConfigDir,
   showProfile = false,
   look,
+  settingsUnder = false,
   own,
   onAgentChange,
 }: {
@@ -111,6 +112,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   showProfile?: boolean;
   /** `row` draws the model and the account as two settings rows; see `ModelSettingsSelect`. */
   look?: 'chip' | 'row';
+  /** See `ModelSettingsSelect`. */
+  settingsUnder?: boolean;
   /** What is set here over the values below it, for the `row` look; see `ModelSettingsSelect`'s `own`. */
   own?: { model?: { below: React.ReactNode } | null; account?: boolean };
   /** Offers the CLI itself in the same menu, for a surface with no `TargetSelect` beside it. */
@@ -184,6 +187,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       own={part === 'model' ? (own?.model ?? null) : own?.account ? {} : null}
       flexible={look !== 'row'}
       {...(look === undefined ? {} : { look })}
+      settingsUnder={settingsUnder}
       {...(onAgentChange === undefined ? {} : { onAgentChange })}
       agentKind={agentKind}
       models={

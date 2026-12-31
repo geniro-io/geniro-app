@@ -1,5 +1,18 @@
-import { Body, Controller, Get, Post, Put, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiNoContentResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import type { AgentMcpConfigWire, AgentMcpListingWire } from '../chat.types';
@@ -11,6 +24,7 @@ import {
   ListMcpServersQueryDto,
   ReadMcpConfigQueryDto,
   RecheckMcpServerDto,
+  SayMcpServersSameDto,
   SetMcpServerEnabledDto,
   WriteMcpConfigDto,
 } from '../dto/mcp.dto';
@@ -40,6 +54,7 @@ export class McpController {
     return this.mcpService.list(query.agent, query.cwd ?? null, {
       configDir: query.configDir ?? null,
       refresh: query.refresh ?? false,
+      listingOnly: query.listed ?? false,
     });
   }
 
@@ -57,6 +72,15 @@ export class McpController {
     return this.mcpService.recheckServer(body.agent, body.cwd, body.server, {
       configDir: body.configDir ?? null,
     });
+  }
+
+  /** Says that connections of different accounts are one, or are not; what lists them shows it from its next read. */
+  @Post('same')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'sayAgentMcpServersSame' })
+  @ApiNoContentResponse()
+  saySame(@Body() body: SayMcpServersSameDto): void {
+    this.mcpService.saySame(body.servers, body.same);
   }
 
   @Put()

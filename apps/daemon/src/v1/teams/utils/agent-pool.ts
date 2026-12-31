@@ -13,6 +13,7 @@ import type {
   TeamAgentPoolMember,
   TeamMember,
 } from '../teams.types';
+import { accountOf, sameAccount } from './member-account';
 
 /**
  * A team member's POOL — the configurations a call to it may run under.
@@ -27,9 +28,68 @@ export function poolSize(node: TeamMember): number {
   return 1 + (node.pool?.length ?? 0);
 }
 
-/** Every member's CLI settings, member 1 first. */
+/** Every member's CLI settings, member 1 first, each with the connection switches it runs under. */
 export function poolMembersOf(node: TeamMember): TeamAgentPoolMember[] {
-  return [memberSettingsOf(node), ...(node.pool ?? [])];
+  return [memberSettingsOf(node), ...(node.pool ?? [])].map((entry) => {
+    const settings = { ...entry };
+    for (const field of SWITCH_FIELDS) {
+      delete settings[field];
+    }
+    return { ...settings, ...accountSwitchesOf(node, entry) };
+  });
+}
+
+const SWITCH_FIELDS = [
+  'mcpDisabled',
+  'mcpAllowed',
+  'mcpRegistryDisabled',
+] as const satisfies readonly (keyof TeamAgentPoolMember)[];
+export type AccountSwitches = Pick<
+  TeamAgentPoolMember,
+  (typeof SWITCH_FIELDS)[number]
+>;
+
+/**
+ * The connection switches `member` runs under on one account: what it has off
+ * everywhere and what it has off there. A file from before accounts had
+ * switches of their own says the latter in its pool, each entry for its own
+ * account. A list of picked servers holds on the account it was made for, and
+ * on one the member does not name at all.
+ *
+ * TWIN: `switchesOn` in `apps/ui/src/renderer/teams/account-switches.ts`.
+ */
+export function accountSwitchesOf(
+  member: TeamMember,
+  account: Pick<TeamAgentPoolMember, 'agent' | 'configDir'>,
+): AccountSwitches {
+  const isIt = (
+    at: Pick<TeamAgentPoolMember, 'agent' | 'configDir'>,
+  ): boolean => sameAccount(accountOf(at), accountOf(account));
+  const pool = (member.pool ?? []).filter(isIt);
+  const there: AccountSwitches[] = member.mcpByAccount?.filter(isIt) ?? pool;
+  const lists = [
+    ...(isIt(member) || (pool.length === 0 && there.length === 0)
+      ? [member]
+      : []),
+    ...there,
+  ].flatMap(({ mcpAllowed }) => (mcpAllowed === undefined ? [] : [mcpAllowed]));
+  const off = (field: 'mcpDisabled' | 'mcpRegistryDisabled'): object => {
+    const names = [
+      ...new Set([member, ...there].flatMap((entry) => entry[field] ?? [])),
+    ];
+    return names.length === 0 ? {} : { [field]: names };
+  };
+  return {
+    ...off('mcpDisabled'),
+    ...off('mcpRegistryDisabled'),
+    ...(lists.length === 0
+      ? {}
+      : {
+          mcpAllowed: lists.reduce((held, list) =>
+            held.filter((name) => list.includes(name)),
+          ),
+        }),
+  };
 }
 
 /**
@@ -46,9 +106,6 @@ const MEMBER_FIELDS = [
   'modelParameters',
   'configDir',
   'autoCompactPercent',
-  // The servers a member runs WITHOUT — the CLI's by name, Geniro's by id — are
-  // its own, so member 1's list is never a member 2's: omitted means none
-  // switched off.
   'mcpDisabled',
   'mcpAllowed',
   'mcpRegistryDisabled',
@@ -100,6 +157,7 @@ export function poolMemberNode(
   }
   const shared: TeamMember = { ...node };
   delete shared.pool;
+  delete shared.mcpByAccount;
   for (const field of MEMBER_FIELDS) {
     delete shared[field];
   }

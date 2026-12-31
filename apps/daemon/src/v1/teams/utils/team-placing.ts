@@ -17,6 +17,7 @@ const LIST_FIELDS = [
   'mcpDisabled',
   'mcpAllowed',
   'mcpRegistryDisabled',
+  'mcpByAccount',
 ] as const satisfies readonly (keyof TeamMember)[];
 
 const SETTING_FIELDS = [

@@ -42,11 +42,15 @@ const PUBLIC_PREFIXES = ['/health', '/v1/artifacts', '/v1/plugin-pages'];
 
 /**
  * Exact paths reachable without the token: where the user's browser returns
- * from an MCP server's sign-in page. It carries no bearer; the single-use
- * `state` an authenticated request started is checked by `McpOAuthService`.
- * Exact, so it never opens the `/v1/mcp/<runId>/<memberId>` namespace beside it.
+ * from the sign-in page of an MCP server or of Slack. It carries no bearer; the
+ * single-use `state` an authenticated request started is checked by
+ * `McpOAuthService` and `SlackCompanyService`. Exact, so it never opens the
+ * `/v1/mcp/<runId>/<memberId>` namespace beside it.
  */
-const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/v1/mcp/oauth/callback']);
+const PUBLIC_PATHS: ReadonlySet<string> = new Set([
+  '/v1/mcp/oauth/callback',
+  '/v1/slack/oauth/callback',
+]);
 
 /** The per-run MCP endpoint namespace (see McpController). */
 const MCP_PREFIX = '/v1/mcp/';

@@ -180,6 +180,19 @@ describe('the diff an approval of a based team’s change shows whole', () => {
       { members: { lead: { mcpRegistryDisabled: ['tracker'] } } },
       ['tracker'],
     ],
+    'a server switched off on one account alone': [
+      {},
+      {
+        members: {
+          lead: {
+            mcpByAccount: [
+              { agent: 'claude', configDir: '/work', mcpDisabled: ['notion'] },
+            ],
+          },
+        },
+      },
+      ['configDir: /work', 'notion'],
+    ],
     'a backup’s compaction share': [
       {
         members: {

@@ -19,6 +19,7 @@ import {
 } from '../../projects/projects.types';
 import { instructionsLength } from '../../projects/utils/project-instruction-blocks';
 import type { Team, TeamAgentPoolMember, TeamMember } from '../teams.types';
+import { redactConfigDirs, redactOverlaySource } from './config-dir-redaction';
 import { OVERLAY_FORMAT } from './team-chat-instructions';
 
 /** The project a project chat changes, as it stands when a turn begins. */
@@ -81,6 +82,9 @@ function membersYaml(team: Team): string {
       ...(member.mcpRegistryDisabled === undefined
         ? {}
         : { mcpRegistryDisabled: member.mcpRegistryDisabled }),
+      ...(member.mcpByAccount === undefined
+        ? {}
+        : { mcpByAccount: member.mcpByAccount }),
       ...(member.pool === undefined
         ? {}
         : { pool: member.pool.map(modelGroupOf) }),
@@ -148,10 +152,10 @@ it fits one answer, else its outline; then read the members, blocks or stages
 a change touches, or \`search\` for the words it names.
 
 What it holds for each member's Model group, MCP switches
-(\`mcpDisabled\`: the servers it runs without; \`mcpAllowed\`: the only servers it runs with) and pool:
+(\`mcpDisabled\`: the servers it runs without, on every account of its pool; \`mcpByAccount\`: what single accounts run without beside them; \`mcpAllowed\`, an older setting: the only servers it runs with) and pool:
 
 \`\`\`yaml
-${membersYaml(target.team)}
+${membersYaml(redactConfigDirs(target.team))}
 \`\`\`
 
 ${
@@ -161,7 +165,7 @@ is. The first overlay you propose makes one, based on it.`
     : `The project's own team is "${target.own.name}". Its overlay stands as:
 
 \`\`\`yaml
-${target.own.overlayYaml.trimEnd()}
+${redactOverlaySource(target.own.overlayYaml)?.trimEnd() ?? ''}
 \`\`\``
 }
 

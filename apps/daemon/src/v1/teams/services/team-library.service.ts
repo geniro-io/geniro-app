@@ -11,6 +11,7 @@ import type {
   TeamChanges,
   TeamWire,
 } from '../teams.types';
+import { ownsConnections } from '../utils/team-overlay';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
@@ -30,24 +31,51 @@ export class TeamLibraryService implements OnModuleInit {
   onModuleInit(): void {
     this.places.addSource(async ({ kind, id }) => {
       const files = await this.store.files();
+      const based = [...files.teams].flatMap(([slug, { document }]) =>
+        document.kind === 'based' ? [{ slug, ...document.definition }] : [],
+      );
       return [...files.teams].flatMap(([slug, { document }]) => {
+        if (document.kind === 'inline') {
+          return [];
+        }
+        const { definition } = document;
+        const inIt = (
+          'basedOn' in definition
+            ? (definition.changes.add ?? []).map((ref) => ({
+                ...ref,
+                changes: definition.changes.members?.[ref.id],
+              }))
+            : definition.members
+        ).filter(({ uses }) => uses === id);
         const named =
-          document.kind === 'inline'
-            ? false
-            : kind === 'team'
-              ? 'basedOn' in document.definition &&
-                document.definition.basedOn === id
-              : ('basedOn' in document.definition
-                  ? (document.definition.changes.add ?? [])
-                  : document.definition.members
-                ).some(({ uses }) => uses === id);
-        return named && document.kind !== 'inline'
+          kind === 'team'
+            ? 'basedOn' in definition && definition.basedOn === id
+            : inIt.length > 0;
+        const ownIn =
+          kind === 'team'
+            ? []
+            : [
+                ...(inIt.some(({ changes }) => ownsConnections(changes))
+                  ? [{ id: slug, name: definition.name }]
+                  : []),
+                ...based
+                  .filter(
+                    ({ basedOn, changes }) =>
+                      basedOn === slug &&
+                      inIt.some((ref) =>
+                        ownsConnections(changes.members?.[ref.id]),
+                      ),
+                  )
+                  .map((team) => ({ id: team.slug, name: team.name })),
+              ];
+        return named
           ? [
               {
                 kind: 'team' as const,
                 id: slug,
-                name: document.definition.name,
-                projectId: document.definition.project ?? null,
+                name: definition.name,
+                projectId: definition.project ?? null,
+                ...(ownIn.length === 0 ? {} : { ownConnectionsIn: ownIn }),
               },
             ]
           : [];

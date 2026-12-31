@@ -68,7 +68,7 @@ export function placeLabel(
     : key.slice(key.indexOf(':') + 1);
 }
 
-const TITLE_SEPARATOR = /^(?:\s*[—–:]\s*|\s+-\s+)(?=\S)/;
+const TITLE_SEPARATOR = /^(?:\s*[—–:·]\s*|\s+-\s+)(?=\S)/;
 
 export function titleInPlace(title: string, placeName: string): string {
   if (!title.toLowerCase().startsWith(placeName.toLowerCase())) {
@@ -168,10 +168,16 @@ export function diffFigures(diff: string): { added: number; removed: number } {
   return { added, removed };
 }
 
-/** A document's text as it is drawn under its title: a first heading that repeats the title is left out. */
-export function withoutTitle(text: string, title: string): string {
+/** A document's text as it is drawn under its title: a first heading that repeats the title, with its place's name or without, is left out. */
+export function withoutTitle(
+  text: string,
+  title: string,
+  placeName: string,
+): string {
+  const bare = (words: string): string =>
+    titleInPlace(words.trim(), placeName).toLowerCase();
   const heading = /^\s*#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/.exec(text);
-  return heading?.[1]?.trim().toLowerCase() === title.trim().toLowerCase()
+  return heading?.[1] !== undefined && bare(heading[1]) === bare(title)
     ? text.slice(heading[0].length)
     : text;
 }

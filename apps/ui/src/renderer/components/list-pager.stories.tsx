@@ -3,18 +3,11 @@ import { useState } from 'react';
 
 import { ListPager } from './list-pager';
 
-function Stepping({
-  total,
-  more = false,
-}: {
-  total: number;
-  more?: boolean;
-}): React.JSX.Element {
+function Stepping({ total }: { total: number }): React.JSX.Element {
   const [index, setIndex] = useState(0);
   return (
     <ListPager
       what="task"
-      more={more}
       place={{
         label: 'Tasks',
         index,
@@ -39,7 +32,6 @@ export const Steps: Story = {
   render: () => (
     <div className="flex flex-col items-start gap-4">
       <Stepping total={13} />
-      <Stepping total={50} more />
       <Stepping total={1} />
     </div>
   ),

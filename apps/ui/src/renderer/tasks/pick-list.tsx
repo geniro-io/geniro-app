@@ -21,6 +21,8 @@ export interface PickOption {
   lead?: string;
   /** A second, muted line. */
   note?: string;
+  /** How many it holds, muted at the row's end. */
+  count?: number;
   disabled?: boolean;
 }
 
@@ -327,6 +329,11 @@ export function PickList(props: PickListProps): React.JSX.Element {
                       </span>
                     )}
                   </span>
+                  {option.count === undefined ? null : (
+                    <span className="shrink-0 text-hint tabular-nums">
+                      {option.count}
+                    </span>
+                  )}
                   {selected ? (
                     <Check
                       className="size-[14px] shrink-0 text-muted-foreground max-sm:size-[16px]"

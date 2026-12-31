@@ -1,92 +1,22 @@
 import { Ellipsis, Import, Plus, RefreshCw, Search } from 'lucide-react';
 
-import type { ProfileColor } from '../../shared/contracts';
-import { FilterButton } from '../components/filter-button';
 import type { LiveValue } from '../components/live-value';
 import { SearchField } from '../components/search-panel';
 import { Button } from '../components/ui/button';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { ON_YOUR_MAC } from '../remote/on-your-mac';
-import { BoardMenu, type BoardMenuGroup } from '../tasks/board-menu';
-import { ProjectDot } from '../teams/project-mark';
-
-const ALL = 'all';
-const PROJECT = 'project:';
+import { BoardMenu } from '../tasks/board-menu';
 
 const ICON_BUTTON_CLASS = cn(
   'text-foreground max-sm:rounded-full',
   PHONE_TOUCH_TILE_CLASS,
 );
 
-export interface FilterProject {
-  id: string;
-  name: string;
-  color: ProfileColor | undefined;
-  /** How many connections its chats are given. */
-  gets: number;
-}
-
-/** What the page narrows to: every connection, or what one project gets. */
-function ConnectionsFilter({
-  total,
-  projects,
-  picked,
-  onPick,
-}: {
-  total: number;
-  projects: readonly FilterProject[];
-  picked: string | null;
-  onPick: (projectId: string | null) => void;
-}): React.JSX.Element {
-  const groups: BoardMenuGroup[] = [
-    {
-      items: [
-        {
-          value: ALL,
-          label: 'All connections',
-          hint: String(total),
-          checked: picked === null,
-        },
-      ],
-    },
-    {
-      label: 'What one project gets',
-      items: projects.map((project) => ({
-        value: `${PROJECT}${project.id}`,
-        label: project.name,
-        icon: <ProjectDot color={project.color} />,
-        hint: String(project.gets),
-        checked: project.id === picked,
-        wrap: true,
-      })),
-    },
-  ];
-  return (
-    <BoardMenu
-      label="Show"
-      groups={groups}
-      onSelect={(value) =>
-        onPick(value === ALL ? null : value.slice(PROJECT.length))
-      }
-      trigger={(props) => (
-        <FilterButton
-          {...props}
-          open={props['aria-expanded']}
-          label="Filter connections"
-          title="Filter connections"
-          words={null}
-          narrowed={picked !== null}
-          className={ICON_BUTTON_CLASS}
-        />
-      )}
-    />
-  );
-}
-
-/** The header's right side: search, the filter, Add and what is done to the whole list. */
+/** The header's right side: search, the project, the filter, Add and what is done to the whole list. */
 export function ConnectionsHeaderActions({
   search,
+  project,
   filter,
   remote,
   onAdd,
@@ -101,8 +31,9 @@ export function ConnectionsHeaderActions({
     open: boolean;
     onToggle: () => void;
   } | null;
-  /** Absent with no project to narrow to. */
-  filter: React.ComponentProps<typeof ConnectionsFilter> | null;
+  /** Whose connections the page shows, and so whose switches. */
+  project: React.ReactNode;
+  filter: React.ReactNode;
   remote: boolean;
   onAdd: (() => void) | undefined;
   onBringIn: (() => void) | undefined;
@@ -136,7 +67,8 @@ export function ConnectionsHeaderActions({
           />
         </Button>
       )}
-      {filter === null ? null : <ConnectionsFilter {...filter} />}
+      {project}
+      {filter}
       {remote ? null : (
         <Button
           type="button"

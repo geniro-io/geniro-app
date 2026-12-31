@@ -34,14 +34,11 @@ import { BoardMenu } from '../tasks/board-menu';
 import { type KnowledgeMoveState, moveHeld } from './knowledge-form';
 import { readersOf, timeAgo, whoOf } from './knowledge-text';
 
-/** The column a document is read and written in, on the left edge of the header's words. */
+/** The one column a document is read and written in, 768px of words in the middle of the page. */
 export const DOCUMENT_COLUMN_CLASS =
-  'w-full max-w-[768px] pr-[28px] pl-[20px] max-sm:px-[16px]';
+  'mx-auto w-full max-w-[824px] px-[28px] max-sm:px-[16px]';
 
 const PHONE_ICON = cn('rounded-full text-foreground', PHONE_TOUCH_TILE_CLASS);
-
-/** A head cuts a longer title, so it stands whole over the text; a phone's head then names the page. */
-export const HEAD_TITLE_CHARS = 56;
 
 /** Why the dialog's action did not happen, and the document as it stands now. */
 export interface KnowledgeDeleteRefusal {
@@ -231,7 +228,7 @@ function DocumentMenu({
         groups={[
           {
             items: [
-              ...(inVersions
+              ...(inVersions || !phone
                 ? []
                 : [
                     {
@@ -313,30 +310,39 @@ function DocumentMenu({
   );
 }
 
-/** The open document's buttons in its header: Edit (Restore for an archived one) and the ⋯. A new one that waits has none. */
+/** The open document's buttons in its header: Edit (Restore for an archived one), the answers to what waits on it and the ⋯. A new one that waits has the answers alone. */
 export function KnowledgeDocActions({
+  review = null,
+  reviewRestores = false,
   onEdit,
   onRestore,
   ...menu
 }: DocumentMenuProps & {
+  /** Reject and Approve, while an agent's write waits. */
+  review?: React.ReactNode;
+  /** The answers hold an archived document's Restore themselves. */
+  reviewRestores?: boolean;
   onEdit: () => void;
   onRestore: () => void;
 }): React.JSX.Element | null {
   const { document } = menu;
   if (document.status === 'proposed') {
-    return null;
+    return <>{review}</>;
   }
   return (
     <>
       {document.status === 'archived' ? (
-        <Button type="button" variant="secondary" onClick={onRestore}>
-          <RotateCcw aria-hidden="true" /> Restore
-        </Button>
+        reviewRestores ? null : (
+          <Button type="button" variant="secondary" onClick={onRestore}>
+            <RotateCcw aria-hidden="true" /> Restore
+          </Button>
+        )
       ) : (
         <Button type="button" variant="secondary" onClick={onEdit}>
           <Pencil aria-hidden="true" /> Edit
         </Button>
       )}
+      {review}
       <DocumentMenu {...menu} phone={false} />
     </>
   );
@@ -425,12 +431,8 @@ export function KnowledgeDocHead({
         <ChevronLeft aria-hidden="true" className="size-[20px]" />
       </Button>
       <div className="min-w-0 flex-1">
-        <p className="m-0 line-clamp-2 text-[15px] leading-[1.3] font-semibold wrap-anywhere text-foreground">
-          {inVersions
-            ? 'Versions'
-            : document.title.length > HEAD_TITLE_CHARS
-              ? 'Document'
-              : document.title}
+        <p className="m-0 truncate text-[15px] leading-[1.3] font-semibold text-foreground">
+          {inVersions ? 'Versions' : document.title}
         </p>
         <p
           data-slot="knowledge-doc-sub"

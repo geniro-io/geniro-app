@@ -4,6 +4,7 @@ import { ErrorText } from '../components/error-text';
 import { Field } from '../components/field';
 import { DataState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Dialog } from '../components/ui/dialog';
@@ -75,7 +76,12 @@ export function NewTeamDialog({
     }
   };
   return (
-    <Dialog open onClose={onClose} closeHeld={busy} title="New team">
+    <Dialog
+      open
+      onClose={onClose}
+      closeHeld={busy}
+      holdsText={() => isTypedText(name)}
+      title="New team">
       <DataState
         what="agents"
         data={saved.loaded ? agents : null}

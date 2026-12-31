@@ -94,11 +94,13 @@ export function registerBackQuestion(withdraw: () => void): () => void {
   };
 }
 
-/** A tab press asks for every open window itself: a question a Back raised steps aside. */
-export function withdrawBackQuestions(): void {
-  for (const withdraw of [...backQuestions]) {
+/** A leave question steps aside, for a tab press that asks itself or a Back that keeps editing; true where one was up. */
+export function withdrawBackQuestions(): boolean {
+  const asked = [...backQuestions];
+  for (const withdraw of asked) {
     withdraw();
   }
+  return asked.length > 0;
 }
 
 /** Closes every open overlay a tab press dismisses, each through its own close. */

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useImperativeHandle, useRef, useState } from 'react';
 
 import {
   DictatedActions,
@@ -6,6 +6,7 @@ import {
   useFieldDictation,
 } from '../dictation/field-dictation';
 import { ErrorText } from './error-text';
+import { type HeldText, isTypedText } from './typed-text';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { MdEditor } from './ui/md-editor';
@@ -22,8 +23,9 @@ const EDITOR_FITS_PHONE =
  * of the sibling Geniro web app's `NodeExpandedTextareaModal`: a wide dialog
  * holding a live markdown editor, with Cancel / Save.
  *
- * Edits are STAGED: typing here changes nothing until Save, so Cancel (and
- * Escape, and the backdrop) genuinely abandons the edit. A reopened dialog
+ * Edits are STAGED: typing here changes nothing until Save, so Cancel
+ * genuinely abandons the edit, while ✕, Escape and the backdrop ask first when
+ * that would drop typed words. A reopened dialog
  * always starts from the caller's current value, never from a previous
  * visit's abandoned draft — the same contract as `TeamMetaDialog`.
  */
@@ -53,13 +55,16 @@ export function MarkdownEditorDialog({
   onSave: (next: string) => void;
   onCancel: () => void;
 }): React.JSX.Element {
+  const form = useRef<HeldText>(null);
   return (
     <Dialog
       open={open}
       onClose={onCancel}
+      holdsText={() => form.current?.holdsText() ?? false}
       title={title}
       className="max-w-[1100px]">
       <EditorForm
+        ref={form}
         value={value}
         placeholder={placeholder}
         maxLength={maxLength}
@@ -77,17 +82,21 @@ export function MarkdownEditorDialog({
  * notes, edited in another window) never replaces what is being edited here.
  */
 function EditorForm({
+  ref,
   value,
   placeholder,
   maxLength,
   dictationId,
   onSave,
   onCancel,
-}: Omit<
-  React.ComponentProps<typeof MarkdownEditorDialog>,
-  'open' | 'title'
->): React.JSX.Element {
+}: Omit<React.ComponentProps<typeof MarkdownEditorDialog>, 'open' | 'title'> & {
+  ref: React.Ref<HeldText>;
+}): React.JSX.Element {
+  const [opened] = useState(value);
   const [draft, setDraft] = useState(value);
+  useImperativeHandle(ref, () => ({
+    holdsText: () => isTypedText(draft, opened),
+  }));
   const over =
     maxLength === undefined ? 0 : Math.max(0, draft.length - maxLength);
   const root = useRef<HTMLDivElement>(null);

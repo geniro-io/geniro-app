@@ -4,6 +4,14 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import {
+  DIALOG_EXITS,
+  fieldValue,
+  lastInputWasPointer,
+  leaveAsked,
+  pressButton,
+  typeInto,
+} from '../__tests__/dialog-exits';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import type { McpSource, McpSourceDocument } from './new-config-profile';
@@ -26,6 +34,7 @@ const SOURCES: McpSource[] = [
 async function render(
   read: (source: McpSource) => Promise<McpSourceDocument>,
   onCreate: (request: NewConfigProfileRequest) => Promise<void>,
+  onClose: () => void = () => undefined,
 ): Promise<void> {
   root = openRoot().root;
   await act(async () => {
@@ -37,7 +46,7 @@ async function render(
           sources={SOURCES}
           readSource={read}
           onCreate={onCreate}
-          onClose={() => undefined}
+          onClose={onClose}
         />
       </AgentIdentityContext.Provider>,
     );
@@ -186,4 +195,64 @@ describe('NewConfigProfileDialog', () => {
     );
     expect(button('Create and sign in').disabled).toBe(false);
   });
+});
+
+describe.each(DIALOG_EXITS)(
+  'NewConfigProfileDialog — leaving through $exit',
+  ({ leave }) => {
+    const open = async (): Promise<() => void> => {
+      const onClose = vi.fn();
+      lastInputWasPointer();
+      await render(
+        () =>
+          Promise.resolve({
+            path: '/x',
+            servers: {},
+            unavailableReason: null,
+          }),
+        () => Promise.resolve(),
+        onClose,
+      );
+      return onClose;
+    };
+
+    it('asks before it drops a typed name, keeps it and closes on Leave', async () => {
+      const onClose = await open();
+      typeInto('#new-config-profile-name', 'Client');
+
+      leave();
+      expect(leaveAsked()).toBe(true);
+      pressButton('Keep editing');
+      expect(onClose).not.toHaveBeenCalled();
+      expect(fieldValue('#new-config-profile-name')).toBe('Client');
+
+      leave();
+      pressButton('Leave');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes at once with no name typed', async () => {
+      const onClose = await open();
+
+      leave();
+
+      expect(leaveAsked()).toBe(false);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  },
+);
+
+it('drops a typed account name on Cancel without asking', async () => {
+  const onClose = vi.fn();
+  await render(
+    () => Promise.resolve({ path: '/x', servers: {}, unavailableReason: null }),
+    () => Promise.resolve(),
+    onClose,
+  );
+  typeInto('#new-config-profile-name', 'Client');
+
+  pressButton('Cancel');
+
+  expect(leaveAsked()).toBe(false);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

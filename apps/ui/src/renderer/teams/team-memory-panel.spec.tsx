@@ -223,6 +223,53 @@ describe('TeamMemoryPanel', () => {
     expect(document.querySelector('[data-slot="memory-form"]')).toBeNull();
   });
 
+  it.each(['input', 'textarea'])(
+    'asks before an Escape inside the new note’s %s drops what was typed',
+    async (tag) => {
+      const { apis } = fakeApis();
+      await render(apis);
+      await press(button(container, 'New note'));
+      const field = (): HTMLInputElement | HTMLTextAreaElement | null =>
+        document.querySelector(`[data-slot="memory-form"] ${tag}`);
+      await fill(field()!, 'Two reviewers per change');
+
+      await act(async () => {
+        field()!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await settle();
+
+      expect(document.body.textContent).toContain(
+        'Your edits to this note are lost.',
+      );
+      expect(field()?.value).toBe('Two reviewers per change');
+    },
+  );
+
+  it('drops a half-written new note on Cancel without asking', async () => {
+    const { apis, memories } = fakeApis();
+    await render(apis);
+    await press(button(container, 'New note'));
+    const form = document.querySelector<HTMLElement>(
+      '[data-slot="memory-form"]',
+    )!;
+    await fill(
+      form.querySelector<HTMLTextAreaElement>('textarea')!,
+      'Two reviewers per change',
+    );
+
+    await press(button(form, 'Cancel'));
+
+    expect(document.body.textContent).not.toContain('Leave without saving?');
+    expect(document.querySelector('[data-slot="memory-form"]')).toBeNull();
+    expect(memories.createMemory).not.toHaveBeenCalled();
+  });
+
   it('asks its own question about a half-written note on the phone’s Back, and only that one', async () => {
     history.replaceState(null, '');
     const { apis } = fakeApis();

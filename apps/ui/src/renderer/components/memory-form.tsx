@@ -160,6 +160,7 @@ export function MemoryForm({
   onTakeChanged,
   onSubmit,
   onCancel,
+  onEscape = onCancel,
 }: {
   /** The form's own store: typing redraws the field that is typed in, and the owner reads it at a press. */
   value: LiveValue<MemoryFormValue>;
@@ -176,6 +177,8 @@ export function MemoryForm({
   onTakeChanged?: () => void;
   onSubmit: () => void;
   onCancel: () => void;
+  /** Escape in a field, where it must ask and Cancel does not. */
+  onEscape?: () => void;
 }): React.JSX.Element {
   const id = useId();
   const title = useMemo(() => liveField(value, 'title'), [value]);
@@ -244,7 +247,7 @@ export function MemoryForm({
           event.currentTarget.contains(event.target as Node)
         ) {
           event.preventDefault();
-          onCancel();
+          onEscape();
         }
       }}>
       <Field

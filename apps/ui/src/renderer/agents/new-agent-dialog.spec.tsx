@@ -146,4 +146,92 @@ describe('NewAgentDialog', () => {
       });
     },
   );
+
+  const asked = (): boolean =>
+    document.body.textContent.includes('Leave without saving?');
+  const press = (name: string): void => {
+    act(() => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent.trim() === name)!
+        .click();
+    });
+  };
+  const EXITS = [
+    {
+      exit: '✕',
+      leave: () =>
+        document
+          .querySelector<HTMLElement>('[data-slot="dialog-close"]')!
+          .click(),
+    },
+    {
+      exit: 'Escape',
+      leave: () =>
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        ),
+    },
+    {
+      exit: 'a press outside',
+      leave: () =>
+        document.querySelector<HTMLElement>('[role="dialog"]')!.click(),
+    },
+  ];
+  const open = (basedOn: SavedAgentWire | null = null) => {
+    const onClose = vi.fn();
+    mount(
+      <NewAgentDialog
+        api={{} as DaemonApis['agentLibrary']}
+        agents={[ROSA]}
+        projects={PROJECTS}
+        defaultAgent="claude"
+        basedOn={basedOn}
+        onClose={onClose}
+        onCreated={() => {}}
+      />,
+    );
+    return onClose;
+  };
+
+  it.each(EXITS)(
+    'asks before $exit drops a typed name, and closes on Leave',
+    ({ leave }) => {
+      const onClose = open();
+      type('new-agent-name', 'Eve');
+
+      act(leave);
+      expect(asked()).toBe(true);
+      expect(onClose).not.toHaveBeenCalled();
+      press('Keep editing');
+      expect(input('new-agent-name').value).toBe('Eve');
+
+      act(leave);
+      press('Leave');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(EXITS)(
+    'closes on $exit at once where nothing typed would be lost',
+    ({ leave }) => {
+      const onClose = open(ROSA);
+      type('new-agent-job', 'Reviewer');
+      type('new-agent-job', '');
+
+      act(leave);
+
+      expect(asked()).toBe(false);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('drops what was typed on Cancel without asking', () => {
+    const onClose = open();
+    type('new-agent-name', 'Eve');
+
+    press('Cancel');
+
+    expect(asked()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

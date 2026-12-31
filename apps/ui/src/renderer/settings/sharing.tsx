@@ -53,6 +53,7 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { SignInAction } from '../components/sign-in-action';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Row, RowText } from '../components/ui/row';
@@ -1006,6 +1007,7 @@ export function Sharing({
       <Dialog
         open={draft !== null}
         onClose={() => setDraft(null)}
+        holdsText={() => draft !== null && holdsTypedPlace(draft.get())}
         title="Add a place"
         className="max-w-[520px]"
         flush>
@@ -1099,6 +1101,11 @@ export function Sharing({
       </SettingsGroup>
     </SettingsGroups>
   );
+}
+
+/** Every field of a new place is typed; the kind is a chooser. */
+function holdsTypedPlace({ kind: _kind, ...fields }: Draft): boolean {
+  return Object.values(fields).some((value) => isTypedText(value));
 }
 
 function DestinationForm({

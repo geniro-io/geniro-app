@@ -5,8 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import {
+  DIALOG_EXITS,
+  fieldValue,
+  leaveAsked,
+  pressButton,
+  typeInto,
+} from '../__tests__/dialog-exits';
 import { AgentIdentityContext } from '../agent-identity';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
+import type { McpAddInitial } from './mcp-server-draft';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -24,7 +32,10 @@ function makeApi() {
   };
 }
 
-async function renderSheet(): Promise<void> {
+async function renderSheet(
+  onClose: () => void = vi.fn(),
+  initial?: McpAddInitial,
+): Promise<void> {
   await act(async () => {
     root?.render(
       <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
@@ -33,7 +44,8 @@ async function renderSheet(): Promise<void> {
           takenNames={new Set(['linear'])}
           readProfiles={() => Promise.resolve([])}
           onAdded={vi.fn()}
-          onClose={vi.fn()}
+          onClose={onClose}
+          initial={initial}
         />
       </AgentIdentityContext.Provider>,
     );
@@ -289,4 +301,83 @@ describe('McpAddServerSheet — editing a server', () => {
       baseHash: 'h-notion',
     });
   });
+});
+
+describe.each(DIALOG_EXITS)(
+  'Add a connection — leaving through $exit',
+  ({ leave }) => {
+    it.each([
+      ['#mcp-server-name', 'tracker'],
+      ['#mcp-server-url', 'https://mcp.example.com/mcp'],
+    ])(
+      'asks before it drops what was typed into %s, keeps it and closes on Leave',
+      async (selector, text) => {
+        const onClose = vi.fn();
+        await renderSheet(onClose);
+        typeInto(selector, text);
+
+        leave();
+        expect(leaveAsked()).toBe(true);
+        pressButton('Keep editing');
+        expect(onClose).not.toHaveBeenCalled();
+        expect(fieldValue(selector)).toBe(text);
+
+        leave();
+        pressButton('Leave');
+        expect(onClose).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('asks about a secret key typed with nothing else', async () => {
+      const onClose = vi.fn();
+      await renderSheet(onClose, {
+        name: 'linear',
+        kind: 'remote',
+        signIn: 'key',
+      });
+      typeInto('#mcp-server-key', 'sk-typed-by-hand');
+
+      leave();
+
+      expect(leaveAsked()).toBe(true);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('asks about JSON pasted into an otherwise empty form', async () => {
+      const onClose = vi.fn();
+      await renderSheet(onClose);
+      pressButton('Paste JSON instead');
+      typeInto('#mcp-server-json', '{ "url": "https://mcp.example.com/mcp" }');
+
+      leave();
+
+      expect(leaveAsked()).toBe(true);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('closes at once over the server it was opened for', async () => {
+      const onClose = vi.fn();
+      await renderSheet(onClose, {
+        name: 'linear',
+        kind: 'remote',
+        signIn: 'key',
+      });
+
+      leave();
+
+      expect(leaveAsked()).toBe(false);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  },
+);
+
+it('drops a typed connection on Cancel without asking', async () => {
+  const onClose = vi.fn();
+  await renderSheet(onClose);
+  typeInto('#mcp-server-name', 'tracker');
+
+  pressButton('Cancel');
+
+  expect(leaveAsked()).toBe(false);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

@@ -55,6 +55,7 @@ import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { ListPager, type ListPlace } from '../components/list-pager';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 import { SaveState } from '../components/save-state';
 import { SideSheet } from '../components/side-sheet';
 import { SplitButton } from '../components/split-button';
@@ -539,6 +540,7 @@ export function TaskDetail({
       </button>
     ) : (
       <LiveInput
+        {...holdsWords(true)}
         autoFocus={titleEditor.field === 'typing'}
         aria-label="Task title"
         className="h-auto py-[2px] text-[24px] leading-[31px] font-semibold max-sm:text-[22px]/[28px]"
@@ -901,6 +903,7 @@ export function TaskDetail({
   const description = editingBody ? (
     <div
       ref={editorRef}
+      {...holdsWords(true, { kept: true })}
       onBlur={onEditorFocusOut}
       className="flex flex-col gap-[8px]">
       <FieldDictationNotice view={voice} />

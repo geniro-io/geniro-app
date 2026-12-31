@@ -186,6 +186,7 @@ function AskedEpic({
       ) : (
         <>
           <EpicAsk
+            epicId={epic.id}
             phase={epic.phase}
             proposal={proposal}
             unmet={verdicts(doneWhen, EpicVerdict.NotMet)}

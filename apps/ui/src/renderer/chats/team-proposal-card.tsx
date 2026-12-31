@@ -413,7 +413,7 @@ function LibraryTeamCard({
         () => setPicturesNotSent(true),
       )
       .finally(() => setSendingPictures(false));
-  });
+  }, memoryKey);
   const titleId = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -895,6 +895,7 @@ function VerdictForm({
       <VerdictNoteField
         text={note.text}
         tooLong={note.tooLong}
+        kept={note.kept}
         placeholder="Optional — what to change, or why not"
       />
       {gate.hazards.gates ? (
@@ -1070,7 +1071,7 @@ function RunTeamCard({
 }): React.JSX.Element {
   const queued = useContext(QueuedMessagesContext);
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
-  const verdictNote = useVerdictNote(respond);
+  const verdictNote = useVerdictNote(respond, memoryKey);
   const titleId = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const rows = useOpenRows(memoryKey);

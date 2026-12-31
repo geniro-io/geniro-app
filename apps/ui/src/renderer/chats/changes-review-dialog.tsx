@@ -41,6 +41,7 @@ import {
 } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { MiddleCutText } from '../components/middle-cut-text';
+import { holdsWords } from '../components/overlay-closers';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { SearchField, SearchResultList } from '../components/search-panel';
@@ -2440,11 +2441,13 @@ function FinishReview({
       onSend(false);
     }
   };
+  const noted = useLiveValueFact(note, (value) => value.trim() !== '');
   return (
     <section
       id="finish-review"
       aria-label="Finish your review"
       data-slot="finish-review"
+      {...holdsWords(noted, { kept: true })}
       className="flex max-h-[60%] shrink-0 flex-col gap-3 overflow-y-auto border-b border-border bg-card px-5 py-3"
       onKeyDown={reviewFieldKeys(send, onClose)}>
       <div className="flex flex-col gap-1">

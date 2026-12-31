@@ -17,8 +17,9 @@ import { targetInProject } from '../chats/target-options';
 import type { TargetTeam } from '../chats/target-select';
 import type { CodeAccountsClient } from '../code-accounts/use-code-accounts';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
-import { useOwnLiveValue } from '../components/live-value';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
+import { holdsWords } from '../components/overlay-closers';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Spinner } from '../components/ui/spinner';
@@ -113,9 +114,11 @@ export function RunTaskDialog({
   const identities = useContext(AgentIdentityContext);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
-  /** What was typed for a run that was refused, by card. */
-  const refusedPrompts = useRef(new Map<string, string>());
+  /** What was typed for a pressed run, by card, until that run starts. */
+  const pressedPrompts = useRef(new Map<string, string>());
   const [refused, setRefused] = useState(false);
+  const [keptPrompt, setKeptPrompt] = useState<string | null>(null);
+  const promptKept = useLiveValueFact(prompt, (text) => text === keptPrompt);
   const shownTaskId = open ? (task?.id ?? null) : null;
   const shownTaskIdRef = useRef(shownTaskId);
   shownTaskIdRef.current = shownTaskId;
@@ -125,7 +128,9 @@ export function RunTaskDialog({
   // any of them would still be sitting there for the next card.
   useEffect(() => {
     if (shownTaskId !== null) {
-      prompt.set(refusedPrompts.current.get(shownTaskId) ?? '');
+      const left = pressedPrompts.current.get(shownTaskId) ?? null;
+      prompt.set(left ?? '');
+      setKeptPrompt(left);
       setRefused(false);
     }
   }, [shownTaskId, prompt]);
@@ -186,12 +191,13 @@ export function RunTaskDialog({
       return;
     }
     const typed = prompt.get();
-    refusedPrompts.current.delete(task.id);
+    pressedPrompts.current.set(task.id, typed);
+    setKeptPrompt(typed);
     setRefused(false);
     if ((await onRun(typed.trim(), needsConfirm)) !== false) {
+      pressedPrompts.current.delete(task.id);
       return;
     }
-    refusedPrompts.current.set(task.id, typed);
     if (shownTaskIdRef.current === task.id) {
       setRefused(true);
       // The folder may be what refused it: the next press answers its present state.
@@ -252,6 +258,7 @@ export function RunTaskDialog({
 
             <div
               data-slot="run-task-field"
+              {...holdsWords(true, { kept: promptKept })}
               className={cn(
                 FIELD_BOX_CLASS,
                 'flex shrink-0 flex-col rounded-card',

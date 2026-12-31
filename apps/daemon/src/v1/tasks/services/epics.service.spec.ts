@@ -1,12 +1,18 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   defineConfig,
   type EntityManager,
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
+import type { BaseException } from '@packages/common';
 import { Subject } from 'rxjs';
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -33,6 +39,7 @@ import { EpicCheckDao } from '../dao/epic-check.dao';
 import { EpicPlanDao } from '../dao/epic-plan.dao';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
+import { startEpicRunSchema } from '../dto/epic.dto';
 import { EpicCheck } from '../entity/epic-check.entity';
 import { EpicPlan } from '../entity/epic-plan.entity';
 import { LabelInstruction } from '../entity/label-instruction.entity';
@@ -45,7 +52,7 @@ import { LabelInstructionsService } from './label-instructions.service';
 import type { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 import type { TaskQueueService } from './task-queue.service';
-import type { TaskRunsService } from './task-runs.service';
+import { TaskRunsService } from './task-runs.service';
 import { TasksService } from './tasks.service';
 
 const PLANNER = 'planner-run';
@@ -64,6 +71,7 @@ describe('EpicsService (in-memory sqlite)', () => {
   let project: Project;
   let statuses: Subject<{ runId: string; status: string }>;
   let started: ProjectRunStart[];
+  let startProjectRun: (input: ProjectRunStart) => Promise<{ runId: string }>;
   let said: [string, string][];
   let flags: { runId: string; action: string }[];
   let lowered: number[];
@@ -118,6 +126,11 @@ describe('EpicsService (in-memory sqlite)', () => {
     lowered = [];
     queue = { enabled: true, breakerOpen: false, cap: 2, running: 1 };
     broker = new EpicToolsBroker();
+    startProjectRun = async () => {
+      const runId = `run-${started.length}`;
+      await aRun(runId, 'running');
+      return { runId };
+    };
     epics = new EpicsService(
       em,
       taskDao,
@@ -130,9 +143,7 @@ describe('EpicsService (in-memory sqlite)', () => {
       {
         startProjectRun: async (input: ProjectRunStart) => {
           started.push(input);
-          const runId = `run-${started.length}`;
-          await aRun(runId, 'running');
-          return { runId };
+          return startProjectRun(input);
         },
       } as unknown as TaskRunsService,
       { read: async () => queue } as unknown as TaskQueueService,
@@ -508,6 +519,113 @@ describe('EpicsService (in-memory sqlite)', () => {
         phase: 'check_waiting',
         needs: 'check',
       });
+    });
+  });
+
+  describe('checked in the copy main cut for it', () => {
+    const COPY = 'check-00000000-0000-4000-8000-000000000000';
+    const OWN = '/tmp/geniro-epics-own';
+    const ELSEWHERE = '/tmp/geniro-epics-elsewhere';
+    let root: string;
+    const createChat = vi.fn(async (_input: { cwd: string }) => {
+      await aRun('check-run', 'running');
+      return { id: 'check-run' };
+    });
+
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), 'geniro-epics-'));
+      mkdirSync(join(root, COPY));
+      createChat.mockClear();
+      const runs = new TaskRunsService(
+        em,
+        taskDao,
+        projectDao,
+        runDao,
+        tasks,
+        {
+          createChat,
+          offeredApproval: () => undefined,
+          sendMessage: async () => undefined,
+        } as never,
+        {} as never,
+        {} as never,
+        { resolveAutoGroupId: async () => null } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        { publishUsageSignal: () => undefined } as never,
+        { locationOf: async () => null } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        root,
+      );
+      startProjectRun = (input) => runs.startProjectRun(input);
+    });
+
+    afterEach(() => {
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    /** The epic is checked in a copy of `folder`, after `meanwhile` happened. */
+    async function checkIn(
+      folder: string,
+      {
+        own = null,
+        meanwhile = async () => undefined,
+      }: {
+        own?: string | null;
+        meanwhile?: (epic: TaskWire) => Promise<unknown>;
+      } = {},
+    ): Promise<string> {
+      const epic = await approvedEpic();
+      await closeAll(epic);
+      await settledChecks();
+      await taskDao.updateById(
+        epic.id,
+        { folder: own, agentKind: 'claude' },
+        em.fork(),
+      );
+      await meanwhile(epic);
+      const sent = { kind: 'check', worktree: COPY, folder };
+      return epics.startRun(epic.id, startEpicRunSchema.parse(sent)).then(
+        (wire) => wire.epic!.phase,
+        (error: unknown) => (error as BaseException).errorCode,
+      );
+    }
+
+    const moveProject = () =>
+      projectDao.updateById(project.id, { folder: ELSEWHERE }, em.fork());
+
+    it('starts in it while the project keeps its folder', async () => {
+      expect(await checkIn(project.folder)).toBe('checking');
+      expect(createChat.mock.calls[0]![0].cwd).toBe(join(root, COPY));
+    });
+
+    it('starts nothing once the project has another folder, and stays due', async () => {
+      expect(await checkIn(project.folder, { meanwhile: moveProject })).toBe(
+        'RUN_PROJECT_MOVED',
+      );
+      expect(createChat).not.toHaveBeenCalled();
+      expect(await epics.dueChecks(project.id)).toHaveLength(1);
+    });
+
+    it('goes by the folder the epic names, whatever the project has', async () => {
+      expect(await checkIn(OWN, { own: OWN, meanwhile: moveProject })).toBe(
+        'checking',
+      );
+    });
+
+    it('starts nothing once the epic names another folder', async () => {
+      expect(
+        await checkIn(OWN, {
+          own: OWN,
+          meanwhile: (epic) =>
+            taskDao.updateById(epic.id, { folder: ELSEWHERE }, em.fork()),
+        }),
+      ).toBe('RUN_PROJECT_MOVED');
+      expect(createChat).not.toHaveBeenCalled();
     });
   });
 

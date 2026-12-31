@@ -30,6 +30,7 @@ import {
 import { ApprovalCard } from './approval-card';
 import { PROPOSE_TEAM, RUN_TEAM } from './geniro-tool';
 import { QueuedMessagesContext } from './queued-messages-context';
+import { dropVerdictNotes } from './verdict-note';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -72,6 +73,7 @@ function unmount(): void {
 }
 
 afterEach(unmount);
+afterEach(dropVerdictNotes);
 
 const buttonNamed = (
   el: HTMLElement,

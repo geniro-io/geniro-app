@@ -1,8 +1,11 @@
 type Close = () => void;
 
+/** What closing now does with the words typed into it; null where there are none. */
+export type TypedWords = 'kept' | 'partly-kept' | 'lost' | null;
+
 interface OpenOverlay {
   close: Close;
-  holdsInput: () => boolean;
+  typed: () => TypedWords;
 }
 
 const dismissible = new Set<OpenOverlay>();
@@ -24,14 +27,14 @@ export function watchOverlays(watcher: () => void): () => void {
 
 /**
  * Registers an overlay's own close for as long as it is open; the result
- * unregisters it. `holdsInput` says whether closing it now would lose what
- * the user typed there.
+ * unregisters it. `typed` says what closing it now would do with what the
+ * user typed there.
  */
 export function registerOverlayCloser(
   close: Close,
-  holdsInput: () => boolean = () => false,
+  typed: () => TypedWords = () => null,
 ): () => void {
-  const entry = { close, holdsInput };
+  const entry = { close, typed };
   dismissible.add(entry);
   return () => {
     dismissible.delete(entry);
@@ -40,12 +43,15 @@ export function registerOverlayCloser(
 }
 
 /**
- * Marks a field or a card that takes words to send, by whether it holds any
- * now. What was typed there stops counting as held by its window once it says
- * so or leaves the page.
+ * Marks a field or a card that takes words, by whether it holds any now and
+ * whether they are still there once its window closes. What was typed there
+ * stops counting as held by its window once it says so or leaves the page.
  */
-export function holdsWords(held: boolean): { 'data-holds-words': boolean } {
-  return { 'data-holds-words': held };
+export function holdsWords(
+  held: boolean,
+  { kept = false }: { kept?: boolean } = {},
+): { 'data-holds-words': boolean; 'data-words-kept': boolean } {
+  return { 'data-holds-words': held, 'data-words-kept': kept };
 }
 
 /** What a typed field's words are held by: its marked card or itself, else the whole window. */
@@ -53,15 +59,29 @@ export function wordsHolderOf(field: Element, window: Element): Element {
   return field.closest('[data-holds-words]') ?? window;
 }
 
-export function stillHoldsWords(holder: Element): boolean {
-  return (
-    holder.isConnected && holder.getAttribute('data-holds-words') !== 'false'
-  );
+function wordsOf(holder: Element): TypedWords {
+  if (
+    !holder.isConnected ||
+    holder.getAttribute('data-holds-words') === 'false'
+  ) {
+    return null;
+  }
+  return holder.getAttribute('data-words-kept') === 'true' ? 'kept' : 'lost';
 }
 
-/** Whether an open overlay a tab press would close holds text the user typed. */
-export function overlaysHoldInput(): boolean {
-  return [...dismissible].some((overlay) => overlay.holdsInput());
+function together(all: readonly TypedWords[]): TypedWords {
+  const some = new Set(all.filter((words) => words !== null));
+  return some.size > 1 ? 'partly-kept' : (some.values().next().value ?? null);
+}
+
+/** What closing a window would do with the words typed into these holders of it. */
+export function typedWordsIn(holders: Iterable<Element>): TypedWords {
+  return together([...holders].map(wordsOf));
+}
+
+/** The same across every open overlay a tab press would close. */
+export function overlaysTypedWords(): TypedWords {
+  return together([...dismissible].map((overlay) => overlay.typed()));
 }
 
 /** Closes every open overlay a tab press dismisses, each through its own close. */

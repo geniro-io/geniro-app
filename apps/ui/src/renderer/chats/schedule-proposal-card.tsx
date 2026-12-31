@@ -156,7 +156,7 @@ export function ScheduleProposalCard({
   onEdit?: (scheduleId: string | null) => void;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
-  const { text, tooLong, send } = useVerdictNote(respond);
+  const { text, tooLong, kept, send } = useVerdictNote(respond, foldKey);
   const [promptOpen, setPromptOpen] = useState(false);
   const phone = useNarrowViewport();
   const { action, proposed, before } = proposal;
@@ -326,6 +326,7 @@ export function ScheduleProposalCard({
               <VerdictNoteField
                 text={text}
                 tooLong={tooLong}
+                kept={kept}
                 placeholder={
                   requester === null
                     ? 'Optional — a note for the agent'

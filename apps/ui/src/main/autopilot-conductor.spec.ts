@@ -225,6 +225,7 @@ describe('AutopilotConductor', () => {
           startedBy: 'autopilot',
           startSha: START_SHA,
           worktree: cut.taskId,
+          folder: QUEUE_FOLDER,
         }),
       },
     ]);

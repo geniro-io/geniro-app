@@ -33,7 +33,7 @@ import { HOST_BOARD_TOOLS } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
-import type { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
@@ -59,10 +59,12 @@ import type { TeamOverlayService } from '../../teams/services/team-overlay.servi
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
+import { BoardReceiptDao } from '../dao/board-receipt.dao';
 import { EpicCheckDao } from '../dao/epic-check.dao';
 import { EpicPlanDao } from '../dao/epic-plan.dao';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
+import { BoardReceipt } from '../entity/board-receipt.entity';
 import { EpicCheck } from '../entity/epic-check.entity';
 import { EpicPlan } from '../entity/epic-plan.entity';
 import { LabelInstruction } from '../entity/label-instruction.entity';
@@ -78,6 +80,7 @@ import {
 import { BOARD_TOOLS } from '../utils/board-tools';
 import { MAX_REPORT_IMAGES } from '../utils/report-images';
 import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
+import { BoardReceiptsService } from './board-receipts.service';
 import { EpicReaderService } from './epic-reader.service';
 import type { EpicsService } from './epics.service';
 import type { LabelInstructionsService } from './label-instructions.service';
@@ -145,6 +148,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
           RunGroup,
           EpicPlan,
           EpicCheck,
+          BoardReceipt,
         ],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
@@ -295,6 +299,8 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
           check: null,
         }),
       } as unknown as EpicsService,
+      undefined,
+      new BoardReceiptsService(new BoardReceiptDao(em), new AgentEventBus()),
     );
     service.onModuleInit();
     project = await projectDao.create({
@@ -322,6 +328,88 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       projectId: null,
       label: 'implementation',
       instructions: 'Use the implement skill.',
+    });
+  });
+
+  describe('a report its server asks again, the answer lost', () => {
+    const once = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+    const SAID = { status: 'in_review', report: 'Weighed by the agent' };
+    const say = (late?: true, given: Record<string, unknown> = SAID) =>
+      service.call(
+        { runId: 'worker', memberId: 'chat', conversationId: null, once, late },
+        'update_task',
+        given,
+      );
+    /** This Mac started again: nothing of what it held in memory is left. */
+    const restart = () =>
+      Object.assign(service, {
+        receipts: new BoardReceiptsService(
+          new BoardReceiptDao(orm.em.fork()),
+          new AgentEventBus(),
+        ),
+      });
+    let card: string;
+
+    beforeEach(async () => {
+      ({ id: card } = await tasks.create({
+        projectId: project.id,
+        title: 'Weigh it',
+      }));
+      await tasks.moveStatus(card, { from: 'backlog', to: 'in_progress' });
+      await runDao.create({
+        id: 'worker',
+        teamId: null,
+        status: 'running',
+        agentKind: 'claude',
+        taskId: card,
+        approval: 'ask',
+        projectId: project.id,
+      });
+      await tasks.update(card, { runId: 'worker' });
+    });
+
+    it('leaves what the user wrote after it was written, though this Mac started again between', async () => {
+      expect((await say()).isError).toBe(false);
+      restart();
+      await tasks.update(card, { report: 'Corrected by hand' });
+      await tasks.moveStatus(card, { from: 'in_review', to: 'in_progress' });
+
+      expect((await say(true)).isError).toBe(false);
+
+      expect(await tasks.get(card)).toMatchObject({
+        status: 'in_progress',
+        report: 'Corrected by hand',
+      });
+    });
+
+    it('writes only what was not written when this Mac stopped in the middle', async () => {
+      vi.spyOn(tasks, 'moveStatus').mockRejectedValueOnce(
+        new Error('the disk is full'),
+      );
+      await expect(
+        say(undefined, { ...SAID, title: 'Weigh it twice' }),
+      ).rejects.toThrow('the disk is full');
+      restart();
+      await tasks.update(card, { report: 'Corrected by hand' });
+
+      await say(true, { ...SAID, title: 'Weigh it twice' });
+
+      expect(await tasks.get(card)).toMatchObject({
+        title: 'Weigh it twice',
+        status: 'in_review',
+        report: 'Corrected by hand',
+      });
+      restart();
+      await tasks.update(card, { title: 'Named by hand' });
+      await say(true, { ...SAID, title: 'Weigh it twice' });
+      expect((await tasks.get(card)).title).toBe('Named by hand');
+    });
+
+    it('is made once while the first is still being made', async () => {
+      const move = vi.spyOn(tasks, 'moveStatus');
+      const [first, second] = await Promise.all([say(), say(true)]);
+      expect(second).toBe(first);
+      expect(move).toHaveBeenCalledOnce();
     });
   });
 

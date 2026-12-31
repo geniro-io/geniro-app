@@ -101,6 +101,7 @@ import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
 import { instructedLabelsOf, typeNamedBy } from '../utils/task-types';
 import { epicLevel, projectLevel } from '../utils/worker';
+import { BoardReceiptsService } from './board-receipts.service';
 import type { EpicWireFacts } from './epic-reader.service';
 import { EpicsService } from './epics.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
@@ -205,6 +206,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly attachments?: AttachmentStoreService,
     private readonly epics?: EpicsService,
     private readonly acts?: MachineActs,
+    private readonly receipts?: BoardReceiptsService,
   ) {}
 
   onModuleInit(): void {
@@ -224,10 +226,31 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     name: string,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer> {
-    if (caller.late === true && name === 'update_task') {
-      return this.lateReport(caller, args);
+    if (name !== 'update_task') {
+      return this.answered(caller, name, args);
     }
-    return this.answered(caller, name, args);
+    const write = (given: Record<string, unknown>) =>
+      caller.late === true
+        ? this.lateReport(caller, given)
+        : this.answered(caller, name, given);
+    if (caller.once === undefined || this.receipts === undefined) {
+      return write(args);
+    }
+    const renamed = applyArgSynonyms(args, BOARD_TOOL_SYNONYMS[name] ?? {});
+    const named = renamed.ok ? renamed.args : args;
+    return this.receipts.once(
+      { id: caller.once, runId: caller.runId },
+      named,
+      () => this.cardOf(caller.runId, named.task),
+      write,
+    );
+  }
+
+  private async cardOf(runId: string, named: unknown): Promise<Task | null> {
+    const em = this.em.fork();
+    return typeof named === 'string'
+      ? this.findTask(named.trim(), em)
+      : this.heldCard(runId, em);
   }
 
   /** What was done with the card since stands: a move counts only from the column its work left it in, and the rest is written without one. */

@@ -12,12 +12,14 @@ import { LabelInstructionsController } from './controllers/label-instructions.co
 import { TaskQueueController } from './controllers/task-queue.controller';
 import { TaskViewsController } from './controllers/task-views.controller';
 import { TasksController } from './controllers/tasks.controller';
+import { BoardReceiptDao } from './dao/board-receipt.dao';
 import { EpicCheckDao } from './dao/epic-check.dao';
 import { EpicPlanDao } from './dao/epic-plan.dao';
 import { LabelInstructionDao } from './dao/label-instruction.dao';
 import { TaskDao } from './dao/task.dao';
 import { TaskViewDao } from './dao/task-view.dao';
 import { BoardProjectRemovalService } from './services/board-project-removal.service';
+import { BoardReceiptsService } from './services/board-receipts.service';
 import { EpicReaderService } from './services/epic-reader.service';
 import { EpicsService } from './services/epics.service';
 import { LabelInstructionsService } from './services/label-instructions.service';
@@ -91,6 +93,8 @@ import { UnlinksThereService } from './services/unlinks-there.service';
     EpicsController,
   ],
   providers: [
+    BoardReceiptDao,
+    BoardReceiptsService,
     TaskDao,
     LabelInstructionDao,
     EpicPlanDao,

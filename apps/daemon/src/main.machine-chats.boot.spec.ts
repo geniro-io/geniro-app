@@ -1358,6 +1358,38 @@ describe('a chat of this Mac on the user’s server', () => {
     expect((await send(`${text} now`)).status).toBe(409);
   });
 
+  it(
+    'takes a message with a file for the same one after this Mac started again',
+    withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+      const runId = await start('Hello');
+      await settled(runId);
+      const own = join(root, 'other', 'plan.txt');
+      writeFileSync(own, 'the plan');
+      const clientMessageId = randomUUID();
+      const send = async () => {
+        const copied = await ask(mac, 'POST', '/v1/chats/uploads/copy', {
+          path: own,
+          once: clientMessageId,
+        });
+        return ask(mac, 'POST', `/v1/chats/${runId}/messages`, {
+          text: `Read ${copied.body.path}`,
+          clientMessageId,
+        });
+      };
+      const first = await send();
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      await settled(runId);
+      await stopDaemon(mac.child);
+      mac = await boot('mac');
+      await push();
+
+      const again = await send();
+      expect(again.status, JSON.stringify(again.body)).toBe(201);
+      expect(again.body.id).toBe(first.body.id);
+    }),
+    Infinity,
+  );
+
   it('sends a team as it stands, with the instructions of this Mac’s project', async () => {
     const projectId = await projectAt('teams', house);
     const team = await ask(mac, 'POST', '/v1/teams/of-agents', {
@@ -1661,10 +1693,80 @@ describe('a chat of this Mac on the user’s server', () => {
         'The port is 4100 now',
       ),
     );
+    expect(readFileSync(join(root, 'prompts.log'), 'utf8')).toContain(
+      `reply address for message_thread: ${from.body.id}`,
+    );
     await settled(runId);
     await same(runId);
     expect(rowsOf('mac', 'thread_messages', runId)).toEqual([]);
   });
+
+  it('lowers the flag of a chat there once the manager of this Mac passed the answer on', async () => {
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
+    });
+    const runId = await start(
+      `TOOL notify_user ${JSON.stringify({ message: 'Turn the VPN on' })}`,
+    );
+    await settled(runId);
+    await vi.waitFor(async () =>
+      expect(await row(mac, runId)).toMatchObject({
+        flag: { message: 'Turn the VPN on' },
+      }),
+    );
+    const told = await ask(
+      mac,
+      'POST',
+      `/v1/mcp/${manager.body.id}/agent`,
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'tell_threads',
+          arguments: { to: [runId], message: 'The VPN is on' },
+        },
+      },
+      { accept: 'application/json, text/event-stream' },
+    );
+    expect(JSON.stringify(told.body)).not.toContain('refused');
+    await vi.waitFor(async () =>
+      expect(await row(mac, runId)).toMatchObject({ flag: null }),
+    );
+  });
+
+  it(
+    'still counts the open question of a chat there after this Mac started again, the server silent',
+    withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+      const runId = await start('ASK');
+      const open = () =>
+        ask(mac, 'GET', `/v1/chats/${runId}/state`).then(
+          ({ body }) => body.openRequests as unknown[],
+        );
+      await vi.waitFor(async () => expect(await open()).toHaveLength(1));
+      const asked = await open();
+      await vi.waitFor(async () =>
+        expect(await row(mac, runId)).toMatchObject({ awaiting: 'question' }),
+      );
+      await push('no-answer');
+      await stopDaemon(mac.child);
+      mac = await boot('mac');
+      expect(await open()).toEqual(asked);
+
+      await push();
+      const [card] = asked as { payload: { id: string } }[];
+      const answered = await ask(
+        mac,
+        'POST',
+        `/v1/chats/${runId}/questions/${encodeURIComponent(card!.payload.id)}/verdict`,
+        { allow: true, answer: 'UTC' },
+      );
+      expect(answered.status, JSON.stringify(answered.body)).toBe(204);
+      await settled(runId);
+      await vi.waitFor(async () => expect(await open()).toEqual([]));
+    }),
+    Infinity,
+  );
 
   it('is in the list of this Mac when it was begun in the server’s own window, and goes on from either', async () => {
     const begun = await ask(server, 'POST', '/v1/chats', {

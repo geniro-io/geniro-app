@@ -49,6 +49,8 @@ export interface ThreadMessageDraft {
   fromMember: string | null;
   /** Its title, for a sender another Geniro runs. */
   fromTitle?: string;
+  /** It passes on the user's own words. */
+  forUser?: boolean;
   toRunId: string;
   text: string;
   /** Until when the first reply from the receiver may wake the sender past its budgets. */
@@ -164,7 +166,9 @@ export class ThreadInboxService {
         fromTitle: sender?.commandCenter
           ? MANAGER_TITLE
           : redactSecrets(sender?.title ?? draft.fromTitle ?? UNTITLED_THREAD),
-        fromElsewhere: sender === null,
+        // A chat of another Geniro's asks that one for its threads, this sender among them.
+        fromElsewhere: sender === null && target.home === null,
+        forUser: draft.forUser === true,
         fromMember: draft.fromMember,
         fromSessionKey: hostWakeSessionKey(draft.from),
         toRunId: draft.toRunId,

@@ -43,6 +43,10 @@ export class ThreadMessage extends TimestampsEntity {
   @Property({ type: 'boolean' })
   fromElsewhere: boolean = false;
 
+  /** A sender that is in another Geniro passed on the user's own words. */
+  @Property({ type: 'boolean' })
+  forUser: boolean = false;
+
   /** The sender's conversation, owed a note when this message is not delivered. */
   @Property({ type: 'string' })
   fromSessionKey!: string;

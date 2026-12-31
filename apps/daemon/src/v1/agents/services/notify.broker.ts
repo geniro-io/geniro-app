@@ -270,8 +270,7 @@ export class NotifyBroker
         for (const message of await this.messages.listByIds(messageIds, em)) {
           const sender = await this.runDao.getById(message.fromRunId, em);
           if (
-            sender !== null &&
-            speaksForUser(sender) &&
+            (sender === null ? message.forUser : speaksForUser(sender)) &&
             message.createdAt.getTime() >= raisedAt
           ) {
             return true;

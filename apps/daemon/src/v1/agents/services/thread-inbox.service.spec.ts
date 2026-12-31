@@ -276,6 +276,21 @@ describe('ThreadMessageDao.owedRunIds', () => {
 });
 
 describe('ThreadInboxService.accept — the stored row', () => {
+  it.each([
+    ['this Geniro’s own chat', null, true],
+    ['a chat another Geniro started here', 'mac', false],
+  ])(
+    'marks a sender nobody here knows as out of reach for %s: %s',
+    async (_whose, home, fromElsewhere) => {
+      const h = await threadInboxDb();
+      await h.seedRun(TARGET, { home });
+
+      expect(await h.service.accept(send('hello'))).toMatchObject({
+        fromElsewhere,
+      });
+    },
+  );
+
   it('stores the sender title, member and session, waiting, with a wake', async () => {
     const h = await threadInboxDb();
     await h.seedRun(TARGET);

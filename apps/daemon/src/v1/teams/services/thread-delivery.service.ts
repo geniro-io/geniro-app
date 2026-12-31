@@ -356,6 +356,7 @@ export class ThreadDeliveryService implements OnModuleInit {
       from,
       fromMember: member,
       fromTitle,
+      forUser,
       toRunId,
       text,
       replyCreditUntil:

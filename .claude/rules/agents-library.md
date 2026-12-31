@@ -70,7 +70,7 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 ## The agents under a chat
 
 - `Run.agentRows` (`RunAgentRowsService`, its one writer) is what the chat list draws under an ordinary chat: one row a conversation of its lead with an agent, and one a call not begun yet. A row stands while its agent works or waits, and after its end until the user next types in the chat; a press on a card, a queued message and Geniro's own turns remove none. A saved team's run and a system chat have none.
-- `line` is the first line of the agent's report that says something, unmarked (`utils/result-line.ts`), one text for the list and the transcript; the renderer never cuts one of its own.
+- `line` is the first line of the agent's report that says something, unmarked, or why it failed without what that tells its caller to do (`withoutCallerHints`; `utils/result-line.ts`), one text for the list and the transcript; the renderer never cuts one of its own.
 
 ## The manager as a saved agent
 

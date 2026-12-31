@@ -80,6 +80,7 @@ import { readCallFolder } from '../utils/call-folder';
 import {
   calleeFailedEnvelopeError,
   calleeFailedSummary,
+  withResetWakeHint,
 } from '../utils/callee-failure';
 import {
   PUBLISHED_ACTIONS_NOTE,
@@ -2277,7 +2278,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           // its own (the reported Manager ran `sleep 5300` in a shell).
           return {
             ...envelope,
-            error: `${envelope.error} — geniro starts you again when it resets, to continue it; wait for that rather than setting a timer or retrying`,
+            error: withResetWakeHint(envelope.error),
           };
         }
         return envelope;

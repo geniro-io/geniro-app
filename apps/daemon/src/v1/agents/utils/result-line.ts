@@ -1,3 +1,4 @@
+import { withoutCallerHints } from '../../teams/utils/callee-failure';
 import type { RunWorkStatus } from '../chat.types';
 import { asRecord, payloadString } from './json-util';
 
@@ -64,5 +65,7 @@ export function callResultLine(
   const error = payloadString(payload, 'error');
   return error === null
     ? null
-    : resultLine(error.replace(/^[A-Z_]+(?:\[[^\]]*\])?:\s*/, ''));
+    : resultLine(
+        withoutCallerHints(error).replace(/^[A-Z_]+(?:\[[^\]]*\])?:\s*/, ''),
+      );
 }

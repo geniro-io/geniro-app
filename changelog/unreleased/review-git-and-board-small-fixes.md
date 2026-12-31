@@ -1,7 +1,7 @@
 ### Improved
 
 - A review of more than 50 comments goes out 50 at a time instead of being refused, and the rest stay drafts
-- When a finished task's separate copy is kept, a notice says why
+- When a finished task's worktree is kept, a notice says why
 - A pull request in a repository your account cannot open says you have no access instead of a failed read
 - A pull request whose status could not be read says why on its row, on a phone too
 

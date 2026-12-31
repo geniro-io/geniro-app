@@ -561,7 +561,7 @@ describe('an agent of a chat list row', () => {
       'Waiting on a command',
       'Waiting on 3 commands',
       'On a monitor',
-      'Waiting on 2 helpers',
+      'Waiting on 2 sub-agents',
       'Waiting for your answer above',
       'Waiting for restarted work',
     ]);

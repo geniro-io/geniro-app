@@ -788,7 +788,7 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     expect(
       hidden!.querySelector('[role="status"][data-slot="dialog-leaving"]')
         ?.textContent,
-    ).toBe('Closing the page…');
+    ).toBe('Closing…');
     await until(() => onClose.mock.calls.length > 0);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(backs()).toBe(4);

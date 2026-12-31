@@ -28,6 +28,7 @@ import { priorityMeta } from './task-priority';
 import { isClosed, taskStatusMeta } from './task-status';
 import { TaskTypeIcon } from './task-type-icon';
 import { TASK_TYPE_META } from './task-types';
+import { TrackerChip, trackerWords } from './tracker-chip';
 
 export interface TaskRowProps {
   task: TaskDto;
@@ -60,6 +61,7 @@ export function taskWords(
     taskIdentifier(taskKey, task.number),
     TASK_TYPE_META[task.type].label,
     task.title,
+    !task.tracker ? null : trackerWords(task.tracker),
     task.epic === null ? null : doneWords(task.epic),
     taskStatusMeta(task.status).label,
     rowStateWords(state, taskKey),
@@ -179,6 +181,13 @@ export const TaskRow = memo(function TaskRow({
           ) : (
             <RowStateMark state={state} taskKey={taskKey} />
           )}
+          {!task.tracker ? null : (
+            <TrackerChip
+              tracker={task.tracker}
+              className="shrink"
+              statusClassName="hidden"
+            />
+          )}
           {project !== null ? (
             <ProjectPill project={project} />
           ) : has('labels') && task.labels[0] !== undefined ? (
@@ -213,7 +222,7 @@ export const TaskRow = memo(function TaskRow({
         'flex h-[40px] w-full min-w-0 cursor-pointer items-center gap-[10px] rounded-control pr-[12px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55',
         by === 'none' ? 'pl-[12px]' : 'pl-[34px]',
         selected && 'bg-accent',
-        dragging && 'opacity-40',
+        dragging && 'fade-but-logo-40',
       )}>
       {has('priority') ? (
         <span className="flex w-[14px] shrink-0 justify-center">
@@ -238,10 +247,20 @@ export const TaskRow = memo(function TaskRow({
         <EpicProgress task={task} />
       </span>
       <span className="flex min-w-0 items-center gap-[6px]">
+        {!task.tracker ? null : (
+          <TrackerChip
+            tracker={task.tracker}
+            statusClassName={
+              project === null
+                ? '@max-[760px]/board:hidden'
+                : '@max-[900px]/board:hidden'
+            }
+          />
+        )}
         {has('labels') ? (
           <span
             className={cn(
-              'flex min-w-0 shrink-0',
+              'flex min-w-0 shrink-0 empty:hidden',
               project === null
                 ? '@max-[560px]/board:hidden'
                 : '@max-[760px]/board:hidden',

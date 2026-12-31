@@ -34,6 +34,7 @@ import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
+import { linkedToLinear } from '../__tests__/linked-card';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import type { TaskChangedEvent } from '../tasks.types';
@@ -189,6 +190,60 @@ describe('TasksService (in-memory sqlite)', () => {
     // One winner means one redraw. A board told twice that the same card
     // arrived would be the same double-start seen from the client side.
     expect(changes).toHaveLength(1);
+  });
+
+  it('refuses another title or text for a card its tracker writes, and saves nothing of the request', async () => {
+    const card = await service.create({
+      projectId,
+      title: 'Cart is lost',
+      description: 'From the tracker',
+      tracker: linkedToLinear(),
+    });
+
+    for (const patch of [
+      { title: 'Mine', priority: 'high' as const },
+      { description: 'Mine', labels: ['x'] },
+      { description: null },
+      { description: 'Mine', expectedDescription: 'From the tracker' },
+    ]) {
+      await expect(service.update(card.id, patch)).rejects.toMatchObject({
+        errorCode: 'TASK_TEXT_FROM_TRACKER',
+      });
+    }
+    expect(await service.get(card.id)).toEqual(card);
+
+    const saved = await service.update(card.id, {
+      title: 'Cart is lost',
+      description: 'From the tracker',
+      priority: 'high',
+    });
+    expect(saved.priority).toBe('high');
+  });
+
+  it('keeps a card linked to a tracker out of being an initiative, yet lets it join one', async () => {
+    const card = await service.create({
+      projectId,
+      title: 'Cart is lost',
+      tracker: linkedToLinear(),
+    });
+    const epic = await service.create({
+      projectId,
+      title: 'Checkout',
+      type: 'epic',
+    });
+
+    await expect(
+      service.update(card.id, { type: 'epic' }),
+    ).rejects.toMatchObject({ errorCode: 'EPIC_CONVERT_LINKED' });
+    const joined = await service.update(card.id, { parentId: epic.id });
+    expect([joined.type, joined.tracker?.key]).toEqual(['task', 'ENG-142']);
+
+    await service.unlinkTracker(card.id);
+    const converted = await service.update(card.id, {
+      type: 'epic',
+      parentId: null,
+    });
+    expect(converted.type).toBe('epic');
   });
 
   it('drops the card’s pasted images when the card is deleted', async () => {

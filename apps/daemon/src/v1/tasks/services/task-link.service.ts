@@ -45,6 +45,7 @@ import {
   composeTaskPrompt,
 } from '../utils/task-prompt';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
+import { trackerOf } from '../utils/task-tracker';
 import { taskWorktreesRoot } from '../utils/task-worktree';
 import { LabelInstructionsService } from './label-instructions.service';
 import { TasksService } from './tasks.service';
@@ -260,14 +261,17 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       thread.taskIdentifier = identifier;
     });
 
-    await this.writeTaskInstructions(
-      run,
-      composeTaskInstructions(
-        labels,
-        run.teamId === null ? 'agent' : 'team',
-        { identifier, title: task.title },
-        null,
-        task.parentId !== null,
+    await this.tasks.withCurrentCard(task.id, (card) =>
+      this.writeTaskInstructions(
+        run,
+        composeTaskInstructions(
+          labels,
+          run.teamId === null ? 'agent' : 'team',
+          { identifier, title: task.title },
+          null,
+          task.parentId !== null,
+          trackerOf(card),
+        ),
       ),
     );
     const landed = await this.moveAttached(task, from, to);

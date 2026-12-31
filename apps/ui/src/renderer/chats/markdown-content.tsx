@@ -1,4 +1,12 @@
-import { isValidElement, memo, useEffect, useMemo, useRef } from 'react';
+import {
+  createContext,
+  isValidElement,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -287,6 +295,48 @@ const COMPONENTS: Components = {
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
 };
 
+const SAFE_ADDRESS = /^https:\/\//i;
+const InsideLinkContext = createContext(false);
+
+function ForeignLink({
+  href,
+  children,
+}: {
+  href?: string;
+  children?: React.ReactNode;
+}): React.JSX.Element {
+  return href !== undefined && SAFE_ADDRESS.test(href) ? (
+    <InsideLinkContext value={true}>
+      <TranscriptLink href={href}>{children}</TranscriptLink>
+    </InsideLinkContext>
+  ) : (
+    <>{children}</>
+  );
+}
+
+function ForeignImage({
+  src,
+  alt,
+}: {
+  src?: string | Blob;
+  alt?: string;
+}): React.JSX.Element {
+  const insideLink = useContext(InsideLinkContext);
+  const name = alt === undefined || alt === '' ? 'Picture' : alt;
+  return insideLink || typeof src !== 'string' ? (
+    <>{name}</>
+  ) : (
+    <ForeignLink href={src}>{name}</ForeignLink>
+  );
+}
+
+/** Words of somebody outside this Mac: no picture is loaded, and only an https address is a link. */
+const FOREIGN_COMPONENTS: Components = {
+  ...COMPONENTS,
+  a: ({ href, children }) => <ForeignLink href={href}>{children}</ForeignLink>,
+  img: ({ src, alt }) => <ForeignImage src={src} alt={alt} />,
+};
+
 const ENCODED_IPV6_HOST =
   /^(https?:\/\/(?:[^/?#@]*@)?)%5B([\da-f:.]+)%5D(?=[:/?#]|$)/i;
 
@@ -413,6 +463,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   image,
   trusted,
   barePictures = false,
+  foreign = false,
 }: {
   content: string;
   className?: string;
@@ -426,6 +477,8 @@ export const MarkdownContent = memo(function MarkdownContent({
   trusted?: ReadonlySet<string>;
   /** Draws a bare absolute path to a picture as the picture, as a question card does. */
   barePictures?: boolean;
+  /** Text written outside this Mac, such as a tracker's issue: it loads no picture and names no local file. */
+  foreign?: boolean;
 }): React.JSX.Element {
   const transform = useMemo(
     () =>
@@ -441,14 +494,16 @@ export const MarkdownContent = memo(function MarkdownContent({
   );
   const components = useMemo<Components>(
     () =>
-      image === undefined
-        ? COMPONENTS
-        : {
-            ...COMPONENTS,
-            img: ({ src, alt }) =>
-              image({ src: typeof src === 'string' ? src : undefined, alt }),
-          },
-    [image],
+      foreign
+        ? FOREIGN_COMPONENTS
+        : image === undefined
+          ? COMPONENTS
+          : {
+              ...COMPONENTS,
+              img: ({ src, alt }) =>
+                image({ src: typeof src === 'string' ? src : undefined, alt }),
+            },
+    [foreign, image],
   );
   const source = wrapSpacedPaths(
     barePictures ? pictureBarePaths(content) : content,
@@ -472,11 +527,11 @@ export const MarkdownContent = memo(function MarkdownContent({
         'min-w-0 text-[14px] leading-[1.6] break-words',
         className,
       )}>
-      {image === undefined && trusted === undefined ? (
+      {image === undefined && trusted === undefined && !foreign ? (
         <PlainMarkdown source={source} />
       ) : (
         <ReactMarkdown
-          {...PLUGINS}
+          {...(foreign ? { remarkPlugins: PLUGINS.remarkPlugins } : PLUGINS)}
           components={components}
           urlTransform={transform}>
           {source}

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
+import { environment } from '../../environments';
 import { AgentsModule } from '../agents/agents.module';
 import { ProcessRegistry } from '../agents/services/process-registry';
 import type { KeychainCommandRunner } from '../agents/utils/keychain-store';
@@ -29,6 +30,8 @@ import { McpServerListsStore } from './services/mcp-server-lists.store';
 import { McpServerProcesses } from './services/mcp-server-processes.service';
 import { McpServerRuntime } from './services/mcp-server-runtime.service';
 import { McpServerStoreService } from './services/mcp-server-store.service';
+import { McpTrackerReadsService } from './services/mcp-tracker-reads.service';
+import { standKeychain } from './utils/stand-keychain';
 
 /**
  * Geniro's own MCP server registry (`v1/mcp-registry`): server files in
@@ -44,10 +47,10 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
     DesktopOnlyGuard,
     {
       provide: MCP_REGISTRY_COMMAND_RUNNER,
-      useFactory:
-        (processes: ProcessRegistry): KeychainCommandRunner =>
-        (command) =>
-          runManagedCommand({ ...command, processes }),
+      useFactory: (processes: ProcessRegistry): KeychainCommandRunner =>
+        environment.standMode && environment.standTrackers !== null
+          ? standKeychain()
+          : (command) => runManagedCommand({ ...command, processes }),
       inject: [ProcessRegistry],
     },
     McpRegistryEventBus,
@@ -70,6 +73,7 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
     McpServerRuntime,
     McpRegistryService,
     McpGatewayService,
+    McpTrackerReadsService,
     McpAgentToolsService,
     SaveMcpServerCard,
     DeleteMcpServerCard,
@@ -80,6 +84,7 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
     McpRegistryEventBus,
     McpGatewayService,
     McpServerProcesses,
+    McpTrackerReadsService,
     // For `v1/mcp`'s `read_mcp_servers` and `check_mcp_server`.
     McpAgentToolsService,
   ],

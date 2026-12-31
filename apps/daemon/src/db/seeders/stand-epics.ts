@@ -942,8 +942,14 @@ const INSTRUCTIONS: readonly {
 ];
 
 const VIEWS: readonly { name: string; filter: TaskViewFilter }[] = [
-  { name: 'Bugs', filter: { types: ['bug'], labels: [], waiting: false } },
-  { name: 'Phone', filter: { types: [], labels: ['phone'], waiting: false } },
+  {
+    name: 'Bugs',
+    filter: { types: ['bug'], labels: [], waiting: false, sources: [] },
+  },
+  {
+    name: 'Phone',
+    filter: { types: [], labels: ['phone'], waiting: false, sources: [] },
+  },
 ];
 
 /**

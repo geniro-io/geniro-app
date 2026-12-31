@@ -71,6 +71,7 @@ import { keyColumn, taskWords } from './task-row';
 import { isClosed, taskStatusMeta } from './task-status';
 import { targetLabel, targetOf } from './task-target';
 import { TaskTypeIcon } from './task-type-icon';
+import { TrackerChip } from './tracker-chip';
 import type { EpicApi } from './use-epic';
 
 /** An initiative's own page: what is asked of the user, its tasks by step, and when it is done. */
@@ -1010,13 +1011,22 @@ function EpicTaskRow({
         aria-label={taskWords(task, taskKey, state)}
         onClick={onOpen}
         className="-mx-[8px] grid min-h-[38px] min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_var(--task-key-width,70px)_132px] items-center gap-[12px] rounded-control px-[8px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/50 @max-[500px]/epic:grid-cols-[minmax(0,1fr)_auto] max-sm:min-h-[48px] max-sm:py-[8px]">
-        <span
-          title={task.title}
-          className={cn(
-            'truncate text-[13.5px] max-sm:line-clamp-3 max-sm:text-[16px]/[21px] max-sm:whitespace-normal max-sm:wrap-anywhere',
-            isClosed(task.status) && 'text-muted-foreground',
-          )}>
-          {task.title}
+        <span className="flex min-w-0 items-center gap-[8px]">
+          <span
+            title={task.title}
+            className={cn(
+              'min-w-0 truncate text-[13.5px] max-sm:line-clamp-3 max-sm:text-[16px]/[21px] max-sm:whitespace-normal max-sm:wrap-anywhere',
+              isClosed(task.status) && 'text-muted-foreground',
+            )}>
+            {task.title}
+          </span>
+          {!task.tracker ? null : (
+            <TrackerChip
+              tracker={task.tracker}
+              keyOnly
+              className="max-w-[130px]"
+            />
+          )}
         </span>
         <span className="truncate font-mono text-[11.5px] text-hint @max-[500px]/epic:hidden">
           {taskIdentifier(taskKey, task.number)}

@@ -94,6 +94,6 @@ function toWire(view: TaskView): TaskViewWire {
     name: view.name,
     filter: filter.success
       ? filter.data
-      : { types: [], labels: [], waiting: false },
+      : { types: [], labels: [], waiting: false, sources: [] },
   };
 }

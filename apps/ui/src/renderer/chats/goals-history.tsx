@@ -225,6 +225,7 @@ export function GoalsPage({
             goals={goals.goals}
             draft={drafts.goal}
             checkDraft={drafts.check}
+            closings={drafts.closings}
             actions={goals.actions}
             nameOf={agentName}
             context={goals.checks}

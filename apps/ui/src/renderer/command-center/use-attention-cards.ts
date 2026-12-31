@@ -10,7 +10,7 @@ import type { SettingsNoticesStore } from '../chats/settings-notices-context';
 import type { ThreadDoneDismissals } from '../chats/thread-done-context';
 import { useFailedReplies } from '../chats/thread-reply';
 import type { WaitingItemsStore } from '../chats/waiting-items-context';
-import { boardAttentionOf } from './board-attention';
+import { boardAttentionOf, decisionAt } from './board-attention';
 import { askKindOf, type OpenRequest } from './use-open-requests';
 
 export type ReviewKind = 'memory' | 'lesson' | 'knowledge';
@@ -228,7 +228,7 @@ export function attentionCardsOf({
     } else if (attention === 'decision') {
       cards.push({
         key: `finished:${card.run.id}`,
-        at: threadAt(card),
+        at: decisionAt(card),
         kind: 'decision',
         card,
       });

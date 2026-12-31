@@ -65,27 +65,28 @@ const isMemory = (value: unknown): value is ReviewMemory =>
   isObject(value.editing) &&
   isObject(value.texts);
 
+/** The reviews the browser's storage had no room for, held until a restart. */
+const unstored = new Map<string, ReviewMemory>();
+
 export function readReviewMemory(runId: string): ReviewMemory {
-  return readRunRecords(KEY, isMemory)[runId] ?? EMPTY;
+  return unstored.get(runId) ?? readRunRecords(KEY, isMemory)[runId] ?? EMPTY;
 }
 
 export function writeReviewMemory(
   runId: string,
   change: (was: ReviewMemory) => ReviewMemory,
 ): void {
+  const next = change(readReviewMemory(runId));
   const records = readRunRecords(KEY, isMemory);
-  writeRunRecords(
-    KEY,
-    withRunRecord(
-      records,
-      runId,
-      change(records[runId] ?? EMPTY),
-      THREADS_KEPT,
-    ),
-  );
+  if (writeRunRecords(KEY, withRunRecord(records, runId, next, THREADS_KEPT))) {
+    unstored.delete(runId);
+  } else {
+    unstored.set(runId, next);
+  }
 }
 
 export function forgetReviewMemory(runId: string): void {
+  unstored.delete(runId);
   const { [runId]: dropped, ...rest } = readRunRecords(KEY, isMemory);
   if (dropped !== undefined) {
     writeRunRecords(KEY, rest);

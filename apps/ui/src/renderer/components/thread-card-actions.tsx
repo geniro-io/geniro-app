@@ -1,4 +1,4 @@
-import { ArrowUpRight, X } from 'lucide-react';
+import { ArrowUpRight, Check, X } from 'lucide-react';
 import type { ComponentProps } from 'react';
 
 import { RowActionsMenu } from './row-actions-menu';
@@ -12,6 +12,9 @@ import { useNarrowViewport } from './use-narrow-viewport';
 type Emphasis = 'secondary' | 'quiet';
 
 const GO_TO_TITLE = 'Open this chat';
+
+export const ACKNOWLEDGE_TITLE =
+  'Take this off Needs you on every device. The chat goes on, and nothing is sent to it';
 
 /**
  * A card's press after its way into the chat — Hide, Archive, Try again: a
@@ -44,6 +47,20 @@ export function dismissCardAction(
       'Remove this card on every device and keep the chat; its next finish brings a new one',
     icon: <X aria-hidden="true" />,
     onPress: onDismiss,
+  };
+}
+
+/** The same for a chat that asks for a decision and may still work: it lowers the ask alone. */
+export function acknowledgeDecisionAction(
+  title: string,
+  onAcknowledge: () => void,
+): ThreadCardSecondaryAction {
+  return {
+    ...dismissCardAction(title, onAcknowledge),
+    word: 'Got it',
+    label: `Got it: ${title}`,
+    title: ACKNOWLEDGE_TITLE,
+    icon: <Check aria-hidden="true" />,
   };
 }
 

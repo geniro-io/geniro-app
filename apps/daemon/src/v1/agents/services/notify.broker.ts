@@ -20,6 +20,7 @@ import type {
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
+import { newestAnswerAfter } from '../utils/answered-question';
 import { speaksForUser } from '../utils/host-command-center';
 import { asRecord } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
@@ -94,9 +95,9 @@ function receivedMessageIds(item: ItemWire): string[] {
  * its thread — a `user_flag` row, drawn where it was raised, and the run's
  * standing flag (`Run.userFlag`), announced on `run_status` with the message
  * for the system notification. The flag stands, whatever monitors or commands
- * the thread left running, until the user writes to the thread, their answer
- * reaches it through the command center's manager, or they dismiss its card
- * ({@link clear}). Writes of one run are serialized.
+ * the thread left running, until the user writes to the thread or answers a
+ * question of its agents, their answer reaches it through the command center's
+ * manager, or they dismiss its card ({@link clear}). Writes of one run are serialized.
  */
 @Injectable()
 export class NotifyBroker
@@ -112,7 +113,7 @@ export class NotifyBroker
     private readonly runDao: RunDao,
     private readonly bus: AgentEventBus,
     private readonly messages: ThreadMessageDao,
-    /** Writes the row of a flag geniro raises itself. Optional for the positional specs. */
+    /** Writes the row of a flag geniro raises itself, and reads the answers. Optional for the positional specs. */
     @Optional() private readonly itemDao?: ItemDao,
     @Optional() private readonly calls?: ItemCallIndexService,
     @Optional() private readonly seqs?: ItemSeqAllocator,
@@ -124,6 +125,10 @@ export class NotifyBroker
     this.subscription = this.bus.all().subscribe(({ runId, item }) => {
       if (isUserMessageToThread(item)) {
         void this.lower(runId, null, 'message');
+        return;
+      }
+      if (item.kind === 'approval_verdict') {
+        void this.clearByAnswer(runId);
         return;
       }
       const messageIds = receivedMessageIds(item);
@@ -274,6 +279,22 @@ export class NotifyBroker
         }
         return false;
       },
+      'message',
+    );
+  }
+
+  /** Read off the thread's rows, so an answer given before the flag was raised never lowers it. */
+  private async clearByAnswer(runId: string): Promise<void> {
+    const { itemDao } = this;
+    if (!itemDao) {
+      return;
+    }
+    await this.lower(
+      runId,
+      async (flag) =>
+        flag !== null &&
+        (await newestAnswerAfter(itemDao, runId, flag.seq, this.em.fork())) !==
+          null,
       'message',
     );
   }

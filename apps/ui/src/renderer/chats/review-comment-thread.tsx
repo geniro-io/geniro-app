@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 import { Button } from '../components/ui/button';
 import { dialogCardOf, useFocusBack } from '../components/ui/return-focus';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { markHiddenChars } from './hidden-char-marks';
-import { useReviewEntries } from './review-memory';
+import { ReviewThreadContext, useReviewEntries } from './review-memory';
 import type { ReviewComment } from './use-review-comments';
 
 export function reviewLineLabel(
@@ -77,6 +78,7 @@ export function ReviewCommentEditor({
   returnFocus?: () => HTMLElement | null | undefined;
 }): React.JSX.Element {
   const texts = useReviewEntries('texts');
+  const inThread = useContext(ReviewThreadContext) !== null;
   const stoodIn = useRef<Element | null>(null);
   const closing = useFocusBack(
     true,
@@ -135,6 +137,9 @@ export function ReviewCommentEditor({
         stoodIn.current = node?.closest('[role="dialog"]') ?? stoodIn.current;
       }}
       data-slot="review-comment-editor"
+      {...holdsWords(!bodyEmpty, {
+        kept: inThread && draftKey !== undefined,
+      })}
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 font-sans"
       onKeyDown={reviewFieldKeys(
         () => void submit(),

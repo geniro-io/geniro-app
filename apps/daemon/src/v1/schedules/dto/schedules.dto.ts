@@ -73,7 +73,7 @@ export class DueScheduleFiresDto extends createZodDto(
 /**
  * The start of a claimed fire, by Electron main: the branch it cut (null when
  * the project folder is in no repository) and the user's run settings with
- * the worktree's git stamp. No folder: the daemon derives it.
+ * the worktree's git stamp. The run's own folder the daemon derives.
  */
 export const startScheduleFireSchema = startTaskRunSchema
   .pick({
@@ -85,6 +85,12 @@ export const startScheduleFireSchema = startTaskRunSchema
   })
   .extend({
     branch: z.string().min(1).nullable(),
+    folder: z
+      .string()
+      .min(1)
+      .describe(
+        "The project folder the worktree was cut from: refused once the schedule's project has another",
+      ),
     twelveHourClock: z
       .boolean()
       .optional()

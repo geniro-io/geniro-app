@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 
+import { GROUP_GRACE_MS, signalGroup } from './cli-run';
 import {
   ACCOUNT_UNKNOWN,
   ACCOUNT_UNKNOWN_REASON,
@@ -18,8 +19,6 @@ export const FETCH_TIMEOUT_MS = 15_000;
 
 /** Starts of one repository as one account this close together share one answer of the server. */
 export const FETCH_SHARED_MS = 60_000;
-
-const KILL_AFTER_MS = 2_000;
 
 /** TWIN: `MAIN_BRANCH_NAMES` in the daemon's `v1/agents/utils/repository-root.ts`. */
 const MAIN_BRANCH_NAMES: readonly string[] = ['main', 'master', 'develop'];
@@ -76,15 +75,6 @@ function fetchBranch(
         detached: true,
       },
     );
-    const signal = (name: NodeJS.Signals): void => {
-      try {
-        if (child.pid !== undefined) {
-          process.kill(-child.pid, name);
-        }
-      } catch {
-        // It ended meanwhile.
-      }
-    };
     let said = '';
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
@@ -92,8 +82,8 @@ function fetchBranch(
     });
     let force: ReturnType<typeof setTimeout> | undefined;
     const deadline = setTimeout(() => {
-      signal('SIGTERM');
-      force = setTimeout(() => signal('SIGKILL'), KILL_AFTER_MS);
+      signalGroup(child, 'SIGTERM');
+      force = setTimeout(() => signalGroup(child, 'SIGKILL'), GROUP_GRACE_MS);
       force.unref();
       resolve(`the server did not answer in ${FETCH_TIMEOUT_MS / 1000} s`);
     }, FETCH_TIMEOUT_MS);

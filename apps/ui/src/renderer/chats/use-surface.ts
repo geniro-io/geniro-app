@@ -14,6 +14,12 @@ import { randomId } from '../random-id';
 import { type A2uiComponent, overlayDrafts } from './a2ui-model';
 import { type KeptRequest, lostPressId } from './kept-presses';
 import {
+  holdUnsaved,
+  settleUnsaved,
+  unsavedOn,
+  withoutWritten,
+} from './unsaved-surface-values';
+import {
   notePressTurn,
   type PressPhase,
   pressPhases,
@@ -75,21 +81,6 @@ function hasHiddenField(surface: SurfaceDto | null): boolean {
   );
 }
 
-function covers(outer: string, inner: string): boolean {
-  return inner === outer || inner.startsWith(`${outer === '/' ? '' : outer}/`);
-}
-
-function withoutWritten(
-  values: Record<string, unknown>,
-  written: readonly string[],
-): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(values).filter(
-      ([pointer]) => !written.some((outer) => covers(outer, pointer)),
-    ),
-  );
-}
-
 export function useSurface(
   host: SurfaceHost,
   surfaceId: string,
@@ -99,7 +90,9 @@ export function useSurface(
   );
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
-  const [edits, setEdits] = useState<Record<string, unknown>>({});
+  const [edits, setEdits] = useState<Readonly<Record<string, unknown>>>(() =>
+    surface === null ? {} : unsavedOn(host.runId, surface),
+  );
   const [secrets, setSecrets] = useState<ReadonlySet<string>>(new Set());
   const surfaceRef = useRef<SurfaceDto | null>(null);
   surfaceRef.current = surface;
@@ -112,7 +105,10 @@ export function useSurface(
     const previous = surfaceRef.current;
     surfaceRef.current = next;
     setSurface(next);
-    if (previous !== null && next.version > previous.version) {
+    const left = unsavedOn(runId, next);
+    if (previous === null) {
+      setEdits(left);
+    } else if (next.version > previous.version) {
       setEdits((current) => withoutWritten(current, next.agentWrites));
     }
   }, []);
@@ -161,6 +157,7 @@ export function useSurface(
             saveSurfaceDraftsDto: { version: current.version, changes },
           }),
         );
+        settleUnsaved(runId, surfaceId, changes);
       } catch (err) {
         if (daemonErrorCode(err) !== 'UI_SURFACE_CHANGED') {
           throw err;
@@ -178,6 +175,7 @@ export function useSurface(
               saveSurfaceDraftsDto: { version: fresh.version, changes: kept },
             }),
           );
+          settleUnsaved(runId, surfaceId, kept);
         }
       }
     },
@@ -192,6 +190,9 @@ export function useSurface(
       if (secret) {
         setSecrets((current) => new Set([...current, pointer]));
         return;
+      }
+      if (surfaceRef.current !== null) {
+        holdUnsaved(runId, surfaceRef.current, { [pointer]: value });
       }
       persist.schedule(
         Object.fromEntries(
@@ -253,6 +254,7 @@ export function useSurface(
                 ? await (now?.chats ?? api).pressChatSurface(body)
                 : await (now?.teams ?? teamPress).pressTeamSurface(body);
             adopt(next);
+            settleUnsaved(runId, surfaceId, edits);
             setEdits((current) =>
               Object.fromEntries(
                 Object.entries(current).filter(

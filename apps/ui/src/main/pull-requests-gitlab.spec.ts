@@ -557,6 +557,26 @@ cat "${binDir}/answer-$count.json"
     });
   });
 
+  it('stops asking a server after two empty answers in a row and still returns every ref', async () => {
+    installGlabShim(authStatus([{ host: HOST, state: 'success' }]), '');
+    const refs = Array.from({ length: 40 }, (_, at) =>
+      ref('group/web', at + 1),
+    );
+
+    const results = await readPullRequestsByRef(refs);
+
+    expect(glabCalls().filter((call) => call.startsWith('api '))).toHaveLength(
+      2,
+    );
+    expect(results).toEqual(
+      refs.map((asked) => ({
+        ref: asked,
+        pullRequest: null,
+        unread: 'failed',
+      })),
+    );
+  });
+
   it('drops a merge request whose URL is not https', async () => {
     installGlabShim(
       authStatus([{ host: HOST, state: 'success' }]),

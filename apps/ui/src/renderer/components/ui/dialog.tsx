@@ -15,7 +15,7 @@ import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { MiddleCutText } from '../middle-cut-text';
 import {
   registerOverlayCloser,
-  stillHoldsWords,
+  typedWordsIn,
   wordsHolderOf,
 } from '../overlay-closers';
 import { useNarrowViewport } from '../use-narrow-viewport';
@@ -376,9 +376,13 @@ export function Dialog({
           (draftRef.current?.drop ?? onCloseRef.current)();
         }
       },
-      () =>
-        draftRef.current?.unsaved() ??
-        [...typedRef.current].some(stillHoldsWords),
+      () => {
+        const held = draftRef.current;
+        if (held === undefined) {
+          return typedWordsIn(typedRef.current);
+        }
+        return held.unsaved() ? 'lost' : null;
+      },
     );
   }, [open, dismissible]);
 

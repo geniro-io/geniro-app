@@ -129,7 +129,7 @@ export function PlanCard({
   onRespond: (allow: boolean, answer?: string) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
-  const { text, tooLong, send } = useVerdictNote(respond);
+  const { text, tooLong, kept, send } = useVerdictNote(respond, foldKey);
   const gallery = useCardLayout() === 'gallery';
   const settledFold = useSettledFold(foldKey, verdict, fold);
   const verb = verdict ? 'You approved' : 'You declined';
@@ -186,6 +186,7 @@ export function PlanCard({
               <VerdictNoteField
                 text={text}
                 tooLong={tooLong}
+                kept={kept}
                 placeholder="Optional — anything to change, or to keep in mind"
               />
               <div className="flex flex-wrap items-center gap-[8px]">

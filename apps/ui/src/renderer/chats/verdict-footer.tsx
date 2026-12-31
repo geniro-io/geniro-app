@@ -18,7 +18,7 @@ export const PHONE_BUTTON_CLASS =
 
 /**
  * The verdict footer of a card that waits: the hazard tick, the one filled
- * button, what the agent would remember, the quiet refusal beside them, and at
+ * button, what the agent would remember, the refusal beside them, and at
  * the row's far end what is no answer, the details, then the verdict line once
  * it is answered. A permission card and a thread
  * message share it, so Allow is gated the same way on both.
@@ -62,7 +62,7 @@ export function VerdictFooter({
   primaryLabel?: string;
   /** Draws the filled button in the destructive kind ("Delete project"), and the refusal that keeps things quiet. */
   primaryDestructive?: boolean;
-  /** The quiet refusal's label; a delete card's is "Keep". */
+  /** The refusal's label; a delete card's is "Keep". */
   denyLabel?: string;
   /** Stands in for the filled button, saying why it is not offered here (a phone's Mac-only settings). */
   primaryUnavailable?: string;
@@ -157,11 +157,11 @@ export function VerdictFooter({
         {keepFirst ? null : (
           <Button
             type="button"
-            variant="ghost"
+            variant="secondary"
             className={cn(
               PHONE_BUTTON_CLASS,
               gallery && GALLERY_ACTION_CLASS,
-              'max-sm:order-1 max-sm:bg-accent',
+              'max-sm:order-1',
             )}
             onClick={() => respond(false)}>
             {denyLabel}

@@ -23,13 +23,14 @@ let ownerRenders = 0;
 const respond = vi.fn();
 
 function Owner(): React.JSX.Element {
-  const note = useVerdictNote(respond);
+  const note = useVerdictNote(respond, undefined);
   ownerRenders += 1;
   return (
     <>
       <VerdictNoteField
         text={note.text}
         tooLong={note.tooLong}
+        kept={note.kept}
         placeholder="Optional note"
       />
       <button type="button" onClick={() => note.send(true)}>

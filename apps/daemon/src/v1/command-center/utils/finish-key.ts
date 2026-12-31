@@ -104,10 +104,12 @@ export interface TurnEnd {
  * needsYou is no longer open: the user's newest message written after it
  * ({@link replyAfterOutcome}), or the end of a later turn of the thread's own
  * flow — one begun after the turn that recorded it — with no outcome recorded
- * since ({@link laterTurnAfterOutcome}).
+ * since ({@link laterTurnAfterOutcome}), or the user's answer to a question of
+ * its agents.
  */
 export interface AfterOutcome {
   reply: ThreadReply | null;
+  answer: { seq: number; at: string } | null;
   laterTurn: TurnEnd | null;
 }
 
@@ -134,11 +136,11 @@ export function laterTurnAfterOutcome(
   return newsTurnEnd.seq > outcome.seq ? newsTurnEnd : null;
 }
 
-/** The row that closed a thread's outcome — the user's reply first — or null. */
+/** The row that closed a thread's outcome — the user's reply first, then their answer — or null. */
 export function outcomeClosedBy(
   after: AfterOutcome | null | undefined,
 ): { seq: number } | null {
-  return after?.reply ?? after?.laterTurn ?? null;
+  return after?.reply ?? after?.answer ?? after?.laterTurn ?? null;
 }
 
 /** The finish a board card is put away by: its failure while it stands failed, else the finish it names. */

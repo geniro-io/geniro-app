@@ -806,6 +806,91 @@ exit 1`,
     expect(calls[1]).toMatch(/^\/data\/own\|.*name=blog/u);
   });
 
+  it('stops asking after two empty answers in a row, gives every ref the reason, and reads them all once gh answers again', async () => {
+    installGhShim(
+      `printf '%s\\n' "$*" >> "${argsLog}"
+echo "API rate limit exceeded" >&2; exit 1`,
+    );
+    const refs = [1, 2, 3, 4, 5].map((at) => ref('acme', `repo-${at}`, 1));
+
+    const results = await readPullRequestsByRef(refs);
+
+    expect(ghCalls()).toHaveLength(2);
+    expect(results.map((row) => row.unread)).toEqual(
+      refs.map(() => 'rate-limit'),
+    );
+
+    writeFileSync(headJson, answer([ghRow(1, 'OPEN', '2026-01-01T00:00:00Z')]));
+    installGhShim(recordingShim());
+    const again = await readPullRequestsByRef(refs);
+    expect(again.map((row) => row.pullRequest?.state)).toEqual(
+      refs.map(() => 'open'),
+    );
+  });
+
+  it('reads on past one empty answer, and as another account after the first fell silent', async () => {
+    writeFileSync(headJson, answer([ghRow(1, 'OPEN', '2026-01-01T00:00:00Z')]));
+    installGhShim(
+      `case "$GH_CONFIG_DIR $*" in *silent*) exit 1 ;; esac\ncat "${headJson}"`,
+    );
+    accounts.of = (url) => chosen(url.includes('/work-') ? 'silent' : 'own');
+    try {
+      const results = await readPullRequestsByRef(
+        [
+          'first',
+          'silent-1',
+          'second',
+          'silent-2',
+          'third',
+          'work-1',
+          'work-2',
+          'work-3',
+        ].map((name) => ref('acme', name, 1)),
+      );
+      expect(
+        results.map((row) => row.pullRequest?.state ?? row.unread),
+      ).toEqual([
+        'open',
+        'failed',
+        'open',
+        'failed',
+        'open',
+        'failed',
+        'failed',
+        'failed',
+      ]);
+    } finally {
+      accounts.of = () => NO_ACCOUNT;
+    }
+  });
+
+  it('asks twice for twenty requests at once, and one made after a merge reads it as merged', async () => {
+    const go = join(binDir, 'go');
+    writeFileSync(headJson, answer([ghRow(1, 'OPEN', '2026-01-01T00:00:00Z')]));
+    installGhShim(
+      `answer=$(cat "${headJson}")
+printf '%s\\n' "$*" >> "${argsLog}"
+while [ ! -e "${go}" ]; do sleep 0.05; done
+printf '%s' "$answer"`,
+    );
+    const ask = () => readPullRequestsByRef([ref('acme', 'platform', 1)]);
+
+    const first = ask();
+    await vi.waitFor(() => expect(ghCalls()).toHaveLength(1));
+    writeFileSync(
+      headJson,
+      answer([ghRow(1, 'MERGED', '2026-01-02T00:00:00Z')]),
+    );
+    const later = Promise.all(Array.from({ length: 19 }, ask));
+    writeFileSync(go, '');
+
+    expect((await first)[0]?.pullRequest?.state).toBe('open');
+    expect((await later).map(([row]) => row?.pullRequest?.state)).toEqual(
+      Array.from({ length: 19 }, () => 'merged'),
+    );
+    expect(ghCalls()).toHaveLength(2);
+  });
+
   it('hands gh NONE of the agent CLIs’ credentials', async () => {
     // `gh pr list` / `gh pr view` are authenticated network calls, so by the
     // rule `probe-env.ts` states for the two agent CLIs this is exactly the

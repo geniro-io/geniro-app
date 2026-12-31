@@ -12,12 +12,15 @@ import {
 } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
+import { LeaveQuestion, type Loss, lossOf } from '../leave-question';
 import { MiddleCutText } from '../middle-cut-text';
 import {
+  registerBackQuestion,
   registerOverlayCloser,
   typedWordsIn,
   wordsHolderOf,
 } from '../overlay-closers';
+import { useLatestCallback } from '../use-latest-callback';
 import { useNarrowViewport } from '../use-narrow-viewport';
 import { usePageBox } from '../use-page-box';
 import {
@@ -201,7 +204,9 @@ export function swallowFollowingTap(near: DOMRect): () => void {
  * `DialogTakesBackContext` holds a browser history entry while open, so the
  * platform's Back closes the top one; the ✕, Escape and the
  * backdrop pop that entry rather than close beside it, so every way out runs
- * `onClose` exactly once. A viewer's ✕ is 44px and sits inside the safe area.
+ * `onClose` exactly once. Where a platform Back would lose typed words it asks
+ * first, unless `draft` leaves that to `onClose`. A viewer's ✕ is 44px and sits
+ * inside the safe area.
  *
  * In the desktop window it also keeps clear of the macOS window buttons
  * (`window-controls.ts`): a card stays below the title bar's band, and a
@@ -317,6 +322,23 @@ export function Dialog({
     (isViewer || takesBack || sheet);
   usePhoneBackHold(open && closeHeld);
   const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
+  const draftRef = React.useRef(draft);
+  draftRef.current = draft;
+  const typedRef = React.useRef(new Set<Element>());
+  const [backAsked, setBackAsked] = React.useState<Loss | null>(null);
+  // A Back while the question is up is Keep editing.
+  const keepsOnBack = useLatestCallback((): boolean => {
+    if (backAsked !== null) {
+      setBackAsked(null);
+      return true;
+    }
+    if (draftRef.current !== undefined || closeHeld) {
+      return false;
+    }
+    const loss = lossOf(typedWordsIn(typedRef.current));
+    setBackAsked(loss);
+    return loss !== null;
+  }, []);
   const close = usePhoneBackEntry(
     FULL_SCREEN_BACK_OWNER,
     holdsEntry,
@@ -325,13 +347,21 @@ export function Dialog({
       overFrame: true,
       passWhenClosed: !isViewer,
       onLeaving: () => setLeaving(true),
+      keeps: keepsOnBack,
     },
   );
   React.useEffect(() => {
     if (!open) {
       setLeaving(false);
+      setBackAsked(null);
     }
   }, [open]);
+  React.useEffect(() => {
+    if (backAsked === null) {
+      return;
+    }
+    return registerBackQuestion(() => setBackAsked(null));
+  }, [backAsked]);
   const tabBarShown = useBottomTabBarShown();
   const heldTabBar = useHeldTabBar();
   const limitedByTabBar = dismissible && tabBarShown && !coversTabBar;
@@ -362,9 +392,6 @@ export function Dialog({
     });
   }, [open, close]);
 
-  const draftRef = React.useRef(draft);
-  draftRef.current = draft;
-  const typedRef = React.useRef(new Set<Element>());
   React.useEffect(() => {
     if (!open || !dismissible) {
       return;
@@ -491,7 +518,7 @@ export function Dialog({
     </Button>
   ) : null;
 
-  return createPortal(
+  const dialog = createPortal(
     <div
       ref={(node) => {
         if (node !== null) {
@@ -698,5 +725,23 @@ export function Dialog({
       </div>
     </div>,
     document.body,
+  );
+  return (
+    <>
+      {dialog}
+      {backAsked === null ? null : (
+        // A Back raised it with no press behind it, so it takes no entry of its own.
+        <DialogTakesBackContext.Provider value={false}>
+          <LeaveQuestion
+            loss={backAsked}
+            onKeep={() => setBackAsked(null)}
+            onLeave={() => {
+              setBackAsked(null);
+              close();
+            }}
+          />
+        </DialogTakesBackContext.Provider>
+      )}
+    </>
   );
 }

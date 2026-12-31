@@ -911,6 +911,113 @@ describe('Dialog — what a tab press would lose', () => {
   });
 });
 
+describe('Dialog — a platform Back over typed words', () => {
+  // The Back, then the step forward that answers a kept window.
+  const back = async (): Promise<void> => {
+    await afterPopstate(() => history.back(), 'the platform back');
+    await act(async () => {
+      for (let turn = 0; turn < 20; turn++) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+    });
+  };
+  const titleField = (): HTMLInputElement =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+  const asked = (): boolean =>
+    document.body.textContent.includes('Leave without saving?');
+
+  async function renderForm(
+    onClose: () => void,
+    {
+      kept = false,
+      draft,
+    }: {
+      kept?: boolean;
+      draft?: React.ComponentProps<typeof Dialog>['draft'];
+    } = {},
+  ): Promise<void> {
+    await act(async () => {
+      root.render(
+        <Dialog
+          open
+          fullScreen
+          onClose={onClose}
+          draft={draft}
+          title="New task">
+          <div {...(kept ? holdsWords(true, { kept }) : {})}>
+            <input aria-label="Title" />
+          </div>
+        </Dialog>,
+      );
+    });
+  }
+
+  function type(text: string): void {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(titleField(), text);
+      titleField().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('asks before the phone’s Back drops typed words, takes a second Back as Keep editing and closes on Leave', async () => {
+    const onClose = vi.fn();
+    await renderForm(onClose);
+    type('half a thought');
+
+    await back();
+    expect(asked()).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(titleField().value).toBe('half a thought');
+
+    await back();
+    expect(asked()).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await back();
+    await afterPopstate(() => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent.trim() === 'Leave')!
+        .click();
+    }, 'Leave');
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { when: 'nothing was typed', text: '', kept: false },
+    { when: 'the typed words are kept', text: 'still there', kept: true },
+  ])('closes on the phone’s Back at once where $when', async (each) => {
+    const onClose = vi.fn();
+    await renderForm(onClose, { kept: each.kept });
+    if (each.text !== '') {
+      type(each.text);
+    }
+
+    await back();
+
+    expect(asked()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the question to a window that asks about its own draft, so it is asked once', async () => {
+    const onClose = vi.fn();
+    await renderForm(onClose, {
+      draft: { unsaved: () => true, asking: false, drop: vi.fn() },
+    });
+    type('half a thought');
+
+    await back();
+
+    expect(asked()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Dialog — a lost daemon', () => {
   it("shows the connection line under a full-screen dialog's header, with its Retry, and none in a card", () => {
     const onRetry = vi.fn();

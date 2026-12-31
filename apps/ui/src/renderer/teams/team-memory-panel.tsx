@@ -20,6 +20,7 @@ import { ValueRows } from '../components/ui/value-row';
 import {
   awaitsApproval,
   editingOf,
+  hasTypedText,
   type MemoryEditing,
   movableReach,
   newEditing,
@@ -84,6 +85,11 @@ export function TeamMemoryPanel({
     <Dialog
       open={current !== null}
       onClose={close}
+      draft={{
+        unsaved: () => hasTypedText(editor.editing),
+        asking: editor.leaving,
+        drop: editor.discard,
+      }}
       title={current?.kind === 'edit' ? 'Edit note' : 'New note'}
       className="w-[560px] max-w-[calc(100vw-32px)]">
       {current === null ? null : (

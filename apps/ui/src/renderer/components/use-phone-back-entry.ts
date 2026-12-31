@@ -147,6 +147,17 @@ function leftoverOf(
   return undefined;
 }
 
+/** Takes focus off a field, so one that saves on blur saves before its page closes, as under any press that leaves it. */
+function leaveFocusedField(): void {
+  const field = document.activeElement;
+  if (
+    field instanceof HTMLInputElement ||
+    field instanceof HTMLTextAreaElement
+  ) {
+    field.blur();
+  }
+}
+
 function forget(token: string): void {
   const index = written.findIndex((entry) => entry.token === token);
   if (index >= 0) {
@@ -645,6 +656,9 @@ function entryState(): EntryState {
  * screen, so a hidden view never holds an entry another view's back would pop.
  * A full-screen `Dialog` is the exception: it covers every view at any width,
  * so it holds its entry for as long as it is open (owner `full-screen-dialog`).
+ * A platform Back takes focus off a field before `onBack`, and a page that
+ * `keeps` itself open goes forward onto its entry again.
+ *
  * `owner` names the page kind: an entry is adopted only by the kind that
  * pushed it, or a Settings section opened by a jump from the chat composer
  * would adopt the composer's entry and pop back to Chats. A page that other
@@ -662,6 +676,7 @@ export function usePhoneBackEntry(
     onLeaving,
     passWhenClosed = false,
     addressFollowsPicks = false,
+    keeps,
   }: {
     stackedOwners?: readonly string[];
     /**
@@ -689,6 +704,8 @@ export function usePhoneBackEntry(
     overFrame?: boolean;
     /** A way back that steps over a frame's entries has begun; the page closes once it lands. */
     onLeaving?: () => void;
+    /** Asked as a platform Back would close the page; true keeps it open. */
+    keeps?: () => boolean;
   } = {},
 ): () => void {
   const stacked = stackedOwners.join(' ');
@@ -718,6 +735,10 @@ export function usePhoneBackEntry(
   useEffect(() => {
     onBackRef.current = onBack;
   }, [onBack]);
+  const keepsRef = useRef(keeps);
+  useEffect(() => {
+    keepsRef.current = keeps;
+  }, [keeps]);
   const stackedRef = useRef(stacked);
   useEffect(() => {
     stackedRef.current = stacked;
@@ -940,7 +961,13 @@ export function usePhoneBackEntry(
         // A stacked page popped, and this page's own entry is current again.
         // When no open page held the entry popped, the back was meant for
         // this page: pop its own entry too.
-        if (!poppedOpenPage && above !== null && !held.has(above)) {
+        if (
+          !poppedOpenPage &&
+          above !== null &&
+          !held.has(above) &&
+          keepsRef.current?.() !== true
+        ) {
+          leaveFocusedField();
           pushedRef.current = false;
           poppingRef.current = true;
           goBack(1);
@@ -972,8 +999,13 @@ export function usePhoneBackEntry(
         }
         return;
       }
+      if (landedUnder && keepsRef.current?.() === true) {
+        history.forward();
+        return;
+      }
       letGo();
       if (landedUnder) {
+        leaveFocusedField();
         onBackRef.current();
       }
     };

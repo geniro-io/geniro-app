@@ -233,6 +233,7 @@ import type { ThreadAnswerService } from './thread-answer.service';
 import type { ThreadInboxService } from './thread-inbox.service';
 import type { TurnFolderService } from './turn-folder.service';
 import { UserQuestionBroker } from './user-question.broker';
+import { UsersWordsService } from './users-words.service';
 import { WallWorkService } from './wall-work.service';
 import type { WriteFailureNotices } from './write-failure.notices';
 
@@ -12362,6 +12363,31 @@ describe('ChatService', () => {
     expect(unattended.payload).not.toHaveProperty('typedAt');
     claude.finish();
     await drain();
+  });
+
+  it('takes a new chat’s first message for the user’s request when they typed it, and not one a card, a schedule or the manager opened it with', async () => {
+    const { service, claude, itemDao } = setup();
+    const words = new UsersWordsService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      itemDao as unknown as ItemDao,
+    );
+    const askedFirst = async (typedAt?: string) => {
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const first = await service.sendMessage(
+        run.id,
+        'split this between two agents',
+        [],
+        typedAt === undefined ? {} : { typedAt },
+      );
+      const asked = await words.asked(run.id, null, 'between two agents', []);
+      claude.finish();
+      await drain();
+      return { first: first.id, asked: asked?.rowId ?? null };
+    };
+
+    const typed = await askedFirst('2026-12-12T17:07:20.000Z');
+    expect(typed.asked).toBe(typed.first);
+    expect((await askedFirst()).asked).toBeNull();
   });
 
   it("persists an Apply's selection on the message row it sends, once per press", async () => {

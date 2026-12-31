@@ -3528,6 +3528,27 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         });
       });
 
+      it.each([
+        ['a schedule', () => service.startProjectRun(scheduled())],
+        [
+          'the manager',
+          () => service.startProjectRun(cardless({ startedBy: 'manager' })),
+        ],
+        ['a board card', async () => service.start((await seed()).id, start())],
+      ])(
+        'opens the chat of %s with a message nobody typed, so its words start no agents',
+        async (_name, begin) => {
+          cutFireWorktree('fire-1');
+
+          await begin();
+
+          expect(sendMessage).toHaveBeenCalledTimes(1);
+          expect(sendMessage.mock.calls[0]![3] ?? {}).not.toHaveProperty(
+            'typedAt',
+          );
+        },
+      );
+
       it('makes a chat no user started', async () => {
         cutFireWorktree('fire-1');
 

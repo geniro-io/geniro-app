@@ -257,7 +257,8 @@ export class UsersWordsService {
           ] as const;
         }),
     );
-    let from = ends.at(-1) ?? 0;
+    // A chat's first row is 0, so what precedes every row is below it.
+    let from = ends.at(-1) ?? -1;
     for (;;) {
       const opener = messages.find(({ seq }) => seq > from);
       const answered = asArray(
@@ -268,7 +269,7 @@ export class UsersWordsService {
       if (answered === undefined || answered.seq > from) {
         break;
       }
-      from = ends.findLast((seq) => seq < answered.seq) ?? 0;
+      from = ends.findLast((seq) => seq < answered.seq) ?? -1;
     }
     const typed = messages
       .filter(({ seq }) => seq > from)

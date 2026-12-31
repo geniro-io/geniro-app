@@ -26,7 +26,7 @@ describe('UsersWordsService', () => {
 
   beforeEach(async () => {
     await orm.schema.clear();
-    seq = 0;
+    seq = -1;
     words = new UsersWordsService(orm.em, new ItemDao(orm.em.fork()));
   });
 
@@ -39,14 +39,14 @@ describe('UsersWordsService', () => {
     const em = orm.em.fork();
     em.persist(
       Object.assign(new Item(), {
-        id: `item-${seq}`,
+        id: `item-${seq + 1}`,
         runId: RUN,
         seq,
         kind,
         role,
         memberId: null,
         payload: JSON.stringify(payload),
-        createdAt: new Date(1_000 * seq),
+        createdAt: new Date(1_000 * (seq + 1)),
       }),
     );
     await em.flush();
@@ -55,7 +55,7 @@ describe('UsersWordsService', () => {
   const typed = (text: string) =>
     row(
       'message',
-      { text, typedAt: new Date(1_000 * (seq + 1)).toISOString() },
+      { text, typedAt: new Date(1_000 * (seq + 2)).toISOString() },
       'user',
     );
   const written = (text: string, more: Record<string, unknown> = {}) =>
@@ -177,6 +177,6 @@ describe('UsersWordsService', () => {
     await typed('Fix the footer');
     await written('Declined', { byGeniro: true });
 
-    expect(await words.lastTyped(RUN)).toMatchObject({ seq: 1 });
+    expect(await words.lastTyped(RUN)).toMatchObject({ seq: 0 });
   });
 });

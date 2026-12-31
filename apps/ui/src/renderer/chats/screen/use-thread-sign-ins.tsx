@@ -28,6 +28,7 @@ import {
   signInRowsOf,
   withSignInUnderWay,
 } from '../run-sign-ins';
+import { signInFromDevice } from '../sign-in-from-device';
 import { signInResolverFor } from '../sign-in-resolver';
 import { SignInsCard } from '../sign-ins-card';
 import { canRetryRun } from '../thread-row-parts';
@@ -418,8 +419,12 @@ export function useThreadSignIns({
         ).map(({ agent }) => agent as string);
   /** Said before any turn, as for an account of this Mac: the server's sign-ins that wait for the user. */
   const waiting = setupRows.filter(
-    ({ id, state }) =>
-      chatAgents.includes(id) && (state === 'needs-you' || state === 'failed'),
+    ({ id, state, page, asksCode }) =>
+      chatAgents.includes(id) &&
+      (state === 'needs-you' ||
+        state === 'failed' ||
+        page !== null ||
+        asksCode),
   );
   const signInSteps = [
     ...new Set([...(signInStep ? [signInStep] : []), ...waiting]),
@@ -456,17 +461,19 @@ export function useThreadSignIns({
     },
     [apis, machineId, setError],
   );
-  /** Where the chat runs, through this Mac's browser: the one that serves every machine when there is one. */
+  /** Where the chat runs: on the Mac the sign-in that serves every machine, when there is one. */
   const signInOnMachine = useLatestCallback(
     async (agent: CliKind): Promise<void> => {
       if (machineId === null || !activeRun) {
         return;
       }
       setPressed({ runId: activeRun.id, machineId, agent });
-      const shared = setupRows
-        .find(({ id }) => id === agent)
-        ?.actions.some(({ kind }) => kind === 'grant');
-      await pressSetup(agent, shared === true ? 'grant' : 'sign-in');
+      const shared =
+        !isRemoteRuntime() &&
+        setupRows
+          .find(({ id }) => id === agent)
+          ?.actions.some(({ kind }) => kind === 'grant') === true;
+      await pressSetup(agent, shared ? 'grant' : 'sign-in');
     },
     [activeRun, machineId, setupRows, pressSetup],
   );
@@ -621,18 +628,17 @@ export function useThreadSignIns({
             {signInSteps.map((step) => (
               <Step
                 key={step.id}
-                row={step}
-                quiet={isRemoteRuntime()}
+                row={
+                  isRemoteRuntime() && machine !== null
+                    ? signInFromDevice(step, machine.name)
+                    : step
+                }
+                onlyCode={isRemoteRuntime()}
                 onPress={(kind) => void pressSetup(step.id, kind)}
                 onCode={(code) => void giveSetupCode(step.id, code)}
               />
             ))}
           </ul>
-          {isRemoteRuntime() ? (
-            <p className="m-0 pb-[8px] text-[12px] text-muted-foreground max-sm:text-[13px]">
-              Sign in on your Mac: a server is signed in to from there.
-            </p>
-          ) : null}
           {signInStep === undefined || waiting.includes(signInStep) ? null : (
             <Button
               type="button"

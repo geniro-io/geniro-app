@@ -97,6 +97,9 @@ const RENEW: SetupAction = { kind: 'grant', label: 'Renew' };
 type RowLook = Partial<SetupRow> & Pick<SetupRow, 'state'>;
 type SignInLook = Partial<SetupSignIn> & Pick<SetupSignIn, 'standing'>;
 
+/** Whose browser signs in: this Mac's, or that of a device paired with it, which no page of this Mac's loopback reaches. */
+export type SignInFrom = 'mac' | 'device';
+
 /** The user pressed Cancel. */
 class GivenUpError extends Error {}
 
@@ -198,7 +201,11 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     };
   }
 
-  press(machineId: string, { row, kind }: SetupPress): void {
+  press(
+    machineId: string,
+    { row, kind }: SetupPress,
+    from: SignInFrom = 'mac',
+  ): void {
     const link = this.links.open(machineId);
     if (link === null && kind !== 'cancel' && kind !== 'leave') {
       throw new ConflictException(
@@ -250,7 +257,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     void (kind === 'grant'
       ? this.signInHere(link, setup, known)
-      : this.signInThere(link, setup, known));
+      : this.signInThere(link, setup, known, from));
   }
 
   /** The user goes without this sign-in: it asks nothing more of them. */
@@ -337,6 +344,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     if (what === 'all') {
+      if (setup.session !== link.session) {
+        setup.stuck.clear();
+      }
       setup.session = link.session;
     }
     setup.running = this.run(link, setup, what)
@@ -381,13 +391,18 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     what: 'all' | 'logins',
   ): Promise<void> {
     if (what === 'all') {
-      setup.problems.clear();
-      setup.stuck.clear();
       this.lineUp(setup);
       await this.agentApps(link, setup);
       await this.owner(link, setup);
     }
     const there = await this.ask(link);
+    if (what === 'all') {
+      for (const { id, standing } of there.logins) {
+        if (standing === 'own' || standing === 'held') {
+          setup.problems.delete(id);
+        }
+      }
+    }
     this.links.setAgents(link.id, there.agents);
     const isThere = ({ agent }: KnownLogin): boolean =>
       agent === null || there.agents.includes(agent);
@@ -829,11 +844,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** A sign-in the CLI over there makes for itself, through the browser of this Mac. */
+  /** A sign-in the CLI over there makes for itself, through the browser of who pressed. */
   private async signInThere(
     link: OpenLink,
     setup: Setup,
     known: KnownLogin,
+    from: SignInFrom,
   ): Promise<void> {
     const { agent } = known;
     const id = idOf(known);
@@ -846,20 +862,36 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       { state: 'working', note: 'Opening the sign-in page' },
       { standing: 'opening' },
     );
+    const askCode = (
+      giveCode: ((code: string) => Promise<void>) | null,
+      note?: string,
+    ): void => {
+      const shown = setup.rows.get(id);
+      if (giveCode === null) {
+        setup.codes.delete(id);
+      } else {
+        setup.codes.set(id, giveCode);
+      }
+      if (shown !== undefined) {
+        this.show(setup, {
+          ...shown,
+          asksCode: giveCode !== null,
+          ...(note === undefined ? {} : { note }),
+        });
+      }
+    };
     try {
-      const done = await this.waiting(setup, begun, (ask) =>
-        this.throughBrowser(link, agent, ask, (giveCode) => {
-          const shown = setup.rows.get(id);
-          if (giveCode === null) {
-            setup.codes.delete(id);
-          } else {
-            setup.codes.set(id, giveCode);
-          }
-          if (shown !== undefined) {
-            this.show(setup, { ...shown, asksCode: giveCode !== null });
-          }
-        }),
-      );
+      const done = await (from === 'mac'
+        ? this.waiting(setup, begun, (ask) =>
+            this.throughBrowser(link, agent, ask, askCode),
+          )
+        : this.waiting(
+            setup,
+            begun,
+            (ask) => this.throughDevice(link, agent, ask, askCode),
+            // The page is opened on the device, by its own press.
+            () => Promise.resolve(),
+          ));
       if (done) {
         this.show(
           setup,
@@ -885,25 +917,100 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     this.start(link.id, 'logins');
   }
 
+  private hostsOf(agent: AgentKind): readonly string[] {
+    return signInHosts(this.adapters.for(agent).getConfig().auth.loginHosts);
+  }
+
+  private async speak(
+    link: OpenLink,
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<LoginSession> {
+    return LoginSessionSchema.parse(
+      await this.client.json(link, {
+        method,
+        path: `/v1/auth/${path}`,
+        ...(body === undefined ? {} : { body }),
+        guest: false,
+        timeoutMs: START_TIMEOUT_MS,
+      }),
+    );
+  }
+
+  /** Why a sign-in over there came to nothing, in the words of its CLI. */
+  private endedWithout(agent: AgentKind, { message }: LoginSession): Error {
+    return new Error(
+      message ??
+        `${this.nameOf(agent)} ended the sign-in on the server and did not say why. Try again.`,
+    );
+  }
+
+  /**
+   * The sign-in of a CLI whose browser cannot come back to it: the page takes
+   * or shows a code, or tells the vendor alone, so it finishes on any device.
+   */
+  private async throughDevice(
+    link: OpenLink,
+    agent: AgentKind,
+    ask: SignInAsk,
+    askCode: (
+      give: ((code: string) => Promise<void>) | null,
+      note?: string,
+    ) => void,
+  ): Promise<void> {
+    const hosts = this.hostsOf(agent);
+    let session = await this.speak(
+      link,
+      'POST',
+      `login?${new URLSearchParams({ agent })}`,
+    );
+    const { id } = session;
+    const giveCode = async (code: string): Promise<void> => {
+      askCode(null, 'Signing in');
+      await this.speak(link, 'POST', `login/${id}/code`, { code });
+    };
+    try {
+      let shown: string | null = null;
+      while (session.status === 'waiting' || session.status === 'needs_code') {
+        ask.signal.throwIfAborted();
+        if (session.url !== null && session.url !== shown) {
+          shown = session.url;
+          await ask.open(vendorPage(session.url, hosts));
+        }
+        if (session.status === 'needs_code') {
+          askCode(
+            giveCode,
+            'Open the page, sign in, then paste the code it shows.',
+          );
+        } else if (shown !== null) {
+          askCode(null, session.message ?? 'Open the page and sign in.');
+        }
+        await pause(SIGN_IN_POLL_MS, ask.signal);
+        session = await this.speak(link, 'GET', `login/${id}`);
+      }
+      if (session.status !== 'succeeded') {
+        throw this.endedWithout(agent, session);
+      }
+    } catch (error) {
+      await this.speak(link, 'POST', `login/${id}/cancel`).catch(
+        () => undefined,
+      );
+      throw error;
+    } finally {
+      askCode(null);
+    }
+  }
+
   private async throughBrowser(
     link: OpenLink,
     agent: AgentKind,
     ask: SignInAsk,
     askCode: (give: ((code: string) => Promise<void>) | null) => void,
   ): Promise<void> {
-    const hosts = signInHosts(
-      this.adapters.for(agent).getConfig().auth.loginHosts,
-    );
-    const speak = async (method: string, path: string, body?: unknown) =>
-      LoginSessionSchema.parse(
-        await this.client.json(link, {
-          method,
-          path: `/v1/auth/${path}`,
-          ...(body === undefined ? {} : { body }),
-          guest: false,
-          timeoutMs: START_TIMEOUT_MS,
-        }),
-      );
+    const hosts = this.hostsOf(agent);
+    const speak = (method: string, path: string, body?: unknown) =>
+      this.speak(link, method, path, body);
     let session = await speak(
       'POST',
       `login?${new URLSearchParams({ agent, browser: 'elsewhere' })}`,
@@ -955,10 +1062,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         session = await speak('GET', `login/${id}`);
       }
       if (session.status !== 'succeeded') {
-        throw new Error(
-          session.message ??
-            `${this.nameOf(agent)} ended the sign-in on the server and did not say why. Try again.`,
-        );
+        throw this.endedWithout(agent, session);
       }
       verdict.resolve();
     } catch (error) {
@@ -982,6 +1086,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     setup: Setup,
     begun: SetupRow,
     step: (ask: SignInAsk) => Promise<void>,
+    openPage: PageOpener = this.openPage,
   ): Promise<boolean> {
     const row = begun.id;
     const before = setup.rows.get(row);
@@ -1029,7 +1134,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         open: async (url) => {
           giveItTime();
           show(url, 'browser');
-          await this.openPage(url).catch(() => show(url, 'unopened'));
+          await openPage(url).catch(() => show(url, 'unopened'));
         },
         waits: () => {
           giveItTime();

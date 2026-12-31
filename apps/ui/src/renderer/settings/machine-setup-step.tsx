@@ -28,13 +28,13 @@ const WORD: Record<SetupRowState, string> = {
 /** One sign-in or step of a machine as a row, with its presses. */
 export function Step({
   row: { id, title, state, note, stays, fix, page, asksCode, actions },
-  quiet,
+  onlyCode = false,
   onPress,
   onCode,
 }: {
   row: SetupRow;
-  /** No buttons: a phone reads. */
-  quiet: boolean;
+  /** No browser finishes the sign-in without its code. */
+  onlyCode?: boolean;
   onPress: (kind: SetupAction['kind']) => void;
   onCode: (code: string) => void;
 }): React.JSX.Element {
@@ -63,32 +63,30 @@ export function Step({
           <span className="min-w-0 flex-1 text-[13px] leading-[18px] font-medium max-sm:text-[15px]">
             {title}
           </span>
-          {quiet ? null : (
-            <span className="flex shrink-0 items-center gap-[4px]">
-              {page === null ? null : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  title={`Open the sign-in page of ${title} again`}
-                  onClick={() => window.open(page, '_blank')}>
-                  Open page
-                </Button>
-              )}
-              {actions.map(({ kind, label }, index) => (
-                <Button
-                  key={kind}
-                  type="button"
-                  size="sm"
-                  variant={waitsForUser && index === 0 ? 'outline' : 'ghost'}
-                  className="px-[12px]"
-                  aria-label={`${label}: ${title}`}
-                  onClick={() => onPress(kind)}>
-                  {label}
-                </Button>
-              ))}
-            </span>
-          )}
+          <span className="flex shrink-0 items-center gap-[4px]">
+            {page === null ? null : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                title={`Open the sign-in page of ${title} again`}
+                onClick={() => window.open(page, '_blank')}>
+                Open page
+              </Button>
+            )}
+            {actions.map(({ kind, label }, index) => (
+              <Button
+                key={kind}
+                type="button"
+                size="sm"
+                variant={waitsForUser && index === 0 ? 'outline' : 'ghost'}
+                className="px-[12px]"
+                aria-label={`${label}: ${title}`}
+                onClick={() => onPress(kind)}>
+                {label}
+              </Button>
+            ))}
+          </span>
         </div>
         {note === null ? null : (
           <p className="m-0 text-[12px] leading-[17px] break-words text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
@@ -96,9 +94,9 @@ export function Step({
           </p>
         )}
         {stays.length === 0 ? null : <Stays lines={stays} />}
-        {asksCode && !quiet ? (
+        {asksCode ? (
           <div className="pt-[6px]">
-            <SignInCodeForm onSubmit={onCode} />
+            <SignInCodeForm onSubmit={onCode} onlyWay={onlyCode} />
           </div>
         ) : null}
         {fix === null ? null : (

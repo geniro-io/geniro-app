@@ -41275,7 +41275,109 @@ describe('Chats — a chat on a server of the user’s own', () => {
     ).toBeNull();
   });
 
-  it("only reads a server's waiting sign-in on a paired phone, saying it is pressed on the Mac", async () => {
+  it("signs an agent in on the server from a paired phone: its button, the vendor's page and the code", async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const asks = {
+      id: 'claude',
+      title: 'Claude Code',
+      state: 'needs-you',
+      note: 'One sign-in here serves every server.' as string | null,
+      stays: [],
+      fix: null,
+      page: null as string | null,
+      asksCode: false,
+      actions: [
+        { kind: 'grant', label: 'Sign in' },
+        { kind: 'sign-in', label: 'Sign in on this server' },
+      ],
+    };
+    let row = asks;
+    machineSetupApi.readMachineSetups.mockImplementation(
+      () =>
+        Promise.resolve({
+          machines: [{ machineId: 'dev', rows: [row] }],
+          vendors: [],
+        }) as never,
+    );
+    onTestFinished(() => {
+      machineSetupApi.readMachineSetups.mockImplementation(() =>
+        Promise.resolve({ machines: [], vendors: [] }),
+      );
+    });
+    const { client } = makeClient();
+    asOnTheMac(client);
+    let announce: () => void = () => undefined;
+    client.onMachineSetupChanged = (listener) => {
+      announce = listener;
+      return () => undefined;
+    };
+    const stands = async (next: Partial<typeof asks>): Promise<void> => {
+      row = { ...asks, ...next };
+      await act(async () => announce());
+    };
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    runtime.remote = true;
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+    const step = (): HTMLElement =>
+      container.querySelector('[data-slot="machine-setup-step"]')!;
+    const buttons = (): (string | null)[] =>
+      [...step().querySelectorAll('button')].map((made) => made.textContent);
+
+    expect(buttons()).toEqual(['Sign in']);
+    expect(step().textContent).toContain(
+      'Signing in here is for Dev server only.',
+    );
+    await clickEl(step().querySelector('button')!);
+    expect(machineSetupApi.pressMachineSetup).toHaveBeenCalledExactlyOnceWith({
+      machineId: 'dev',
+      setupPressDto: { row: 'claude', kind: 'sign-in' },
+    });
+
+    await stands({
+      state: 'working',
+      note: 'Waiting for your browser',
+      page: 'http://127.0.0.1:1455/start/0',
+      actions: [{ kind: 'cancel', label: 'Cancel' }],
+    });
+    expect(buttons()).toEqual(['Cancel']);
+    expect(step().textContent).toContain('Finish it there');
+
+    await stands({
+      state: 'working',
+      note: 'Open the page, sign in, then paste the code it shows.',
+      page: 'https://claude.ai/oauth/authorize?code=true',
+      asksCode: true,
+      actions: [{ kind: 'cancel', label: 'Cancel' }],
+    });
+    await clickEl(step().querySelector('button[title^="Open the sign-in"]')!);
+    expect(open).toHaveBeenCalledWith(
+      'https://claude.ai/oauth/authorize?code=true',
+      '_blank',
+    );
+    await act(async () => {
+      const field = step().querySelector('input')!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, 'ABC-123');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => step().querySelector('form')!.requestSubmit());
+    expect(machineSetupApi.giveMachineSetupCode).toHaveBeenCalledWith({
+      machineId: 'dev',
+      setupCodeDto: { row: 'claude', code: 'ABC-123' },
+    });
+
+    await stands({ state: 'done', note: null, actions: [] });
+    expect(
+      container.querySelector('[data-slot="machine-setup-step"]'),
+    ).toBeNull();
+  });
+
+  it('keeps a sign-in under way on the server on screen after the phone opened its page and came back', async () => {
     api.listChats.mockResolvedValue([there]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     machineSetupApi.readMachineSetups.mockImplementation(
@@ -41288,13 +41390,13 @@ describe('Chats — a chat on a server of the user’s own', () => {
                 {
                   id: 'claude',
                   title: 'Claude Code',
-                  state: 'needs-you',
+                  state: 'working',
                   note: null,
                   stays: [],
                   fix: null,
-                  page: null,
-                  asksCode: false,
-                  actions: [{ kind: 'sign-in', label: 'Sign in' }],
+                  page: 'https://claude.ai/oauth/authorize?code=true',
+                  asksCode: true,
+                  actions: [{ kind: 'cancel', label: 'Cancel' }],
                 },
               ],
             },
@@ -41313,12 +41415,9 @@ describe('Chats — a chat on a server of the user’s own', () => {
     const container = await mount(client, undefined, {}, amid(dev));
     await clickRun(container, 'My chat');
 
-    const step = container.querySelector('[data-slot="machine-setup-step"]')!;
-    expect(step.querySelectorAll('button')).toHaveLength(0);
-    expect(container.textContent).toContain(
-      'Sign in on your Mac: a server is signed in to from there.',
-    );
-    expect(machineSetupApi.pressMachineSetup).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-slot="machine-setup-step"] form'),
+    ).not.toBeNull();
   });
 
   it('shows how the pressed sign-in on the server stands, takes its code, and drops it once done', async () => {

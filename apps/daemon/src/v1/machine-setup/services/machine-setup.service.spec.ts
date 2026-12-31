@@ -243,7 +243,7 @@ class Server {
       id: 's1',
       agent: AgentKind.Claude,
       status: this.signIn.status,
-      message: this.signIn.status === 'failed' ? this.signIn.says : null,
+      message: this.signIn.status === 'needs_code' ? null : this.signIn.says,
       url: this.signIn.url,
       returnsTo: { host: 'localhost', port: 45_917, path: '/callback' },
     };
@@ -879,6 +879,107 @@ describe('MachineSetup', () => {
     login.fails = null;
     setup.press('one', { row: 'claude', kind: 'grant' });
     await vi.waitFor(() => expect(rows('one')['claude']!.state).toBe('done'));
+  });
+
+  it.each([
+    [
+      'another step is tried again',
+      () => setup.press('one', { row: 'agents', kind: 'retry' }),
+    ],
+    [
+      'the server is back after a silence',
+      async () => {
+        const server = servers.get('one')!;
+        server.silent = true;
+        setup.press('one', { row: 'agents', kind: 'retry' });
+        await settled('one');
+        connect('one');
+        server.silent = false;
+        connect('one');
+      },
+    ],
+  ])(
+    'keeps the reason of a sign-in when %s, until that one is tried again',
+    async (_when, elsewhere) => {
+      const server = servers.get('one')!;
+      connect('one');
+      await settled('one');
+      login.fails = 'The sign-in was not finished.';
+      setup.press('one', { row: 'claude', kind: 'grant' });
+      const failed = {
+        state: 'needs-you',
+        note: 'The sign-in was not finished.',
+        signIn: { standing: 'off', problem: 'The sign-in was not finished.' },
+      };
+      await vi.waitFor(() => expect(rows('one').claude).toMatchObject(failed));
+      await settled('one');
+
+      const { looks } = server;
+      await elsewhere();
+      await vi.waitFor(() => expect(server.looks).toBeGreaterThan(looks));
+      await settled('one');
+      expect(rows('one').claude).toMatchObject(failed);
+
+      login.fails = 'The browser was closed.';
+      setup.press('one', { row: 'claude', kind: 'grant' });
+      await vi.waitFor(() =>
+        expect(rows('one').claude!.note).toBe('The browser was closed.'),
+      );
+    },
+  );
+
+  describe('pressed on a paired device', () => {
+    const press = (kind: 'sign-in' | 'cancel') =>
+      setup.press('one', { row: 'claude', kind }, 'device');
+
+    beforeEach(async () => {
+      connect('one');
+      await settled('one');
+    });
+
+    it('signs in by a page any device can open and the code it shows, with no browser of this Mac', async () => {
+      const server = servers.get('one')!;
+      server.signIn.status = 'needs_code';
+      press('sign-in');
+      await vi.waitFor(() =>
+        expect(rows('one').claude).toMatchObject({
+          asksCode: true,
+          page: 'https://vendor.test/own',
+          note: 'Open the page, sign in, then paste the code it shows.',
+          actions: [{ kind: 'cancel' }],
+        }),
+      );
+
+      await setup.giveCode('one', { row: 'claude', code: 'c0de' });
+
+      await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
+      expect(server.signIn.code).toBe('c0de');
+      expect(browser).not.toHaveBeenCalled();
+    });
+
+    it('says the code to type on the page, and stands as before once stopped', async () => {
+      const server = servers.get('one')!;
+      server.signIn.says = 'Type this code on the page: AB12-CD34';
+      const before = rows('one').claude;
+      press('sign-in');
+      await vi.waitFor(() =>
+        expect(rows('one').claude!.note).toBe(
+          'Type this code on the page: AB12-CD34',
+        ),
+      );
+      press('cancel');
+      await vi.waitFor(() => expect(rows('one').claude).toEqual(before));
+      expect(server.cancelled).toBe(true);
+    });
+
+    it('is led to no page but the vendor’s', async () => {
+      servers.get('one')!.signIn.url = 'https://other.test/own';
+      press('sign-in');
+      await vi.waitFor(() =>
+        expect(rows('one').claude!.note).toContain('not of this sign-in'),
+      );
+      expect(rows('one').claude!.page).toBeNull();
+    });
   });
 
   it('asks nothing more of a machine taken out of the list, and nothing to be erased', async () => {

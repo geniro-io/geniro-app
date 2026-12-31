@@ -17,7 +17,8 @@ export interface ChatAnswers {
   threadMessage: ThreadMessageAnswer;
   addAgent: { added: boolean };
   taskInstructions: { written: boolean };
-  busy: { busy: boolean };
+  /** False for a chat at work or waiting on the user, which goes on untouched. */
+  archiveIdle: { archived: boolean };
 }
 type Kind = keyof ChatAnswers;
 type Doer<Of extends Kind> = (
@@ -26,7 +27,11 @@ type Doer<Of extends Kind> = (
 ) => Promise<ChatAnswers[Of]>;
 
 export type MachineAct =
-  { kind: 'stop' } | { kind: 'archive' } | { kind: 'unarchive' };
+  | { kind: 'stop' }
+  | { kind: 'archive' }
+  /** It is archived there already: only its folder and the copy are left to do. */
+  | { kind: 'archived' }
+  | { kind: 'unarchive' };
 
 /** A file as this Geniro can open it, until `release`. */
 export interface HeldFile {

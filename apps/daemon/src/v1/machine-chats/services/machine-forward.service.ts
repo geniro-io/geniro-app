@@ -268,6 +268,10 @@ export class MachineForwardService implements OnModuleInit {
       case 'unarchive':
         await this.file(request(`${chat}/${act.kind}`));
         await this.copies.catchUp(runId, true);
+        return;
+      case 'archived':
+        await this.code.release(await this.linkOf(runId), runId);
+        await this.copies.catchUp(runId, true);
     }
   }
 

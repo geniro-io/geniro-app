@@ -240,6 +240,7 @@ beforeAllDaemon(async () => {
     'nightly',
     'board',
     'lost',
+    'lost-too',
     'unattended',
     'copies',
     'shared',
@@ -882,6 +883,32 @@ describe('a chat of this Mac on the user’s server', () => {
     Infinity,
   );
 
+  it('starts nothing here for a press the server may have taken, whatever place it names now', async () => {
+    const runId = randomUUID();
+    const here = () =>
+      ask(mac, 'POST', '/v1/chats', {
+        runId,
+        agentKind: 'claude',
+        cwd: join(root, 'shelf'),
+        location: null,
+      });
+    gateway.loseStart(true);
+    expect((await askToStart(runId)).body.code).toBe('MACHINE_ANSWER_LOST');
+    await push('no-answer');
+    expect((await here()).status).toBe(409);
+    expect(await row(mac, runId)).toBeUndefined();
+
+    gateway.mend();
+    await push();
+    const found = await vi.waitFor(async () => {
+      const answer = await here();
+      expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+      return answer.body;
+    });
+    expect(found).toMatchObject({ id: runId, location: LOCATION });
+    expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
+  });
+
   it('has the lines of a chat counted on the server that holds its folder, once in the figures of this Mac', async () => {
     const runId = randomUUID();
     const startSha = 'a'.repeat(40);
@@ -1312,7 +1339,7 @@ describe('a chat of this Mac on the user’s server', () => {
       mac,
       'POST',
       `/v1/schedules/fires/${due.fireId}/runs`,
-      { branch: null, folder: due.folder },
+      { branch: null, folder: due.folder, elsewhere: due.elsewhere },
     );
     expect(fired.status, JSON.stringify(fired.body)).toBe(201);
     expect(door.asked.at(-1)?.body).toMatchObject({ freshCopy: true });
@@ -1356,7 +1383,7 @@ describe('a chat of this Mac on the user’s server', () => {
       mac,
       'POST',
       `/v1/schedules/fires/${due.fireId}/runs`,
-      { branch: null, folder: due.folder },
+      { branch: null, folder: due.folder, elsewhere: due.elsewhere },
     );
 
     expect(fired).toMatchObject({
@@ -1998,6 +2025,38 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(after.body).toHaveLength(before.body.length + 1);
   });
 
+  it('starts no card here while the start its server never answered works there', async () => {
+    const card = await ask(mac, 'POST', '/v1/tasks', {
+      projectId: await projectAt('lost-too'),
+      title: `WORK ${join(root, 'never-made')}`,
+      agentId: await agentNamed('Joan', { location: LOCATION }),
+      status: 'todo',
+    });
+    const run = (place = {}) =>
+      ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+        from: 'todo',
+        ...place,
+      });
+    gateway.loseStart();
+    expect((await run()).body.code).toBe('MACHINE_ANSWER_LOST');
+    await ask(mac, 'PATCH', `/v1/tasks/${card.body.id}`, {
+      agentId: await agentNamed('Joan here'),
+    });
+
+    const refused = await vi.waitFor(async () => {
+      const answer = await run({ checkout: true });
+      expect(answer.body.code).toBe('MACHINE_START_FOUND');
+      return answer;
+    });
+    expect(refused.status).toBe(409);
+    const { body } = await ask(mac, 'GET', '/v1/teams/runs');
+    const [there] = body.filter(
+      ({ taskId }: { taskId: string }) => taskId === card.body.id,
+    );
+    await ask(mac, 'POST', `/v1/teams/runs/${there.id}/cancel`);
+    await settled(there.id);
+  });
+
   it('keeps what this Mac says of the chat, and shelves it on both', async () => {
     const runId = await start('Shelve me');
     await settled(runId);
@@ -2165,7 +2224,7 @@ describe('a chat of this Mac on the user’s server', () => {
       mac,
       'POST',
       `/v1/schedules/fires/${due.fireId}/runs`,
-      { branch: null, folder: due.folder },
+      { branch: null, folder: due.folder, elsewhere: due.elsewhere },
     );
     expect(fired.status, JSON.stringify(fired.body)).toBe(201);
     await same(fired.body.runId);
@@ -2287,6 +2346,28 @@ describe('a chat of this Mac on the user’s server', () => {
       body: { message: 'Dev server: 612 MB here are not committed' },
     });
     expect((await ask(server, 'GET', '/v1/chats')).body).toHaveLength(before);
+  });
+
+  it('leaves no copy of the code there when the server could not be told what is switched off here', async () => {
+    const runId = randomUUID();
+    gateway.failing = '/account-rules';
+    const refused = await ask(mac, 'POST', '/v1/chats', {
+      runId,
+      agentKind: 'claude',
+      cwd: join(root, 'shelf'),
+      location: LOCATION,
+    });
+    gateway.failing = null;
+
+    expect(refused).toMatchObject({
+      status: 409,
+      body: { code: 'MACHINE_RULES_NOT_THERE' },
+    });
+    expect(door.asked.at(-1)).toMatchObject({ path: '/place' });
+    expect(gateway.calls).toContainEqual({
+      channel: 'geniro:releaseMachineChat',
+      args: [runId],
+    });
   });
 
   it('tells the agent there which files stayed on this Mac, and which it may never commit', async () => {

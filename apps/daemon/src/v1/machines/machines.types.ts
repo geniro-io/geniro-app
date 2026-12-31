@@ -53,7 +53,7 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
       .record(z.string(), z.unknown())
       .describe('A `SavedAgentWire`, as it stands where the user picked it'),
   }),
-  z.object({ kind: z.literal('busy') }),
+  z.object({ kind: z.literal('archiveIdle') }),
   z.object({
     kind: z.literal('taskInstructions'),
     text: askedText

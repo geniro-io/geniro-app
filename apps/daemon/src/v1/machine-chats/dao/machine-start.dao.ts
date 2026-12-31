@@ -18,6 +18,10 @@ export class MachineStartDao extends BaseDao<MachineStartRecord> {
     );
   }
 
+  read(runId: string): Promise<MachineStartRecord | null> {
+    return this.getById(runId, this.em.fork());
+  }
+
   /** The start this card never heard of. */
   ofCard(taskId: string): Promise<MachineStartRecord | null> {
     return this.getOne(

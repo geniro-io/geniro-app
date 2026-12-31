@@ -31,6 +31,7 @@ import { machineIdOf } from '../../machines/utils/machine-location';
 import type { CodeSource } from '../../machines/utils/machine-state';
 import { withoutOwnAccount } from '../../machines/utils/travelling-agent';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
+import { isTerminalRunStatus } from '../../runs/runs.types';
 import {
   type PlacedTeamRunInput,
   type StartAgentRunInput,
@@ -207,8 +208,9 @@ export class MachineStartsService implements OnModuleInit {
     ...input
   }: PlacedChatInput): Promise<RunWire | null> {
     const machineId = placeOf(location);
-    if (machineId === null) {
-      return null;
+    const earlier = await this.unheardOf(input, machineId);
+    if (machineId === null || earlier !== null) {
+      return earlier;
     }
     if (input.resumeSessionId !== undefined) {
       throw new BadRequestException(
@@ -243,7 +245,7 @@ export class MachineStartsService implements OnModuleInit {
     { settings, location, ...input }: StartAgentRunInput,
   ): Promise<RunWire | null> {
     if (location === null) {
-      return null;
+      return this.unheardOf(input, null);
     }
     const placement = await this.placementOf(input);
     const alone = await this.overlays.agentAlone(
@@ -252,8 +254,9 @@ export class MachineStartsService implements OnModuleInit {
       settings,
     );
     const machineId = placeOf(location ?? alone.location);
-    if (machineId === null) {
-      return null;
+    const earlier = await this.unheardOf(input, machineId);
+    if (machineId === null || earlier !== null) {
+      return earlier;
     }
     const [member] = alone.team.members;
     return this.startTeam(input, machineId, placement, {
@@ -270,8 +273,9 @@ export class MachineStartsService implements OnModuleInit {
     { location, ...input }: PlacedTeamRunInput,
   ): Promise<RunWire | null> {
     const machineId = placeOf(location);
-    if (machineId === null) {
-      return null;
+    const earlier = await this.unheardOf(input, machineId);
+    if (machineId === null || earlier !== null) {
+      return earlier;
     }
     const placement = await this.placementOf(input);
     const { team } = await this.library.get(slug);
@@ -357,6 +361,54 @@ export class MachineStartsService implements OnModuleInit {
     });
   }
 
+  /**
+   * What a start went to another place for and was never heard of: looked for
+   * there before the same press, or its card, is started in `machineId`.
+   */
+  private async unheardOf(
+    { runId, taskId }: { runId?: string; taskId?: string | null },
+    machineId: string | null,
+  ): Promise<RunWire | null> {
+    const running = runId === undefined ? undefined : this.starting.get(runId);
+    if (running !== undefined) {
+      return running;
+    }
+    const earlier =
+      runId !== undefined
+        ? await this.asked.read(runId)
+        : typeof taskId === 'string'
+          ? await this.asked.ofCard(taskId)
+          : null;
+    if (earlier === null || earlier.machineId === machineId) {
+      return null;
+    }
+    if (!earlier.found && !this.links.isRemoved(earlier.machineId)) {
+      const link = this.links.require(earlier.machineId);
+      if (!(await this.isSettled(link, earlier))) {
+        throw new ConflictException(
+          'MACHINE_START_UNHEARD',
+          `${link.name} has not said yet whether this was started there. Try again in a moment.`,
+        );
+      }
+    }
+    const [wire] = await this.chats.runWiresOf([earlier.id]);
+    if (wire !== undefined && runId !== undefined) {
+      return wire;
+    }
+    if (
+      wire !== undefined &&
+      wire.archivedAt === null &&
+      !isTerminalRunStatus(wire.status)
+    ) {
+      throw new ConflictException(
+        'MACHINE_START_FOUND',
+        `This was started on ${wire.machine?.name ?? 'your server'} already, and works there. Stop it there to start it in another place.`,
+      );
+    }
+    await this.asked.forget(earlier.id);
+    return null;
+  }
+
   /** One start for one id however often it is asked, as the machine answers it too. */
   private start(start: Start): Promise<RunWire> {
     const running = this.starting.get(start.runId);
@@ -419,20 +471,24 @@ export class MachineStartsService implements OnModuleInit {
     { link, worker, folder, freshCopy, mac, ask, place }: Start,
   ): Promise<void> {
     let reached: 'placing' | 'asking' | 'copying' = 'placing';
-    const [{ lacking, end }, code] = await Promise.all([
+    const [step, code] = await Promise.allSettled([
       this.sync.inStep(link, place),
-      this.code
-        .place(link, runId, { folder, freshCopy, projectId: place.projectId })
-        .then(
-          (placed) => ({ placed }),
-          (error: unknown) => ({ error }),
-        ),
+      this.code.place(link, runId, {
+        folder,
+        freshCopy,
+        projectId: place.projectId,
+      }),
     ]);
     try {
-      if ('error' in code) {
-        throw code.error;
+      if (step.status === 'rejected') {
+        await this.code.release(link, runId);
+        throw step.reason;
       }
-      const { placed } = code;
+      if (code.status === 'rejected') {
+        throw code.reason;
+      }
+      const { lacking } = step.value;
+      const placed = code.value;
       const asked = ask(placed);
       const unattended = unattendedOf(asked);
       const note =
@@ -501,7 +557,9 @@ export class MachineStartsService implements OnModuleInit {
       }
       throw error instanceof MachineRefusal ? asHttp(error) : error;
     } finally {
-      end();
+      if (step.status === 'fulfilled') {
+        step.value.end();
+      }
     }
     await this.asked.forget(runId);
     this.sockets.sync();

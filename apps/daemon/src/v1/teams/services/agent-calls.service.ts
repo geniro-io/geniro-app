@@ -1117,9 +1117,20 @@ export class AgentCallsService implements OnModuleInit {
       },
     };
     const lead = triggerMemberId(roster.team) ?? SINGLE_AGENT_NODE;
+    // Told and begun at once, so a Stop comes before both or after both.
+    const begin = async (): ReturnType<AgentCallsService['launch']> => {
+      const [, made] = await Promise.all([
+        this.executor.writeRunNote(runId, notice).catch((error: unknown) => {
+          this.logger.warn(
+            `run ${runId} does not say which agents it started: ${messageOf(error)}`,
+          );
+        }),
+        this.launch(runId, lead, ready),
+      ]);
+      return made;
+    };
     if (this.executor.isInPass(runId)) {
-      await this.executor.writeRunNote(runId, notice);
-      await this.settle(runId, lead, await this.launch(runId, lead, ready));
+      await this.settle(runId, lead, await begin());
       return;
     }
     const hand = (taken: boolean): void =>
@@ -1128,13 +1139,13 @@ export class AgentCallsService implements OnModuleInit {
       ready.forEach(({ call }) => this.handed.delete(call.launchId));
     hand(false);
     try {
-      await this.executor.openCallPass(runId, notice, () => {
+      await this.executor.openCallPass(runId, () => {
         if (isStopped()) {
           letGo();
           return;
         }
         hand(true);
-        void this.launch(runId, lead, ready)
+        void begin()
           .then((made) =>
             this.inTurn(runId, () => this.settle(runId, lead, made)),
           )

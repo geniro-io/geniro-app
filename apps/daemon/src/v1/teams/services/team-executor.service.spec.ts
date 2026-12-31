@@ -7358,7 +7358,6 @@ describe('TeamExecutorService — Retry in a chat an agent leads', () => {
     );
     await service.openCallPass(
       chat.id,
-      { severity: 'info', message: 'Dev starts' },
       () =>
         void callBroker.callAgent(chat.id, 'agent', {
           title: 'ask',
@@ -34873,7 +34872,6 @@ describe('TeamExecutorService — chat teams', () => {
     expect(await service.promoteChat(chat.id, team)).toBe(true);
     await service.openCallPass(
       chat.id,
-      { severity: 'info', message: 'Started Dev.', agentCalls: {} },
       () =>
         void callBroker.callAgent(chat.id, 'agent', {
           agent: 'dev',
@@ -34905,6 +34903,67 @@ describe('TeamExecutorService — chat teams', () => {
     await drain();
     expect(claude.starts[1]!.input.resumeSessionId).toBe('sess-chat');
   });
+
+  it.each([
+    ['before its pass is claimed', 'getById'],
+    ['while its pass is made ready', 'listByRun'],
+  ] as const)(
+    'says of a chat stopped %s neither that an agent started nor starts one',
+    async (_when, at) => {
+      const { service, claude, runDao, nodeDao, itemDao } = setup();
+      const chat = await runDao.create({
+        teamId: null,
+        status: 'completed',
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      await nodeDao.createPending(chat.id, 'agent');
+      await service.promoteChat(
+        chat.id,
+        teamOf([member('agent'), member('dev', { name: 'Dev' })]),
+      );
+      let isStopped = false;
+      service.onStopped(() => {
+        isStopped = true;
+      });
+      const stop = () => service.cancel(chat.id);
+      const began = vi.fn();
+      if (at === 'getById') {
+        const read = runDao.getById.bind(runDao);
+        vi.spyOn(runDao, 'getById').mockImplementationOnce(async (id) => {
+          const run = await read(id);
+          await stop();
+          return run;
+        });
+      } else {
+        const read = nodeDao.listByRun.bind(nodeDao);
+        vi.spyOn(nodeDao, 'listByRun').mockImplementationOnce(async (id) => {
+          await stop();
+          return read(id);
+        });
+      }
+
+      await service.openCallPass(chat.id, () => {
+        if (!isStopped) {
+          began();
+        }
+      });
+      await drain();
+
+      expect(isStopped).toBe(true);
+      expect(began).not.toHaveBeenCalled();
+      expect(claude.starts).toEqual([]);
+      expect(service.isInPass(chat.id)).toBe(false);
+      expect(
+        itemDao.items.filter(({ kind, payload }) =>
+          kind === 'system'
+            ? String(payload).includes('Started')
+            : kind === 'message',
+        ),
+      ).toEqual([]);
+      expect(runDao.runs.get(chat.id)?.status).not.toBe('running');
+    },
+  );
 
   it('tells a promoted chat’s lead its team instructions in its first team turn, since the resumed chat session keeps the chat’s', async () => {
     const { service, claude, runDao, nodeDao } = setup();

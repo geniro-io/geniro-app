@@ -156,10 +156,11 @@ describe('AgentCallsService', () => {
       },
     );
     executor.openCallPass.mockImplementation(
-      async (_id: string, _note: unknown, call: () => void) => {
+      async (_id: string, call: () => void) => {
         call();
       },
     );
+    executor.writeRunNote.mockResolvedValue(undefined);
     executor.changeRunTeam.mockImplementation(
       async (
         id: string,
@@ -785,7 +786,7 @@ describe('AgentCallsService', () => {
         ['tester', 'ask'],
       ]);
       expect(executor.openCallPass).toHaveBeenCalledTimes(1);
-      expect(executor.openCallPass.mock.calls[0]![1]).toMatchObject({
+      expect(executor.writeRunNote.mock.calls[0]![1]).toMatchObject({
         agentCalls: {
           words: 'have both look',
           calls: [{ name: 'scout' }, { name: 'tester', agent: 'codex' }],
@@ -841,16 +842,13 @@ describe('AgentCallsService', () => {
       return () => atTurnEnd.forEach((action) => void action());
     }
 
-    const startedNotices = () => [
-      ...executor.openCallPass.mock.calls,
-      ...executor.writeRunNote.mock.calls,
-    ];
+    const startedNotices = () => [...executor.writeRunNote.mock.calls];
 
     it('starts each agent once when a card stood long before its answer, however late the pass takes them', async () => {
       const turnEnds = await heldByCardFor(45);
       let passTakes: () => void = () => undefined;
       executor.openCallPass.mockImplementation(
-        async (_id: string, _note: unknown, call: () => void) => {
+        async (_id: string, call: () => void) => {
           executor.isInPass.mockReturnValue(true);
           executor.isOpeningPass.mockReturnValue(true);
           passTakes = call;
@@ -1153,7 +1151,7 @@ describe('AgentCallsService', () => {
         'as its pass opens',
         (stop: () => void) =>
           executor.openCallPass.mockImplementationOnce(
-            async (_id: string, _note: unknown, call: () => void) => {
+            async (_id: string, call: () => void) => {
               stop();
               call();
             },
@@ -1171,6 +1169,7 @@ describe('AgentCallsService', () => {
       await vi.advanceTimersByTimeAsync(60_000);
 
       expect(calledAgents()).toEqual([]);
+      expect(executor.writeRunNote).not.toHaveBeenCalled();
     });
 
     it('lets the user take a described agent out of the chat', async () => {

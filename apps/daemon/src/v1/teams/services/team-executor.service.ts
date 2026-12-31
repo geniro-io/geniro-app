@@ -1042,6 +1042,8 @@ interface RunContext {
 interface RestartPass {
   /** False starts no lead turn: only the work `afterRegister` re-opens runs. */
   leadTurn: boolean;
+  /** False writes no row for the pass: what `afterRegister` begins tells of itself. */
+  row?: false;
   /**
    * Re-opens the cut-off calls and wakes the cut-off members, once the pass's
    * call surface is registered and before its lead is scheduled, so the pass
@@ -4155,17 +4157,14 @@ export class TeamExecutorService
 
   /**
    * Start a pass of a run whose lead takes no turn, for calls made on its
-   * behalf: `call` runs once the pass can place them.
+   * behalf: `call` runs once the pass can place them, and writes what it began.
    */
-  async openCallPass(
-    runId: string,
-    notice: Record<string, unknown>,
-    call: () => void,
-  ): Promise<void> {
+  async openCallPass(runId: string, call: () => void): Promise<void> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
-    await this.walkAgain(em, run, '', [], notice, {
+    await this.openPass(em, run, '', [], null, {
       leadTurn: false,
+      row: false,
       afterRegister: call,
     });
   }
@@ -4760,6 +4759,13 @@ export class TeamExecutorService
    * on rather than an error.
    */
   private async walkAgain(
+    ...pass: Parameters<TeamExecutorService['openPass']>
+  ): Promise<ItemWire> {
+    return (await this.openPass(...pass))!;
+  }
+
+  /** {@link walkAgain}, answering no row for a pass that writes none. */
+  private async openPass(
     em: EntityManager,
     run: TeamRun,
     text: string,
@@ -4769,7 +4775,7 @@ export class TeamExecutorService
     storedText?: string,
     review?: ReviewPayload,
     extras?: SendExtras,
-  ): Promise<ItemWire> {
+  ): Promise<ItemWire | null> {
     // Every pass of an existing run starts here: a run another profile
     // started never resumes its members' sessions in this one.
     this.profiles?.assertOwns(run);
@@ -4847,7 +4853,7 @@ export class TeamExecutorService
     team: Team;
     dropped: DroppedNodeSetting[];
     context: RunContext;
-    item: ItemWire;
+    item: ItemWire | null;
   }> {
     if (!run.cwd) {
       throw new BadRequestException(
@@ -4940,27 +4946,32 @@ export class TeamExecutorService
       run.id,
       images,
     );
-    const item = await this.persist(
-      em,
-      run.id,
-      null,
-      await this.seqs.reserve(run.id),
-      seedRow === null ? 'message' : 'system',
-      seedRow === null ? 'user' : null,
-      seedRow ?? {
-        ...messagePayload(
-          { text, storedText },
-          storedImages,
-          review,
-          extras?.resends,
-          extras?.typedAt,
-        ),
-        ...(extras?.answerFor === undefined
-          ? {}
-          : { answerFor: extras.answerFor }),
-        ...(extras?.retryOf === undefined ? {} : { retryOf: extras.retryOf }),
-      },
-    );
+    const item =
+      restart?.row === false
+        ? null
+        : await this.persist(
+            em,
+            run.id,
+            null,
+            await this.seqs.reserve(run.id),
+            seedRow === null ? 'message' : 'system',
+            seedRow === null ? 'user' : null,
+            seedRow ?? {
+              ...messagePayload(
+                { text, storedText },
+                storedImages,
+                review,
+                extras?.resends,
+                extras?.typedAt,
+              ),
+              ...(extras?.answerFor === undefined
+                ? {}
+                : { answerFor: extras.answerFor }),
+              ...(extras?.retryOf === undefined
+                ? {}
+                : { retryOf: extras.retryOf }),
+            },
+          );
     if (leadTurn) {
       this.markRootsStarting(run.id, lead);
     }
@@ -4991,7 +5002,7 @@ export class TeamExecutorService
         nodeWindows,
         callSeed,
         seedPersisted: true,
-        seedMessageId: seedRow === null ? item.id : restart?.again?.id,
+        seedMessageId: seedRow === null ? item?.id : restart?.again?.id,
         seedImages: [
           ...this.storeImages(run.id, restart?.again?.images ?? []).turnImages,
           ...turnImages,

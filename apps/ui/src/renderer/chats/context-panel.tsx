@@ -506,12 +506,12 @@ function ContextDetail({
       ) : null}
       {context.servers.length > 0 ? (
         <Section
-          title="Connections"
+          title="MCP servers"
           storageKey="geniro.context-panel.servers"
           summary={summarize(
             context.servers.length,
-            'connection',
-            'connections',
+            'MCP server',
+            'MCP servers',
             sumMeasured(context.servers.map((server) => server.tokens)),
           )}
           rows={context.servers.map((server) => ({

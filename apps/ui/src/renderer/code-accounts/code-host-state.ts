@@ -176,7 +176,7 @@ export function codeHostWords(
   if (tool.state === 'missing') {
     return {
       tone: 'unknown',
-      word: `Needs ${CODE_HOST_NAME[host]}’s own app, ${CODE_TOOL[host]}`,
+      word: `Needs ${CODE_HOST_NAME[host]} CLI (${CODE_TOOL[host]})`,
     };
   }
   const entries = codeEntries(accounts, host);

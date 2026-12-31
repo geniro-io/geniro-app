@@ -8897,7 +8897,7 @@ describe('TeamExecutorService — follow-up messages', () => {
       service.sendMessage(run.id, 'now', [], undefined, 'ask'),
     ).rejects.toMatchObject({
       errorCode: 'FOLLOW_UP_CANCELS_SUBAGENTS',
-      message: expect.stringContaining('2 helpers'),
+      message: expect.stringContaining('2 sub-agents'),
     });
     expect(lead.sendUserMessage).not.toHaveBeenCalled();
     expect(userTexts(itemDao, run.id)).toEqual(['go']);
@@ -9780,7 +9780,7 @@ describe('TeamExecutorService — agent calls', () => {
     callee.emit(delegate(true));
     await drain();
     expect(started).toHaveBeenCalledWith(run.id, 'call-1', 'delegate:task-1', {
-      label: 'a background helper',
+      label: 'a background sub-agent',
       delegate: true,
     });
     expect(finished).not.toHaveBeenCalled();

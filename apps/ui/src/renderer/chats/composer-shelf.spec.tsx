@@ -765,7 +765,7 @@ describe('RunningSubagentChips', () => {
     // and never come down.
     const trigger = chip.querySelector('button')!;
     expect(trigger.textContent).toBe('1');
-    expect(trigger.getAttribute('title')).toBe('Helpers · 1 working');
+    expect(trigger.getAttribute('title')).toBe('Sub-agents · 1 working');
     expect(trigger.querySelector('svg')?.getAttribute('class')).toContain(
       'text-info',
     );
@@ -1080,7 +1080,7 @@ describe('shelf chips on a phone', () => {
     [
       'running-subagents',
       <RunningSubagentChips key="a" running={1} threads={[thread()]} />,
-      'Helpers · 1 working',
+      'Sub-agents · 1 working',
     ],
     [
       'running-monitors',

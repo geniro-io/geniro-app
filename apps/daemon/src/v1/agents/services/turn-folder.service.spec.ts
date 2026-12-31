@@ -147,7 +147,7 @@ describe('TurnFolderService (in-memory sqlite)', () => {
   });
 
   it.each([
-    ['worktree', "its task's separate copy"],
+    ['worktree', "its task's worktree"],
     ['checkout', 'the current checkout of'],
     ['folder', 'the folder itself,'],
   ] as const)(

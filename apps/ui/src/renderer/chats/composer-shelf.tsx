@@ -1239,10 +1239,10 @@ export function RunningSubagentChips({
     <HoverPopover
       slot="running-subagents"
       openOn="click"
-      label={`${count} ${count === 1 ? 'helper' : 'helpers'} working`}
-      title={`Helpers · ${count} working`}
-      panelLabel="Helpers"
-      sheetTitle={`Helpers · ${count} working`}
+      label={`${count} ${count === 1 ? 'sub-agent' : 'sub-agents'} working`}
+      title={`Sub-agents · ${count} working`}
+      panelLabel="Sub-agents"
+      sheetTitle={`Sub-agents · ${count} working`}
       side="top"
       align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -1274,7 +1274,7 @@ export function RunningSubagentChips({
           <div className={cn(phone && 'px-[12px]')}>
             {phone ? null : (
               <ShelfPanelHeader
-                title="Helpers"
+                title="Sub-agents"
                 summary={`${count} working`}
                 aside={
                   threads.length > count

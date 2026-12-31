@@ -165,7 +165,7 @@ export class AccountConnections {
     ) {
       throw new BadRequestException(
         'ACCOUNT_CONNECTION_UNKNOWN',
-        `${name ?? 'every connection'} is not a connection of the account ${agent} runs on that Geniro can switch`,
+        `${name ?? 'every MCP server'} is not an MCP server of the account ${agent} runs on that Geniro can switch`,
       );
     }
     const now = this.now();
@@ -200,7 +200,7 @@ export class AccountConnections {
     } catch (err) {
       throw new BadRequestException(
         (err as NodeJS.ErrnoException).code ?? 'ACCOUNT_CONNECTIONS_NOT_SAVED',
-        `the file that says which connections are off could not be written: ${err instanceof Error ? err.message : String(err)}`,
+        `the file that says which MCP servers are off could not be written: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
     this.content = content;
@@ -248,7 +248,7 @@ export class AccountConnections {
       if (this.unreadableSaid !== said) {
         this.unreadableSaid = said;
         this.logger.warn(
-          `${this.file} cannot be read, so every account connection stays off: ${said}`,
+          `${this.file} cannot be read, so every account MCP server stays off: ${said}`,
         );
       }
       return null;

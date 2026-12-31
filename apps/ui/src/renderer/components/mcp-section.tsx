@@ -197,7 +197,7 @@ export function sourceOf(server: AgentMcpServer): string | null {
   if (server.scope === 'workspace') {
     return 'this folder';
   }
-  return server.scope === 'user' ? 'the agent app' : null;
+  return server.scope === 'user' ? 'the CLI' : null;
 }
 
 export function capitalized(text: string): string {
@@ -299,15 +299,15 @@ function RowSwitch({
         checked={false}
         onCheckedChange={() => undefined}
         disabled
-        title="Off for every agent; change it in Connections"
+        title="Off for every agent; change it in MCP servers"
       />
     ) : (
       <Button
         type="button"
         variant="secondary"
         size="sm"
-        aria-label={'Change ' + server.name + ' in Connections'}
-        title="Off for every agent; change it in Connections"
+        aria-label={'Change ' + server.name + ' in MCP servers'}
+        title="Off for every agent; change it in MCP servers"
         onClick={onOpenConnections}>
         Change
       </Button>
@@ -316,7 +316,7 @@ function RowSwitch({
   if (copy !== undefined) {
     const locked =
       server.toggleUnavailableReason ??
-      'Geniro switches this copy; change it on the Connections page';
+      'Geniro switches this copy; change it on the MCP servers page';
     return (
       <span
         aria-label={locked}
@@ -535,7 +535,7 @@ function McpRow(props: RowProps): React.JSX.Element {
             <Fact label="From">
               {server.shadowsUser
                 ? 'This folder: its own ' + server.name + ' replaces yours here'
-                : capitalized(source ?? 'the agent app')}
+                : capitalized(source ?? 'the CLI')}
             </Fact>
             {typeof server.toolCount === 'number' ? (
               <Fact label="Tools">
@@ -745,7 +745,7 @@ function GeniroRow({
         )}
         stateTitle={
           replaces.length > 0
-            ? 'Runs instead of the app’s own ' + replaces.join(', ')
+            ? 'Runs instead of the CLI’s own ' + replaces.join(', ')
             : undefined
         }
         details={
@@ -759,12 +759,12 @@ function GeniroRow({
             )}
             <Fact label="From">
               {server.scope === 'project'
-                ? 'Geniro, only in this project; see Connections'
-                : 'Geniro, every project; see Connections'}
+                ? 'Geniro, only in this project; see MCP servers'
+                : 'Geniro, every project; see MCP servers'}
             </Fact>
             {replaces.length === 0 ? null : (
               <Fact label="Replaces">
-                {'The app’s own ' +
+                {'The CLI’s own ' +
                   replaces.join(', ') +
                   ', off in Geniro’s chats'}
               </Fact>
@@ -927,7 +927,7 @@ function ListingFootnote({
       <HelpHint subject="this list" reach="words">
         {tools === null ? null : (
           <HelpHintPart title="Tools in context">
-            Every tool of a connection that is on goes into each turn and takes
+            Every tool of an MCP server that is on goes into each turn and takes
             up its context. Switch off the ones this agent does not need.
           </HelpHintPart>
         )}
@@ -970,8 +970,8 @@ export function McpListingActions({
           size="sm"
           data-slot="mcp-add-server"
           className={cn('shrink-0 max-sm:p-0', PHONE_TOUCH_TILE_CLASS)}
-          aria-label="Add a connection"
-          title="Add a connection to this account"
+          aria-label="Add an MCP server"
+          title="Add an MCP server to this account"
           onClick={onAddServer}>
           <Plus aria-hidden="true" className="size-[14px] shrink-0" />
           <span className="max-sm:hidden">Add</span>
@@ -985,7 +985,7 @@ export function McpListingActions({
           data-slot="mcp-edit-json"
           className={cn('shrink-0 max-sm:p-0', PHONE_TOUCH_TILE_CLASS)}
           aria-label="Edit as JSON"
-          title="Edit, rename or remove this account’s connections as JSON"
+          title="Edit, rename or remove this account’s MCP servers as JSON"
           onClick={onEditJson}>
           <Braces aria-hidden="true" className="size-[14px] shrink-0" />
           <span className="max-sm:hidden">JSON</span>
@@ -1243,21 +1243,21 @@ export function McpSection({
         <span className="flex flex-col gap-[6px] pt-[2px] max-sm:gap-[8px]">
           <SearchField
             query={search}
-            label="Search connections"
-            placeholder="Search connections"
+            label="Search MCP servers"
+            placeholder="Search MCP servers"
             clearable
           />
           <QuickFilters
             filters={filters}
             value={filter}
             onSelect={setFilter}
-            label="Show connections"
+            label="Show MCP servers"
           />
         </span>
       ) : null}
       {listing && listing.unavailableReason !== null ? (
         <ListingNotice
-          words="Couldn’t list the agent app’s own connections"
+          words="Couldn’t list the CLI’s own MCP servers"
           reason={listing.unavailableReason}
           loading={loading}
           onRetry={onRefresh}
@@ -1268,12 +1268,12 @@ export function McpSection({
         </span>
       ) : total === 0 ? (
         <span className="text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
-          {loading ? FIRST_READ_LABEL : 'No connections'}
+          {loading ? FIRST_READ_LABEL : 'No MCP servers'}
         </span>
       ) : null}
       {registry?.unavailableReason ? (
         <ListingNotice
-          words="Couldn’t read Geniro’s connections"
+          words="Couldn’t read Geniro’s MCP servers"
           reason={registry.unavailableReason}
         />
       ) : null}
@@ -1281,7 +1281,7 @@ export function McpSection({
       needsRows.length + workingRows.length + offRows.length === 0 &&
       total > 0 ? (
         <span className="text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
-          No connection matches
+          No MCP server matches
         </span>
       ) : null}
       <RowGroup
@@ -1305,7 +1305,7 @@ export function McpSection({
       />
       <RowGroup
         name="Off"
-        help="Off for this agent, in the agent app or in Geniro, or replaced by Geniro’s own in Geniro’s chats."
+        help="Off for this agent, in the CLI or in Geniro, or replaced by Geniro’s own in Geniro’s chats."
         rows={offRows}
       />
       {registry?.warning ? (

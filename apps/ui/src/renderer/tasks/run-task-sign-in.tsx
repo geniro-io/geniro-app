@@ -200,7 +200,7 @@ export function useRunTaskSignIn(
           )
         }>
         {why === 'cli-missing'
-          ? `Needs ${CODE_HOST_NAME[host]}’s own app, ${CODE_TOOL[host]}.`
+          ? `Needs ${CODE_HOST_NAME[host]} CLI (${CODE_TOOL[host]}).`
           : why === 'cli-outdated'
             ? `${CODE_TOOL[host]} is too old to use ${used ?? 'the chosen account'}.`
             : host === 'github' && account.own !== null

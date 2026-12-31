@@ -45,8 +45,8 @@ export function ConnectionsHeaderActions({
       {search === null ? null : search.inHeader ? (
         <SearchField
           query={search.query}
-          label="Search connections"
-          placeholder="Search connections"
+          label="Search MCP servers"
+          placeholder="Search MCP servers"
           clearable
           className="w-[220px] min-w-0"
           inputClassName="h-control"
@@ -56,8 +56,8 @@ export function ConnectionsHeaderActions({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Search connections"
-          title="Search connections"
+          aria-label="Search MCP servers"
+          title="Search MCP servers"
           aria-pressed={search.open}
           className={ICON_BUTTON_CLASS}
           onClick={search.onToggle}>
@@ -72,7 +72,7 @@ export function ConnectionsHeaderActions({
       {remote ? null : (
         <Button
           type="button"
-          title="Add a connection"
+          title="Add an MCP server"
           disabled={onAdd === undefined}
           onClick={onAdd}>
           <Plus aria-hidden="true" />
@@ -80,13 +80,13 @@ export function ConnectionsHeaderActions({
         </Button>
       )}
       <BoardMenu
-        label="Connections"
+        label="MCP servers"
         groups={[
           {
             items: [
               {
                 value: 'bring-in',
-                label: 'Bring in from your agent apps…',
+                label: 'Bring in from your CLIs…',
                 hint: remote ? ON_YOUR_MAC : undefined,
                 icon: <Import aria-hidden="true" className="size-[16px]" />,
                 disabled: onBringIn === undefined,
@@ -109,7 +109,7 @@ export function ConnectionsHeaderActions({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="More for connections"
+            aria-label="More for MCP servers"
             title="More"
             className={ICON_BUTTON_CLASS}>
             <Ellipsis

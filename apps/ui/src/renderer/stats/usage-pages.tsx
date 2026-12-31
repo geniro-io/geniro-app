@@ -33,7 +33,7 @@ export type UsagePageId = (typeof USAGE_PAGES)[number];
 export const USAGE_PAGE_LABEL: Record<UsagePageId, string> = {
   replies: 'Replies and tokens',
   endings: 'How chats ended',
-  tools: 'Tools and connections',
+  tools: 'Tools and MCP servers',
   requests: 'Geniro’s own requests',
 };
 
@@ -68,7 +68,7 @@ const OWN_REQUESTS = [
   {
     purpose: 'plugin',
     label: 'Plugins',
-    about: 'Reading your connections for a plugin',
+    about: 'Reading your MCP servers for a plugin',
   },
 ] as const;
 
@@ -222,8 +222,8 @@ export function UsageDetailRows({
         </ValueRows>
       </SettingsGroup>
       <p className="px-[4px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
-        A dash means the agent app did not report the figure. It is never shown
-        as zero.
+        A dash means the CLI did not report the figure. It is never shown as
+        zero.
       </p>
     </div>
   );
@@ -412,7 +412,7 @@ function ToolsPage({ data }: { data: UsageStatsDto }): React.JSX.Element {
         <ValueRows>
           <FigureRow
             label="Calls"
-            about="Every recorded call, those of the connections included"
+            about="Every recorded call, those of the MCP servers included"
             value={formatCount(toolCalls)}
           />
         </ValueRows>

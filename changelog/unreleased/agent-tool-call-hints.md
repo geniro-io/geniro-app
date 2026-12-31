@@ -6,4 +6,4 @@
 
 ### Fixed
 
-- Recording how a thread ended no longer fails at the very end when the agent sends an empty page
+- Recording how a thread ended no longer fails at the very end when the agent sends an empty artifact

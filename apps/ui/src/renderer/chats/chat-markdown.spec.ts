@@ -427,13 +427,13 @@ describe('chatToMarkdown', () => {
     const out = chatToMarkdown(teamDoc([launch, inside, orphan]));
 
     expect(headingOf(out, inside.seq)).toContain(
-      '· engineer · call-1 · helper "Self-review: bugs" · seq',
+      '· engineer · call-1 · sub-agent "Self-review: bugs" · seq',
     );
     expect(headingOf(out, orphan.seq)).toContain(
-      '· engineer · helper Q7xk2p · seq',
+      '· engineer · sub-agent Q7xk2p · seq',
     );
     // The launch itself is the node's own call, not the delegate's.
-    expect(headingOf(out, launch.seq)).not.toContain('helper');
+    expect(headingOf(out, launch.seq)).not.toContain('sub-agent');
   });
 
   it('files a node-less row under the chat’s agent, but under the RUN in a team', () => {

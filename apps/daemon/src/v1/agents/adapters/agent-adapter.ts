@@ -689,7 +689,7 @@ export abstract class AgentAdapter {
     const reason = this.getConfig().configDir.sessionCarryUnavailableReason;
     return {
       carried: false,
-      reason: reason ?? 'this agent app cannot move a chat between accounts',
+      reason: reason ?? 'this CLI cannot move a chat between accounts',
     };
   }
 
@@ -1155,7 +1155,7 @@ export abstract class AgentAdapter {
       ok: false,
       reason:
         config.mcp.listingUnavailableReason ??
-        `${config.kind} does not list connections`,
+        `${config.kind} does not list MCP servers`,
     });
   }
 
@@ -1235,7 +1235,7 @@ export abstract class AgentAdapter {
       servers: null,
       path: null,
       version: null,
-      unavailableReason: `${this.getConfig().kind} cannot have its connections edited from Geniro`,
+      unavailableReason: `${this.getConfig().kind} cannot have its MCP servers edited from Geniro`,
     });
   }
 
@@ -1253,7 +1253,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpServerSources> {
     return Promise.resolve({
       sources: [],
-      unavailableReason: `Geniro does not read ${this.getConfig().identity.shortName}'s connections`,
+      unavailableReason: `Geniro does not read ${this.getConfig().identity.shortName}'s MCP servers`,
       unreadable: [],
     });
   }
@@ -1326,7 +1326,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpConfigWriteResult> {
     return Promise.resolve({
       ok: false,
-      reason: `${this.getConfig().kind} cannot have its connections edited from Geniro`,
+      reason: `${this.getConfig().kind} cannot have its MCP servers edited from Geniro`,
     });
   }
 
@@ -1348,7 +1348,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpConfigWriteResult> {
     return Promise.resolve({
       ok: false,
-      reason: `${this.getConfig().kind} cannot have connections added from Geniro`,
+      reason: `${this.getConfig().kind} cannot have MCP servers added from Geniro`,
     });
   }
 
@@ -1449,7 +1449,7 @@ export abstract class AgentAdapter {
     return Promise.reject(
       new Error(
         this.getConfig().mcp.toggleUnavailableReason ??
-          `${this.getConfig().kind} cannot be told which connections to load`,
+          `${this.getConfig().kind} cannot be told which MCP servers to load`,
       ),
     );
   }

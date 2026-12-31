@@ -130,17 +130,17 @@ export async function buildArtifactFile(
   const response = await fetchImpl(url).catch((err: unknown) => {
     throw new FetchError(
       err instanceof Error ? err : new Error(String(err)),
-      'the page could not be reached',
+      'the artifact could not be reached',
     );
   });
   if (response.status >= 502 && response.status <= 504) {
     throw new FetchError(
       new Error(`answered ${response.status}`),
-      'the page could not be reached',
+      'the artifact could not be reached',
     );
   }
   if (!response.ok) {
-    throw new Error(`the page could not be read (${response.status})`);
+    throw new Error(`artifact could not be read (${response.status})`);
   }
   const html = await response.text();
   // A parsed document runs nothing: a DOMParser document has scripting

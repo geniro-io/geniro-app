@@ -12981,7 +12981,7 @@ describe('ChatService', () => {
       ).rejects.toMatchObject({
         errorCode: 'FOLLOW_UP_CANCELS_SUBAGENTS',
         statusCode: 409,
-        message: expect.stringContaining('3 helpers'),
+        message: expect.stringContaining('3 sub-agents'),
       });
       expect(claude.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
 
@@ -24645,7 +24645,7 @@ describe('ChatService — pointing an open chat at another account', () => {
 
     await expect(
       service.updateSettings(run.id, { configDir: profileB }),
-    ).rejects.toThrow('helpers');
+    ).rejects.toThrow('sub-agents');
     // The process it lives in is untouched, and nothing was copied out from
     // under it.
     expect(claude.sessions[0]?.closed).toBe(false);
@@ -25613,7 +25613,8 @@ describe('ChatService — a chat on its way to becoming a team', () => {
 
     expect(await service.promotionBlockers(run.id)).toEqual([
       {
-        words: '1 background helper is still working — wait for it to finish',
+        words:
+          '1 background sub-agent is still working — wait for it to finish',
         hold: { kind: 'sub-agents', count: 1 },
       },
     ]);

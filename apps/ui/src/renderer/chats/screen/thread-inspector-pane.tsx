@@ -299,7 +299,7 @@ export function ThreadInspectorPane({
       }
       failedReads={[
         ...failedRead('team notes', teamNotesRead),
-        ...failedRead('pages', artifactsRead),
+        ...failedRead('artifacts', artifactsRead),
         ...failedRead('pull request outcomes', outcomesRead),
       ]}
       plugins={{

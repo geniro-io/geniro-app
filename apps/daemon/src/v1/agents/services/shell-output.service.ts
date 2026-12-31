@@ -156,7 +156,7 @@ function readTail(path: string): ShellOutputWire {
       text: '',
       truncated: false,
       unavailableReason:
-        'the output file is gone — the agent app removes it once the command has ended',
+        'the output file is gone — the CLI removes it once the command has ended',
     };
   }
   if (!stats.isFile()) {

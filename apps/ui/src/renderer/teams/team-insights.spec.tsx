@@ -487,7 +487,7 @@ describe('TeamResults', () => {
     render(readOf(RESULTS));
 
     expect(row('calls')).toBe('Calls between agents15,320 calls');
-    expect(row('tools')).toBe('Tools and connections41,238 saved calls');
+    expect(row('tools')).toBe('Tools and MCP servers41,238 saved calls');
     expect(row('first-read')).toBe('What agents read first~18k tokens');
   });
 
@@ -504,12 +504,12 @@ describe('TeamResults', () => {
     const since = { ...RESULTS.countedSince, toolCalls: '2026-12-03' };
     render(readOf({ ...RESULTS, countedSince: since }));
     expect(row('tools')).toBe(
-      'Tools and connections41,238 saved calls since Dec 3',
+      'Tools and MCP servers41,238 saved calls since Dec 3',
     );
 
     render(readOf({ ...RESULTS, toolCalls: 0, countedSince: since }));
     expect(row('tools')).toBe(
-      'Tools and connectionsNo saved calls since Dec 3',
+      'Tools and MCP serversNo saved calls since Dec 3',
     );
   });
 
@@ -517,7 +517,7 @@ describe('TeamResults', () => {
     render(readOf({ ...RESULTS, toolCalls: 0 }));
 
     expect(RESULTS.countedSince.toolCalls).toBeNull();
-    expect(row('tools')).toBe('Tools and connectionsNo saved calls');
+    expect(row('tools')).toBe('Tools and MCP serversNo saved calls');
   });
 
   it('keeps the last period’s figures behind each “?” where a tile has no room for them', () => {
@@ -545,7 +545,7 @@ describe('TeamResults', () => {
     );
 
     expect(slot('empty-state')).toBeNull();
-    expect(row('tools')).toBe('Tools and connections3 saved calls');
+    expect(row('tools')).toBe('Tools and MCP servers3 saved calls');
   });
 
   it('holds every block’s place while the first read is on its way, never a dash', () => {
@@ -743,7 +743,7 @@ describe('TeamFigures', () => {
       container.querySelector('table[aria-label="Tools"]')?.textContent,
     ).toContain('codegraph_explore · codegraph2');
     expect(
-      container.querySelector('table[aria-label="Connections"]')?.textContent,
+      container.querySelector('table[aria-label="MCP servers"]')?.textContent,
     ).toContain('codegraph2');
   });
 
@@ -763,7 +763,7 @@ describe('TeamFigures', () => {
       ),
     ).toEqual([
       'No saved tool calls in this period.',
-      'No saved connection calls in this period.',
+      'No saved MCP server calls in this period.',
     ]);
   });
 });

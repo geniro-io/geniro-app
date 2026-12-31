@@ -89,7 +89,7 @@ export function worktreeUnpreparedReason(
   step: string,
 ): string {
   const cause = gitLine === null ? '' : `: ${gitLine}`;
-  return `its separate copy could not be prepared${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
+  return `its worktree could not be prepared${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
 }
 
 /** Why a card is held after its start was refused for a reason waiting does not change: no retry is promised, since none comes. */

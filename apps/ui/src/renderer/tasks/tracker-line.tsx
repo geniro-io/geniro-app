@@ -133,7 +133,7 @@ export function TrackerLine({
               size="sm"
               className="px-0"
               onClick={onOpenConnections}>
-              Open Connections
+              Open MCP servers
             </Button>
           )}
         </p>

@@ -702,7 +702,7 @@ describe('CodexMcpListing', () => {
     expect(listing.settled(stdout)).toBe(true);
     expect(listing.outcome(stdout)).toEqual({
       ok: false,
-      reason: 'Codex could not list its connections: store unavailable',
+      reason: 'Codex could not list its MCP servers: store unavailable',
     });
   });
 

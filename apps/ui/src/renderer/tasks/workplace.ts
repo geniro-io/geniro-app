@@ -8,10 +8,10 @@ export const WORKPLACE_META: Record<
   { label: string; shortLabel: string; icon: LucideIcon; hint: string }
 > = {
   worktree: {
-    label: 'In a separate copy',
-    shortLabel: 'Separate copy',
+    label: 'In a worktree',
+    shortLabel: 'Worktree',
     icon: FolderGit2,
-    hint: 'Its agent works in its own copy of the project, on a branch of its own.',
+    hint: 'Its agent works in a git worktree and on a branch of its own.',
   },
   checkout: {
     label: 'In the project folder',

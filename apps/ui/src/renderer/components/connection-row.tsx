@@ -322,7 +322,7 @@ function SameAs({
         data-menu-trigger
         aria-haspopup="listbox"
         aria-expanded={open}
-        title="Say which other connection it is the same as"
+        title="Say which other MCP server it is the same as"
         className="first:-ml-[8px] max-sm:-ml-[8px]"
         onClick={() => setOpen((was) => !was)}>
         <Link2 aria-hidden="true" />
@@ -410,7 +410,7 @@ function PartsSwitch({
       type="button"
       variant="secondary"
       size="sm"
-      aria-label={`Change ${name} in Connections`}
+      aria-label={`Change ${name} in MCP servers`}
       title={reason}
       onClick={onPress}>
       Change
@@ -418,14 +418,14 @@ function PartsSwitch({
   );
   if (held.offBy === 'everyone') {
     return change(
-      'Off for every agent; change it in Connections',
+      'Off for every agent; change it in MCP servers',
       onOpenConnections,
     );
   }
   if (held.offBy === 'geniro' && held.copy !== undefined) {
     const { server } = held.copy;
     return change(
-      'Geniro switches this copy for every agent; change it in Connections',
+      'Geniro switches this copy for every agent; change it in MCP servers',
       () => onOpenServer(server),
     );
   }
@@ -575,7 +575,7 @@ export function AppConnectionRow({
   const tools = parts.find(({ server }) => typeof server.toolCount === 'number')
     ?.server.toolCount;
   const from = [...new Set(parts.map(({ server }) => sourceOf(server)))].filter(
-    (source) => source !== null && source !== 'the agent app',
+    (source) => source !== null && source !== 'the CLI',
   );
   const copied = parts.find(({ copyState }) => copyState !== null);
   const sameGroups: MenuGroup[] = [
@@ -587,7 +587,7 @@ export function AppConnectionRow({
       })),
     },
     {
-      label: 'Connections of the other profiles',
+      label: 'MCP servers of the other profiles',
       items: sameAs.rows.map((other) => ({
         value: `row:${other.id}`,
         label: other.name,

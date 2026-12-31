@@ -540,8 +540,8 @@ export class CodexMcpListing {
         ok: false,
         reason:
           stdout === null
-            ? 'Codex did not answer about its connections in time'
-            : 'Codex stopped before it finished listing its connections',
+            ? 'Codex did not answer about its MCP servers in time'
+            : 'Codex stopped before it finished listing its MCP servers',
       };
     }
     const config = readCodexMcpConfig(this.configResult);
@@ -631,7 +631,7 @@ export class CodexMcpListing {
     }
     this.awaitingPage = null;
     if (failed !== null) {
-      this.fail(`Codex could not list its connections: ${failed}`);
+      this.fail(`Codex could not list its MCP servers: ${failed}`);
       return;
     }
     const record = asRecord(result);
@@ -850,7 +850,7 @@ export function readCodexUserMcpLayer(result: unknown): CodexUserMcpLayer {
     return {
       ok: false,
       reason:
-        'Codex did not report its user config layer, so its connections cannot be edited here',
+        'Codex did not report its user config layer, so its MCP servers cannot be edited here',
     };
   }
   const file = asString(asRecord(layer.name)?.file);

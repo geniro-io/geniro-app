@@ -363,7 +363,7 @@ export function toolsCaption(own: number, delegates: number): string {
 }
 
 /** The words every surface names the sub-agents' share of a tool count with. */
-export const BY_SUB_AGENTS = 'by helpers';
+export const BY_SUB_AGENTS = 'by sub-agents';
 
 /**
  * The hover sentence behind {@link toolsCaption} — worded for one lane and for
@@ -373,7 +373,7 @@ export function toolsTitle(own: number, delegates: number): string {
   const mine = `${formatCount(own)} tool ${own === 1 ? 'call' : 'calls'} made by the agents themselves`;
   return delegates === 0
     ? mine
-    : `${mine}, ${formatCount(delegates)} by their helpers`;
+    : `${mine}, ${formatCount(delegates)} by their sub-agents`;
 }
 
 /**

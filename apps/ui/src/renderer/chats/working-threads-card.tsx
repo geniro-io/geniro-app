@@ -123,7 +123,7 @@ function ThreadBackground({
       {background.subagents === 0 ? null : (
         <span data-slot="working-thread-subagents" className={item}>
           <SubagentGlyph live className="size-3.5" />
-          {plural(background.subagents, 'helper', 'helpers')}
+          {plural(background.subagents, 'sub-agent', 'sub-agents')}
         </span>
       )}
       {background.commands === 0 ? null : (

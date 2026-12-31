@@ -57,8 +57,8 @@ type SortKey =
 
 const KIND_LABEL: Record<RowKind, string> = {
   geniro: 'Geniro tool',
-  cli: 'Agent app tool',
-  mcp: 'Connection tool',
+  cli: 'CLI tool',
+  mcp: 'MCP tool',
   capability: 'Capability',
   skill: 'Skill',
   command: 'Command',
@@ -67,9 +67,9 @@ const KIND_LABEL: Record<RowKind, string> = {
 const ORIGIN_LABEL: Record<ToolUsageSubjectDtoByOriginInner['origin'], string> =
   {
     direct: 'Direct',
-    subagent: 'Helper',
+    subagent: 'Sub-agent',
     script: 'Geniro script',
-    cliScript: 'Agent app code mode',
+    cliScript: 'CLI code mode',
   };
 
 const ORIGIN_ORDER: readonly ToolUsageSubjectDtoByOriginInner['origin'][] = [
@@ -82,8 +82,8 @@ const ORIGIN_ORDER: readonly ToolUsageSubjectDtoByOriginInner['origin'][] = [
 const KIND_FILTERS: { value: KindFilter; label: string }[] = [
   { value: 'all', label: 'All kinds' },
   { value: 'geniro', label: 'Geniro tools' },
-  { value: 'cli', label: 'Agent app tools' },
-  { value: 'mcp', label: 'Connection tools' },
+  { value: 'cli', label: 'CLI tools' },
+  { value: 'mcp', label: 'MCP tools' },
   { value: 'capability', label: 'Capabilities' },
   { value: 'skill', label: 'Skills' },
   { value: 'command', label: 'Commands' },
@@ -140,7 +140,7 @@ function countingNotes(data: ToolUsageListDto): readonly string[] {
   const lines: string[] = [];
   if (data.liveSince !== null) {
     lines.push(
-      `Capabilities, helper calls and offers from ${formatDate(data.liveSince)}.`,
+      `Capabilities, sub-agent calls and offers from ${formatDate(data.liveSince)}.`,
     );
   }
   if (
@@ -184,7 +184,7 @@ function scriptCallsOf(row: ToolUsageRow): number {
 }
 
 function callsText(row: ToolUsageRow): string {
-  const split = [`${formatCount(row.subagentCalls)} helper`];
+  const split = [`${formatCount(row.subagentCalls)} sub-agent`];
   if (scriptCallsOf(row) > 0) {
     split.push(`${formatCount(scriptCallsOf(row))} script`);
   }
@@ -201,7 +201,7 @@ function sourceLine(
     case 'geniro':
       return 'Geniro';
     case 'mcp':
-      return `Connection · ${row.source}`;
+      return `MCP · ${row.source}`;
     case 'capability':
       return KIND_LABEL.capability;
     case 'cli':
@@ -437,7 +437,7 @@ function UsageTable({
       cell: (row) => formatCount(row.calls),
     },
     {
-      header: 'Helper',
+      header: 'Sub-agent',
       sortKey: 'subagent',
       align: 'end',
       hideBelow: '32rem',
@@ -449,7 +449,7 @@ function UsageTable({
       align: 'end',
       hideBelow: '32rem',
       title: (row) =>
-        `Geniro script ${formatCount(row.scriptCalls)} · Agent app code mode ${formatCount(row.cliScriptCalls)}`,
+        `Geniro script ${formatCount(row.scriptCalls)} · CLI code mode ${formatCount(row.cliScriptCalls)}`,
       cell: (row) => formatCount(scriptCallsOf(row)),
     },
     {
@@ -768,7 +768,7 @@ function ToolCardDialog({
                 }))}
             />
             <SplitList
-              title="By agent app"
+              title="By CLI"
               items={data.byAgent.map((item) => ({
                 key: item.agentKind ?? '',
                 label:

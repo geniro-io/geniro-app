@@ -212,7 +212,7 @@ function GeniroConnectionRow({
         variant="secondary"
         size="sm"
         aria-label={`${FIX_ON_ITS_PAGE[need]}: ${server.name}`}
-        title={`Open ${server.name} in Connections`}
+        title={`Open ${server.name} in MCP servers`}
         onClick={() => onOpenServer(server)}>
         {FIX_ON_ITS_PAGE[need]}
       </Button>
@@ -227,8 +227,8 @@ function GeniroConnectionRow({
         type="button"
         variant="secondary"
         size="sm"
-        aria-label={`Change ${server.name} in Connections`}
-        title="Off in this project; change it in Connections"
+        aria-label={`Change ${server.name} in MCP servers`}
+        title="Off in this project; change it in MCP servers"
         onClick={() => onOpenServer(server)}>
         Change
       </Button>
@@ -315,8 +315,8 @@ function GeniroConnectionRow({
           )}
           <Fact label="From">
             {server.scope === 'project'
-              ? 'Geniro, only in this project; see Connections'
-              : 'Geniro, every project; see Connections'}
+              ? 'Geniro, only in this project; see MCP servers'
+              : 'Geniro, every project; see MCP servers'}
           </Fact>
           {server.toolCount === null ? null : (
             <Fact label="Tools">
@@ -340,7 +340,7 @@ function GeniroConnectionRow({
           size="sm"
           className="-ml-[8px] self-start"
           onClick={() => onOpenServer(server)}>
-          Open in Connections
+          Open in MCP servers
         </Button>
       </ConnectionLine>
       {turningOn ? (
@@ -758,7 +758,7 @@ export function ConnectionsWindow({
       label: profiles.length === 1 ? 'From its profile' : 'From the profiles',
       icon: <UserRound aria-hidden className="size-[15px] shrink-0" />,
       help: [
-        'What the agent apps have on each account of theirs. A project’s own connections join them in a chat that runs in its folder.',
+        'What the CLIs have on each account of theirs. A project’s own MCP servers join them in a chat that runs in its folder.',
         ...appOnly,
       ].join(' '),
     },
@@ -786,7 +786,7 @@ export function ConnectionsWindow({
     .filter(({ members, shown }) =>
       narrowed ? shown.length > 0 : members.length > 0,
     );
-  const title = `Connections — ${whose}`;
+  const title = `MCP servers — ${whose}`;
   const busy = profiles.some(({ loading }) => loading);
   return (
     <>
@@ -804,7 +804,7 @@ export function ConnectionsWindow({
             <span
               title={title}
               className="min-w-0 truncate max-sm:-ml-[4px] max-sm:flex max-sm:flex-col">
-              <span className="max-sm:truncate">Connections</span>
+              <span className="max-sm:truncate">MCP servers</span>
               <span className="max-sm:sr-only"> — </span>
               <span
                 data-slot="connections-whose"
@@ -853,15 +853,15 @@ export function ConnectionsWindow({
               <span className="flex min-w-0 flex-1 items-center gap-[12px] max-sm:gap-[8px]">
                 <SearchField
                   query={search}
-                  label="Search connections"
-                  placeholder={phone ? 'Search' : 'Search connections'}
+                  label="Search MCP servers"
+                  placeholder={phone ? 'Search' : 'Search MCP servers'}
                   clearable
                   className="min-w-0 flex-1"
                 />
                 {profiles.length === 1 ? null : (
                   <span className="flex max-w-[200px] shrink-0 max-sm:max-w-[50%]">
                     <Select
-                      aria-label="Whose connections to show"
+                      aria-label="Whose MCP servers to show"
                       value={picked?.key ?? EVERY_PROFILE}
                       onValueChange={setPickedKey}
                       groups={[
@@ -886,7 +886,7 @@ export function ConnectionsWindow({
                 filters={filters}
                 value={filter}
                 onSelect={setFilter}
-                label="Show connections"
+                label="Show MCP servers"
               />
             </div>
           </div>
@@ -936,12 +936,12 @@ export function ConnectionsWindow({
             {listedGroups.length > 0 ? null : (
               <span className="text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
                 {narrowed && drawn.length > 0
-                  ? 'No connection matches'
+                  ? 'No MCP server matches'
                   : unread.length > 0 || !profiles.every(answered)
                     ? refused.length > 0
                       ? null
                       : 'Asking each one for an answer…'
-                    : 'No connections'}
+                    : 'No MCP servers'}
               </span>
             )}
             {unread.length > 0 && drawn.length > 0 ? (
@@ -961,13 +961,13 @@ export function ConnectionsWindow({
             className="sticky bottom-0 z-[3] -mx-[12px] -mb-[16px] flex min-w-0 flex-col items-start gap-[8px] border-t border-border bg-background px-[24px] py-[10px] empty:hidden max-sm:mx-0 max-sm:px-[16px] [&>[data-slot=mcp-listing-notice]]:w-full">
             {geniro.unavailableReason === null ? null : (
               <ListingNotice
-                words="Couldn’t read Geniro’s connections"
+                words="Couldn’t read Geniro’s MCP servers"
                 reason={geniro.unavailableReason}
               />
             )}
             {refused.length === 0 ? null : (
               <ListingNotice
-                words={`Couldn’t list the connections of ${refused.map(({ profile }) => profileName(profile, profiles)).join(' and ')}, so they are missing here`}
+                words={`Couldn’t list the MCP servers of ${refused.map(({ profile }) => profileName(profile, profiles)).join(' and ')}, so they are missing here`}
                 reason={refused.map(({ reason }) => reason).join('\n')}
                 loading={refused.some(({ profile }) => profile.loading)}
                 onRetry={() =>

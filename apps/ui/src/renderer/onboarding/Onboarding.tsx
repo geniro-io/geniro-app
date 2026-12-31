@@ -68,7 +68,7 @@ import { WorkSettings } from './work-settings';
 
 const STEPS: Record<OnboardingStepId, { heading: string; lead: string }> = {
   agents: {
-    heading: 'Connect an agent app',
+    heading: 'Connect a CLI',
     lead: 'Geniro works with the ones you already use, on your own accounts.',
   },
   code: {
@@ -482,10 +482,10 @@ export function Onboarding({
         : ready
           ? null
           : clis === null
-            ? 'Looking for agent apps on this Mac…'
+            ? 'Looking for CLIs on this Mac…'
             : clis.some((cli) => cli.found)
-              ? 'Sign in to one app to go on, or press Later.'
-              : 'Install one app to go on, or press Later.';
+              ? 'Sign in to one CLI to go on, or press Later.'
+              : 'Install one CLI to go on, or press Later.';
 
   return (
     <AgentIdentityContext.Provider value={identities}>
@@ -687,7 +687,7 @@ export function Onboarding({
                 {needsAgent && !ready ? (
                   clis === null ? (
                     <p className="flex min-h-[36px] items-center text-[13px] text-muted-foreground">
-                      Looking for agent apps on this Mac…
+                      Looking for CLIs on this Mac…
                     </p>
                   ) : (
                     <OnboardingNotice
@@ -697,10 +697,10 @@ export function Onboarding({
                           size="sm"
                           disabled={blocked}
                           onClick={() => move('agents')}>
-                          Connect an app
+                          Connect a CLI
                         </Button>
                       }>
-                      This needs an agent app. Connect one, or pick Look around.
+                      This needs a CLI. Connect one, or pick Look around.
                     </OnboardingNotice>
                   )
                 ) : readyAgents.length > 1 ? (
@@ -712,7 +712,7 @@ export function Onboarding({
                     <label
                       htmlFor="first-agent"
                       className="text-[13px] font-medium max-sm:text-[15px]">
-                      Agent app
+                      CLI
                     </label>
                     <div className="w-[200px] shrink-0">
                       <Select
@@ -820,7 +820,7 @@ export function Onboarding({
               }
               title={
                 first
-                  ? 'Go on without an agent app. You can connect one any time in Settings.'
+                  ? 'Go on without a CLI. You can connect one any time in Settings.'
                   : last
                     ? 'Open Geniro and start something later.'
                     : 'Go on. All of this is in Settings too.'

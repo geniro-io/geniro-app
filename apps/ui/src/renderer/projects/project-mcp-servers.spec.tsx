@@ -104,7 +104,7 @@ describe('ProjectMcpServers', () => {
     expect(
       container?.querySelector('[data-slot="load-failed"]'),
     ).not.toBeNull();
-    expect(container?.textContent).not.toContain('No connections yet');
+    expect(container?.textContent).not.toContain('No MCP servers yet');
   });
 
   it('switches a shared server off for this project alone', async () => {

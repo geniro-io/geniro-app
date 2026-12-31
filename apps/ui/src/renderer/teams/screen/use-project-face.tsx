@@ -213,7 +213,7 @@ export function useProjectFace({
         ...(difference.ruled
           ? {
               title: 'Remove their own settings?',
-              body: `${who} then ${runs} in ${placeName} by what is set here for every agent of an app, and otherwise as in ${base}. ${deleted}`,
+              body: `${who} then ${runs} in ${placeName} by what is set here for every agent of a CLI, and otherwise as in ${base}. ${deleted}`,
               confirm: 'Remove',
             }
           : {

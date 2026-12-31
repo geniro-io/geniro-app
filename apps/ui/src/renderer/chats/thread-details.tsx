@@ -525,7 +525,7 @@ export function ThreadDetails({
           <DetailsRow
             slot="details-pages"
             icon={<FileText aria-hidden="true" />}
-            label="Pages"
+            label="Artifacts"
             value={pages}
             onPress={() => onOpen('pages')}
           />
@@ -568,7 +568,7 @@ export function ThreadDetails({
           <DetailsRow
             slot="details-helpers"
             icon={<Bot aria-hidden="true" />}
-            label="Helpers"
+            label="Sub-agents"
             value={helpers}
             onPress={() => onOpen('helpers')}
           />
@@ -630,7 +630,7 @@ export function ThreadDetails({
           <DetailsRow
             slot="details-connections"
             icon={<Plug aria-hidden="true" />}
-            label="Connections"
+            label="MCP servers"
             value={connections.value}
             onPress={connections.onOpen}
           />

@@ -961,11 +961,11 @@ export const CURSOR_MCP_USER_DISABLED_REASON =
  * an empty listing: only one of the two is a fact about their configuration.
  */
 export const CURSOR_MCP_LIST_FAILED_MESSAGE =
-  'could not read connections — Cursor did not answer';
+  'could not read MCP servers — Cursor did not answer';
 
 /** Shown when the CLI answered but nothing in its output looked like a row. */
 export const CURSOR_MCP_LIST_UNREADABLE_MESSAGE =
-  'could not read connections — the Cursor output format may have changed';
+  'could not read MCP servers — the Cursor output format may have changed';
 
 // ── Asking the user a question (`cursor/ask_question`) ────────────────────
 //
@@ -1655,7 +1655,7 @@ export const CURSOR_SWITCHED_TO_GROK_MESSAGE =
 
 /** The failure of a turn when Grok only took the `cursor-agent` name and no Cursor CLI is here. */
 export const CURSOR_NOT_INSTALLED_MESSAGE =
-  'Cursor is not installed: the Cursor command on this Mac belongs to Grok. Use Grok, or install Cursor in Settings → Agent apps.';
+  'Cursor is not installed: the Cursor command on this Mac belongs to Grok. Use Grok, or install Cursor in Settings → CLIs.';
 
 // The name Grok's binary links end at, and the record Cursor's own switch keeps in its config dir.
 export const CURSOR_GROK_HOST_PREFIX = 'agent-host';

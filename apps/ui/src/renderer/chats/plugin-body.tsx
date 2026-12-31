@@ -508,7 +508,7 @@ export function PluginBody({
         <div className="flex flex-col gap-2">
           {(confirming?.button.command ?? null) === null ? (
             <span>
-              Plugin {block.name} asks an agent to read its connections.
+              Plugin {block.name} asks an agent to read its MCP servers.
             </span>
           ) : (
             <>

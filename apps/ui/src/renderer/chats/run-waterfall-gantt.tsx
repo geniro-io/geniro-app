@@ -1018,7 +1018,7 @@ export function turnRows(
       ? []
       : [
           {
-            label: 'by helpers',
+            label: 'by sub-agents',
             value: formatCount(turn.delegateToolCalls),
           },
         ]),

@@ -66,7 +66,7 @@ const LABELS: Record<keyof Facts, string> = {
   role: 'Role',
   character: 'Character',
   instructions: 'Instructions',
-  agent: 'Agent app',
+  agent: 'CLI',
   model: 'Model',
   effort: 'Thinking',
   approval: 'Permissions',
@@ -191,8 +191,8 @@ export class SaveAgentCard
       args,
       [
         { label: 'Role', value: args.role },
-        { label: 'Agent app', value: args.agent },
-        { label: 'Model', value: agent.model ?? 'The app’s default' },
+        { label: 'CLI', value: args.agent },
+        { label: 'Model', value: agent.model ?? 'The CLI’s default' },
         { label: 'Available in', value: await this.placeName(projectId) },
         ...(agent.instructions === undefined
           ? []

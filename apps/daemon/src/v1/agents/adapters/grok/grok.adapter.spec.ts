@@ -837,14 +837,14 @@ describe('GrokAdapter listings', () => {
 });
 
 describe('GrokAdapter MCP sources', () => {
-  it("reads no server and says why, since Geniro does not read Grok's connections", async () => {
+  it("reads no server and says why, since Geniro does not read Grok's MCP servers", async () => {
     const read = await newAdapter({
       vocabularyStore: freshVocabularyStore(),
     }).readMcpServerSources({ configDir: null, folders: ['/repo'] });
 
     expect(read).toEqual({
       sources: [],
-      unavailableReason: "Geniro does not read Grok's connections",
+      unavailableReason: "Geniro does not read Grok's MCP servers",
       unreadable: [],
     });
   });

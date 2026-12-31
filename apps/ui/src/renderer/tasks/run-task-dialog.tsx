@@ -455,7 +455,7 @@ function placeWords(
     return {
       icon: WORKPLACE_META.worktree.icon,
       folder: name,
-      words: existing === null ? 'separate copy' : 'the copy it already has',
+      words: existing === null ? 'worktree' : 'the worktree it already has',
       branch: null,
       title: pathAndBranch(
         existing?.folder ?? folder,

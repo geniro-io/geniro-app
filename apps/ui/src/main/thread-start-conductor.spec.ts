@@ -163,6 +163,9 @@ function deps(over: Partial<ThreadStartDeps> = {}): ThreadStartDeps {
   };
 }
 
+/** Lets the starts the sweep did not wait for go on. */
+const begun = () => vi.advanceTimersByTimeAsync(0);
+
 describe('ThreadStartConductor', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -418,12 +421,37 @@ describe('ThreadStartConductor', () => {
     expect(d.log).toHaveBeenCalledTimes(1);
   });
 
+  it('starts the next card while a server still answers for the one before, and begins neither twice', async () => {
+    const approved = [row('there', { elsewhere: true }), row('here')];
+    const { fetchMock, starts } = daemon(approved);
+    const clone = Promise.withResolvers<void>();
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/v1/tasks/there/runs')) {
+        await clone.promise;
+      }
+      return fetchMock(url, init);
+    });
+    const conductor = new ThreadStartConductor(deps());
+
+    await conductor.tick();
+    await conductor.tick();
+    expect(starts.map(({ path }) => path)).toEqual(['/v1/tasks/here/runs']);
+
+    clone.resolve();
+    await begun();
+    expect(starts.map(({ path }) => path)).toEqual([
+      '/v1/tasks/here/runs',
+      '/v1/tasks/there/runs',
+    ]);
+  });
+
   it('starts a card of an agent on another machine with no worktree', async () => {
     const { fetchMock, starts } = daemon([row('t1', { elsewhere: true })]);
     vi.stubGlobal('fetch', fetchMock);
     const d = deps();
 
     await new ThreadStartConductor(d).tick();
+    await begun();
 
     expect(d.prepareWorktree).not.toHaveBeenCalled();
     expect(starts).toHaveLength(1);
@@ -443,6 +471,7 @@ describe('ThreadStartConductor', () => {
     });
 
     await new ThreadStartConductor(d).tick();
+    await begun();
 
     expect(d.prepareWorktree).not.toHaveBeenCalled();
     expect(d.discardWorktree).not.toHaveBeenCalled();
@@ -471,6 +500,7 @@ describe('ThreadStartConductor', () => {
     });
 
     await new ThreadStartConductor(d).tick();
+    await begun();
 
     expect(starts).toHaveLength(1);
     expect(starts[0]?.body).not.toHaveProperty('cwd');
@@ -490,6 +520,7 @@ describe('ThreadStartConductor', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await new ThreadStartConductor(deps()).tick();
+    await begun();
 
     expect(failures).toHaveLength(1);
     expect(failures[0]?.taskId).toBe('s1');
@@ -511,6 +542,7 @@ describe('ThreadStartConductor', () => {
     const d = deps();
 
     await new ThreadStartConductor(d).tick();
+    await begun();
 
     expect(failures).toHaveLength(0);
     expect(d.log).toHaveBeenCalledWith(
@@ -533,6 +565,7 @@ describe('ThreadStartConductor', () => {
     const d = deps();
 
     await new ThreadStartConductor(d).tick();
+    await begun();
 
     expect(failures).toHaveLength(0);
     expect(d.holdDaemon).toHaveBeenLastCalledWith(true);
@@ -545,6 +578,7 @@ describe('ThreadStartConductor', () => {
       const d = deps();
 
       await new ThreadStartConductor(d).tick();
+      await begun();
 
       expect(d.prepareWorktree).not.toHaveBeenCalled();
       expect(starts[0]?.body).toMatchObject({
@@ -569,6 +603,7 @@ describe('ThreadStartConductor', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         await new ThreadStartConductor(deps()).tick();
+        await begun();
 
         expect(failures).toEqual([
           { taskId: 't1', reason: 'Its folder is not free.' },

@@ -1,5 +1,6 @@
 import type { DaemonHandle } from '../shared/contracts';
-import { type FireStartDeps, startFire } from './fire-start';
+import { type FireStart, type FireStartDeps, startFire } from './fire-start';
+import { StartsThere } from './starts-there';
 import { daemonPostRead, daemonRead, messageOf } from './task-run-start';
 
 const TICK_INTERVAL_MS = 20_000;
@@ -55,6 +56,7 @@ export class ScheduleConductor {
   private timer: ReturnType<typeof setInterval> | null = null;
   private ticking = false;
   private unreachable = false;
+  private readonly there = new StartsThere();
 
   constructor(private readonly deps: ScheduleConductorDeps) {}
 
@@ -91,7 +93,7 @@ export class ScheduleConductor {
       }
       this.deps.holdDaemon(due.anyEnabled);
       for (const fire of due.fires) {
-        await startFire(this.deps, handle, {
+        const start: FireStart = {
           fireId: fire.fireId,
           ownerId: fire.scheduleId,
           projectId: fire.projectId,
@@ -106,7 +108,14 @@ export class ScheduleConductor {
             twelveHourClock: this.deps.twelveHourClock(),
           }),
           elsewhere: fire.elsewhere === true,
-        });
+        };
+        if (start.elsewhere === true) {
+          this.there.begin(fire.fireId, () =>
+            startFire(this.deps, handle, start),
+          );
+        } else {
+          await startFire(this.deps, handle, start);
+        }
       }
       await this.settleFinished(handle);
     } catch (error) {

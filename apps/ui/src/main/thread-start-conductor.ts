@@ -1,4 +1,5 @@
 import type { DaemonHandle } from '../shared/contracts';
+import { StartsThere } from './starts-there';
 import {
   daemonPost,
   daemonRead,
@@ -102,6 +103,7 @@ export class ThreadStartConductor {
   private unreachable = false;
   /** Starts already logged as naming no folder, so the log does not repeat. */
   private readonly foldless = new Set<string>();
+  private readonly there = new StartsThere();
 
   constructor(private readonly deps: ThreadStartDeps) {}
 
@@ -186,11 +188,16 @@ export class ThreadStartConductor {
       }
       return;
     }
+    // It takes no worktree, and may work on another machine: the daemon alone knows.
     if (start.kind === 'thread') {
-      await this.startThread(handle, start);
+      this.there.begin(start.startId, () => this.startThread(handle, start));
       return;
     }
-    if (start.checkout === true || start.elsewhere === true) {
+    if (start.elsewhere === true) {
+      this.there.begin(start.taskId, () => this.startInPlace(handle, start));
+      return;
+    }
+    if (start.checkout === true) {
       await this.startInPlace(handle, start);
       return;
     }

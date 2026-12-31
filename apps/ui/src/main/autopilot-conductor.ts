@@ -1,4 +1,5 @@
 import type { DaemonHandle } from '../shared/contracts';
+import { StartsThere } from './starts-there';
 import {
   changedFilesLine,
   daemonRead,
@@ -141,6 +142,7 @@ export class AutopilotConductor {
   /** A nudge came while a sweep ran, which may have read the board before it. */
   private sweepAgain = false;
   private readonly checksHeldUntil = new Map<string, number>();
+  private readonly there = new StartsThere();
 
   constructor(private readonly deps: ConductorDeps) {}
 
@@ -235,8 +237,8 @@ export class AutopilotConductor {
     if (!queue.enabled || queue.breakerOpen) {
       return;
     }
-    // The daemon has already narrowed this to the free slots. Starting them
-    // one at a time and in order, rather than at once: each start takes a
+    // The daemon has already narrowed this to the free slots. Starting those
+    // of this Mac one at a time and in order, rather than at once: each start takes a
     // worktree, and a refusal partway through should leave the ones already
     // running alone rather than being answered by a batch that half-failed.
     for (const task of queue.eligible) {
@@ -290,7 +292,11 @@ export class AutopilotConductor {
       elsewhere: task.elsewhere === true,
       worktreePath: null,
     };
-    if (run.attached || run.checkout || run.elsewhere === true) {
+    if (run.elsewhere === true) {
+      this.there.begin(run.taskId, () => this.startInFolder(handle, run));
+      return;
+    }
+    if (run.attached || run.checkout) {
       await this.startInFolder(handle, run);
       return;
     }

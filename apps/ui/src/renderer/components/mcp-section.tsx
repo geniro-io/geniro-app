@@ -61,6 +61,7 @@ import { SettingsList } from './settings-panel';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
 import { Menu } from './ui/menu';
+import { focusOnNothing } from './ui/return-focus';
 import { Switch } from './ui/switch';
 import { PHONE_TOUCH_TILE_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
@@ -305,6 +306,8 @@ interface RowProps {
   loading: boolean;
   /** The account whose sign-in of this row has been asked for and not yet answered. */
   signingIn: string | null;
+  /** That sign-in shows its own progress under the row, in place of the button. */
+  signInShown: boolean;
   onSetEnabled?: (server: string, enabled: boolean) => void;
   onSignIn?: (server: string, account: string) => void;
   onRetry?: () => void;
@@ -405,14 +408,24 @@ function RowAction({
   part: { account, server, copyState, offForAll },
   loading,
   signingIn,
+  signInShown,
   onSetEnabled,
   onSignIn,
   marked,
 }: Pick<
   RowProps,
-  'loading' | 'signingIn' | 'onSetEnabled' | 'onSignIn' | 'marked'
+  | 'loading'
+  | 'signingIn'
+  | 'signInShown'
+  | 'onSetEnabled'
+  | 'onSignIn'
+  | 'marked'
 > & { part: ServerPart }): React.JSX.Element | null {
-  if (offForAll || (copyState !== null && copyState !== 'until')) {
+  if (
+    offForAll ||
+    (copyState !== null && copyState !== 'until') ||
+    (signInShown && signingIn === account.key)
+  ) {
     return null;
   }
   // The secondary fill is the mark's own, so on a marked row a button takes the card's.
@@ -1109,7 +1122,10 @@ function useHeldAnswers(accounts: readonly McpAccount[]): {
 }
 
 /** The row a window was opened for: scrolled to and focused once it is on the list, marked until a press elsewhere. */
-function useMarkedRow(focus: McpRowFocus | null): {
+function useMarkedRow(
+  focus: McpRowFocus | null,
+  focusRef: React.RefObject<HTMLElement | null> | undefined,
+): {
   sectionRef: React.RefObject<HTMLDivElement | null>;
   marked: string | null;
   forget: (event: React.PointerEvent) => void;
@@ -1129,16 +1145,28 @@ function useMarkedRow(focus: McpRowFocus | null): {
       ) ?? []),
     ].find((entry) => entry.dataset.mcpServer === marked.server);
     if (row === undefined) {
+      if (focusRef !== undefined) {
+        focusRef.current = null;
+      }
       return;
     }
     shown.current = marked;
-    row.scrollIntoView?.({ block: 'center' });
-    [...row.querySelectorAll<HTMLElement>('[data-sign-in]')]
-      .find(
+    row.scrollIntoView?.({ block: 'nearest' });
+    const press =
+      [...row.querySelectorAll<HTMLElement>('[data-sign-in]')].find(
         ({ dataset }) =>
           marked.account === null || dataset.signIn === marked.account,
-      )
-      ?.focus({ preventScroll: true });
+      ) ?? row.querySelector('button');
+    if (focusRef !== undefined) {
+      focusRef.current = press;
+    }
+    // A window that has not taken focus yet moves it here itself, past remembering what opened it.
+    if (
+      focusRef === undefined ||
+      row.closest('[role="dialog"]')?.contains(document.activeElement)
+    ) {
+      press?.focus({ preventScroll: true });
+    }
   });
   return {
     sectionRef,
@@ -1153,6 +1181,13 @@ function useMarkedRow(focus: McpRowFocus | null): {
       }
     },
   };
+}
+
+/** The button that started a sign-in gives way to its progress, which takes the focus it held. */
+function takeLostFocus(slot: HTMLElement | null): void {
+  if (slot !== null && focusOnNothing(document.activeElement)) {
+    slot.querySelector('button')?.focus({ preventScroll: true });
+  }
 }
 
 type Filter = 'all' | Bucket;
@@ -1314,6 +1349,7 @@ export function McpSection({
   loading,
   accounts,
   focus = null,
+  focusRef,
   signInAccount = null,
   hint,
   registry,
@@ -1334,6 +1370,8 @@ export function McpSection({
   accounts?: readonly McpAccount[];
   /** The row the window was opened for: brought into sight and marked until a press elsewhere. */
   focus?: McpRowFocus | null;
+  /** Set to the control of the marked row that takes focus, for the window that opens on it. */
+  focusRef?: React.RefObject<HTMLElement | null>;
   /** The account {@link loginServer} is signed in on, while that is under way. */
   signInAccount?: string | null;
   /** Whose list this is, where one window shows several: rows held in one are filed anew in another. */
@@ -1475,14 +1513,16 @@ export function McpSection({
         reading && (read === undefined || read.pending),
     )
     .map((account) => ({ account }));
-  const { sectionRef, marked, forget } = useMarkedRow(focus);
+  const { sectionRef, marked, forget } = useMarkedRow(focus, focusRef);
   const row = (view: ServerView): React.JSX.Element => (
     <Fragment key={'cli:' + view.name}>
       <McpRow
         view={view}
         marked={marked === view.name}
-        loading={loading}
+        // One slow account holds back none of the others' rows.
+        loading={loading && !several}
         signingIn={signingIn === view.name ? (signInAccount ?? own.key) : null}
+        signInShown={loginRow === view.name}
         onSetEnabled={onSetEnabled}
         onSignIn={onSignIn}
         onRetry={onRefresh}
@@ -1497,8 +1537,9 @@ export function McpSection({
       />
       {loginRow === view.name ? (
         <li
+          ref={takeLostFocus}
           data-slot="mcp-login-slot"
-          className={cn(marked === view.name && 'border-t-0! bg-accent')}>
+          className={cn('pb-[12px]', marked === view.name && 'bg-accent')}>
           {loginPanel}
         </li>
       ) : null}
@@ -1607,13 +1648,6 @@ export function McpSection({
           />
         ),
       )}
-      {several && total > 0 && unread.length > 0 ? (
-        <McpStatusWord
-          tone="busy"
-          word={`Checking on ${accountNames(unread)}…`}
-          className="pt-[4px]"
-        />
-      ) : null}
       {loginRow !== null && !views.some((view) => view.name === loginRow) ? (
         <div data-slot="mcp-login-slot">{loginPanel}</div>
       ) : null}
@@ -1665,6 +1699,14 @@ export function McpSection({
         help="Off for this agent, in the agent app or in Geniro, or replaced by Geniro’s own in Geniro’s chats."
         rows={offRows}
       />
+      {/* Under the rows, which its leaving then never moves. */}
+      {several && total > 0 && unread.length > 0 ? (
+        <McpStatusWord
+          tone="busy"
+          word={`Checking on ${accountNames(unread)}…`}
+          className="pt-[4px]"
+        />
+      ) : null}
       {registry?.warning ? (
         <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
           {registry.warning}

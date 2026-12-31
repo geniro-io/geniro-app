@@ -207,7 +207,7 @@ export function MemberBackups({
                 />
               </p>
             ) : null}
-            <div className="flex min-w-0 items-center">
+            <div className="flex min-w-0 items-center transition-colors duration-fast ease-standard is-hover:bg-accent has-aria-expanded:bg-accent">
               <HoverPopover
                 className="min-w-0 flex-1"
                 label={`Backup ${index + 1}, ${account}${signIns.length > 0 ? ', needs sign-in' : ''}`}

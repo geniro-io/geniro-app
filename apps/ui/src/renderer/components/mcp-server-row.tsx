@@ -136,7 +136,10 @@ export function McpServerRow({
       data-slot={slot}
       data-mcp-server={name}
       {...data}
-      className={cn('flex min-w-0 flex-col', marked && 'bg-accent')}>
+      className={cn(
+        'flex min-w-0 flex-col has-[+[data-slot=mcp-login-slot]]:border-b-0!',
+        marked && 'scroll-my-[140px] bg-accent',
+      )}>
       <div
         data-slot="mcp-row-line"
         style={heldHeight === 0 ? undefined : { minHeight: heldHeight }}

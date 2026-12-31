@@ -28,10 +28,12 @@ function AccountLine({ line }: { line: SetupTaskLine }): React.JSX.Element {
         {detail === undefined ? null : (
           <span
             className={cn(
-              'whitespace-pre max-sm:whitespace-normal',
-              counted ? 'shrink-0' : 'min-w-0 shrink-[2] truncate',
+              'max-sm:whitespace-normal',
+              counted
+                ? 'shrink-0 whitespace-nowrap'
+                : 'min-w-0 shrink-[2] truncate',
             )}>
-            {` · ${detail}`}
+            {`\u00a0· ${detail}`}
           </span>
         )}
       </span>
@@ -68,7 +70,7 @@ function Task({ task }: { task: SetupTask }): React.JSX.Element {
             type="button"
             size="sm"
             variant="secondary"
-            className="shrink-0 px-[12px]"
+            className="shrink-0 bg-foreground/9 px-[12px] is-hover:bg-foreground/15 is-hover:shadow-none"
             onClick={fix.run}>
             {fix.label}
           </Button>

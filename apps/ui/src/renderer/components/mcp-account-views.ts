@@ -154,6 +154,19 @@ export function accountNames(
   return namesList(parts.map(({ account }) => account.name));
 }
 
+/** Which accounts have a connection only some of them have, by naming the fewer: those with it, or those without. */
+function whereItIs(
+  parts: readonly ServerPart[],
+  accounts: readonly McpAccount[],
+): string {
+  const without = accounts.filter(
+    (account) => !parts.some((part) => part.account === account),
+  );
+  return parts.length > without.length
+    ? `not on ${namesList(without.map(({ name }) => name))}`
+    : `only on ${accountNames(parts)}`;
+}
+
 /** A state of one connection's parts, said once: an account is named only where the accounts differ. */
 function viewOf(
   name: string,
@@ -207,7 +220,7 @@ function viewOf(
       off.length > 0
         ? `off on ${accountNames(off)}`
         : only
-          ? `only on ${accountNames(parts)}`
+          ? whereItIs(parts, accounts)
           : said.note,
   };
 }

@@ -15,7 +15,7 @@ const ACTION_VERB: Record<
 
 /** What is missing, in one sentence, for a pull request or merge request whose state could not be read. */
 export function pullRequestAccessText(access: PullRequestAccess): string {
-  const { cli, host, path, reason } = access;
+  const { account, cli, host, path, reason } = access;
   const what = cli === 'glab' ? 'GitLab' : 'GitHub';
   const noun = cli === 'glab' ? 'merge requests' : 'pull requests';
   switch (reason) {
@@ -24,7 +24,9 @@ export function pullRequestAccessText(access: PullRequestAccess): string {
     case 'signed-out':
       return cli === 'glab'
         ? `Not signed in to ${host} on this Mac.`
-        : 'Not signed in to GitHub on this Mac.';
+        : account === undefined
+          ? 'Not signed in to GitHub on this Mac.'
+          : `The GitHub account ${account} is signed out on this Mac.`;
     case 'no-access':
       return `No access to ${path ?? 'this project'} on ${host}.`;
     case 'outdated-cli':

@@ -163,12 +163,12 @@ export class GithubAccountService implements OnModuleInit {
       throw unusable(`“${login}” is not a GitHub user name.`);
     }
     const gh = this.tools.find('gh');
-    const problem = await this.problemOf(login, gh);
     const folder = join(this.folder, 'github', login);
+    const { problem, usable } = await this.standingOf(login, gh, folder);
     try {
       await this.write(
         folder,
-        codeAccountFiles({ login, folder }, { gh, usable: problem === null }),
+        codeAccountFiles({ login, folder }, { gh, usable }),
       );
     } catch (err) {
       throw unusable(
@@ -250,23 +250,47 @@ export class GithubAccountService implements OnModuleInit {
     return said === 'true' ? 'yes' : said === 'false' ? 'no' : 'unread';
   }
 
-  private async problemOf(
+  /** Why the account cannot be used now, and whether its folder offers its login. */
+  private async standingOf(
     login: string,
     gh: string | null,
-  ): Promise<string | null> {
+    folder: string,
+  ): Promise<{ problem: string | null; usable: boolean }> {
+    const unusable = (problem: string) => ({ problem, usable: false });
     const uses = `This thread uses the GitHub account ${login}`;
     if (gh === null) {
-      return `${uses}, and gh is not installed. Its GitHub commands fail until you install it in Settings → Integrations.`;
+      return unusable(
+        `${uses}, and gh is not installed. Its GitHub commands fail until you install it in Settings → Integrations.`,
+      );
     }
     if ((await this.tools.ghKnowsAccounts()) !== true) {
-      return `${uses}, and gh on this Mac is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → Integrations.`;
+      return unusable(
+        `${uses}, and gh on this Mac is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → Integrations.`,
+      );
     }
-    if (await this.holdsToken(login, await this.noAccountFolder())) {
-      return null;
+    const held = await this.holdsToken(login, await this.noAccountFolder());
+    if (held === true) {
+      return { problem: null, usable: true };
     }
-    return (await this.holdsToken(login))
-      ? `${uses}, and gh keeps its login in a file, not in the Keychain, where one project alone can’t use it. Its GitHub commands fail until you sign in again in Settings → Integrations.`
-      : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → Integrations.`;
+    if (held === null) {
+      // The folder keeps what the last answer made of it: an agent at work uses it too.
+      return {
+        problem: `${uses}, and gh didn’t say whether it is signed in. Its GitHub commands may fail until it does.`,
+        usable: await this.offersLogin(folder),
+      };
+    }
+    return unusable(
+      (await this.holdsToken(login))
+        ? `${uses}, and gh keeps its login in a file, not in the Keychain, where one project alone can’t use it. Its GitHub commands fail until you sign in again in Settings → Integrations.`
+        : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → Integrations.`,
+    );
+  }
+
+  private async offersLogin(folder: string): Promise<boolean> {
+    const hosts = await readFile(join(folder, 'hosts.yml'), 'utf8').catch(
+      () => null,
+    );
+    return hosts !== null && !hosts.includes('oauth_token');
   }
 
   /**

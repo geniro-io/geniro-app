@@ -1,5 +1,9 @@
 import type { PullRequestRef } from '../shared/pull-request-ref';
-import { objectOf, timeOrUndefined } from './pull-request-fields';
+import {
+  githubSignedOut,
+  objectOf,
+  timeOrUndefined,
+} from './pull-request-fields';
 import { parseJson } from './pull-request-files';
 import type { FollowedAnswer } from './pull-request-follow-reader';
 import {
@@ -14,8 +18,6 @@ import type { ProviderContext } from './pull-requests';
 const MAX_PAGES = 10;
 
 const STATES = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' } as const;
-
-const SIGNED_OUT = /gh auth login|not logged in|authentication/iu;
 
 const RATE_LIMITED = /rate limit/iu;
 
@@ -103,7 +105,7 @@ export async function readGithubFollowed(
       ...(contexts.after === null ? [] : ['-f', `contexts=${contexts.after}`]),
       ...(suites.after === null ? [] : ['-f', `suites=${suites.after}`]),
     ]);
-    if (result.stdout.length === 0 && SIGNED_OUT.test(result.stderr)) {
+    if (githubSignedOut(result)) {
       return unread('gh is not signed in', 'unavailable');
     }
     const body = objectOf(parseJson(result.stdout));

@@ -2593,6 +2593,8 @@ export interface PullRequestAccess {
   host: string;
   /** The project path, for a `no-access` reading. */
   path?: string;
+  /** The chosen GitHub account that is signed out; absent when none is chosen. */
+  account?: string;
   command: string[] | null;
 }
 

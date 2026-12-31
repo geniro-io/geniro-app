@@ -425,6 +425,23 @@ describe('an account that cannot be used', () => {
     expect((await service.prepare('arivera-acme')).problem).toBeNull();
   });
 
+  it('stays as the last answer left it while gh does not say whether it is signed in, so agents at work keep it', async () => {
+    const run = await projectWith('storefront', 'arivera-acme');
+    await accounts.ofRun(run);
+    unanswered = 'keychain';
+    const silent = await accounts.ofRun(run);
+    expect(silent?.problem).not.toContain('signed out');
+    expect(hostsOf(codeAccountEnv(silent))).not.toContain('oauth_token');
+
+    unanswered = null;
+    signedIn.clear();
+    await accounts.ofRun(run);
+    unanswered = 'keychain';
+    expect(hostsOf(codeAccountEnv(await accounts.ofRun(run)))).toContain(
+      'oauth_token: signed-out',
+    );
+  });
+
   it('works again once it is signed in again', async () => {
     const run = await projectWith('storefront', 'arivera-acme');
     signedIn.clear();
@@ -602,7 +619,7 @@ describe('whether an account may push', () => {
 describe('git under a chosen account', () => {
   function world(
     userConfig: string,
-    { answers = true, knowsNoRefresh = true } = {},
+    { answers = true, knowsNoRefresh = true, silent = false } = {},
   ) {
     const root = tempDir('code-account-git-');
     const gh = join(root, "Sam's tools", 'gh');
@@ -617,7 +634,9 @@ keychain='${keychain}'
 if [ "$2" = token ]; then
   if [ "$7" != --no-refresh ]; then echo renewed >> '${root}/renewed'
   elif ! ${knowsNoRefresh}; then echo 'unknown flag: --no-refresh' >&2; exit 1; fi
-  [ -e "$keychain/$6" ]; exit
+  ${silent} && exit 1
+  [ -e "$keychain/$6" ] || { echo 'no oauth token found for github.com' >&2; exit 1; }
+  exit
 fi
 [ "$3" = get ] && ${answers} || exit 0
 user=$(sed -n "s/^    user: //p" "$GH_CONFIG_DIR/hosts.yml")
@@ -682,6 +701,16 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
     expect(stdout).toBe('');
     expect(stderr).toContain('arivera-acme is signed out');
     expect(renewed()).toBe(false);
+  });
+
+  it('is refused while gh does not say whether it holds a token, and not called signed out', () => {
+    const { status, stdout, stderr } = world('', { silent: true }).run(
+      ['credential', 'fill'],
+      'protocol=https\nhost=github.com\n\n',
+    );
+    expect(status).not.toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).not.toContain('signed out');
   });
 
   it('asks a gh that knows no --no-refresh without it', () => {

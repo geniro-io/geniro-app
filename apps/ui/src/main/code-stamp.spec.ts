@@ -372,8 +372,10 @@ describe('readCodeStamp', () => {
   it.each<[string, (dir: string) => void, string]>([
     [
       'its private list of ignored files',
-      (dir) =>
-        writeFileSync(join(dir, '.git', 'info', 'exclude'), 'private.txt\n'),
+      (dir) => {
+        mkdirSync(join(dir, '.git', 'info'));
+        writeFileSync(join(dir, '.git', 'info', 'exclude'), 'private.txt\n');
+      },
       'private.txt',
     ],
     [

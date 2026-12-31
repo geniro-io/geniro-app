@@ -593,7 +593,7 @@ describe("the user's own startup files", () => {
       );
       writeFileSync(
         gh,
-        `#!/bin/sh\nif [ "$2" = token ]; then [ -e '${token}' ]; exit; fi\nprintf '%s|%s|%s' "$GH_CONFIG_DIR" "$GH_TOKEN" "$GITHUB_TOKEN"\n`,
+        `#!/bin/sh\nif [ "$2" = token ]; then [ -e '${token}' ] || { echo 'no oauth token found for github.com' >&2; exit 1; }; exit; fi\nprintf '%s|%s|%s' "$GH_CONFIG_DIR" "$GH_TOKEN" "$GITHUB_TOKEN"\n`,
         program,
       );
       writeFileSync(token, '');

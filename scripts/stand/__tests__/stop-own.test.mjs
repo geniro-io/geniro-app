@@ -23,6 +23,9 @@ const STOP = fileURLToPath(new URL('../stop.mjs', import.meta.url));
 
 const SLEEP = 'setTimeout(() => {}, 120000)';
 
+/** Ends what it becomes after two minutes: a run cut short never gets to `after`, and an orphan would stay for good. */
+const MORTAL = 'alarm 120; exec { $ARGV[0] } @ARGV';
+
 const RESTARTING_APP = `
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -60,11 +63,7 @@ describe("stop.mjs takes only the stand's own processes", () => {
     git(repo, ['commit', '--allow-empty', '-q', '-m', 'init']);
     worktree = join(temp, 'wt');
     git(repo, ['worktree', 'add', '-q', worktree]);
-    profile = join(
-      temp,
-      'geniro-stands',
-      `${worktreeKey(worktree)}-slot0`,
-    );
+    profile = join(temp, 'geniro-stands', `${worktreeKey(worktree)}-slot0`);
     mkdirSync(profile, { recursive: true });
     writeFileSync(join(profile, 'geniro.db'), '');
     writeFileSync(join(temp, 'app.mjs'), RESTARTING_APP);
@@ -102,6 +101,9 @@ describe("stop.mjs takes only the stand's own processes", () => {
         'pid="$1"; shift; "$@" > /dev/null 2>&1 & echo $! > "$pid"',
         'sh',
         pidFile,
+        '/usr/bin/perl',
+        '-e',
+        MORTAL,
         command,
         ...args,
       ],
@@ -110,9 +112,10 @@ describe("stop.mjs takes only the stand's own processes", () => {
     await new Promise((done) => shell.on('exit', done));
     const pid = Number(readFileSync(pidFile, 'utf8').trim());
     started.add(pid);
-    await waitUntil('the orphan command line', pid, () =>
-      readProcessTable().get(pid)?.command.includes(args.at(-1)),
-    );
+    await waitUntil('the orphan command line', pid, () => {
+      const line = readProcessTable().get(pid)?.command;
+      return line?.includes(args.at(-1)) && !line.includes(MORTAL);
+    });
     return pid;
   }
 
@@ -171,11 +174,7 @@ describe("stop.mjs takes only the stand's own processes", () => {
     const login = join(standHomeDir(profile), '.codex', 'auth.json');
     mkdirSync(join(standHomeDir(profile), '.codex'), { recursive: true });
     symlinkSync(join(temp, 'app.mjs'), login);
-    const otherApp = await orphan(
-      process.execPath,
-      ['-e', SLEEP],
-      standEnv(),
-    );
+    const otherApp = await orphan(process.execPath, ['-e', SLEEP], standEnv());
     const state = join(temp, 'geniro-stands', `${worktreeKey(other)}.json`);
     writeFileSync(
       state,

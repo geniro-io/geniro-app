@@ -9,7 +9,6 @@ import type {
   PullRequestUnread,
 } from '../shared/contracts';
 import { GITHUB_HOST, type PullRequestRef } from '../shared/pull-request-ref';
-import { EMPTY_ANSWERS_TO_STOP } from './cli-run';
 import { boundedDiff } from './git-patch';
 import {
   collectCommits,
@@ -18,7 +17,12 @@ import {
   githubCommit,
   type ProviderCommits,
 } from './pull-request-commits';
-import { numberOrNull, objectOf, timeOrUndefined } from './pull-request-fields';
+import {
+  githubSignedOut,
+  numberOrNull,
+  objectOf,
+  timeOrUndefined,
+} from './pull-request-fields';
 import {
   collectFiles,
   failureSentence,
@@ -35,6 +39,7 @@ import {
   githubLandingChecks,
   githubSuites,
 } from './pull-request-github-checks';
+import { askInTurn } from './pull-request-sweep';
 import type {
   CliResult,
   ProviderAnswer,
@@ -544,9 +549,6 @@ function landingRefused(stdout: string): boolean {
   );
 }
 
-/** What `gh` prints when no account is signed in; a signed-in `gh` never says any of it. */
-export const SIGNED_OUT = /gh auth login|not logged in|authentication/iu;
-
 /** What GitHub answers once the account's request budget is spent. */
 const RATE_LIMITED = /rate limit/iu;
 
@@ -632,7 +634,7 @@ async function readGithubFiles(
   const endpoint = `repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pulls/${ref.number}/files?per_page=${FILES_PER_PAGE}`;
   return collectFiles(async (page) => {
     const result = await run(['api', `${endpoint}&page=${page}`]);
-    if (result.stdout.length === 0 && SIGNED_OUT.test(result.stderr)) {
+    if (githubSignedOut(result)) {
       return {
         failure: {
           unavailableReason: `${FILES_UNREAD}.`,
@@ -673,7 +675,7 @@ async function readGithubCommits(
   const endpoint = `repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pulls/${ref.number}/commits?per_page=${COMMITS_PER_PAGE}`;
   return collectCommits(async (page) => {
     const result = await run(['api', `${endpoint}&page=${page}`]);
-    if (result.stdout.length === 0 && SIGNED_OUT.test(result.stderr)) {
+    if (githubSignedOut(result)) {
       return {
         failure: { unavailableReason: COMMITS_UNREAD, access: signedOutAccess },
       };
@@ -728,24 +730,35 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     >();
     const refused = new Set<string>();
     let signedOut = false;
-    let empty = 0;
-    let stoppedBy: 'rate-limit' | 'failed' | undefined;
-    // SEQUENTIAL: each iteration is a process talking to GitHub, and a thread spanning six
-    // repositories would otherwise open six at once on the first paint.
-    for (const [repo, group] of byRepo) {
+    let lastWhy: 'rate-limit' | 'failed' = 'failed';
+    const batches = [...byRepo].flatMap(([repo, group]) => {
       const numbers = [...group.numbers];
-      for (
-        let at = 0;
-        at < numbers.length && !signedOut && stoppedBy === undefined;
-        at += PULL_REQUESTS_PER_QUERY
-      ) {
-        const batch = numbers.slice(at, at + PULL_REQUESTS_PER_QUERY);
+      return Array.from(
+        { length: Math.ceil(numbers.length / PULL_REQUESTS_PER_QUERY) },
+        (_, at) => ({
+          repo,
+          group,
+          numbers: numbers.slice(
+            at * PULL_REQUESTS_PER_QUERY,
+            (at + 1) * PULL_REQUESTS_PER_QUERY,
+          ),
+        }),
+      );
+    });
+    // SEQUENTIAL: each is a process talking to GitHub, and a thread spanning six
+    // repositories would otherwise open six at once on the first paint.
+    const stopped = await askInTurn(
+      batches,
+      async ({ repo, group, numbers }) => {
+        if (signedOut || refused.has(repo)) {
+          return true;
+        }
         const ask = (withLanding: boolean): Promise<CliResult> =>
           run([
             'api',
             'graphql',
             '-f',
-            `query=${pullRequestsQuery(batch, withLanding)}`,
+            `query=${pullRequestsQuery(numbers, withLanding)}`,
             '-f',
             `owner=${group.owner}`,
             '-f',
@@ -755,35 +768,33 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
         if (landingRefused(result.stdout)) {
           result = await ask(false);
         }
-        if (result.stdout.length === 0 && SIGNED_OUT.test(result.stderr)) {
+        if (githubSignedOut(result)) {
           signedOut = true;
-          break;
+          return true;
         }
-        empty = result.stdout === '' ? empty + 1 : 0;
         const rows = parsePullRequests(result.stdout);
         for (const number of notFoundNumbers(result.stdout)) {
           unread.set(`${repo}#${number}`, 'not-found');
         }
         if (rows === null && repositoryRefused(result.stdout)) {
           refused.add(repo);
-          break;
+          return true;
         }
         if (rows === null) {
-          const why = RATE_LIMITED.test(`${result.stdout}\n${result.stderr}`)
+          lastWhy = RATE_LIMITED.test(`${result.stdout}\n${result.stderr}`)
             ? 'rate-limit'
             : 'failed';
-          for (const number of batch) {
-            unread.set(`${repo}#${number}`, why);
-          }
-          if (empty === EMPTY_ANSWERS_TO_STOP) {
-            stoppedBy = why;
+          for (const number of numbers) {
+            unread.set(`${repo}#${number}`, lastWhy);
           }
         }
         for (const row of rows ?? []) {
           found.set(`${repo}#${row.number}`, row);
         }
-      }
-    }
+        return result.stdout !== '';
+      },
+      (batch, silent) => batch.repo === silent.repo,
+    );
 
     return refs.map((ref): ProviderAnswer => {
       const key = `${ref.owner}/${ref.repo}#${ref.number}`;
@@ -797,7 +808,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
       if (refused.has(`${ref.owner}/${ref.repo}`)) {
         return { pullRequest, access: noAccess(ref.owner, ref.repo) };
       }
-      const why = unread.get(key) ?? stoppedBy;
+      const why = unread.get(key) ?? (stopped ? lastWhy : undefined);
       return why === undefined ? { pullRequest } : { pullRequest, unread: why };
     });
   },

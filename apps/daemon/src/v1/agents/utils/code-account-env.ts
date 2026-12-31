@@ -105,7 +105,7 @@ function ghScript(
       ? [refuse('gh is not installed')]
       : [
           `export GH_CONFIG_DIR=${shellWord(folder)} GH_TOKEN= GITHUB_TOKEN=`,
-          `__geniro_said=$(${ask} --no-refresh 2>&1 >/dev/null) || case "$__geniro_said" in *'unknown flag'*) ${ask} >/dev/null 2>&1 ;; *) false ;; esac || { ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; }`,
+          `__geniro_said=$(${ask} --no-refresh 2>&1 >/dev/null) || case "$__geniro_said" in *'unknown flag'*) ${ask} >/dev/null 2>&1 ;; *'no oauth token found'*) false ;; *) ${refuse(`gh did not say whether the GitHub account ${login} is signed in, so it was not run`)} ;; esac || { ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; }`,
           `exec ${shellWord(gh)} "$@"`,
         ]),
     '',

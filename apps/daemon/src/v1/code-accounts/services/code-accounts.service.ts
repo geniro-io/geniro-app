@@ -4,10 +4,7 @@ import {
   CodeAccountService,
   LOGIN_UNKNOWN,
 } from '../../agents/services/code-account.service';
-import {
-  codeAccountEnv,
-  GH_KEYCHAIN_WAIT_MS,
-} from '../../agents/utils/code-account-env';
+import { codeAccountEnv } from '../../agents/utils/code-account-env';
 import { parsePullRequestUrl } from '../../agents/utils/pull-request-ref';
 import type {
   CodeAccess,
@@ -214,8 +211,9 @@ export class CodeAccountsService {
     if (code === 0) {
       return 'accepted';
     }
+    const took = Date.now() - askedAt;
     return LOGIN_REFUSED.test(stderr) ||
-      (NO_LOGIN.test(stderr) && Date.now() - askedAt < GH_KEYCHAIN_WAIT_MS)
+      (NO_LOGIN.test(stderr) && (await this.tools.ghStillWaited(took)))
       ? 'refused'
       : 'unread';
   }

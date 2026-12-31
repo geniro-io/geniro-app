@@ -125,13 +125,15 @@ describe('CodeAccountsService: GitHub', () => {
           if (!line.startsWith('api user')) {
             return undefined;
           }
-          vi.setSystemTime(Date.now() + 3_000);
+          vi.setSystemTime(Date.now() + 60_000);
           return {
             code: 4,
             stderr:
               'To get started with GitHub CLI, please run:  gh auth login',
           };
         },
+        ({ line }) =>
+          line === '--version' ? { stdout: 'gh version 2.108.0' } : undefined,
         ({ tool }) => (tool === 'glab' ? NO_GITLAB : undefined),
       );
       const { github } = await fakeAccounts(tools).accounts.list();

@@ -598,7 +598,10 @@ describe("the user's own startup files", () => {
       );
       writeFileSync(token, '');
       for (const [name, text] of Object.entries(
-        codeAccountFiles({ login: 'work', folder }, { gh, usable: true }),
+        codeAccountFiles(
+          { login: 'work', folder },
+          { gh, usable: true, keychainWaitMs: 60_000 },
+        ),
       )) {
         writeFileSync(join(folder, name), text, program);
       }

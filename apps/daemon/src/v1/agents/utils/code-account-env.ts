@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /** The GitHub account a project's processes act as, and the folder `gh` and git read it from. */
 export interface CodeAccount {
@@ -20,12 +20,14 @@ export const CODE_ACCOUNT_FOLDER_ENV = '__GENIRO_CODE_ACCOUNT_FOLDER';
 export const CODE_ACCOUNT_GIT_CONFIG = 'gitconfig';
 export const CODE_ACCOUNT_BIN = 'bin';
 const GH_FILE = `${CODE_ACCOUNT_BIN}/gh`;
+export const GH_HOSTS_FILE = 'hosts.yml';
 
 /**
- * `gh` waits this long for the Keychain (60 s since 2.103) and then says what it
- * says of an account that is signed out. Only a sooner answer means that.
+ * Beside the accounts' folders: `gh`'s settings with no account in them, under
+ * which only the Keychain answers for one. Its name is no GitHub name, so no
+ * account's folder is it.
  */
-export const GH_KEYCHAIN_WAIT_MS = 3_000;
+export const NO_ACCOUNT_FOLDER = '.none';
 
 /**
  * The env that makes `gh` and git act as `account`; empty for none, so a
@@ -81,6 +83,16 @@ export function codeAccountShellLines(): string[] {
   ];
 }
 
+/** The `gh` Geniro checked, and what it found. */
+export interface CheckedGh {
+  /** Null when it is not installed. */
+  gh: string | null;
+  /** Whether the account's login may be looked for at all. */
+  usable: boolean;
+  /** How long this `gh` waits for the Keychain before it says there is no token. */
+  keychainWaitMs: number;
+}
+
 /** A string as git's own config file quotes it. */
 function gitValue(value: string): string {
   return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
@@ -92,17 +104,17 @@ function shellWord(value: string): string {
 
 /**
  * The `gh` an account's processes and git run: the one Geniro checked, whatever
- * else is on PATH. It asks for the account's own token by name before every
- * call, since `gh` answers for an account without one with the active account's;
- * the token itself is thrown away. Looking never renews it, which the call
+ * else is on PATH. It asks the Keychain for the account's own token by name
+ * before every call, since `gh` answers for an account without one with another
+ * token; the token itself is thrown away. Looking never renews it, which the call
  * itself does when it has to; only a `gh` that knows no such flag is asked
  * without. So this step may be killed: `gh` killed while it renews a login loses it.
  */
 function ghScript(
   { login, folder }: Pick<CodeAccount, 'login' | 'folder'>,
-  gh: string | null,
+  { gh, keychainWaitMs }: Pick<CheckedGh, 'gh' | 'keychainWaitMs'>,
 ): string {
-  const ask = `${shellWord(gh ?? '')} auth token --hostname github.com --user ${shellWord(login)}`;
+  const ask = `GH_CONFIG_DIR=${shellWord(join(dirname(folder), NO_ACCOUNT_FOLDER))} ${shellWord(gh ?? '')} auth token --hostname github.com --user ${shellWord(login)}`;
   const refuse = (why: string): string =>
     `printf '%s\\n' ${shellWord(`geniro: ${why}`)} >&2; exit 1`;
   return [
@@ -113,7 +125,7 @@ function ghScript(
           `export GH_CONFIG_DIR=${shellWord(folder)} GH_TOKEN= GITHUB_TOKEN=`,
           '__geniro_asked=$(date +%s)',
           `__geniro_said=$(${ask} --no-refresh 2>&1 >/dev/null) || case "$__geniro_said" in *'unknown flag'*) __geniro_said=$(${ask} 2>&1 >/dev/null) ;; *) false ;; esac || {`,
-          `  case "$__geniro_said" in *'no oauth token found'*) if [ $(($(date +%s) - __geniro_asked)) -lt ${GH_KEYCHAIN_WAIT_MS / 1000} ]; then ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; fi ;; esac`,
+          `  case "$__geniro_said" in *'no oauth token found'*) if [ $(($(date +%s) - __geniro_asked)) -lt ${keychainWaitMs / 1000} ]; then ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; fi ;; esac`,
           `  ${refuse(`gh did not say whether the GitHub account ${login} is signed in, so it was not run`)}`,
           '}',
           `exec ${shellWord(gh)} "$@"`,
@@ -142,26 +154,27 @@ const OWNER_FIRST_LETTERS = [
 
 /**
  * An account's folder, by file name. No token is in it: `gh` finds the
- * account's own in the Keychain by its name. Where it has none, `gh` would
- * quietly take the active account's instead, so `usable: false` writes one
- * GitHub refuses.
+ * account's own in the Keychain by its name. Where the Keychain gives none, `gh`
+ * would quietly take the active account's instead, so the folder always holds a
+ * stand-in GitHub refuses. Written for the account it comes after the Keychain;
+ * written for the host (`usable: false`) it comes before.
  */
 export function codeAccountFiles(
   { login, folder }: Pick<CodeAccount, 'login' | 'folder'>,
-  { gh, usable }: { gh: string | null; usable: boolean },
+  checked: CheckedGh,
 ): Record<string, string> {
   const helper = `!${shellWord(join(folder, GH_FILE))} auth git-credential`;
   return {
-    [GH_FILE]: ghScript({ login, folder }, gh),
+    [GH_FILE]: ghScript({ login, folder }, checked),
     // Without it `gh` runs its move from old settings, which writes to the Keychain.
     'config.yml': 'version: "1"\n',
-    'hosts.yml': [
+    [GH_HOSTS_FILE]: [
       'github.com:',
       `    user: ${login}`,
-      ...(usable ? [] : ['    oauth_token: signed-out']),
+      ...(checked.usable ? [] : ['    oauth_token: signed-out']),
       '    users:',
       `        ${login}:`,
-      ...(usable ? [] : ['            oauth_token: signed-out']),
+      '            oauth_token: signed-out',
       '',
     ].join('\n'),
     [CODE_ACCOUNT_GIT_CONFIG]: [

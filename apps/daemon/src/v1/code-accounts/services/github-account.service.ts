@@ -13,7 +13,8 @@ import {
   type CodeAccount,
   codeAccountEnv,
   codeAccountFiles,
-  GH_KEYCHAIN_WAIT_MS,
+  GH_HOSTS_FILE,
+  NO_ACCOUNT_FOLDER,
 } from '../../agents/utils/code-account-env';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectsService } from '../../projects/services/projects.service';
@@ -25,8 +26,6 @@ import {
 import { CodeToolsService } from './code-tools.service';
 
 const FOLDER_NAME = 'code-accounts';
-/** `gh`'s settings with no account in them. Its name is no GitHub name, so no account's folder is it. */
-const NO_ACCOUNT_FOLDER = '.none';
 const ACCESS_FRESH_MS = 5 * 60_000;
 /** An answer GitHub did not give is asked for again sooner. */
 const UNREAD_FRESH_MS = 30_000;
@@ -35,7 +34,8 @@ const NO_ACCESS = /HTTP 40[34]/u;
 const NO_TOKEN = /no oauth token found/iu;
 const PRIVATE_FILE = 0o600;
 const PRIVATE_PROGRAM = 0o700;
-
+/** `gh` takes the stand-in token out of an account's settings when GitHub refuses to renew its login. */
+const KEPT_FROM_GH = 0o400;
 const ChoiceSchema = z.object({
   github: z.object({ default: GithubLoginSchema.nullable() }),
 });
@@ -165,11 +165,11 @@ export class GithubAccountService implements OnModuleInit {
     }
     const gh = this.tools.find('gh');
     const folder = join(this.folder, 'github', login);
-    const { problem, usable } = await this.standingOf(login, gh, folder);
+    const { problem, ...found } = await this.standingOf(login, gh);
     try {
       await this.write(
         folder,
-        codeAccountFiles({ login, folder }, { gh, usable }),
+        codeAccountFiles({ login, folder }, { gh, ...found }),
       );
     } catch (err) {
       throw unusable(
@@ -255,29 +255,39 @@ export class GithubAccountService implements OnModuleInit {
   private async standingOf(
     login: string,
     gh: string | null,
-    folder: string,
-  ): Promise<{ problem: string | null; usable: boolean }> {
-    const unusable = (problem: string) => ({ problem, usable: false });
+  ): Promise<{
+    problem: string | null;
+    usable: boolean;
+    keychainWaitMs: number;
+  }> {
+    const abilities = gh === null ? null : await this.tools.ghAbilities();
+    const keychainWaitMs = abilities?.keychainWaitMs ?? 0;
+    const unusable = (problem: string) => ({
+      problem,
+      usable: false,
+      keychainWaitMs,
+    });
     const uses = `This thread uses the GitHub account ${login}`;
     if (gh === null) {
       return unusable(
         `${uses}, and gh is not installed. Its GitHub commands fail until you install it in Settings → Integrations.`,
       );
     }
-    if ((await this.tools.ghKnowsAccounts()) !== true) {
+    if (abilities?.knowsAccounts !== true) {
       return unusable(
         `${uses}, and gh on this Mac is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → Integrations.`,
       );
     }
     const held = await this.holdsToken(login, await this.noAccountFolder());
     if (held === true) {
-      return { problem: null, usable: true };
+      return { problem: null, usable: true, keychainWaitMs };
     }
     if (held === null) {
-      // The folder keeps what the last answer made of it: an agent at work uses it too.
       return {
         problem: `${uses}, and gh didn’t say whether it is signed in. Its GitHub commands may fail until it does.`,
-        usable: await this.offersLogin(folder),
+        // An older one would go on to the active account's.
+        usable: abilities.keepsToAccount,
+        keychainWaitMs,
       };
     }
     return unusable(
@@ -285,13 +295,6 @@ export class GithubAccountService implements OnModuleInit {
         ? `${uses}, and gh keeps its login in a file, not in the Keychain, where one project alone can’t use it. Its GitHub commands fail until you sign in again in Settings → Integrations.`
         : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → Integrations.`,
     );
-  }
-
-  private async offersLogin(folder: string): Promise<boolean> {
-    const hosts = await readFile(join(folder, 'hosts.yml'), 'utf8').catch(
-      () => null,
-    );
-    return hosts !== null && !hosts.includes('oauth_token');
   }
 
   /**
@@ -316,7 +319,8 @@ export class GithubAccountService implements OnModuleInit {
     if (code === 0) {
       return true;
     }
-    return NO_TOKEN.test(stderr) && Date.now() - askedAt < GH_KEYCHAIN_WAIT_MS
+    const took = Date.now() - askedAt;
+    return NO_TOKEN.test(stderr) && (await this.tools.ghStillWaited(took))
       ? false
       : null;
   }
@@ -350,6 +354,9 @@ export class GithubAccountService implements OnModuleInit {
               : PRIVATE_FILE,
           },
         });
+      }
+      if (name === GH_HOSTS_FILE) {
+        await chmod(path, KEPT_FROM_GH);
       }
     }
   }

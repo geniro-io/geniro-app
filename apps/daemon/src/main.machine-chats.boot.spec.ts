@@ -461,7 +461,7 @@ describe('a chat of this Mac on the user’s server', () => {
         };
       };
       const rowsOfManager = async (): Promise<Row[]> =>
-        (await ask(mac, 'GET', `${managerPath}/items`)).body.items;
+        (await ask(mac, 'GET', `${managerPath}/items`)).body.items as Row[];
       const runId = await start(message);
       const relayed = await vi.waitFor(async () => {
         const found = (await rowsOfManager()).find(
@@ -962,7 +962,7 @@ describe('a chat of this Mac on the user’s server', () => {
     const found = await vi.waitFor(async () => {
       const answer = await here();
       expect(answer.status, JSON.stringify(answer.body)).toBe(201);
-      return answer.body;
+      return answer.body as unknown;
     });
     expect(found).toMatchObject({ id: runId, location: LOCATION });
     expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
@@ -2211,9 +2211,9 @@ describe('a chat of this Mac on the user’s server', () => {
     });
     expect(refused.status).toBe(409);
     const { body } = await ask(mac, 'GET', '/v1/teams/runs');
-    const [there] = body.filter(
-      ({ taskId }: { taskId: string }) => taskId === card.body.id,
-    );
+    const there = (body as { id: string; taskId: string }[]).find(
+      ({ taskId }) => taskId === card.body.id,
+    )!;
     await ask(mac, 'POST', `/v1/teams/runs/${there.id}/cancel`);
     await settled(there.id);
   });

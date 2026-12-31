@@ -53,9 +53,9 @@ import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
   type ProjectRunStart,
-  RUN_PLACE_CHANGED,
   type ResolvedAgentTarget,
   type ResolvedRunTarget,
+  RUN_PLACE_CHANGED,
   type RunTargetLevel,
   type StartTaskRun,
   type TaskRunStarter,
@@ -83,7 +83,6 @@ import {
   tellsOfAttachedCard,
   tellsOfCheckout,
   tellsOfTracker,
-  withTrackerUnlinked,
 } from '../utils/task-prompt';
 import { trackerOf } from '../utils/task-tracker';
 import {

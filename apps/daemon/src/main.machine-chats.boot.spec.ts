@@ -29,7 +29,10 @@ import {
   STOP_TIMEOUT_MS,
   stopDaemon,
 } from './__tests__/boot-daemon';
-import { THREAD_OVERVIEW_PARTS } from './v1/agents/chat.types';
+import {
+  SINGLE_AGENT_NODE,
+  THREAD_OVERVIEW_PARTS,
+} from './v1/agents/chat.types';
 import { writeScriptedClaude } from './v1/external-api/__tests__/scripted-claude';
 import {
   BROUGHT,
@@ -3483,11 +3486,17 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(started.status, JSON.stringify(started.body)).toBe(201);
     const runId = started.body.runId as string;
     await settled(runId);
+    /** Who of the chat may open a new site in this Mac's browser without a question. */
+    const unasked = (): unknown =>
+      JSON.parse(
+        rowsOf<{ remote_state: string }>('mac', 'runs', runId)[0]!.remote_state,
+      ).unattended;
     const asked = await ask(mac, 'PATCH', `/v1/chats/${runId}/settings`, {
       approval: 'ask',
     });
     expect(asked.status, JSON.stringify(asked.body)).toBe(200);
     expect(await row(server, runId)).toMatchObject({ approval: 'ask' });
+    expect(unasked()).toEqual([]);
 
     const again = await pressRun(card, {
       from: 'in_progress',
@@ -3496,7 +3505,16 @@ describe('a chat of this Mac on the user’s server', () => {
 
     expect(again.body.runId, JSON.stringify(again.body)).toBe(runId);
     expect(await row(server, runId)).toMatchObject({ approval: 'auto' });
+    expect(unasked()).toEqual([SINGLE_AGENT_NODE]);
     await settled(runId);
+
+    await ask(mac, 'PATCH', `/v1/tasks/${card}`, { approval: 'ask' });
+    const { status } = (await ask(mac, 'GET', `/v1/tasks/${card}`)).body;
+    const byPerson = await pressRun(card, { from: status });
+
+    expect(byPerson.body.runId, JSON.stringify(byPerson.body)).toBe(runId);
+    expect(await row(server, runId)).toMatchObject({ approval: 'ask' });
+    expect(unasked()).toEqual([]);
   });
 
   it('brings the work back into the folder the chat was started in, and takes it out again', async () => {

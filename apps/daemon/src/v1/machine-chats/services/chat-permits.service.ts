@@ -13,6 +13,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { BROWSER_SESSION_OPTION } from '../../agents/services/browser.broker';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import type { ChatAskOf } from '../../machines/machines.types';
 import type { Run } from '../../runs/entity/run.entity';
 import { cardWaitsForMac } from '../../agents/utils/host-resource-card';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
@@ -171,6 +172,30 @@ export class ChatPermits {
       ...(optionId === undefined ? {} : { optionId }),
     });
     return () => this.yeses.delete(key);
+  }
+
+  /** What holds once the machine put the chat in its card's settings; the card is this Mac's own. */
+  async cardSet(
+    runId: string,
+    { settings, membersInAuto }: ChatAskOf<'cardSettings'>,
+  ): Promise<void> {
+    const run = await this.runs.getById(runId, this.rows.fork());
+    if (run === null) {
+      return;
+    }
+    if (run.teamId === null) {
+      if (settings.approval !== undefined) {
+        await this.copies.setUnattended(
+          runId,
+          SINGLE_AGENT_NODE,
+          isUnattendedApproval(settings.approval),
+        );
+      }
+    } else if (membersInAuto) {
+      for (const { id } of readTeamSnapshot(run.teamSnapshot)?.members ?? []) {
+        await this.copies.setUnattended(runId, id, true);
+      }
+    }
   }
 
   /** What holds once the machine took it. */

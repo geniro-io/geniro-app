@@ -259,21 +259,24 @@ export class MachineForwardService implements OnModuleInit {
         'archiveIdle',
       ].includes(ask.kind),
     };
-    let said: unknown;
+    let answer: unknown;
     try {
-      said = saidOf(await this.act(request));
+      answer = await this.act(request);
     } catch (error) {
       if (!(error instanceof MachineAnswerLost)) {
         throw error;
       }
       // Under the id it went out with, the machine answers with what it already did.
-      said = saidOf(await this.act(request));
+      answer = await this.act(request);
+    }
+    if (ask.kind === 'cardSettings') {
+      await this.permits.cardSet(runId, ask);
     }
     // The list it is answered from is read from the copy at once.
     if (ask.kind === 'held') {
       await this.copies.catchUp(runId, true);
     }
-    return said;
+    return saidOf(answer);
   }
 
   /** What the machine lets go of its disk for this chat, in a folder of its own here. */

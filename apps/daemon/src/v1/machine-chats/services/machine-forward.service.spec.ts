@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { MachineActs } from '../../machines/services/machine-acts.service';
 import {
   MachineAnswerLost,
   MachineRefusal,
@@ -96,6 +97,40 @@ describe("a CLI's switch for a folder of a server", () => {
     await expect(forward.writeAt('dev', toggle)).rejects.toMatchObject({
       errorCode: 'MCP_BAD',
     });
+  });
+});
+
+describe('the settings a card puts on a chat of the machine', () => {
+  it('are recorded here only once the machine said it set them', async () => {
+    const cardSet = vi.fn(async () => undefined);
+    const json = vi.fn(async () => ({ said: { set: true } }));
+    let there!: Parameters<MachineActs['use']>[0];
+    new MachineForwardService(
+      { open: () => ({ id: 'dev', name: 'Dev server' }) } as never,
+      { json } as never,
+      { machineOf: () => 'dev' } as never,
+      { catchUpSoon: vi.fn() } as never,
+      { runWiresOf: async () => [] } as never,
+      {} as never,
+      { use: (given: typeof there) => (there = given) } as never,
+      {} as never,
+      { before: async () => () => undefined, after: vi.fn(), cardSet } as never,
+      { hold: vi.fn() } as never,
+    ).onModuleInit();
+    const asked = {
+      kind: 'cardSettings',
+      settings: { approval: 'auto' },
+      membersInAuto: false,
+    } as const;
+
+    json.mockRejectedValueOnce(
+      new MachineRefusal(409, 'RUN_ARCHIVED', 'archived'),
+    );
+    await expect(there.ask('chat', asked)).rejects.toThrow('archived');
+    expect(cardSet).not.toHaveBeenCalled();
+
+    await expect(there.ask('chat', asked)).resolves.toEqual({ set: true });
+    expect(cardSet).toHaveBeenCalledExactlyOnceWith('chat', asked);
   });
 });
 

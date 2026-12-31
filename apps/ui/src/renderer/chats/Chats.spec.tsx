@@ -40746,25 +40746,20 @@ describe('Chats — a chat on a server of the user’s own', () => {
     },
   );
 
-  it('sends along a file attached before the server was chosen, after a reload too, and no path that was only typed', async () => {
-    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
-    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
-    api.copyChatFile.mockImplementation(
-      async ({
-        copyChatFileDto: { path },
-      }: {
-        copyChatFileDto: { path: string };
-      }) => ({
-        path: `/uploads/${path.split('/').at(-1)}`,
-      }),
-    );
+  const copiedToUploads = async ({
+    copyChatFileDto: { path },
+  }: {
+    copyChatFileDto: { path: string };
+  }) => ({ path: `/uploads/${path.split('/').at(-1)}` });
+
+  /** Types a line and pastes a file of this Mac after it. */
+  const writeWithPlanFile = async (container: HTMLElement): Promise<void> => {
     window.geniro.filePath = () => '/docs/plan.pdf';
-    const first = await mountAmid(dev);
     await act(async () => {
-      typeIntoComposer(first, 'I read /docs/typed.txt, see ');
+      typeIntoComposer(container, 'I read /docs/typed.txt, see ');
     });
     document.execCommand = vi.fn((_command, _ui, value) => {
-      typeIntoComposer(first, `I read /docs/typed.txt, see ${value}`);
+      typeIntoComposer(container, `I read /docs/typed.txt, see ${value}`);
       return true;
     });
     const paste = new Event('paste', { bubbles: true, cancelable: true });
@@ -40772,8 +40767,16 @@ describe('Chats — a chat on a server of the user’s own', () => {
       value: { files: [new File(['x'], 'plan.pdf')] },
     });
     await act(async () => {
-      first.querySelector('textarea')!.dispatchEvent(paste);
+      container.querySelector('textarea')!.dispatchEvent(paste);
     });
+  };
+
+  it('sends along a file attached before the server was chosen, after a reload too, and no path that was only typed', async () => {
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    api.copyChatFile.mockImplementation(copiedToUploads);
+    const first = await mountAmid(dev);
+    await writeWithPlanFile(first);
     act(() => roots.pop()!.unmount());
 
     const container = await mountAmid(dev);
@@ -40791,6 +40794,52 @@ describe('Chats — a chat on a server of the user’s own', () => {
         }),
       }),
     );
+  });
+
+  it.each(['the copy of the file', 'the send'])(
+    'sends the file along on a Retry after %s failed in the chat just started',
+    async (failed) => {
+      api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+      api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+      api.copyChatFile.mockImplementation(copiedToUploads);
+      (failed === 'the send'
+        ? api.sendChatMessage
+        : api.copyChatFile
+      ).mockRejectedValueOnce(new Error('daemon POST failed (500): no room'));
+      const container = await mountAmid(dev);
+      await writeWithPlanFile(container);
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await clickEl(composerButton(container, 'Send')!);
+
+      await clickEl(container.querySelector('[data-slot="composer-retry"]')!);
+
+      expect(api.sendChatMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          runId: 'r-new',
+          sendMessageDto: expect.objectContaining({
+            text: 'I read /docs/typed.txt, see /uploads/plan.pdf',
+          }),
+        }),
+      );
+    },
+  );
+
+  it('sends nothing when the file cannot be copied again on Retry, and keeps the text', async () => {
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.copyChatFile.mockRejectedValue(new Error('the file is gone'));
+    const container = await mountAmid(dev);
+    await writeWithPlanFile(container);
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await clickEl(composerButton(container, 'Send')!);
+
+    await clickEl(container.querySelector('[data-slot="composer-retry"]')!);
+
+    expect(api.copyChatFile).toHaveBeenCalledTimes(2);
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('textarea')!.value).toBe(
+      'I read /docs/typed.txt, see /docs/plan.pdf',
+    );
+    expect(container.textContent).toContain('plan.pdf could not be sent along');
   });
 
   it('starts nothing and keeps the message when the question about settings files is closed', async () => {

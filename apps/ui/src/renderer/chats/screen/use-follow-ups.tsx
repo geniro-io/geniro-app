@@ -5,6 +5,7 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 import { daemonAnswerLost, isRunBusyError } from '../../daemon-api';
 import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
+import { carryAttached } from '../attached-files';
 import { cancelRun } from '../cancel-run';
 import { followUpDelivery } from '../follow-up-delivery';
 import { machineLineOf } from '../machine-places';
@@ -52,7 +53,8 @@ export function useFollowUps({
 }) {
   const { client, hosted } = screen;
   const { chatApi, teamApi } = shell;
-  const { composerText, attachments, attachBusy } = composerDrafts;
+  const { composerText, attachments, attachBusy, copyFile, draftsRef } =
+    composerDrafts;
   const { sendFailure, setSendFailure, sendAttempts, pendingSends, places } =
     choices;
   const { followingRef, setAboveTail } = place;
@@ -477,7 +479,6 @@ export function useFollowUps({
       // any of them handed the NEWEST message straight to the CLI past the older
       // ones, which is the reported "первым будет доставлено то, которое я написал
       // последним, но должно быть фифа".
-      const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
       // What a drop put back here and is sent from here is that message sent
       // again, so its own Resend must not send it a second time.
       const restored = restoredUnsentRef.current.get(runId);
@@ -489,12 +490,32 @@ export function useFollowUps({
           ...attachments.attachments.flatMap((staged) => staged.resends ?? []),
         ]),
       ];
+      // On a server, with the files attached to this box by their paths here.
+      const files =
+        (runRowOf(runId)?.machine ?? null) === null
+          ? []
+          : (draftsRef.current.get(runId)?.files ?? []);
       await withCleanup(
         async () => {
+          let carried: string;
+          try {
+            carried =
+              files.length === 0
+                ? text
+                : await carryAttached(text, files, copyFile);
+          } catch (err) {
+            if (activeRunIdRef.current === runId) {
+              const failure = sendFailureOf(err);
+              setError(failure.message);
+              setSendFailure({ box: runId, ...failure, retry: true });
+            }
+            return;
+          }
+          const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
           const taken = await deliverFollowUp(
             runId,
             {
-              text,
+              text: carried,
               images,
               clientMessageId: attempt.id,
               ...(resends.length === 0 ? {} : { resends }),

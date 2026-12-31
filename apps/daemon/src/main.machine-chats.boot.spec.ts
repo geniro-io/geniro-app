@@ -388,6 +388,7 @@ describe('a chat of this Mac on the user’s server', () => {
         runId,
         folder: join(root, 'shelf'),
         freshCopy: false,
+        projectId: null,
         again: null,
       },
     });
@@ -1201,6 +1202,36 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(await row(server, runId)).toBeUndefined();
     expect((await ask(mac, 'DELETE', `/v1/chats/${runId}`)).status).toBe(200);
     expect(rowsOf('server', 'runs', runId)).toEqual([]);
+  });
+
+  it('does not come back to this Mac once its copy was removed here alone, though it goes on in the server’s own window', async () => {
+    const begin = async (): Promise<string> => {
+      const { body } = await ask(server, 'POST', '/v1/chats', {
+        runId: randomUUID(),
+        agentKind: 'claude',
+        cwd: join(root, 'there'),
+        approvalMode: 'ask',
+      });
+      const sent = await ask(server, 'POST', `/v1/chats/${body.id}/messages`, {
+        text: 'Said there',
+        clientMessageId: randomUUID(),
+      });
+      expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+      return String(body.id);
+    };
+    const runId = await begin();
+    await settled(runId);
+    gateway.cut();
+    await push('no-answer');
+    const gone = await ask(mac, 'DELETE', `/v1/chats/${runId}?copy=only`);
+    expect(gone.body).toEqual({ deleted: true });
+    gateway.mend();
+    await push();
+
+    const later = await begin();
+    await settled(later);
+    expect(rowsOf('mac', 'runs', runId)).toEqual([]);
+    expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
   });
 
   describe('what its agent asks of this Mac', () => {

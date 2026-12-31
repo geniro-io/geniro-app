@@ -29,12 +29,35 @@ it('copies a chat once, however many looks at its machine wait for each other', 
         return Promise.resolve();
       },
     } as never,
+    { of: async () => new Set() } as never,
   );
   const link = { id: randomUUID() } as OpenLink;
 
   await Promise.all([own.look(link), own.look(link), own.look(link)]);
 
   expect(adopted).toEqual([runId]);
+});
+
+it('brings back no chat whose copy the user removed from this Mac alone, and the others all the same', async () => {
+  const [removed, other] = [randomUUID(), randomUUID()];
+  const adopted: string[] = [];
+  const own = new MachineOwnChats(
+    { json: async () => ({ runIds: [removed, other] }) } as never,
+    { has: (id: string) => adopted.includes(id) } as never,
+    {
+      whole: async (_link: unknown, id: string) => ({ run: { id } }),
+      adopt: async (_link: unknown, page: { run: { id: string } }) =>
+        adopted.push(page.run.id),
+    } as never,
+    { of: async () => new Set([removed]) } as never,
+  );
+  const link = { id: randomUUID() } as OpenLink;
+
+  await own.look(link);
+  own.heardOf(link, removed, true);
+  await own.look(link);
+
+  expect(adopted).toEqual([other]);
 });
 
 it('brings a chat taken out of the archive there, though it was none of its own before', async () => {
@@ -56,6 +79,7 @@ it('brings a chat taken out of the archive there, though it was none of its own 
         whole: async () => ({ run: { id: runId } }),
         adopt: async () => adopted.push(runId),
       } as never,
+      { of: async () => new Set() } as never,
     );
     const link = { id: randomUUID() } as OpenLink;
     own.heardOf(link, runId);

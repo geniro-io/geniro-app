@@ -5,12 +5,13 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { from, type Observable, of, switchMap } from 'rxjs';
+import { catchError, from, type Observable, of, switchMap } from 'rxjs';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
 import { ARTIFACT_RESPONSE_HEADERS } from '../../agents/utils/artifact-page';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { machineIdOf } from '../../machines/utils/machine-location';
+import { RemovedCopyDao } from '../dao/removed-copy.dao';
 import { chatRouteOf } from '../utils/chat-routes';
 import { MachineCodeService } from './machine-code.service';
 import { MachineCopiesService } from './machine-copies.service';
@@ -42,6 +43,7 @@ export class MachineChatsInterceptor implements NestInterceptor {
     private readonly forward: MachineForwardService,
     private readonly copies: MachineCopiesService,
     private readonly code: MachineCodeService,
+    private readonly removed: RemovedCopyDao,
   ) {}
 
   intercept(
@@ -108,7 +110,14 @@ export class MachineChatsInterceptor implements NestInterceptor {
     next: CallHandler,
   ): Promise<Observable<unknown>> {
     // The user gave up on the machine: only what this Mac keeps goes.
-    if (!(asked.method === 'DELETE' && /[?&]copy=only\b/.test(asked.path))) {
+    const isCopyOnly =
+      asked.method === 'DELETE' && /[?&]copy=only\b/.test(asked.path);
+    if (isCopyOnly) {
+      const machineId = this.runs.machineOf(asked.runId);
+      if (machineId !== null) {
+        await this.removed.add(asked.runId, machineId);
+      }
+    } else {
       await this.forward.file({
         ...asked,
         path: asked.path.replace(OWN_QUERY, ''),
@@ -120,7 +129,14 @@ export class MachineChatsInterceptor implements NestInterceptor {
     if (asked.method === 'DELETE') {
       void this.code.forget(asked.runId);
     }
-    return next.handle();
+    return isCopyOnly
+      ? next.handle().pipe(
+          catchError(async (error: unknown) => {
+            await this.removed.remove(asked.runId);
+            throw error;
+          }),
+        )
+      : next.handle();
   }
 
   private async media(

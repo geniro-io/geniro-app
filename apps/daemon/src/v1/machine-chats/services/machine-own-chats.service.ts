@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MachineClient } from '../../machines/services/machine-client.service';
 import type { OpenLink } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import { RemovedCopyDao } from '../dao/removed-copy.dao';
 import { OwnChatsSchema } from '../machine-chats.types';
 import { MachineCopiesService } from './machine-copies.service';
 
@@ -26,6 +27,7 @@ export class MachineOwnChats {
     private readonly client: MachineClient,
     private readonly runs: MachineRuns,
     private readonly copies: MachineCopiesService,
+    private readonly removed: RemovedCopyDao,
   ) {}
 
   /** The machine tells of a chat this Mac may know nothing of. One whose row changed may be its own by now, out of the archive for one. */
@@ -76,13 +78,14 @@ export class MachineOwnChats {
         guest: false,
       }),
     );
+    const removed = await this.removed.of(link.id);
     for (const runId of asked) {
-      if (!runIds.includes(runId)) {
+      if (!runIds.includes(runId) || removed.has(runId)) {
         looking.notOwn.add(runId);
       }
     }
     for (const runId of runIds) {
-      if (!this.runs.has(runId)) {
+      if (!this.runs.has(runId) && !removed.has(runId)) {
         // One that cannot be copied keeps no other away.
         await this.copy(link, runId).catch((error: unknown) => {
           this.logger.warn(`${runId} did not come: ${String(error)}`);

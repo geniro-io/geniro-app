@@ -3507,6 +3507,11 @@ export class TeamExecutorService
     return this.registry.has(runId);
   }
 
+  /** Whether a pass was opened and has not taken its work yet. */
+  isOpeningPass(runId: string): boolean {
+    return this.drivesStarting.has(runId);
+  }
+
   /** Be told when the user stops a run; returns the unsubscribe. */
   onStopped(listener: (runId: string) => void): () => void {
     this.stopListeners.add(listener);

@@ -155,6 +155,8 @@ export class AgentCallsService implements OnModuleInit {
   /** Chats whose waiting calls are being started; true once more came meanwhile. */
   private readonly starting = new Map<string, boolean>();
   private readonly retries = new Map<string, NodeJS.Timeout>();
+  /** The starts given to a pass and still waiting on the run, by `launchId`; true once the pass took them. */
+  private readonly handed = new Map<string, boolean>();
 
   constructor(
     private readonly em: EntityManager,
@@ -928,7 +930,7 @@ export class AgentCallsService implements OnModuleInit {
       const run = await this.runTaking(runId);
       const pending = readPendingCalls(run.pendingAgentCalls);
       const dropped = pending.find((call) => call.launchId === launchId);
-      if (dropped === undefined) {
+      if (dropped === undefined || this.beingMade(runId, dropped)) {
         throw new ConflictException(
           'AGENT_ALREADY_STARTED',
           'this agent has already begun, or was taken back before',
@@ -1008,9 +1010,13 @@ export class AgentCallsService implements OnModuleInit {
       return;
     }
     const kept = readPendingCalls(run.pendingAgentCalls);
-    const waiting = await this.notMade(run, kept);
-    if (waiting.length < kept.length) {
-      await this.keepPending(runId, waiting);
+    const unmade = await this.notMade(run, kept);
+    if (unmade.length < kept.length) {
+      await this.keepPending(runId, unmade);
+    }
+    const waiting = unmade.filter((call) => !this.beingMade(runId, call));
+    if (waiting.length < unmade.length) {
+      this.lookAgain(runId, HELD_CALL_RETRY_MS);
     }
     if (waiting.length === 0) {
       return;
@@ -1053,10 +1059,14 @@ export class AgentCallsService implements OnModuleInit {
       await this.settle(runId, lead, await this.launch(runId, lead, ready));
       return;
     }
-    await this.executor.openCallPass(
-      runId,
-      notice,
-      () =>
+    const hand = (taken: boolean): void =>
+      ready.forEach(({ call }) => this.handed.set(call.launchId, taken));
+    const letGo = (): void =>
+      ready.forEach(({ call }) => this.handed.delete(call.launchId));
+    hand(false);
+    try {
+      await this.executor.openCallPass(runId, notice, () => {
+        hand(true);
         void this.launch(runId, lead, ready)
           .then((made) =>
             this.inTurn(runId, () => this.settle(runId, lead, made)),
@@ -1065,10 +1075,26 @@ export class AgentCallsService implements OnModuleInit {
             this.logger.error(
               `run ${runId} could not settle the agents it started: ${messageOf(error)}`,
             );
-          }),
-    );
+          })
+          .finally(letGo);
+      });
+    } catch (error) {
+      letGo();
+      throw error;
+    }
     // A pass that dies before it takes the calls leaves them waiting.
     this.lookAgain(runId, HELD_CALL_RETRY_MS);
+  }
+
+  /** Whether a pass is making this call now, though it still waits on the run; one whose pass died without it is free again. */
+  private beingMade(
+    runId: string,
+    { launchId }: Pick<PendingAgentCall, 'launchId'>,
+  ): boolean {
+    const taken = this.handed.get(launchId);
+    return (
+      taken === true || (taken === false && this.executor.isOpeningPass(runId))
+    );
   }
 
   /** Make a plain chat the lead of the agents it starts; null when something holds them back. */

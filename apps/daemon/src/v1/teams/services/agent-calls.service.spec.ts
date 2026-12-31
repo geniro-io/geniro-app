@@ -71,6 +71,7 @@ describe('AgentCallsService', () => {
     wakeConversation: vi.fn(),
     ownRunner: vi.fn(),
     isInPass: vi.fn(),
+    isOpeningPass: vi.fn(),
     onStopped: vi.fn(),
   };
   const broker = {
@@ -131,6 +132,7 @@ describe('AgentCallsService', () => {
       (_id: string, action: () => unknown) => void action(),
     );
     executor.isInPass.mockReturnValue(false);
+    executor.isOpeningPass.mockReturnValue(false);
     executor.assertRunnable.mockResolvedValue(undefined);
     executor.promoteChat.mockImplementation(
       async (id: string, team: Team, joined: RunJoinedAgent[]) => {
@@ -802,6 +804,80 @@ describe('AgentCallsService', () => {
       expect(calledAgents()).toEqual([]);
       await endTurn('c1');
       expect(calledAgents()).toEqual(['scout']);
+    });
+
+    async function heldByCardFor(seconds: number): Promise<() => void> {
+      await agents('scout', 'judge');
+      await addRun('c1');
+      const atTurnEnd: (() => unknown)[] = [];
+      chats.atNextTurnEnd.mockImplementation(
+        (_id: string, action: () => unknown) => void atTurnEnd.push(action),
+      );
+      chats.promotionBlockers.mockResolvedValue([
+        { words: 'a card waits', hold: { kind: 'card', count: null } },
+      ]);
+      await service.acceptStarts('c1', [saved('scout'), saved('judge')], {});
+      await vi.waitFor(() => expect(atTurnEnd).toHaveLength(1));
+      for (let at = 15; at <= seconds; at += 15) {
+        await vi.advanceTimersByTimeAsync(15_000);
+        await vi.waitFor(() =>
+          expect(atTurnEnd.length).toBeGreaterThan(at / 15),
+        );
+      }
+      chats.promotionBlockers.mockResolvedValue([]);
+      return () => atTurnEnd.forEach((action) => void action());
+    }
+
+    const startedNotices = () => [
+      ...executor.openCallPass.mock.calls,
+      ...executor.writeRunNote.mock.calls,
+    ];
+
+    it('starts each agent once when a card stood long before its answer, however late the pass takes them', async () => {
+      const turnEnds = await heldByCardFor(45);
+      let passTakes: () => void = () => undefined;
+      executor.openCallPass.mockImplementation(
+        async (_id: string, _note: unknown, call: () => void) => {
+          executor.isInPass.mockReturnValue(true);
+          executor.isOpeningPass.mockReturnValue(true);
+          passTakes = call;
+        },
+      );
+
+      turnEnds();
+      await vi.waitFor(() =>
+        expect(executor.openCallPass).toHaveBeenCalledTimes(1),
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      passTakes();
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+
+      expect(calledAgents()).toEqual(['scout', 'judge']);
+      expect(startedNotices()).toHaveLength(1);
+    });
+
+    it('starts each agent once while its call is still being written', async () => {
+      const turnEnds = await heldByCardFor(45);
+      let written: () => void = () => undefined;
+      const writing = new Promise<void>((resolve) => {
+        written = resolve;
+      });
+      broker.callAgent.mockImplementation(async () => {
+        await writing;
+        return { status: 'pending', call_id: 'c' };
+      });
+
+      turnEnds();
+      await vi.waitFor(() => expect(calledAgents()).toHaveLength(2));
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(
+        service.dontStart('c1', (await waiting('c1'))[0]!.launchId),
+      ).rejects.toThrow(ConflictException);
+      written();
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+
+      expect(calledAgents()).toEqual(['scout', 'judge']);
+      expect(startedNotices()).toHaveLength(1);
     });
 
     it('joins a pass already going instead of opening another', async () => {

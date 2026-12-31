@@ -16,13 +16,12 @@ import { Run } from '../../v1/runs/entity/run.entity';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
 import { WORKING_RUNS_PROFILE } from './stand-epics';
 import { LONG_BRIEF, LONG_TITLE } from './stand-manager-starts-groups';
+import { MANAGER_CHAT_ID as MANAGER } from './stand-manager-starts-roster';
 import { LONG_AGENT_NAME } from './stand-manager-starts-world';
 import {
   type StandScenarioName,
   StandScenariosSeeder,
 } from './stand-scenarios.seeder';
-
-const MANAGER = 'seed-fixture-stand-command-center';
 
 describe('the manager-starts scenarios', () => {
   let db: Awaited<ReturnType<typeof standFixtureDb>>;

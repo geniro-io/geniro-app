@@ -125,7 +125,7 @@ type Db = Awaited<ReturnType<typeof standFixtureDb>>;
 
 const PREFIX = 'seed-fixture-stand-';
 const THREAD = `${PREFIX}waiting-thread`;
-const MANAGER = `${PREFIX}command-center`;
+const MANAGER = '5eed0000-0000-4000-8000-000000000012';
 const LONG = `${PREFIX}long-transcript`;
 const TEAM = `${PREFIX}waterfall`;
 const CHAT = `${PREFIX}waterfall-chat`;
@@ -2252,7 +2252,7 @@ describe('StandScenariosSeeder', () => {
   describe('command-center-feed', () => {
     it('writes a manager chat of two hundred rows or more, one board read per round', async () => {
       await seed(['command-center-feed']);
-      const rows = await itemsOf(`${PREFIX}command-center`);
+      const rows = await itemsOf(MANAGER);
       expect(rows.length).toBeGreaterThan(200);
       expect(rows.filter((row) => row.kind === 'tool_call')).toHaveLength(50);
     });

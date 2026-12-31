@@ -10,7 +10,7 @@ import {
 import { threadRunId } from './stand-manager-starts-threads';
 import { fixtureId } from './ui-fixtures.seeder';
 
-export const MANAGER_CHAT = 'stand-command-center';
+export const MANAGER_CHAT_ID = '5eed0000-0000-4000-8000-000000000012';
 
 export const ago = (minutes: number): Date =>
   new Date(Date.now() - minutes * 60_000);
@@ -42,7 +42,7 @@ export class Roster {
     this.em.create(
       CommandCenterRosterEntry,
       {
-        managerRunId: fixtureId(MANAGER_CHAT),
+        managerRunId: MANAGER_CHAT_ID,
         threadRunId: runId,
         handle,
         reason,

@@ -42,31 +42,31 @@ interface SavedAgent {
 export const SAVED_AGENTS = {
   grace: {
     name: 'Grace · Reviewer',
-    model: 'claude-opus-5-5',
+    model: 'opus',
     approval: 'ask',
     role: 'Reviews a change and reports findings by severity.',
   },
   ada: {
     name: 'Ada',
-    model: 'claude-sonnet-5-6',
+    model: 'sonnet',
     approval: 'auto',
     role: 'Writes and checks the words a customer reads.',
   },
   linus: {
     name: 'Linus',
-    model: 'claude-sonnet-5-6',
+    model: 'sonnet',
     approval: 'auto',
     role: 'Builds the change in small steps.',
   },
   marie: {
     name: 'Marie',
-    model: 'claude-haiku-4-5',
+    model: 'haiku',
     approval: 'auto',
     role: 'Does the chores: images, translations and checks.',
   },
   marguerite: {
     name: LONG_AGENT_NAME,
-    model: 'claude-sonnet-5-6',
+    model: 'sonnet',
     approval: 'ask',
     role: 'Audits a release for accessibility and language.',
   },

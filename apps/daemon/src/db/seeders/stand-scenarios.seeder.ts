@@ -104,6 +104,7 @@ import {
 } from './stand-goal-checks';
 import { writeLinkedTasks } from './stand-linked-tasks';
 import { writeManagerEmpty, writeManagerStarts } from './stand-manager-starts';
+import { MANAGER_CHAT_ID } from './stand-manager-starts-roster';
 import { SHOP_TEAM, SHOP_TEAM_SLUG } from './stand-manager-starts-world';
 import { savePlugins, writePluginThreads } from './stand-plugins';
 import { writeSavedAgents } from './stand-saved-agents';
@@ -206,6 +207,7 @@ export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   PICTURE_THREAD_RUN_ID,
   TALL_PICTURES_RUN_ID,
   TALL_WORDS_RUN_ID,
+  MANAGER_CHAT_ID,
 ];
 
 /** Rows keyed by a run the stand scenarios write: the prefix's, and every UUID fixture run's. */
@@ -213,6 +215,13 @@ const STAND_RUN_ROWS = {
   $or: [
     { runId: { $like: `${STAND_PREFIX}%` } },
     ...UUID_FIXTURE_RUN_IDS.map((runId) => ({ runId })),
+  ],
+};
+
+const OF_STAND_MANAGER = {
+  $or: [
+    { managerRunId: { $like: `${STAND_PREFIX}%` } },
+    { managerRunId: MANAGER_CHAT_ID },
   ],
 };
 
@@ -355,15 +364,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await em.nativeDelete(CommandCenterNotice, {
       id: { $like: `${STAND_PREFIX}%` },
     });
-    await em.nativeDelete(CommandCenterRosterEntry, {
-      managerRunId: { $like: `${STAND_PREFIX}%` },
-    });
-    await em.nativeDelete(CommandCenterStartGroup, {
-      managerRunId: { $like: `${STAND_PREFIX}%` },
-    });
-    await em.nativeDelete(CommandCenterThreadStart, {
-      managerRunId: { $like: `${STAND_PREFIX}%` },
-    });
+    await em.nativeDelete(CommandCenterRosterEntry, OF_STAND_MANAGER);
+    await em.nativeDelete(CommandCenterStartGroup, OF_STAND_MANAGER);
+    await em.nativeDelete(CommandCenterThreadStart, OF_STAND_MANAGER);
     await em.nativeDelete(ThreadMessage, {
       id: { $like: `${STAND_PREFIX}%` },
     });
@@ -789,7 +792,7 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
   em.create(
     CommandCenterRosterEntry,
     {
-      managerRunId: fixtureId(STAND_MANAGER),
+      managerRunId: MANAGER_CHAT_ID,
       threadRunId: fixtureId('stand-waiting-thread'),
       handle: 't1',
       reason: 'auto',
@@ -801,7 +804,8 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
     { partial: true },
   );
   writeChat(em, {
-    id: STAND_MANAGER,
+    id: 'stand-command-center',
+    runId: MANAGER_CHAT_ID,
     title: 'Command center',
     minutesAgo: 5,
     cwd,
@@ -1276,7 +1280,6 @@ const UNSTARTED_BOARD_CARDS: readonly BoardCard[] = [
 ];
 
 /** The command center's manager chat, before {@link fixtureId}: the question thread's relay lands here. */
-const STAND_MANAGER = 'stand-command-center';
 
 const DEV_TEAM_ID = 'stand-dev-team';
 
@@ -2345,7 +2348,7 @@ function writeCommandCenter(
   em.create(
     CommandCenterRosterEntry,
     {
-      managerRunId: fixtureId(STAND_MANAGER),
+      managerRunId: MANAGER_CHAT_ID,
       threadRunId: fixtureId('stand-cc-question'),
       handle: 't2',
       reason: 'auto',
@@ -2549,7 +2552,7 @@ function writeCommandCenter(
     ThreadMessage,
     {
       id: fixtureId('stand-cc-awaiting-reply'),
-      fromRunId: fixtureId(STAND_MANAGER),
+      fromRunId: MANAGER_CHAT_ID,
       fromTitle: 'Command center',
       fromMember: null,
       fromSessionKey: fixtureId('stand-cc-manager-session'),
@@ -2709,7 +2712,7 @@ function writeCommandCenter(
     CommandCenterNotice,
     {
       id: fixtureId('stand-cc-notice-cursor'),
-      managerRunId: fixtureId(STAND_MANAGER),
+      managerRunId: MANAGER_CHAT_ID,
       kind: 'agent-sign-in',
       key: 'agent-sign-in:cursor-agent:',
       items: JSON.stringify(['cursor-agent:']),
@@ -2736,11 +2739,12 @@ function writeManagerChat(
     turnComplete(),
   ],
 ): void {
-  if (em.getUnitOfWork().getById(Run, fixtureId(STAND_MANAGER)) !== undefined) {
+  if (em.getUnitOfWork().getById(Run, MANAGER_CHAT_ID) !== undefined) {
     return;
   }
   writeChat(em, {
-    id: STAND_MANAGER,
+    id: 'stand-command-center',
+    runId: MANAGER_CHAT_ID,
     title: 'Command center',
     minutesAgo: 5,
     cwd,

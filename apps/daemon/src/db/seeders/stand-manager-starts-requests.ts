@@ -13,7 +13,7 @@ import type { GroupSpec, WorkSpec } from './stand-manager-starts-groups';
 import {
   ago,
   doneRow,
-  MANAGER_CHAT,
+  MANAGER_CHAT_ID,
   type Roster,
   type Thread,
 } from './stand-manager-starts-roster';
@@ -159,7 +159,7 @@ function writeStartRow(
     CommandCenterThreadStart,
     {
       id: spec.startId,
-      managerRunId: fixtureId(MANAGER_CHAT),
+      managerRunId: MANAGER_CHAT_ID,
       projectId:
         end.on === 'starting'
           ? fixtureId(UNDRAINED_PROJECT_ID)
@@ -278,7 +278,7 @@ export function writeGroupRows(
   em: EntityManager,
   groups: readonly WrittenGroup[],
 ): void {
-  const managerRunId = fixtureId(MANAGER_CHAT);
+  const managerRunId = MANAGER_CHAT_ID;
   const openers = new Map(
     [...em.getUnitOfWork().getPersistStack()].flatMap((entity) =>
       entity instanceof Item && entity.runId === managerRunId

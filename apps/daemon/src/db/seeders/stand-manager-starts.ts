@@ -15,7 +15,7 @@ import {
   type WrittenGroup,
 } from './stand-manager-starts-requests';
 import {
-  MANAGER_CHAT,
+  MANAGER_CHAT_ID,
   Roster,
   type Thread,
 } from './stand-manager-starts-roster';
@@ -28,7 +28,8 @@ function writeManagerChat(
   items: SeedItem[],
 ): void {
   writeChat(em, {
-    id: MANAGER_CHAT,
+    id: 'stand-command-center',
+    runId: MANAGER_CHAT_ID,
     title: 'Command center',
     minutesAgo: 301,
     cwd,
@@ -39,7 +40,7 @@ function writeManagerChat(
 
 /** A profile has one manager chat: these scenarios write it themselves. */
 function assertNoManagerChat(em: EntityManager): void {
-  if (em.getUnitOfWork().getById(Run, fixtureId(MANAGER_CHAT)) !== undefined) {
+  if (em.getUnitOfWork().getById(Run, MANAGER_CHAT_ID) !== undefined) {
     throw new Error(
       'the manager-* scenarios write the manager chat: seed one of them alone, without the other command center scenarios',
     );

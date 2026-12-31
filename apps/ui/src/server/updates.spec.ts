@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -20,18 +21,32 @@ let isBusy: boolean;
 let left: number;
 /** What the root service does the moment it is asked; null when it is off. */
 let root: (() => void) | null;
+/** The id of the ask the root service took last. */
+let askedId: string;
 
 const asked = () => join(dir, 'ask', 'version');
-const says = (version: string, state: string, problem = '') =>
+const says = (version: string, state: string, problem = '', id = '') =>
   writeFileSync(
     join(dir, 'update.json'),
     JSON.stringify({
       version,
+      id,
       state,
       problem,
       at: new Date(now).toISOString(),
     }),
   );
+const takeAsk = (): { version: string; id: string } => {
+  const [version, id] = readFileSync(asked(), 'utf8').split(' ');
+  rmSync(asked());
+  askedId = id!;
+  return { version: version!, id: id! };
+};
+/** The root service takes the ask and says at once how it stands. */
+const answers = (state: string) => () => {
+  const { version, id } = takeAsk();
+  says(version, state, '', id);
+};
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'geniro-updates-'));
@@ -39,11 +54,7 @@ beforeEach(() => {
   now = Date.parse('2026-12-30T10:00:00Z');
   isBusy = false;
   left = 0;
-  root = () => {
-    const version = readFileSync(asked(), 'utf8');
-    rmSync(asked());
-    says(version, 'running');
-  };
+  root = answers('running');
 });
 
 const updates = () =>
@@ -85,19 +96,34 @@ it('makes way for the new version only once the turn begun while it came in has 
   const service = updates();
   await service.follow('2.0.0', BY_ITSELF);
   isBusy = true;
-  expect(await service.giveWay()).toEqual({ state: 'busy' });
+  expect(await service.giveWay(askedId)).toEqual({ state: 'busy' });
   expect(left).toBe(0);
   isBusy = false;
-  expect(await service.giveWay()).toEqual({ state: 'gone' });
+  expect(await service.giveWay(askedId)).toEqual({ state: 'gone' });
   expect(left).toBe(1);
 });
 
-it('makes way over an agent at work where the Mac cannot go on without the update', async () => {
+it('makes way over an agent at work only for the very ask its Mac cannot go on without', async () => {
   const service = updates();
   isBusy = true;
   await service.follow('2.0.0', { atOnce: true, again: false });
-  expect(await service.giveWay()).toEqual({ state: 'gone' });
+  for (const another of ['', randomUUID()]) {
+    expect(await service.giveWay(another)).toEqual({ state: 'busy' });
+  }
+  expect(left).toBe(0);
+  expect(await service.giveWay(askedId)).toEqual({ state: 'gone' });
   expect(left).toBe(1);
+});
+
+it('takes no word said in the same second on an earlier ask for the one just handed over', async () => {
+  const service = updates();
+  root = answers('busy');
+  await service.follow('2.0.0', BY_ITSELF);
+  root = () => void takeAsk();
+  await service.follow('2.0.0', BY_ITSELF);
+  root = null;
+  expect((await service.follow('2.0.0', BY_ITSELF)).state).toBe('running');
+  expect(existsSync(asked())).toBe(false);
 });
 
 it('keeps to how the update coming in was asked for, whatever another Mac asks meanwhile', async () => {
@@ -106,7 +132,7 @@ it('keeps to how the update coming in was asked for, whatever another Mac asks m
   await quiet.follow('2.0.0', BY_ITSELF);
   isBusy = true;
   expect((await quiet.follow('2.0.1', urgent)).state).toBe('running');
-  expect(await quiet.giveWay()).toEqual({ state: 'busy' });
+  expect(await quiet.giveWay(askedId)).toEqual({ state: 'busy' });
   expect(left).toBe(0);
 
   isBusy = false;
@@ -116,11 +142,11 @@ it('keeps to how the update coming in was asked for, whatever another Mac asks m
   await pressing.follow('2.0.1', urgent);
   isBusy = true;
   await pressing.follow('2.0.2', BY_ITSELF);
-  expect(await pressing.giveWay()).toEqual({ state: 'gone' });
+  expect(await pressing.giveWay(askedId)).toEqual({ state: 'gone' });
 });
 
 it('hands over the first of two asked at one moment, also before the root service says a word', async () => {
-  root = () => rmSync(asked(), { force: true });
+  root = () => void takeAsk();
   const service = updates();
   const states = await Promise.all([
     service.follow('2.0.0', BY_ITSELF),
@@ -128,7 +154,7 @@ it('hands over the first of two asked at one moment, also before the root servic
   ]);
   expect(states.map(({ state }) => state)).toEqual(['running', 'running']);
   isBusy = true;
-  expect(await service.giveWay()).toEqual({ state: 'busy' });
+  expect(await service.giveWay(askedId)).toEqual({ state: 'busy' });
 });
 
 it('asks again for a version that found an agent at work', async () => {

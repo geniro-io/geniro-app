@@ -66,6 +66,7 @@ case "$1" in
     [ ! -e "$MACHINE/mute" ] || { echo "Geniro does not answer" >&2; exit 1; }
     left=$(cat "$MACHINE/turns" 2>/dev/null || echo 0)
     [ "$left" = 0 ] || { echo $((left - 1)) > "$MACHINE/turns"; exit 75; }
+    echo "$2" >> "$MACHINE/gave-way-for"
     echo "gave way $(cat "$(dirname "$0")/../VERSION")" >> "$MACHINE/starts" ;;
   connect)
     [ ! -e "$MACHINE/no-way-in" ] || { echo "sshd refuses keys" >&2; exit 1; }
@@ -80,6 +81,9 @@ case "$1" in
     esac
     echo "{\\"identity\\":$identity,\\"problem\\":null}" ;;
 esac`;
+
+/** The id the service gives an ask for an update. */
+const ASK = '0f9c1f6e-3b1a-4d0e-9c4e-5a7d2b8c6e10';
 
 const machines = [];
 afterEach(() => {
@@ -162,9 +166,12 @@ exec "$next/install.sh"`,
     return { status, said: `${stdout}${stderr}` };
   };
   const state = join(dir, 'root/var/lib/geniro');
-  /** What the root service does once `text` was written where the service of the user asks. */
-  const update = (text) => {
-    writeFileSync(join(state, 'ask/version'), text);
+  /** What the root service does once the service of the user asks for `version`. */
+  const update = (version, id = ASK) => {
+    writeFileSync(
+      join(state, 'ask/version'),
+      id === null ? version : `${version} ${id}`,
+    );
     const { status, stderr } = spawnSync(join(target, 'current/update.sh'), {
       encoding: 'utf8',
       env: env(true),
@@ -489,6 +496,34 @@ describe('an update its Mac asked for', () => {
     assert.deepEqual([answer.version, answer.state], ['1.0.0-beta.10', 'done']);
     assert.equal(box.isAsked(), false);
   });
+
+  it('names the ask it makes way for, and answers under it', () => {
+    const box = updated();
+    box.pack('2.0.0', 'healthy');
+    const { answer } = box.update('2.0.0');
+
+    assert.equal(box.read('gave-way-for'), `${ASK}\n`);
+    assert.equal(answer.id, ASK);
+  });
+
+  for (const [what, id] of [
+    ['without the id of an ask', null],
+    ['with a word for an id', 'yes'],
+    ['with an id that would break the answer', `${ASK.slice(0, -1)}"`],
+    ['with more after the id', `${ASK} 3.0.0`],
+    ['with a shorter id', ASK.slice(1)],
+  ]) {
+    it(`does nothing with a newer version asked for ${what}`, () => {
+      const box = updated();
+      box.pack('2.0.0', 'healthy');
+      const { status, answer } = box.update('2.0.0', id);
+
+      assert.equal(status, 0);
+      assert.equal(answer, null);
+      assert.deepEqual(box.fetched(), []);
+      assert.equal(box.isAsked(), false);
+    });
+  }
 
   it('restarts the service only once it made way, after the turn at work there', () => {
     const box = updated();

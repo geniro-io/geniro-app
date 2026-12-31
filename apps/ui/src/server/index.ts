@@ -136,7 +136,7 @@ async function main(argv: readonly string[]): Promise<void> {
       const { state } = (await askControl(
         socket,
         'POST',
-        '/give-way',
+        `/give-way?${new URLSearchParams({ id: words[0] ?? '' })}`,
         UPDATE_TIMEOUT_MS,
       )) as GivenWay;
       process.exitCode = state === 'busy' ? BUSY_EXIT_CODE : 0;

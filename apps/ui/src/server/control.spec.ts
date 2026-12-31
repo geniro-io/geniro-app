@@ -34,7 +34,7 @@ const control: ServerControl = {
       state: atOnce && !again ? 'running' : 'busy',
       problem: version,
     }),
-    giveWay: async () => ({ state: 'gone' }),
+    giveWay: async (id) => ({ state: id === 'the-ask' ? 'gone' : 'busy' }),
   },
   pair: (label) => ({
     geniroId: 'g-1',
@@ -162,6 +162,17 @@ describe('the control socket', () => {
     await expect(
       askControl(path, 'POST', '/update?version=2.0.0'),
     ).resolves.toEqual({ state: 'busy', problem: '2.0.0' });
+  });
+
+  it('passes on which ask the installer makes way for', async () => {
+    const path = controlSocketPath(dataDir());
+    servers.push(await serveControl(path, control));
+    await expect(
+      askControl(path, 'POST', '/give-way?id=the-ask'),
+    ).resolves.toEqual({ state: 'gone' });
+    await expect(askControl(path, 'POST', '/give-way')).resolves.toEqual({
+      state: 'busy',
+    });
   });
 
   it('makes a key with a name and a right, and nothing with anything else', async () => {

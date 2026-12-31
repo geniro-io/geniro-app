@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -6,7 +7,7 @@ import { z } from 'zod';
 import type { ServerUpdate } from '../shared/server-update';
 import { isNewerVersion } from '../shared/version';
 
-/** TWIN: what `scripts/server/update.sh` takes. */
+/** TWIN: what `scripts/server/update.sh` takes, with the id of the ask after a space. */
 const VERSION = /^\d+\.\d+\.\d+(?:-beta\.\d+)?$/;
 const TAKEN_WITHIN_MS = 10_000;
 /** From the ask to the first word of the root service, which it says at once. */
@@ -17,6 +18,7 @@ const ENDED_AFTER_MS = 25 * 60_000;
 /** TWIN: `say` in `scripts/server/update.sh`. */
 const lastSchema = z.object({
   version: z.string(),
+  id: z.string(),
   state: z.enum(['running', 'busy', 'done', 'failed']),
   problem: z.string(),
   at: z.iso.datetime(),
@@ -41,13 +43,13 @@ export interface ServerUpdatesDeps {
 /**
  * Has the root service `geniro-update` bring in a version. This process has no
  * right to change its own program, so all it can say to that service is which
- * version, and the service judges it again.
+ * version under which id, and the service judges it again.
  */
 export class ServerUpdates {
   private readonly now: () => number;
   private readonly wait: (ms: number) => Promise<void>;
   /** The one update asked of the root service. `atOnce`: its Mac cannot work with this version, so an agent at work holds nothing up. */
-  private asked: { version: string; atOnce: boolean; at: number } | null = null;
+  private asked: { id: string; atOnce: boolean; at: number } | null = null;
   private turn: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: ServerUpdatesDeps) {
@@ -101,8 +103,9 @@ export class ServerUpdates {
     if (!atOnce && (await this.deps.isBusy())) {
       return { state: 'busy', problem: null };
     }
-    this.asked = { version: wanted, atOnce, at: this.now() };
-    if (await this.handOver(wanted)) {
+    const id = randomUUID();
+    this.asked = { id, atOnce, at: this.now() };
+    if (await this.handOver(`${wanted} ${id}`)) {
       return { state: 'running', problem: null };
     }
     this.asked = null;
@@ -114,11 +117,7 @@ export class ServerUpdates {
     return (
       this.asked !== null &&
       this.now() - this.asked.at < SAID_WITHIN_MS &&
-      !(
-        last?.version === this.asked.version &&
-        // Its clock is told in whole seconds.
-        Date.parse(last.at) >= Math.floor(this.asked.at / 1000) * 1000
-      )
+      last?.id !== this.asked.id
     );
   }
 
@@ -126,8 +125,9 @@ export class ServerUpdates {
    * The new version is unpacked and asks for its turn. The judgement and the
    * end of all work here are one step: nothing starts between it and the restart.
    */
-  async giveWay(): Promise<GivenWay> {
-    if (this.asked?.atOnce !== true && (await this.deps.isBusy())) {
+  async giveWay(id: string): Promise<GivenWay> {
+    const atOnce = this.asked?.id === id && this.asked.atOnce;
+    if (!atOnce && (await this.deps.isBusy())) {
       return { state: 'busy' };
     }
     await this.deps.leave();
@@ -145,10 +145,10 @@ export class ServerUpdates {
   }
 
   /** False when nobody took it: the service is turned off, or was never installed. */
-  private async handOver(version: string): Promise<boolean> {
+  private async handOver(ask: string): Promise<boolean> {
     const asked = join(this.deps.dir, 'ask', 'version');
     try {
-      writeFileSync(asked, version, { mode: 0o600 });
+      writeFileSync(asked, ask, { mode: 0o600 });
     } catch {
       return false;
     }

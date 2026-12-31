@@ -81,7 +81,8 @@ const ROUTES: Record<string, ControlRoute> = {
       atOnce: asked.has('at-once'),
       again: asked.has('again'),
     }),
-  'POST /give-way': (control) => control.updates.giveWay(),
+  'POST /give-way': (control, asked) =>
+    control.updates.giveWay(asked.get('id') ?? ''),
   'POST /connect': (control, asked) =>
     control.joining.connect(
       asked.get('session') ?? '',

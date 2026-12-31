@@ -203,7 +203,7 @@ make_way() {
   until=$(($(date +%s) + 300))
   while [ "$tries" -gt 0 ] && [ "$(date +%s)" -lt "$until" ]; do
     code=0
-    as_user "$target/current/bin/geniro" give-way >/dev/null 2>&1 || code=$?
+    as_user "$target/current/bin/geniro" give-way "$GENIRO_MAKE_WAY" >/dev/null 2>&1 || code=$?
     if [ "$code" = 0 ]; then
       return 0
     fi

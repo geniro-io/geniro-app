@@ -6,13 +6,11 @@ import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { ErrorText } from '../components/error-text';
 import {
   type CliCopy,
-  GATEWAY_SERVER_PREFIX,
   type McpAccount,
   type OffHere,
 } from '../components/mcp-account-views';
 import { McpDialogButton } from '../components/mcp-dialog-button';
 import type { McpRowFocus } from '../components/mcp-section';
-import { namesList } from '../components/mcp-server-labels';
 import type { McpSignInClient } from '../components/use-mcp-sign-in';
 import type { DaemonApis } from '../daemon-api';
 import { type MemberAccount, memberAccountsOf } from './member-accounts';
@@ -23,8 +21,6 @@ import {
   type RegistryServers,
   withNodeSwitches,
 } from './node-mcp-switches';
-import { pickingSeats, withoutPickedLists } from './picked-list';
-import { PickedListNotice } from './picked-list-notice';
 import { type SeatIndex, switchesOn, withSwitch } from './seat-switches';
 import type { MemberMcpSignIn } from './use-member-mcp-sign-in';
 import { useNodeMcps } from './use-node-mcp';
@@ -182,9 +178,9 @@ export function MemberConnections({
         key: index === 0 || name === account.name ? account.key : name,
         name,
         color: account.color,
-        // A refused folder is said above the list, not as a list that failed.
+        // An agent's only account with a refused folder has no list: that is said in its place.
         listing:
-          read.invalidConfigDir === null
+          several || read.invalidConfigDir === null
             ? withNodeSwitches(
                 read.listing,
                 // A name no account lists stands once, on the agent's own.
@@ -235,13 +231,12 @@ export function MemberConnections({
       account.configDir === null
         ? null
         : configDirUnavailableReasonFor(account.agent);
-    const lead = several ? `${account.name}: ` : '';
     return [
-      ...(invalidConfigDir === null
+      ...(several || invalidConfigDir === null
         ? []
         : [
             <ErrorText key={account.key} className="text-xs break-words">
-              {lead + invalidConfigDir}
+              {invalidConfigDir}
             </ErrorText>,
           ]),
       ...(ignored
@@ -249,62 +244,12 @@ export function MemberConnections({
             <p
               key={`${account.key}-ignored`}
               className="m-0 text-xs break-words text-attention">
-              {`${lead}${account.configDir} will be ignored when it runs. ${ignored}`}
+              {`${several ? `${account.name}: ` : ''}${account.configDir} will be ignored when it runs. ${ignored}`}
             </p>,
           ]
         : []),
     ];
   });
-  const picking = pickingSeats(member, picksApplyOn);
-  const seatAccount = (seat: SeatIndex): MemberAccount =>
-    accounts.find(({ seats }) => seats.includes(seat))!;
-  const listedOn = (seat: SeatIndex): string[] =>
-    (mcp.of(seatAccount(seat)).listing?.servers ?? [])
-      .map(({ name }) => name)
-      .filter((name) => !name.startsWith(GATEWAY_SERVER_PREFIX));
-  const pickedNotice = (): React.JSX.Element | null => {
-    if (picking.length === 0) {
-      return null;
-    }
-    const { patch, goesOff, unlisted, refusal } = withoutPickedLists(
-      member,
-      listedOn,
-      picksApplyOn,
-    );
-    const unread = accounts.filter((account) => {
-      const { listing, loading, invalidConfigDir } = mcp.of(account);
-      return (
-        invalidConfigDir !== null ||
-        loading ||
-        listing === undefined ||
-        listing.pending ||
-        listing.unavailableReason !== null
-      );
-    });
-    const asked = unread.filter((account) => mcp.of(account).loading);
-    const nameOf = ({ name }: MemberAccount): string =>
-      several ? name : 'the account';
-    return (
-      <PickedListNotice
-        where={
-          several && picking.length < 1 + (member.pool?.length ?? 0)
-            ? [...new Set(picking.map((seat) => seatAccount(seat).name))]
-            : null
-        }
-        goesOff={goesOff}
-        unlisted={unread.length > 0 ? [] : unlisted}
-        blocked={
-          asked.length > 0
-            ? `Checking ${namesList(asked.map(nameOf))}…`
-            : unread.length > 0
-              ? `Couldn’t read ${namesList(unread.map(nameOf))}`
-              : refusal
-        }
-        onSwitch={() => onPatch(patch)}
-      />
-    );
-  };
-  const notice = pickedNotice();
   return (
     <McpDialogButton
       title="Connections"
@@ -326,10 +271,9 @@ export function MemberConnections({
       hint={nodeMcpHint(own.configDir !== null, several)}
       switches={several ? { of: 'agent', withBackups: whose } : { of: 'agent' }}
       header={
-        notes.length === 0 && notice === null ? undefined : (
+        notes.length === 0 ? undefined : (
           <div className="flex flex-col gap-[6px] px-[10px] pb-[8px] max-sm:px-0">
             {notes}
-            {notice}
           </div>
         )
       }

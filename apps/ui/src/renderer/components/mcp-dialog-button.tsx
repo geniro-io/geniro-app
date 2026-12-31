@@ -258,7 +258,15 @@ export function McpDialogButton({
           focus === null || focus === undefined ? undefined : focusRef
         }
         fullScreen={fillsPhone}
-        className={fillsPhone ? undefined : 'max-w-lg'}>
+        className={
+          fillsPhone
+            ? undefined
+            : cn(
+                'max-w-lg',
+                // Held by its top, so what an account answers grows it downward alone.
+                switches?.of === 'agent' && 'self-start',
+              )
+        }>
         <div
           className={fillsPhone ? 'px-[16px] pt-[12px] pb-[14px]' : 'contents'}>
           {header}

@@ -428,9 +428,8 @@ const memberSettingsShape = {
   /**
    * The ONLY MCP servers of the user's this member's turns load, beside
    * geniro's own — account connectors included, so one added later stays off.
-   * One stored from when it could be chosen applies, on the account that has it,
-   * until the user presses Use switches in the agent's connections window,
-   * which says it as {@link mcpDisabled}. No screen makes a new one.
+   * One stored from when it could be chosen still applies, on the account that
+   * has it. No screen makes a new one.
    */
   mcpAllowed: McpServerNamesSchema.optional().describe(
     'The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server. Applied only by a CLI that can (GET /v1/capabilities mcpAllowLists); on any other the member loads every server',

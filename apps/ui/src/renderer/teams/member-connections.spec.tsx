@@ -418,6 +418,32 @@ describe('MemberConnections', () => {
     expect(page.asked().slice(before)).toEqual([BACKUP]);
   });
 
+  it('says a backup’s refused folder under the rows, where it moves none', async () => {
+    const page = await open(
+      MEMBER,
+      { [OWN]: { github: 'connected' } },
+      null,
+      null,
+      (configDir) =>
+        configDir === BACKUP
+          ? Promise.reject(
+              new Error('daemon GET /mcp failed (400): no such folder'),
+            )
+          : Promise.resolve(),
+    );
+    const notice = await vi.waitFor(() => {
+      const said = document.querySelector('[data-slot="mcp-listing-notice"]');
+      expect(said?.textContent).toContain('Spare');
+      return said!;
+    });
+
+    expect(document.body.textContent).not.toContain('no such folder');
+    expect(
+      page.row('github').compareDocumentPosition(notice) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
   it('keeps every row and notice where it is under a mouse, and draws what came once it leaves', async () => {
     let answer = (): void => undefined;
     const late = new Promise<void>((resolve) => {
@@ -505,57 +531,29 @@ describe('MemberConnections', () => {
     window.location.hash = '';
   });
 
-  it('leaves a list of picked connections in force until its button is pressed, then keeps on just what was on', async () => {
+  it('leaves a list of picked connections in force, and a switch turned on joins it', async () => {
     const member = {
       ...MEMBER,
       mcpAllowed: ['github'],
       pool: [{ ...MEMBER.pool![0]!, mcpAllowed: ['github'] }],
     };
     const page = await open(member, {
-      [OWN]: { github: 'connected', linear: 'connected' },
+      [OWN]: { github: 'connected', linear: 'connected', notes: 'connected' },
       [BACKUP]: { github: 'connected', linear: 'connected' },
     });
-    const use = (): HTMLButtonElement | undefined =>
-      [...document.querySelectorAll('button')].find(
-        ({ textContent }) => textContent === 'Use switches',
-      );
-    await vi.waitFor(() => expect(use()?.disabled).toBe(false));
+    const on = (): (string | null)[] =>
+      ['github', 'linear', 'notes'].map((name) => isOn(page.row(name)));
+    expect(on()).toEqual(['true', 'false', 'false']);
     expect(page.member()).toEqual(member);
-    expect([isOn(page.row('github')), isOn(page.row('linear'))]).toEqual([
-      'true',
-      'false',
-    ]);
 
-    await act(async () => use()!.click());
+    await flip(page.row('linear'));
 
-    expect(use()).toBeUndefined();
-    expect([isOn(page.row('github')), isOn(page.row('linear'))]).toEqual([
-      'true',
-      'false',
-    ]);
-    expect(page.member().mcpAllowed).toBeUndefined();
-    expect(page.member().mcpDisabled).toEqual(['linear']);
-    expect(page.member().pool).toEqual([
-      { ...MEMBER.pool![0]!, mcpDisabled: ['linear'] },
-    ]);
-  });
-
-  it('does not leave a list of picked connections while an account cannot be read', async () => {
-    await open(
-      { ...MEMBER, mcpAllowed: ['github'] },
-      { [OWN]: { github: 'connected', linear: 'connected' } },
-      null,
-      null,
-      (configDir) =>
-        configDir === BACKUP
-          ? Promise.reject(new Error('no answer'))
-          : Promise.resolve(),
-    );
-    const notice = document.querySelector('[data-slot="mcp-picked-list"]')!;
-    await vi.waitFor(() =>
-      expect(notice.textContent).toContain('Couldn’t read Spare'),
-    );
-    expect(notice.querySelector('button')!.disabled).toBe(true);
+    expect(on()).toEqual(['true', 'true', 'false']);
+    expect(page.member()).toEqual({
+      ...member,
+      mcpAllowed: ['github', 'linear'],
+      pool: [{ ...member.pool[0]!, mcpAllowed: ['github', 'linear'] }],
+    });
   });
 
   it('names no account for an agent without backups', async () => {

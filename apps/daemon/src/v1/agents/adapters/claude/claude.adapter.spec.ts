@@ -4017,6 +4017,31 @@ describe('ClaudeAdapter — fast mode', () => {
 });
 
 describe('ClaudeAdapter MCP sources (readMcpServerSources)', () => {
+  it('remembers the connectors an account ever had and the servers of every folder it was used in', async () => {
+    const home = tempDir('claude-mcp-remembered-home-');
+    const folder = tempDir('claude-mcp-remembered-folder-');
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({
+        claudeAiMcpEverConnected: ['claude.ai Gmail'],
+        mcpServers: { linear: { command: 'npx' } },
+        projects: { [folder]: {} },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(folder, '.mcp.json'),
+      JSON.stringify({ mcpServers: { db: { command: 'npx' } } }),
+      'utf8',
+    );
+
+    const remembered = await new ClaudeAdapter({
+      homeDir: home,
+    }).rememberedMcpServers(null);
+
+    expect(remembered.sort()).toEqual(['claude.ai Gmail', 'db', 'linear']);
+  });
+
   it('reads the top-level servers of the home .claude.json as user scope', async () => {
     const home = tempDir('claude-mcp-sources-home-');
     const file = join(home, '.claude.json');

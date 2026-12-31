@@ -34,7 +34,8 @@ export function pickingAccounts(
 /**
  * What a runner has off, said without its list of picked connections: every
  * other connection its account is known to have. Null while the account could
- * not be read, or has more of them than a list of switches holds.
+ * not be read, names nothing that was picked, or has more of them than a list
+ * of switches holds.
  */
 export function offInsteadOfPicked(
   runner: Runner,
@@ -52,6 +53,9 @@ export function offInsteadOfPicked(
     return [...off];
   }
   const picked = new Set(runner.mcpAllowed);
+  if (picked.size > 0 && !names.some((name) => picked.has(name))) {
+    return null;
+  }
   const all = [
     ...new Set([...off, ...names.filter((name) => !picked.has(name))]),
   ];

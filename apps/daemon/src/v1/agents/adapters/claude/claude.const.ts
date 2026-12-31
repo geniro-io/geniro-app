@@ -873,6 +873,9 @@ export const CLAUDE_URL_MATCHED_MCP_TRANSPORTS: ReadonlySet<string> = new Set([
 /** The prefix `claude mcp list` puts before an account connector's name. */
 export const CLAUDE_AI_CONNECTOR_NAME_PREFIX = 'claude.ai ';
 
+/** The home config's list of every account connector that ever connected, by its listed name; one since removed stays on it. */
+export const CLAUDE_AI_EVER_CONNECTED_KEY = 'claudeAiMcpEverConnected';
+
 /**
  * The `.mcp.json` REJECTION list, in settings and in the home config.
  *

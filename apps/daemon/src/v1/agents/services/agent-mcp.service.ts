@@ -651,23 +651,34 @@ export class AgentMcpService {
 
   /**
    * Every connection of one account by name: its own listing, asked and waited
-   * for, and whatever its turns ever reported in any folder. Null when the
-   * agent app would not list them; Geniro's own servers are left out.
+   * for, what the agent app's files remember of it, and whatever its turns
+   * reported in any folder. Null when the agent app would not list them;
+   * Geniro's own servers are left out.
    */
   async everyNameOf(
     agent: AgentKind,
     configDir: string | null,
   ): Promise<string[] | null> {
-    const listing = await this.list(agent, null, { configDir, blocking: true });
+    const profile = configDir === null ? null : resolveValidConfigDir(configDir);
+    const listing = await this.list(agent, null, {
+      configDir: profile,
+      blocking: true,
+    });
     if (listing.unavailableReason !== null || listing.pending) {
       return null;
     }
     const reported = this.harvest
       .readingsOf(agent)
-      .filter((report) => report.configDir === configDir)
+      .filter((report) => report.configDir === profile)
       .flatMap((report) => report.servers);
+    const remembered = await this.adapters
+      .for(agent)
+      .rememberedMcpServers(profile);
     return [
-      ...new Set([...listing.servers, ...reported].map(({ name }) => name)),
+      ...new Set([
+        ...[...listing.servers, ...reported].map(({ name }) => name),
+        ...remembered,
+      ]),
     ].filter(
       (name) =>
         !isHostMcpServerName(name) &&

@@ -1124,6 +1124,15 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * The names of servers this CLI's own files keep for a profile whatever a
+   * listing answers now: one taken signed out or offline lacks the account's
+   * connectors, and one taken in no folder lacks each folder's own servers.
+   */
+  rememberedMcpServers(_configDir: string | null): Promise<string[]> {
+    return Promise.resolve([]);
+  }
+
+  /**
    * The MCP servers this CLI loads in a given folder, with the health it
    * reports for each.
    *

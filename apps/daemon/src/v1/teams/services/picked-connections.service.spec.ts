@@ -2,11 +2,13 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
+import { AgentKind } from '../../runs/runs.types';
 import type { TeamMember } from '../teams.types';
 import { poolMemberNode } from '../utils/agent-pool';
 import { PickedConnectionsService } from './picked-connections.service';
@@ -27,6 +29,7 @@ describe('lists of picked connections an earlier version wrote', () => {
   let store: TeamStoreService;
   let accounts: Record<string, string[] | null>;
   let asked: string[];
+  let signIns: AccountSignIns;
 
   beforeEach(async () => {
     teamsDir = join(await mkdtemp(join(tmpdir(), 'picked-')), 'teams');
@@ -36,6 +39,9 @@ describe('lists of picked connections an earlier version wrote', () => {
     store = new TeamStoreService({ teamsDir });
     accounts = { ...ACCOUNTS };
     asked = [];
+    signIns = new AccountSignIns();
+    signIns.workedOn(AgentKind.Claude, null);
+    signIns.workedOn(AgentKind.Claude, '/work');
   });
 
   const agent = (id: string, source: string): Promise<void> =>
@@ -46,7 +52,7 @@ describe('lists of picked connections an earlier version wrote', () => {
     parse(
       await readFile(join(agentsDir, `${id}.agent.yaml`), 'utf8'),
     ) as Record<string, unknown>;
-  const settle = (): Promise<string[]> =>
+  const service = (): PickedConnectionsService =>
     new PickedConnectionsService(
       store,
       {
@@ -65,7 +71,9 @@ describe('lists of picked connections an earlier version wrote', () => {
           }),
         }),
       } as unknown as AgentAdapterRegistry,
-    ).settle();
+      signIns,
+    );
+  const settle = (): Promise<string[]> => service().settle();
 
   it('keeps what was picked on and the rest off, and leaves later connections to load by themselves', async () => {
     await agent(
@@ -94,6 +102,31 @@ describe('lists of picked connections an earlier version wrote', () => {
     expect(await readFile(join(agentsDir, 'ada.agent.yaml'), 'utf8')).toBe(
       before,
     );
+  });
+
+  it('keeps the list in force while its account names nothing that was picked', async () => {
+    accounts[''] = [];
+    await agent('ada', agentYaml('mcpAllowed: [notes]\n'));
+
+    expect(await settle()).toEqual([]);
+
+    expect((await agentFile('ada')).mcpAllowed).toEqual(['notes']);
+  });
+
+  it('waits for the account to sign in, since signed out it lists less than it has', async () => {
+    signIns.lapsedOn(AgentKind.Claude, null);
+    await agent('ada', agentYaml('mcpAllowed: [notes]\n'));
+    const running = service();
+    running.onApplicationBootstrap();
+    expect(await running.settle()).toEqual([]);
+    expect(asked).toEqual([]);
+
+    signIns.workedOn(AgentKind.Claude, null);
+
+    await vi.waitFor(async () =>
+      expect((await agentFile('ada')).mcpDisabled).toEqual(['figma', 'linear']),
+    );
+    running.onModuleDestroy();
   });
 
   it('turns nothing on for a team or an agent that stood on the list with switches of its own', async () => {

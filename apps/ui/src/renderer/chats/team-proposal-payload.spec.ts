@@ -19,7 +19,6 @@ import {
 } from './__fixtures__/member-team-proposals';
 import {
   diffRows,
-  isRunProposal,
   type ParsedLibraryProposal,
   proposalScanText,
   readProposalOutcome,
@@ -33,7 +32,7 @@ function parsed(input: unknown): ParsedLibraryProposal {
   expect(proposal).not.toBeNull();
   if (
     proposal === null ||
-    isRunProposal(proposal) ||
+    (proposal.mode !== 'create' && proposal.mode !== 'replace') ||
     proposal.mode === 'calls-pause'
   ) {
     throw new Error('expected a library proposal');
@@ -941,7 +940,9 @@ describe('run_team cards', () => {
     if (proposal === null || proposal.mode !== 'run-start') {
       throw new Error('expected a start card');
     }
-    expect(isRunProposal(proposal)).toBe(true);
+    expect(proposal.mode !== 'create' && proposal.mode !== 'replace').toBe(
+      true,
+    );
     expect(proposal.plan).toHaveLength(3);
     expect(proposal.lead.memberId).toBe('agent');
     expect(proposal.lead.model).toBeNull();

@@ -18,11 +18,12 @@ import {
   REPLACE_WITH_OVERLAY_PROPOSAL,
   RUN_CHANGE_PROPOSAL,
   RUN_START_PROPOSAL,
+  runStartOf,
   STAGES_PROPOSAL,
 } from './__fixtures__/member-team-proposals';
 import { ApprovalCard } from './approval-card';
+import { ExpiryCauseContext } from './expired-note';
 import { PROPOSE_TEAM, RUN_TEAM } from './geniro-tool';
-import { QueuedMessagesContext } from './queued-messages-context';
 
 /**
  * Drawn through `ApprovalCard`, the router every `approval_request` row goes
@@ -138,21 +139,25 @@ export const Unparseable: Story = {
   args: { input: { mode: 'replace', slug: 'review-pair', team: 'oops' } },
 };
 
-/** A run_team start card: this chat becomes the team, its own agent the lead. */
+/** The user asked for two agents in a chat that asks first. */
 export const PendingRunStart: Story = {
   args: { toolName: RUN_TEAM, input: RUN_START_PROPOSAL },
 };
 
-/** Start waits while this chat's composer queue holds messages. */
-export const PendingRunStartQueued: Story = {
-  args: { toolName: RUN_TEAM, input: RUN_START_PROPOSAL },
-  decorators: [
-    (story) => (
-      <QueuedMessagesContext.Provider value={2}>
-        {story()}
-      </QueuedMessagesContext.Provider>
-    ),
-  ],
+/** The chat's own suggestion: why, and Not now in place of Decline. */
+export const PendingRunStartSuggested: Story = {
+  args: {
+    toolName: RUN_TEAM,
+    input: runStartOf({ asked: false, count: 2 }),
+  },
+};
+
+/** Twelve agents with long names, one on another account, out of plan mode. */
+export const PendingRunStartMany: Story = {
+  args: {
+    toolName: RUN_TEAM,
+    input: runStartOf({ asked: true, count: 12, leavesPlan: true }),
+  },
 };
 
 /** A run_team change card: one agent joins, one leaves, one changes. */
@@ -167,6 +172,20 @@ export const RunStarted: Story = {
     verdict: true,
     outcome: { kind: 'started' },
   },
+};
+
+/** A suggestion the user typed on past. */
+export const RunStartPassedBy: Story = {
+  args: {
+    toolName: RUN_TEAM,
+    input: runStartOf({ asked: false, count: 2 }),
+    expired: true,
+  },
+  decorators: [
+    (story) => (
+      <ExpiryCauseContext value="moved-on">{story()}</ExpiryCauseContext>
+    ),
+  ],
 };
 
 export const RunNotStarted: Story = {

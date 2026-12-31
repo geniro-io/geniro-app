@@ -5,10 +5,11 @@ import { cn } from '../components/ui/utils';
 /**
  * Why a card can no longer be answered: its turn ended, the agent stopped
  * waiting while the turn went on (an `unanswerable` row's `cause: 'withdrawn'`),
- * or the daemon answered a verdict that it holds no such request (`closed`,
- * whose reason it does not give).
+ * the daemon answered a verdict that it holds no such request (`closed`,
+ * whose reason it does not give), or the user typed on past a suggestion
+ * (`moved-on`).
  */
-export type ExpiryCause = 'turn-ended' | 'withdrawn' | 'closed';
+export type ExpiryCause = 'turn-ended' | 'withdrawn' | 'closed' | 'moved-on';
 
 /** The cause of the card drawn inside; a card drawn outside the transcript reads `turn-ended`. */
 export const ExpiryCauseContext =
@@ -18,6 +19,7 @@ const EXPIRED_WORDS: Readonly<Record<ExpiryCause, string>> = {
   'turn-ended': '⏱ expired — the turn ended before an answer',
   withdrawn: '⏱ expired — the agent stopped waiting for an answer',
   closed: '⏱ expired — it is no longer waiting for an answer',
+  'moved-on': '⏱ expired — you went on without it',
 };
 
 export function expiredText(cause: ExpiryCause): string {

@@ -1153,9 +1153,8 @@ export function unanswerableRequestIds(
 }
 
 function expiryCauseOf(payload: unknown): ExpiryCause {
-  return payloadString(payload, 'cause') === 'withdrawn'
-    ? 'withdrawn'
-    : 'turn-ended';
+  const cause = payloadString(payload, 'cause');
+  return cause === 'withdrawn' || cause === 'moved-on' ? cause : 'turn-ended';
 }
 
 /**

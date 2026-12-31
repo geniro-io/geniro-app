@@ -13,7 +13,6 @@ import {
   textChangeExcerpt,
 } from './team-proposal-changes';
 import {
-  isRunProposal,
   type ParsedLibraryProposal,
   type ParsedRunChange,
   proposalScanText,
@@ -24,7 +23,7 @@ function library(input: unknown): ParsedLibraryProposal {
   const proposal = readTeamProposal(input);
   if (
     proposal === null ||
-    isRunProposal(proposal) ||
+    (proposal.mode !== 'create' && proposal.mode !== 'replace') ||
     proposal.mode === 'calls-pause'
   ) {
     throw new Error('expected a library proposal');
@@ -36,7 +35,7 @@ function runChange(input: unknown): ParsedRunChange {
   const proposal = readTeamProposal(input);
   if (
     proposal === null ||
-    !isRunProposal(proposal) ||
+    !(proposal.mode !== 'create' && proposal.mode !== 'replace') ||
     proposal.mode !== 'run-change'
   ) {
     throw new Error('expected a run change');

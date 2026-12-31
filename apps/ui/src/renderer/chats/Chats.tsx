@@ -676,7 +676,6 @@ export function Chats({
           namesAround={namesAround}
           runCommitMembers={runCommitMembers}
           jumpMark={mark}
-          queuedMessages={openQueued}
           signIn={resolveSignIn}
           retry={retryOffer}
           folderTrust={activeRun?.archivedAt ? null : folderTrust}

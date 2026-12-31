@@ -1,4 +1,4 @@
-import { MessageSquare, UsersRound as TeamIcon } from 'lucide-react';
+import { UsersRound as TeamIcon } from 'lucide-react';
 import { useContext, useId, useMemo, useRef, useState } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
@@ -22,11 +22,11 @@ import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
-import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
+import { AgentStartCard } from './agent-start-card';
+import { ExpiredFoot } from './answer-refusal';
 import { CallsPauseCard } from './calls-pause-card';
 import { UnifiedDiff, unifiedDiffCounts } from './diff-view';
 import { MarkdownContent } from './markdown-content';
-import { QueuedMessagesContext } from './queued-messages-context';
 import {
   type CardFold,
   cardFoldKey,
@@ -65,10 +65,9 @@ import {
   phraseRunChanges,
 } from './team-proposal-changes';
 import {
-  isRunProposal,
   type NotSavedCause,
   type ParsedLibraryProposal,
-  type ParsedRunProposal,
+  type ParsedRunChange,
   type ParsedTeamProposal,
   type ProposalOutcome,
   type ProposalOverlay,
@@ -78,12 +77,13 @@ import {
   type RunChange,
   TEAM_CARD_ONLY_HERE,
 } from './team-proposal-payload';
-import { HazardAck, HazardWarning, useHazardGate } from './text-hazard-gate';
+import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import { useThreadFlag } from './thread-ui-memory';
 import { useOneShotVerdict } from './use-one-shot-verdict';
 import { useProposedPictures } from './use-proposed-pictures';
 import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
-import { useVerdictNote, VerdictNoteField } from './verdict-note';
+import { VerdictForm } from './verdict-form';
+import { useVerdictNote } from './verdict-note';
 
 /** Why an approval wrote nothing, in the user's terms. */
 function notSavedText(
@@ -314,8 +314,8 @@ interface TeamProposalCardProps {
 }
 
 /**
- * A team an agent proposes: propose_team's card for the library, or the
- * run_team card that starts a team in this chat or changes a running one.
+ * What an agent proposes on propose_team or run_team: a team for the library,
+ * agents for this chat to start, or a change to those it runs.
  * Approve writes it (the daemon does, never the agent); Decline writes
  * nothing; a note typed beside either reaches the agent with the verdict.
  */
@@ -326,8 +326,11 @@ export function TeamProposalCard({
   if (proposal.mode === 'calls-pause') {
     return <CallsPauseCard calls={proposal.calls} {...rest} />;
   }
-  return isRunProposal(proposal) ? (
-    <RunTeamCard proposal={proposal} {...rest} />
+  if (proposal.mode === 'run-start') {
+    return <AgentStartCard proposal={proposal} {...rest} />;
+  }
+  return proposal.mode === 'run-change' ? (
+    <RunChangeCard proposal={proposal} {...rest} />
   ) : (
     <LibraryTeamCard proposal={proposal} {...rest} />
   );
@@ -860,84 +863,11 @@ function ProposalWords({
   );
 }
 
-type VerdictNote = ReturnType<typeof useVerdictNote>;
-type HazardGate = ReturnType<typeof useHazardGate>;
-
-/**
- * The note box and the two verdict buttons every team card ends with. Approve
- * is held by an unacknowledged hazard, a note too long to send, or
- * `approveHeld`; `approveHint` says why, in one line under the buttons.
- */
-function VerdictForm({
-  note,
-  gate,
-  approveLabel,
-  above = null,
-  approveHeld = false,
-  approveHint = null,
-  approveBusy = false,
-  declineHeld = false,
-}: {
-  note: VerdictNote;
-  gate: HazardGate;
-  approveLabel: string;
-  above?: React.ReactNode;
-  approveHeld?: boolean;
-  approveHint?: string | null;
-  /** What an approval needs is still being prepared or sent. */
-  approveBusy?: boolean;
-  declineHeld?: boolean;
-}): React.JSX.Element {
-  return (
-    <div className="flex flex-col gap-2">
-      <AnswerRefusalNote />
-      {above}
-      <VerdictNoteField
-        text={note.text}
-        tooLong={note.tooLong}
-        kept={note.kept}
-        placeholder="Optional — what to change, or why not"
-      />
-      {gate.hazards.gates ? (
-        <HazardAck
-          id={gate.ackId}
-          checked={gate.acknowledged}
-          onCheckedChange={gate.setAcknowledged}
-        />
-      ) : null}
-      <TranscriptCardFooter className="px-0 pb-0">
-        <Button
-          type="button"
-          className={PHONE_BUTTON_CLASS}
-          onClick={() => note.send(true)}
-          busy={approveBusy}
-          disabled={note.tooLong || gate.blocksApprove || approveHeld}>
-          {approveLabel}
-        </Button>
-        <Button
-          type="button"
-          variant="destructive"
-          className={cn('ml-auto', PHONE_BUTTON_CLASS, 'max-sm:flex-none')}
-          onClick={() => note.send(false)}
-          disabled={note.tooLong || declineHeld}>
-          Decline
-        </Button>
-        {approveHint === null ? null : (
-          <p className="m-0 w-full text-xs text-muted-foreground">
-            {approveHint}
-          </p>
-        )}
-      </TranscriptCardFooter>
-    </div>
-  );
-}
-
-/** One agent of a run card: the chat's own lead, a member the run joins, or one a change touches. */
+/** One agent a change touches. */
 function RunMemberRow({
   member,
   face,
   label,
-  avatar,
   task = null,
   change,
   note = null,
@@ -952,8 +882,6 @@ function RunMemberRow({
     };
   face: TeamMember | undefined;
   label: string;
-  /** In place of the member's face: this chat's own glyph. */
-  avatar?: React.ReactNode;
   task?: string | null;
   change?: PhrasedChange;
   /** A line in place of the change's fields ("finishes its current call, then leaves"). */
@@ -971,14 +899,11 @@ function RunMemberRow({
       data-agent={member.memberId}
       className={cn(flash && 'cc-flash')}
       gone={change?.kind === 'removed'}
-      avatar={
-        avatar ??
-        memberFace({
-          id: member.memberId,
-          name: face?.name ?? label,
-          ...(face?.avatar === undefined ? {} : { avatar: face.avatar }),
-        })
-      }
+      avatar={memberFace({
+        id: member.memberId,
+        name: face?.name ?? label,
+        ...(face?.avatar === undefined ? {} : { avatar: face.avatar }),
+      })}
       name={label}
       {...(change === undefined
         ? {}
@@ -1029,17 +954,11 @@ const RUN_ROW_ORDER: Record<RunChange['op'], number> = {
   remove: 2,
 };
 
-/** What a settled run card says of its approval, in the user's terms, and why it failed when it did. */
+/** What a settled change says of its approval, in the user's terms, and why it failed when it did. */
 function runOutcomeLine(outcome: ProposalOutcome | null): {
   text: string | null;
   failure: string | null;
 } {
-  if (outcome?.kind === 'started') {
-    return { text: 'Team started', failure: null };
-  }
-  if (outcome?.kind === 'not-started') {
-    return { text: 'Not started', failure: outcome.causes.join('; ') };
-  }
   if (outcome?.kind === 'changed') {
     return { text: 'Applied', failure: null };
   }
@@ -1049,13 +968,13 @@ function runOutcomeLine(outcome: ProposalOutcome | null): {
   return { text: null, failure: null };
 }
 
-/**
- * A run_team card. Start makes this chat the team, its own agent the lead, and
- * the members below join it; Apply changes the running team for this run only.
- * Start waits while this chat's composer queue holds messages, which the daemon
- * cannot see.
- */
-function RunTeamCard({
+/** Whether the change is to the agents of an ordinary chat rather than of a saved team's run. */
+function leadsChat(teamId: string): boolean {
+  return /^(?:chat|agent):/.test(teamId);
+}
+
+/** A run_team change card: Apply changes who works in this chat, for this run only. */
+function RunChangeCard({
   proposal,
   verdict,
   note = null,
@@ -1067,9 +986,8 @@ function RunTeamCard({
   requester = null,
   verdictTime = null,
 }: Omit<TeamProposalCardProps, 'proposal'> & {
-  proposal: ParsedRunProposal;
+  proposal: ParsedRunChange;
 }): React.JSX.Element {
-  const queued = useContext(QueuedMessagesContext);
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const verdictNote = useVerdictNote(respond, memoryKey);
   const titleId = useId();
@@ -1077,25 +995,17 @@ function RunTeamCard({
   const rows = useOpenRows(memoryKey);
   const scanText = useMemo(() => proposalScanText(proposal), [proposal]);
   const gate = useHazardGate(scanText);
-  const changes = useMemo(
-    () =>
-      proposal.mode === 'run-change' ? phraseRunChanges(proposal) : NO_CHANGES,
-    [proposal],
-  );
+  const changes = useMemo(() => phraseRunChanges(proposal), [proposal]);
   const noUnfold = useLatestCallback(() => undefined, []);
   const { jump, flashKey } = useJumpToChange(rootRef, noUnfold);
   const faces = new Map(
     proposal.team.members.map((member) => [member.id, member]),
   );
-  const queueHold = proposal.mode === 'run-start' && queued > 0;
   const outcomeLine = runOutcomeLine(outcome);
   const verb = verdict ? 'You approved' : 'You declined';
   const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
   const phone = useNarrowViewport();
-  const what =
-    proposal.mode === 'run-start'
-      ? `a team of ${plural(proposal.members.length, 'agent', 'agents')}`
-      : changes.list.map((change) => chipText(change)).join(', ');
+  const what = changes.list.map((change) => chipText(change)).join(', ');
   const rowOf = (
     key: string,
     props: Omit<
@@ -1134,17 +1044,14 @@ function RunTeamCard({
         icon={<TeamIcon aria-hidden="true" />}
         title={
           <span id={titleId}>
-            {`${requester ?? 'Agent'} ${proposal.mode === 'run-start' ? 'proposes running a team here' : 'proposes changing the running team'}`}
+            {`${requester ?? 'Agent'} proposes changing ${leadsChat(proposal.slug) ? 'this chat’s agents' : 'the running team'}`}
           </span>
         }
         wraps
         meta={
           phone ? null : (
             <span data-slot="team-proposal-count">
-              {proposal.mode === 'run-start'
-                ? plural(proposal.members.length, 'agent', 'agents') +
-                  ' beside this chat'
-                : plural(proposal.changes.length, 'change', 'changes')}
+              {plural(proposal.changes.length, 'change', 'changes')}
             </span>
           )
         }
@@ -1155,148 +1062,83 @@ function RunTeamCard({
           className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]">
           <ProposalWords proposal={proposal} />
           <HazardWarning hazards={gate.hazards} subject="this proposal" />
-          {proposal.mode === 'run-start' ? (
-            <>
-              <section
-                data-slot="run-team-plan"
-                className="flex min-w-0 flex-col gap-[6px]">
-                <SectionHead
-                  title="Plan"
-                  detail={plural(proposal.plan.length, 'step', 'steps')}
-                  jumpKey="team:plan"
-                  flash={false}
-                />
-                <ol className="m-0 flex list-none flex-col gap-[4px] p-0">
-                  {proposal.plan.map((line, index) => (
-                    <li key={index} className="flex min-w-0 gap-[8px]">
-                      <span className="mt-[1px] flex size-[18px] shrink-0 items-center justify-center rounded-pill bg-secondary text-[10.5px] tabular-nums">
-                        {index + 1}
-                      </span>
-                      <span className="min-w-0 break-words">{line}</span>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-              <section
-                data-slot="run-team-roster"
-                className="flex min-w-0 flex-col gap-[6px]">
-                <SectionHead
-                  title="Agents"
-                  count={proposal.members.length}
-                  jumpKey="team:agents"
-                  flash={false}
-                />
-                <SettingsList
-                  aria-label="Agents in this chat team"
-                  className="overflow-hidden rounded-lg bg-background">
-                  {rowOf('lead', {
-                    member: proposal.lead,
-                    face: faces.get(proposal.lead.memberId),
-                    label: 'This chat',
-                    avatar: (
-                      <span
-                        aria-hidden="true"
-                        className="flex size-[24px] items-center justify-center rounded-full bg-accent text-muted-foreground">
-                        <MessageSquare className="size-[12px]" />
-                      </span>
-                    ),
-                  })}
-                  {proposal.members.map(({ member, task }) =>
-                    rowOf(`member:${member.memberId}`, {
-                      member,
-                      face: faces.get(member.memberId),
-                      label: member.name,
-                      task,
-                    }),
-                  )}
-                </SettingsList>
-              </section>
-            </>
-          ) : (
-            <>
-              <TeamChangeChips changes={changes.list} onJump={jump} />
-              <section
-                data-slot="run-team-changes"
-                className="flex min-w-0 flex-col gap-[6px]">
-                <SectionHead
-                  title="Agents"
-                  count={
-                    proposal.changes.filter((change) => change.op !== 'remove')
-                      .length
+          <TeamChangeChips changes={changes.list} onJump={jump} />
+          <section
+            data-slot="run-team-changes"
+            className="flex min-w-0 flex-col gap-[6px]">
+            <SectionHead
+              title="Agents"
+              count={
+                proposal.changes.filter((change) => change.op !== 'remove')
+                  .length
+              }
+              jumpKey="team:agents"
+              flash={false}
+            />
+            <SettingsList
+              aria-label="Agents this change touches"
+              className="overflow-hidden rounded-lg bg-background">
+              {[...proposal.changes]
+                .sort((a, b) => RUN_ROW_ORDER[a.op] - RUN_ROW_ORDER[b.op])
+                .map((change) => {
+                  switch (change.op) {
+                    case 'add':
+                      return rowOf(`member:${change.member.memberId}`, {
+                        member: change.member,
+                        face: faces.get(change.member.memberId),
+                        label: change.member.name,
+                        task: change.task,
+                        change: changes.byKey.get(
+                          `member:${change.member.memberId}`,
+                        ),
+                      });
+                    case 'remove': {
+                      const face = faces.get(change.memberId);
+                      return rowOf(`member:${change.memberId}`, {
+                        member: {
+                          memberId: change.memberId,
+                          ...(face === undefined
+                            ? {}
+                            : {
+                                agent: face.agent,
+                                model: face.model ?? null,
+                                approval: face.approval,
+                              }),
+                          role: face?.role ?? null,
+                        },
+                        face,
+                        label: change.name,
+                        change: changes.byKey.get(`member:${change.memberId}`),
+                        note: 'Finishes its current call, then leaves',
+                      });
+                    }
+                    case 'update': {
+                      const face = faces.get(change.memberId);
+                      return rowOf(`member:${change.memberId}`, {
+                        member: {
+                          memberId: change.memberId,
+                          ...(face === undefined
+                            ? {}
+                            : {
+                                agent: face.agent,
+                                model: face.model ?? null,
+                                ...(change.profile === undefined
+                                  ? {}
+                                  : { profile: change.profile }),
+                                approval: face.approval,
+                              }),
+                          role: face?.role ?? null,
+                        },
+                        face,
+                        label: change.name,
+                        task: change.task,
+                        change: changes.byKey.get(`member:${change.memberId}`),
+                      });
+                    }
                   }
-                  jumpKey="team:agents"
-                  flash={false}
-                />
-                <SettingsList
-                  aria-label="Agents this change touches"
-                  className="overflow-hidden rounded-lg bg-background">
-                  {[...proposal.changes]
-                    .sort((a, b) => RUN_ROW_ORDER[a.op] - RUN_ROW_ORDER[b.op])
-                    .map((change) => {
-                      switch (change.op) {
-                        case 'add':
-                          return rowOf(`member:${change.member.memberId}`, {
-                            member: change.member,
-                            face: faces.get(change.member.memberId),
-                            label: change.member.name,
-                            task: change.task,
-                            change: changes.byKey.get(
-                              `member:${change.member.memberId}`,
-                            ),
-                          });
-                        case 'remove': {
-                          const face = faces.get(change.memberId);
-                          return rowOf(`member:${change.memberId}`, {
-                            member: {
-                              memberId: change.memberId,
-                              ...(face === undefined
-                                ? {}
-                                : {
-                                    agent: face.agent,
-                                    model: face.model ?? null,
-                                    approval: face.approval,
-                                  }),
-                              role: face?.role ?? null,
-                            },
-                            face,
-                            label: change.name,
-                            change: changes.byKey.get(
-                              `member:${change.memberId}`,
-                            ),
-                            note: 'Finishes its current call, then leaves',
-                          });
-                        }
-                        case 'update': {
-                          const face = faces.get(change.memberId);
-                          return rowOf(`member:${change.memberId}`, {
-                            member: {
-                              memberId: change.memberId,
-                              ...(face === undefined
-                                ? {}
-                                : {
-                                    agent: face.agent,
-                                    model: face.model ?? null,
-                                    ...(change.profile === undefined
-                                      ? {}
-                                      : { profile: change.profile }),
-                                    approval: face.approval,
-                                  }),
-                              role: face?.role ?? null,
-                            },
-                            face,
-                            label: change.name,
-                            task: change.task,
-                            change: changes.byKey.get(
-                              `member:${change.memberId}`,
-                            ),
-                          });
-                        }
-                      }
-                    })}
-                </SettingsList>
-              </section>
-            </>
-          )}
+                })}
+            </SettingsList>
+          </section>
           {expired && verdict === null ? (
             <ExpiredFoot
               className="px-0 pb-0"
@@ -1310,15 +1152,7 @@ function RunTeamCard({
           ) : sending ? (
             <p className="m-0 text-xs text-muted-foreground">Sending…</p>
           ) : verdict === null ? (
-            <VerdictForm
-              note={verdictNote}
-              gate={gate}
-              approveLabel={proposal.mode === 'run-start' ? 'Start' : 'Apply'}
-              approveHeld={queueHold}
-              approveHint={
-                queueHold ? 'Send or clear the queued messages first' : null
-              }
-            />
+            <VerdictForm note={verdictNote} gate={gate} approveLabel="Apply" />
           ) : (
             <CardVerdict
               outcome={verdict && outcomeLine.failure === null}

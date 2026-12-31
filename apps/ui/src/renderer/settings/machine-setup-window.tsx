@@ -215,7 +215,9 @@ export function SetupWindow({
   const paneHasMain =
     chosen !== undefined &&
     !isIn(chosen) &&
-    (mainPressOf(chosen) !== null || hasFailed(chosen));
+    (mainPressOf(chosen) !== null ||
+      hasFailed(chosen) ||
+      chosen.signIn.standing === 'unopened');
   const start =
     ready && onStartChat !== null && chatWith !== null ? (
       <Button

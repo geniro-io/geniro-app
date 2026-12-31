@@ -66,8 +66,6 @@ function changesSince(
     id: _id,
     projectId: _projectId,
     status: _status,
-    source: _source,
-    sourceRef: _sourceRef,
     ...fields
   }: CreateTaskDto): Record<string, unknown> => ({
     ...fields,

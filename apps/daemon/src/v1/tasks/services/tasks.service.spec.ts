@@ -155,16 +155,11 @@ describe('TasksService (in-memory sqlite)', () => {
         CreateTaskDto.schema.parse({ projectId, title: 'Once', id, ...body }),
       );
 
-    it('answers with the card the first press made, one after another or together', async () => {
-      const first = await press({});
-      const again = await press({});
+    it('answers with the card the first press made, while it is still being made or after', async () => {
       const together = await Promise.all([press({}), press({})]);
+      const again = await press({});
 
-      expect([again, ...together].map((card) => card.id)).toEqual([
-        first.id,
-        first.id,
-        first.id,
-      ]);
+      expect([...together, again].map((card) => card.id)).toEqual([id, id, id]);
       expect(await service.listForProject(projectId)).toHaveLength(1);
       expect(changes).toHaveLength(1);
     });

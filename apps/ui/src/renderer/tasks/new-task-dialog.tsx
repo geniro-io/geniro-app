@@ -157,7 +157,7 @@ function createFailureOf(err: unknown, noun: 'task' | 'initiative'): string {
         : null;
   return why === null
     ? describeDaemonError(err)
-    : `${why}, so the ${noun} may have been created. Press the button again; it won't be created twice.`;
+    : `${why}, so the ${noun} may have been created. Press again; it won't be created twice.`;
 }
 
 /**

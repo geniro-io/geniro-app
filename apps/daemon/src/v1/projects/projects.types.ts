@@ -549,6 +549,8 @@ export interface ProjectQueueRaw {
   intakeStatus: TaskStatus;
   cap: number;
   running: number;
+  /** Cards counted in `running` whose chat on a server is not made yet. */
+  startingTaskIds: string[];
   statusCounts: Record<TaskStatus, number>;
   breakerOpen: boolean;
   failureStreak: number;
@@ -645,7 +647,9 @@ export const ProjectQueueSchema = z.object({
   running: z
     .number()
     .int()
-    .describe('How many of this project’s tasks hold a run that is still live'),
+    .describe(
+      'How many of this project’s slots are taken: the cards with a live run, and those whose chat on a server is being made',
+    ),
   waiting: z
     .number()
     .int()
@@ -672,7 +676,7 @@ export const ProjectQueueSchema = z.object({
   active: z
     .array(ActiveTaskSchema)
     .describe(
-      'The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length',
+      'The cards that take one of the autopilot’s slots, in no particular order. `running` counts them, and the cards still on their way to a server',
     ),
   working: z
     .array(ActiveTaskSchema)

@@ -1789,6 +1789,52 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       },
     );
 
+    /** The server's next start stays under way, as while it clones, until let go. */
+    const holdServerStart = (): (() => void) => {
+      const create = startAgentRun.getMockImplementation()!;
+      const clone = Promise.withResolvers<undefined>();
+      startAgentRun.mockImplementationOnce(async (agentId, input) => {
+        await clone.promise;
+        return create(agentId, input);
+      });
+      return () => clone.resolve(undefined);
+    };
+
+    it('starts the next card while the server still clones for the first', async () => {
+      const letGo = holdServerStart();
+      const first = service.start(task.id, start({ branch: undefined }));
+      await vi.waitFor(() => expect(startAgentRun).toHaveBeenCalledOnce());
+      const second = await seed({ title: 'second' });
+
+      await service.start(second.id, start());
+
+      expect(createChat).toHaveBeenCalledOnce();
+      letGo();
+      await first;
+    });
+
+    it('counts a card against the autopilot cap from the moment it was picked', async () => {
+      await arm({ cap: 1 });
+      const letGo = holdServerStart();
+      const first = service.start(task.id, {
+        ...start({ branch: undefined }),
+        startedBy: 'autopilot',
+      });
+      await vi.waitFor(() => expect(startAgentRun).toHaveBeenCalledOnce());
+      const second = await seed({ title: 'second' });
+      const next = (): Promise<unknown> =>
+        service.start(second.id, { ...start(), startedBy: 'autopilot' });
+      const atCap = {
+        message: expect.stringContaining('is already running 1 of 1'),
+      };
+
+      await expect(next()).rejects.toMatchObject(atCap);
+      letGo();
+      await first;
+      await expect(next()).rejects.toMatchObject(atCap);
+      expect(createChat).not.toHaveBeenCalled();
+    });
+
     it('goes through while the start still waits for the server, and is told to it after', async () => {
       const create = startAgentRun.getMockImplementation()!;
       startAgentRun.mockImplementationOnce(async (agentId, input) => {

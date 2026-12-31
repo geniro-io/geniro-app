@@ -109,6 +109,8 @@ type PlacedTaskRun = StartTaskRun & {
   location?: string;
   /** There, a copy cut for the card alone; else the folder as it stands. */
   freshCopy?: boolean;
+  /** Let the project's next start go while this one waits for its code to get there. */
+  leaveLine?: () => void;
 };
 
 function placeOf({ inCheckout, elsewhere }: PlacedTaskRun): TaskRunPlace {
@@ -248,8 +250,8 @@ export class TaskRunsService implements OnModuleInit {
     }
     try {
       const projectId = await this.projectIdOf(taskId);
-      const wire = await this.queued(projectId, () =>
-        this.startClaimed(taskId, input),
+      const wire = await this.queued(projectId, (leave) =>
+        this.startClaimed(taskId, input, leave),
       );
       // A start that WORKED is the answer to a Stop, so the card is the
       // autopilot's again from here — see `Task.stoppedAt`. Only after the run
@@ -310,17 +312,29 @@ export class TaskRunsService implements OnModuleInit {
    * The chain is kept on failures too — a start that threw still finished, and
    * dropping the tail there would let the next caller run beside one still in
    * flight. The entry is deleted only when this call is still the tail, so a
-   * later start that has already chained onto it is never orphaned.
+   * later start that has already chained onto it is never orphaned. A start
+   * that waits for a machine `leave`s the line once its card holds a slot.
    */
-  private async queued<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+  private async queued<T>(
+    projectId: string,
+    fn: (leave: () => void) => Promise<T>,
+  ): Promise<T> {
     const prior = this.perProject.get(projectId) ?? Promise.resolve();
-    const mine = prior.then(fn, fn);
+    let leave!: () => void;
+    const left = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    const run = () => fn(leave);
+    const mine = prior.then(run, run);
     this.perProject.set(
       projectId,
-      mine.then(
-        () => undefined,
-        () => undefined,
-      ),
+      Promise.race([
+        left,
+        mine.then(
+          () => undefined,
+          () => undefined,
+        ),
+      ]),
     );
     try {
       return await mine;
@@ -344,6 +358,7 @@ export class TaskRunsService implements OnModuleInit {
   private async startClaimed(
     taskId: string,
     input: StartTaskRun,
+    leaveLine: () => void,
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
@@ -418,6 +433,7 @@ export class TaskRunsService implements OnModuleInit {
           elsewhere: true,
           location,
           freshCopy: ownCopy,
+          leaveLine,
         },
         found,
         em,
@@ -575,6 +591,10 @@ export class TaskRunsService implements OnModuleInit {
     // failure after creation leaves a run whose `taskId` points at a card that
     // no longer names it, working directory already pruned by the caller.
     let runId: string | null = null;
+    const releaseSlot =
+      placed.elsewhere === true
+        ? this.queue.holdSlot(project.id, taskId)
+        : () => undefined;
     try {
       const brief = this.brief(task, input);
       const start = (card: Task): Promise<{ id: string }> =>
@@ -597,7 +617,7 @@ export class TaskRunsService implements OnModuleInit {
         });
       const run =
         placed.elsewhere === true
-          ? await this.startElsewhere(taskId, start)
+          ? await this.startElsewhere(task, placed, start)
           : await this.tasks.withCurrentCard(taskId, start);
       runId = run.id;
       const wire = await this.recordRun(taskId, run.id, placed);
@@ -615,6 +635,8 @@ export class TaskRunsService implements OnModuleInit {
     } catch (error) {
       await this.abandon(task, input, runId, target.kind, found);
       throw error;
+    } finally {
+      releaseSlot();
     }
   }
 
@@ -993,15 +1015,20 @@ export class TaskRunsService implements OnModuleInit {
 
   /**
    * A start on another machine waits for its clone, so it never holds the
-   * project's line: an Unlink that came meanwhile is told to it afterwards.
+   * project's line: its card holds a slot instead, and an Unlink that came
+   * meanwhile is told to it afterwards.
    */
   private async startElsewhere(
-    taskId: string,
+    task: Task,
+    { leaveLine }: PlacedTaskRun,
     start: (card: Task) => Promise<{ id: string }>,
   ): Promise<{ id: string }> {
-    const run = await start(
-      await this.tasks.withCurrentCard(taskId, async (card) => card),
+    const card = await this.tasks.withCurrentCard(
+      task.id,
+      async (current) => current,
     );
+    leaveLine?.();
+    const run = await start(card);
     this.tasks.tellUnlinksThere();
     return run;
   }

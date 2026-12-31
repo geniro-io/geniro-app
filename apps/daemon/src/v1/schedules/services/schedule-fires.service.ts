@@ -181,7 +181,7 @@ export class ScheduleFiresService {
     fireId: string,
     input: StartScheduleFireInput,
   ): Promise<ScheduleFireWire> {
-    return this.serialized(async () => {
+    return this.serialized(async (leaveLine) => {
       const fire = await this.fireDao.read(fireId);
       if (fire === null) {
         throw new NotFoundException(
@@ -190,7 +190,7 @@ export class ScheduleFiresService {
         );
       }
       return this.runs.whileStarting(fire.scheduleId, () =>
-        this.startNow(fire, input),
+        this.startNow(fire, input, leaveLine),
       );
     });
   }
@@ -360,6 +360,9 @@ export class ScheduleFiresService {
     const dropped: { fire: ScheduleFire; why: Error }[] = [];
     const stalledWhy = new Error('Geniro stopped while it was starting');
     for (const fire of stalled) {
+      if (this.runs.isStarting(fire.scheduleId)) {
+        continue;
+      }
       fire.state = 'failed';
       fire.reason = stalledWhy.message;
       dropped.push({ fire, why: stalledWhy });
@@ -417,6 +420,7 @@ export class ScheduleFiresService {
   private async startNow(
     fire: ScheduleFire,
     input: StartScheduleFireInput,
+    leaveLine: () => void,
   ): Promise<ScheduleFireWire> {
     const fireId = fire.id;
     if (
@@ -444,6 +448,10 @@ export class ScheduleFiresService {
     }
     if (!stillApproved(fire, schedule)) {
       throw await this.refuseLapsed(fire);
+    }
+    // A server start waits for its code to get there: other schedules go on.
+    if (input.elsewhere) {
+      leaveLine();
     }
     const at = scheduleTimeLabel(fire.dueAt, input.twelveHourClock ?? false);
     const place =
@@ -636,9 +644,14 @@ export class ScheduleFiresService {
     };
   }
 
-  private serialized<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => undefined);
+  private serialized<T>(work: (leave: () => void) => Promise<T>): Promise<T> {
+    let leave!: () => void;
+    const left = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    const run = () => work(leave);
+    const next = this.queue.then(run, run);
+    this.queue = Promise.race([left, next.catch(() => undefined)]);
     return next;
   }
 }

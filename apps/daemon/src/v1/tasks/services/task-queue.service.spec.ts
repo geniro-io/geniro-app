@@ -313,6 +313,21 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.intakeStatus).toBe('done');
   });
 
+  it('offers a card on its way to a server neither again nor in place of the next one', async () => {
+    const head = await addTask('head', 'todo', 0);
+    await addTask('behind', 'todo', 1);
+    await addTask('third', 'todo', 2);
+    const letGo = projectQueue.holdSlot(projectId, head.id);
+    const handedOut = async (): Promise<unknown> => {
+      const queue = await service.read(projectId);
+      return [queue.running, queue.eligible.map((task) => task.title)];
+    };
+
+    await expect(handedOut()).resolves.toEqual([1, ['behind']]);
+    letGo();
+    await expect(handedOut()).resolves.toEqual([0, ['head', 'behind']]);
+  });
+
   describe('a card whose start was refused for good', () => {
     let head: Task;
     beforeEach(async () => {

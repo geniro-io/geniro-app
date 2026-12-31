@@ -834,6 +834,36 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       });
     });
 
+    it('holds up no other schedule while a server start waits for its code', async () => {
+      h.worksElsewhere.mockResolvedValue(true);
+      const nightly = await claimed();
+      const weekly = await claimed({ name: 'Weekly' });
+      const clone = Promise.withResolvers<{ runId: string }>();
+      h.startProjectRun.mockImplementationOnce(() => clone.promise);
+      const onServer = { ...START, elsewhere: true };
+      const slow = h.fires.start(nightly.fire.id, onServer);
+      await vi.waitFor(() => expect(h.startProjectRun).toHaveBeenCalledOnce());
+
+      await expect(
+        h.fires.start(weekly.fire.id, onServer),
+      ).resolves.toMatchObject({ state: 'started' });
+      await expect(h.fires.runNow(nightly.schedule.id)).rejects.toMatchObject({
+        errorCode: 'SCHEDULE_RUN_ACTIVE',
+      });
+
+      vi.setSystemTime(at(12, 30));
+      await h.fires.claimDue();
+      expect(await db.fireDao.read(nightly.fire.id)).toMatchObject({
+        state: 'started',
+        runId: null,
+      });
+      clone.resolve({ runId: 'slow-run' });
+      await expect(slow).resolves.toMatchObject({
+        state: 'started',
+        runId: 'slow-run',
+      });
+    });
+
     it('refuses a fire that does not exist', async () => {
       await expect(h.fires.start('nope', START)).rejects.toMatchObject({
         errorCode: 'SCHEDULE_FIRE_NOT_FOUND',

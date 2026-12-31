@@ -261,7 +261,10 @@ export class TaskQueueService {
     const startable: { task: Task; folder: string }[] = [];
     const blocked: BlockedTask[] = [];
     const stopped = new Set(raw.stoppedTaskIds);
-    const working = new Set(raw.active.map((active) => active.id));
+    const working = new Set([
+      ...raw.active.map((active) => active.id),
+      ...raw.startingTaskIds,
+    ]);
     const finished = new Set(raw.finishedTaskIds);
     const now = Date.now();
     for (const task of raw.waitingTasks) {

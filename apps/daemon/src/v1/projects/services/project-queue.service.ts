@@ -47,6 +47,9 @@ export class ProjectQueueService {
     runIds: readonly string[],
   ) => Promise<ReadonlySet<string>> = () => Promise.resolve(new Set());
 
+  /** Cards picked whose chat on a server is not made yet, by project. */
+  private readonly starting = new Map<string, Set<string>>();
+
   constructor(
     private readonly em: EntityManager,
     private readonly projectDao: ProjectDao,
@@ -54,6 +57,22 @@ export class ProjectQueueService {
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
   ) {}
+
+  /**
+   * Keeps a slot for a card whose start waits for a machine, from the moment it
+   * was picked; the returned function gives it back.
+   */
+  holdSlot(projectId: string, taskId: string): () => void {
+    const held = this.starting.get(projectId) ?? new Set<string>();
+    held.add(taskId);
+    this.starting.set(projectId, held);
+    return () => {
+      held.delete(taskId);
+      if (held.size === 0) {
+        this.starting.delete(projectId);
+      }
+    };
+  }
 
   /**
    * What says a run whose turn ended still holds its card's slot: a card of
@@ -120,7 +139,10 @@ export class ProjectQueueService {
         ...cancelled,
       ]),
     ];
-    const running = active.length;
+    const pending = [...(this.starting.get(projectId) ?? [])].filter(
+      (taskId) => !active.some((entry) => entry.id === taskId),
+    );
+    const running = active.length + pending.length;
     const breakerOpen = isBreakerOpen(project);
     const heldUntil = limitHoldUntil(project);
     const freeSlots = Math.max(0, project.autopilotMaxConcurrent - running);
@@ -143,6 +165,7 @@ export class ProjectQueueService {
       intakeStatus: project.autopilotIntakeStatus,
       cap: project.autopilotMaxConcurrent,
       running,
+      startingTaskIds: pending,
       statusCounts: countByStatus(tasks),
       breakerOpen,
       failureStreak: project.autopilotFailureStreak,

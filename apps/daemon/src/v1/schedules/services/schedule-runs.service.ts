@@ -79,12 +79,20 @@ export class ScheduleRunsService implements OnModuleInit {
     return this.holdOf(run) !== null;
   }
 
-  /** Whether the chat a schedule opened last is still at work. */
+  /** Whether a fire of the schedule is being turned into a chat right now. */
+  isStarting(scheduleId: string): boolean {
+    return this.starting.has(scheduleId);
+  }
+
+  /** Whether a start of the schedule is on its way, or the chat it opened last is still at work. */
   async previousRunBusy(
     scheduleId: string,
     em: EntityManager = this.em.fork(),
   ): Promise<boolean> {
-    return (await this.previousRun(scheduleId, em)).hold !== null;
+    return (
+      this.isStarting(scheduleId) ||
+      (await this.previousRun(scheduleId, em)).hold !== null
+    );
   }
 
   /**

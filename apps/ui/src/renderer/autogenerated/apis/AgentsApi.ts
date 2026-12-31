@@ -35,6 +35,7 @@ import type {
   ModelPriceAnswerDto,
   RecheckMcpServerDto,
   ReportPullRequestStandingsDto,
+  SayMcpServersSameDto,
   SetMcpServerEnabledDto,
   WriteMcpConfigDto,
 } from '../models/index';
@@ -90,6 +91,10 @@ export interface AgentsApiRecheckAgentMcpServerRequest {
 
 export interface AgentsApiReportPullRequestStandingsRequest {
     reportPullRequestStandingsDto: ReportPullRequestStandingsDto;
+}
+
+export interface AgentsApiSayAgentMcpServersSameRequest {
+    sayMcpServersSameDto: SayMcpServersSameDto;
 }
 
 export interface AgentsApiSetAgentMcpServerEnabledRequest {
@@ -804,6 +809,52 @@ export class AgentsApi extends runtime.BaseAPI {
      */
     async reportPullRequestStandings(requestParameters: AgentsApiReportPullRequestStandingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.reportPullRequestStandingsRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
+    async sayAgentMcpServersSameRaw(requestParameters: AgentsApiSayAgentMcpServersSameRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['sayMcpServersSameDto'] == null) {
+            throw new runtime.RequiredError(
+                'sayMcpServersSameDto',
+                'Required parameter "sayMcpServersSameDto" was null or undefined when calling sayAgentMcpServersSame().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/agents/mcp/same`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['sayMcpServersSameDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async sayAgentMcpServersSame(requestParameters: AgentsApiSayAgentMcpServersSameRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.sayAgentMcpServersSameRaw(requestParameters, initOverrides);
     }
 
     /**

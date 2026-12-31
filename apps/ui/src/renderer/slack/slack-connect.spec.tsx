@@ -247,6 +247,7 @@ describe('the two tokens', () => {
     expect(buttons('Try again')).toHaveLength(1);
     await press('Make a new app');
     expect(shown()).toContain('Connect with one command');
+    expect(document.activeElement?.role).toBe('tab');
   });
 
   it('lead to the way that ends it while Slack’s own tool may still be signed in, and are sent again after', async () => {
@@ -265,7 +266,7 @@ describe('the two tokens', () => {
     expect(shown()).toContain('may still be signed in.');
     expect(buttons('Try again')).toHaveLength(0);
     await press('Go to Make a new app');
-    expect(document.activeElement?.textContent).toBe('Make a new app');
+    expect(document.activeElement).toBe(buttons('Try again')[0]);
     await press('Try again');
     expect(api.retrySlackSignOut).toHaveBeenCalledOnce();
     expect(api.connectSlack).toHaveBeenCalledOnce();

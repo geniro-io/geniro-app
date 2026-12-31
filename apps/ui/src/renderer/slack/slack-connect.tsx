@@ -39,12 +39,21 @@ export function SlackConnect({
   const [byHand, setByHand] = useState(false);
   const cameBack = useRef(false);
   const byHandButton = useRef<HTMLButtonElement>(null);
+  const ledHere = useRef(false);
+  const signOutButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (cameBack.current && !byHand) {
       cameBack.current = false;
       byHandButton.current?.focus({ preventScroll: true });
     }
   }, [byHand]);
+  useEffect(() => {
+    if (ledHere.current && way === 'new') {
+      ledHere.current = false;
+      const tab = document.getElementById(tabId(TABS_ID, way));
+      (signOutButton.current ?? tab)?.focus();
+    }
+  }, [way]);
   const show = (next: Way): void => {
     setWay(next);
     setByHand(false);
@@ -75,8 +84,8 @@ export function SlackConnect({
               api={api}
               onConnected={onStatus}
               onNewApp={() => {
+                ledHere.current = true;
                 show('new');
-                document.getElementById(tabId(TABS_ID, 'new'))?.focus();
               }}
               toolSignedIn={
                 status.setup?.phase === SlackSetupPhase.Finishing ||
@@ -98,6 +107,7 @@ export function SlackConnect({
               api={api}
               setup={status.setup}
               onStatus={onStatus}
+              signOutRef={signOutButton}
               byHand={
                 <Button
                   ref={byHandButton}

@@ -335,7 +335,7 @@ export function CliLoginProgress({
 }
 
 const BOX_CLASS =
-  'mr-[14px] ml-[54px] gap-[8px] rounded-control border border-border bg-card px-[12px] py-[10px] max-sm:ml-[14px]';
+  'gap-[8px] rounded-control border border-border bg-card px-[12px] py-[10px]';
 
 /** The link Open holds is the manual flow; the tab the CLI opened itself shows no code. */
 const CODE_HINT =

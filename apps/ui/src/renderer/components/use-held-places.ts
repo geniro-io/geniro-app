@@ -24,7 +24,7 @@ export function useHeldPlaces<Place>(
   keepsPressed = false,
 ): {
   placeOf: (id: string) => Place | undefined;
-  /** Came while a mouse is over the list, so it waits for the mouse to leave. */
+  /** Came while a mouse is over the list, so it has no place there yet. */
   isLate: (id: string) => boolean;
   hold: (id: string) => void;
   list: Pick<

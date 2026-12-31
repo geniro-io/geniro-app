@@ -107,7 +107,11 @@ async function readSource(
   } catch {
     // The daemon runs the chat's own copy then, so that is what the window shows and changes.
   }
-  return { kind: 'chat', member };
+  const { team } = await apis.teams.getTeamRunSnapshot({ runId: run.id });
+  return {
+    kind: 'chat',
+    member: team.members.find(({ id }) => id === member.id) ?? member,
+  };
 }
 
 /** The connection switches of one agent of an open chat, read and written where they are kept; null until read. */
@@ -131,7 +135,12 @@ export function useRunConnections(
     setSource(next);
   };
   const read = useLatestCallback(async (live: () => boolean): Promise<void> => {
-    const next = await readSource(apis, run, member);
+    const next = await readSource(apis, run, member).catch(
+      (err: unknown): Source => {
+        setError(describeDaemonError(err));
+        return latest.current ?? { kind: 'chat', member };
+      },
+    );
     if (live() && waiting.current === 0) {
       hold(next);
     }

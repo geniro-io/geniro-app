@@ -140,10 +140,20 @@ describe('useRunConnections', () => {
   });
 
   it('changes this chat alone where nothing saved holds the agent, and says so', async () => {
-    const setTeamRunMemberConnections = vi.fn(async () => undefined);
+    let kept: TeamMember = ADA;
+    const setTeamRunMemberConnections = vi.fn(async () => {
+      kept = { ...ADA, mcpDisabled: ['linear'] };
+    });
     const connections = await open(
       { teamOrigin: 'chat' },
-      { teams: { setTeamRunMemberConnections } },
+      {
+        teams: {
+          setTeamRunMemberConnections,
+          getTeamRunSnapshot: vi.fn(async () => ({
+            team: { members: [kept] },
+          })),
+        },
+      },
     );
     expect(connections().note).toContain('this chat only');
     await act(async () =>
@@ -159,6 +169,7 @@ describe('useRunConnections', () => {
         mcpByAccount: [],
       },
     });
+    expect(connections().member.mcpDisabled).toEqual(['linear']);
   });
 
   it('shows the file again when a switch was refused, and says why', async () => {

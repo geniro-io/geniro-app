@@ -308,13 +308,25 @@ describe('MemberConnections', () => {
     patches.tickets = { sameKey: 'key of linear' };
     const page = await open(MEMBER, {
       [OWN]: { linear: 'connected', notes: 'connected' },
-      [BACKUP]: { tickets: 'connected', memos: 'connected' },
+      [BACKUP]: {
+        tickets: 'connected',
+        memos: 'connected',
+        zebra: 'connected',
+      },
     });
     await vi.waitFor(() => expect(page.row('tickets')).toBeDefined());
     expect(page.row('tickets')).toBe(page.row('linear'));
     await press(page.row('linear'), 'linear');
     expect(page.row('linear').textContent).toContain('called tickets there');
     // The mouse that presses is over the list, and what it asked for never waits for it to leave.
+    await act(async () => {
+      document.querySelector('[data-slot="connections-window"]')!.dispatchEvent(
+        new PointerEvent('pointerover', {
+          bubbles: true,
+          pointerType: 'mouse',
+        }),
+      );
+    });
     await act(async () => {
       document.querySelector('[data-slot="connections-window"]')!.dispatchEvent(
         new PointerEvent('pointerover', {
@@ -332,6 +344,7 @@ describe('MemberConnections', () => {
       expect(page.row('tickets')?.dataset.servers).toBe('tickets'),
     );
     expect(document.activeElement?.textContent).toBe('tickets');
+    expect(page.row('tickets').nextElementSibling).toBe(page.row('zebra'));
     const ref = (configDir: string, name: string) => ({
       agent: 'claude',
       configDir,
@@ -352,6 +365,7 @@ describe('MemberConnections', () => {
     expect(choices.map(({ textContent }) => textContent)).toEqual([
       expect.stringContaining('memos'),
       expect.stringContaining('tickets'),
+      expect.stringContaining('zebra'),
     ]);
     await act(async () => choices[0]!.click());
     expect(page.same).toHaveBeenLastCalledWith({
@@ -589,7 +603,7 @@ describe('MemberConnections', () => {
     ).not.toBe(0);
   });
 
-  it('keeps every row where it is under a mouse, and draws what came once it leaves', async () => {
+  it('keeps every row where it is under a mouse, with what came after them until it leaves', async () => {
     let answer = (): void => undefined;
     const late = new Promise<void>((resolve) => {
       answer = resolve;
@@ -621,9 +635,8 @@ describe('MemberConnections', () => {
 
     await act(async () => answer());
     await vi.waitFor(() =>
-      expect(list.textContent).toContain('More has come in'),
+      expect(order()).toEqual(['github', 'sentry', 'alpha']),
     );
-    expect(order()).toEqual(['github', 'sentry']);
 
     await mouse('pointerout');
     expect(order()).toEqual(['alpha', 'github', 'sentry']);

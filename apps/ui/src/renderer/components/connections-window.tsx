@@ -493,7 +493,7 @@ export function ConnectionsWindow({
   const [pickedKey, setPickedKey] = useState(EVERY_PROFILE);
   const [folds, setFolds] = useState<ReadonlyMap<Group, boolean>>(new Map());
   const [changeMode, setChangeMode] = useState<McpChangeMode | null>(null);
-  /** The connections the user joined or took apart here: their new rows never wait for the mouse. */
+  /** The connections the user joined or took apart here: their new rows stand where they belong at once, and one takes the focus. */
   const [regrouped, setRegrouped] = useState<ReadonlySet<string>>(new Set());
   const focusRef = useRef<HTMLElement | null>(null);
   const search = useSearchQuery(query, setQuery);
@@ -666,12 +666,13 @@ export function ConnectionsWindow({
     ...entry,
     ...(held.placeOf(entry.id) ?? {}),
   }));
-  const late = new Set(
-    drawn
-      .filter(({ id, asked }) => held.isLate(id) && !asked)
-      .map(({ id }) => id),
-  );
-  const inList = placed.filter(({ id }) => !late.has(id));
+  // What comes under a mouse is drawn after the rows it is on, until it leaves.
+  const isLate = ({ id, asked }: (typeof placed)[number]): boolean =>
+    held.isLate(id) && !asked;
+  const inList = [
+    ...placed.filter((entry) => !isLate(entry)),
+    ...placed.filter(isLate),
+  ];
   const narrowed = filter !== 'all' || needle !== '';
   const counted = drawn.filter(({ group }) => group !== 'gone');
   const passes = ({ group, bucket, names }: (typeof placed)[number]): boolean =>
@@ -957,11 +958,6 @@ export function ConnectionsWindow({
               <McpStatusWord
                 tone="busy"
                 word={`Checking on ${whereWords(unread, profiles)}…`}
-              />
-            ) : late.size > 0 ? (
-              <McpStatusWord
-                tone="info"
-                word="More has come in. Move the pointer off the list to see it."
               />
             ) : null}
             {warning === null ? null : (

@@ -174,6 +174,7 @@ function fakeClient(): {
   const client = {
     onProjectsChanged: listen(onProjects),
     onReconnect: listen(onReconnected),
+    onMachinesChanged: () => () => undefined,
     onTaskChanged: listen(onTask),
     onRunStatus: listen(onRun),
   } as unknown as DaemonClient;

@@ -901,6 +901,7 @@ describe('Projects page', () => {
       },
       onTaskChanged: () => () => undefined,
       onReconnect: () => () => undefined,
+      onMachinesChanged: () => () => undefined,
       onKnowledgeChanged: () => () => undefined,
       onMcpRegistryChanged: () => () => undefined,
       onRunDeleted: () => () => undefined,

@@ -34,6 +34,7 @@ import {
   runsAsCli,
   type ScheduleEditorField,
   schedulePlaceFacts,
+  SERVER_COPY_NOTE,
   standingMark,
 } from './schedule-model';
 import { FIRES_PAGE, type ScheduleFires } from './use-schedules';
@@ -307,7 +308,11 @@ export function ScheduleDetail({
         <span className={cn('flex items-center gap-[6px]', VALUE_INSET)}>
           {WORKPLACE_META.worktree.shortLabel}
           <HelpHint subject="where it works" reach="words">
-            <p>{COPY_NOTE}</p>
+            <p>
+              {(place?.runsOn.location ?? null) === null
+                ? COPY_NOTE
+                : SERVER_COPY_NOTE}
+            </p>
           </HelpHint>
         </span>
       </PropertyRow>

@@ -49,6 +49,7 @@ let readProjectQueue: ReturnType<
 >;
 let taskListeners: ((event: TaskChangedEvent) => void)[];
 let projectListeners: ((event: ProjectsChangedEvent) => void)[];
+let machineListeners: (() => void)[];
 let reconnectListeners: (() => void)[];
 let retryQueue: (projectId: string) => void;
 let held: ReadonlyMap<string, ProjectQueueReading>[];
@@ -66,6 +67,10 @@ const makeClient = (): DaemonClient =>
     },
     onProjectsChanged: (listener: (event: ProjectsChangedEvent) => void) => {
       projectListeners.push(listener);
+      return () => undefined;
+    },
+    onMachinesChanged: (listener: () => void) => {
+      machineListeners.push(listener);
       return () => undefined;
     },
     onReconnect: (listener: () => void) => {
@@ -104,6 +109,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   taskListeners = [];
   projectListeners = [];
+  machineListeners = [];
   reconnectListeners = [];
   held = [];
   readProjectQueue = vi.fn(async ({ projectId }: { projectId: string }) =>
@@ -201,11 +207,14 @@ describe('useProjectQueues', () => {
     expect(el.textContent).toBe('p-app:2/0');
   });
 
-  it('reads every project again at once after a reconnect', async () => {
+  it.each([
+    ['after a reconnect', () => reconnectListeners],
+    ['when a server of the user’s changes', () => machineListeners],
+  ])('reads every project again at once %s', async (_, listeners) => {
     await mount(['p-app', 'p-docs']);
     readProjectQueue.mockClear();
     act(() => {
-      for (const listener of reconnectListeners) {
+      for (const listener of listeners()) {
         listener();
       }
     });

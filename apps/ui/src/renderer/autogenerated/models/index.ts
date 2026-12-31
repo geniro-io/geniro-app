@@ -3757,7 +3757,7 @@ export const AskedOfChatDtoAskOneOf15KindEnum = {
 export type AskedOfChatDtoAskOneOf15KindEnum = typeof AskedOfChatDtoAskOneOf15KindEnum[keyof typeof AskedOfChatDtoAskOneOf15KindEnum];
 
 /**
- * What the card says its bare agent app runs with
+ * What the card says its bare CLI runs with
  * @export
  * @interface AskedOfChatDtoAskOneOf15Settings
  */
@@ -25188,7 +25188,7 @@ export interface ProjectQueueDto {
      */
     cap: number;
     /**
-     * How many of this project’s tasks hold a run that is still live
+     * How many of this project’s slots are taken: the cards with a live run, and those whose chat on a server is being made
      * @type {number}
      * @memberof ProjectQueueDto
      */
@@ -25230,7 +25230,7 @@ export interface ProjectQueueDto {
      */
     blocked: Array<BlockedTask>;
     /**
-     * The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length
+     * The cards that take one of the autopilot’s slots, in no particular order. `running` counts them, and the cards still on their way to a server
      * @type {Array<ActiveTask>}
      * @memberof ProjectQueueDto
      */

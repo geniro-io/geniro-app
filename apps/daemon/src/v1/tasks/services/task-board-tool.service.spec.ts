@@ -41,6 +41,7 @@ import type { RunGroupsService } from '../../agents/services/run-groups.service'
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
 import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
 import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import type { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import {
@@ -404,6 +405,83 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       await say(true, { ...SAID, title: 'Weigh it twice' });
       expect((await tasks.get(card)).title).toBe('Named by hand');
     });
+
+    const picture = (writer: () => Promise<void>) => {
+      const file = vi.fn(async (): Promise<never> => {
+        await writer();
+        throw new Error('no such file there');
+      });
+      Object.assign(service, {
+        acts: { isElsewhere: () => true, file } as unknown as MachineActs,
+      });
+      return file;
+    };
+    const SHOWN = { report: 'Weighed ![it](/work/scales.png)' };
+    const stopBeforeReport = () =>
+      vi
+        .spyOn(tasks, 'updateStanding')
+        .mockRejectedValueOnce(new Error('the disk is full'));
+
+    it('leaves what the user wrote while its picture was still on the way', async () => {
+      picture(async () => undefined);
+      stopBeforeReport();
+      await expect(say(undefined, SHOWN)).rejects.toThrow('the disk is full');
+      restart();
+      const fetched = picture(async () => {
+        await tasks.update(card, { report: 'Corrected by hand' });
+      });
+
+      const said = await say(true, SHOWN);
+
+      expect(fetched).toHaveBeenCalledOnce();
+      expect((await tasks.get(card)).report).toBe('Corrected by hand');
+      expect(said).toMatchObject({
+        isError: false,
+        text: expect.stringMatching(
+          /^Nothing was changed on GEN-1\..*Left as somebody changed it on the board meanwhile: report\./s,
+        ),
+      });
+    });
+
+    it('is finished on the card it was first said of, whatever the chat works since', async () => {
+      stopBeforeReport();
+      await expect(say(undefined, { report: 'Weighed' })).rejects.toThrow(
+        'the disk is full',
+      );
+      restart();
+      const { id: next } = await tasks.create({
+        projectId: project.id,
+        title: 'Weigh the next one',
+      });
+      await runDao.updateById('worker', { taskId: next }, orm.em.fork());
+      await tasks.update(next, { runId: 'worker' });
+
+      await say(undefined, { report: 'Weighed' });
+
+      expect((await tasks.get(next)).report).toBeNull();
+      expect((await tasks.get(card)).report).toBe('Weighed');
+    });
+
+    it.each([
+      ['refused', { ...SAID, handoff: 'none' }, 'handoff'],
+      ['named no card', { ...SAID, task: 'GEN-999' }, 'UNKNOWN_TASK'],
+    ])(
+      'stays refused when it was %s, though this Mac started again between',
+      async (_how, given, why) => {
+        const refused = await say(undefined, given);
+        expect(refused).toMatchObject({
+          isError: true,
+          text: expect.stringContaining(why),
+        });
+        restart();
+
+        expect(await say(true, given)).toEqual(refused);
+        expect(await tasks.get(card)).toMatchObject({
+          status: 'in_progress',
+          report: null,
+        });
+      },
+    );
 
     it('is made once while the first is still being made', async () => {
       const move = vi.spyOn(tasks, 'moveStatus');

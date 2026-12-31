@@ -94,6 +94,11 @@ import {
   rewriteReportImages,
 } from '../utils/report-images';
 import { resolveRunTarget } from '../utils/run-target';
+import {
+  type CardFields,
+  changedSince,
+  without,
+} from '../utils/standing-fields';
 import { taskAttachmentsRoot } from '../utils/task-attachments';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
@@ -107,7 +112,7 @@ import { EpicsService } from './epics.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
 import { TaskRunsService } from './task-runs.service';
-import { TasksService } from './tasks.service';
+import { TasksService, type TaskUpdatePatch } from './tasks.service';
 
 /**
  * The card fields `update_task` writes through `updateTaskSchema` — every
@@ -153,6 +158,11 @@ class BoardAnswer extends Error {
   ) {
     super(text);
   }
+}
+
+/** A change made once: `standing` is how its card was when it was first asked. */
+interface Asking extends BoardCaller {
+  standing?: CardFields;
 }
 
 const INVALID_PREFIX = 'INVALID_ARGS: ';
@@ -229,33 +239,46 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (name !== 'update_task') {
       return this.answered(caller, name, args);
     }
-    const write = (given: Record<string, unknown>) =>
-      caller.late === true
-        ? this.lateReport(caller, given)
-        : this.answered(caller, name, given);
+    const write = (asking: Asking, given: Record<string, unknown>) =>
+      asking.late === true
+        ? this.lateReport(asking, given)
+        : this.answered(asking, name, given);
     if (caller.once === undefined || this.receipts === undefined) {
-      return write(args);
+      return write(caller, args);
     }
     const renamed = applyArgSynonyms(args, BOARD_TOOL_SYNONYMS[name] ?? {});
     const named = renamed.ok ? renamed.args : args;
     return this.receipts.once(
       { id: caller.once, runId: caller.runId },
-      named,
       () => this.cardOf(caller.runId, named.task),
-      write,
+      (card) =>
+        card === null || !renamed.ok
+          ? write(caller, args)
+          : write(
+              { ...caller, standing: card.before },
+              { ...named, task: card.taskId },
+            ),
     );
   }
 
   private async cardOf(runId: string, named: unknown): Promise<Task | null> {
     const em = this.em.fork();
-    return typeof named === 'string'
-      ? this.findTask(named.trim(), em)
-      : this.heldCard(runId, em);
+    if (typeof named !== 'string') {
+      return this.heldCard(runId, em);
+    }
+    try {
+      return await this.findTask(named.trim(), em);
+    } catch (error) {
+      if (error instanceof BoardAnswer) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   /** What was done with the card since stands: a move counts only from the column its work left it in, and the rest is written without one. */
   private async lateReport(
-    caller: BoardCaller,
+    caller: Asking,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer> {
     const held = await this.heldCard(caller.runId, this.em.fork());
@@ -270,7 +293,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async answered(
-    caller: BoardCaller,
+    caller: Asking,
     name: string,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer> {
@@ -294,7 +317,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     runId: string,
     name: string,
     given: Record<string, unknown>,
-    caller: BoardCaller,
+    caller: Asking,
   ): Promise<string> {
     if (!isHostBoardTool(name)) {
       throw invalid(`'${name}' is not a board tool`);
@@ -693,11 +716,13 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async updateTask(
-    { runId, late }: BoardCaller,
-    args: Record<string, unknown>,
+    { runId, late, standing }: Asking,
+    asked: Record<string, unknown>,
   ): Promise<string> {
     const em = this.em.fork();
-    const { task, own } = await this.target(runId, args.task, em);
+    const { task, own } = await this.target(runId, asked.task, em);
+    const args =
+      standing === undefined ? asked : stillToChange(asked, standing, task);
     const project = await this.requireProjectOf(task, em);
     const label = keyOf(task, project) ?? `card ${task.id}`;
     if (late === true && !own) {
@@ -809,11 +834,23 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     // The card's own fields first: their checks (a folder or config directory
     // that must exist) are the ones that can still refuse, and nothing has
     // been copied onto the card yet if they do.
+    const leftAlone: string[] = [];
+    const save = async (
+      change: Omit<TaskUpdatePatch, 'expectedDescription'>,
+    ): Promise<void> => {
+      if (standing === undefined) {
+        await this.tasks.update(task.id, change);
+      } else {
+        leftAlone.push(
+          ...(await this.tasks.updateStanding(task.id, change, standing)),
+        );
+      }
+    };
     if (patch !== null) {
-      await this.tasks.update(task.id, patch);
+      await save(patch);
     }
     if (handoff !== null && !moves) {
-      await this.tasks.update(task.id, { handoff });
+      await save({ handoff });
     }
     const notes: string[] = [];
     if (files !== null) {
@@ -841,9 +878,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         shown.slice(0, MAX_REPORT_IMAGES),
         patch?.folder ?? null,
       );
-      await this.tasks.update(task.id, {
-        report: rewriteReportImages(report, copies.copied),
-      });
+      await save({ report: rewriteReportImages(report, copies.copied) });
       notes.push(
         ...copyNotes(
           {
@@ -865,7 +900,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       ...Object.keys(fields),
       ...(files === null ? [] : ['files']),
       ...(report === null ? [] : ['report']),
-    ];
+    ].filter((field) => !leftAlone.includes(field));
 
     let moved: TaskWire | null = null;
     if (moves) {
@@ -890,7 +925,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    if (handoff !== null) {
+    if (handoff !== null && !leftAlone.includes('handoff')) {
       changed.push('handoff');
     }
     const done: string[] = [];
@@ -902,7 +937,15 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     } else if (status !== null) {
       done.push(`it was already in \`${status}\``);
     }
-    const lead = `Updated ${label}: ${done.join('; ')}`;
+    if (leftAlone.length > 0) {
+      notes.push(
+        `Left as somebody changed it on the board meanwhile: ${leftAlone.join(', ')}.`,
+      );
+    }
+    const lead =
+      done.length === 0
+        ? `Nothing was changed on ${label}`
+        : `Updated ${label}: ${done.join('; ')}`;
     notes.push(...labelNotes);
     notes.push(...startNotes(project, moved?.status ?? task.status));
     const view = await this.cardView(task.id, em, own);
@@ -1500,6 +1543,32 @@ const EPIC_ARGS = [
 ];
 
 /** What an epic holds is its plan, which a person approves: no agent files a card into one or takes one out. */
+/** What of a change asked again is still to be made, on the card as it is now. */
+function stillToChange(
+  args: Record<string, unknown>,
+  standing: CardFields,
+  task: Task,
+): Record<string, unknown> {
+  const changed = changedSince(Object.keys(args), standing, task);
+  if (changed.length === 0) {
+    return args;
+  }
+  const { task: ref, fromStatus, ...left } = without(args, changed);
+  if (Object.keys(left).length === 0) {
+    throw new BoardAnswer(
+      'This was written already, or changed on the board since. Nothing was changed.',
+      false,
+    );
+  }
+  return {
+    ...left,
+    task: ref,
+    ...(left.status !== undefined && fromStatus !== undefined
+      ? { fromStatus }
+      : {}),
+  };
+}
+
 function refuseIntoEpic(args: Record<string, unknown>): void {
   if (!EPIC_ARGS.some((name) => args[name] !== undefined)) {
     return;

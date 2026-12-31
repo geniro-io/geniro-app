@@ -16,14 +16,14 @@ export class BoardReceiptDao extends BaseDao<BoardReceipt> {
 
   /** A chat asks its next change only once the one before was answered, so its earlier receipts go. */
   async begin(
-    receipt: Pick<BoardReceipt, 'id' | 'runId' | 'before'>,
-  ): Promise<void> {
+    receipt: Pick<BoardReceipt, 'id' | 'runId' | 'taskId' | 'before'>,
+  ): Promise<BoardReceipt> {
     await this.forget(receipt.runId);
-    await this.create(receipt, this.em.fork());
+    return this.create(receipt, this.em.fork());
   }
 
-  async finish(id: string): Promise<void> {
-    await this.updateById(id, { before: null }, this.em.fork());
+  async finish(id: string, answer: string): Promise<void> {
+    await this.updateById(id, { answer }, this.em.fork());
   }
 
   async forget(runId: string): Promise<void> {

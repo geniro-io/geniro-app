@@ -52,6 +52,11 @@ import {
 } from '../tasks.types';
 import { releaseTaskRuns } from '../utils/release-task-runs';
 import { isRunAttached } from '../utils/run-attached';
+import {
+  type CardFields,
+  changedSince,
+  without,
+} from '../utils/standing-fields';
 import { blockersRefusal, parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import { resolveTaskFolder } from '../utils/task-folder';
@@ -1101,15 +1106,55 @@ export class TasksService implements OnModuleInit {
   /** The blockedBy writes in flight, per project — see {@link update}. */
   private readonly blockerWrites = new Map<string, Promise<unknown>>();
 
-  async update(taskId: string, patch: TaskUpdatePatch): Promise<TaskWire> {
+  update(taskId: string, patch: TaskUpdatePatch): Promise<TaskWire> {
+    return this.inBlockerOrder(taskId, patch, async () => {
+      const em = this.em.fork();
+      const task = await this.require(taskId, em);
+      const left = task.parentId;
+      await this.applyUpdate(task, patch, em);
+      this.announceUpdate(task, left);
+      return this.wireOf(task, em);
+    });
+  }
+
+  /**
+   * {@link update} for the fields that are still as they were `before`, read
+   * in the transaction that writes them: what somebody changed since stays
+   * theirs. Answers the fields left alone.
+   */
+  updateStanding(
+    taskId: string,
+    patch: Omit<TaskUpdatePatch, 'expectedDescription'>,
+    before: CardFields,
+  ): Promise<string[]> {
+    return this.inBlockerOrder(taskId, patch, async () => {
+      const { task, left, kept } = await this.em
+        .fork()
+        .transactional(async (tx) => {
+          const held = await this.require(taskId, tx);
+          const changed = changedSince(Object.keys(patch), before, held);
+          const epic = held.parentId;
+          await this.applyUpdate(held, without(patch, changed), tx);
+          return { task: held, left: epic, kept: changed };
+        });
+      this.announceUpdate(task, left);
+      return kept;
+    });
+  }
+
+  private async inBlockerOrder<T>(
+    taskId: string,
+    patch: TaskUpdatePatch,
+    write: () => Promise<T>,
+  ): Promise<T> {
     if (patch.blockedBy === undefined) {
-      return this.applyUpdate(taskId, patch);
+      return write();
     }
     // Serialized per project: the loop check reads the board and the write
     // lands after it, so two edits crossing (A blocked by B, B by A) would each
     // pass against a board without the other and save a loop.
     const { projectId } = await this.require(taskId, this.em.fork());
-    return this.serialized(projectId, () => this.applyUpdate(taskId, patch));
+    return this.serialized(projectId, write);
   }
 
   /** Run a write that settles what a project's cards wait for after the ones before it. */
@@ -1128,11 +1173,10 @@ export class TasksService implements OnModuleInit {
   }
 
   private async applyUpdate(
-    taskId: string,
+    task: Task,
     patch: TaskUpdatePatch,
-  ): Promise<TaskWire> {
-    const em = this.em.fork();
-    const task = await this.require(taskId, em);
+    em: EntityManager,
+  ): Promise<void> {
     refuseTrackerText(task, patch);
     // Checked before anything is set on the managed row: the board query below
     // may flush, and a refusal must leave the card exactly as it was.
@@ -1148,7 +1192,6 @@ export class TasksService implements OnModuleInit {
     }
 
     const type = patch.type ?? task.type;
-    const left = task.parentId;
     const parentId =
       patch.parentId === undefined ? task.parentId : patch.parentId;
     if (patch.type !== undefined && patch.type !== task.type) {
@@ -1308,15 +1351,17 @@ export class TasksService implements OnModuleInit {
     } else {
       await em.flush();
     }
-    if (left !== task.parentId) {
-      this.touchEpics(left, task.parentId);
+  }
+
+  private announceUpdate(task: Task, epicBefore: string | null): void {
+    if (epicBefore !== task.parentId) {
+      this.touchEpics(epicBefore, task.parentId);
     }
     this.events.publishTaskChanged({
       taskId: task.id,
       projectId: task.projectId,
       status: task.status,
     });
-    return this.wireOf(task, em);
   }
 
   /**

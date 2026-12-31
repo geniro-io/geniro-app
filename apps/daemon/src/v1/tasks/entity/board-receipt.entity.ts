@@ -8,7 +8,8 @@ import { TimestampsEntity } from '@packages/mikroorm';
 
 /**
  * A change of a card a chat on another machine asked for, written before the
- * change is made: asked again because its answer was lost, it is not made twice.
+ * change is made: asked again because its answer was lost, it is not made twice
+ * and is answered as it was.
  */
 @Entity({ tableName: 'board_receipts' })
 export class BoardReceipt extends TimestampsEntity {
@@ -20,7 +21,15 @@ export class BoardReceipt extends TimestampsEntity {
   @Property({ type: 'string' })
   runId!: string;
 
-  /** The card's fields as they stood before the change, as JSON; null once the change is made. */
+  /** The card it changes, whatever its conversation works since; null when the call named none there is. */
+  @Property({ type: 'string', nullable: true })
+  taskId: string | null = null;
+
+  /** That card's fields as they stood before the change, as JSON. */
+  @Property({ type: 'text' })
+  before!: string;
+
+  /** What was answered, a refusal included (`TaskBoardToolAnswer`, as JSON); null while it is being made. */
   @Property({ type: 'text', nullable: true })
-  before: string | null = null;
+  answer: string | null = null;
 }

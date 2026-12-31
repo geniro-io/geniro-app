@@ -13,6 +13,8 @@ paths:
   - 'apps/ui/src/renderer/chats/agents-api-at*'
   - 'apps/ui/src/renderer/chats/bring-code*'
   - 'apps/ui/src/renderer/chats/machine-*'
+  - 'apps/ui/src/renderer/chats/named-place*'
+  - 'apps/ui/src/renderer/chats/place-select*'
   - 'apps/ui/src/renderer/chats/runs-on-row*'
   - 'apps/ui/src/renderer/chats/use-new-chat-place*'
 ---
@@ -29,6 +31,12 @@ A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps
 - The copy's rows are written by `MachineCopiesService` alone, a page in one transaction, over the machine's own numbers. A page asked twice adds nothing. A copy that failed is asked again while the machine answers, and an ending the copy brings is told on the bus as one heard live, so a card and a schedule settle. Rows written while the line was down reach a window as one `rows_missed` naming where they begin, told once the copy has them: a window hears a row as it is written or reads it, and never needs a reload.
 - While a machine does not answer (`silentSinceOf`), no list, count or glyph says its chat works, and the composer takes nothing: a text put in a queue then would go later with no press (user decision). A path that keeps something to send later asks `machineLineOf` first.
 
+## Where a run goes
+
+- A chat's own place is `Run.location`: null is this Mac, `machine:<id>` a server. A project's is the same. A card's, an initiative's and a schedule's says more: null leaves it to what stands below, `'mac'` (`THIS_MAC_PLACE`) is the user's own choice of this Mac. `TaskWorkplaceService.locationOf` is the one reading of it: the press, the card or the schedule, the initiative, the saved agent, the project. `namedPlaceOf` in the renderer is its twin.
+- A place of a machine that is gone stays named, so the start says so rather than running here. A machine that does not answer fails nothing: an approved start waits, a scheduled run is skipped with the reason, and neither counts as a failure.
+- A slot of autopilot and the "previous run still works" of a schedule read what the copy last heard (`liveOnItsMachine`), as they read the live work of a chat here.
+
 ## Where a request goes
 
 - `MachineChatsInterceptor` is the one place a request leaves for a machine, by the mark in `utils/chat-routes.ts`. Every route and socket event that can name a chat has one; a spec walks them all, so a new route without a mark fails it.
@@ -36,7 +44,7 @@ A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps
 - A picture, page or file that only a silent machine holds stands as **Stored on <its name>** (`components/stored-on.ts`), and is read again once the machine answers.
 - `act` is done there or refused with nothing written here. `read` falls back to the copy while the machine is silent. `both` is an archive, its undoing or a delete. The chat of a machine that was removed, or that deleted the chat, is put away here alone.
 - Lessons are the Mac's alone: a chat with a `home` is never reflected on where it runs. The row of what came of it is written there and copied, like every row.
-- What this Mac does with a chat by itself, with no request to pass on (a card run again, an archived chat past its days, stopped with its card, an old chat of a schedule or one the manager puts away), goes through `MachineActs.done` first, or `MachineActs.ask` where the machine's answer is needed. Calling `ChatService` or the executor on a copy writes nowhere or only here.
+- What this Mac does with a chat by itself, with no request to pass on (a card run again, an archived chat past its days, stopped with its card, an old chat of a schedule or one the manager puts away, a flag put away with Got it, a team run a crash cut off, the work a finished card leaves), goes through `MachineActs.done` first, or `MachineActs.ask` where the machine's answer is needed. Calling `ChatService` or the executor on a copy writes nowhere or only here.
 - The open cards of a copy stand in `ApprovalRegistry` among this Mac's own, put there from its rows by `CopiedCards` alone. Whoever shows, relays or answers a card reads that registry and never asks where the chat runs.
 - A paired phone's request goes on as a phone's: the machine judges it by the same rights (`x-geniro-via`). Never send one as the owner's.
 - What travels: the message with its files and those of the chat's card (`TravellingFiles`, for every text that leaves for the machine; a path the user only typed stays as typed), the saved agent or team as this Mac resolved it, the project's instructions, the settings of the start, the code of the folder. Never an account folder. Memory, knowledge, the CLIs' own files and MCP servers do not travel with a chat: they are kept in step for the whole machine (`machine-sync.md`), and a chat waits a moment for that before it starts. Sign-ins go once, when the machine is set up.

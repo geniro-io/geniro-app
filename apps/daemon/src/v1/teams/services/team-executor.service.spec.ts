@@ -32124,6 +32124,36 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       await drain();
     });
 
+    it('answers a permission by itself for a saved agent that asks, when a board card runs it', async () => {
+      const { library, service: overlays } = await overlaysFor({});
+      const { id } = await library.agents.create({
+        agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
+      });
+      const { service, claude, approvals } = setup(4870, { overlays, library });
+
+      const run = await service.startAgentRun(id, {
+        cwd: dir,
+        prompt: 'go',
+        membersInAuto: true,
+      });
+      await vi.waitFor(() => expect(claude.starts).toHaveLength(1));
+      const turn = claude.starts[0]!;
+      turn.emit({
+        type: 'approval_request',
+        id: 'p-1',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+      });
+      await vi.waitFor(() =>
+        expect(turn.respondApproval).toHaveBeenCalledWith('p-1', true, {
+          command: 'ls',
+        }),
+      );
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      completeTurn(turn, 'done');
+      await drain();
+    });
+
     it('hands the lead on to the pool the project’s overlay gives it, not the team’s', async () => {
       const { library, service: overlays } = await overlaysFor({
         p1: 'dev',

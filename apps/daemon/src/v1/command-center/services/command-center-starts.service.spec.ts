@@ -827,6 +827,40 @@ describe('CommandCenterStartsService', () => {
       expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
       expect(await service.approvedStarts()).toEqual([]);
     });
+
+    it.each([
+      {
+        opener: { kind: 'system' as const, payload: { woke: true } },
+        status: 'asked',
+      },
+      {
+        opener: {
+          kind: 'message' as const,
+          payload: { text: 'Go on', typedAt: new Date().toISOString() },
+        },
+        status: 'starting',
+      },
+    ])(
+      'answers $status in auto when a $opener.kind row opened the turn the reports went to',
+      async ({ opener, status }) => {
+        const earlier = await groups.create({
+          managerRunId: AUTO_MANAGER,
+          turnKey: null,
+          askedByUser: true,
+          works: [],
+        });
+        await inTurn(
+          AUTO_MANAGER,
+          async () => {
+            await groups.save(earlier, { toldSeq: seq });
+            expect(
+              await service.start(AUTO_MANAGER, input({ card: false })),
+            ).toMatchObject({ status });
+          },
+          opener,
+        );
+      },
+    );
   });
 
   describe('the boot re-read of waiting Start cards', () => {

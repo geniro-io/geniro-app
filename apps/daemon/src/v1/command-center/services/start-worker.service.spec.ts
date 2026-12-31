@@ -149,6 +149,15 @@ describe('StartWorkerService', () => {
     });
   });
 
+  it('says a saved agent on a board card runs in auto, named by the call or by the project', async () => {
+    expect(await find({ saved_agent: 'Grace', card: true })).toMatchObject({
+      runsAs: { kind: 'agent', approval: 'auto' },
+    });
+    expect(
+      await find({ card: true }, projectOf('project-1', { agentId: 'grace' })),
+    ).toMatchObject({ runsAs: { byDefault: true, approval: 'auto' } });
+  });
+
   it('takes a CLI by the name people call it', async () => {
     expect(await find({ agent: 'Cursor' })).toMatchObject({
       target: { agentKind: 'cursor-agent' },

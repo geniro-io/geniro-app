@@ -214,6 +214,17 @@ describe('CommandCenterStartGroupsService', () => {
     expect(await told(10)).toBeNull();
   });
 
+  it('says an answer on the Start card after the threads it was about were told of', async () => {
+    const made = await group([workOf('a', { runId: null, ended: 'declined' })]);
+    expect(await told(5)).toContain('chose not to start');
+    expect(await told(6)).toBeNull();
+
+    await service.save(made, { answeredAt: new Date() });
+
+    expect(await told(7)).toContain('chose not to start');
+    expect(await told(8)).toBeNull();
+  });
+
   it('wakes nobody for a single thread, whose report goes to the next turn', async () => {
     const { id } = await group([
       workOf('a'),

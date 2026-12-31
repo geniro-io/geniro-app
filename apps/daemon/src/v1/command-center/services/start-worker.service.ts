@@ -70,7 +70,7 @@ export class StartWorkerService {
       );
     }
     if (saved !== '') {
-      return this.savedAgent(saved, project);
+      return this.savedAgent(saved, project, input.card);
     }
     if (team !== '') {
       return this.team(team, project, input.card, false);
@@ -81,7 +81,7 @@ export class StartWorkerService {
     const own = resolveRunTarget([projectLevel(project)]);
     switch (own.kind) {
       case 'saved-agent':
-        return this.agentById(own.agentId, project, true);
+        return this.agentById(own.agentId, project, input.card, true);
       case 'team':
         return this.team(own.teamSlug, project, input.card, true);
       case 'agent':
@@ -97,6 +97,7 @@ export class StartWorkerService {
   private async savedAgent(
     named: string,
     project: Project,
+    card: boolean,
   ): Promise<StartWorker> {
     const found = lookUpNamed(
       this.agents.entriesOf(await this.agents.files()),
@@ -123,13 +124,14 @@ export class StartWorkerService {
           `${found.entry.name} lives in another project and works in that one alone`,
         );
       case 'found':
-        return this.agentById(found.id, project, false);
+        return this.agentById(found.id, project, card, false);
     }
   }
 
   private async agentById(
     agentId: string,
     project: Project,
+    card: boolean,
     byDefault: boolean,
   ): Promise<StartWorker> {
     try {
@@ -145,7 +147,7 @@ export class StartWorkerService {
           byDefault,
           model: member.model ?? null,
           members: null,
-          approval: member.approval,
+          approval: card ? AUTOPILOT_APPROVAL : member.approval,
         },
       };
     } catch (error) {

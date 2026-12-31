@@ -29,11 +29,13 @@ import {
   speaksForUser,
   startGroupsOf,
 } from '../../agents/utils/host-command-center';
+import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
+import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
@@ -229,11 +231,9 @@ export class CommandCenterStartsService
     const opener = inTurn
       ? await this.itemDao.openTurnOpener(manager.id, this.em.fork())
       : null;
-    // A turn that reports on finished threads starts nothing by itself, or
-    // each report could start the next (user decision).
     const auto =
       isUnattendedApproval(manager.approval) &&
-      startGroupsOf(opener).length === 0;
+      !(await this.reportsWork(manager.id, opener));
     const { work, identifier } = input.card
       ? await this.requestOnCard(manager.id, project, input, worker, auto)
       : await this.requestAlone(manager.id, project, input, worker, auto);
@@ -271,6 +271,29 @@ export class CommandCenterStartsService
     return input.card
       ? { ...answer, taskId: work.id, identifier }
       : { ...answer, startId: work.id };
+  }
+
+  /**
+   * Whether Geniro opened the turn and it was given the reports of finished
+   * threads: such a turn starts nothing by itself, or each report could start
+   * the next (user decision). A message of the user's still may.
+   */
+  private async reportsWork(
+    managerRunId: string,
+    opener: Pick<Item, 'seq' | 'payload'> | null,
+  ): Promise<boolean> {
+    if (
+      opener === null ||
+      asRecord(parseJsonColumn(opener.payload))?.woke !== true
+    ) {
+      return false;
+    }
+    return (
+      startGroupsOf(opener).length > 0 ||
+      (await this.groups.listOf(managerRunId)).some(
+        ({ toldSeq }) => toldSeq === opener.seq,
+      )
+    );
   }
 
   private async requestAlone(
@@ -1096,7 +1119,7 @@ export class CommandCenterStartsService
       : {
           kind:
             teamSlug !== null ? 'team' : agentKind !== null ? 'cli' : 'agent',
-          id: named ?? '',
+          id: named ?? 'project-default',
           name: named ?? 'Project default',
           byDefault: named === null,
           model: null,

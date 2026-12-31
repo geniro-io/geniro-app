@@ -510,7 +510,8 @@ export class CommandCenterStartGroupsService
       const owed = (seq: number | null): boolean =>
         seq === null || (retryOf !== null && seq === retryOf);
       const groups = (await this.listOf(managerRunId)).filter(
-        ({ answerToldSeq, toldSeq }) => owed(toldSeq) || owed(answerToldSeq),
+        ({ answeredAt, answerToldSeq, toldSeq }) =>
+          owed(toldSeq) || (answeredAt !== null && owed(answerToldSeq)),
       );
       if (groups.length === 0) {
         return null;

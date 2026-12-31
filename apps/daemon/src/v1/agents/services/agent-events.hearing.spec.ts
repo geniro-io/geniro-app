@@ -22,6 +22,7 @@ const HEARD_BY: Readonly<Record<string, string[]>> = {
     'allChanged',
     'allStatuses',
   ],
+  'lessons/services/lesson-segment.service.ts': ['allChanged'],
   'notifications/gateways/notifications.gateway.ts': [
     'all',
     'allActivityTimes',
@@ -37,7 +38,7 @@ const HEARD_BY: Readonly<Record<string, string[]>> = {
 };
 
 describe('a chat of another machine on the event bus', () => {
-  it('is told to the windows, the board, the cards, the schedules and a program that follows it, and to no one else', () => {
+  it('is told to the windows, the board, the cards, the schedules, the lessons and a program that follows it, and to no one else', () => {
     const source = join(import.meta.dirname, '../..');
     const hearing: Record<string, string[]> = {};
     for (const path of readdirSync(source, {

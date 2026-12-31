@@ -55,6 +55,15 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('archiveIdle') }),
   z.object({
+    kind: z.literal('lessonRow'),
+    row: z
+      .object({
+        kind: z.enum(['lessons', 'lesson_outcome']),
+        payload: z.record(z.string(), z.unknown()),
+      })
+      .describe('What reflecting on the chat came to, as its row holds it'),
+  }),
+  z.object({
     kind: z.literal('answerCard'),
     request: z.string().min(1).max(500),
     allow: z.boolean(),

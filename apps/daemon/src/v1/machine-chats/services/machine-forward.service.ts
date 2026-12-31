@@ -269,6 +269,10 @@ export class MachineForwardService implements OnModuleInit {
         await this.file(request(`${chat}/${act.kind}`));
         await this.copies.catchUp(runId, true);
         return;
+      case 'delete':
+        await this.file({ ...request(place), method: 'DELETE' });
+        void this.code.forget(runId);
+        return;
       case 'archived':
         await this.code.release(await this.linkOf(runId), runId);
         await this.copies.catchUp(runId, true);

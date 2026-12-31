@@ -8,6 +8,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { catchError, from, type Observable, of, switchMap } from 'rxjs';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
+import { ArchiveLessonsRegistry } from '../../agents/services/archive-lessons.registry';
 import { ARTIFACT_RESPONSE_HEADERS } from '../../agents/utils/artifact-page';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { machineIdOf } from '../../machines/utils/machine-location';
@@ -44,6 +45,7 @@ export class MachineChatsInterceptor implements NestInterceptor {
     private readonly copies: MachineCopiesService,
     private readonly code: MachineCodeService,
     private readonly removed: RemovedCopyDao,
+    private readonly lessons: ArchiveLessonsRegistry,
   ) {}
 
   intercept(
@@ -118,12 +120,24 @@ export class MachineChatsInterceptor implements NestInterceptor {
         await this.removed.add(asked.runId, machineId);
       }
     } else {
-      await this.forward.file({
-        ...asked,
-        path: asked.path.replace(OWN_QUERY, ''),
-      });
-      if (asked.method !== 'DELETE') {
-        await this.copies.catchUp(asked.runId, true);
+      const { lessons } = Object.fromEntries(
+        new URL(asked.path, 'http://here').searchParams,
+      );
+      // The copy says it is archived before this Mac's own archive runs.
+      if (lessons === 'reflect' || lessons === 'skip') {
+        this.lessons.expect(asked.runId, lessons);
+      }
+      try {
+        await this.forward.file({
+          ...asked,
+          path: asked.path.replace(OWN_QUERY, ''),
+        });
+        if (asked.method !== 'DELETE') {
+          await this.copies.catchUp(asked.runId, true);
+        }
+      } catch (error) {
+        this.lessons.forget(asked.runId);
+        throw error;
       }
     }
     if (asked.method === 'DELETE') {

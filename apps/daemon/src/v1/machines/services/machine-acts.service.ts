@@ -19,6 +19,7 @@ export interface ChatAnswers {
   taskInstructions: { written: boolean };
   /** False for a chat at work or waiting on the user, which goes on untouched. */
   archiveIdle: { archived: boolean };
+  lessonRow: { written: true };
   /** Refused where the card takes no answer any more. */
   answerCard: { taken: true };
 }
@@ -33,7 +34,8 @@ export type MachineAct =
   | { kind: 'archive' }
   /** It is archived there already: only its folder and the copy are left to do. */
   | { kind: 'archived' }
-  | { kind: 'unarchive' };
+  | { kind: 'unarchive' }
+  | { kind: 'delete' };
 
 /** A file as this Geniro can open it, until `release`. */
 export interface HeldFile {

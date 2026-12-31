@@ -19,6 +19,9 @@ import { RunDao } from '../../agents/dao/run.dao';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import type { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -303,5 +306,68 @@ describe('LessonRowWriter (in-memory sqlite)', () => {
       { runId: 'live', filed: { saved: 2, waiting: 1 } },
       { runId: 'live' },
     ]);
+  });
+
+  it('has the machine of a chat write its row, in order, and again once a silent one answers', async () => {
+    await runDao.create({ id: 'there', archivedAt: null });
+    const asked: string[] = [];
+    let silent = true;
+    const runs = new MachineRuns();
+    vi.spyOn(runs, 'has').mockReturnValue(true);
+    const acts = new MachineActs(runs);
+    acts.use({
+      ask: (_runId, ask) => {
+        if (silent) {
+          return Promise.reject(new Error('silent'));
+        }
+        asked.push(JSON.stringify(ask));
+        return Promise.resolve({ written: true });
+      },
+      act: () => Promise.resolve(),
+      file: () => Promise.reject(new Error('no file')),
+    });
+    let changed = (): void => undefined;
+    const elsewhere = new LessonRowWriter(
+      orm.em.fork(),
+      runDao,
+      itemDao,
+      bus(published),
+      calls(),
+      seqs(42),
+      undefined,
+      acts,
+      {
+        onChanged: (listener: () => void) => {
+          changed = listener;
+          return () => undefined;
+        },
+      } as unknown as MachineLinks,
+    );
+    elsewhere.onModuleInit();
+    const outcome = (title: string) =>
+      elsewhere.write('there', {
+        kind: 'lesson_outcome',
+        payload: {
+          proposalId: title,
+          status: 'rejected',
+          title,
+          rule: 'Rule in full.',
+          target: { kind: 'memory', scope: 'global', type: 'feedback' },
+          memoryHandle: null,
+          resultRef: null,
+          reason: null,
+          by: 'user',
+        },
+      });
+
+    await outcome('first');
+    await outcome('second');
+    expect(asked).toEqual([]);
+    silent = false;
+    changed();
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[0]).toContain('first');
+    expect(asked[1]).toContain('second');
+    expect(await itemDao.getByRun('there')).toEqual([]);
   });
 });

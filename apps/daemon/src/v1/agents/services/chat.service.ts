@@ -28,6 +28,7 @@ import type { BrowserOp } from '../../browser/browser.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { MemoryService } from '../../memory/services/memory.service';
 import type { CardPress } from '../../machines/services/home-cards.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { placedFacts } from '../../projects/utils/placed-facts';
 import { Run } from '../../runs/entity/run.entity';
@@ -1265,6 +1266,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
     /** The GitHub account its project acts as. Optional for the positional specs. */
     @Optional() private readonly codeAccounts?: CodeAccountService,
+    @Optional() private readonly machineActs?: MachineActs,
   ) {
     // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
     this.goalCards?.useHost('chat', this);
@@ -4215,6 +4217,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     teamId: string | null,
   ): Promise<{ deleted: boolean }> {
+    // One on another machine goes there first, and nowhere while it is silent.
+    await this.machineActs?.done(runId, { kind: 'delete' });
     if (teamId === null) {
       return this.delete(runId);
     }

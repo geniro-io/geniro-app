@@ -2404,6 +2404,79 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(again.status, JSON.stringify(again.body)).toBeLessThan(300);
   });
 
+  it('deletes a chat on both once it was archived longer than this Mac keeps one, and on neither while the server is silent', async () => {
+    const runId = await start('Keep me for a day');
+    await settled(runId);
+    await ask(mac, 'POST', `/v1/chats/${runId}/archive`);
+    for (const name of ['mac', 'server']) {
+      const database = new DatabaseSync(join(root, name, 'geniro.db'));
+      try {
+        database
+          .prepare('update runs set archived_at = ? where id = ?')
+          .run(Date.now() - 3 * 86_400_000, runId);
+      } finally {
+        database.close();
+      }
+    }
+    const sweep = async () =>
+      (await ask(mac, 'POST', '/v1/chats/sweep-archived', { olderThanDays: 2 }))
+        .body;
+    gateway.cut();
+    await push('no-answer');
+    expect(await sweep()).toEqual({ deleted: 0 });
+    expect(rowsOf('mac', 'runs', runId)).toHaveLength(1);
+    gateway.mend();
+    await push();
+    expect(await sweep()).toEqual({ deleted: 1 });
+    expect(rowsOf('server', 'runs', runId)).toEqual([]);
+    expect(rowsOf('mac', 'runs', runId)).toEqual([]);
+  });
+
+  it('is reflected on here alone, as its archive chose, and shows what came of it', async () => {
+    const runId = await start('Weigh it');
+    await settled(runId);
+    await say(runId, 'No, that is wrong');
+    await vi.waitFor(() =>
+      expect(rowsOf('mac', 'usage_events', runId)).toHaveLength(2),
+    );
+    await settled(runId);
+    await ask(mac, 'POST', `/v1/chats/${runId}/archive?lessons=skip`);
+    const segments = async (of: BootedDaemon) =>
+      (
+        await ask(
+          of,
+          'GET',
+          `/v1/lessons/segments?runId=${runId}&status=${encodeURIComponent('skipped,queued,reflecting')}`,
+        )
+      ).body.segments as { status: string }[];
+    await vi.waitFor(async () =>
+      expect(await segments(mac)).toMatchObject([{ status: 'skipped' }]),
+    );
+    expect(await segments(server)).toEqual([]);
+    const reflected = () =>
+      rowsOf<any>('mac', 'runs', runId)[0].reflected_through_seq;
+    const through = reflected();
+    expect(through).toBeGreaterThan(0);
+
+    const written = await ask(
+      server,
+      'POST',
+      `/v1/machine-exchange/chats/${runId}/ask`,
+      {
+        id: randomUUID(),
+        ask: {
+          kind: 'lessonRow',
+          row: { kind: 'lesson_outcome', payload: { title: 'Weigh twice' } },
+        },
+      },
+    );
+    expect(written.body).toEqual({ said: { written: true } });
+    await vi.waitFor(() =>
+      expect(JSON.stringify(itemsOf('mac', runId))).toContain('Weigh twice'),
+    );
+    expect(reflected()).toBe(through);
+  });
+
   it('deletes a chat on both', async () => {
     const runId = await start('Delete me');
     await settled(runId);

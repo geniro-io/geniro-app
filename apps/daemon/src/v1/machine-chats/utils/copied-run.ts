@@ -16,6 +16,7 @@ const KEPT_HERE = [
   'notes',
   'seen_at',
   'last_read_root_seq',
+  'reflected_through_seq',
 ] as const;
 
 /** What the machine alone acts on: a copy that held it would be continued, asked or priced here too. */

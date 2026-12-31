@@ -4,10 +4,12 @@ import type { KnowledgeRequest } from '../../knowledge/Knowledge';
 import type { TeamLaunch } from '../../onboarding/first-launch';
 import type { TeamSection } from '../team-page';
 
-/** A library team another screen asked to have opened, and where on its page; without a section the page shows what it would anyway. */
+/** A team another screen asked to have opened, on the section it names or the way back left it at. */
 export interface TeamOpenRequest {
   slug: string;
   section?: TeamSection | null;
+  /** A link led to the section itself, so Back leads from it to the link and not to the team. */
+  linked?: boolean;
 }
 
 export interface TeamsScreenInput {
@@ -27,8 +29,11 @@ export interface TeamsScreenInput {
   onOpenRequestHandled?: () => void;
   /** The team on show, for the way back to it. */
   onTeamShown?: (slug: string | null) => void;
-  /** Opens a Settings section, for a member warning whose fix lives there. */
-  onOpenSettings?: (section: 'agents') => void;
+  /** The section of it on show, for the same. */
+  onSectionShown?: (section: TeamSection | null) => void;
+  /** Opens a Settings section, for what is set up there: a member's agent app, Slack. */
+  onOpenSettings?: (section: 'agents' | 'integrations') => void;
+  onOpenSchedule?: (scheduleId: string) => void;
   onOpenMcpServers?: () => void;
   /** Opens a project's page, where its changes of this team are compared and edited. */
   onOpenProject?: (projectId: string) => void;

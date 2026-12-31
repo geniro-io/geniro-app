@@ -1081,8 +1081,12 @@ export class TeamOverlayService
       ) {
         throw error;
       }
+      const missing =
+        error.errorCode === 'AGENT_NOT_FOUND'
+          ? `: ${error.message.charAt(0).toLowerCase()}${error.message.slice(1)} in the library`
+          : '';
       throw new BaseException(error.errorCode, 400, {
-        description: `Team “${clipCardText(entry.name, SENTENCE_NAME_MAX)}” can’t be put together.`,
+        description: `Team “${clipCardText(entry.name, SENTENCE_NAME_MAX)}” can’t be put together${missing}.`,
         fields: [
           detailField(
             `${underHome(this.store.locate(entry.id).path)}\n${firstLineOf(error.message)}`,

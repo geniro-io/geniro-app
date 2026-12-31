@@ -9,6 +9,7 @@ import type { ProjectPart } from '../projects/project-detail';
 import type { SettingsSection } from '../settings/Settings';
 import { SETTINGS_PAGE_BACK_OWNER } from '../settings/settings-sections';
 import type { ShownCard } from '../tasks/Tasks';
+import type { TeamSection } from '../teams/team-page';
 import { useCameFrom } from '../use-came-from';
 import type { AppPagesPart } from './use-app-pages';
 import type { WindowStatePart } from './use-window-state';
@@ -75,6 +76,13 @@ export function useWayAround({
     },
     [],
   );
+  const teamSectionRef = useRef<TeamSection | null>(null);
+  const noteTeamSection = useLatestCallback(
+    (section: TeamSection | null): void => {
+      teamSectionRef.current = section;
+    },
+    [],
+  );
   const [shownTeamSlug, setShownTeamSlug] = useState<string | null>(null);
   const shownCardRef = useRef<ShownCard | null>(null);
   const noteShownCard = useLatestCallback((card: ShownCard | null): void => {
@@ -86,6 +94,7 @@ export function useWayAround({
       view: AppView;
       id: string | null;
       part: ProjectPart | null;
+      teamSection: TeamSection | null;
       card: ShownCard | null;
     }): void => {
       if (at.view === 'projects') {
@@ -101,7 +110,7 @@ export function useWayAround({
         } else if (at.view === 'agents' && at.id !== shownAgentId) {
           setAgentRequest(at.id);
         } else if (at.view === 'teams' && at.id !== shownTeamSlug) {
-          setTeamRequest({ slug: at.id });
+          setTeamRequest({ slug: at.id, section: at.teamSection });
         } else if (at.view === 'scheduled') {
           setScheduleRequest({ scheduleId: at.id });
         } else if (at.view === 'knowledge') {
@@ -134,6 +143,7 @@ export function useWayAround({
       view === 'tasks' || view === 'initiatives' ? shownCardRef.current : null;
     const id = card?.taskId ?? shown[view] ?? null;
     const part = projectPartRef.current;
+    const teamSection = teamSectionRef.current;
     const page = navItem(view).label;
     return {
       view,
@@ -142,7 +152,7 @@ export function useWayAround({
       label:
         card?.label ?? (id === null ? undefined : ITEM_WORDS[view]) ?? page,
       page: card?.name ?? page,
-      go: () => showAgain({ view, id, part, card }),
+      go: () => showAgain({ view, id, part, teamSection, card }),
     };
   });
   useWrittenRef(
@@ -162,6 +172,7 @@ export function useWayAround({
     setShownTeamSlug,
     noteShownCard,
     noteProjectPart,
+    noteTeamSection,
     projectPartRef,
     settingsBack,
   };

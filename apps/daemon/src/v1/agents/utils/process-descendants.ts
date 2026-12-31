@@ -4,6 +4,12 @@ import { decodePsText } from './process-usage';
 import type { PlainProcess } from './run-process-scan';
 import { runPs } from './run-ps';
 
+/**
+ * How much of a command {@link isCommandRunning} compares: `ps` may lack the
+ * end of what the agent wrote, such as a redirection its shell took off.
+ */
+const COMMAND_MATCH_CHARS = 120;
+
 /** One row of the process table, as `ps` reports it. */
 export interface ProcessRow {
   pid: number;
@@ -11,15 +17,6 @@ export interface ProcessRow {
   /** The full command line, un-truncated (`ps -ww`). */
   args: string;
 }
-
-/**
- * How much of a command has to match. `ps` reports the whole line, but a CLI
- * may run a command through a shell that rewrites its tail, so the comparison
- * is a PREFIX of what the agent asked for rather than the whole string. Long
- * enough that two genuinely different commands cannot share it, short enough to
- * survive the wrapping.
- */
-const COMMAND_MATCH_CHARS = 120;
 
 /**
  * The process table, or an empty list when it cannot be read.
@@ -161,15 +158,8 @@ export function descendantsOf<T extends ProcessRow>(
 }
 
 /**
- * Whether any of these processes is running `command`.
- *
- * A CONTAINS on a normalized prefix rather than an equality, because a CLI may
- * wrap what it runs, and the wrapper and the command are one answer to the only
- * question asked here — is this command still alive under that agent. A command
- * whose text never reaches the table is {@link commandLiveness}'s to answer.
- *
- * Whitespace is collapsed on both sides: a multi-line command reaches `ps` as
- * one line, so comparing the agent's own newlines against it never matches.
+ * Whether any of these processes is running `command`. A command whose text
+ * never reaches the table is {@link commandLiveness}'s to answer.
  */
 export function isCommandRunning(
   processes: readonly ProcessRow[],
@@ -179,46 +169,43 @@ export function isCommandRunning(
 }
 
 /**
- * WHICH processes are running `command` — {@link isCommandRunning}'s answer,
- * with the rows kept.
+ * The processes whose command line holds the start of `command`: a CLI wraps
+ * what it runs, so the wrapper and the command it wraps are both this answer.
  *
- * One matcher for both, deliberately: the question "is this still running" and
- * the question "what do I kill to stop it" must never be able to disagree, and
- * a second normalization is how they would. The reading is
- * {@link isCommandRunning}'s in full — a contains on a normalized prefix,
- * because a CLI wraps what it runs.
- *
- * That looseness is why the caller kills a process GROUP and not a pid: the
- * wrapper and the command it wraps are two rows for one thing, and both are
- * this answer.
+ * It says only whether a command is still alive. Another that begins the same
+ * matches too, so what a Stop ends is {@link readCommands}'s to say.
  */
 export function pidsRunningCommand(
   processes: readonly ProcessRow[],
   command: string,
 ): number[] {
   const needle = normalizeCommand(command).slice(0, COMMAND_MATCH_CHARS);
-  // An empty needle would match EVERY row. That is a difference of one
-  // character from killing the user's whole process table, so it is refused
-  // here rather than left to each caller to remember.
+  // An empty needle would match every row.
   if (needle === '') {
     return [];
   }
   return processes
-    .filter((row) => commandLineOf(row).includes(needle))
+    .filter((row) => linesOf(row).written.includes(needle))
     .map((row) => row.pid);
 }
 
-/** Each row's command line with its blanks collapsed: one reading searches it for many commands. */
-const commandLines = new WeakMap<ProcessRow, string>();
+/** Each row's command line, as listed and without its quoting: one reading searches both for many commands. */
+const readLines = new WeakMap<
+  ProcessRow,
+  { written: string; unquoted: string }
+>();
 
-function commandLineOf(row: ProcessRow): string {
-  const known = commandLines.get(row);
+function linesOf(row: ProcessRow): { written: string; unquoted: string } {
+  const known = readLines.get(row);
   if (known !== undefined) {
     return known;
   }
-  const line = normalizeCommand(row.args);
-  commandLines.set(row, line);
-  return line;
+  const lines = {
+    written: normalizeCommand(row.args),
+    unquoted: withoutQuoting(row.args),
+  };
+  readLines.set(row, lines);
+  return lines;
 }
 
 /**
@@ -297,19 +284,7 @@ function normalizeCommand(value: string): string {
 }
 
 function withoutQuoting(value: string): string {
-  return value.replace(/['"\\]/g, '');
-}
-
-const unquotedRows = new WeakMap<ProcessRow, ProcessRow>();
-
-function unquotedRowOf(row: ProcessRow): ProcessRow {
-  const known = unquotedRows.get(row);
-  if (known !== undefined) {
-    return known;
-  }
-  const unquoted = { ...row, args: withoutQuoting(row.args) };
-  unquotedRows.set(row, unquoted);
-  return unquoted;
+  return normalizeCommand(value.replace(/['"\\]/g, ''));
 }
 
 /**
@@ -366,90 +341,194 @@ function specific(needles: readonly string[]): string[] {
   );
 }
 
+/** What of a table one of several commands runs, each process by its topmost. */
+export interface CommandReading {
+  /** What reads as this command and as none of the others. */
+  own: number[];
+  /** What reads as another of them just as well: by text alone, no one can say whose it is. */
+  alike: number[];
+}
+
+export interface CommandsReading {
+  of: (index: number) => CommandReading;
+  /** Every process that another of the commands runs, and this one does not. */
+  othersOf: (index: number) => Set<number>;
+}
+
 /**
- * Which of a run's processes ARE this command: the matches of the most specific
- * needle that matches anything, each kept only when no ancestor of it matched
- * too — the wrapper and what it wraps are one command, stopped through the top.
+ * Which of a run's processes each of its `commands` runs.
+ *
+ * A process is the command's whose text it holds the most of, and so is all it
+ * started: of `serve` and `serve --open`, a line reading `serve --open` runs
+ * the second. The single commands a command runs count as its text too, unless
+ * it is found whole: once their shells are gone, `serve > log` and `serve`
+ * leave the same line, and nothing in it says which of them it is.
  *
  * The table never carries the agent's quoting as written: claude evals the
  * command from a single-quoted string (each `'` written `'"'"'`), and the
- * program a shell execs shows its argv with no quotes at all. So when no needle
- * matches as written, the needles and the rows are compared again with their
- * quoting removed.
+ * program a shell execs shows its argv with no quotes at all. So texts are
+ * compared with their quoting removed, and a line that holds the command as
+ * written is preferred to one that does not.
  *
- * `owned` must already be confined to one run's own process tree: the derived
- * needles are looser than the command (see {@link commandNeedles}). A single
- * command of a script is looser still, so it never reaches a process that one
- * of `others` — the commands running beside it — matches, nor what that
- * process started.
+ * `rows` must already be confined to one run's own process tree: the derived
+ * needles are looser than the command (see {@link commandNeedles}).
  */
-export function commandTargets(
-  owned: readonly ProcessRow[],
-  command: string,
-  others: readonly string[] = [],
-): number[] {
-  const unquoted = owned.map(unquotedRowOf);
-  const { whole, parts } = needleSets(command);
-  let held: Set<number> | null = null;
-  const apart = (rows: readonly ProcessRow[]): readonly ProcessRow[] => {
-    held ??= heldByOthers(owned, others);
-    const taken = held;
-    return rows.filter((row) => !taken.has(row.pid));
+export function readCommands(
+  rows: readonly ProcessRow[],
+  commands: readonly string[],
+): CommandsReading {
+  const texts = commands.map(needleSets);
+  const byWhole = readersOf(
+    rows,
+    texts.map(({ whole }) => ({ whole, parts: [] })),
+  );
+  const foundWhole = new Set(rows.flatMap(({ pid }) => byWhole(pid)));
+  const needles = texts.map(({ whole, parts }, index) => ({
+    whole,
+    parts: foundWhole.has(index) ? [] : parts,
+  }));
+  const readers = readersOf(rows, needles);
+  return {
+    of: (index) => {
+      const { whole, parts } = needles[index] ?? { whole: [], parts: [] };
+      return topsRunning(rows, [...whole, ...parts], index, readers);
+    },
+    othersOf: (index) =>
+      new Set(
+        rows
+          .map(({ pid }) => pid)
+          .filter(
+            (pid) => readers(pid).length > 0 && !readers(pid).includes(index),
+          ),
+      ),
   };
-  const unquote = (needles: readonly string[]): string[] =>
-    specific(needles.map(withoutQuoting));
-  const readings: [() => readonly ProcessRow[], string[]][] = [
-    [() => owned, whole],
-    [() => apart(owned), parts],
-    [() => unquoted, unquote(whole)],
-    [() => apart(unquoted), unquote(parts)],
-  ];
-  for (const [rows, needles] of readings) {
-    const targets = topMatches(rows(), needles);
-    if (targets.length > 0) {
-      return targets;
-    }
-  }
-  return [];
 }
 
-/**
- * The rows whose command line holds the whole of `command`, or a whole part of
- * it, with how much text that is: `--port 3000` is not in `--port 30001`, and
- * of two commands one row holds, the longer is the one it runs.
- */
-export function rowsReadingWhole(
+/** A line of a shell handed a script, which shows that script whole. */
+const SHELL_SCRIPT_LINE =
+  /^(?:\S*\/)?(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-\w*c\w*\s/;
+
+/** Which of the commands, by index into `needles`, a process belongs to: those that read best the topmost process over it that any of them reads. */
+function readersOf(
   rows: readonly ProcessRow[],
-  command: string,
-): Map<number, number> {
-  const { whole, parts } = needleSets(command);
-  for (const needles of [whole, parts]) {
-    const texts = needles.map(withoutQuoting);
-    const read = new Map<number, number>();
-    for (const row of rows) {
-      const args = normalizeCommand(withoutQuoting(row.args));
-      const held = texts.filter((text) => holdsWhole(args, text));
-      if (held.length > 0) {
-        read.set(row.pid, Math.max(...held.map((text) => text.length)));
+  needles: readonly { whole: readonly string[]; parts: readonly string[] }[],
+): (pid: number) => readonly number[] {
+  const texts = needles.map(({ whole, parts }) => ({
+    whole: specific(whole.map(withoutQuoting)),
+    parts: specific(parts.map(withoutQuoting)),
+  }));
+  const best = new Map<number, number[]>();
+  for (const row of rows) {
+    const line = linesOf(row).unquoted;
+    const longestIn = (own: readonly string[]): number =>
+      Math.max(
+        0,
+        ...own
+          .filter((text) => holdsWhole(line, text))
+          .map(({ length }) => length),
+      );
+    const showsScript = SHELL_SCRIPT_LINE.test(line);
+    let most = 0;
+    let readers: number[] = [];
+    texts.forEach(({ whole, parts }, index) => {
+      const heldWhole = longestIn(whole);
+      const held = Math.max(
+        heldWhole > 0 && showsScript ? heldWhole + 0.5 : heldWhole,
+        longestIn(parts),
+      );
+      if (held > most) {
+        most = held;
+        readers = [];
+      }
+      if (held > 0 && held === most) {
+        readers.push(index);
+      }
+    });
+    if (readers.length > 0) {
+      best.set(row.pid, readers);
+    }
+  }
+  const parentOf = new Map(rows.map((row) => [row.pid, row.ppid]));
+  const belongs = new Map(
+    rows.map(({ pid }) => [
+      pid,
+      [pid, ...ancestorsOf(pid, parentOf)].reduce<readonly number[]>(
+        (readers, above) => best.get(above) ?? readers,
+        [],
+      ),
+    ]),
+  );
+  return (pid) => belongs.get(pid) ?? [];
+}
+
+/** The matches of the first needle that finds anything of the command's own, wrappers over what they wrap; else of the first that finds anything it shares. */
+function topsRunning(
+  rows: readonly ProcessRow[],
+  needles: readonly string[],
+  index: number,
+  readers: (pid: number) => readonly number[],
+): CommandReading {
+  const mine = rows.filter(({ pid }) => readers(pid).includes(index));
+  const parentOf = new Map(rows.map((row) => [row.pid, row.ppid]));
+  let shared: CommandReading = { own: [], alike: [] };
+  for (const [quoting, texts] of [
+    ['written', needles],
+    ['unquoted', specific(needles.map(withoutQuoting))],
+  ] as const) {
+    for (const text of texts) {
+      const matched = new Set(
+        mine
+          .filter((row) => holdsWhole(linesOf(row)[quoting], text))
+          .map(({ pid }) => pid),
+      );
+      const tops = [...matched].filter(
+        (pid) =>
+          !ancestorsOf(pid, parentOf).some((above) => matched.has(above)),
+      );
+      const found = {
+        own: tops.filter((pid) => readers(pid).length === 1),
+        alike: tops.filter((pid) => readers(pid).length > 1),
+      };
+      if (found.own.length > 0) {
+        return found;
+      }
+      if (shared.alike.length === 0) {
+        shared = found;
       }
     }
-    if (read.size > 0) {
-      return read;
-    }
   }
-  return new Map();
+  return shared;
 }
 
-/** Whether `text` stands in `line` with no word of it cut on either side. */
+/** The ancestors of a process that `parentOf` lists, nearest first. */
+function ancestorsOf(
+  pid: number,
+  parentOf: ReadonlyMap<number, number>,
+): number[] {
+  const above: number[] = [];
+  const seen = new Set([pid]);
+  let parent = parentOf.get(pid);
+  while (parent !== undefined && parentOf.has(parent) && !seen.has(parent)) {
+    seen.add(parent);
+    above.push(parent);
+    parent = parentOf.get(parent);
+  }
+  return above;
+}
+
+/** Whether `text` stands in `line` with no word of it cut on either side: `--port 3000` is not in `--port 30001`. */
 function holdsWhole(line: string, text: string): boolean {
+  if (text === '') {
+    return false;
+  }
   for (
     let at = line.indexOf(text);
     at !== -1;
     at = line.indexOf(text, at + 1)
   ) {
     if (
-      /^$|[\s;|&(/]/.test(line.slice(Math.max(0, at - 1), at)) &&
-      /^$|[\s;|&)<>]/.test(line.charAt(at + text.length))
+      /^$|[\s;|&(/'"`]/.test(line.slice(Math.max(0, at - 1), at)) &&
+      /^$|[\s;|&)<>'"`]/.test(line.charAt(at + text.length))
     ) {
       return true;
     }
@@ -460,7 +539,7 @@ function holdsWhole(line: string, text: string): boolean {
 /**
  * The programs a command feeds a heredoc to, as `ps` shows each once the
  * shell has exec'd it (`perl -`, `node -`): nothing of the script is left in
- * the table. Too bare for a Stop, which {@link commandTargets} never reads them
+ * the table. Too bare for a Stop, which {@link readCommands} never reads them
  * for; a caller recording where a command runs may, through
  * {@link pidsRunningProgram}.
  */
@@ -485,48 +564,6 @@ export function pidsRunningProgram(
       return line === program || line.endsWith(`/${program}`);
     })
     .map((row) => row.pid);
-}
-
-/** What any of `others` matches among `owned`, with everything it started. */
-function heldByOthers(
-  owned: readonly ProcessRow[],
-  others: readonly string[],
-): Set<number> {
-  return new Set(
-    others
-      .flatMap((other) => commandTargets(owned, other))
-      .flatMap((pid) => [
-        pid,
-        ...descendantsOf(owned, pid).map((row) => row.pid),
-      ]),
-  );
-}
-
-/** The matches of the first needle that matches anything, wrappers over what they wrap. */
-function topMatches(
-  rows: readonly ProcessRow[],
-  needles: readonly string[],
-): number[] {
-  for (const needle of needles) {
-    const matched = new Set(pidsRunningCommand(rows, needle));
-    if (matched.size === 0) {
-      continue;
-    }
-    const parentOf = new Map(rows.map((row) => [row.pid, row.ppid]));
-    return [...matched].filter((pid) => {
-      const seen = new Set<number>([pid]);
-      let parent = parentOf.get(pid);
-      while (parent !== undefined && !seen.has(parent)) {
-        if (matched.has(parent)) {
-          return false;
-        }
-        seen.add(parent);
-        parent = parentOf.get(parent);
-      }
-      return true;
-    });
-  }
-  return [];
 }
 
 /** Shorter than this, a needle matches too much of any process tree. */

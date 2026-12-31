@@ -60,6 +60,7 @@ import {
   type TeamProblem,
 } from '../team-problems';
 import { ownNameIn } from '../team-title';
+import { TeamTriggersRow } from '../team-triggers';
 import { MEMBER_ORPHAN } from './teams-shared';
 import type { MemberSettingsPart } from './use-member-settings';
 import type { OpenTeamFilePart } from './use-open-team-file';
@@ -129,7 +130,13 @@ export function useProjectFace({
 }) {
   const { apis } = teamFile;
   const { basedOn, baseName, setNewAgentOpen } = pageState;
-  const { setRemoving, teamKnowledge, teamMemories, memoryQuery } = teamFacts;
+  const {
+    setRemoving,
+    teamKnowledge,
+    teamMemories,
+    memoryQuery,
+    teamTriggers,
+  } = teamFacts;
   const { narrow } = loadingParts;
   const { problems, members } = savingParts;
   const { goToTeam } = libraryParts;
@@ -658,6 +665,11 @@ export function useProjectFace({
           )}>
           {narrow ? null : setupBlock}
           <ValueRows>
+            <TeamTriggersRow
+              reading={teamTriggers}
+              slug={opened.slug}
+              onOpen={() => openSection('triggers')}
+            />
             <ValueRow
               data-section-row="stats"
               icon={<ChartColumn />}

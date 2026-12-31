@@ -31,6 +31,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 - Right-edge panel: `side-sheet`; where its content is replaced while it stays open, wrap it in `SideSheetHost`, so it moves only when it opens and closes. What leads to another section of the app is a link at the foot (`foot-links.tsx`), never a row; a row opens a part of the same object. Phone bottom sheet: `ui/bottom-sheet.tsx`. Mounted while leaving: `ui/use-presence.ts`. In-place expand: `ui/expand.tsx`.
 - A group of a full-width list: `group-band`; how such a list is grouped and ordered: `display-panel` (`DisplayPanelButton`, `PanelChoices`, `PanelProperties`); what it is narrowed to, a chip a condition: `filter-strip`. A person of a team: `person-card` (`layout="row"` for one a line, as on a team's page); one in a chat's team card, `member-row`. A setting that states its value and opens: `ui/value-row.tsx`, its control in place `ValueRowControl`, a one-line text typed in place `ValueRowField` (never a page for one field). Sidebar row: `nav-list-item` (`suspendActivation` while a nested control owns its clicks). Clickable card hover: `card-hover.ts`, a tint only.
 - Named section with settings rows: `settings-group` + `SettingsPanelRow`, on every page. An explanation is a "?" (`HelpHint`), never a title tooltip (owner decision 2026-12-17). Side-panel blocks: `panel-section` + `panel-link-row`.
+- Numbered steps the user follows: `numbered-steps`.
 - A list that grows with use shows its newest few with `show-all`, or moves into a dialog.
 - A way to another section of the app is a plain link under the page's content, saying what waits or lives there (a count), on a phone too; never a menu row, since a row opens a page of the section one is in. A control of the page's own head (open its tasks, its team) is not such a row.
 
@@ -43,7 +44,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 - Dropdown: `select`, never a native `<select>`; specs open `[data-menu-trigger]` and read `[role="option"]`. Time and date: `ui/time-field.tsx`, `ui/date-field.tsx`, never native inputs, whose popups ignore the tokens.
 - An agent's run settings: `TargetSelect`, `ChoiceModelSettings`, `ApprovalModeSelect`, never separate pickers. An axis the storage lacks is left out; a value from a level above passes `inherited`.
-- Mutually exclusive options that are the screen's subject: `segmented-control`; a filter with counts: `quick-filters`, never on the chat list, which has one button; answer options: `option-list`, never `chip`.
+- Mutually exclusive options that are the screen's subject: `segmented-control`; ones that each open a panel of their own below: `TabStrip`, with its `tabpanel`; a filter with counts: `quick-filters`, never on the chat list, which has one button; answer options: `option-list`, never `chip`.
 - Search box: `SearchField`. Prompt text: `expandable-textarea`. Code: `ui/code-editor.tsx` over `CodeBlock`'s highlighter.
 - A value that differs from what it is based on: `OwnValue` (`ui/value-row.tsx`), bold with what stands below it, its control always live, and one reset for all of them; never an Override button that unlocks a faded one. Commit marking: `commit-marking-row`.
 

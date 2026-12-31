@@ -49,7 +49,7 @@ export function useTeamPageState({
   teamFile: OpenTeamFilePart;
   later: RefObject<TeamsLater>;
 }) {
-  const { client, active } = screen;
+  const { client, active, onSectionShown } = screen;
   const { openFileRef, activeSlug, apis, api } = teamFile;
 
   /** The team a press asked for, drawn as its page at once while the daemon reads it. */
@@ -166,6 +166,11 @@ export function useTeamPageState({
   const inAppNotice = useNotice();
   const [previewOpen, setPreviewOpen] = useState(false);
   const [section, setSection] = useState<TeamSection | null>(null);
+  useEffect(() => {
+    onSectionShown?.(section);
+  }, [section, onSectionShown]);
+  /** The section a link opened, until another one is on show. */
+  const [linkedSection, setLinkedSection] = useState<TeamSection | null>(null);
   const [basedDialog, setBasedDialog] = useState(false);
   const [independentAsked, setIndependentAsked] = useState(false);
   /** Where the team is available is being asked. */
@@ -180,6 +185,8 @@ export function useTeamPageState({
   return {
     selection,
     section,
+    linkedSection,
+    setLinkedSection,
     homeSlug,
     opening,
     builderChat,

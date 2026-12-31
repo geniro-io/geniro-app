@@ -23,6 +23,7 @@ import {
 import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
+import { isSlackAppLink } from '../shared/slack-links';
 import { type ThemeId, themeWindowBackground } from '../shared/themes';
 import {
   FIRST_READING_MAX_AGE_MS,
@@ -66,7 +67,7 @@ import {
   DaemonSupervisor,
 } from './daemon-supervisor';
 import { installFetchDispatcher } from './fetch-dispatcher';
-import { readFinishedScheduleFires } from './finished-schedule-fires';
+import { readFinishedFires } from './finished-fires';
 import { readFinishedTasks } from './finished-tasks';
 import { geniroToolsConfigOf, GeniroToolsPush } from './geniro-tools-push';
 import { countChangedFiles, readGitStamp } from './git-info';
@@ -153,6 +154,7 @@ import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
 import { ToolUsageConfigPush } from './tool-usage-config-push';
+import { TriggerConductor } from './trigger-conductor';
 import { reportUncaughtErrors } from './uncaught-error-report';
 import {
   discardEditsQuestion,
@@ -602,6 +604,18 @@ const threadStarts = new ThreadStartConductor({
   },
 });
 
+function prepareLoggedFireWorktree(
+  input: Parameters<typeof prepareFireWorktree>[0],
+): ReturnType<typeof prepareFireWorktree> {
+  return prepareFireWorktree(input, {
+    log: (level, message) => {
+      void reportMainLog(supervisor.getHandle(), level, message, {
+        source: 'worktree',
+      });
+    },
+  });
+}
+
 /**
  * The tick that starts the runs of due schedules and collects the worktrees of
  * the ones that are over. It holds the same keep-alive for as long as any
@@ -618,22 +632,32 @@ const schedules = new ScheduleConductor({
     keepAlive.useDaemon(supervisor.getHandle());
     keepAlive.hold('plugin-schedules', held);
   },
-  prepareFireWorktree: (input) =>
-    prepareFireWorktree(input, {
-      log: (level, message) => {
-        void reportMainLog(supervisor.getHandle(), level, message, {
-          source: 'worktree',
-        });
-      },
-    }),
+  prepareFireWorktree: prepareLoggedFireWorktree,
   discardFireWorktree: pruneFireWorktree,
   settleFireWorktree,
   twelveHourClock: currentTwelveHourClock,
   standingFireIds: () => readFireRegistry().map((row) => row.fireId),
-  finishedFires: readFinishedScheduleFires,
+  finishedFires: readFinishedFires,
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'info', message, {
       source: 'schedules',
+    });
+  },
+});
+
+/** The tick that starts the chats the user asked for from outside, such as in Slack. */
+const triggers = new TriggerConductor({
+  ...runStartDeps,
+  handle: () => supervisor.getHandle(),
+  holdDaemon: (held) => {
+    keepAlive.useDaemon(supervisor.getHandle());
+    keepAlive.hold('triggers', held);
+  },
+  prepareFireWorktree: prepareLoggedFireWorktree,
+  discardFireWorktree: pruneFireWorktree,
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'info', message, {
+      source: 'triggers',
     });
   },
 });
@@ -854,7 +878,7 @@ function guardRendererWindow(win: BrowserWindow): void {
   // web/mail schemes, so a compromised renderer can't hand file:// or a custom
   // app scheme to the OS opener.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (EXTERNAL_LINK_SCHEMES.has(schemeOf(url))) {
+    if (EXTERNAL_LINK_SCHEMES.has(schemeOf(url)) || isSlackAppLink(url)) {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
@@ -1159,7 +1183,7 @@ function reapWorktrees(handle: DaemonHandle): void {
   reaping = true;
   void reapFinishedWorktrees(
     (taskIds) => readFinishedTasks(handle, taskIds),
-    (fireIds) => readFinishedScheduleFires(handle, fireIds),
+    (fireIds) => readFinishedFires(handle, fireIds),
   )
     .then(({ removed }) => {
       if (removed.length > 0) {
@@ -1275,6 +1299,7 @@ function daemonCameUp(handle: DaemonHandle): void {
   void flushMainLogs(handle);
   reapWorktrees(handle);
   void schedules.tick();
+  void triggers.tick();
   void stateWatcher.tick();
   void followWatcher.tick();
   keepAwake.poke();
@@ -1517,6 +1542,7 @@ function main(): void {
     autopilot.start();
     threadStarts.start();
     schedules.start();
+    triggers.start();
     mergeWatcher.start();
     stateWatcher.start();
     followWatcher.start();
@@ -1670,6 +1696,7 @@ function main(): void {
         () => autopilot.stop(),
         () => threadStarts.stop(),
         () => schedules.stop(),
+        () => triggers.stop(),
         () => mergeWatcher.stop(),
         () => stateWatcher.stop(),
         () => followWatcher.stop(),

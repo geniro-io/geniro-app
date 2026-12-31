@@ -18,6 +18,7 @@ import {
   KnowledgeFatePick,
 } from '../knowledge/knowledge-fate';
 import { teamPlace } from '../knowledge/knowledge-text';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { InUseDialog } from './team-based';
 import {
   readFiledMemories,
@@ -32,6 +33,7 @@ export const PLACE_WORDS: Record<LibraryPlace['kind'], string> = {
   task: 'Card',
   schedule: 'Scheduled task',
   'run-config': 'Saved setup',
+  trigger: 'Trigger',
 };
 
 /** The delete question of one team, with every answer it is drawn from. */
@@ -165,6 +167,33 @@ export function TeamDeleteMenu({
   );
 }
 
+/** What to do first, on the device it is read on: a trigger is deleted, not given another team, and only on the Mac. */
+function wayOut(places: readonly LibraryPlace[]): string {
+  if (places.every(({ kind }) => kind !== 'trigger')) {
+    return 'Choose another in each of these first.';
+  }
+  const rest = places.every(({ kind }) => kind === 'trigger')
+    ? ''
+    : ' and choose another team in the rest';
+  return `Delete its Slack triggers ${
+    isRemoteRuntime()
+      ? 'in Geniro on your Mac'
+      : 'on the team’s page under Triggers'
+  } first${rest}.`;
+}
+
+/** One row for each place, and one for all the triggers together. */
+function heldBy(
+  places: readonly LibraryPlace[],
+): { id: string; name: string; value: string }[] {
+  const row = ({ kind, id, name }: LibraryPlace) => ({
+    id: kind === 'trigger' ? kind : `${kind}-${id}`,
+    name: kind === 'trigger' ? 'Messages in Slack' : name,
+    value: PLACE_WORDS[kind],
+  });
+  return [...new Map(places.map(row).map((each) => [each.id, each])).values()];
+}
+
 /** The delete question, over the library and over the team's own page. */
 export function TeamDeleteDialog({
   question,
@@ -203,12 +232,8 @@ export function TeamDeleteDialog({
       <InUseDialog
         open
         title={`${held.name} is in use`}
-        lead="Choose another in each of these first."
-        places={held.places.map((place) => ({
-          id: `${place.kind}-${place.id}`,
-          name: place.name,
-          value: PLACE_WORDS[place.kind],
-        }))}
+        lead={wayOut(held.places)}
+        places={heldBy(held.places)}
         onOpen={null}
         onClose={onCancel}
       />

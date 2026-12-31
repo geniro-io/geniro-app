@@ -47,7 +47,7 @@ export interface McpServerRowProps {
   children?: React.ReactNode;
 }
 
-/** On one line the fix keeps its room on every row, so the columns before it line up. */
+/** On one line the fix and the switch keep their room on every row, so the columns before them line up. */
 const INLINE_FIX_CLASS = 'shrink-0 @[760px]/connections:min-w-[116px]';
 
 /**
@@ -187,7 +187,14 @@ export function McpServerRow({
             {fix}
           </span>
         )}
-        {control === undefined || control === null ? null : (
+        {control === undefined || control === null ? (
+          inline ? (
+            <span
+              aria-hidden="true"
+              className="hidden w-[28px] shrink-0 @[760px]/connections:block"
+            />
+          ) : null
+        ) : (
           <span
             data-slot="mcp-row-control"
             className="flex shrink-0 items-center justify-end">

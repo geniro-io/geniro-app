@@ -370,6 +370,7 @@ const machineSetupApi = vi.hoisted(() => ({
     Promise.resolve({ machines: [], vendors: [] }),
   ),
   pressMachineSetup: vi.fn(() => Promise.resolve()),
+  giveMachineSetupCode: vi.fn(() => Promise.resolve()),
 }));
 const commandCenterApi = vi.hoisted(() => ({
   listCommandCenterNotices: vi.fn(() => Promise.resolve({ notices: [] })),
@@ -40916,6 +40917,78 @@ describe('Chats — a chat on a server of the user’s own', () => {
       setupPressDto: { row: 'claude', kind: 'sign-in' },
     });
     expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
+  });
+
+  it('shows how the pressed sign-in on the server stands, takes its code, and drops it once done', async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), authError(1)]);
+    let row = {
+      id: 'claude',
+      title: 'Claude Code',
+      state: 'needs-you',
+      note: null as string | null,
+      stays: [],
+      fix: null,
+      page: null,
+      asksCode: false,
+      actions: [{ kind: 'sign-in', label: 'Sign in' }],
+    };
+    machineSetupApi.readMachineSetups.mockImplementation(
+      () =>
+        Promise.resolve({
+          machines: [{ machineId: 'dev', rows: [row] }],
+          vendors: [],
+        }) as never,
+    );
+    onTestFinished(() => {
+      machineSetupApi.readMachineSetups.mockImplementation(() =>
+        Promise.resolve({ machines: [], vendors: [] }),
+      );
+    });
+    const { client } = makeClient();
+    asOnTheMac(client);
+    let announce: () => void = () => undefined;
+    client.onMachineSetupChanged = (listener) => {
+      announce = listener;
+      return () => undefined;
+    };
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+    const stands = async (next: Partial<typeof row>): Promise<void> => {
+      row = { ...row, ...next };
+      await act(async () => announce());
+    };
+    const step = (): HTMLElement | null =>
+      container.querySelector('[data-slot="machine-setup-step"]');
+    await clickEl(
+      container.querySelector('button[title^="Sign this agent back in"]')!,
+    );
+
+    await stands({ state: 'working', asksCode: true, actions: [] });
+    await act(async () => {
+      const field = step()!.querySelector('input')!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, 'ABC-123');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => step()!.querySelector('form')!.requestSubmit());
+
+    expect(machineSetupApi.giveMachineSetupCode).toHaveBeenCalledWith({
+      machineId: 'dev',
+      setupCodeDto: { row: 'claude', code: 'ABC-123' },
+    });
+
+    await stands({
+      state: 'needs-you',
+      asksCode: false,
+      note: 'The sign-in was refused.',
+    });
+    expect(step()!.textContent).toContain('The sign-in was refused.');
+
+    await stands({ state: 'done', note: null });
+    expect(step()).toBeNull();
   });
 
   it('asks the server about the chat’s folder, and opens a terminal in it there', async () => {

@@ -134,7 +134,7 @@ export function MachineSetupDialog({
   );
 }
 
-function Step({
+export function Step({
   row: { id, title, state, note, stays, fix, page, asksCode, actions },
   quiet,
   onPress,

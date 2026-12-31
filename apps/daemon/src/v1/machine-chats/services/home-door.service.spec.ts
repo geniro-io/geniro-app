@@ -221,6 +221,18 @@ describe('a site in the browser of this Mac', () => {
     },
   );
 
+  it('is shut by a no to the card whose yes was lost on its way', async () => {
+    await permits.before({
+      runId: RUN,
+      method: 'POST',
+      path: verdict,
+      body: { allow: true },
+    });
+    expect(await browse(OPEN)).toMatchObject({ ok: true });
+    await press(verdict, { allow: false });
+    expect(await browse(OPEN)).toMatchObject({ ok: false });
+  });
+
   it('opens by the answer to a card of its own kind', async () => {
     card = { toolName: 'ask_user_question', input: { host: 'shop.test' } };
     await press(verdict, { allow: true });

@@ -33,7 +33,7 @@ interface Press {
 }
 
 const verdictSchema = z.object({
-  allow: z.literal(true),
+  allow: z.boolean(),
   optionId: z.string().optional(),
 });
 const approvalSchema = z.object({ approval: z.string() });
@@ -99,15 +99,17 @@ export class ChatPermits {
     if (mode !== null && !mode.isUnattended) {
       await this.copies.setUnattended(press.runId, mode.memberId, false);
     }
-    const answer = allowedIn(press);
+    const answer = answeredIn(press);
     const host =
-      answer === null ? null : await this.hostOf(press.runId, answer.card);
+      answer?.allow === true
+        ? await this.hostOf(press.runId, answer.card)
+        : null;
     if (answer === null || host === null) {
       return () => undefined;
     }
     return answer.forAll
-      ? this.hosts.approveAll(press.runId)
-      : this.hosts.approve(press.runId, host);
+      ? this.hosts.approveAll(press.runId, answer.card)
+      : this.hosts.approve(press.runId, host, answer.card);
   }
 
   /** What holds once the machine took it. */
@@ -115,6 +117,11 @@ export class ChatPermits {
     const mode = modeIn(press);
     if (mode?.isUnattended === true) {
       await this.copies.setUnattended(press.runId, mode.memberId, true);
+    }
+    const answer = answeredIn(press);
+    if (answer?.allow === false) {
+      // An earlier yes to the same card may have been lost on its way.
+      this.hosts.deny(press.runId, answer.card);
     }
   }
 
@@ -200,15 +207,16 @@ function modeIn({
 }
 
 /** By the user's own verdict alone: a program may answer no card that opens a site. */
-function allowedIn({
+function answeredIn({
   path,
   body,
-}: Press): { card: string; forAll: boolean } | null {
+}: Press): { card: string; allow: boolean; forAll: boolean } | null {
   const asked = VERDICT.exec(path)?.[1];
   const verdict = verdictSchema.safeParse(body);
   return asked !== undefined && verdict.success
     ? {
         card: decodeURIComponent(asked),
+        allow: verdict.data.allow,
         forAll: verdict.data.optionId === BROWSER_SESSION_OPTION,
       }
     : null;

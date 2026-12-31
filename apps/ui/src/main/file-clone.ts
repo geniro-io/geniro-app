@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
-import { promisify } from 'node:util';
 
-const execFileAsync = promisify(execFile);
+import { runUntilQuit } from './run-until-quit';
 
 const CLONE_TIMEOUT_MS = 120_000;
 
@@ -29,7 +27,8 @@ export async function cloneFilesInto(
   directory: string,
   files: readonly string[],
 ): Promise<void> {
-  await execFileAsync('/bin/cp', ['-c', '--', ...files, `${directory}/`], {
+  await runUntilQuit('/bin/cp', ['-c', '--', ...files, `${directory}/`], {
     timeout: CLONE_TIMEOUT_MS,
+    doing: 'Cloning the Git LFS files',
   });
 }

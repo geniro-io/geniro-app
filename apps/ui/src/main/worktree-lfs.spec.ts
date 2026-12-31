@@ -2,6 +2,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   statSync,
   utimesSync,
@@ -155,6 +156,27 @@ describe('a new copy of a repository with LFS files', () => {
     TIMEOUT_MS,
   );
 
+  it.each([
+    ['the git config', []],
+    ['a committed .lfsconfig', ['--file', '.lfsconfig']],
+  ])(
+    'keeps the pointer of a file that %s leaves out, though the store holds it',
+    async (_source, where) => {
+      git(repo, 'config', ...where, 'lfs.fetchexclude', 'sound.bin');
+      git(repo, 'add', '.');
+      git(repo, 'commit', '-q', '--allow-empty', '-m', 'exclude');
+
+      const made = await prepare();
+
+      expect(contentsIn(made.path)).toEqual({
+        ...FILES,
+        'sound.bin': expect.stringContaining('oid sha256:'),
+      });
+      expect(git(made.path, 'status', '--porcelain')).toBe('');
+    },
+    TIMEOUT_MS,
+  );
+
   it(
     'runs the post-checkout hook on the finished files, and stands when the hook fails',
     async () => {
@@ -196,6 +218,24 @@ describe('a copy the app was stopped in the middle of making', () => {
       const made = await prepare();
 
       expect(made).toEqual({ path, branch: 'geniro/task-t1', reused: false });
+      expect(contentsIn(path)).toEqual(FILES);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'can still be made again after it could not be removed',
+    async () => {
+      const path = lockedCopy(UNFINISHED_COPY);
+      const held = join(path, 'held');
+      mkdirSync(held);
+      writeFileSync(join(held, 'file'), '');
+      chmodSync(held, 0o500);
+
+      await expect(prepare()).rejects.toThrow();
+      chmodSync(held, 0o700);
+
+      expect((await prepare()).reused).toBe(false);
       expect(contentsIn(path)).toEqual(FILES);
     },
     TIMEOUT_MS,

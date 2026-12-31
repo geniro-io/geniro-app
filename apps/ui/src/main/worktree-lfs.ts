@@ -10,12 +10,16 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { canCloneFiles, cloneFilesInto } from './file-clone';
 import { type ObjectFormat, withFileStats } from './git-index-stats';
 import { SAFE_CONFIG } from './git-safe-config';
+import { runUntilQuit, timedOut } from './run-until-quit';
 import type { WorktreeLog } from './worktree-include';
 import { predatesGit236, readWorktreeEntries } from './worktree-list';
+
+const execFileAsync = promisify(execFile);
 
 /** Long enough for a worktree checkout of a large repository. */
 const GIT_TIMEOUT_MS = 120_000;
@@ -31,32 +35,39 @@ const POINTER =
 
 const BATCH = 400;
 
-interface GitOptions {
-  input?: string;
-  env?: NodeJS.ProcessEnv;
-}
+const MAKING_COPY = 'Making the copy';
 
-function git(
+/** A git call that only reads, or that git's own command would leave running. */
+async function git(
   cwd: string,
   args: readonly string[],
-  { input = '', env }: GitOptions = {},
+  doing = 'A git call',
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      'git',
-      [...SAFE_CONFIG, ...args],
-      { cwd, env, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        if (error === null) {
-          resolve(stdout);
-        } else {
-          reject(Object.assign(error, { stderr }));
-        }
-      },
-    );
-    // A git that exits before reading its input is reported by the callback.
-    child.stdin?.on('error', () => {});
-    child.stdin?.end(input);
+  try {
+    const { stdout } = await execFileAsync('git', [...SAFE_CONFIG, ...args], {
+      cwd,
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return stdout;
+  } catch (error) {
+    throw error instanceof Error && 'killed' in error && error.killed === true
+      ? timedOut(doing, GIT_TIMEOUT_MS)
+      : error;
+  }
+}
+
+/** A git call that writes into a copy still being made. */
+function gitUntilQuit(
+  cwd: string,
+  args: readonly string[],
+  options: { env?: NodeJS.ProcessEnv; input?: string; doing?: string } = {},
+): Promise<void> {
+  return runUntilQuit('git', [...SAFE_CONFIG, ...args], {
+    doing: MAKING_COPY,
+    ...options,
+    cwd,
+    timeout: GIT_TIMEOUT_MS,
   });
 }
 
@@ -223,6 +234,25 @@ async function recordInIndex(
 }
 
 /**
+ * Whether the user or the repository says which LFS files a checkout gets
+ * (`lfs.fetchinclude`, `lfs.fetchexclude`): git-lfs then keeps the pointer of
+ * every other one, also where the store holds its content.
+ */
+async function choosesLfsFiles(worktree: string): Promise<boolean> {
+  const says = (source: readonly string[]): Promise<boolean> =>
+    git(worktree, [
+      'config',
+      ...source,
+      '--get-regexp',
+      '^lfs\\.fetch(include|exclude)$',
+    ]).then(
+      () => true,
+      () => false,
+    );
+  return (await says([])) || says(['--blob', ':.lfsconfig']);
+}
+
+/**
  * Give every LFS file its content: a clone of the stored object where the
  * store holds it, and git's own checkout, which downloads, for every other one
  * and for each clone git does not take as unchanged.
@@ -238,8 +268,10 @@ async function fillLfsFiles(
   const pointers = await pointerFilesIn(worktree, store);
   const cloned = new Map<string, BigIntStats>();
   try {
-    await cloneOverPointers(worktree, gitDir, pointers, cloned);
-    await recordInIndex(worktree, gitDir, cloned);
+    if (!(await choosesLfsFiles(worktree))) {
+      await cloneOverPointers(worktree, gitDir, pointers, cloned);
+      await recordInIndex(worktree, gitDir, cloned);
+    }
   } catch (error) {
     log(
       'warn',
@@ -258,7 +290,7 @@ async function fillLfsFiles(
         batch.map((name) => rm(join(worktree, name), { force: true })),
       );
     });
-    await git(
+    await gitUntilQuit(
       worktree,
       [
         '--literal-pathspecs',
@@ -266,7 +298,7 @@ async function fillLfsFiles(
         '--pathspec-from-file=-',
         '--pathspec-file-nul',
       ],
-      { input: left.join('\0') },
+      { input: left.join('\0'), doing: 'Getting the Git LFS files' },
     );
   }
   log(
@@ -275,20 +307,23 @@ async function fillLfsFiles(
   );
 }
 
+/**
+ * The folder goes first and git's record, which holds the lock, only after it:
+ * a folder that could not be removed is still known as unfinished next time.
+ * Tried again for a while, since what filled it may take a moment to end.
+ */
 async function removeUnfinishedCopy(
   folder: string,
   path: string,
 ): Promise<void> {
+  await rm(path, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 100,
+  });
   // Twice: git removes a locked worktree no other way.
-  await git(folder, [
-    'worktree',
-    'remove',
-    '--force',
-    '--force',
-    '--',
-    path,
-  ]).catch(() => undefined);
-  await rm(path, { recursive: true, force: true });
+  await git(folder, ['worktree', 'remove', '--force', '--force', '--', path]);
 }
 
 /** Clears what is left at `path` of a copy the app was stopped in the middle of making. */
@@ -326,10 +361,10 @@ export async function addFullCopy(
 ): Promise<void> {
   const store = await shareableStore(folder, path);
   if (store === null) {
-    await git(folder, ['worktree', 'add', ...checkout]);
+    await git(folder, ['worktree', 'add', ...checkout], MAKING_COPY);
     return;
   }
-  await git(folder, [
+  await gitUntilQuit(folder, [
     'worktree',
     'add',
     '--no-checkout',
@@ -339,18 +374,29 @@ export async function addFullCopy(
     ...checkout,
   ]);
   try {
-    await git(path, ['reset', '--hard', '--quiet', '--no-recurse-submodules'], {
-      env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' },
-    });
+    await gitUntilQuit(
+      path,
+      ['reset', '--hard', '--quiet', '--no-recurse-submodules'],
+      { env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } },
+    );
     await fillLfsFiles(path, store, log);
     await git(folder, ['worktree', 'unlock', '--', path]);
   } catch (error) {
-    await removeUnfinishedCopy(folder, path);
+    await removeUnfinishedCopy(folder, path).catch((left: unknown) => {
+      log(
+        'warn',
+        `the unfinished copy ${path} is removed on the next start: ${messageOf(left)}`,
+      );
+    });
     throw error;
   }
   const head = (await git(path, ['rev-parse', 'HEAD'])).trim();
-  await git(path, [
-    ...['hook', 'run', '--ignore-missing', 'post-checkout', '--'],
-    ...['0'.repeat(head.length), head, '1'],
-  ]);
+  await git(
+    path,
+    [
+      ...['hook', 'run', '--ignore-missing', 'post-checkout', '--'],
+      ...['0'.repeat(head.length), head, '1'],
+    ],
+    'The post-checkout hook',
+  );
 }

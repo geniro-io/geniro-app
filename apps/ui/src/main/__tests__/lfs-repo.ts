@@ -19,7 +19,10 @@ const path = require('node:path');
 const [mode, name] = process.argv.slice(2);
 const at = (root, oid) => path.join(__dirname, root, oid.slice(0, 2), oid.slice(2, 4), oid);
 const input = fs.readFileSync(0);
-if (mode === 'smudge' && process.env.GIT_LFS_SKIP_SMUDGE === '1') {
+const excluded = [[], ['--file', '.lfsconfig']].some((source) =>
+  require('node:child_process').spawnSync('git', ['config', ...source, '--get', 'lfs.fetchexclude'], { encoding: 'utf8' }).stdout.trim() === name);
+if (mode === 'smudge' && (excluded || process.env.GIT_LFS_SKIP_SMUDGE === '1')
+  || mode === 'clean' && input.toString().startsWith('version https://git-lfs')) {
   process.stdout.write(input);
 } else {
   fs.appendFileSync(path.join(__dirname, mode + '.log'), name + '\\n');

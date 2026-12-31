@@ -25,28 +25,32 @@ if ! "$here/node/bin/node" --version >/dev/null 2>&1; then
   exit 1
 fi
 
+# The user of a service that is here already stays, whoever updates it.
+user=$(sed -n 's/^User=//p' "$unit" 2>/dev/null || true)
 if [ "$(id -u)" = 0 ]; then
   as_root() { "$@"; }
-  user=$(sed -n 's/^User=//p' "$unit" 2>/dev/null || true)
   user=${user:-geniro}
-  if ! id "$user" >/dev/null 2>&1; then
-    echo "Making the user $user for your agents"
-    useradd --create-home --shell /bin/bash "$user"
-    # No password, and not locked: a locked user is let in by no key either.
-    usermod -p '*' "$user"
-  fi
-  home=$(getent passwd "$user" | cut -d: -f6)
-  config="$home/.config/geniro"
-  as_user() { runuser -u "$user" -- env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_RUNTIME_DIR HOME="$home" "$@"; }
 else
   if ! command -v sudo >/dev/null 2>&1; then
     echo "sudo is missing. Run this as root." >&2
     exit 1
   fi
   as_root() { sudo "$@"; }
-  user=$(id -un)
+  user=${user:-$(id -un)}
+fi
+if [ "$user" = "$(id -un)" ]; then
   config="${XDG_CONFIG_HOME:-$HOME/.config}/geniro"
   as_user() { "$@"; }
+else
+  if ! id "$user" >/dev/null 2>&1; then
+    echo "Making the user $user for your agents"
+    as_root useradd --create-home --shell /bin/bash "$user"
+    # No password, and not locked: a locked user is let in by no key either.
+    as_root usermod -p '*' "$user"
+  fi
+  home=$(getent passwd "$user" | cut -d: -f6)
+  config="$home/.config/geniro"
+  as_user() { as_root runuser -u "$user" -- env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_RUNTIME_DIR HOME="$home" "$@"; }
 fi
 
 lacks() { ! command -v "$1" >/dev/null 2>&1; }
@@ -97,6 +101,12 @@ fi
 echo "Installing Geniro $version for $user"
 next="$target/$version-$(date +%s)"
 as_root mkdir -p "$target"
+# Held as long as this runs: a second run would clear away the packages of this one.
+exec 9<"$target"
+if ! flock -n 9; then
+  echo "error: Geniro is being installed here by another run. Try again when it has ended." >&2
+  exit 75
+fi
 as_root cp -R "$here" "$next"
 as_root chown -R root:root "$next"
 as_root chmod -R a+rX "$next"
@@ -122,7 +132,8 @@ answering() {
 # Waits up to two minutes for the service to say it is well.
 wait_for() {
   tries=${GENIRO_INSTALL_TRIES:-120}
-  while [ "$tries" -gt 0 ]; do
+  until=$(($(date +%s) + 120))
+  while [ "$tries" -gt 0 ] && [ "$(date +%s)" -lt "$until" ]; do
     if answering "${1:-}"; then
       return 0
     fi
@@ -157,6 +168,9 @@ confirmed=
 undo() {
   [ -z "$confirmed" ] || return 0
   trap - EXIT
+  # Goes on to its end without the terminal it may have lost.
+  trap '' HUP INT TERM PIPE
+  set +e
   echo "Geniro $version did not start. What it said: sudo journalctl -u geniro -n 50" >&2
   if [ -z "$previous" ]; then
     exit 1
@@ -175,15 +189,13 @@ undo() {
   fi
   as_root systemctl daemon-reload
   as_root systemctl start geniro
-  if wait_for >/dev/null; then
+  if wait_for "$(cat "$previous/VERSION")" >/dev/null; then
     echo "Your data was not changed. The version before runs again." >&2
   else
     echo "Your data was not changed. The version before was put back and does not answer yet: geniro status" >&2
   fi
   exit 1
 }
-trap undo EXIT
-
 # The service itself says when no agent works, and starts none after that. While
 # it runs, only its own yes counts as one.
 make_way() {
@@ -204,7 +216,6 @@ make_way() {
   return 1
 }
 if [ -n "${GENIRO_MAKE_WAY:-}" ] && [ -n "$previous" ] && ! make_way; then
-  confirmed=yes
   as_root rm -rf "$next"
   if [ "$code" != 75 ]; then
     echo "error: Geniro on this server did not say whether an agent works, so it was left running and $version was not installed." >&2
@@ -214,6 +225,9 @@ if [ -n "${GENIRO_MAKE_WAY:-}" ] && [ -n "$previous" ] && ! make_way; then
   exit 75
 fi
 
+trap undo EXIT
+# A plain shell ends on a signal without its EXIT trap.
+trap 'exit 1' HUP INT TERM PIPE
 as_root ln -sfn "$next" "$target/current"
 as_root mkdir -p "$root/usr/local/bin" "$(dirname "$unit")"
 as_root ln -sfn "$target/current/bin/geniro" "$root/usr/local/bin/geniro"
@@ -245,11 +259,11 @@ if [ -z "${offered:-}" ]; then
   as_root systemctl enable --quiet --now geniro-update.path
 fi
 
-for old in "$target"/*; do
-  case "$old" in
-    "$next" | "$target/current") ;;
-    *) as_root rm -rf "$old" ;;
-  esac
+as_root rm -f "$target/service.before"
+for old in "$target"/[0-9]*-[0-9]*; do
+  if [ "$old" != "$next" ] && [ -e "$old/VERSION" ]; then
+    as_root rm -rf "$old"
+  fi
 done
 if [ -n "$previous" ]; then
   as_user "$target/current/bin/geniro" status

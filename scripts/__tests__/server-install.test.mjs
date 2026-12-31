@@ -18,13 +18,15 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 
 const SERVER = join(import.meta.dirname, '..', 'server');
+/** The `sh` of the servers, which ends on a signal differently from the one of a Mac. */
+const PLAIN_SHELL = existsSync('/bin/dash') ? '/bin/dash' : '/bin/sh';
 
 /** The shell of a Linux machine: `sudo` runs the command, `systemctl` starts what `current` names. */
 const TOOLS = {
   uname: 'if [ "$1" = -m ]; then echo x86_64; else echo Linux; fi',
   id: `case "$1" in
   -u) echo "$MACHINE_UID" ;;
-  -un) echo ann ;;
+  -un) [ "$MACHINE_UID" = 0 ] && echo root || echo "$LOGIN" ;;
   *) grep -qx "$1" "$MACHINE/users" ;;
 esac`,
   useradd: 'for name; do :; done; echo "$name" >> "$MACHINE/users"',
@@ -35,15 +37,22 @@ esac`,
   apparmor_parser: `[ ! -e "$MACHINE/kernel-refuses" ] || { echo "not loaded: no AppArmor" >&2; exit 1; }
 echo "$2" >> "$MACHINE/loaded"`,
   chown: ':',
-  sleep: ':',
+  flock: '[ ! -e "$MACHINE/locked" ]',
+  sleep: `[ -e "$MACHINE/cut-off" ] || exit 0
+[ ! -e "$MACHINE/running" ] || [ "$(cat "$MACHINE/cut-off")" = "$(cat "$(cat "$MACHINE/running")/VERSION")" ] || exit 0
+rm "$MACHINE/cut-off"
+for shell in "$PPID" $(ps -o ppid= -p "$PPID"); do
+  case "$(ps -o command= -p "$shell")" in *install.sh*) kill -HUP "$shell" ;; esac
+done`,
   sudo: 'echo "$1" >> "$MACHINE/sudo"; exec "$@"',
   systemctl: `case "$1" in
   start|restart)
+    [ "$1" = restart ] || [ ! -e "$MACHINE/running" ] || exit 0
     package=$(readlink "$GENIRO_INSTALL_ROOT/opt/geniro/current")
     echo "$package" > "$MACHINE/running"
     echo "$1 $(cat "$package/VERSION")" >> "$MACHINE/starts"
     grep -q migrates "$package/behaviour" && echo 2 > "$MACHINE/data" || true ;;
-  stop) rm -f "$MACHINE/running" ;;
+  stop) [ ! -e "$MACHINE/unstoppable" ] || exit 1; rm -f "$MACHINE/running" ;;
   is-active) [ -e "$MACHINE/running" ] ;;
   enable) echo "$*" >> "$MACHINE/enabled" ;;
 esac`,
@@ -97,7 +106,8 @@ function machine() {
   const target = join(dir, 'root', 'opt', 'geniro');
   let system = '/usr/bin:/bin';
 
-  const env = (root) => ({
+  const env = (root, login = 'ann') => ({
+    LOGIN: login,
     PATH: `${tools}:${system}`,
     HOME: dir,
     MACHINE: dir,
@@ -140,12 +150,13 @@ exec "$next/install.sh"`,
     );
     return archive;
   };
-  const install = (version, behaviour, { root = false } = {}) => {
+  const install = (version, behaviour, { root = false, login } = {}) => {
     const { status, stdout, stderr } = spawnSync(
-      join(pack(version, behaviour), 'install.sh'),
+      PLAIN_SHELL,
+      [join(pack(version, behaviour), 'install.sh')],
       {
         encoding: 'utf8',
-        env: env(root),
+        env: env(root, login),
       },
     );
     return { status, said: `${stdout}${stderr}` };
@@ -212,6 +223,15 @@ exec "$next/install.sh"`,
     },
     /** An agent works for the next `asks` times the service is asked to make way. */
     work: (asks) => writeFileSync(join(dir, 'turns'), String(asks)),
+    /** Another run of the installer is at work there. */
+    lock: () => writeFileSync(join(dir, 'locked'), ''),
+    /** The terminal goes while the installer waits and this version runs. */
+    cutOff: (version) => writeFileSync(join(dir, 'cut-off'), version),
+    /** The service that runs does not stop when it is told to. */
+    refuseToStop: () => writeFileSync(join(dir, 'unstoppable'), ''),
+    /** Something of the owner's own in the folder of the program. */
+    put: (name) => writeFileSync(join(target, name), ''),
+    holds: (name) => existsSync(join(target, name)),
     /** The service says nothing when it is asked to make way. */
     mute: () => writeFileSync(join(dir, 'mute'), ''),
     stop: () => rmSync(join(dir, 'running')),
@@ -339,6 +359,72 @@ describe('installing Geniro on a server', () => {
     assert.equal(box.read('users'), 'ann\n');
   });
 
+  it('keeps the user of the service when another one with sudo updates it', () => {
+    for (const [root, user] of [
+      [false, 'ann'],
+      [true, 'geniro'],
+    ]) {
+      const box = machine();
+      box.install('1.0.0', 'healthy', { root });
+      const { status, said } = box.install('2.0.0', 'healthy', {
+        login: 'bob',
+      });
+      assert.equal(status, 0, said);
+      assert.match(box.unit(), new RegExp(`^User=${user}$`, 'm'));
+      assert.deepEqual(
+        [...new Set(box.read('ran-as').trim().split('\n'))],
+        [user],
+      );
+    }
+  });
+
+  it('changes nothing while another run installs there', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    box.lock();
+    const { status, said } = box.install('2.0.0', 'healthy');
+
+    assert.equal(status, 75);
+    assert.match(said, /being installed here by another run/);
+    assert.equal(box.current(), '1.0.0');
+    assert.equal(box.runs(), '1.0.0');
+    assert.equal(box.kept(), 1);
+  });
+
+  it('puts the version before back when it is cut off while it waits for the new one', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    box.cutOff('2.0.0');
+    const { status } = box.install('2.0.0', 'sick');
+
+    assert.equal(status, 1);
+    assert.equal(box.current(), '1.0.0');
+    assert.equal(box.runs(), '1.0.0');
+  });
+
+  it('never takes the version that would not stop for the one before', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    box.refuseToStop();
+    const { said } = box.install('2.0.0', 'stranger');
+
+    assert.doesNotMatch(said, /runs again/);
+    assert.match(said, /does not answer yet/);
+  });
+
+  it('clears away nothing in its folder but its own packages', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    for (const name of ['data', '2026-backup.tar']) {
+      box.put(name);
+    }
+    box.install('2.0.0', 'healthy');
+
+    assert.equal(box.kept(), 2);
+    assert.ok(box.holds('data') && box.holds('2026-backup.tar'));
+    assert.equal(box.holds('service.before'), false);
+  });
+
   it('loads the profile of the sandbox when it is run again after the kernel refused it', () => {
     const box = machine();
     box.restrictSandbox();
@@ -430,6 +516,26 @@ describe('an update its Mac asked for', () => {
     assert.equal(box.current(), '1.0.0');
     assert.equal(box.kept(), 1);
     assert.deepEqual(box.starts(), ['restart 1.0.0']);
+  });
+
+  it('stops nothing when it is cut off while an agent still works', () => {
+    const box = updated();
+    box.pack('2.0.0', 'healthy');
+    box.work(100);
+    box.cutOff('1.0.0');
+    const { status } = box.update('2.0.0');
+
+    assert.equal(status, 1);
+    assert.equal(box.current(), '1.0.0');
+    assert.deepEqual(box.starts(), ['restart 1.0.0']);
+  });
+
+  it('waits its turn when somebody installs there by hand', () => {
+    const box = updated();
+    box.pack('2.0.0', 'healthy');
+    box.lock();
+    assert.equal(box.update('2.0.0').answer.state, 'busy');
+    assert.equal(box.current(), '1.0.0');
   });
 
   it('leaves a version alone that runs and does not say whether an agent works', () => {

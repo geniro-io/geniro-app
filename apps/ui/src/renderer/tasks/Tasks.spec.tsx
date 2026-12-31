@@ -2902,6 +2902,51 @@ describe('on a phone', () => {
     });
   });
 
+  it('gives an undone task its turn in the queue back while the list is by priority, also once an agent took the one after it', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    const rows = (second: TaskStatus, first: TaskStatus): TaskDto[] => [
+      card({ id: 't1', status: first }),
+      card({ id: 't2', status: second }),
+      card({ id: 't3', priority: TaskPriority.Urgent }),
+      card({ id: 'far', projectId: 'p2' }),
+    ];
+    mocks.reconcileTasks.mockResolvedValue(
+      rows(TaskStatus.Todo, TaskStatus.Todo),
+    );
+    const client = new DaemonClient(handle, {});
+    const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
+    vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
+      listeners.push(listener);
+      return () => undefined;
+    });
+    const el = await board({ client });
+    await openBoard(el);
+
+    await press(
+      cardNode(el).parentElement!.querySelector<HTMLElement>(
+        '[aria-label^="Status of"]',
+      )!,
+    );
+    await pickRow('Done');
+    mocks.reconcileTasks.mockResolvedValue(
+      rows(TaskStatus.InProgress, TaskStatus.Done),
+    );
+    await act(async () => {
+      for (const announce of listeners) {
+        announce({
+          taskId: 't2',
+          projectId: project.id,
+          status: TaskStatus.InProgress,
+        });
+      }
+    });
+    await pressButton('Undo');
+
+    expect(mocks.reorderTasks.mock.calls).toEqual([
+      [{ reorderTasksDto: { status: 'todo', ids: ['t1', 't3'] } }],
+    ]);
+  });
+
   it('says why a refused change of status did not happen, and never that it did', async () => {
     mocks.moveTaskStatus.mockRejectedValueOnce(new Error('daemon away'));
     const el = await board();

@@ -9,7 +9,7 @@ export interface DropTarget {
   before: string | null;
 }
 
-/** A card in the air, with the box it was lifted from, inside the track's own parent. */
+/** A card in the air, with the box it was lifted from, in the window. */
 export interface LiftedCard {
   taskId: string;
   left: number;
@@ -35,7 +35,7 @@ export const COLUMN_CARDS_MARK = 'data-column-cards';
  * Carries a card of a phone's board with a finger. The finger first rests on
  * it: one that moves sooner scrolls the board as before, and one that lands at
  * the window's edge is left to the system's Back. While a card is up nothing
- * scrolls by the finger, and only a finger lifted by hand drops it.
+ * scrolls by the finger, and only a finger lifted by hand over the board drops it.
  */
 export function useTouchCardDrag({
   track,
@@ -92,12 +92,17 @@ export function useTouchCardDrag({
           turnSoon(by, NEXT_TURN_MS);
         }, ms);
       };
-      const nearSide = (): 0 | 1 | -1 =>
-        at.x < TURN_ZONE_PX
+      const nearSide = (): 0 | 1 | -1 => {
+        const { top, bottom } = board.getBoundingClientRect();
+        if (at.y < top || at.y > bottom) {
+          return 0;
+        }
+        return at.x < TURN_ZONE_PX
           ? -1
           : at.x > window.innerWidth - TURN_ZONE_PX
             ? 1
             : 0;
+      };
       const pull = (): void => {
         const column = document
           .elementsFromPoint(at.x, at.y)
@@ -118,13 +123,12 @@ export function useTouchCardDrag({
 
       const lift = (): void => {
         const box = card.getBoundingClientRect();
-        const room = board.parentElement!.getBoundingClientRect();
         up = true;
         leftSides = nearSide() === 0;
         setLifted({
           taskId,
-          left: box.left - room.left,
-          top: box.top - room.top,
+          left: box.left,
+          top: box.top,
           width: box.width,
         });
       };

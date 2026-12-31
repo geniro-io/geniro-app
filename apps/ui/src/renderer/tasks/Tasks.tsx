@@ -687,6 +687,20 @@ export function Tasks({
   );
 
   const notice = useNotice();
+  /** To its place in the project's queue too, whatever order is on screen: ahead of the first of the tasks after it that still waits there. */
+  const putBack = useLatestCallback(
+    (taskId: string, status: string, after: readonly string[]): void => {
+      const waiting = new Set(
+        board.tasks.filter((row) => row.status === status).map((row) => row.id),
+      );
+      void board.placeTask(
+        taskId,
+        status,
+        after.find((id) => waiting.has(id)) ?? null,
+      );
+    },
+    [board.tasks, board.placeTask],
+  );
   /** A finger's move says where the task went and offers the way back. */
   const placeTouchedTask = useLatestCallback(
     (taskId: string, status: string, before: string | null): void => {
@@ -700,7 +714,7 @@ export function Tasks({
           (row) => row.projectId === task.projectId && row.status === from,
         )
         .map((row) => row.id);
-      const next = column[column.indexOf(taskId) + 1] ?? null;
+      const after = column.slice(column.indexOf(taskId) + 1);
       void placeTask(taskId, status, before).then((moved) => {
         if (!moved || status === from) {
           return;
@@ -714,13 +728,13 @@ export function Tasks({
           action: {
             label: 'Undo',
             onAction: () => {
-              void placeTask(taskId, from, next);
+              putBack(taskId, from, after);
             },
           },
         });
       });
     },
-    [board.tasks, placeTask, taskKeyOf, notice],
+    [board.tasks, placeTask, putBack, taskKeyOf, notice],
   );
   /** Where each project's columns were left, while the page stands. */
   const columnPlaces = useRef(new Map<string | null, ColumnsPlace>());

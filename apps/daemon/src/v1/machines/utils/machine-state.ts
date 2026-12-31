@@ -74,6 +74,23 @@ export const MAC_FIELDS = [
   'archivedAt',
 ] as const;
 
+/** What a machine said of a chat that holds only while the chat stands there. */
+const LIVE_FIELDS: readonly string[] = [
+  'status',
+  'awaiting',
+  'holdingFor',
+  'holdingUnit',
+  'activity',
+  'awaitingCalls',
+  'rootsWorking',
+  'shellsOpen',
+  'newestShellOpenedAt',
+  'subagentsOut',
+  'monitorsOpen',
+  'scriptWaits',
+  'callsWaiting',
+];
+
 /** What a machine said of a chat, under what this Mac keeps of it. */
 export function overMachine<Wire extends object>(
   own: Wire,
@@ -88,10 +105,17 @@ export function overMachine<Wire extends object>(
   return { ...own, ...said, ...kept };
 }
 
-/** The row of a copied chat as its machine last said it. */
+/** The row of a copied chat as its machine last said it; this Mac's own word on what is live in one deleted there. */
 export function machineWire<Wire extends object>(
   own: Wire,
   state: MachineState,
 ): Wire {
-  return overMachine({ ...own, machine: machineOf(state) }, state.wire);
+  const said = state.gone
+    ? Object.fromEntries(
+        Object.entries(state.wire).filter(
+          ([field]) => !LIVE_FIELDS.includes(field),
+        ),
+      )
+    : state.wire;
+  return overMachine({ ...own, machine: machineOf(state) }, said);
 }

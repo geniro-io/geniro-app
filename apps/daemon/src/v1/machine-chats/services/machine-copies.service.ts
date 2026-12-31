@@ -341,7 +341,7 @@ export class MachineCopiesService {
         });
       } catch (error) {
         if (error instanceof MachineRefusal && error.status === 404) {
-          await this.markGone(runId);
+          await this.markGone(runId, following);
           return;
         }
         throw error;
@@ -475,34 +475,43 @@ export class MachineCopiesService {
     return written;
   }
 
-  /** The chat was deleted there. What was copied stays readable. */
-  private async markGone(runId: string): Promise<void> {
-    await this.rewriteState(runId, (state) =>
-      state.gone ? null : { ...state, gone: true },
+  /** The chat was deleted there, which stopped its agent. What was copied stays readable. */
+  private async markGone(runId: string, following: Following): Promise<void> {
+    const before = await this.rewriteState(
+      runId,
+      (state) => (state.gone ? null : { ...state, gone: true }),
+      (own): RawRow => (isOver(own) ? {} : { status: 'cancelled' }),
     );
+    if (before !== null && !isOver(before)) {
+      following.untold = null;
+      this.bus.publishRunStatus({ runId, status: 'cancelled' });
+    }
   }
 
-  /** Tells the windows when `change` answered a new state. */
+  /**
+   * Tells the windows when `change` answered a new state, written with the
+   * columns `beside` it. Answers the row as it stood before, null when nothing
+   * was written.
+   */
   private async rewriteState(
     runId: string,
     change: (state: MachineState) => MachineState | null,
-  ): Promise<void> {
-    const written = await this.rows.fork().transactional(async (em) => {
+    beside: (own: RawRow) => RawRow = () => ({}),
+  ): Promise<RawRow | null> {
+    const before = await this.rows.fork().transactional(async (em) => {
       const own = await this.rows.runRow(runId, em);
       const state = own === undefined ? null : stateOf(own);
       const next = state === null ? null : change(state);
-      return (
-        next !== null &&
-        (await this.rows.updateRun(
-          runId,
-          { remote_state: JSON.stringify(next) },
-          em,
-        ))
-      );
+      if (own === undefined || next === null) {
+        return null;
+      }
+      const row = { ...beside(own), remote_state: JSON.stringify(next) };
+      return (await this.rows.updateRun(runId, row, em)) ? own : null;
     });
-    if (written) {
+    if (before !== null) {
       await this.announce(runId);
     }
+    return before;
   }
 
   private async copyFiles(
@@ -581,6 +590,10 @@ function stateOf(row: RawRow): MachineState | null {
   return typeof row.remote_state === 'string'
     ? readMachineState(row.remote_state)
     : null;
+}
+
+function isOver(row: RawRow): boolean {
+  return isTerminalRunStatus(row.status as RunStatus);
 }
 
 function ofRun(runId: string, rows: readonly RawRow[]): RawRow[] {

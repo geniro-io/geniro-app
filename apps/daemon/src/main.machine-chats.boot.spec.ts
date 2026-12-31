@@ -248,6 +248,7 @@ beforeAllDaemon(async () => {
     'reported',
     'other',
     'program',
+    'deleted',
   ]) {
     mkdirSync(join(root, folder));
   }
@@ -2003,6 +2004,86 @@ describe('a chat of this Mac on the user’s server', () => {
       await settled(runId);
     },
   );
+
+  it.each([
+    ['while the server answers', false],
+    ['while the server is silent', true],
+  ])(
+    'reads a chat deleted on the server as stopped, %s',
+    async (_when, isSilent) => {
+      const runId = await start(`WORK ${join(root, 'never-deleted')}`);
+      await same(runId);
+      const window = await endingsOf(runId);
+      try {
+        if (isSilent) {
+          gateway.cut();
+          await push('no-answer');
+        }
+        const deleted = await ask(server, 'DELETE', `/v1/chats/${runId}`);
+        expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+        if (isSilent) {
+          gateway.mend();
+          await push();
+        }
+
+        await vi.waitFor(async () =>
+          expect(await row(mac, runId)).toMatchObject({
+            status: 'cancelled',
+            machine: { gone: true },
+          }),
+        );
+        await vi.waitFor(() =>
+          expect(window.statuses()).toContain('cancelled'),
+        );
+        expect(
+          window.statuses().filter((status) => status === 'cancelled'),
+        ).toEqual(['cancelled']);
+      } finally {
+        window.close();
+      }
+    },
+  );
+
+  it('takes Run now again once the chat of its last fire was deleted on the server', async () => {
+    const schedule = await ask(mac, 'POST', '/v1/schedules', {
+      projectId: await projectAt('deleted'),
+      name: 'Hourly',
+      prompt: `WORK ${join(root, 'never-fired')}`,
+      target: { agentId: await agentNamed('Kurt', { location: LOCATION }) },
+      repeat: {
+        kind: 'manual',
+        time: null,
+        date: null,
+        weekday: null,
+        everyHours: null,
+      },
+    });
+    expect(schedule.status, JSON.stringify(schedule.body)).toBe(201);
+    const path = `/v1/schedules/${schedule.body.id}`;
+    await ask(mac, 'POST', `${path}/run-now`);
+    const [due] = (await ask(mac, 'POST', '/v1/schedules/due')).body.fires;
+    const fired = await ask(
+      mac,
+      'POST',
+      `/v1/schedules/fires/${due.fireId}/runs`,
+      { branch: null },
+    );
+    expect(fired.status, JSON.stringify(fired.body)).toBe(201);
+    await same(fired.body.runId);
+
+    const deleted = await ask(
+      server,
+      'DELETE',
+      `/v1/teams/runs/${fired.body.runId}`,
+    );
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+    await vi.waitFor(async () =>
+      expect((await row(mac, fired.body.runId)).status).toBe('cancelled'),
+    );
+
+    const again = await ask(mac, 'POST', `${path}/run-now`);
+    expect(again.status, JSON.stringify(again.body)).toBeLessThan(300);
+  });
 
   it('deletes a chat on both', async () => {
     const runId = await start('Delete me');

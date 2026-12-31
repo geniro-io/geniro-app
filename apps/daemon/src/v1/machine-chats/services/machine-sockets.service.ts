@@ -224,7 +224,7 @@ export class MachineSocketsService {
     });
     socket.on('run_status', (event: RunStatusEvent) => {
       if (ofCopy(event.runId)) {
-        void this.passStatus(event);
+        this.passStatus(event);
       } else {
         this.own.heardOf(link, event.runId);
       }
@@ -268,14 +268,16 @@ export class MachineSocketsService {
     return { way: wayOf(link), socket };
   }
 
-  /** How far this Mac read the chat is its own. An ending is told once the copy holds it: a card and a schedule read it there. */
-  private async passStatus({
+  /** How far this Mac read the chat is its own. An ending is told by the copy, once. */
+  private passStatus({
     lastReadRootSeq: _theirs,
     ...event
-  }: RunStatusEvent): Promise<void> {
+  }: RunStatusEvent): void {
     if (event.status !== null && isTerminalRunStatus(event.status)) {
-      await this.copies.catchUp(event.runId, true);
-    } else if (event.status !== null) {
+      void this.copies.tellEnding(event);
+      return;
+    }
+    if (event.status !== null) {
       void this.copies.catchUp(event.runId);
     } else {
       this.copies.catchUpSoon(event.runId);

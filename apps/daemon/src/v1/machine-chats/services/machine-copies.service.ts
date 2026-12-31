@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
-import { RunWireSchema } from '../../agents/chat.types';
+import { type RunStatusEvent, RunWireSchema } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
@@ -73,7 +73,7 @@ interface Following {
   tablesAt: number;
   failures: number;
   /** How the chat ended there, until the whole copy holds it and it was told here. */
-  untold: RunStatus | null;
+  untold: RunStatusEvent | null;
   /** The newest row the windows were told of, while the copy may hold later ones; null when it holds none. */
   untoldAfter: number | null;
 }
@@ -154,6 +154,12 @@ export class MachineCopiesService {
     } else {
       this.heard.delete(machineId);
     }
+  }
+
+  /** An ending is told once the copy holds its rows: a card and a schedule read them there. */
+  async tellEnding(event: RunStatusEvent): Promise<void> {
+    this.followingOf(event.runId).untold = event;
+    await this.catchUp(event.runId, true);
   }
 
   /** Brings the copy to where the chat stands now. Never throws: what failed is asked again while the machine answers, and by its next connection. */
@@ -276,6 +282,7 @@ export class MachineCopiesService {
   }
 
   private async follow(runId: string, following: Following): Promise<void> {
+    let unfetched: Error | undefined;
     do {
       following.again = false;
       const machineId = this.runs.machineOf(runId);
@@ -283,16 +290,26 @@ export class MachineCopiesService {
       if (link === null) {
         return;
       }
-      await this.bringUp(link, runId, following);
+      unfetched = await this.bringUp(link, runId, following);
     } while (following.again);
+    // After the last round: a page asked before the ending was heard may lack its rows.
+    if (following.untold !== null && this.following.get(runId) === following) {
+      this.bus.publishRunStatus(following.untold);
+      following.untold = null;
+    }
+    if (unfetched !== undefined) {
+      throw unfetched;
+    }
   }
 
+  /** Answers the failure of a file: the rows are whole without it, so it holds no ending back. */
   private async bringUp(
     link: OpenLink,
     runId: string,
     following: Following,
-  ): Promise<void> {
+  ): Promise<Error | undefined> {
     let asked: number[] | undefined;
+    let unfetched: Error | undefined;
     for (;;) {
       const own = await this.rows.runRow(runId);
       if (own === undefined) {
@@ -339,8 +356,8 @@ export class MachineCopiesService {
       const status = page.run.status as RunStatus;
       if (!isTerminalRunStatus(status)) {
         following.untold = null;
-      } else if (own.status !== status) {
-        following.untold = status;
+      } else if (following.untold?.status !== status && own.status !== status) {
+        following.untold = { runId, status };
       }
       if (asked === undefined && page.messages !== null) {
         const known = new Map(mine.map(({ seq, digest }) => [seq, digest]));
@@ -355,7 +372,11 @@ export class MachineCopiesService {
         following.tablesAt = Date.now();
       }
       if (page.files !== null) {
-        await this.copyFiles(link, runId, page.files);
+        unfetched = await this.copyFiles(link, runId, page.files).then(
+          () => undefined,
+          (error: unknown) =>
+            error instanceof Error ? error : new Error(String(error)),
+        );
       }
       if (JSON.stringify(state?.wire) !== JSON.stringify(page.wire)) {
         await this.announce(runId);
@@ -365,11 +386,7 @@ export class MachineCopiesService {
         continue;
       }
       if (!page.more && (asked === undefined || asked.length === 0)) {
-        if (following.untold !== null) {
-          this.bus.publishRunStatus({ runId, status: following.untold });
-          following.untold = null;
-        }
-        return;
+        return unfetched;
       }
     }
   }

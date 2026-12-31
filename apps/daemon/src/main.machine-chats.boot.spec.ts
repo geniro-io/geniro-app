@@ -570,6 +570,152 @@ describe('a chat of this Mac on the user’s server', () => {
     Infinity,
   );
 
+  /** A window of this Mac, and what it hears of each ending with the rows the copy held then. */
+  const endingsOf = async (runId: string) => {
+    const { host, port, token } = mac.info;
+    const heard: { status: unknown; rows: unknown }[] = [];
+    const window = io(`http://${host}:${port}`, {
+      path: '/ws',
+      transports: ['websocket'],
+      auth: { token },
+    });
+    window.on('run_status', (event: { runId: string; status: unknown }) => {
+      if (event.runId !== runId || event.status === null) {
+        return;
+      }
+      heard.push({ status: event.status, rows: itemsOf('mac', runId) });
+    });
+    await vi.waitFor(() => expect(window.connected).toBe(true));
+    return {
+      statuses: () => heard.map(({ status }) => status),
+      rowsAt: (end: string) => heard.find(({ status }) => status === end)?.rows,
+      close: () => window.disconnect(),
+    };
+  };
+  const copiesAsked = () =>
+    gateway.seen.filter(({ path }) => path.endsWith('/copy')).length;
+
+  it('tells a window of one ending once', async () => {
+    const runId = await start();
+    const window = await endingsOf(runId);
+    try {
+      await say(runId, 'Hello');
+      await settled(runId);
+      await same(runId);
+      await say(runId, `WORK ${join(root, 'never-told-twice')}`);
+      await vi.waitFor(() => expect(window.statuses().at(-1)).toBe('running'));
+      expect(
+        window.statuses().filter((status) => status === 'completed'),
+      ).toEqual(['completed']);
+    } finally {
+      await ask(mac, 'POST', `/v1/chats/${runId}/cancel`);
+      window.close();
+    }
+  });
+
+  it(
+    'tells of no ending before the rows of it could be copied',
+    withHeartbeatLimit(RETRIES_LIMIT_MS, async () => {
+      const release = join(root, 'release-uncopied');
+      const runId = await start(`WORK ${release}`);
+      await same(runId);
+      const window = await endingsOf(runId);
+      try {
+        const before = copiesAsked();
+        gateway.failing = '/copy';
+        writeFileSync(release, '');
+        // The second ask is the retry, so the first has been given up on.
+        await vi.waitFor(() =>
+          expect(copiesAsked()).toBeGreaterThan(before + 1),
+        );
+        expect(window.statuses()).not.toContain('completed');
+
+        gateway.failing = null;
+        await vi.waitFor(() =>
+          expect(window.statuses()).toContain('completed'),
+        );
+        expect(window.rowsAt('completed')).toEqual(itemsOf('server', runId));
+      } finally {
+        gateway.failing = null;
+        window.close();
+      }
+    }),
+    Infinity,
+  );
+
+  it('tells of an ending once its rows are here, though the answer on its way was older', async () => {
+    const runId = await start('Hello');
+    await settled(runId);
+    await same(runId);
+    const window = await endingsOf(runId);
+    try {
+      const older = gateway.holdCopy();
+      await ask(server, 'PATCH', `/v1/chats/${runId}`, { title: 'Again' });
+      await older.asked;
+      const sent = say(runId, 'FAIL');
+      await vi.waitFor(async () =>
+        expect((await row(server, runId)).status).toBe('failed'),
+      );
+      older.release();
+      await sent;
+      await vi.waitFor(() => expect(window.statuses()).toContain('failed'));
+      expect(window.rowsAt('failed')).toEqual(itemsOf('server', runId));
+    } finally {
+      window.close();
+    }
+  });
+
+  it('tells how the chat ended last, not an ending it could not copy before the server went quiet', async () => {
+    const release = join(root, 'release-outdated');
+    const runId = await start(`WORK ${release}`);
+    await same(runId);
+    const window = await endingsOf(runId);
+    try {
+      const before = copiesAsked();
+      gateway.failing = '/copy';
+      writeFileSync(release, '');
+      await vi.waitFor(() => expect(copiesAsked()).toBeGreaterThan(before));
+      gateway.cut();
+      await push('no-answer');
+      await ask(server, 'POST', `/v1/chats/${runId}/messages`, {
+        text: 'FAIL',
+        clientMessageId: randomUUID(),
+      });
+      await vi.waitFor(async () =>
+        expect((await row(server, runId)).status).toBe('failed'),
+      );
+      gateway.failing = null;
+      gateway.mend();
+      await push();
+      await vi.waitFor(() => expect(window.statuses()).toContain('failed'));
+      expect(window.statuses()).not.toContain('completed');
+    } finally {
+      gateway.failing = null;
+      gateway.mend();
+      window.close();
+    }
+  });
+
+  it('tells of an ending though a file of the chat cannot be fetched', async () => {
+    const release = join(root, 'release-unfetched');
+    const runId = await start(`WORK ${release}`);
+    await same(runId);
+    const made = join(root, 'server', 'artifacts', runId);
+    mkdirSync(made, { recursive: true });
+    writeFileSync(join(made, 'page.html'), '<p>Done</p>');
+    // A file where this Mac would make the folder: nothing of the chat's can be written there.
+    mkdirSync(join(root, 'mac', 'artifacts'), { recursive: true });
+    writeFileSync(join(root, 'mac', 'artifacts', runId), '');
+    const window = await endingsOf(runId);
+    try {
+      writeFileSync(release, '');
+      await vi.waitFor(() => expect(window.statuses()).toContain('completed'));
+      expect(window.rowsAt('completed')).toEqual(itemsOf('server', runId));
+    } finally {
+      window.close();
+    }
+  });
+
   it('has the window that shows the chat read what was written while the server was silent', async () => {
     const release = join(root, 'release-shown');
     const runId = await start(`WORK ${release}`);

@@ -251,6 +251,7 @@ export class ThreadStartConductor {
         {
           stampDir: start.folder,
           branch: null,
+          folder: start.folder,
           checkout: { confirmed: false },
         },
         starterOf(start),

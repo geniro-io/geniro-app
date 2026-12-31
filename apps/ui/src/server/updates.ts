@@ -9,6 +9,8 @@ import { isNewerVersion } from '../shared/version';
 /** TWIN: what `scripts/server/update.sh` takes. */
 const VERSION = /^\d+\.\d+\.\d+(?:-beta\.\d+)?$/;
 const TAKEN_WITHIN_MS = 10_000;
+/** From the ask to the first word of the root service, which it says at once. */
+const SAID_WITHIN_MS = 30_000;
 /** Longer than `TimeoutStartSec` of `geniro-update.service`: whatever ran is over. */
 const ENDED_AFTER_MS = 25 * 60_000;
 
@@ -44,8 +46,9 @@ export interface ServerUpdatesDeps {
 export class ServerUpdates {
   private readonly now: () => number;
   private readonly wait: (ms: number) => Promise<void>;
-  /** The Mac cannot work with this version, so an agent at work holds nothing up. */
-  private isAtOnce = false;
+  /** The one update asked of the root service. `atOnce`: its Mac cannot work with this version, so an agent at work holds nothing up. */
+  private asked: { version: string; atOnce: boolean; at: number } | null = null;
+  private turn: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: ServerUpdatesDeps) {
     this.now = deps.now ?? Date.now;
@@ -58,7 +61,16 @@ export class ServerUpdates {
   }
 
   /** `atOnce` cuts off an agent at work, who goes on after the restart; `again` tries a version that failed before. */
-  async follow(
+  follow(
+    wanted: string,
+    how: { atOnce: boolean; again: boolean },
+  ): Promise<ServerUpdate> {
+    const mine = this.turn.then(() => this.followNow(wanted, how));
+    this.turn = mine.catch(() => undefined);
+    return mine;
+  }
+
+  private async followNow(
     wanted: string,
     { atOnce, again }: { atOnce: boolean; again: boolean },
   ): Promise<ServerUpdate> {
@@ -68,11 +80,11 @@ export class ServerUpdates {
     if (!isNewerVersion(wanted, this.deps.version)) {
       return { state: 'current', problem: null };
     }
-    this.isAtOnce = atOnce;
     const last = this.last();
     if (
-      last?.state === 'running' &&
-      this.now() - Date.parse(last.at) < ENDED_AFTER_MS
+      this.isTaken(last) ||
+      (last?.state === 'running' &&
+        this.now() - Date.parse(last.at) < ENDED_AFTER_MS)
     ) {
       return { state: 'running', problem: null };
     }
@@ -89,9 +101,25 @@ export class ServerUpdates {
     if (!atOnce && (await this.deps.isBusy())) {
       return { state: 'busy', problem: null };
     }
-    return (await this.handOver(wanted))
-      ? { state: 'running', problem: null }
-      : { state: 'off', problem: null };
+    this.asked = { version: wanted, atOnce, at: this.now() };
+    if (await this.handOver(wanted)) {
+      return { state: 'running', problem: null };
+    }
+    this.asked = null;
+    return { state: 'off', problem: null };
+  }
+
+  /** Handed over, and the root service has not said yet how it ended or that it runs. */
+  private isTaken(last: z.infer<typeof lastSchema> | null): boolean {
+    return (
+      this.asked !== null &&
+      this.now() - this.asked.at < SAID_WITHIN_MS &&
+      !(
+        last?.version === this.asked.version &&
+        // Its clock is told in whole seconds.
+        Date.parse(last.at) >= Math.floor(this.asked.at / 1000) * 1000
+      )
+    );
   }
 
   /**
@@ -99,7 +127,7 @@ export class ServerUpdates {
    * end of all work here are one step: nothing starts between it and the restart.
    */
   async giveWay(): Promise<GivenWay> {
-    if (!this.isAtOnce && (await this.deps.isBusy())) {
+    if (this.asked?.atOnce !== true && (await this.deps.isBusy())) {
       return { state: 'busy' };
     }
     await this.deps.leave();

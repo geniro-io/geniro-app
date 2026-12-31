@@ -100,6 +100,37 @@ it('makes way over an agent at work where the Mac cannot go on without the updat
   expect(left).toBe(1);
 });
 
+it('keeps to how the update coming in was asked for, whatever another Mac asks meanwhile', async () => {
+  const urgent = { atOnce: true, again: false };
+  const quiet = updates();
+  await quiet.follow('2.0.0', BY_ITSELF);
+  isBusy = true;
+  expect((await quiet.follow('2.0.1', urgent)).state).toBe('running');
+  expect(await quiet.giveWay()).toEqual({ state: 'busy' });
+  expect(left).toBe(0);
+
+  isBusy = false;
+  now += 60_000;
+  says('2.0.0', 'failed');
+  const pressing = updates();
+  await pressing.follow('2.0.1', urgent);
+  isBusy = true;
+  await pressing.follow('2.0.2', BY_ITSELF);
+  expect(await pressing.giveWay()).toEqual({ state: 'gone' });
+});
+
+it('hands over the first of two asked at one moment, also before the root service says a word', async () => {
+  root = () => rmSync(asked(), { force: true });
+  const service = updates();
+  const states = await Promise.all([
+    service.follow('2.0.0', BY_ITSELF),
+    service.follow('2.0.1', { atOnce: true, again: false }),
+  ]);
+  expect(states.map(({ state }) => state)).toEqual(['running', 'running']);
+  isBusy = true;
+  expect(await service.giveWay()).toEqual({ state: 'busy' });
+});
+
 it('asks again for a version that found an agent at work', async () => {
   says('2.0.0', 'busy');
   isBusy = true;

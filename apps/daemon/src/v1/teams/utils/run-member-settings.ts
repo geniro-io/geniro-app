@@ -20,8 +20,6 @@ const CLI_BOUND_FIELDS = [
   'modelParameters',
   'autoCompactPercent',
   'configDir',
-  'mcpDisabled',
-  'mcpAllowed',
 ] as const satisfies readonly (keyof TeamMember)[];
 
 /** Fields of one model, cleared when the member moves to another model. */

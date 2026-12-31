@@ -238,6 +238,25 @@ export class AddMcpServerDto extends createZodDto(addMcpServerSchema) {}
 /** A profile's editable MCP document, or why it cannot be edited. */
 export class AgentMcpConfigDto extends createZodDto(AgentMcpConfigWireSchema) {}
 
+/** Body for saying that connections of different accounts are one, or are not. */
+export const sayMcpServersSameSchema = z.object({
+  servers: z
+    .array(
+      z.object({
+        agent: AgentKindSchema,
+        configDir: z.string().min(1).nullable(),
+        name: z.string().min(1).max(MAX_MCP_SERVER_NAME_LENGTH),
+      }),
+    )
+    .min(2)
+    .max(50),
+  /** False makes each a connection of its own. */
+  same: z.boolean(),
+});
+export class SayMcpServersSameDto extends createZodDto(
+  sayMcpServersSameSchema,
+) {}
+
 /** One agent's MCP servers in a working directory, or why it cannot be asked. */
 export class AgentMcpListingDto extends createZodDto(
   AgentMcpListingWireSchema,

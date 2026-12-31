@@ -29,35 +29,67 @@ export function poolSize(node: TeamMember): number {
 
 /** Every member's CLI settings, member 1 first, each with the connection switches it runs under. */
 export function poolMembersOf(node: TeamMember): TeamAgentPoolMember[] {
-  return [
-    memberSettingsOf(node),
-    ...(node.pool ?? []).map((entry) => withAgentSwitches(node, entry)),
-  ];
+  return [memberSettingsOf(node), ...(node.pool ?? [])].map((entry) => {
+    const settings = { ...entry };
+    for (const field of SWITCH_FIELDS) {
+      delete settings[field];
+    }
+    return { ...settings, ...accountSwitchesOf(node, entry) };
+  });
 }
 
+const SWITCH_FIELDS = [
+  'mcpDisabled',
+  'mcpAllowed',
+  'mcpRegistryDisabled',
+] as const satisfies readonly (keyof TeamAgentPoolMember)[];
+export type AccountSwitches = Pick<
+  TeamAgentPoolMember,
+  (typeof SWITCH_FIELDS)[number]
+>;
+
 /**
- * The connection switches are the team member's, one set for every account it
- * runs on: what is off for it is off for each pool member. What only a pool
- * member has off, from before the switches were shared, stays off there, and
- * so does the list of picked ones each of them may still hold: its own alone.
+ * The connection switches `member` runs under on one account: what it has off
+ * everywhere and what it has off there. A file from before accounts had
+ * switches of their own says the latter in its pool, each entry for its own
+ * account. A list of picked servers holds on the account it was made for, and
+ * on one the member does not name at all.
  *
- * TWIN: `switchesOn` in `apps/ui/src/renderer/teams/seat-switches.ts`.
+ * TWIN: `switchesOn` in `apps/ui/src/renderer/teams/account-switches.ts`.
  */
-function withAgentSwitches(
-  node: TeamMember,
-  entry: TeamAgentPoolMember,
-): TeamAgentPoolMember {
+export function accountSwitchesOf(
+  member: TeamMember,
+  account: Pick<TeamAgentPoolMember, 'agent' | 'configDir'>,
+): AccountSwitches {
+  const isIt = (
+    at: Pick<TeamAgentPoolMember, 'agent' | 'configDir'>,
+  ): boolean =>
+    at.agent === account.agent &&
+    (at.configDir ?? null) === (account.configDir ?? null);
+  const pool = (member.pool ?? []).filter(isIt);
+  const there: AccountSwitches[] = member.mcpByAccount?.filter(isIt) ?? pool;
+  const lists = [
+    ...(isIt(member) || (pool.length === 0 && there.length === 0)
+      ? [member]
+      : []),
+    ...there,
+  ].flatMap(({ mcpAllowed }) => (mcpAllowed === undefined ? [] : [mcpAllowed]));
   const off = (field: 'mcpDisabled' | 'mcpRegistryDisabled'): object => {
     const names = [
-      ...new Set([...(node[field] ?? []), ...(entry[field] ?? [])]),
+      ...new Set([member, ...there].flatMap((entry) => entry[field] ?? [])),
     ];
     return names.length === 0 ? {} : { [field]: names };
   };
-  const { mcpDisabled: _, mcpRegistryDisabled: _ids, ...rest } = entry;
   return {
-    ...rest,
     ...off('mcpDisabled'),
     ...off('mcpRegistryDisabled'),
+    ...(lists.length === 0
+      ? {}
+      : {
+          mcpAllowed: lists.reduce((held, list) =>
+            held.filter((name) => list.includes(name)),
+          ),
+        }),
   };
 }
 
@@ -126,6 +158,7 @@ export function poolMemberNode(
   }
   const shared: TeamMember = { ...node };
   delete shared.pool;
+  delete shared.mcpByAccount;
   for (const field of MEMBER_FIELDS) {
     delete shared[field];
   }

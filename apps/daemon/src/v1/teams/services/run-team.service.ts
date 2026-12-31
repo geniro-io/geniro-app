@@ -1,11 +1,21 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Optional } from '@nestjs/common';
-import { ConflictException } from '@packages/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@packages/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
-import { assertTeamRun, librarySlugOf } from '../../agents/utils/run-kind';
+import {
+  assertTeamRun,
+  isAgentChatRun,
+  librarySlugOf,
+} from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
-import type { RunTeamSnapshotWire, Team } from '../teams.types';
+import type {
+  RunTeamSnapshotWire,
+  SetRunMemberConnectionsRequest,
+  Team,
+  TeamMember,
+} from '../teams.types';
+import { type AccountSwitches, accountSwitchesOf } from '../utils/agent-pool';
 import { parseTeamSnapshot, teamSnapshotOf } from '../utils/team-snapshot';
 import { isUnattendedApproval, membersThatAsk } from '../utils/unattended';
 import { CliProfilesService } from './cli-profiles.service';
@@ -34,6 +44,8 @@ import { TeamStoreService } from './team-store.service';
  */
 @Injectable()
 export class RunTeamService {
+  private readonly logger = new Logger(RunTeamService.name);
+
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
@@ -94,6 +106,97 @@ export class RunTeamService {
     } catch {
       return true;
     }
+  }
+
+  /**
+   * The connection switches `member` runs under on `account`, as they stand
+   * NOW: those of the saved team or agent it is of, which a chat follows from
+   * its next turn, else those of the run's own copy — a team kept nowhere else,
+   * a member that joined here, a file that is gone or does not read.
+   */
+  async connectionSwitchesOf(
+    runId: string,
+    member: TeamMember,
+  ): Promise<AccountSwitches> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (!run || run.teamId === null) {
+      return accountSwitchesOf(member, member);
+    }
+    const saved = await this.savedMemberOf(run, member.id).catch(
+      (error: unknown) => {
+        this.logger.warn(
+          `run ${runId} keeps its own copy of the connections of ${member.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return null;
+      },
+    );
+    const kept =
+      saved ??
+      (await this.teamOf(assertTeamRun(run, runId), em)).members.find(
+        ({ id }) => id === member.id,
+      ) ??
+      member;
+    return accountSwitchesOf(kept, member);
+  }
+
+  private async savedMemberOf(
+    run: Run,
+    memberId: string,
+  ): Promise<TeamMember | null> {
+    if (isAgentChatRun(run)) {
+      if (run.agentId !== memberId) {
+        return null;
+      }
+      const { agents } = await this.store.files();
+      return {
+        id: memberId,
+        ...this.store.agents.wireOf(agents, memberId).agent,
+      };
+    }
+    const slug = run.teamChild ?? librarySlugOf(run.teamId);
+    return slug === null
+      ? null
+      : (this.store
+          .wireOf(await this.store.files(), slug)
+          .team.members.find(({ id }) => id === memberId) ?? null);
+  }
+
+  /** Writes the connection switches of one member of the run's own copy, for a member no saved team or agent holds. */
+  async setConnections(
+    runId: string,
+    memberId: string,
+    { mcpAllowed, ...switches }: SetRunMemberConnectionsRequest,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    const team = await this.teamOf(run, em);
+    if (!team.members.some(({ id }) => id === memberId)) {
+      throw new NotFoundException(
+        'TEAM_MEMBER_NOT_FOUND',
+        `run ${runId} has no member '${memberId}'`,
+      );
+    }
+    if ((await this.savedMemberOf(run, memberId).catch(() => null)) !== null) {
+      throw new ConflictException(
+        'CONNECTIONS_SAVED_ELSEWHERE',
+        `the connections of '${memberId}' are those of its saved team or agent, and change there`,
+      );
+    }
+    await this.runDao.updateWithoutActivity(
+      runId,
+      {
+        teamSnapshot: teamSnapshotOf({
+          ...team,
+          members: team.members.map((member) =>
+            member.id === memberId
+              ? { ...member, ...switches, mcpAllowed: mcpAllowed ?? undefined }
+              : member,
+          ),
+        }),
+      },
+      em,
+    );
   }
 
   /** The run's copy as `GET /v1/teams/runs/:runId/team` answers it. */

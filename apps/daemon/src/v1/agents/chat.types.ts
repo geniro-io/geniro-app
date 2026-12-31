@@ -9992,6 +9992,25 @@ export const AgentMcpServerWireSchema = z
       .describe(
         'The CLI plugin this server comes with (codex: `browser@openai-bundled`), or null/absent for a server the user configured',
       ),
+    sameKey: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'Opaque, and new on every launch: two accounts’ rows with one key are one connection, by its whole address or command, arguments, headers and environment, or because the user said so; null/absent where nothing tells, and then it is no other row’s',
+      ),
+    sameSaid: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether `sameKey` is the user’s word rather than what was read',
+      ),
+    everWorked: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether Geniro ever saw it work on this account, so a lost sign-in is told from one never made',
+      ),
   })
   .meta({ id: 'AgentMcpServer' });
 export type AgentMcpServerWire = z.infer<typeof AgentMcpServerWireSchema>;

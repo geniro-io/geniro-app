@@ -9745,10 +9745,13 @@ export class TeamExecutorService
         (await this.runDao.getById(runId, this.em.fork()))
           ?.conversationInstructions ?? null,
       )[sessionKey];
+      const connections = await preparing(
+        this.runTeams.connectionSwitchesOf(runId, node),
+      );
       const allowList = await preparing(
         mcpAllowListOf(
           {
-            names: node.mcpAllowed,
+            names: connections.mcpAllowed,
             agent: node.agent,
             configDir: node.configDir ?? null,
             cwd: turnCwd,
@@ -9798,7 +9801,7 @@ export class TeamExecutorService
                 agent: node.agent,
                 configDir: node.configDir ?? null,
                 cwd: turnCwd,
-                memberDisabled: node.mcpRegistryDisabled ?? [],
+                memberDisabled: connections.mcpRegistryDisabled ?? [],
                 readOnly: false,
               }),
             );
@@ -9822,7 +9825,10 @@ export class TeamExecutorService
         geniroTools === 'code',
       );
       const mcpDisabled = [
-        ...new Set([...(node.mcpDisabled ?? []), ...(gateway?.cliOff ?? [])]),
+        ...new Set([
+          ...(connections.mcpDisabled ?? []),
+          ...(gateway?.cliOff ?? []),
+        ]),
       ];
       let contextReadingAsked = false;
       const instructionsChanged =

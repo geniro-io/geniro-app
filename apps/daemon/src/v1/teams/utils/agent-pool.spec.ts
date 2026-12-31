@@ -6,6 +6,7 @@ import type {
   TeamMember,
 } from '../teams.types';
 import {
+  accountSwitchesOf,
   callPoolHandOffPrompt,
   conversationStartMember,
   fallsThroughPool,
@@ -111,6 +112,54 @@ describe('poolMemberNode', () => {
       'playwright',
     ]);
     expect(poolMemberNode(node, 3)?.mcpDisabled).toEqual(['codegraph']);
+  });
+
+  it('keeps what one account has off to that account, whichever place runs on it, and reads the pool’s own lists no more', () => {
+    const node: TeamMember = {
+      ...pooled(),
+      mcpDisabled: ['codegraph'],
+      mcpByAccount: [
+        {
+          agent: 'claude',
+          configDir: '/profiles/personal',
+          mcpDisabled: ['linear'],
+          mcpRegistryDisabled: ['global/notes'],
+        },
+      ],
+      pool: [
+        {
+          agent: 'claude',
+          configDir: '/profiles/personal',
+          mcpDisabled: ['playwright'],
+        },
+        { agent: 'claude', configDir: '/profiles/personal', model: 'haiku' },
+      ],
+    };
+    expect(poolMemberNode(node, 1)?.mcpDisabled).toEqual(['codegraph']);
+    for (const place of [2, 3]) {
+      expect(poolMemberNode(node, place)).toMatchObject({
+        mcpDisabled: ['codegraph', 'linear'],
+        mcpRegistryDisabled: ['global/notes'],
+      });
+    }
+    expect(poolMemberNode(node, 2)).not.toHaveProperty('mcpByAccount');
+  });
+
+  it('holds an account the member does not name to its list of picked connections', () => {
+    const node: TeamMember = {
+      ...pooled(),
+      mcpAllowed: ['github'],
+      pool: [{ agent: 'claude', configDir: '/profiles/personal' }],
+    };
+    expect(
+      accountSwitchesOf(node, { agent: 'claude', configDir: '/elsewhere' }),
+    ).toEqual({ mcpAllowed: ['github'] });
+    expect(
+      accountSwitchesOf(node, {
+        agent: 'claude',
+        configDir: '/profiles/personal',
+      }),
+    ).toEqual({});
   });
 
   it('Geniro servers switched off for the member are off on every pool member', () => {

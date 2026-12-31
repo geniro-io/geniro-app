@@ -5,6 +5,7 @@ import { serializeYaml } from '../../../utils/yaml-merge';
 import {
   INSTRUCTION_BLOCK_EVERYONE,
   type InstructionBlock,
+  type McpAccountSwitches,
   type Team,
   type TeamAgentPoolMember,
   type TeamChanges,
@@ -141,6 +142,20 @@ export function withForAgent<T extends TeamOverlayMember>(
   return { ...change, forAgent: kept ? before.forAgent : agent } as T;
 }
 
+/** The switches a pool entry holds itself, as those of its account. */
+function accountSwitchesIn({
+  agent,
+  configDir,
+  mcpDisabled,
+  mcpAllowed,
+  mcpRegistryDisabled,
+}: TeamAgentPoolMember): McpAccountSwitches[] {
+  const switches = { mcpDisabled, mcpAllowed, mcpRegistryDisabled };
+  return Object.values(switches).every((list) => list === undefined)
+    ? []
+    : [{ agent, configDir, ...switches }];
+}
+
 /** `member` with one set of differences laid over it. */
 export function changedMember(
   member: TeamMember,
@@ -195,6 +210,15 @@ function effectiveMember(member: TeamMember, overlay: TeamOverlay): TeamMember {
     } else {
       delete out.mcpRegistryDisabled;
     }
+  }
+  if (own?.mcpByAccount !== undefined) {
+    out.mcpByAccount = own.mcpByAccount.map((entry) => ({ ...entry }));
+  } else if (out.mcpByAccount !== undefined && own?.pool !== undefined) {
+    // This pool was written before accounts had switches of their own, so its lists still say them.
+    out.mcpByAccount = [
+      ...out.mcpByAccount,
+      ...own.pool.flatMap(accountSwitchesIn),
+    ];
   }
   const extra = own?.extraInstructions?.trim();
   if (extra) {

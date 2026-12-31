@@ -17,6 +17,7 @@ const OTHER_SETTINGS = [
   'mcpDisabled',
   'mcpRegistryDisabled',
   'mcpAllowed',
+  'mcpByAccount',
   'instructions',
 ] as const satisfies readonly (keyof TeamMember)[];
 

@@ -18,6 +18,7 @@ import {
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TeamMember } from '../../teams/teams.types';
+import { accountSwitchesOf } from '../../teams/utils/agent-pool';
 import {
   memberApprovalOf,
   stricterApproval,
@@ -44,9 +45,7 @@ function copyOf(agent: TeamMember): RunAgentCopy {
     agent: agent.agent,
     instructions: agent.instructions,
     character: agent.character,
-    mcpDisabled: agent.mcpDisabled,
-    mcpAllowed: agent.mcpAllowed,
-    mcpRegistryDisabled: agent.mcpRegistryDisabled,
+    ...accountSwitchesOf(agent, agent),
   };
 }
 

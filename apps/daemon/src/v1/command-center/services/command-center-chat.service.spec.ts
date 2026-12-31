@@ -238,6 +238,14 @@ describe('CommandCenterChatService', () => {
       mcpDisabled: ['figma'],
       mcpAllowed: ['linear'],
       mcpRegistryDisabled: ['global/sentry'],
+      mcpByAccount: [
+        {
+          agent: 'codex',
+          configDir: '/profiles/tony',
+          mcpDisabled: ['notion'],
+        },
+        { agent: 'codex', mcpDisabled: ['slack'] },
+      ],
     };
     const WITH_TONY = {
       ...START,
@@ -267,7 +275,7 @@ describe('CommandCenterChatService', () => {
           id: 'tony',
           copy: {
             name: 'Tony Stark',
-            mcpDisabled: ['figma'],
+            mcpDisabled: ['figma', 'notion'],
             mcpAllowed: ['linear'],
             mcpRegistryDisabled: ['global/sentry'],
           },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Team, TeamOverlay } from '../teams.types';
+import { poolMembersOf } from './agent-pool';
 import { applyTeamOverlay } from './team-overlay';
 import { parseTeamOverlayYaml } from './team-overlay-yaml';
 
@@ -164,6 +165,36 @@ describe('applyTeamOverlay', () => {
         .mcpDisabled,
     ).toBeUndefined();
     expect(apply({}).team.members[0]!.mcpDisabled).toEqual(['linear']);
+  });
+
+  it('replaces what single accounts have off whole, and still holds to the lists of a pool written before accounts had any', () => {
+    const work = { agent: 'claude' as const, configDir: '/profiles/work' };
+    const under = (overlay: TeamOverlay) =>
+      poolMembersOf(
+        applyTeamOverlay(
+          {
+            ...TEAM,
+            members: [
+              {
+                ...TEAM.members[0]!,
+                pool: [work],
+                mcpByAccount: [{ ...work, mcpDisabled: ['notion'] }],
+              },
+            ],
+          },
+          overlay,
+          'p1',
+        ).team.members[0]!,
+      ).at(-1)!.mcpDisabled;
+    expect(under({})).toEqual(['linear', 'notion']);
+    expect(under({ members: { lead: { mcpByAccount: [] } } })).toEqual([
+      'linear',
+    ]);
+    expect(
+      under({
+        members: { lead: { pool: [{ ...work, mcpDisabled: ['slack'] }] } },
+      }),
+    ).toEqual(['linear', 'notion', 'slack']);
   });
 
   it('a member allow-list override replaces the team’s, null clears it, omitted keeps it', () => {

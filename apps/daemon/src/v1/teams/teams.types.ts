@@ -142,6 +142,9 @@ export const MAX_AGENT_POOL_EXTRA_MEMBERS = 7;
 export const MAX_MEMBER_MCP_DISABLED = 100;
 export const MAX_MCP_SERVER_NAME_LENGTH = 256;
 
+/** How many accounts one member may keep switches of their own for, the ones it no longer runs on included. */
+export const MAX_MEMBER_MCP_ACCOUNTS = 50;
+
 /**
  * How many Geniro registry servers one member (or one pool member) may switch
  * off, and how long one registry server id may be.
@@ -208,6 +211,33 @@ const McpRegistryServerIdsSchema = z
       .refine(mcpServerNameIsClean, 'must not contain control characters'),
   )
   .max(MAX_MEMBER_MCP_REGISTRY_DISABLED);
+
+/** What one account of a member runs without, beside what is off on every account of it. */
+export const McpAccountSwitchesSchema = z
+  .object({
+    agent: AgentKindSchema.describe('The CLI whose account it is'),
+    configDir: z
+      .string()
+      .min(1)
+      .refine(argvSafe, NO_CONTROL_CHARACTERS)
+      .optional()
+      .describe('Its config directory; omitted = the CLI’s default account'),
+    mcpDisabled: McpServerNamesSchema.optional().describe(
+      'MCP servers off on this account alone, by the name the CLI gives them there',
+    ),
+    mcpAllowed: McpServerNamesSchema.optional().describe(
+      'The only MCP servers this account loads besides geniro’s own; an older setting, never to be added',
+    ),
+    mcpRegistryDisabled: McpRegistryServerIdsSchema.optional().describe(
+      'Geniro registry servers off on this account alone, by id',
+    ),
+  })
+  .meta({ id: 'McpAccountSwitches' });
+export type McpAccountSwitches = z.infer<typeof McpAccountSwitchesSchema>;
+
+const McpByAccountSchema = z
+  .array(McpAccountSwitchesSchema)
+  .max(MAX_MEMBER_MCP_ACCOUNTS);
 
 /**
  * One more configuration a member can run a turn under — a pool member
@@ -417,13 +447,12 @@ const memberSettingsShape = {
       'Absolute path to the agent config directory this member runs under',
     ),
   /**
-   * The MCP servers this member's turns run WITHOUT, on its own account and on
-   * every pool member's (see {@link McpServerNamesSchema} and
-   * `poolMembersOf`). A pool member's own list, from before the switches were
-   * shared, still keeps its names off there.
+   * The MCP servers this member's turns run WITHOUT on every account it runs
+   * on, one it moves to later included (see {@link McpServerNamesSchema} and
+   * `accountSwitchesOf`).
    */
   mcpDisabled: McpServerNamesSchema.optional().describe(
-    'MCP servers this member’s turns run without, by name; omitted = none switched off',
+    'MCP servers this member’s turns run without on every account, by name; omitted = none switched off',
   ),
   /**
    * The ONLY MCP servers of the user's this member's turns load, beside
@@ -441,6 +470,13 @@ const memberSettingsShape = {
    */
   mcpRegistryDisabled: McpRegistryServerIdsSchema.optional().describe(
     'Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off',
+  ),
+  /**
+   * What single accounts run without, beside the lists above. Once it is there,
+   * the lists a pool member still holds from before it are read no more.
+   */
+  mcpByAccount: McpByAccountSchema.optional().describe(
+    'What single accounts of this member run without, beside mcpDisabled and mcpRegistryDisabled; omitted = none has switches of its own',
   ),
   /**
    * The member's AGENT POOL: further configurations a turn of this member may run
@@ -766,6 +802,9 @@ export const TeamOverlayMemberSchema = z
       ),
     mcpRegistryDisabled: McpRegistryServerIdsSchema.optional().describe(
       'Replaces the member’s own Geniro-server switches in this project: the registry servers it runs without; [] = none off; omitted = the team’s',
+    ),
+    mcpByAccount: McpByAccountSchema.optional().describe(
+      'Replaces what single accounts of the member run without in this project; [] = nothing; omitted = the team’s',
     ),
   })
   .meta({ id: 'TeamOverlayMember' });
@@ -1927,6 +1966,17 @@ export const SetRunMemberSettingsRequestSchema = z.object({
 });
 export type SetRunMemberSettingsRequest = z.infer<
   typeof SetRunMemberSettingsRequestSchema
+>;
+
+/** Every connection switch of one member of a run whose team is saved nowhere, as it stands from its next turn. */
+export const SetRunMemberConnectionsRequestSchema = z.object({
+  mcpDisabled: McpServerNamesSchema,
+  mcpRegistryDisabled: McpRegistryServerIdsSchema,
+  mcpAllowed: McpServerNamesSchema.nullable().describe('Null = every server'),
+  mcpByAccount: McpByAccountSchema,
+});
+export type SetRunMemberConnectionsRequest = z.infer<
+  typeof SetRunMemberConnectionsRequestSchema
 >;
 
 export const RUN_MEMBER_SESSION_MOVES = ['same', 'carry', 'fresh'] as const;

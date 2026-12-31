@@ -219,4 +219,105 @@ describe('RunTeamService', () => {
       },
     });
   });
+
+  describe('the connection switches of a member', () => {
+    const kept = member('engineer', { mcpDisabled: ['linear'] });
+    const service = (
+      run: Partial<Run>,
+      library: () => Team['members'],
+    ): { service: RunTeamService; updates: Partial<Run>[] } => {
+      const updates: Partial<Run>[] = [];
+      const runDao = {
+        getById: async () => ({
+          id: 'run-1',
+          teamSnapshot: teamSnapshotOf(teamOf([kept], { name: 'Dev Team' })),
+          ...run,
+        }),
+        updateWithoutActivity: async (_id: string, data: Partial<Run>) => {
+          updates.push(data);
+          return 1;
+        },
+      } as unknown as RunDao;
+      const store = {
+        files: async () => ({ agents: {} }),
+        wireOf: (_files: unknown, slug: string) => {
+          expect(slug).toBe('shop-team');
+          return { team: teamOf(library(), { name: 'Shop' }) };
+        },
+        agents: { wireOf: () => ({ agent: library()[0] }) },
+      } as unknown as TeamStoreService;
+      return {
+        service: new RunTeamService(
+          { fork: () => ({}) } as unknown as EntityManager,
+          runDao,
+          store,
+        ),
+        updates,
+      };
+    };
+    const TEAM = { teamId: 'dev-team', teamChild: 'shop-team' };
+
+    it('are those its team has now, not those it started with', async () => {
+      const now = service(TEAM, () => [
+        member('engineer', { mcpRegistryDisabled: ['global/figma'] }),
+      ]);
+      await expect(
+        now.service.connectionSwitchesOf('run-1', kept),
+      ).resolves.toEqual({ mcpRegistryDisabled: ['global/figma'] });
+    });
+
+    it('stay those of the run’s copy once the team is gone, does not read, or has no such member', async () => {
+      for (const library of [
+        () => {
+          throw new Error('gone');
+        },
+        () => [member('reviewer')],
+      ]) {
+        await expect(
+          service(TEAM, library).service.connectionSwitchesOf('run-1', kept),
+        ).resolves.toEqual({ mcpDisabled: ['linear'] });
+      }
+    });
+
+    it('are the saved agent’s in its own chat, and the copy’s for whoever joined it', async () => {
+      const run = {
+        teamId: 'agent:engineer',
+        teamOrigin: 'agent',
+        agentId: 'engineer',
+      };
+      const chat = service(run, () => [member('engineer')]).service;
+      await expect(chat.connectionSwitchesOf('run-1', kept)).resolves.toEqual(
+        {},
+      );
+      await expect(
+        chat.connectionSwitchesOf(
+          'run-1',
+          member('joined', { mcpDisabled: ['slack'] }),
+        ),
+      ).resolves.toEqual({ mcpDisabled: ['slack'] });
+    });
+
+    it('are written on a team kept nowhere else, and refused where a saved one has them', async () => {
+      const switches = {
+        mcpDisabled: ['slack'],
+        mcpRegistryDisabled: [],
+        mcpAllowed: null,
+        mcpByAccount: [],
+      };
+      const here = service(
+        { teamId: 'chat:run-1', teamOrigin: 'chat' },
+        () => [],
+      );
+      await here.service.setConnections('run-1', 'engineer', switches);
+      expect(
+        JSON.parse(here.updates[0]!.teamSnapshot!).members[0].mcpDisabled,
+      ).toEqual(['slack']);
+
+      const saved = service(TEAM, () => [kept]);
+      await expect(
+        saved.service.setConnections('run-1', 'engineer', switches),
+      ).rejects.toMatchObject({ errorCode: 'CONNECTIONS_SAVED_ELSEWHERE' });
+      expect(saved.updates).toEqual([]);
+    });
+  });
 });

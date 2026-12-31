@@ -35,8 +35,14 @@ import type {
   RunPlaceFacts,
 } from '../../projects/projects.types';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
-import { KnowledgeDocumentDao } from '../dao/knowledge-document.dao';
-import { KnowledgeRevisionDao } from '../dao/knowledge-revision.dao';
+import {
+  KnowledgeDocumentDao,
+  type KnowledgePageFilter,
+} from '../dao/knowledge-document.dao';
+import {
+  KnowledgeRevisionDao,
+  type PendingRevisions,
+} from '../dao/knowledge-revision.dao';
 import { KnowledgeAddress } from '../entity/knowledge-address.entity';
 import { KnowledgeDocument } from '../entity/knowledge-document.entity';
 import { KnowledgeRevision } from '../entity/knowledge-revision.entity';
@@ -82,6 +88,7 @@ import {
   type KnowledgeNamedPlan,
   type KnowledgePatch,
   type KnowledgeRead,
+  type KnowledgeReadFilter,
   type KnowledgeReference,
   type KnowledgeReferenceSource,
   type KnowledgeReferenceTexts,
@@ -690,9 +697,14 @@ export class KnowledgeService implements OnModuleInit {
       query.runId === undefined
         ? undefined
         : placeKeysOf(await this.memory.scopeOf(query.runId));
+    const named = query.place;
     const filter = {
-      placeKey: query.place,
-      placeKeys: runKeys,
+      placeKeys:
+        runKeys === undefined || named === undefined
+          ? (runKeys ?? named)
+          : runKeys.filter((key) => named.includes(key)),
+      listed: query.listed === 'true',
+      ...readWindow(query.read),
       handle: query.handle,
       statuses:
         query.handle !== undefined && query.status === undefined
@@ -770,10 +782,15 @@ export class KnowledgeService implements OnModuleInit {
         : await this.documents.heads({ statuses: ['active'] }, em);
     const places = new Map<
       string,
-      { active: number; waiting: number; documents: number }
+      Omit<KnowledgeCounts['places'][number], 'place'>
     >();
     const entry = (place: string) => {
-      const held = places.get(place) ?? { active: 0, waiting: 0, documents: 0 };
+      const held = places.get(place) ?? {
+        active: 0,
+        waiting: 0,
+        proposed: 0,
+        documents: 0,
+      };
       places.set(place, held);
       return held;
     };
@@ -784,6 +801,7 @@ export class KnowledgeService implements OnModuleInit {
         held.active += row.count;
       } else if (row.status === 'proposed') {
         held.waiting += row.count;
+        held.proposed += row.count;
       }
     }
     for (const head of heads) {
@@ -1955,9 +1973,7 @@ export class KnowledgeService implements OnModuleInit {
       movedFrom: row.status === 'pending' ? movedFromOf(row, document) : null,
       document: toHeadWire(
         document,
-        (await this.revisionRows.pendingCounts([document.id], em)).get(
-          document.id,
-        ) ?? 0,
+        (await this.revisionRows.pendingOf([document.id], em)).get(document.id),
       ),
     };
   }
@@ -2429,8 +2445,8 @@ export class KnowledgeService implements OnModuleInit {
     head: KnowledgeHead,
     em: EntityManager,
   ): Promise<KnowledgeHeadDto> {
-    const pending = await this.revisionRows.pendingCounts([head.id], em);
-    return toHeadWire(head, pending.get(head.id) ?? 0);
+    const pending = await this.revisionRows.pendingOf([head.id], em);
+    return toHeadWire(head, pending.get(head.id));
   }
 
   private async changeVisible(
@@ -2926,19 +2942,19 @@ export class KnowledgeService implements OnModuleInit {
     heads: readonly KnowledgeHead[],
     em: EntityManager,
   ): Promise<KnowledgeHeadDto[]> {
-    const pending = await this.revisionRows.pendingCounts(
+    const pending = await this.revisionRows.pendingOf(
       heads.map((head) => head.id),
       em,
     );
-    return heads.map((head) => toHeadWire(head, pending.get(head.id) ?? 0));
+    return heads.map((head) => toHeadWire(head, pending.get(head.id)));
   }
 
   private async toHeadDto(
     row: KnowledgeDocument,
     em: EntityManager,
   ): Promise<KnowledgeHeadDto> {
-    const pending = await this.revisionRows.pendingCounts([row.id], em);
-    return toHeadWire(headOf(row), pending.get(row.id) ?? 0);
+    const pending = await this.revisionRows.pendingOf([row.id], em);
+    return toHeadWire(headOf(row), pending.get(row.id));
   }
 
   private async toDocument(
@@ -2952,6 +2968,24 @@ export class KnowledgeService implements OnModuleInit {
     const next = this.writes.then(work, work);
     this.writes = next.catch(() => undefined);
     return next;
+  }
+}
+
+const DAY_MS = 86_400_000;
+
+/** The reads a filter by last read lets through. */
+function readWindow(
+  read: KnowledgeReadFilter | undefined,
+): Pick<KnowledgePageFilter, 'readSince' | 'unreadSince'> {
+  switch (read) {
+    case undefined:
+      return {};
+    case 'last_7_days':
+      return { readSince: new Date(Date.now() - 7 * DAY_MS) };
+    case 'not_30_days':
+      return { unreadSince: new Date(Date.now() - 30 * DAY_MS) };
+    case 'never':
+      return { unreadSince: new Date(0) };
   }
 }
 
@@ -3237,7 +3271,10 @@ function headOf(row: KnowledgeDocument): KnowledgeHead {
   };
 }
 
-function toHeadWire(head: KnowledgeHead, pending: number): KnowledgeHeadDto {
+function toHeadWire(
+  head: KnowledgeHead,
+  pending: PendingRevisions | undefined,
+): KnowledgeHeadDto {
   return {
     id: head.id,
     handle: head.handle,
@@ -3249,7 +3286,8 @@ function toHeadWire(head: KnowledgeHead, pending: number): KnowledgeHeadDto {
     bodyBytes: head.bodyBytes,
     status: head.status,
     rev: head.rev,
-    pending,
+    pending: pending?.count ?? 0,
+    proposal: pending?.newest ?? null,
     source: {
       actor: head.sourceActor,
       runId: head.sourceRunId,

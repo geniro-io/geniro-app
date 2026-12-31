@@ -37,6 +37,16 @@ export function decisionTextOf(
   return decisionOf(run, outcomeOutdated)?.text ?? null;
 }
 
+/** When the thread asked for the decision, not when it last did something. */
+export function decisionAt(card: Pick<CommandCenterCard, 'run'>): string {
+  return (
+    card.run.flag?.at ??
+    card.run.outcome?.at ??
+    card.run.lastActivityAt ??
+    card.run.createdAt
+  );
+}
+
 /**
  * Whether something came after a board thread's recorded outcome, so its
  * needsYou no longer stands: the user wrote to the thread, or a later turn of

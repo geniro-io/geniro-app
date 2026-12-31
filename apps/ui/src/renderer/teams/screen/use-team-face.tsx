@@ -52,6 +52,7 @@ import { knowledgeWords, TeamKnowledgeSection } from '../team-knowledge';
 import { TeamMemoryPanel } from '../team-memory-panel';
 import type { TeamSection } from '../team-page';
 import { LivesInRow } from '../team-page-rows';
+import { TeamTriggers, TeamTriggersRow } from '../team-triggers';
 import type { InstructionSizesState } from '../use-instruction-sizes';
 import type { TeamsScreen } from './teams-screen';
 import type { MemberSettingsPart } from './use-member-settings';
@@ -129,7 +130,13 @@ export function useTeamFace({
   team: NonNullable<OpenTeamFilePart['team']>;
   opened: NonNullable<TeamPageStatePart['opened']>;
 }) {
-  const { onOpenProject, client, onOpenKnowledge } = screen;
+  const {
+    onOpenProject,
+    client,
+    onOpenKnowledge,
+    onOpenSettings,
+    onOpenSchedule,
+  } = screen;
   const { teamStore, activeSlug, openFileRef, apis } = teamFile;
   const { setSelection, setBasedDialog, baseName, homeSlug, selection } =
     pageState;
@@ -139,6 +146,7 @@ export function useTeamFace({
     appCommitMarking,
     teamKnowledge,
     teamPlaces,
+    teamTriggers,
     basedTeams,
     teamMemories,
     memoryQuery,
@@ -399,6 +407,11 @@ export function useTeamFace({
         </div>
         <div className="min-w-0">
           <ValueRows>
+            <TeamTriggersRow
+              reading={teamTriggers}
+              slug={activeSlug}
+              onOpen={() => openSection('triggers')}
+            />
             <ValueRow
               data-section-row="instructions"
               icon={<FileText />}
@@ -502,6 +515,26 @@ export function useTeamFace({
               )}
             </LiveTeamPart>
           </div>
+        );
+      case 'triggers':
+        return apis === null || activeSlug === null ? null : (
+          <TeamTriggers
+            reading={teamTriggers}
+            slug={activeSlug}
+            teamName={team.name}
+            leadName={leadName}
+            homeProjectId={opened.projectId}
+            projects={projects}
+            projectColors={projectColors}
+            followers={kids}
+            schedules={(teamPlaces.places ?? []).filter(
+              (place) => place.kind === 'schedule',
+            )}
+            apis={apis}
+            client={client}
+            onOpenIntegrations={() => onOpenSettings?.('integrations')}
+            onOpenSchedule={(scheduleId) => onOpenSchedule?.(scheduleId)}
+          />
         );
       case 'knowledge':
         return apis === null ? null : (

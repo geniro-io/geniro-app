@@ -440,6 +440,7 @@ export class ScheduleFiresService {
     try {
       ({ runId } = await this.taskRuns.startProjectRun({
         projectId: schedule.projectId,
+        folder: input.folder,
         title: `${schedule.name} — ${at}`,
         prompt: schedule.prompt,
         target: {

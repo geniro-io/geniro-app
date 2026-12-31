@@ -24,9 +24,14 @@ export interface KnowledgeHeadFilter {
 }
 
 export interface KnowledgePageFilter {
-  placeKey?: string;
   /** Rows filed in any of these places. */
   placeKeys?: readonly string[];
+  /** Only what new chats start with. */
+  listed?: boolean;
+  /** Only what agents have read since. */
+  readSince?: Date;
+  /** Only what agents have not read since, the never read included. */
+  unreadSince?: Date;
   handle?: string;
   /** Rows of these statuses, or with `waitingIds` everything under review. */
   statuses: readonly KnowledgeStatus[];
@@ -280,8 +285,8 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
     filter: KnowledgePageFilter,
     em: EntityManager = this.em,
   ): Promise<KnowledgeHead[]> {
-    const { placeKey, placeKeys, handle, before, waitingIds, statuses } =
-      filter;
+    const { placeKeys, handle, before, waitingIds, statuses } = filter;
+    const { readSince, unreadSince } = filter;
     let query = this.database(em)
       .selectFrom('knowledge_documents')
       .select(HEAD_COLUMNS)
@@ -301,11 +306,25 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
                   ]),
             ]),
       );
-    if (placeKey !== undefined) {
-      query = query.where('place_key', '=', placeKey);
-    }
     if (placeKeys !== undefined) {
       query = query.where('place_key', 'in', [...placeKeys]);
+    }
+    if (filter.listed === true) {
+      query = query
+        .where('status', '=', 'active')
+        .where('approved_at', 'is not', null)
+        .where('search_only', '=', 0);
+    }
+    if (readSince !== undefined) {
+      query = query.where('last_read_at', '>=', readSince.getTime());
+    }
+    if (unreadSince !== undefined) {
+      query = query.where((eb) =>
+        eb.or([
+          eb('last_read_at', 'is', null),
+          eb('last_read_at', '<', unreadSince.getTime()),
+        ]),
+      );
     }
     if (handle !== undefined) {
       query = query.where('handle', '=', handle);

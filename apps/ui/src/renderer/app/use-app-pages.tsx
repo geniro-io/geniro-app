@@ -13,7 +13,9 @@ import type {
   KnowledgeListPlace,
   KnowledgeRequest,
 } from '../knowledge/Knowledge';
+import { ALL_DOCUMENTS } from '../knowledge/use-knowledge';
 import type { McpListPlace } from '../mcp/Mcp';
+import { ALL_CONNECTIONS } from '../mcp/mcp-groups';
 import type { TeamLaunch } from '../onboarding/first-launch';
 import type { ProjectsRequest } from '../projects/Projects';
 import { parseRoute } from '../routing';
@@ -21,7 +23,7 @@ import type { ScheduledRequest } from '../scheduled/Scheduled';
 import type { SettingsSection } from '../settings/Settings';
 import type { BoardRequest, TaskAddress } from '../tasks/Tasks';
 import type { TeamOpenRequest } from '../teams/screen/teams-screen';
-import { viewOf } from './app-shared';
+import { teamRequestOf, viewOf } from './app-shared';
 
 /** What this device kept and no longer reads. */
 const RETIRED_KEYS = [
@@ -52,7 +54,7 @@ export function useAppPages() {
   // A library team the chat screen asked the builder to open.
   const [teamRequest, setTeamRequest] = useState<TeamOpenRequest | null>(() =>
     initialRoute?.view === 'teams' && initialRoute.slug !== null
-      ? { slug: initialRoute.slug }
+      ? teamRequestOf(initialRoute.slug, initialRoute.section)
       : null,
   );
   const [view, setView] = useState<AppView>(() =>
@@ -187,16 +189,16 @@ export function useAppPages() {
   const [mcpPlace, setMcpPlace] = useState<string | null>(
     initialRoute?.view === 'mcp' ? initialRoute.projectId : null,
   );
-  const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
   const knowledgeDraftRef = useRef<KnowledgeDraft | null>(null);
   const knowledgeListRef = useRef<KnowledgeListPlace>({
-    status: 'active',
+    narrowing: ALL_DOCUMENTS,
     search: '',
     top: 0,
   });
   const mcpListRef = useRef<McpListPlace>({
     place: null,
     search: '',
+    filter: ALL_CONNECTIONS,
     scroll: { current: { of: '', top: 0 } },
   });
   const scheduledScrollRef = useRef<KeptScroll>({ of: '', top: 0 });
@@ -296,8 +298,6 @@ export function useAppPages() {
     setShownProjectId,
     managerSlot,
     managerMessage,
-    knowledgePlace,
-    setKnowledgePlace,
     knowledgeRequest,
     setShownDocumentId,
     knowledgeDraftRef,

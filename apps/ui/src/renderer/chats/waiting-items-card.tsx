@@ -503,8 +503,10 @@ function KnowledgeReviewDialog({
             }
             threadTitle={threadTitle}
             onBack={onClose}
-            onApprove={() => decide('approve')}
-            onReject={() => decide('reject')}
+            answers={{
+              onApprove: () => decide('approve'),
+              onReject: () => decide('reject'),
+            }}
             onOpenDocument={() => {
               onClose();
               openKnowledge?.({ documentId: detail.documentId });

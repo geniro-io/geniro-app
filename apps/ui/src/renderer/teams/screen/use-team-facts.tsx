@@ -26,6 +26,7 @@ import {
   useTeamResults,
   useTeamStats,
 } from '../use-team-stats';
+import { useTeamTriggers } from '../use-team-triggers';
 import type { TeamsScreen } from './teams-screen';
 import type { OpenTeamFilePart } from './use-open-team-file';
 import type { TeamPageStatePart } from './use-team-page-state';
@@ -127,6 +128,10 @@ export function useTeamFacts({
   const teamMemories = useTeamMemories(apis, homeSlug, memoryQuery, client);
   const teamKnowledge = useTeamKnowledge(apis, client, homeSlug);
   const teamPlaces = useTeamPlaces(api, activeSlug, active);
+  const teamTriggers = useTeamTriggers(
+    activeSlug === null ? null : apis,
+    client,
+  );
   const basedTeams = useBasedTeams(started ? api : null, teamPlaces);
   const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
   const projectsRead = useProjectRefsRead(apis, client);
@@ -164,6 +169,7 @@ export function useTeamFacts({
     leadAsked,
     removing,
     teamPlaces,
+    teamTriggers,
     teamMemories,
     memoryQuery,
     teamStats,

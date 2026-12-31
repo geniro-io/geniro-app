@@ -27,6 +27,7 @@ function orderOf({ kind, archived }: InboxCardState): InboxAction[] {
     case 'failed':
       return ['retry', 'reply', 'archive', 'dismiss'];
     case 'decision':
+      return ['reply', 'dismiss', 'archive'];
     case 'finished':
       return ['reply', 'archive', 'dismiss'];
   }
@@ -39,11 +40,11 @@ const IN_PHONE_ROW: ReadonlySet<InboxAction> = new Set([
 const ARCHIVE_IN_PHONE_ROW: ReadonlySet<InboxAction> = new Set(['archive']);
 
 /**
- * What a card about a chat offers. Archive puts the chat away and Hide
- * (`dismiss`) only the card, so they are never one press. On a phone the row
- * keeps the main press, Reply and the way into the chat; where Reply leads and
- * the chat can be archived, Archive stands in the way's place. The rest waits
- * in ⋯.
+ * What a card about a chat offers. Archive puts the chat away and `dismiss`
+ * (Hide, or Got it on a decision) only the card, so they are never one press.
+ * On a phone the row keeps the main press, Reply and the way into the chat;
+ * where Reply leads and the chat can be archived, Archive stands in the way's
+ * place, and a decision keeps Got it there too. The rest waits in ⋯.
  */
 export function inboxActionsOf(
   state: InboxCardState,
@@ -64,9 +65,11 @@ export function inboxActionsOf(
     primary === 'reply' && rest.includes('archive')
       ? ARCHIVE_IN_PHONE_ROW
       : IN_PHONE_ROW;
+  const staysInRow = (action: InboxAction): boolean =>
+    inRow.has(action) || (action === 'dismiss' && state.kind === 'decision');
   return {
     primary,
-    row: rest.filter((action) => inRow.has(action)),
-    more: rest.filter((action) => !inRow.has(action)),
+    row: rest.filter(staysInRow),
+    more: rest.filter((action) => !staysInRow(action)),
   };
 }

@@ -61,10 +61,11 @@ export function proposerOf(
     : agentShortName(identities, revision.source.agentKind);
 }
 
-/** Approve and Reject, each asking first; a stale proposal offers its text and Reject only. `touch` is the phone's pair, sharing the width with Approve at the right. */
+/** Approve and Reject, each asking first; a stale proposal offers its text and Reject only. `touch` is the phone's pair, sharing the width; `primaryLast` puts Approve at the right, as a header does. */
 export function ReviewActions({
   revision,
   touch = false,
+  primaryLast = touch,
   nameOf,
   onRestore,
   onApprove,
@@ -72,6 +73,7 @@ export function ReviewActions({
 }: {
   revision: KnowledgeRevisionDetailDto;
   touch?: boolean;
+  primaryLast?: boolean;
   nameOf?: PlaceName;
   /** Given for an archived document, whose change cannot be approved until it is restored. */
   onRestore?: () => void;
@@ -135,8 +137,8 @@ export function ReviewActions({
       subject={revision.id}
       onConfirm={onApprove}>
       <Check aria-hidden="true" />
-      <span className="min-w-0 truncate">{approve.label}</span>
+      <span className="max-w-[200px] min-w-0 truncate">{approve.label}</span>
     </ConfirmActionButton>
   );
-  return <>{touch ? [copy, reject, allow] : [allow, copy, reject]}</>;
+  return <>{primaryLast ? [copy, reject, allow] : [allow, copy, reject]}</>;
 }

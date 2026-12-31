@@ -21,6 +21,7 @@ import {
   useThreadUnarchive,
 } from '../components/thread-archive';
 import {
+  acknowledgeDecisionAction,
   dismissCardAction,
   type ThreadCardSecondaryAction,
 } from '../components/thread-card-actions';
@@ -42,7 +43,10 @@ function identityOf(
   known: ThreadIdentity | null,
   card: CommandCenterCard,
 ): ThreadIdentity {
-  const identity = known ?? bareThreadIdentity(card.run.title ?? UNTITLED);
+  const identity = known ?? {
+    ...bareThreadIdentity(card.run.title ?? UNTITLED),
+    startedFrom: card.run.startedFrom,
+  };
   if (identity.pullRequest !== null) {
     return identity;
   }
@@ -152,7 +156,11 @@ export function useChatCardActions({
         }
         return dismissals === null
           ? null
-          : dismissCardAction(title, () => dismissals.dismiss(runId, null));
+          : (kind === 'decision'
+              ? acknowledgeDecisionAction
+              : dismissCardAction)(title, () =>
+              dismissals.dismiss(runId, null),
+            );
       case 'reply':
         return replyParts.toggle === null
           ? null

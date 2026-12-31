@@ -19,6 +19,7 @@ export class ZodValidationPipe implements PipeTransform {
       return value;
     }
 
+    const { hidesInput = false } = metatype as { hidesInput?: boolean };
     const result = schema.safeParse(value, { reportInput: true });
 
     if (!result.success) {
@@ -31,7 +32,7 @@ export class ZodValidationPipe implements PipeTransform {
           message: i.message,
           name: String(i.path[i.path.length - 1] ?? ''),
           path: i.path.join('.'),
-          value: i.input,
+          ...(hidesInput ? {} : { value: i.input }),
         })),
       );
     }

@@ -8,6 +8,7 @@ import {
   ThreadReportsContext,
 } from '../chats/thread-done-context';
 import { useMinuteNow } from '../chats/use-minute-clock';
+import { SourceMark } from '../components/source-mark';
 import { ThreadCardMoreMenu } from '../components/thread-card-actions';
 import { TranscriptCard } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
@@ -21,6 +22,7 @@ import {
 } from './attention-kinds';
 import {
   type BoardAttention,
+  decisionAt,
   decisionTextOf,
   outcomeOutdatedOf,
 } from './board-attention';
@@ -79,7 +81,8 @@ function ManagerChatRow({
   const { icon: Glyph } = ATTENTION_GROUP_LOOK[ATTENTION_GROUP_OF[kind]];
   const line = lineOf(chat, report);
   const word = kind === 'decision' ? decisionWordOf(card) : 'Open';
-  const at = card.run.lastActivityAt ?? null;
+  const at =
+    kind === 'decision' ? decisionAt(card) : (card.run.lastActivityAt ?? null);
   const time =
     at === null ? null : (
       <time
@@ -106,6 +109,11 @@ function ManagerChatRow({
           className="min-w-0 flex-1 truncate text-[14px] leading-5 font-medium text-foreground max-sm:text-[15px]">
           {title}
         </span>
+        {identity.startedFrom ? (
+          <span className="flex self-center">
+            <SourceMark source={identity.startedFrom} />
+          </span>
+        ) : null}
         {phone ? time : null}
       </span>
       {line === '' ? null : (

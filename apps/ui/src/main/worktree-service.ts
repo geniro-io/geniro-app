@@ -27,6 +27,7 @@ import {
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
+import { isTriggerStart } from './trigger-conductor';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
 import { readWorktreeEntries } from './worktree-list';
@@ -57,7 +58,7 @@ export interface TaskWorktreeRecord {
   createdAt: string;
 }
 
-/** The worktree of one scheduled fire, keyed by the fire rather than a task. */
+/** The worktree of one scheduled fire, or of one chat a message started (`isTriggerStart`), keyed by the fire rather than a task. */
 export interface FireWorktreeRecord {
   owner: 'schedule-fire';
   fireId: string;
@@ -762,6 +763,11 @@ function taskWorktreePath(taskId: string): string {
   return join(worktreesRoot(), taskId);
 }
 
+export interface PreparedFireWorktree extends PreparedWorktree {
+  /** The folder the worktree was cut from, which a standing one keeps when its project has another by now. */
+  folder: string;
+}
+
 /**
  * Where a scheduled fire's worktree stands.
  *
@@ -792,15 +798,20 @@ export async function prepareFireWorktree(
     projectId?: string;
   },
   options: PrepareWorktreeOptions = {},
-): Promise<PreparedWorktree> {
+): Promise<PreparedFireWorktree> {
   const real = realDirectoryOf(input.folder);
   if (real === null) {
     throw new Error(
-      `the folder ${input.folder} does not exist — set the project's folder to the folder the schedule works in`,
+      `the folder ${input.folder} does not exist — set the project's folder to the folder the agent works in`,
     );
   }
   if (!isInRepository(real)) {
-    return { path: input.folder, branch: null, reused: false };
+    return {
+      path: input.folder,
+      branch: null,
+      reused: false,
+      folder: input.folder,
+    };
   }
   const path = fireWorktreePath(input.fireId);
   mkdirSync(worktreesRoot(), { recursive: true });
@@ -809,13 +820,18 @@ export async function prepareFireWorktree(
   if (existsSync(path)) {
     if (
       existing !== undefined &&
-      (await branchCheckedOutAt(input.folder, path)) === existing.branch
+      (await branchCheckedOutAt(existing.folder, path)) === existing.branch
     ) {
-      return { path, branch: existing.branch, reused: true };
+      return {
+        path,
+        branch: existing.branch,
+        reused: true,
+        folder: existing.folder,
+      };
     }
     if (readdirSync(path).length !== 0) {
       throw new Error(
-        `a directory already exists at ${path} and is not this scheduled run's separate copy — clear it before the run is retried`,
+        `a directory already exists at ${path} and is not this run's separate copy — clear it before the run is retried`,
       );
     }
     rmSync(path, { recursive: true, force: true });
@@ -850,7 +866,7 @@ export async function prepareFireWorktree(
     worktree: path,
     log,
   });
-  return { path, branch, reused: false };
+  return { path, branch, reused: false, folder: input.folder };
 }
 
 /**
@@ -1091,7 +1107,7 @@ async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
  */
 function rescueCommitMessage(record: WorktreeRecord): string {
   return isFireRecord(record)
-    ? `chore(geniro): unfinished work from scheduled run ${record.fireId}`
+    ? `chore(geniro): unfinished work from ${isTriggerStart(record.fireId) ? 'chat' : 'scheduled run'} ${record.fireId}`
     : `chore(geniro): unfinished work from task ${record.taskId}`;
 }
 
@@ -1329,7 +1345,7 @@ async function removeStandingWorktree(
       return {
         removed: false,
         reason: fire
-          ? 'the app could not ask whether its scheduled run is finished'
+          ? `the app could not ask whether its ${isTriggerStart(id) ? 'chat' : 'scheduled run'} is finished`
           : 'the app could not ask whether its card is finished',
       };
     }
@@ -1337,7 +1353,9 @@ async function removeStandingWorktree(
       return {
         removed: false,
         reason: fire
-          ? 'its scheduled run is still working'
+          ? isTriggerStart(id)
+            ? 'its chat still works there — archive or delete the chat first'
+            : 'its scheduled run is still working'
           : 'its card is still open — finish or delete the card first',
       };
     }

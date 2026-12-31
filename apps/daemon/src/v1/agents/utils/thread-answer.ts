@@ -257,6 +257,24 @@ function isQuiet(tail: Stretch, from: number, to: number): boolean {
   );
 }
 
+/**
+ * Whether geniro's reminder of an open stage is all that opened a turn, and the
+ * agent neither did any work in it nor marked its words as the answer. Told to
+ * somebody outside the app, such words read as a second answer to one question.
+ */
+export function onlyReminded(
+  wakes: readonly { kind: WakeKind }[],
+  calls: readonly (string | null)[],
+  marked: boolean,
+): boolean {
+  return (
+    !marked &&
+    wakes.length > 0 &&
+    wakes.every(({ kind }) => kind === 'reminder') &&
+    calls.every((name) => callKindOf(name) !== 'work')
+  );
+}
+
 /** Whether a message was written to close a stage geniro reminded the agent of, with no work in between. */
 function answersReminder(tail: Stretch, message: AgentMessage): boolean {
   const wake = tail.wakes.filter(({ seq }) => seq < message.seq).at(-1);

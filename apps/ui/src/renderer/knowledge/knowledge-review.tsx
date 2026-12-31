@@ -9,6 +9,7 @@ import { CopyButton } from '../components/copy-button';
 import { DiffFigures } from '../components/diff-figures';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { cn } from '../components/ui/utils';
 import { KnowledgeDiff } from './knowledge-diff';
 import { KnowledgeFact, KnowledgeFactList } from './knowledge-facts';
 import { KnowledgeNote } from './knowledge-note';
@@ -41,11 +42,9 @@ export function KnowledgeReview({
   nameOf = barePlaceName,
   threadTitle = null,
   current,
-  docked = false,
   onBack,
   onRestore,
-  onApprove,
-  onReject,
+  answers,
   onOpenDocument,
 }: {
   revision: KnowledgeRevisionDetailDto;
@@ -54,14 +53,15 @@ export function KnowledgeReview({
   threadTitle?: string | null;
   /** The document's text as agents read it now, offered beside the new one. */
   current?: string;
-  /** Approve and Reject stand elsewhere: a phone docks them under the page. */
-  docked?: boolean;
   /** Given where the review is a page of its own, which then names its document. */
   onBack?: () => void;
   /** Given for an archived document, whose change cannot be approved until it is restored. */
   onRestore?: () => void;
-  onApprove: () => Promise<void>;
-  onReject: () => Promise<void>;
+  /** Absent on the document's own page, which holds its facts, Approve and Reject itself. */
+  answers?: Pick<
+    React.ComponentProps<typeof ReviewActions>,
+    'onApprove' | 'onReject'
+  >;
   onOpenDocument?: () => void;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
@@ -86,7 +86,10 @@ export function KnowledgeReview({
       <Button
         type="button"
         variant="ghost"
-        className="text-muted-foreground max-sm:-ml-[8px] max-sm:h-touch max-sm:text-[15px]"
+        className={cn(
+          'text-muted-foreground max-sm:h-touch max-sm:text-[15px]',
+          answers === undefined ? '-ml-[8px]' : 'max-sm:-ml-[8px]',
+        )}
         onClick={() => setPicked('new')}>
         Read the whole text
       </Button>
@@ -168,16 +171,18 @@ export function KnowledgeReview({
           its whole text, shown below.
         </KnowledgeNote>
       ) : null}
-      <KnowledgeFactList>
-        <KnowledgeFact label="When to read">
-          {revision.whenToRead}
-        </KnowledgeFact>
-        {isNew ? (
-          <KnowledgeFact label="Who will read it">
-            {readersOf(revision.document.place, placeName)}
+      {answers === undefined ? null : (
+        <KnowledgeFactList>
+          <KnowledgeFact label="When to read">
+            {revision.whenToRead}
           </KnowledgeFact>
-        ) : null}
-      </KnowledgeFactList>
+          {isNew ? (
+            <KnowledgeFact label="Who will read it">
+              {readersOf(revision.document.place, placeName)}
+            </KnowledgeFact>
+          ) : null}
+        </KnowledgeFactList>
+      )}
       {looks.length > 1 && look !== 'change' ? (
         <div className="flex">
           <SegmentedControl<Look>
@@ -206,7 +211,7 @@ export function KnowledgeReview({
           />
         </>
       )}
-      {docked ? (
+      {answers === undefined ? (
         <div className="flex min-w-0 flex-wrap items-center gap-x-[8px]">
           {readWhole}
           {revision.stale || isNew ? null : (
@@ -214,7 +219,7 @@ export function KnowledgeReview({
               text={revision.body}
               label="Copy proposed text"
               showLabel
-              className="h-touch text-[15px] first:-ml-[8px]"
+              className="first:-ml-[8px] max-sm:h-touch max-sm:text-[15px]"
             />
           )}
         </div>
@@ -226,8 +231,7 @@ export function KnowledgeReview({
             revision={revision}
             nameOf={nameOf}
             onRestore={onRestore}
-            onApprove={onApprove}
-            onReject={onReject}
+            {...answers}
           />
           <span className="ml-auto flex items-center gap-[8px]">
             {readWhole}

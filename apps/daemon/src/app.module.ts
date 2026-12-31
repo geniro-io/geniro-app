@@ -33,6 +33,7 @@ import { PullRequestsModule } from './v1/pull-requests/pull-requests.module';
 import { RunsModule } from './v1/runs/runs.module';
 import { SchedulesModule } from './v1/schedules/schedules.module';
 import { SharesModule } from './v1/shares/shares.module';
+import { SlackModule } from './v1/slack/slack.module';
 import { SpeechModule } from './v1/speech/speech.module';
 import { StatsModule } from './v1/stats/stats.module';
 import { StorageModule } from './v1/storage/storage.module';
@@ -40,6 +41,7 @@ import { SuggestedRepliesModule } from './v1/suggested-replies/suggested-replies
 import { SystemAnalysisModule } from './v1/system-analysis/system-analysis.module';
 import { TasksModule } from './v1/tasks/tasks.module';
 import { TeamsModule } from './v1/teams/teams.module';
+import { TriggersModule } from './v1/triggers/triggers.module';
 
 export interface AppModuleOptions {
   runtime: RuntimeInfo;
@@ -75,6 +77,8 @@ export class AppModule {
         CommandCenterModule,
         PullRequestsModule,
         SchedulesModule,
+        TriggersModule,
+        SlackModule,
         SharesModule,
         SpeechModule,
         MemoryModule,

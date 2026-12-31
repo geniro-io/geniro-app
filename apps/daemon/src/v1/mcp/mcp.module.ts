@@ -27,6 +27,7 @@ import { MetricsBroker } from '../agents/services/metrics.broker';
 import { MilestoneBroker } from '../agents/services/milestone.broker';
 import { MonitorBroker } from '../agents/services/monitor.broker';
 import { NotifyBroker } from '../agents/services/notify.broker';
+import { OutsideReplyBroker } from '../agents/services/outside-reply.broker';
 import { PlanBroker } from '../agents/services/plan.broker';
 import { PluginProposalBroker } from '../agents/services/plugin-proposal.broker';
 import { ProjectChatBroker } from '../agents/services/project-chat.broker';
@@ -192,6 +193,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         taskLinks: TaskLinkBroker,
         artifactPreviews: ArtifactPreviewService,
         epics: EpicToolsBroker,
+        outsideReplies: OutsideReplyBroker,
       ) =>
         createMcpTools({
           calls,
@@ -261,6 +263,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           taskLinks,
           artifactPreviews,
           epics,
+          outsideReplies,
         }),
       inject: [
         CallBroker,
@@ -331,6 +334,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         TaskLinkBroker,
         ArtifactPreviewService,
         EpicToolsBroker,
+        OutsideReplyBroker,
       ],
     },
     McpServerService,

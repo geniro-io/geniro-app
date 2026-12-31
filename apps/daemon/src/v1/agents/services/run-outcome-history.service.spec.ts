@@ -243,6 +243,7 @@ describe('RunOutcomeHistoryService', () => {
               ? []
               : [['run-1', { seq: userSeq, at: '', text: '' }]],
           ),
+        rowsOfKinds: async () => [],
         ownFlowRows: async ([window]: { after: number }[]) =>
           window!.after === 10 ? turnEnds.map((payload) => ({ payload })) : [],
       } as unknown as ItemDao;

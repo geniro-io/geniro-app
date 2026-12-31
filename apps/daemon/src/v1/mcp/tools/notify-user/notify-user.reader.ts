@@ -35,5 +35,5 @@ export function hostNotifyResultText(outcome: HostNotifyOutcome): string {
   if (outcome.status === 'unavailable') {
     return `The flag could not be raised (${outcome.reason}). Say it in your reply instead.`;
   }
-  return 'Flag raised: the thread shows as needing the user until they write to it, and they were notified. Do not raise another for the same thing.';
+  return 'Flag raised: the thread shows as needing the user until they write to it or answer a question of yours, and they were notified. Do not raise another for the same thing.';
 }

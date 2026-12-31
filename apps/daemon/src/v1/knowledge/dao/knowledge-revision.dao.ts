@@ -4,9 +4,15 @@ import { BaseDao } from '@packages/mikroorm';
 
 import { KnowledgeRevision } from '../entity/knowledge-revision.entity';
 import type {
+  KnowledgeHeadDto,
   KnowledgeRevisionStatus,
   KnowledgeTextDatabase,
 } from '../knowledge.types';
+
+export interface PendingRevisions {
+  count: number;
+  newest: NonNullable<KnowledgeHeadDto['proposal']>;
+}
 
 @Injectable()
 export class KnowledgeRevisionDao extends BaseDao<KnowledgeRevision> {
@@ -33,6 +39,47 @@ export class KnowledgeRevisionDao extends BaseDao<KnowledgeRevision> {
     }
     const rows = await query.execute();
     return new Map(rows.map((row) => [row.document_id, Number(row.count)]));
+  }
+
+  /** What waits on review for each document that has any: how many revisions, and who wrote the newest and when. */
+  async pendingOf(
+    documentIds: readonly string[],
+    em: EntityManager = this.em,
+  ): Promise<Map<string, PendingRevisions>> {
+    if (documentIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.database(em)
+      .selectFrom('knowledge_revisions')
+      .select([
+        'document_id',
+        'source_actor',
+        'source_run_id',
+        'source_agent_kind',
+        'source_model',
+        'created_at',
+      ])
+      .where('status', '=', 'pending')
+      .where('document_id', 'in', [...documentIds])
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    const held = new Map<string, PendingRevisions>();
+    for (const row of rows) {
+      held.set(row.document_id, {
+        count: (held.get(row.document_id)?.count ?? 0) + 1,
+        newest: {
+          source: {
+            actor: row.source_actor,
+            runId: row.source_run_id,
+            agentKind: row.source_agent_kind,
+            model: row.source_model,
+          },
+          createdAt: new Date(row.created_at).toISOString(),
+        },
+      });
+    }
+    return held;
   }
 
   /** The text of each revision of one document that waits on review. */

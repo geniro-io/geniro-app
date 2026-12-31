@@ -7297,10 +7297,12 @@ describe('Teams — agents a team is made of', () => {
       pending: 0,
       rev: 3,
     };
-    listKnowledge.mockImplementation(async ({ place }) => ({
-      documents: place === 'global' ? [note] : [],
-      next: null,
-    }));
+    listKnowledge.mockImplementation(
+      async ({ place }: { place?: string[] }) => ({
+        documents: place?.includes('global') ? [note] : [],
+        next: null,
+      }),
+    );
     previewKnowledgeMove.mockImplementation(async () => ({
       document: note,
       from: 'global',
@@ -7339,10 +7341,12 @@ describe('Teams — agents a team is made of', () => {
       pending: 0,
       rev: 3,
     };
-    listKnowledge.mockImplementation(async ({ place }) => ({
-      documents: place === 'global' ? [note] : [],
-      next: null,
-    }));
+    listKnowledge.mockImplementation(
+      async ({ place }: { place?: string[] }) => ({
+        documents: place?.includes('global') ? [note] : [],
+        next: null,
+      }),
+    );
     previewKnowledgeMove.mockImplementation(async ({ handle }) => ({
       document: note,
       from: 'global',

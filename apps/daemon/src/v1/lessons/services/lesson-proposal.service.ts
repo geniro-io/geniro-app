@@ -948,7 +948,12 @@ export class LessonProposalService implements OnModuleInit, OnModuleDestroy {
       );
     }
     const [head] = (
-      await this.knowledge.list({ place, handle, status: 'active', limit: 1 })
+      await this.knowledge.list({
+        place: [place],
+        handle,
+        status: 'active',
+        limit: 1,
+      })
     ).documents;
     const document =
       head === undefined ? null : await this.knowledge.get(head.id);

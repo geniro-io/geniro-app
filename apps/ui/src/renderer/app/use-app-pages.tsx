@@ -13,7 +13,9 @@ import type {
   KnowledgeListPlace,
   KnowledgeRequest,
 } from '../knowledge/Knowledge';
+import { ALL_DOCUMENTS } from '../knowledge/use-knowledge';
 import type { McpListPlace } from '../mcp/Mcp';
+import { ALL_CONNECTIONS } from '../mcp/mcp-groups';
 import type { TeamLaunch } from '../onboarding/first-launch';
 import type { ProjectsRequest } from '../projects/Projects';
 import { parseRoute } from '../routing';
@@ -191,16 +193,16 @@ export function useAppPages() {
   const [mcpServerRequest, setMcpServerRequest] = useState<string | null>(
     initialRoute?.view === 'mcp' ? (initialRoute.server ?? null) : null,
   );
-  const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
   const knowledgeDraftRef = useRef<KnowledgeDraft | null>(null);
   const knowledgeListRef = useRef<KnowledgeListPlace>({
-    status: 'active',
+    narrowing: ALL_DOCUMENTS,
     search: '',
     top: 0,
   });
   const mcpListRef = useRef<McpListPlace>({
     place: null,
     search: '',
+    filter: ALL_CONNECTIONS,
     scroll: { current: { of: '', top: 0 } },
   });
   const scheduledScrollRef = useRef<KeptScroll>({ of: '', top: 0 });
@@ -302,8 +304,6 @@ export function useAppPages() {
     setShownProjectId,
     managerSlot,
     managerMessage,
-    knowledgePlace,
-    setKnowledgePlace,
     knowledgeRequest,
     setShownDocumentId,
     knowledgeDraftRef,

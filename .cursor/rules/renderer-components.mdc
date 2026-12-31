@@ -30,7 +30,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 - A phone page's create button: `create-pill`, a labelled pill over the tab bar, never an icon in the header nor a round button; its list takes `CREATE_PILL_ROOM`. An empty state that already holds the button leaves the pill out.
 - A left column the user can put away: `side-column` (`useSideColumnHidden`, `SideColumnToggle`), remembered on the device. Only Chats and Settings have one.
 - Right-edge panel: `side-sheet`; where its content is replaced while it stays open, wrap it in `SideSheetHost`, so it moves only when it opens and closes. What leads to another section of the app is a link at the foot (`foot-links.tsx`), never a row; a row opens a part of the same object. Phone bottom sheet: `ui/bottom-sheet.tsx`. Mounted while leaving: `ui/use-presence.ts`. In-place expand: `ui/expand.tsx`.
-- A group of a full-width list: `group-band`; how such a list is grouped and ordered: `display-panel` (`DisplayPanelButton`, `PanelChoices`). A person of a team: `person-card` (`layout="row"` for one a line, as on a team's page); one in a chat's team card, `member-row`. A setting that states its value and opens: `ui/value-row.tsx`, its control in place `ValueRowControl`, a one-line text typed in place `ValueRowField` (never a page for one field). Sidebar row: `nav-list-item` (`suspendActivation` while a nested control owns its clicks). Clickable card hover: `card-hover.ts`, a tint only.
+- A group of a full-width list: `group-band`; how such a list is grouped and ordered: `display-panel` (`DisplayPanelButton`, `PanelChoices`, `PanelProperties`); what it is narrowed to, a chip a condition: `filter-strip`. A person of a team: `person-card` (`layout="row"` for one a line, as on a team's page); one in a chat's team card, `member-row`. A setting that states its value and opens: `ui/value-row.tsx`, its control in place `ValueRowControl`, a one-line text typed in place `ValueRowField` (never a page for one field). Sidebar row: `nav-list-item` (`suspendActivation` while a nested control owns its clicks). Clickable card hover: `card-hover.ts`, a tint only.
 - Named section with settings rows: `settings-group` + `SettingsPanelRow`, on every page. An explanation is a "?" (`HelpHint`), never a title tooltip (owner decision 2026-12-17). Side-panel blocks: `panel-section` + `panel-link-row`.
 - Numbered steps the user follows: `numbered-steps`.
 - A list that grows with use shows its newest few with `show-all`, or moves into a dialog.
@@ -59,7 +59,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 - Images: `image-viewer` / `ZoomableImage`, never a second lightbox. Command output: `ansi-text`, colours from `--ansi-*` only.
 - Long text in a row: `clamped-text`; edited elsewhere: `read-only-text`, never a disabled editor; in a window: `markdown-editor-dialog`. A local file: `chats/file-viewer.tsx`.
-- An MCP server: `mcp-server-row`; its listing: `mcp-dialog-button`. The bar over a foldable group of a list, with the group's own switch: `group-bar`, whose rows are `inline`.
+- An MCP server: `mcp-server-row`; its listing: `mcp-dialog-button`. The bar over a foldable group of a list, with the group's own switch: `group-bar`, whose rows are `inline` (one line in columns from 760px of `@container/connections`, two below).
 
 **State**
 

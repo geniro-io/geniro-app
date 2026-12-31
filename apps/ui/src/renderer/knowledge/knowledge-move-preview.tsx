@@ -193,15 +193,15 @@ function MoveCheckBox({
       data-slot={slot}
       className="mb-[12px] rounded-card bg-card px-[12px] py-[10px] text-[12.5px] leading-[20px]">
       <Row gap={3} className="h-[20px]">
-        <RowText className="flex-1">
-          {head}
+        {/* The aside wraps out of sight whole when it does not fit beside the head. */}
+        <span className="flex h-[20px] min-w-0 flex-1 flex-wrap gap-x-[4px] overflow-hidden">
+          <RowText className="max-w-full">{head}</RowText>
           {aside === undefined ? null : (
-            <span className="text-muted-foreground max-sm:hidden">
-              {' '}
+            <span className="shrink-0 whitespace-nowrap text-muted-foreground max-sm:hidden">
               {aside}
             </span>
           )}
-        </RowText>
+        </span>
         {action}
         {cut || shortened ? (
           <button
@@ -240,6 +240,21 @@ function MoveCheckBox({
         </div>
       </Dialog>
     </div>
+  );
+}
+
+/** What the box says before another place is picked, where it stands above the text and would move it. */
+export function KnowledgeMoveResting(): React.JSX.Element {
+  return (
+    <MoveCheckBox
+      slot="knowledge-move-resting"
+      head={
+        <span className="text-muted-foreground">It stays where it is</span>
+      }>
+      <p className="m-0 text-muted-foreground">
+        Pick another place to see who gains and who loses it before you save.
+      </p>
+    </MoveCheckBox>
   );
 }
 
@@ -356,7 +371,7 @@ export function KnowledgeMovePreview({
     <MoveCheckBox
       slot="knowledge-move-preview"
       head={`Moves from ${placeLabel(preview.from, places)} to ${placeLabel(preview.to, places)}`}
-      aside="— the same document, its history kept, no copy made."
+      aside="— the same document, history kept, no copy."
       hidden={
         references.length === 0
           ? undefined

@@ -68,8 +68,10 @@ export interface KnowledgeApiIndexKnowledgeRequest {
 }
 
 export interface KnowledgeApiListKnowledgeRequest {
-    place?: string;
+    place?: Array<string>;
     status?: ListKnowledgeStatusEnum;
+    listed?: ListKnowledgeListedEnum;
+    read?: ListKnowledgeReadEnum;
     q?: string;
     handle?: string;
     runId?: string;
@@ -521,6 +523,14 @@ export class KnowledgeApi extends runtime.BaseAPI {
 
         if (requestParameters['status'] != null) {
             queryParameters['status'] = requestParameters['status'];
+        }
+
+        if (requestParameters['listed'] != null) {
+            queryParameters['listed'] = requestParameters['listed'];
+        }
+
+        if (requestParameters['read'] != null) {
+            queryParameters['read'] = requestParameters['read'];
         }
 
         if (requestParameters['q'] != null) {
@@ -1229,6 +1239,22 @@ export const ListKnowledgeStatusEnum = {
     Archived: 'archived'
 } as const;
 export type ListKnowledgeStatusEnum = typeof ListKnowledgeStatusEnum[keyof typeof ListKnowledgeStatusEnum];
+/**
+ * @export
+ */
+export const ListKnowledgeListedEnum = {
+    True: 'true'
+} as const;
+export type ListKnowledgeListedEnum = typeof ListKnowledgeListedEnum[keyof typeof ListKnowledgeListedEnum];
+/**
+ * @export
+ */
+export const ListKnowledgeReadEnum = {
+    Last7Days: 'last_7_days',
+    Not30Days: 'not_30_days',
+    Never: 'never'
+} as const;
+export type ListKnowledgeReadEnum = typeof ListKnowledgeReadEnum[keyof typeof ListKnowledgeReadEnum];
 /**
  * @export
  */

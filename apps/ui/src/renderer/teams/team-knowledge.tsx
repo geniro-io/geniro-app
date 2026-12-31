@@ -28,7 +28,7 @@ import {
   teamPlace,
 } from '../knowledge/knowledge-text';
 import { type CheckedMove, previewMove } from '../knowledge/preview-move';
-import { useKnowledgeList } from '../knowledge/use-knowledge';
+import { ALL_DOCUMENTS, useKnowledgeList } from '../knowledge/use-knowledge';
 import { useKnowledgePlaces } from '../knowledge/use-knowledge-places';
 
 const NEW_DOCUMENT = 'new';
@@ -197,8 +197,7 @@ export function useTeamKnowledge(
   slug: string | null,
 ): TeamKnowledge {
   const list = useKnowledgeList(slug === null ? null : apis, client, {
-    place: teamPlace(slug ?? ''),
-    status: 'active',
+    narrowing: { ...ALL_DOCUMENTS, places: [teamPlace(slug ?? '')] },
     q: '',
   });
   const documents = list.stale ? null : list.documents;
@@ -247,8 +246,7 @@ export function AddTeamDocument({
   const trigger = useRef<HTMLButtonElement | null>(null);
   const { places } = useKnowledgePlaces(apis, client);
   const global = useKnowledgeList(open ? apis : null, client, {
-    place: GLOBAL_PLACE,
-    status: 'active',
+    narrowing: { ...ALL_DOCUMENTS, places: [GLOBAL_PLACE] },
     q: '',
   });
   const groups = useMemo((): MenuGroup[] => {

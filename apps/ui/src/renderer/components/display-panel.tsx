@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
   BoardPanel,
+  PanelGroup,
   PanelPage,
   PanelRow,
   PanelRows,
@@ -86,6 +87,48 @@ export function usePanelPages<Page extends string>(): {
     back: () => setPage(null),
     rootRef,
   };
+}
+
+/** What a row of the list says, a press each: a pressed one is drawn. */
+export function PanelProperties<T extends string>({
+  names,
+  hidden,
+  onHidden,
+}: {
+  names: Readonly<Partial<Record<T, string>>>;
+  hidden: readonly T[];
+  onHidden: (hidden: T[]) => void;
+}): React.JSX.Element {
+  return (
+    <PanelGroup label="Display properties">
+      <div className="flex flex-wrap gap-[6px] px-[9px] pb-[8px] max-sm:px-[12px]">
+        {(Object.keys(names) as T[]).map((property) => {
+          const on = !hidden.includes(property);
+          return (
+            <button
+              key={property}
+              type="button"
+              aria-pressed={on}
+              onClick={() =>
+                onHidden(
+                  on
+                    ? [...hidden, property]
+                    : hidden.filter((name) => name !== property),
+                )
+              }
+              className={cn(
+                'h-[26px] cursor-pointer rounded-full px-[10px] text-[12.5px] ring-1 transition-colors duration-fast ring-inset focus-outline max-sm:h-touch max-sm:min-w-touch max-sm:px-[13px] max-sm:text-[15px]',
+                on
+                  ? 'bg-secondary text-foreground ring-transparent'
+                  : 'text-hint ring-border is-hover:text-foreground',
+              )}>
+              {names[property]}
+            </button>
+          );
+        })}
+      </div>
+    </PanelGroup>
+  );
 }
 
 /** A page of a panel that offers one choice out of a few. */

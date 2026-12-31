@@ -18,6 +18,7 @@ import { MCP_ROUTE_TIMEOUT_MS } from '../daemon-api';
 import type { DaemonClient, McpRegistryChangedEvent } from '../daemon-client';
 import type { McpAddInitial } from '../settings/mcp-server-draft';
 import { Mcp, type McpListPlace } from './Mcp';
+import { ALL_CONNECTIONS } from './mcp-groups';
 import {
   type McpOverviewProject,
   UNWATCHED_READ_GAP_MS,
@@ -357,6 +358,7 @@ beforeEach(() => {
     current: {
       place: null,
       search: '',
+      filter: ALL_CONNECTIONS,
       scroll: { current: { of: '', top: 0 } },
     },
   };
@@ -414,7 +416,7 @@ describe('Connections page', () => {
     await renderPage();
 
     expect(cardOf('postgres').textContent).toContain(
-      'Can’t connect · acme-web',
+      'Can’t connect · Only in acme-web',
     );
     await press(
       document.querySelector<HTMLElement>('[title="Details of postgres"]'),
@@ -975,6 +977,20 @@ function optionNamed(text: string, at = 0): HTMLElement | undefined {
 }
 
 /** Picks from the page's ⋯, or from the ⋯ of the open connection. */
+/** Picks one value of a condition in the page's filter. */
+async function narrow(condition: string, value: string): Promise<void> {
+  if (document.querySelector('[data-panel-row="state"]') === null) {
+    await press(document.querySelector<HTMLElement>('[aria-label^="Filter:"]'));
+  }
+  for (const label of [condition, value]) {
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
+        (row) => row.textContent?.startsWith(label),
+      ),
+    );
+  }
+}
+
 async function fromMenu(
   label: string,
   scope: ParentNode = document,
@@ -1464,9 +1480,7 @@ describe('Every place on one page', () => {
     );
   const pickPlace = async (name: string): Promise<void> => {
     await press(
-      document.querySelector<HTMLElement>(
-        '[data-menu-trigger][aria-label="Filter connections"]',
-      ),
+      document.querySelector<HTMLElement>('[aria-label^="Project:"]'),
     );
     await press(
       [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
@@ -1509,6 +1523,44 @@ describe('Every place on one page', () => {
     expect(namesIn('Every project')).toEqual(['stripe']);
   });
 
+  it('narrows to a state without changing what a switch is for, and keeps a row it no longer matches until another list is asked for', async () => {
+    const off = { ...STRIPE, status: 'disabled' as const, offered: false };
+    api.setMcpRegistryServerEnabled.mockResolvedValue(LINEAR);
+    show([LINEAR, off]);
+    await renderPage();
+    await narrow('State', 'On');
+    expect(namesIn('Every project')).toEqual(['linear']);
+    expect(groupOf('Every project')?.textContent).toContain('1 of 2');
+
+    const mouse = mouseOver(groupOf('Every project')!);
+    await mouse('pointerover');
+    await press(switchNamed('Use linear'));
+    show([{ ...LINEAR, status: 'disabled', offered: false }, off]);
+    await emit({ scope: 'global', reason: 'changed' });
+
+    expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledExactlyOnceWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerEnabledRequestDto: { enabled: false },
+    });
+    expect(api.setProjectMcpRegistryDisabled).not.toHaveBeenCalled();
+    expect(namesIn('Every project')).toEqual(['linear']);
+
+    await narrow('State', 'Off');
+    expect(namesIn('Every project')).toEqual(['linear', 'stripe']);
+  });
+
+  it('says that a switch is for the picked project alone', async () => {
+    show([LINEAR, ownOf('p-web', 'web-db')]);
+    await renderPage();
+    expect(document.body.textContent).not.toContain('Each switch is for');
+    await pickPlace('acme-web');
+
+    expect(document.body.textContent).toContain(
+      'Each switch is for acme-web alone',
+    );
+  });
+
   it('holds no place for a switch whose turn-on question was cancelled', async () => {
     show([LINEAR, { ...STRIPE, status: 'disabled' }]);
     await renderPage({ place: 'p-web' });
@@ -1533,7 +1585,9 @@ describe('Every place on one page', () => {
     await renderPage();
 
     expect(namesIn('Needs you')).toEqual(['errors']);
-    expect(groupOf('Needs you')?.textContent).toContain('No answer · acme-web');
+    expect(groupOf('Needs you')?.textContent).toContain(
+      'No answer · Only in acme-web',
+    );
 
     show([LINEAR, { ...DOWN, status: 'disabled', offered: false }]);
     await emit({ scope: 'p-web', reason: 'changed' });
@@ -1794,7 +1848,7 @@ describe('Every place on one page', () => {
     show([LINEAR, ownOf('p-web', 'tracker')]);
     await renderPage();
     await press(
-      document.querySelector<HTMLElement>('[aria-label="Filter connections"]'),
+      document.querySelector<HTMLElement>('button[aria-label^="Project"]'),
     );
     await press(
       [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
@@ -2047,9 +2101,135 @@ describe('Connections of the accounts agents run on', () => {
     expect(isOn(ALL)).toBe('false');
     expect(isOn(GMAIL)).toBe('false');
     expect(switchNamed(GMAIL).disabled).toBe(true);
-    expect(buttonIn(accountGroup(), 'Read again')?.disabled).toBe(true);
     expect(api.setMcpRegistryServerEnabled).not.toHaveBeenCalled();
   });
+
+  it('keeps out every connection of the account, the ones the filter hides too, and none of Geniro’s servers', async () => {
+    api.listAccountConnections.mockResolvedValue(
+      answer(
+        claude({
+          connections: [aConnection('Gmail', true), aConnection('Slack')],
+        }),
+      ),
+    );
+    api.switchAccountConnection.mockResolvedValue(
+      answer(claude({ allOff: true })),
+    );
+    await renderPage();
+    await narrow('State', 'On');
+    expect(
+      [
+        ...accountGroup().querySelectorAll('[data-slot="account-connection"]'),
+      ].map((row) => row.getAttribute('data-mcp-server')),
+    ).toEqual(['Slack']);
+    await press(switchNamed(ALL));
+
+    expect(api.switchAccountConnection).toHaveBeenCalledExactlyOnceWith({
+      accountConnectionSwitchDto: { agent: 'claude', name: null, off: true },
+    });
+    expect(api.setMcpRegistryServerEnabled).not.toHaveBeenCalled();
+  });
+
+  it('shows one source alone, and every one again once its condition is taken away', async () => {
+    api.listAccountConnections.mockResolvedValue(answer(claude()));
+    await renderPage();
+    const shown = (): (string | null)[] =>
+      [...document.querySelectorAll('section')].map((group) =>
+        group.getAttribute('aria-label'),
+      );
+    const all = shown();
+
+    await narrow('Comes from', 'Claude account');
+    expect(shown()).toEqual(['From your Claude account']);
+
+    await press(
+      document.querySelector<HTMLElement>(
+        '[data-slot="filter-strip"] button[aria-label^="Remove"]',
+      ),
+    );
+    expect(shown()).toEqual(all);
+  });
+
+  it.each([
+    ['Needs you', ['Broken', 'Signed out']],
+    ['On', ['Broken', 'Signed out', 'Works']],
+    ['Off', ['Kept out', 'Off in the app', 'Replaced']],
+  ])(
+    'finds by the state %s what the rows say of themselves',
+    async (state, found) => {
+      const inState = (
+        label: string,
+        status: AccountConnectionGroup['connections'][number]['status'],
+      ) => ({ ...aConnection(label), status });
+      api.getMcpRegistryOverview.mockResolvedValue(
+        listOf(
+          aServer({
+            id: 'global/replaced',
+            name: 'replaced',
+            movedFrom: [
+              {
+                cli: 'claude',
+                profile: null,
+                scope: 'connector',
+                name: 'claude.ai Replaced',
+              },
+            ],
+            cliCopyOff: true,
+          }),
+        ),
+      );
+      api.listAccountConnections.mockResolvedValue(
+        answer(
+          claude({
+            connections: [
+              inState('Broken', 'failed'),
+              aConnection('Kept out', true),
+              inState('Off in the app', 'disabled'),
+              aConnection('Replaced'),
+              inState('Signed out', 'needs_auth'),
+              aConnection('Works'),
+            ],
+          }),
+        ),
+      );
+      await renderPage();
+      await narrow('State', state);
+
+      expect(
+        [
+          ...accountGroup().querySelectorAll(
+            '[data-slot="account-connection"]',
+          ),
+        ].map((row) => row.getAttribute('data-mcp-server')),
+      ).toEqual(found);
+    },
+  );
+
+  it.each([
+    ['nothing is known of it yet', { read: false }, 'Read now'],
+    [
+      'it could not be read',
+      { unavailableReason: 'claude did not answer' },
+      'Try again',
+    ],
+  ])(
+    'keeps the way to read an account while the page is narrowed to it and %s',
+    async (_why, state, press_) => {
+      api.listAccountConnections.mockResolvedValue(
+        answer(claude({ connections: [], ...state })),
+      );
+      await renderPage();
+      await narrow('Comes from', 'Claude account');
+      expect(document.body.textContent).not.toContain(
+        'No connection is like that',
+      );
+      await press(buttonIn(accountGroup(), press_));
+
+      expect(api.listAccountConnections.mock.lastCall?.[0]).toEqual({
+        refresh: 'true',
+      });
+    },
+  );
 
   it('goes back and says why when the daemon refuses a switch', async () => {
     api.listAccountConnections.mockResolvedValue(answer(claude()));

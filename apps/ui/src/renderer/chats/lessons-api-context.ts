@@ -54,7 +54,7 @@ export function documentsReaderOf(
       Infinity,
       (cursor: string | null) =>
         api.listKnowledge({
-          place: `${scope}:${id}`,
+          place: [`${scope}:${id}`],
           status: 'active',
           limit: LIST_LIMIT,
           cursor: cursor ?? undefined,

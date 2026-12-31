@@ -12361,6 +12361,12 @@ export interface KnowledgeCountsDtoPlacesInner {
      * @type {number}
      * @memberof KnowledgeCountsDtoPlacesInner
      */
+    proposed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeCountsDtoPlacesInner
+     */
     documents: number;
 }
 /**
@@ -12441,6 +12447,12 @@ export interface KnowledgeDocumentDetailDto {
      * @memberof KnowledgeDocumentDetailDto
      */
     source: KnowledgeHeadSource;
+    /**
+     * 
+     * @type {KnowledgeHeadProposal}
+     * @memberof KnowledgeDocumentDetailDto
+     */
+    proposal: KnowledgeHeadProposal | null;
     /**
      * 
      * @type {string}
@@ -12595,6 +12607,12 @@ export interface KnowledgeHead {
     source: KnowledgeHeadSource;
     /**
      * 
+     * @type {KnowledgeHeadProposal}
+     * @memberof KnowledgeHead
+     */
+    proposal: KnowledgeHeadProposal | null;
+    /**
+     * 
      * @type {string}
      * @memberof KnowledgeHead
      */
@@ -12636,6 +12654,25 @@ export const KnowledgeHeadStatusEnum = {
 } as const;
 export type KnowledgeHeadStatusEnum = typeof KnowledgeHeadStatusEnum[keyof typeof KnowledgeHeadStatusEnum];
 
+/**
+ * 
+ * @export
+ * @interface KnowledgeHeadProposal
+ */
+export interface KnowledgeHeadProposal {
+    /**
+     * 
+     * @type {KnowledgeHeadSource}
+     * @memberof KnowledgeHeadProposal
+     */
+    source: KnowledgeHeadSource;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeHeadProposal
+     */
+    createdAt: string;
+}
 /**
  * 
  * @export

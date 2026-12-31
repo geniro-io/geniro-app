@@ -32,7 +32,7 @@ import { settingsFileMark } from './settings-file-mark';
 import { isTriggerStart } from './trigger-conductor';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
-import { addFullCopy, clearUnfinishedCopy, discardCopy } from './worktree-lfs';
+import { addFullCopy, clearUnfinishedCopy } from './worktree-lfs';
 import { readWorktreeEntries } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -89,8 +89,6 @@ export interface ChatWorktreeRecord {
   settingsFiles?: string[];
   /** By path, the {@link settingsFileMark} of each as it was laid. One without a mark is taken for changed. */
   settingsMarks?: Record<string, string>;
-  /** Written before the copy and its branch are made, and gone once the changes of the start are laid there too: until then no agent worked in it. */
-  unfinished?: true;
 }
 
 export type WorktreeRecord =
@@ -989,22 +987,40 @@ function chatRecordOf(runId: string): ChatWorktreeRecord | undefined {
   );
 }
 
-function isUnfinished(record: WorktreeRecord): record is ChatWorktreeRecord {
-  return 'owner' in record && record.owner === 'chat' && !!record.unfinished;
+/** Set in the repository before a chat's branch is made, and gone once the changes of its start lie in the folder: such a branch alone is never opened. */
+function unfinishedKey(branch: string): string {
+  return `branch.${branch}.geniroUnfinished`;
 }
 
-/** Leaves nothing of a start cut short, its branch included. The record goes last, so one cut short again is still known. */
-async function discardUnfinished({
-  runId,
-  folder,
-  branch,
-}: ChatWorktreeRecord): Promise<void> {
-  const path = chatWorktreePath(runId);
-  await discardCopy(folder, path);
-  if (await branchExists(folder, branch)) {
-    await git(folder, ['branch', '-D', branch]);
+function isBranchUnfinished(folder: string, branch: string): Promise<boolean> {
+  return exitsWell(folder, [
+    'config',
+    '--local',
+    '--get',
+    unfinishedKey(branch),
+  ]);
+}
+
+/** Whether every commit of `ref` is in the history of `commit` too. */
+function holdsAllOf(
+  folder: string,
+  commit: string,
+  ref: string,
+): Promise<boolean> {
+  return exitsWell(folder, ['merge-base', '--is-ancestor', ref, commit]);
+}
+
+/** The yes or no git says by its exit code, 1 being no. Any other failure is no answer, and throws. */
+async function exitsWell(folder: string, args: string[]): Promise<boolean> {
+  try {
+    await git(folder, args);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 1) {
+      return false;
+    }
+    throw error;
   }
-  forget(path);
 }
 
 /**
@@ -1027,17 +1043,13 @@ export async function prepareChatWorktree(
   const log = options.log ?? logToConsole;
   return inWorktreeTurn(path, async () => {
     const branch = `geniro/chat-${input.runId}`;
-    const cut = chatRecordOf(input.runId);
-    if (cut !== undefined && isUnfinished(cut)) {
-      await discardUnfinished(cut);
-    } else {
-      await clearUnfinishedCopy(input.folder, path);
-    }
+    await clearUnfinishedCopy(input.folder, path);
+    const isUnfinished = await isBranchUnfinished(input.folder, branch);
     const standing = existsSync(path)
       ? await branchCheckedOutAt(input.folder, path)
       : null;
     const known = chatRecordOf(input.runId);
-    if (standing !== null && known !== undefined) {
+    if (standing !== null && known !== undefined && !isUnfinished) {
       remember({
         ...known,
         settingsFiles: [
@@ -1048,11 +1060,39 @@ export async function prepareChatWorktree(
     }
     if (existsSync(path) && readdirSync(path).length > 0) {
       throw new Error(
-        `a directory already exists at ${path} and is not this chat's — clear it, then start again`,
+        `a folder already exists at ${path}, and nothing says it holds this chat's code whole. Geniro deletes nothing in it: save what you need, remove it, then start again`,
       );
     }
     mkdirSync(worktreesRoot(), { recursive: true });
-    const record: ChatWorktreeRecord = {
+    const hasBranch = await branchExists(input.folder, branch);
+    if (hasBranch) {
+      await releaseBranchFromMissingWorktree(input.folder, branch);
+    }
+    const isNew = !hasBranch || isUnfinished;
+    if (!isNew) {
+      await addFullCopy(input.folder, path, [path, branch], log);
+    } else {
+      if (
+        hasBranch &&
+        !(await holdsAllOf(input.folder, input.head, `refs/heads/${branch}`))
+      ) {
+        throw new Error(
+          `the branch ${branch} is left in ${input.folder} from a start that did not finish, and holds commits this one does not. Rename or delete it, then start again`,
+        );
+      }
+      await git(input.folder, ['config', unfinishedKey(branch), 'true']);
+      await addFullCopy(
+        input.folder,
+        path,
+        ['--no-track', hasBranch ? '-B' : '-b', branch, path, input.head],
+        log,
+      );
+      if (input.work !== null) {
+        await git(path, ['read-tree', '-m', '-u', input.head, input.work]);
+        await git(path, ['reset', '--quiet']);
+      }
+    }
+    remember({
       owner: 'chat',
       runId: input.runId,
       path,
@@ -1060,40 +1100,15 @@ export async function prepareChatWorktree(
       folder: input.folder,
       createdAt: new Date().toISOString(),
       settingsFiles: [...input.settingsFiles],
-    };
-    if (await branchExists(input.folder, branch)) {
-      await releaseBranchFromMissingWorktree(input.folder, branch);
-      await addFullCopy(input.folder, path, [path, branch], log);
-      remember(record);
-    } else {
-      remember({ ...record, unfinished: true });
-      try {
-        await addFullCopy(
-          input.folder,
-          path,
-          ['--no-track', '-b', branch, path, input.head],
-          log,
-        );
-        if (input.work !== null) {
-          await git(path, ['read-tree', '-m', '-u', input.head, input.work]);
-          await git(path, ['reset', '--quiet']);
-        }
-      } catch (error) {
-        await discardUnfinished(record).catch((left: unknown) => {
-          log(
-            'warn',
-            `the unfinished copy ${path} is removed on the next start: ${gitRefusal(left)}`,
-          );
-        });
-        throw error;
-      }
+    });
+    if (isNew) {
+      await git(input.folder, ['config', '--unset', unfinishedKey(branch)]);
     }
     await copyWorktreeIncludeFiles({
       folder: input.folder,
       worktree: path,
       log,
     });
-    remember(record);
     return { path, branch, reused: false };
   });
 }
@@ -1248,7 +1263,7 @@ export async function reapFinishedWorktrees(
   const kept: string[] = [];
   const standing: WorktreeRecord[] = [];
   for (const record of readAllRows()) {
-    if (!existsSync(record.path) && !isUnfinished(record)) {
+    if (!existsSync(record.path)) {
       // Gone from disk already — drop the row so it is not re-examined on
       // every pass. Nothing is deleted here.
       forget(record.path);
@@ -1284,10 +1299,11 @@ export async function reapFinishedWorktrees(
       kept.push(record.path);
       continue;
     }
+    const state = await inspect(record);
     // Unconfirmable (no git, the project folder moved), or a path git no
     // longer calls a worktree of that repository — left exactly as they are,
     // row included, so a later pass that CAN confirm still gets its chance.
-    if (!isUnfinished(record) && (await inspect(record))?.registered !== true) {
+    if (state === null || !state.registered) {
       kept.push(record.path);
       continue;
     }
@@ -1626,14 +1642,7 @@ export async function settleFinishedChatWorktree(
 ): Promise<TaskWorktreeSettleResult> {
   return onceFinished(chatWorktreePath(runId), runId, isFinished, async () => {
     const record = chatRecordOf(runId);
-    if (record === undefined) {
-      return NOTHING_SETTLED;
-    }
-    if (isUnfinished(record)) {
-      await discardUnfinished(record);
-      return { ...NOTHING_SETTLED, removed: true };
-    }
-    return settleRecord(record);
+    return record === undefined ? NOTHING_SETTLED : settleRecord(record);
   });
 }
 
@@ -1705,10 +1714,6 @@ async function removeStandingWorktree(
       reason:
         'its repository is not where it was (moved, deleted or on a disk that is not attached), so git cannot say what it holds',
     };
-  }
-  if (record !== undefined && isUnfinished(record)) {
-    await discardUnfinished(record);
-    return { removed: true, reason: null };
   }
   const folder = record?.folder ?? (await repositoryOf(path));
   if (folder === null) {

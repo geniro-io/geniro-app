@@ -326,18 +326,6 @@ async function removeUnfinishedCopy(
   await git(folder, ['worktree', 'remove', '--force', '--force', '--', path]);
 }
 
-/** Removes a copy nobody worked in yet, whatever git still holds of it. */
-export async function discardCopy(folder: string, path: string): Promise<void> {
-  const entries = await readWorktreeEntries((args) =>
-    git(folder, args).catch(() => null),
-  );
-  if (entries?.some((entry) => entry.path === path)) {
-    await removeUnfinishedCopy(folder, path);
-  } else {
-    await rm(path, { recursive: true, force: true });
-  }
-}
-
 /** Clears what is left at `path` of a copy the app was stopped in the middle of making. */
 export async function clearUnfinishedCopy(
   folder: string,

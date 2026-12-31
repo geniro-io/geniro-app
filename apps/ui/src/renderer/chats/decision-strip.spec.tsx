@@ -25,7 +25,7 @@ describe('DecisionStrip', () => {
     expect(el.textContent).toContain('Open a ticket for the flaky e2e test.');
     act(() =>
       [...el.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Hide')!
+        .find((button) => button.textContent === 'Got it')!
         .click(),
     );
     expect(onDismiss).toHaveBeenCalledTimes(1);
@@ -35,7 +35,7 @@ describe('DecisionStrip', () => {
     const el = render(<DecisionStrip needsYou="Decide the rollout." />);
     expect(
       [...el.querySelectorAll('button')].some(
-        (button) => button.textContent === 'Hide',
+        (button) => button.textContent === 'Got it',
       ),
     ).toBe(false);
   });

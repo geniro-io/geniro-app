@@ -763,6 +763,11 @@ function taskWorktreePath(taskId: string): string {
   return join(worktreesRoot(), taskId);
 }
 
+export interface PreparedFireWorktree extends PreparedWorktree {
+  /** The folder the worktree was cut from, which a standing one keeps when its project has another by now. */
+  folder: string;
+}
+
 /**
  * Where a scheduled fire's worktree stands.
  *
@@ -793,7 +798,7 @@ export async function prepareFireWorktree(
     projectId?: string;
   },
   options: PrepareWorktreeOptions = {},
-): Promise<PreparedWorktree> {
+): Promise<PreparedFireWorktree> {
   const real = realDirectoryOf(input.folder);
   if (real === null) {
     throw new Error(
@@ -801,7 +806,12 @@ export async function prepareFireWorktree(
     );
   }
   if (!isInRepository(real)) {
-    return { path: input.folder, branch: null, reused: false };
+    return {
+      path: input.folder,
+      branch: null,
+      reused: false,
+      folder: input.folder,
+    };
   }
   const path = fireWorktreePath(input.fireId);
   mkdirSync(worktreesRoot(), { recursive: true });
@@ -810,9 +820,14 @@ export async function prepareFireWorktree(
   if (existsSync(path)) {
     if (
       existing !== undefined &&
-      (await branchCheckedOutAt(input.folder, path)) === existing.branch
+      (await branchCheckedOutAt(existing.folder, path)) === existing.branch
     ) {
-      return { path, branch: existing.branch, reused: true };
+      return {
+        path,
+        branch: existing.branch,
+        reused: true,
+        folder: existing.folder,
+      };
     }
     if (readdirSync(path).length !== 0) {
       throw new Error(
@@ -851,7 +866,7 @@ export async function prepareFireWorktree(
     worktree: path,
     log,
   });
-  return { path, branch, reused: false };
+  return { path, branch, reused: false, folder: input.folder };
 }
 
 /**

@@ -243,7 +243,7 @@ const rowSlotsOf = (el: HTMLElement): (string | undefined)[] =>
   ].map((node) => node.dataset.slot);
 
 describe('the Inbox thread card, as the user meets it', () => {
-  it('a decision card says it needs your decision, its summary, what it needs from the user, and exactly one main button, Reply', async () => {
+  it('a decision card says what it needs from the user before its summary, with exactly one main button, Reply', async () => {
     const el = await draw(
       decisionCard(
         'r-decision',
@@ -253,15 +253,15 @@ describe('the Inbox thread card, as the user meets it', () => {
       'r-decision',
     );
 
-    expect(slot(el, 'inbox-card-status').textContent).toContain(
-      'needs your decision',
-    );
-    expect(slot(el, 'inbox-card-what-happened').textContent).toContain(
-      'The badge fix is merged.',
-    );
-    expect(slot(el, 'inbox-card-needs-you').textContent).toContain(
+    const why = slot(el, 'inbox-card-needs-you');
+    const summary = slot(el, 'inbox-card-what-happened');
+    expect(why.textContent).toContain(
       'Decide whether to add the ship label to PR #412.',
     );
+    expect(summary.textContent).toContain('The badge fix is merged.');
+    expect(
+      why.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(mainOf(el)).toEqual(['Reply']);
   });
 
@@ -434,10 +434,29 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(archive.className).toContain('max-sm:h-touch');
   });
 
-  it.each([
-    ['finished', () => finishedCard('p-1')],
-    ['decision', () => decisionCard('p-1', 'Say which label.', 'Shipped.')],
-  ])(
+  it('on a phone, a decision is taken off Needs you from the row, without opening or archiving the chat', async () => {
+    stubPhoneViewport();
+    const dismiss = vi.fn();
+    const archive = vi.fn();
+    const open = vi.fn();
+    const el = await draw(
+      decisionCard('p-3', 'Say which label.', 'Shipped.'),
+      'p-3',
+      { dismiss, archive, open },
+    );
+    expect(rowSlotsOf(el)).toEqual([
+      'inbox-card-reply',
+      'inbox-card-dismiss',
+      'inbox-card-more',
+      'inbox-card-archive',
+    ]);
+    act(() => slot(el, 'inbox-card-dismiss').click());
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-3', null);
+    expect(archive).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it.each([['finished', () => finishedCard('p-1')]])(
     'on a phone, a %s card leads with Reply, archives from the row, and puts Hide and Open chat behind ⋯',
     async (_kind, make) => {
       stubPhoneViewport();

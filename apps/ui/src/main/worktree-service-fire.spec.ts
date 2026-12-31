@@ -10,6 +10,7 @@ vi.mock('electron', () => ({
 
 import {
   allFinished,
+  cleanRepoAt,
   git,
   makeFixtureRepo,
   noneFinished,
@@ -59,6 +60,7 @@ describe('prepareFireWorktree', () => {
         path: fireWorktreePath('fire-12345678-abcd'),
         branch: BRANCH,
         reused: false,
+        folder: repo,
       });
       expect(git(made.path, 'rev-parse', 'HEAD')).toBe(
         git(repo, 'rev-parse', 'HEAD'),
@@ -93,6 +95,32 @@ describe('prepareFireWorktree', () => {
     TIMEOUT_MS,
   );
 
+  it.each([
+    [
+      'another checkout of the same repository',
+      (folder: string) => git(repo, 'worktree', 'add', '-b', 'other', folder),
+    ],
+    [
+      'another repository',
+      (folder: string) => cleanRepoAt(folder, 'other.txt'),
+    ],
+  ])(
+    'names the folder its standing worktree was cut from once the project has %s, and gives that worktree back',
+    async (_what, make) => {
+      const first = await prepareFireWorktree(fire());
+      const elsewhere = join(mocks.userData, 'elsewhere');
+      make(elsewhere);
+
+      const again = await prepareFireWorktree({ ...fire(), folder: elsewhere });
+
+      expect(again).toEqual({ ...first, reused: true, folder: repo });
+      await expect(pruneFireWorktree('fire-12345678-abcd')).resolves.toBe(true);
+      expect(existsSync(first.path)).toBe(false);
+      expect(readFireRegistry()).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
   it(
     'appends the fire id to a branch name that is already taken',
     async () => {
@@ -116,7 +144,12 @@ describe('prepareFireWorktree', () => {
 
       const made = await prepareFireWorktree({ ...fire(), folder: plain });
 
-      expect(made).toEqual({ path: plain, branch: null, reused: false });
+      expect(made).toEqual({
+        path: plain,
+        branch: null,
+        reused: false,
+        folder: plain,
+      });
       expect(readFireRegistry()).toEqual([]);
     },
     TIMEOUT_MS,

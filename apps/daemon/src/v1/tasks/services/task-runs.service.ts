@@ -515,10 +515,11 @@ export class TaskRunsService implements OnModuleInit {
   async startProjectRun(input: ProjectRunStart): Promise<{ runId: string }> {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
-    if (input.folder !== undefined && input.folder !== project.folder) {
+    const folder = input.ownFolder ?? project.folder;
+    if (input.folder !== undefined && input.folder !== folder) {
       throw new BadRequestException(
         'RUN_PROJECT_MOVED',
-        'the project was given another folder meanwhile',
+        'its project, or the project’s folder, was changed while the run was being prepared',
       );
     }
     const cwd = this.projectRunFolder(project, input);

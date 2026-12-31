@@ -31066,6 +31066,12 @@ export interface StartEpicRunDto {
      */
     worktree?: string;
     /**
+     * The folder that worktree was cut from: refused once the epic’s own folder, or else its project’s, is another
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    folder?: string;
+    /**
      * 
      * @type {string}
      * @memberof StartEpicRunDto
@@ -31306,6 +31312,12 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     branch: string | null;
+    /**
+     * The project folder the worktree was cut from: refused once the schedule's project has another
+     * @type {string}
+     * @memberof StartScheduleFireDto
+     */
+    folder: string;
     /**
      * Whether the Mac shows a 12-hour clock, which the chat's title and first row name the run's time in
      * @type {boolean}

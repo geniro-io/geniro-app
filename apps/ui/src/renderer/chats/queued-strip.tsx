@@ -7,6 +7,7 @@ import {
   useLiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -118,6 +119,7 @@ function QueuedEditor({
       <div ref={editorRef} className="flex flex-col gap-2">
         <FieldDictationNotice view={voice} />
         <LiveTextarea
+          {...holdsWords(true, { kept: true })}
           ref={inputRef}
           text={words}
           rows={3}

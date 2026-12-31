@@ -1,9 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
+import { environment } from '../../../environments';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { isInstalled } from '../../agents/utils/installed-agent';
@@ -25,13 +27,14 @@ import {
 } from '../../machines/services/machine-client.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import { AgentKind } from '../../runs/runs.types';
-import type { SetupRow } from '../machine-setup.types';
+import type { SetupRow, SignInStanding } from '../machine-setup.types';
 import {
   type KnownLogin,
   type MachineLogins,
   OWN_SIGN_IN_CODE,
 } from './machine-logins.service';
 import { MachineSetup } from './machine-setup.service';
+import { SeenSignIns } from './seen-sign-ins.service';
 
 vi.mock('../../agents/utils/installed-agent', () => ({ isInstalled: vi.fn() }));
 
@@ -43,6 +46,7 @@ class SharedLogin extends MachineLogin<{ word: string }> {
   readonly id = 'claude';
   readonly title = 'Shared';
   readonly lacks = 'something of its own';
+  readonly everyServer = true;
   readonly vendor = {
     account: 'Shared',
     vendor: 'Vendor',
@@ -116,6 +120,8 @@ class Server {
   /** The Mac whose sign-in it holds. */
   from: string | null = null;
   standing: LoginStanding = 'missing';
+  /** The agent whose CLI says only whether somebody is signed in. */
+  other: LoginStanding = 'missing';
   given = 0;
   term = 1;
   /** Takes what it is given and is silent about it. */
@@ -180,7 +186,7 @@ class Server {
           },
           {
             id: AgentKind.Grok,
-            standing: 'missing',
+            standing: this.other,
             mark: null,
             from: null,
             blocked: null,
@@ -265,6 +271,10 @@ describe('MachineSetup', () => {
   let setup: MachineSetup;
   let browser: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>;
   let signedOut: Set<AgentKind>;
+  let seen: SeenSignIns;
+  const { userDataDir } = environment;
+  const standing = (id: string, row: string): SignInStanding | undefined =>
+    rows(id)[row]?.signIn?.standing;
   const sync = {
     lines: [] as SyncLine[],
     again: vi.fn(async () => undefined),
@@ -310,6 +320,10 @@ describe('MachineSetup', () => {
       ['two', new Server()],
     ]);
     signedOut = new Set();
+    Object.assign(environment, {
+      userDataDir: mkdtempSync(join(tmpdir(), 'machine-setup-')),
+    });
+    seen = new SeenSignIns();
     sync.lines = [];
     sync.again.mockClear();
     login = new SharedLogin();
@@ -341,18 +355,30 @@ describe('MachineSetup', () => {
         for: (kind: AgentKind) => ({
           getConfig: () => ({
             identity: { shortName: kind },
-            auth: { loginHosts: ['vendor.test'] },
+            auth: {
+              loginHosts: ['vendor.test'],
+              signInPage: {
+                host: 'vendor.test',
+                asks: 'Let it in?',
+                press: 'Yes',
+              },
+            },
           }),
         }),
       } as unknown as AgentAdapterRegistry,
       sync as unknown as MachineSync,
       browser,
       { ownId: async () => THIS_MAC } as ProfileIdentityService,
+      seen,
     );
     setup.onApplicationBootstrap();
   });
 
-  afterEach(() => setup.onModuleDestroy());
+  afterEach(async () => {
+    setup.onModuleDestroy();
+    await seen.settled();
+    Object.assign(environment, { userDataDir });
+  });
 
   it('gets a new server ready but for the sign-ins, and says what each waits for', async () => {
     connect('one');
@@ -560,6 +586,10 @@ describe('MachineSetup', () => {
       actions: [{ kind: 'retry' }],
     });
     expect(rows('one').claude!.state).toBe('done');
+    expect(rows('one')[AgentKind.Grok]!.signIn).toMatchObject({
+      standing: 'absent',
+      problem: expect.stringContaining('no room on the disk') as string,
+    });
     server.brokenInstaller = false;
     setup.press('one', { row: 'agents', kind: 'retry' });
     await vi.waitFor(() => expect(rows('one').agents!.state).toBe('done'));
@@ -702,11 +732,13 @@ describe('MachineSetup', () => {
     );
   });
 
-  it('can be told to stop while a CLI waits for a page it opened itself', async () => {
+  it('stands as before the press once the user stops a CLI that waits for a page it opened itself', async () => {
     login.opensItself = true;
     connect('one');
     await settled('one');
+    const before = rows('one').claude;
     setup.press('one', { row: 'claude', kind: 'grant' });
+    expect(standing('one', 'claude')).toBe('opening');
     await vi.waitFor(() =>
       expect(rows('one').claude).toMatchObject({
         note: 'Waiting for your browser',
@@ -715,8 +747,81 @@ describe('MachineSetup', () => {
       }),
     );
     setup.press('one', { row: 'claude', kind: 'cancel' });
+    await vi.waitFor(() => expect(rows('one').claude).toEqual(before));
+    await settled('one');
+    expect(rows('one').claude).toEqual(before);
+  });
+
+  it('does not keep a server waiting for another one’s sign-in once the user gave it up there', async () => {
+    login.opensItself = true;
+    connect('one', 'two');
+    await Promise.all([settled('one'), settled('two')]);
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() => expect(standing('one', 'claude')).toBe('browser'));
+    setup.press('two', { row: 'claude', kind: 'grant' });
+    setup.press('two', { row: 'claude', kind: 'cancel' });
+    await vi.waitFor(() => expect(standing('two', 'claude')).toBe('off'));
+    expect(standing('one', 'claude')).toBe('browser');
+  });
+
+  it('waits on when no browser opened, and takes the sign-in made by the link', async () => {
+    connect('one');
+    await settled('one');
+    browser.mockRejectedValue(new Error('no browser'));
+    setup.press('one', { row: AgentKind.Grok, kind: 'sign-in' });
     await vi.waitFor(() =>
-      expect(rows('one').claude!.note).toBe('You stopped the sign-in.'),
+      expect(standing('one', AgentKind.Grok)).toBe('unopened'),
+    );
+    const { page, state } = rows('one')[AgentKind.Grok]!;
+    expect(state).toBe('working');
+    servers.get('one')!.other = 'own';
+    await fetch(page!, { redirect: 'manual' });
+    void fetch('http://127.0.0.1:45917/callback?code=c1');
+    await vi.waitFor(() => expect(standing('one', AgentKind.Grok)).toBe('in'));
+  });
+
+  it('signs in to two agents at once, and stopping one leaves the other', async () => {
+    login.opensItself = true;
+    connect('one');
+    await settled('one');
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    setup.press('one', { row: AgentKind.Grok, kind: 'sign-in' });
+    await vi.waitFor(() => {
+      expect(standing('one', 'claude')).toBe('browser');
+      expect(standing('one', AgentKind.Grok)).toBe('browser');
+    });
+    setup.press('one', { row: 'claude', kind: 'cancel' });
+    await vi.waitFor(() => expect(standing('one', 'claude')).toBe('off'));
+    expect(standing('one', AgentKind.Grok)).toBe('browser');
+  });
+
+  it('asks the user for a sign-in that ended, never for one there never was, and stops once they leave it', async () => {
+    const server = servers.get('one')!;
+    server.other = 'own';
+    connect('one');
+    await settled('one');
+    expect(standing('one', 'claude')).toBe('off');
+    expect(standing('one', AgentKind.Grok)).toBe('in');
+    server.other = 'missing';
+    setup.press('one', { row: 'agents', kind: 'retry' });
+    await vi.waitFor(() =>
+      expect(standing('one', AgentKind.Grok)).toBe('ended'),
+    );
+    setup.press('one', { row: AgentKind.Grok, kind: 'leave' });
+    expect(standing('one', AgentKind.Grok)).toBe('off');
+    await settled('one');
+    expect(standing('one', AgentKind.Grok)).toBe('off');
+    await seen.settled();
+    expect(new SeenSignIns().of('one', AgentKind.Grok)).toBe('left');
+  });
+
+  it('refuses a press while the server is silent, so that it does not go unanswered', async () => {
+    connect('one');
+    await settled('one');
+    servers.get('one')!.silent = true;
+    connect('one');
+    expect(() => setup.press('one', { row: 'claude', kind: 'grant' })).toThrow(
+      'does not answer',
     );
   });
 

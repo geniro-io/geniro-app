@@ -36,6 +36,7 @@ class OtherLogin extends MachineLogin<{ word: string }> {
   readonly id = 'claude';
   readonly title = 'Claude';
   readonly lacks = null;
+  readonly everyServer = true;
   readonly vendor = {
     account: 'Claude',
     vendor: 'Anthropic',
@@ -48,7 +49,7 @@ class OtherLogin extends MachineLogin<{ word: string }> {
     super({ place: { secretsFile }, windowless: true }, async () => null);
   }
 
-  offer = async () => ({ kind: 'ready' as const, mark: null, until: null });
+  offer = async () => ({ kind: 'ready' as const, mark: 'word', until: null });
   grant = async () => ({ word: 'unused' });
   protected markOf = ({ word }: { word: string }) => word;
 }

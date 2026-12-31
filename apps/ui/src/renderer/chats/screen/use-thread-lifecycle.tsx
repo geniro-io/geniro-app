@@ -125,6 +125,7 @@ export function useThreadLifecycle({
     active,
     onManagerOpenChange,
     firstLaunchAgent,
+    firstLaunchAt,
     onFirstLaunchHandled,
     client,
   } = screen;
@@ -522,9 +523,20 @@ export function useThreadLifecycle({
     }
     newChat();
     changeTarget(firstLaunchAgent);
+    if (firstLaunchAt !== null) {
+      placing.pick(firstLaunchAgent, firstLaunchAt);
+    }
     setMobileComposeOpen(true);
     onFirstLaunchHandled?.();
-  }, [active, firstLaunchAgent, newChat, changeTarget, onFirstLaunchHandled]);
+  }, [
+    active,
+    firstLaunchAgent,
+    firstLaunchAt,
+    newChat,
+    changeTarget,
+    placing.pick,
+    onFirstLaunchHandled,
+  ]);
 
   /**
    * Shelve one chat and take its row off whichever list is on screen.

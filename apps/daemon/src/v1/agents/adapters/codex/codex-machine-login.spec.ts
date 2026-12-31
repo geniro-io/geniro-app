@@ -48,11 +48,11 @@ describe('CodexMachineLogin', () => {
     lapsed.mockReset();
   });
 
-  it('asks for consent for the first server and names the account for the second', async () => {
+  it('names the account of the first server for the second, and still waits for a press there', async () => {
     const mac = loginIn(folder(), false);
     expect(await mac.offer()).toMatchObject({ kind: 'ask' });
     const first = await mac.grant(machine('one'), ask());
-    expect(await mac.offer()).toMatchObject({ kind: 'ready' });
+    expect(await mac.offer()).toMatchObject({ kind: 'ask' });
     const second = await mac.grant(machine('two'), ask());
 
     const [one, two] = openAi.pages.map(({ searchParams }) => searchParams);

@@ -41,6 +41,7 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   readonly id = 'github';
   readonly title = 'GitHub';
   readonly lacks = null;
+  readonly everyServer = true;
   readonly vendor = {
     account: 'GitHub',
     vendor: 'GitHub',

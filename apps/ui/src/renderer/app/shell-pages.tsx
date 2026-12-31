@@ -1,3 +1,4 @@
+import { MACHINE_LOCATION_PREFIX } from '../../shared/machines';
 import { Chats } from '../chats/Chats';
 import { REMOTE_HISTORY_PAGE } from '../chats/use-chat-run';
 import { InboxHost } from '../command-center/inbox-host';
@@ -59,6 +60,8 @@ export function ShellPages({
     view,
     chatLaunch,
     setChatLaunch,
+    chatLaunchAt,
+    setChatLaunchAt,
     setOpenRunId,
     managerOpen,
     setManagerOpen,
@@ -201,7 +204,11 @@ export function ShellPages({
                   isRemoteRuntime() ? REMOTE_HISTORY_PAGE : undefined
                 }
                 firstLaunchAgent={chatLaunch}
-                onFirstLaunchHandled={() => setChatLaunch(null)}
+                firstLaunchAt={chatLaunchAt}
+                onFirstLaunchHandled={() => {
+                  setChatLaunch(null);
+                  setChatLaunchAt(null);
+                }}
                 onActiveRunChange={setOpenRunId}
                 boardWaits={boardWaits}
                 awaitingReplyRunIds={awaitingReply}
@@ -532,6 +539,12 @@ export function ShellPages({
                 practice={practice}
                 onStartPractice={() => void startPractice()}
                 onContinuePractice={continuePractice}
+                onStartMachineChat={(agent, machineId) => {
+                  setThreadRequest(null);
+                  setChatLaunch(agent);
+                  setChatLaunchAt(`${MACHINE_LOCATION_PREFIX}${machineId}`);
+                  setView('chats');
+                }}
                 sectionOpen={settingsSectionOpen}
                 onSectionOpenChange={(open) => {
                   if (open) {

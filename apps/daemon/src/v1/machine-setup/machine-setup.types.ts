@@ -20,6 +20,63 @@ export const SetupActionSchema = z
   .meta({ id: 'SetupAction' });
 export type SetupAction = z.infer<typeof SetupActionSchema>;
 
+export const SignInStandingSchema = z
+  .enum([
+    'waits',
+    'absent',
+    'off',
+    'opening',
+    'browser',
+    'unopened',
+    'giving',
+    'in',
+    'ending',
+    'ended',
+  ])
+  .describe(
+    '`waits`: not looked at yet. `absent`: its CLI is not on the machine. `off`: nobody signed in, which asks nothing of the user. `opening`, `browser`, `unopened`: a press opens the page, waits for it, or found no browser to open. `giving`: this Mac hands over what it has. `ending`, `ended`: it was signed in, and the user is asked to go on or leave it',
+  )
+  .meta({ id: 'SignInStanding' });
+export type SignInStanding = z.infer<typeof SignInStandingSchema>;
+
+/** The page a sign-in ends on, as the CLI's vendor words it. */
+export const SignInPageSchema = z
+  .object({
+    host: z.string(),
+    asks: z.string(),
+    press: z.string().describe('The button that lets the CLI in'),
+  })
+  .meta({ id: 'SignInPage' });
+export type SignInPage = z.infer<typeof SignInPageSchema>;
+
+export const SetupSignInSchema = z
+  .object({
+    agent: AgentKindSchema.nullable().describe('Null for the host of the code'),
+    standing: SignInStandingSchema,
+    problem: z
+      .string()
+      .nullable()
+      .describe('Why the last try came to nothing, until the next one'),
+    everyServer: z.boolean().describe('One sign-in serves every machine'),
+    from: z
+      .enum(['this-mac', 'other-mac', 'server'])
+      .nullable()
+      .describe('Who signed it in; null while nobody did'),
+    until: z.iso
+      .datetime()
+      .nullable()
+      .describe(
+        'When the wait for the browser is given up, or the sign-in ends',
+      ),
+    page: SignInPageSchema.nullable(),
+    brings: z
+      .string()
+      .nullable()
+      .describe('What only a sign-in made on the machine itself has'),
+  })
+  .meta({ id: 'SetupSignIn' });
+export type SetupSignIn = z.infer<typeof SetupSignInSchema>;
+
 /** One thing a machine needs before a chat there is like one here. */
 export const SetupRowSchema = z
   .object({
@@ -41,6 +98,9 @@ export const SetupRowSchema = z
       .boolean()
       .describe('A code the sign-in page may show is taken now'),
     actions: z.array(SetupActionSchema),
+    signIn: SetupSignInSchema.nullable().describe(
+      'Null for a step Geniro does by itself',
+    ),
   })
   .meta({ id: 'SetupRow' });
 export type SetupRow = z.infer<typeof SetupRowSchema>;
@@ -74,7 +134,9 @@ export type MachineSetups = z.infer<typeof MachineSetupsSchema>;
 
 export const SetupPressSchema = z.object({
   row: z.string().min(1).max(60),
-  kind: SetupActionSchema.shape.kind,
+  kind: z
+    .enum([...SetupActionSchema.shape.kind.options, 'leave'])
+    .describe('`leave`: stop asking the user for this sign-in'),
 });
 /** The code the sign-in page showed. */
 export const SetupCodeSchema = z.object({

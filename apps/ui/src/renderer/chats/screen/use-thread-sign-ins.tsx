@@ -7,7 +7,7 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 import { useWrittenRef } from '../../components/use-written-ref';
 import { describeDaemonError } from '../../daemon-api';
 import { isRemoteRuntime } from '../../remote/remote-session';
-import { Step } from '../../settings/machine-setup-dialog';
+import { Step } from '../../settings/machine-setup-step';
 import { stripFailureOf } from '../../strip-failure';
 import { useMemberRegistryServers } from '../../teams/use-node-mcp';
 import { useCliLogin } from '../../use-cli-login';

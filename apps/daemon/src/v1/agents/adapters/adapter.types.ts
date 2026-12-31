@@ -5910,6 +5910,12 @@ export interface AdapterConfig {
      * no address but these is opened.
      */
     readonly loginHosts: readonly string[];
+    /** That page in words, for the picture shown before it opens: what it asks and the button that says yes. */
+    readonly signInPage: {
+      readonly host: string;
+      readonly asks: string;
+      readonly press: string;
+    };
     /**
      * The one-time code the user types on the sign-in page, for a CLI that
      * prints one (codex `login --device-auth`): its first group is the code.

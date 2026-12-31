@@ -28,8 +28,8 @@ export interface SignInAsk {
 export type LoginOffer =
   | {
       kind: 'ready';
-      /** Names what would be given; null when each machine gets one of its own. */
-      mark: string | null;
+      /** Names what would be given. */
+      mark: string;
       /** When it ends, for a sign-in that has to be renewed by the user. */
       until: string | null;
     }
@@ -128,6 +128,8 @@ export abstract class MachineLogin<Grant> {
   abstract readonly title: string;
   /** What a machine cannot do with it that a sign-in of its own can, or null. */
   abstract readonly lacks: string | null;
+  /** One sign-in on the Mac serves every machine; else each is signed in to by itself, with a press for it. */
+  abstract readonly everyServer: boolean;
   abstract readonly vendor: SignInVendor;
   protected abstract readonly grantSchema: z.ZodType<Grant>;
   /** What the CLI would go by before a sign-in on this machine, when the environment of the service still names it. */

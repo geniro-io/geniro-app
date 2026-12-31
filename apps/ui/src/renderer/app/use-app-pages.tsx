@@ -50,6 +50,8 @@ export function useAppPages() {
   const [chatLaunch, setChatLaunch] = useState<
     CliKind | `agent:${string}` | null
   >(null);
+  /** Where that chat runs (`RunDto.location`); null leaves the place to the page. */
+  const [chatLaunchAt, setChatLaunchAt] = useState<string | null>(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
   const [teamRequest, setTeamRequest] = useState<TeamOpenRequest | null>(() =>
@@ -266,6 +268,8 @@ export function useAppPages() {
     setOnboardingRerun,
     setTeamLaunch,
     setChatLaunch,
+    chatLaunchAt,
+    setChatLaunchAt,
     waiting,
     managerOpen,
     setThreadDraft,

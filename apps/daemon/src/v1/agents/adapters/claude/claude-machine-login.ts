@@ -41,6 +41,7 @@ export class ClaudeMachineLogin extends MachineLogin<ClaudeGrant> {
   readonly id = 'claude';
   readonly title = 'Claude';
   readonly lacks = 'claude.ai connectors';
+  readonly everyServer = true;
   readonly vendor = {
     account: 'Claude',
     vendor: 'Anthropic',

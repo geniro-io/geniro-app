@@ -284,6 +284,11 @@ export class GrokAdapter extends AgentAdapter {
         loginCodePromptMarkers: [],
         loginUrlPattern: null,
         loginHosts: ['auth.x.ai', 'accounts.x.ai'],
+        signInPage: {
+          host: 'accounts.x.ai',
+          asks: 'Allow Grok on this computer?',
+          press: 'Allow',
+        },
         // `session/new` without a login answers -32000 'Authentication required'
         // (recorded), which the driver renders as `acp session failed: <message>`.
         expiredMarkers: [

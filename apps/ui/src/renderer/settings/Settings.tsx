@@ -42,6 +42,7 @@ import { primaryKeys } from '../../shared/shortcuts';
 import type { ThemePreference } from '../../shared/themes';
 import { agentDisplayName } from '../agent-identity';
 import type {
+  AgentKind,
   KeptSessionConfigStateDto,
   McpDiscoveredServer,
   RunDto,
@@ -465,7 +466,10 @@ export function Settings({
   practice,
   onStartPractice,
   onContinuePractice,
+  onStartMachineChat = null,
 }: {
+  /** A new chat with an agent on a machine of the user's, from the window that set it up. */
+  onStartMachineChat?: ((agent: AgentKind, machineId: string) => void) | null;
   /** Settings → General's Set up Geniro again: the shell opens onboarding at its first step. */
   onRunOnboarding: () => void;
   /** How many threads a restart into an installed update would stop; null while it cannot be known. */
@@ -2461,6 +2465,8 @@ export function Settings({
                     <Machines
                       api={apis?.machineSetup ?? null}
                       client={client}
+                      codeAccounts={apis?.codeAccounts ?? null}
+                      onStartChat={onStartMachineChat}
                     />
                   ) : section === 'access-keys' ? (
                     <AccessKeys />

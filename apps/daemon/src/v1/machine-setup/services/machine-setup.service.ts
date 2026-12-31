@@ -49,12 +49,15 @@ import {
   type SetupCode,
   type SetupPress,
   type SetupRow,
+  type SetupSignIn,
+  type SignInStanding,
 } from '../machine-setup.types';
 import {
   type KnownLogin,
   MachineLogins,
   OWN_SIGN_IN_CODE,
 } from './machine-logins.service';
+import { SeenSignIns } from './seen-sign-ins.service';
 
 export const PAGE_OPENER = Symbol('PAGE_OPENER');
 /** Opens a page in the browser of this Mac. */
@@ -76,9 +79,9 @@ const START_TIMEOUT_MS = 25_000;
 const RENEW_BEFORE_MS = 30 * 24 * 60 * 60_000;
 
 const AGENTS_ROW = 'agents';
-const AGENTS_TITLE = 'Agent apps';
+const AGENTS_TITLE = 'Agent CLIs';
 const OWNER_ROW = 'owner';
-const OWNER_TITLE = 'Git name, time zone and language';
+const OWNER_TITLE = 'Git name and time zone';
 /** Asks for both, so the command is pasted as it stands. */
 const SET_GIT_IDENTITY =
   'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';
@@ -90,6 +93,13 @@ const SIGN_IN_THERE: SetupAction = {
   kind: 'sign-in',
   label: 'This server only',
 };
+const RENEW: SetupAction = { kind: 'grant', label: 'Renew' };
+
+type RowLook = Partial<SetupRow> & Pick<SetupRow, 'state'>;
+type SignInLook = Partial<SetupSignIn> & Pick<SetupSignIn, 'standing'>;
+
+/** The user pressed Cancel. */
+class GivenUpError extends Error {}
 
 interface Setup {
   rows: Map<string, SetupRow>;
@@ -100,8 +110,12 @@ interface Setup {
   waits: Map<string, AbortController>;
   /** What takes the code of the page to the CLI there, by row, while it is asked for. */
   codes: Map<string, (code: string) => Promise<void>>;
-  /** Why a sign-in the user pressed did not come about, by row, until the next press. */
+  /** Why a sign-in did not come about, by row, until the next press. */
   problems: Map<string, string>;
+  /** What this Mac has and could not hand over: tried again on a press, not each minute. */
+  stuck: Set<string>;
+  /** Why a CLI is not there, by its kind. */
+  notInstalled: Map<AgentKind, string>;
   /** The connection its steps were last taken over. */
   session: string | null;
 }
@@ -119,8 +133,6 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly listeners = new Set<() => void>();
   /** One machine at a time asks for a sign-in: the first answer serves the rest. */
   private readonly turns = new Map<string, Promise<unknown>>();
-  /** Sign-ins whose browser trip failed: the next one waits for a press. */
-  private readonly unfinished = new Set<string>();
   private readonly stops: (() => void)[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -132,6 +144,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly sync: MachineSync,
     @Inject(PAGE_OPENER) private readonly openPage: PageOpener,
     private readonly profile: ProfileIdentityService,
+    private readonly seen: SeenSignIns,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -187,34 +200,80 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   press(machineId: string, { row, kind }: SetupPress): void {
+    const link = this.links.open(machineId);
+    if (link === null && kind !== 'cancel' && kind !== 'leave') {
+      throw new ConflictException(
+        'MACHINE_SILENT',
+        'This server does not answer now. Try again when it does.',
+      );
+    }
     if (this.sync.linesOf(machineId).some(({ id }) => id === row)) {
       void this.sync.again(machineId);
       return;
     }
     const setup = this.setups.get(machineId);
-    if (setup === undefined || !setup.rows.has(row)) {
+    const shown = setup?.rows.get(row);
+    if (setup === undefined || shown === undefined) {
       throw new NotFoundException(
         'SETUP_ROW_UNKNOWN',
         'This machine has no such step now.',
       );
     }
-    if (kind !== 'cancel') {
+    if (kind === 'cancel') {
+      setup.waits.get(row)?.abort(new GivenUpError('You stopped the sign-in.'));
+      return;
+    }
+    if (kind === 'leave') {
+      this.leave(machineId, setup, shown);
+      return;
+    }
+    setup.stuck.delete(row);
+    if (kind === 'retry') {
       setup.problems.delete(row);
+      this.show(setup, {
+        ...shown,
+        state: 'working',
+        note: null,
+        fix: null,
+        actions: [],
+        signIn: shown.signIn && {
+          ...shown.signIn,
+          standing: shown.signIn.standing === 'absent' ? 'waits' : 'giving',
+          problem: null,
+        },
+      });
+      this.start(machineId, 'all');
+      return;
     }
-    switch (kind) {
-      case 'cancel':
-        setup.waits.get(row)?.abort(new Error('You stopped the sign-in.'));
-        return;
-      case 'retry':
-        this.unfinished.delete(row);
-        this.start(machineId, 'all');
-        return;
-      case 'grant':
-        void this.signInHere(machineId, setup, row);
-        return;
-      case 'sign-in':
-        void this.signInThere(machineId, setup, row);
+    const known = this.logins.all().find((login) => idOf(login) === row);
+    if (known === undefined || link === null) {
+      return;
     }
+    void (kind === 'grant'
+      ? this.signInHere(link, setup, known)
+      : this.signInThere(link, setup, known));
+  }
+
+  /** The user goes without this sign-in: it asks nothing more of them. */
+  private leave(machineId: string, setup: Setup, shown: SetupRow): void {
+    const { id, signIn } = shown;
+    if (signIn === null || setup.waits.has(id)) {
+      return;
+    }
+    if (signIn.standing === 'ended') {
+      this.seen.note(machineId, id, 'left');
+    }
+    setup.problems.delete(id);
+    this.show(setup, {
+      ...shown,
+      note: null,
+      signIn: {
+        ...signIn,
+        standing: signIn.standing === 'ended' ? 'off' : signIn.standing,
+        problem: null,
+      },
+    });
+    this.start(machineId, 'logins');
   }
 
   async giveCode(machineId: string, { row, code }: SetupCode): Promise<void> {
@@ -234,6 +293,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       if (!known.has(id)) {
         endWaits(setup);
         this.setups.delete(id);
+        this.seen.forget(id);
       }
     }
     for (const id of known) {
@@ -264,6 +324,8 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       waits: new Map(),
       codes: new Map(),
       problems: new Map(),
+      stuck: new Set(),
+      notInstalled: new Map(),
       session: null,
     };
     this.setups.set(machineId, setup);
@@ -281,25 +343,20 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         this.logger.warn(`setting a machine up stopped: ${wordsOf(error)}`);
         const silent = this.links.open(machineId) === null;
         for (const row of [...setup.rows.values()]) {
-          if (row.state === 'working') {
-            this.show(
-              setup,
-              silent
-                ? {
-                    ...row,
-                    state: 'waiting',
-                    note: null,
-                    page: null,
-                    actions: [],
-                  }
-                : {
-                    ...row,
-                    state: 'failed',
-                    note: wordsOf(error),
-                    page: null,
-                    actions: [RETRY],
-                  },
-            );
+          // A browser waited for says itself how that ended.
+          if (row.state === 'working' && !setup.waits.has(row.id)) {
+            this.show(setup, {
+              ...row,
+              page: null,
+              ...(silent
+                ? { state: 'waiting', note: null, actions: [] }
+                : { state: 'failed', note: wordsOf(error), actions: [RETRY] }),
+              signIn: row.signIn && {
+                ...row.signIn,
+                standing: silent ? 'waits' : 'off',
+                problem: silent ? null : wordsOf(error),
+              },
+            });
           }
         }
       })
@@ -322,44 +379,68 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   ): Promise<void> {
     if (what === 'all') {
       setup.problems.clear();
+      setup.stuck.clear();
       this.lineUp(setup);
       await this.agentApps(link, setup);
       await this.owner(link, setup);
     }
     const there = await this.ask(link);
     this.links.setAgents(link.id, there.agents);
-    const known = this.logins
-      .all()
-      .filter(({ agent }) => agent === null || there.agents.includes(agent));
+    const isThere = ({ agent }: KnownLogin): boolean =>
+      agent === null || there.agents.includes(agent);
+    const wanted = this.wanted();
+    const known = this.logins.all().filter(isThere);
+    for (const login of wanted.filter((one) => !isThere(one))) {
+      this.showAbsent(setup, login);
+    }
     for (const [id] of setup.rows) {
       const gone =
         id !== AGENTS_ROW &&
         id !== OWNER_ROW &&
-        !known.some((login) => idOf(login) === id);
+        ![...known, ...wanted].some((login) => idOf(login) === id);
       if (gone && !setup.waits.has(id)) {
         setup.rows.delete(id);
       }
     }
-    // Not together with the steps before: a browser trip waits for a person.
     await Promise.all(
-      known.map((login) => this.signIn(link, setup, login, there, what)),
+      known.map((login) => this.signIn(link, setup, login, there)),
     );
   }
 
   /** Every step stands in the list from the start, so its length says how much there is. */
   private lineUp(setup: Setup): void {
-    const wanted = this.logins
-      .all()
-      .filter(({ agent }) => agent === null || isInstalled(agent));
-    for (const { id, title } of [
-      { id: AGENTS_ROW, title: AGENTS_TITLE },
-      { id: OWNER_ROW, title: OWNER_TITLE },
-      ...wanted.map((known) => ({ id: idOf(known), title: titleOf(known) })),
+    for (const row of [
+      { id: AGENTS_ROW, title: AGENTS_TITLE, state: 'waiting' as const },
+      { id: OWNER_ROW, title: OWNER_TITLE, state: 'waiting' as const },
+      ...this.wanted().map((known) =>
+        this.rowOf(known, { state: 'waiting' }, { standing: 'waits' }),
+      ),
     ]) {
-      if (!setup.rows.has(id)) {
-        this.show(setup, { id, title, state: 'waiting' });
+      if (!setup.rows.has(row.id)) {
+        this.show(setup, row);
       }
     }
+  }
+
+  /** The sign-ins of the agents this Mac has. */
+  private wanted(): KnownLogin[] {
+    return this.logins
+      .all()
+      .filter(({ agent }) => agent === null || isInstalled(agent));
+  }
+
+  private showAbsent(setup: Setup, known: KnownLogin): void {
+    const why =
+      (known.agent && setup.notInstalled.get(known.agent)) ??
+      `The CLI of ${titleOf(known)} is not on this server.`;
+    this.show(
+      setup,
+      this.rowOf(
+        known,
+        { state: 'failed', note: why, actions: [RETRY] },
+        { standing: 'absent', problem: why },
+      ),
+    );
   }
 
   /** What stood done is looked at again without a word: a reconnect sets nothing up anew. */
@@ -373,7 +454,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     const wanted = [...this.adapters.all().keys()].filter(isInstalled);
     const title = AGENTS_TITLE;
     this.showBegun(setup, AGENTS_ROW, title);
-    const failures: string[] = [];
+    setup.notInstalled.clear();
     const found = await this.detect(link);
     const missing = mayInstallAgents()
       ? wanted.filter((kind) => !found.includes(kind))
@@ -391,7 +472,8 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         timeoutMs: INSTALL_TIMEOUT_MS,
       })) as { ok?: unknown; reason?: unknown } | null;
       if (done?.ok !== true) {
-        failures.push(
+        setup.notInstalled.set(
+          kind,
           `${name} was not installed: ${String(done?.reason ?? 'no reason was given')}`,
         );
       }
@@ -402,12 +484,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     this.show(
       setup,
-      failures.length > 0
+      setup.notInstalled.size > 0
         ? {
             id: AGENTS_ROW,
             title,
             state: 'failed',
-            note: `${failures.join('. ')}.`,
+            note: `${[...setup.notInstalled.values()].join('. ')}.`,
             actions: [RETRY],
           }
         : {
@@ -479,48 +561,68 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     setup: Setup,
     known: KnownLogin,
     { term, logins }: LoginsThere,
-    what: 'all' | 'logins',
   ): Promise<void> {
     const id = idOf(known);
     const reading = logins.find((login) => login.id === id);
     if (reading === undefined || setup.waits.has(id)) {
       return;
     }
-    const title = titleOf(known);
-    const problem = setup.problems.get(id);
-    const show = (row: Partial<SetupRow> & Pick<SetupRow, 'state'>): void =>
-      this.show(setup, {
-        id,
-        title,
-        ...row,
-        ...(problem !== undefined && !row.fix ? { note: problem } : {}),
-      });
     const { standing, mark, from, blocked } = reading;
-    if (standing === 'missing' && (await this.unused(known, show))) {
+    const seen = this.seen.of(link.id, id);
+    const lapsed =
+      known.agent !== null &&
+      seen !== 'left' &&
+      (seen === 'in' || standing === 'ended' || standing === 'refused');
+    const out: SignInStanding = lapsed ? 'ended' : 'off';
+    const problem = setup.problems.get(id) ?? null;
+    const show = (row: RowLook, look: SignInLook): void =>
+      this.show(
+        setup,
+        this.rowOf(
+          known,
+          {
+            ...row,
+            ...(problem !== null && !row.fix ? { note: problem } : {}),
+          },
+          { problem, ...look },
+        ),
+      );
+    const showIn = (row: RowLook, look: Partial<SetupSignIn>): void => {
+      this.seen.note(link.id, id, 'in');
+      show(row, { standing: 'in', from: 'this-mac', ...look });
+    };
+    if (standing === 'missing' && (await this.unused(known, out, show))) {
       return;
     }
     if (blocked !== null) {
-      show({
-        state: 'needs-you',
-        note: blocked.reason,
-        fix: blocked.fix,
-        actions: [RETRY],
-      });
+      show(
+        {
+          state: 'needs-you',
+          note: blocked.reason,
+          fix: blocked.fix,
+          actions: [RETRY],
+        },
+        { standing: 'absent', problem: blocked.reason },
+      );
       return;
     }
     if (standing === 'own') {
-      this.show(setup, ownRow(id, title));
+      this.seen.note(link.id, id, 'in');
+      this.show(setup, this.ownRow(known));
       return;
     }
     if (known.login === null || standing === 'ended') {
-      show({
-        state: 'needs-you',
-        note:
-          known.login === null
-            ? known.reason
-            : 'The sign-in made on this server ended.',
-        actions: [SIGN_IN],
-      });
+      show(
+        {
+          state: 'needs-you',
+          note:
+            known.login === null
+              ? known.reason
+              : 'The sign-in made on this server ended.',
+          actions: [SIGN_IN],
+        },
+        { standing: out },
+      );
       return;
     }
     const { login, agent } = known;
@@ -530,96 +632,103 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       from !== null &&
       from !== (await this.profile.ownId())
     ) {
-      show({ state: 'done', note: 'Signed in from another Mac.' });
+      showIn(
+        { state: 'done', note: 'Signed in from another Mac.' },
+        { from: 'other-mac' },
+      );
       return;
     }
     if (standing === 'refused') {
       await login.refused(mark);
     }
     const offer = await login.offer();
-    const same =
+    if (
       standing === 'held' &&
-      (offer.kind !== 'ready' || offer.mark === null || offer.mark === mark);
-    if (same) {
-      const ends = offer.kind === 'ready' ? offer.until : null;
+      (offer.kind !== 'ready' || offer.mark === mark)
+    ) {
+      const until = offer.kind === 'ready' ? offer.until : null;
       const soon =
-        ends !== null && Date.parse(ends) - Date.now() < RENEW_BEFORE_MS;
-      show(
-        soon
-          ? {
-              state: 'needs-you',
-              note: `This sign-in ends on ${dayOf(ends)}. One sign-in renews it on every server.`,
-              actions: [{ kind: 'grant', label: 'Renew' }],
-            }
-          : {
-              state: 'done',
-              note:
-                login.lacks === null
-                  ? null
-                  : `Works without ${login.lacks}. Sign in on this server to have them.`,
-              actions: login.lacks === null ? [] : own,
-            },
-      );
+        until !== null && Date.parse(until) - Date.now() < RENEW_BEFORE_MS;
+      if (soon) {
+        showIn(
+          {
+            state: 'needs-you',
+            note: `This sign-in ends on ${dayOf(until)}. One sign-in renews it on every server.`,
+            actions: [RENEW],
+          },
+          { standing: 'ending', until },
+        );
+      } else {
+        showIn(givenRow(login, own), { until });
+      }
       return;
     }
-    if (what === 'logins' && setup.rows.get(id)?.state === 'failed') {
-      return;
+    if (offer.kind !== 'ready') {
+      show(waitsFor(login, offer, own), { standing: out });
+    } else if (!setup.stuck.has(id)) {
+      await this.give(link, setup, known, {
+        term: async () => term,
+        renew: false,
+        standing: 'giving',
+      });
     }
-    const asksBrowser = offer.kind === 'ready' && offer.mark === null;
-    if (offer.kind === 'ready' && !(asksBrowser && this.unfinished.has(id))) {
-      await this.give(link, setup, known, { term, renew: false });
-      return;
-    }
-    show(waitsFor(offer, own));
   }
 
   /** A sign-in this Mac does without too is offered, never asked for. */
   private async unused(
     known: KnownLogin,
-    show: (row: Partial<SetupRow> & Pick<SetupRow, 'state'>) => void,
+    out: SignInStanding,
+    show: (row: RowLook, look: SignInLook) => void,
   ): Promise<boolean> {
     const { login, agent } = known;
     const offer = (await login?.offer()) ?? null;
-    if (agent === null) {
-      const none = offer?.kind === 'unavailable';
-      if (none) {
-        show({ ...waitsFor(offer, []), state: 'optional' });
-      }
-      return none;
-    }
-    if (offer?.kind === 'ready' || !this.logins.signedOutHere(agent)) {
+    if (offer?.kind === 'ready') {
       return false;
     }
-    show({
-      ...(offer === null ? { actions: [SIGN_IN] } : waitsFor(offer, [SIGN_IN])),
-      state: 'optional',
-      note: 'You are not signed in to it on this Mac either.',
-    });
+    if (agent === null) {
+      if (login === null || offer?.kind !== 'unavailable') {
+        return false;
+      }
+      show(
+        { ...waitsFor(login, offer, []), state: 'optional' },
+        { standing: out },
+      );
+      return true;
+    }
+    if (!this.logins.signedOutHere(agent)) {
+      return false;
+    }
+    show(
+      {
+        ...(login === null || offer === null
+          ? { actions: [SIGN_IN] }
+          : waitsFor(login, offer, [SIGN_IN])),
+        state: 'optional',
+        note: 'You are not signed in to it on this Mac either.',
+      },
+      { standing: out },
+    );
     return true;
   }
 
-  /** The user's press: a sign-in on this Mac that serves every machine. */
+  /** The user's press: a sign-in made on this Mac. */
   private async signInHere(
-    machineId: string,
+    link: OpenLink,
     setup: Setup,
-    row: string,
+    known: KnownLogin,
   ): Promise<void> {
-    const known = this.logins.all().find((login) => idOf(login) === row);
-    const link = this.links.open(machineId);
-    if (known === undefined || known.login === null || link === null) {
+    if (known.login === null) {
       return;
     }
-    this.unfinished.delete(row);
-    const renew = setup.rows
-      .get(row)
-      ?.actions.some(
-        ({ kind, label }) => kind === 'grant' && label === 'Renew',
-      );
-    await this.ask(link)
-      .then(({ term }) =>
-        this.give(link, setup, known, { term, renew: renew === true }),
-      )
-      .catch(() => undefined);
+    const renew =
+      setup.rows
+        .get(idOf(known))
+        ?.actions.some(({ label }) => label === RENEW.label) === true;
+    await this.give(link, setup, known, {
+      term: async () => (await this.ask(link)).term,
+      renew,
+      standing: 'opening',
+    }).catch(() => undefined);
     this.lookAgain();
   }
 
@@ -627,30 +736,44 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     link: OpenLink,
     setup: Setup,
     known: KnownLogin & { login: MachineLogin<unknown> },
-    { term, renew }: { term: string; renew: boolean },
+    {
+      term,
+      renew,
+      standing,
+    }: {
+      /** What the machine wants said with a sign-in now. */
+      term: () => Promise<string>;
+      renew: boolean;
+      standing: SignInStanding;
+    },
   ): Promise<void> {
     const { login, agent } = known;
-    const row = { id: login.id, title: login.title };
+    const { id } = login;
     const own = agent === null ? [] : [SIGN_IN];
-    if (setup.waits.has(login.id)) {
+    if (setup.waits.has(id)) {
       return;
     }
-    this.show(setup, { ...row, state: 'working', note: 'Signing in' });
+    const out = this.without(link.id, setup, known);
+    const begun = this.rowOf(
+      known,
+      { state: 'working', note: 'Signing in' },
+      { standing },
+    );
     try {
-      await this.waiting(setup, login.id, async (ask) => {
-        const grant = await this.inTurn(login.id, () => {
-          ask.signal.throwIfAborted();
-          return login.grant(
+      const done = await this.waiting(setup, begun, async (ask) => {
+        const said = await term();
+        const grant = await this.inTurn(id, ask.signal, () =>
+          login.grant(
             { id: link.id, geniroId: link.geniroId },
             { ...ask, renew },
-          );
-        });
+          ),
+        );
         try {
           ask.signal.throwIfAborted();
           await this.client.json(this.sameMachine(link), {
             method: 'PUT',
-            path: `/v1/machine-intake/logins/${login.id}`,
-            body: { term, from: await this.profile.ownId(), grant },
+            path: `/v1/machine-intake/logins/${id}`,
+            body: { term: said, from: await this.profile.ownId(), grant },
             guest: false,
           });
         } catch (error) {
@@ -662,83 +785,101 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
           throw error;
         }
       });
-      this.show(setup, {
-        ...row,
-        state: 'done',
-        note:
-          login.lacks === null
-            ? null
-            : `Works without ${login.lacks}. Sign in on this server to have them.`,
-        actions: login.lacks === null ? [] : own,
-      });
-    } catch (error) {
-      if (error instanceof MachineRefusal && error.code === OWN_SIGN_IN_CODE) {
-        this.show(setup, ownRow(login.id, login.title));
+      if (!done) {
         return;
       }
-      this.unfinished.add(login.id);
-      setup.problems.set(login.id, wordsOf(error));
       const offer = await login.offer();
-      this.show(setup, {
-        ...row,
-        ...(error instanceof LoginNotAllowedError || offer.kind !== 'ready'
-          ? waitsFor(offer, own)
-          : { state: 'failed', actions: [RETRY, ...own] }),
-        note: wordsOf(error),
-      });
+      this.seen.note(link.id, id, 'in');
+      this.show(
+        setup,
+        this.rowOf(known, givenRow(login, own), {
+          standing: 'in',
+          from: 'this-mac',
+          until: offer.kind === 'ready' ? offer.until : null,
+        }),
+      );
+    } catch (error) {
+      if (error instanceof MachineRefusal && error.code === OWN_SIGN_IN_CODE) {
+        this.show(setup, this.ownRow(known));
+        return;
+      }
+      const problem = wordsOf(error);
+      setup.problems.set(id, problem);
+      const offer = await login.offer();
+      if (offer.kind === 'ready') {
+        setup.stuck.add(id);
+      }
+      this.show(
+        setup,
+        this.rowOf(
+          known,
+          {
+            ...(offer.kind === 'ready'
+              ? { state: 'failed', actions: [RETRY, ...own] }
+              : waitsFor(login, offer, own)),
+            note: problem,
+          },
+          { ...out, problem },
+        ),
+      );
       this.requireOpen(link, error);
     }
   }
 
   /** A sign-in the CLI over there makes for itself, through the browser of this Mac. */
   private async signInThere(
-    machineId: string,
+    link: OpenLink,
     setup: Setup,
-    row: string,
+    known: KnownLogin,
   ): Promise<void> {
-    const known = this.logins.all().find((login) => idOf(login) === row);
-    const link = this.links.open(machineId);
-    const agent = known?.agent ?? null;
-    if (
-      known === undefined ||
-      agent === null ||
-      link === null ||
-      setup.waits.has(row)
-    ) {
+    const { agent } = known;
+    const id = idOf(known);
+    if (agent === null || setup.waits.has(id)) {
       return;
     }
-    const title = titleOf(known);
-    this.show(setup, {
-      id: row,
-      title,
-      state: 'working',
-      note: 'Opening the sign-in page',
-    });
+    const out = this.without(link.id, setup, known);
+    const begun = this.rowOf(
+      known,
+      { state: 'working', note: 'Opening the sign-in page' },
+      { standing: 'opening' },
+    );
     try {
-      await this.waiting(setup, row, (ask) =>
+      const done = await this.waiting(setup, begun, (ask) =>
         this.throughBrowser(link, agent, ask, (giveCode) => {
-          const shown = setup.rows.get(row);
+          const shown = setup.rows.get(id);
           if (giveCode === null) {
-            setup.codes.delete(row);
+            setup.codes.delete(id);
           } else {
-            setup.codes.set(row, giveCode);
+            setup.codes.set(id, giveCode);
           }
           if (shown !== undefined) {
             this.show(setup, { ...shown, asksCode: giveCode !== null });
           }
         }),
       );
+      if (done) {
+        this.show(
+          setup,
+          this.rowOf(
+            known,
+            { state: 'working', note: 'Signing in' },
+            { standing: 'giving' },
+          ),
+        );
+      }
     } catch (error) {
-      setup.problems.set(row, wordsOf(error));
-      this.show(setup, {
-        id: row,
-        title,
-        state: 'needs-you',
-        note: wordsOf(error),
-        actions: [SIGN_IN],
-      });
+      const problem = wordsOf(error);
+      setup.problems.set(id, problem);
+      this.show(
+        setup,
+        this.rowOf(
+          known,
+          { state: 'needs-you', note: problem, actions: [SIGN_IN] },
+          { ...out, problem },
+        ),
+      );
     }
-    this.start(machineId, 'logins');
+    this.start(link.id, 'logins');
   }
 
   private async throughBrowser(
@@ -829,47 +970,96 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** Runs a step that may wait for the browser, so that the row can show the page and be cancelled. */
+  /**
+   * Runs a sign-in that may wait for the browser, so that its row shows the page
+   * and can be cancelled. False when the user gave it up: the row stands as it
+   * did before the press.
+   */
   private async waiting(
     setup: Setup,
-    row: string,
+    begun: SetupRow,
     step: (ask: SignInAsk) => Promise<void>,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    const row = begun.id;
+    const before = setup.rows.get(row);
+    const problem = setup.problems.get(row);
     const wait = new AbortController();
-    setup.waits.set(row, wait);
-    const show = (page: string | null): void => {
+    const late = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const giveItTime = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(
+        () => late.abort(new DOMException('', 'TimeoutError')),
+        SIGN_IN_TIMEOUT_MS,
+      );
+    };
+    const show = (
+      page: string | null,
+      standing: 'browser' | 'unopened',
+    ): void => {
       const shown = setup.rows.get(row);
-      if (shown !== undefined) {
+      if (shown?.signIn) {
         this.show(setup, {
           ...shown,
-          note: 'Waiting for your browser',
+          note:
+            standing === 'browser'
+              ? 'Waiting for your browser'
+              : 'Your browser did not open. Open the page yourself.',
           page,
           actions: [CANCEL],
+          signIn: {
+            ...shown.signIn,
+            standing,
+            until: new Date(Date.now() + SIGN_IN_TIMEOUT_MS).toISOString(),
+          },
         });
       }
     };
+    setup.waits.set(row, wait);
+    setup.problems.delete(row);
+    this.show(setup, begun);
+    giveItTime();
     try {
       await step({
         renew: false,
-        signal: AbortSignal.any([
-          wait.signal,
-          AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
-        ]),
+        signal: AbortSignal.any([wait.signal, late.signal]),
         open: async (url) => {
-          show(url);
-          await this.openPage(url);
+          giveItTime();
+          show(url, 'browser');
+          await this.openPage(url).catch(() => show(url, 'unopened'));
         },
-        waits: () => show(null),
+        waits: () => {
+          giveItTime();
+          show(null, 'browser');
+        },
       });
+      return true;
+    } catch (error) {
+      if (!(wait.signal.reason instanceof GivenUpError)) {
+        throw error;
+      }
+      if (problem !== undefined) {
+        setup.problems.set(row, problem);
+      }
+      if (before !== undefined) {
+        this.show(setup, before);
+      }
+      return false;
     } finally {
+      clearTimeout(timer);
       setup.waits.delete(row);
     }
   }
 
-  private async inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+  /** Whoever gives up while another machine is asked for does not wait for it. */
+  private async inTurn<T>(
+    id: string,
+    signal: AbortSignal,
+    work: () => Promise<T>,
+  ): Promise<T> {
     const before = this.turns.get(id) ?? Promise.resolve();
-    const mine = before.catch(() => undefined).then(work);
-    this.turns.set(id, mine);
+    const mine = untilAborted(before, signal).then(work);
+    this.turns.set(id, Promise.allSettled([before, mine]));
     return mine;
   }
 
@@ -905,6 +1095,57 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     return this.adapters.for(kind).getConfig().identity.shortName;
   }
 
+  /** How a sign-in stands when the one under way comes to nothing. */
+  private without(
+    machineId: string,
+    setup: Setup,
+    known: KnownLogin,
+  ): SignInLook {
+    const id = idOf(known);
+    const now = setup.rows.get(id)?.signIn;
+    if (now?.standing === 'in' || now?.standing === 'ending') {
+      return now;
+    }
+    const lapsed =
+      known.agent !== null &&
+      (now?.standing === 'ended' || this.seen.of(machineId, id) === 'in');
+    return { standing: lapsed ? 'ended' : 'off' };
+  }
+
+  private rowOf(
+    { agent, login, ...known }: KnownLogin,
+    row: RowLook,
+    look: SignInLook,
+  ): SetupRow {
+    return {
+      ...BLANK,
+      id: login?.id ?? agent!,
+      title: login?.title ?? ('title' in known ? known.title : ''),
+      ...row,
+      signIn: {
+        agent,
+        problem: null,
+        everyServer: login?.everyServer ?? false,
+        from: null,
+        until: null,
+        page:
+          agent === null
+            ? null
+            : this.adapters.for(agent).getConfig().auth.signInPage,
+        brings: login?.lacks ?? null,
+        ...look,
+      },
+    };
+  }
+
+  private ownRow(known: KnownLogin): SetupRow {
+    return this.rowOf(
+      known,
+      { state: 'done', note: 'Signed in on this server.' },
+      { standing: 'in', from: 'server' },
+    );
+  }
+
   private show(
     setup: Setup,
     row: Partial<SetupRow> & Pick<SetupRow, 'id' | 'title' | 'state'>,
@@ -933,6 +1174,7 @@ const BLANK: Omit<SetupRow, 'id' | 'title' | 'state'> = {
   page: null,
   asksCode: false,
   actions: [],
+  signIn: null,
 };
 
 function rowOfLine({
@@ -963,42 +1205,43 @@ function titleOf(known: KnownLogin): string {
 }
 
 function waitsFor(
-  offer: LoginOffer,
+  { everyServer }: MachineLogin<unknown>,
+  offer: Exclude<LoginOffer, { kind: 'ready' }>,
   own: SetupAction[],
-): Partial<SetupRow> & Pick<SetupRow, 'state'> {
-  switch (offer.kind) {
-    case 'ask':
-      return {
+): RowLook {
+  return offer.kind === 'ask'
+    ? {
         state: 'needs-you',
-        note: offer.why ?? 'One sign-in here serves every server.',
+        note:
+          offer.why ??
+          (everyServer
+            ? 'One sign-in here serves every server.'
+            : 'Each server has a sign-in of its own.'),
         actions: [
           { kind: 'grant', label: offer.button },
           ...own.map(() => SIGN_IN_THERE),
         ],
-      };
-    case 'unavailable':
-      return {
+      }
+    : {
         state: 'needs-you',
         note: offer.reason,
         fix: offer.fix,
         actions: own.length > 0 ? own : [RETRY],
       };
-    case 'ready':
-      return {
-        state: 'needs-you',
-        note: 'The last sign-in was not finished.',
-        actions: [RETRY, ...own],
-      };
-  }
 }
 
-function ownRow(id: string, title: string): SetupRow {
+/** Signed in by what this Mac gave. */
+function givenRow(
+  { lacks }: MachineLogin<unknown>,
+  own: SetupAction[],
+): RowLook {
   return {
-    ...BLANK,
-    id,
-    title,
     state: 'done',
-    note: 'Signed in on this server.',
+    note:
+      lacks === null
+        ? null
+        : `Works without ${lacks}. Sign in on this server to have them.`,
+    actions: lacks === null ? [] : own,
   };
 }
 
@@ -1021,6 +1264,25 @@ function dayOf(iso: string): string {
     month: 'long',
     year: 'numeric',
   }).format(new Date(iso));
+}
+
+/** Waits for what never fails, or no longer than the signal lets it. */
+function untilAborted(
+  work: Promise<unknown>,
+  signal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const end = (): void => reject(signal.reason as Error);
+    if (signal.aborted) {
+      end();
+      return;
+    }
+    signal.addEventListener('abort', end, { once: true });
+    void work.then(() => {
+      signal.removeEventListener('abort', end);
+      resolve();
+    });
+  });
 }
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {

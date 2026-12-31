@@ -377,7 +377,7 @@ async function scenario(servers) {
   );
 
   step(
-    'the second server: nothing is asked, and an installer that failed stops no other step',
+    'the second server: no page opens there by itself, and an installer that failed stops no other step',
   );
   await second.there('touch ~/installers-down');
   const two = await app.add(second);
@@ -385,11 +385,13 @@ async function scenario(servers) {
     agents: 'failed',
     github: 'done',
     claude: 'done',
-    codex: 'done',
+    codex: 'needs-you',
   });
   console.log(`    ${failed.agents.note}`);
+  assert.equal((await vendor.played()).pages, spoken.pages);
   await second.there('rm ~/installers-down');
   await app.press(two, 'agents', 'retry');
+  await app.press(two, 'codex', 'grant');
   await app.stands(two, {
     agents: 'done',
     owner: 'done',

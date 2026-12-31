@@ -87,6 +87,7 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
   readonly id = 'codex';
   readonly title = 'Codex';
   readonly lacks = 'ChatGPT connectors and pictures';
+  readonly everyServer = false;
   /** OpenAI's help names the menu, not an address (help.openai.com/en/articles/20001542). */
   readonly vendor = {
     account: 'ChatGPT',
@@ -118,12 +119,9 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
   }
 
   async offer(): Promise<LoginOffer> {
-    if (this.notAllowed) {
-      return { kind: 'unavailable', reason: NOT_ALLOWED, fix: null };
-    }
-    return (await this.account()) === null
-      ? { kind: 'ask', button: BUTTON, why: null }
-      : { kind: 'ready', mark: null, until: null };
+    return this.notAllowed
+      ? { kind: 'unavailable', reason: NOT_ALLOWED, fix: null }
+      : { kind: 'ask', button: BUTTON, why: null };
   }
 
   async grant(machine: MachineRef, ask: SignInAsk): Promise<CodexGrant> {

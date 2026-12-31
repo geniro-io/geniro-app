@@ -23,6 +23,8 @@ export interface ChatsScreenInput {
    */
   hosted?: HostedThread | null;
   firstLaunchAgent?: CliKind | `agent:${string}` | null;
+  /** Where that first chat runs; null leaves it to the agent and the page. */
+  firstLaunchAt?: string | null;
   onFirstLaunchHandled?: () => void;
   /** The most one transcript page holds whatever `Settings.historyPageSize` says. */
   transcriptPageCap?: number;
@@ -175,6 +177,7 @@ export type ChatsScreen = Omit<
   | 'listRefreshSignal'
   | 'command'
   | 'firstLaunchAgent'
+  | 'firstLaunchAt'
   | 'hosted'
   | 'openRunDraft'
 > &
@@ -193,6 +196,7 @@ export type ChatsScreen = Omit<
       | 'listRefreshSignal'
       | 'command'
       | 'firstLaunchAgent'
+      | 'firstLaunchAt'
       | 'hosted'
       | 'openRunDraft'
     >

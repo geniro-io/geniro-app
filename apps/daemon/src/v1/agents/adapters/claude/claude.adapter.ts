@@ -898,6 +898,11 @@ export class ClaudeAdapter extends AgentAdapter {
           'platform.claude.com',
           'console.anthropic.com',
         ],
+        signInPage: {
+          host: 'claude.ai',
+          asks: 'Claude Code wants to use your account',
+          press: 'Authorize',
+        },
         expiredMarkers: CLAUDE_AUTH_EXPIRED_MARKERS,
         /**
          * MEASURED twice, and the two readings are why this is a pattern rather

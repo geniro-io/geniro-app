@@ -32271,7 +32271,7 @@ export interface SetupPressDto {
      */
     row: string;
     /**
-     * `grant`: sign in on this Mac, for every machine. `sign-in`: on this machine alone, through the browser of this Mac. `retry`: the step again. `cancel`: stop waiting for the browser
+     * `leave`: stop asking the user for this sign-in
      * @type {string}
      * @memberof SetupPressDto
      */
@@ -32286,7 +32286,8 @@ export const SetupPressDtoKindEnum = {
     Grant: 'grant',
     SignIn: 'sign-in',
     Retry: 'retry',
-    Cancel: 'cancel'
+    Cancel: 'cancel',
+    Leave: 'leave'
 } as const;
 export type SetupPressDtoKindEnum = typeof SetupPressDtoKindEnum[keyof typeof SetupPressDtoKindEnum];
 
@@ -32350,6 +32351,12 @@ export interface SetupRow {
      * @memberof SetupRow
      */
     actions: Array<SetupAction>;
+    /**
+     * 
+     * @type {SetupSignIn}
+     * @memberof SetupRow
+     */
+    signIn: SetupSignIn | null;
 }
 
 
@@ -32367,6 +32374,73 @@ export const SetupRowState = {
     Optional: 'optional'
 } as const;
 export type SetupRowState = typeof SetupRowState[keyof typeof SetupRowState];
+
+/**
+ * 
+ * @export
+ * @interface SetupSignIn
+ */
+export interface SetupSignIn {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SetupSignIn
+     */
+    agent: AgentKind | null;
+    /**
+     * 
+     * @type {SignInStanding}
+     * @memberof SetupSignIn
+     */
+    standing: SignInStanding;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupSignIn
+     */
+    problem: string | null;
+    /**
+     * One sign-in serves every machine
+     * @type {boolean}
+     * @memberof SetupSignIn
+     */
+    everyServer: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupSignIn
+     */
+    from: SetupSignInFromEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupSignIn
+     */
+    until: string | null;
+    /**
+     * 
+     * @type {SignInPage}
+     * @memberof SetupSignIn
+     */
+    page: SignInPage | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupSignIn
+     */
+    brings: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const SetupSignInFromEnum = {
+    ThisMac: 'this-mac',
+    OtherMac: 'other-mac',
+    Server: 'server'
+} as const;
+export type SetupSignInFromEnum = typeof SetupSignInFromEnum[keyof typeof SetupSignInFromEnum];
 
 /**
  * 
@@ -32963,6 +33037,50 @@ export interface ShellOutputDto {
      */
     unavailableReason: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface SignInPage
+ */
+export interface SignInPage {
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInPage
+     */
+    host: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInPage
+     */
+    asks: string;
+    /**
+     * The button that lets the CLI in
+     * @type {string}
+     * @memberof SignInPage
+     */
+    press: string;
+}
+
+/**
+ * `waits`: not looked at yet. `absent`: its CLI is not on the machine. `off`: nobody signed in, which asks nothing of the user. `opening`, `browser`, `unopened`: a press opens the page, waits for it, or found no browser to open. `giving`: this Mac hands over what it has. `ending`, `ended`: it was signed in, and the user is asked to go on or leave it
+ * @export
+ */
+export const SignInStanding = {
+    Waits: 'waits',
+    Absent: 'absent',
+    Off: 'off',
+    Opening: 'opening',
+    Browser: 'browser',
+    Unopened: 'unopened',
+    Giving: 'giving',
+    In: 'in',
+    Ending: 'ending',
+    Ended: 'ended'
+} as const;
+export type SignInStanding = typeof SignInStanding[keyof typeof SignInStanding];
+
 /**
  * 
  * @export

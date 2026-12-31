@@ -23,6 +23,7 @@ import {
   PAGE_OPENER,
   type PageOpener,
 } from './services/machine-setup.service';
+import { SeenSignIns } from './services/seen-sign-ins.service';
 import { UnendedSignIns } from './services/unended-sign-ins.service';
 
 const OPEN_TIMEOUT_MS = 15_000;
@@ -45,6 +46,7 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
     MachineClock,
     MachineLogins,
     UnendedSignIns,
+    SeenSignIns,
     MachineSetup,
     {
       provide: GITHUB_LOGIN,

@@ -805,8 +805,8 @@ export function Storage({
         entry={STORAGE_SETTINGS.finishedCopies}
         description={
           finishedCopies.length === 1
-            ? '1 copy. Its branch is kept.'
-            : `${finishedCopies.length} copies. Their branches are kept.`
+            ? '1 worktree. Its branch is kept.'
+            : `${finishedCopies.length} worktrees. Their branches are kept.`
         }
         copies={finishedCopies}
         onRemove={removeWorktree}
@@ -1332,7 +1332,7 @@ function ArchivedChatsRow({
   );
 }
 
-/** Separate copies with the list of each under the row, where one is removed. */
+/** Worktrees with the list of each under the row, where one is removed. */
 function CopiesRow({
   entry,
   description,
@@ -1386,7 +1386,7 @@ function worktreeState(worktree: StorageWorktree): string {
     return 'a loose file';
   }
   if (worktree.kind === 'folder') {
-    return 'not a separate copy';
+    return 'not a git worktree';
   }
   if (worktree.fireId !== null) {
     return worktree.fireId.startsWith('msg-') ? 'a chat' : 'a scheduled run';

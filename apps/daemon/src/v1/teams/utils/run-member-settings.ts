@@ -221,9 +221,9 @@ export function memberSettingsNotice(
     case 'same':
       return `${name} now runs on ${label}, from its next turn, in the same session.`;
     case 'carry':
-      return `${name} now runs on ${label}. Its next turn moves its conversation to that account; if the agent app cannot move it, a new session starts carrying the conversation so far.`;
+      return `${name} now runs on ${label}. Its next turn moves its conversation to that account; if the CLI cannot move it, a new session starts carrying the conversation so far.`;
     case 'fresh':
-      return `${name} now runs on ${label}. A session belongs to the agent app that wrote it, so its next turn starts a new session carrying the conversation so far.`;
+      return `${name} now runs on ${label}. A session belongs to the CLI that wrote it, so its next turn starts a new session carrying the conversation so far.`;
   }
 }
 

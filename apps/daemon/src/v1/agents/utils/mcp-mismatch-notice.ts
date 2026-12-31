@@ -30,10 +30,10 @@ function signInSentence(names: readonly string[], cleared: boolean): string {
   const one = names.length === 1;
   const it = one ? 'it' : 'them';
   return cleared
-    ? `${leadOf(names)} — the agent app still had ${it} marked as needing sign-in. Geniro cleared that, so the next turn starts a fresh session with ${it}.`
-    : `${leadOf(names)} — the agent app reported ${it} as needing sign-in. The next turn starts a fresh session that connects again; if ${one ? 'it is' : 'they are'} still missing then, re-check ${it} in Connections.`;
+    ? `${leadOf(names)} — the CLI still had ${it} marked as needing sign-in. Geniro cleared that, so the next turn starts a fresh session with ${it}.`
+    : `${leadOf(names)} — the CLI reported ${it} as needing sign-in. The next turn starts a fresh session that connects again; if ${one ? 'it is' : 'they are'} still missing then, re-check ${it} in MCP servers.`;
 }
 
 function connectorSentence(names: readonly string[]): string {
-  return `${leadOf(names)} — the agent app started without your account's connectors. The next turn starts a fresh session that loads them.`;
+  return `${leadOf(names)} — the CLI started without your account's connectors. The next turn starts a fresh session that loads them.`;
 }

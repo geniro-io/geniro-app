@@ -748,7 +748,7 @@ export function WorksInEditor({
             {
               own: true,
               label: copyOf(true),
-              note: 'Its own copy of the project, on its own branch',
+              note: 'Its own worktree, on its own branch',
             },
             {
               own: false,

@@ -496,7 +496,7 @@ export function useThreadOpening({
         if (agent === null) {
           return {
             unavailableReason:
-              'This team no longer says which agent app runs this agent',
+              'This team no longer says which CLI runs this agent',
             interrupts: false,
           };
         }

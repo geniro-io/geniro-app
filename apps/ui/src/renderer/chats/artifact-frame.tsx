@@ -248,7 +248,7 @@ export function ArtifactFrame({
   if (urlFor === null) {
     return (
       <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-        This page cannot be opened here.
+        This artifact cannot be opened here.
       </p>
     );
   }

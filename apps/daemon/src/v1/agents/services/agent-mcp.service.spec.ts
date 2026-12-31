@@ -988,7 +988,7 @@ describe('AgentMcpService.list', () => {
 
     expect(listing.pending).toBe(false);
     expect(listing.unavailableReason).toBe(
-      'could not read connections — mcp list timed out',
+      'could not read MCP servers — mcp list timed out',
     );
   });
 
@@ -3723,7 +3723,7 @@ describe('AgentMcpService — knownStatus', () => {
   });
 });
 
-describe('AgentMcpService — connections off for every agent', () => {
+describe('AgentMcpService — MCP servers off for every agent', () => {
   const needsAuth = {
     ...server('claude.ai Slack'),
     status: 'needs_auth' as const,
@@ -3756,7 +3756,7 @@ describe('AgentMcpService — connections off for every agent', () => {
     ]);
   });
 
-  it('knows the account’s connections from the turns of any folder, until the CLI’s own listing says which are left', async () => {
+  it('knows the account’s MCP servers from the turns of any folder, until the CLI’s own listing says which are left', async () => {
     const { service, harvest, setNow, listMcpServers } = connectors();
     const names = (): string[] =>
       service

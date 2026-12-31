@@ -134,10 +134,10 @@ export function NewConfigProfileDialog({
         </Field>
         <div className="flex flex-col gap-1.5">
           <span className="flex items-center gap-1.5 text-sm font-medium">
-            Connections to bring along
-            <HelpHint subject="Connections to bring along">
+            MCP servers to bring along
+            <HelpHint subject="MCP servers to bring along">
               <p>
-                Connections are services {agentName} can use, set up in its own
+                MCP servers are services {agentName} can use, set up in its own
                 settings. A new account starts without any of them.
               </p>
               <p className="text-muted-foreground">
@@ -156,18 +156,18 @@ export function NewConfigProfileDialog({
             <span
               data-slot="mcp-servers-shared"
               className="text-sm text-muted-foreground">
-              All {agentName} accounts share their connections, so the new one
+              All {agentName} accounts share their MCP servers, so the new one
               has them already.
             </span>
           ) : choices.length === 0 ? (
             <span
               data-slot="no-mcp-servers"
               className="text-sm text-muted-foreground">
-              Your other {agentName} accounts have no connections.
+              Your other {agentName} accounts have no MCP servers.
             </span>
           ) : (
             <OptionList
-              label="Connections"
+              label="MCP servers"
               arity="many"
               options={choices.map((choice) => choice.name)}
               details={choices.map((choice) =>
@@ -228,7 +228,7 @@ function CreateButton({
       type="submit"
       busy={creating}
       disabled={!creating && empty}
-      title={`Copies the ticked connections, then opens the ${agentName} sign-in in your browser.`}>
+      title={`Copies the ticked MCP servers, then opens the ${agentName} sign-in in your browser.`}>
       <LogIn aria-hidden="true" className="size-3.5" />
       Create and sign in
     </Button>

@@ -346,7 +346,7 @@ function toolDataLines(tool: CardRecommendationItem['tool']): string[] {
     `## Data (from the counters as of ${figures.asOf})`,
     head,
     ...line('Calls', figures.calls),
-    ...line('Of them by helpers', figures.subagent),
+    ...line('Of them by sub-agents', figures.subagent),
     ...line('Errors', figures.errors),
     ...line('Refused', figures.refused),
     ...line('Average time, ms', figures.avgMs),

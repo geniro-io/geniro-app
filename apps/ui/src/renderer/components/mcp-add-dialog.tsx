@@ -51,7 +51,7 @@ export interface McpChangeAccount {
 export type McpChangeMode = 'add' | 'json';
 
 const MODES: readonly { id: McpChangeMode; label: string }[] = [
-  { id: 'add', label: 'Add a connection' },
+  { id: 'add', label: 'Add an MCP server' },
   { id: 'json', label: 'Edit JSON' },
 ];
 
@@ -141,7 +141,7 @@ export function McpAddDialog({
           </Field>
         ) : null}
         <SegmentedControl
-          ariaLabel="How to change the connections"
+          ariaLabel="How to change the MCP servers"
           size="sm"
           options={MODES}
           value={mode}
@@ -398,7 +398,7 @@ function JsonEditor({
     return (
       <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
         <Spinner className="text-current" />
-        Reading this account’s connections…
+        Reading this account’s MCP servers…
       </p>
     );
   }
@@ -433,13 +433,13 @@ function JsonEditor({
   return (
     <div className="flex flex-col gap-2">
       <Field
-        label="Connections"
+        label="MCP servers"
         htmlFor={`${id}-json`}
         hint={
           doc.path ? (
             <>
               Saved to <span className="font-mono break-all">{doc.path}</span> —
-              this account’s own connections, not a folder’s.
+              this account’s own MCP servers, not a folder’s.
             </>
           ) : undefined
         }>

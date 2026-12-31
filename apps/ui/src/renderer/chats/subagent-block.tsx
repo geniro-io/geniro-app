@@ -332,7 +332,7 @@ function SubagentStepsMissing({
   // the delegates whose thread is empty for that reason.
   const line =
     block.stepsUnavailableReason ??
-    (block.resultIsOwn ? null : 'This helper has not done anything yet.');
+    (block.resultIsOwn ? null : 'This sub-agent has not done anything yet.');
   if (line === null) {
     return null;
   }
@@ -388,7 +388,7 @@ function SubagentEnded({
       data-role="subagent-ended"
       className="m-0 flex items-center gap-1.5 text-[11px] text-muted-foreground">
       <BlockStatusIcon status={status} className="size-3" />
-      <span>Helper {blockStatusLabel(status)}</span>
+      <span>Sub-agent {blockStatusLabel(status)}</span>
     </p>
   );
 }
@@ -579,7 +579,7 @@ function DelegateStepsPager({
         layout="inline"
         data-slot="delegate-steps-failed"
         className="min-h-6"
-        what="this helper’s steps"
+        what="this sub-agent’s steps"
         onRetry={() => loader.retry(delegateId)}
       />
     );
@@ -724,7 +724,7 @@ export const SubagentWorkRow = memo(function SubagentWorkRow({
               size="icon"
               className="shrink-0 text-muted-foreground"
               aria-label={`Open ${title} in a panel`}
-              title="Open this helper's conversation"
+              title="Open this sub-agent's conversation"
               onClick={() => openDetail(block)}>
               <Maximize2 className="size-3 shrink-0" />
             </Button>
@@ -777,9 +777,9 @@ export function SubagentActivityBlock({
   ).length;
   return (
     <BlockShell
-      eyebrow="Helpers"
+      eyebrow="Sub-agents"
       eyebrowIcon={<Bot aria-hidden="true" />}
-      title="Helpers"
+      title="Sub-agents"
       meta={
         running > 0
           ? `${blocks.length} · ${running} running`

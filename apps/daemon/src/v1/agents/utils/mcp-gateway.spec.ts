@@ -166,7 +166,7 @@ describe('gatewayNotesRow', () => {
         { server: 'notion', copy: null, reason: 'key missing' },
       ])?.message,
     ).toBe(
-      'Not working this turn: linear (needs sign in), notion (key missing). The agent app’s own copy stays on for linear.',
+      'Not working this turn: linear (needs sign in), notion (key missing). The CLI’s own copy stays on for linear.',
     );
   });
 
@@ -180,7 +180,7 @@ describe('gatewayNotesRow', () => {
 
     const message = gatewayNotesRow(notes)?.message;
     expect(message).toBe(
-      'Not working this turn: a2-dead (connection refused), a2-hang (no answer in 30 s), a2-slow (slow to answer). The agent app’s own copy stays on for a2-dead.',
+      'Not working this turn: a2-dead (connection refused), a2-hang (no answer in 30 s), a2-slow (slow to answer). The CLI’s own copy stays on for a2-dead.',
     );
     expect(gatewayNotesRow(notes)?.mcpNotes).toBe(notes);
   });
@@ -214,7 +214,7 @@ describe('gatewayNotesRow', () => {
         },
       ])?.message,
     ).toBe(
-      'Not working this turn: codegraph in ManifestOS (command not found), datadog-mcp in ManifestOS (not signed in yet). The agent app’s own copy stays on for datadog-mcp in ManifestOS.',
+      'Not working this turn: codegraph in ManifestOS (command not found), datadog-mcp in ManifestOS (not signed in yet). The CLI’s own copy stays on for datadog-mcp in ManifestOS.',
     );
   });
 

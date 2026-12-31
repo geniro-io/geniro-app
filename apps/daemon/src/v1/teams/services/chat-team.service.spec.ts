@@ -345,7 +345,7 @@ describe('ChatTeamService.prepareStart', () => {
     expect(result).toEqual({
       ok: false,
       code: 'CLI_NOT_INSTALLED',
-      message: 'not installed on this Mac: codex — pick an installed agent app',
+      message: 'not installed on this Mac: codex — pick an installed CLI',
     });
   });
 

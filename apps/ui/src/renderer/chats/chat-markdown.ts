@@ -421,8 +421,8 @@ function ownerOf(item: ItemDto, who: Attribution): string {
     const name = who.delegates.get(delegate);
     parts.push(
       name === undefined
-        ? `helper ${subagentRef(delegate)}`
-        : `helper "${name}"`,
+        ? `sub-agent ${subagentRef(delegate)}`
+        : `sub-agent "${name}"`,
     );
   }
   return parts.join(' · ');

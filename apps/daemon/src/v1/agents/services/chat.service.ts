@@ -2556,7 +2556,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const delegates = this.backgroundWork.subagentsOut(runId);
     if (delegates > 0) {
       causes.push(
-        `${delegates} background helper${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
+        `${delegates} background sub-agent${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
       );
     }
     const otherCards = this.approvals
@@ -3845,7 +3845,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       throw new ConflictException(
         'RUN_BUSY',
-        'this chat is still working — switching account moves its conversation and restarts its agent, so wait until the reply and its helpers have finished',
+        'this chat is still working — switching account moves its conversation and restarts its agent, so wait until the reply and its sub-agents have finished',
       );
     }
     const node = await this.nodeStateDao.getByRunNode(
@@ -3943,7 +3943,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
     throw new BadRequestException(
       'MCP_ALLOW_LIST_UNSUPPORTED',
-      `${copy.name} may use only the MCP servers on its list, and ${agentKind} cannot be held to one: ${reason}. Take the list off the agent or run it on another agent app.`,
+      `${copy.name} may use only the MCP servers on its list, and ${agentKind} cannot be held to one: ${reason}. Take the list off the agent or run it on another CLI.`,
     );
   }
 

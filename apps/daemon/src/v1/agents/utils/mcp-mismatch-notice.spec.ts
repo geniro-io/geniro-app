@@ -14,7 +14,7 @@ describe('mcpMismatchNotice', () => {
         cleared: ['claude.ai Figma'],
       }),
     ).toBe(
-      'claude.ai Figma showed as connected but was not loaded in this turn — the agent app still had it marked as needing sign-in. Geniro cleared that, so the next turn starts a fresh session with it.',
+      'claude.ai Figma showed as connected but was not loaded in this turn — the CLI still had it marked as needing sign-in. Geniro cleared that, so the next turn starts a fresh session with it.',
     );
   });
 
@@ -22,7 +22,7 @@ describe('mcpMismatchNotice', () => {
     // The session is retired either way; a "sign in again" would point at a
     // row that reads Connected and offers no such button.
     expect(mcpMismatchNotice({ missing: ['a', 'b'], cleared: [] })).toBe(
-      'a, b showed as connected but were not loaded in this turn — the agent app reported them as needing sign-in. The next turn starts a fresh session that connects again; if they are still missing then, re-check them in Connections.',
+      'a, b showed as connected but were not loaded in this turn — the CLI reported them as needing sign-in. The next turn starts a fresh session that connects again; if they are still missing then, re-check them in MCP servers.',
     );
   });
 
@@ -34,7 +34,7 @@ describe('mcpMismatchNotice', () => {
         connectors: ['claude.ai Slack'],
       }),
     ).toBe(
-      "claude.ai Slack showed as connected but was not loaded in this turn — the agent app started without your account's connectors. The next turn starts a fresh session that loads them.",
+      "claude.ai Slack showed as connected but was not loaded in this turn — the CLI started without your account's connectors. The next turn starts a fresh session that loads them.",
     );
   });
 
@@ -45,10 +45,10 @@ describe('mcpMismatchNotice', () => {
       connectors: ['claude.ai Slack'],
     });
     expect(text).toContain(
-      'figma showed as connected but was not loaded in this turn — the agent app reported it as needing sign-in.',
+      'figma showed as connected but was not loaded in this turn — the CLI reported it as needing sign-in.',
     );
     expect(text).toContain(
-      "claude.ai Slack showed as connected but was not loaded in this turn — the agent app started without your account's connectors.",
+      "claude.ai Slack showed as connected but was not loaded in this turn — the CLI started without your account's connectors.",
     );
   });
 });

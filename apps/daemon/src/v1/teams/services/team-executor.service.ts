@@ -8841,7 +8841,7 @@ export class TeamExecutorService
         const unit = `delegate:${event.id}`;
         if (event.backgroundOpen === true) {
           this.callBroker.noteCalleeToolStarted(runId, callId, unit, {
-            label: 'a background helper',
+            label: 'a background sub-agent',
             delegate: true,
           });
         } else if (
@@ -14366,7 +14366,7 @@ export class TeamExecutorService
       ) {
         throw new ConflictException(
           'CALL_MESSAGE_REFUSED',
-          `${callee.name ?? callee.id} can't take a message while it works — its agent app accepts none mid-turn, or the turn is ending`,
+          `${callee.name ?? callee.id} can't take a message while it works — its CLI accepts none mid-turn, or the turn is ending`,
         );
       }
       this.userQuestions?.forgetAnswers(

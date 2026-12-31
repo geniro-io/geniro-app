@@ -10,13 +10,13 @@ import type { TeamsClient } from './cli-profile-dirs';
 const NAMES_SHOWN = 3;
 
 function connections(count: number): string {
-  return count === 1 ? '1 connection' : `${count} connections`;
+  return count === 1 ? '1 MCP server' : `${count} MCP servers`;
 }
 
 function stillOnInApp(count: number): string {
   return count === 1
-    ? '1 more is here already, its own copy still on in an app'
-    : `${count} more are here already, their own copies still on in an app`;
+    ? '1 more is here already, its own copy still on in a CLI'
+    : `${count} more are here already, their own copies still on in a CLI`;
 }
 
 /**
@@ -55,9 +55,9 @@ export function McpCliBanner({
   const title =
     counts.ready > 0
       ? projectId === undefined
-        ? `${connections(counts.ready)} can be brought in from your agent apps`
+        ? `${connections(counts.ready)} can be brought in from your CLIs`
         : `${connections(counts.ready)} this project’s agents use can be brought in`
-      : `Your agent apps still run their own copy of ${connections(counts.inGeniro)}`;
+      : `Your CLIs still run their own copy of ${connections(counts.inGeniro)}`;
   const listed = counts.ready > 0 ? counts.readyNames : counts.inGeniroNames;
   const more = [
     counts.ready > 0 && counts.inGeniro > 0
@@ -91,7 +91,7 @@ export function McpCliBanner({
           type="button"
           variant="secondary"
           size="sm"
-          title="Choose which connections to bring in"
+          title="Choose which MCP servers to bring in"
           onClick={onOpenMigration}>
           Bring in…
         </Button>

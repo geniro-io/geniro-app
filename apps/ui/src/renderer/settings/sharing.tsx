@@ -1159,13 +1159,13 @@ function DestinationForm({
         {field(
           'name',
           'Name',
-          'Company pages',
+          'Company artifacts',
           'Only for you: how this place is listed here and in the Share to picker.',
         )}
         {field(
           'linkBase',
           'Link address',
-          'https://pages.example.com',
+          'https://artifacts.example.com',
           'The web address the uploaded pages are opened from. A shared link is this address, then the folder below (if any), then a random name for the page, then the key after #.',
           'Use a domain of your own. A shared one (storage.googleapis.com, s3.amazonaws.com) lets any other page on it read the key from a link.',
         )}

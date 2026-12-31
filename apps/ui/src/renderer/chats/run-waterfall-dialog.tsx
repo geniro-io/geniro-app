@@ -145,12 +145,12 @@ const FIGURE_HELP: Record<string, { what: string; example: string }> = {
       'Started at 9:00, last message at 17:00 → 8h, even if the agents only worked forty minutes of it.',
   },
   'Working time': {
-    what: 'How long the agents say they were actually working, added up over every reply. Time spent waiting for your answer is not in it, and an agent app that reports no timing adds nothing.',
+    what: 'How long the agents say they were actually working, added up over every reply. Time spent waiting for your answer is not in it, and a CLI that reports no timing adds nothing.',
     example:
       '27h 33m of work inside 41h of total time means about 13h went somewhere that was not an agent, mostly waiting for you.',
   },
   Cost: {
-    what: 'What the agent apps reported this chat cost. A reply that reported no price is left out rather than counted as free: Cursor names no price, so its work is billed through the account instead.',
+    what: 'What the CLIs reported this chat cost. A reply that reported no price is left out rather than counted as free: Cursor names no price, so its work is billed through the account instead.',
     example:
       '“28 of 30 replies priced” under the figure means two replies did the work and never said what it cost.',
   },
@@ -169,7 +169,7 @@ const FIGURE_HELP: Record<string, { what: string; example: string }> = {
       'You send one message, the agent reads twelve files, edits three and answers → 1 reply, 15 tools.',
   },
   Tools: {
-    what: 'How many tool calls the agents themselves made: reads, edits, commands, connections. What their helpers called is counted apart, under the figure.',
+    what: 'How many tool calls the agents themselves made: reads, edits, commands, MCP calls. What their sub-agents called is counted apart, under the figure.',
     example:
       'An agent that searches a project, opens nine files and runs the tests has already used a dozen of these inside one reply.',
   },
@@ -810,7 +810,7 @@ function OtherFigures({
           [
             delegateTools === 0
               ? null
-              : `+ ${formatCount(delegateTools)} by helpers`,
+              : `+ ${formatCount(delegateTools)} by sub-agents`,
             data.calls.length === 0
               ? null
               : `${data.calls.length} agent ${data.calls.length === 1 ? 'call' : 'calls'}${failed === 0 ? '' : `, ${failed} failed`}`,
@@ -1051,7 +1051,7 @@ function Breakdown({
       {tab === 'tool' || !zoomed ? null : (
         <p className="text-[11px] max-sm:text-[13px] text-muted-foreground">
           A reply's money is counted where the reply ended, which is when its
-          agent app priced it.
+          CLI priced it.
         </p>
       )}
     </div>
@@ -1312,7 +1312,7 @@ function ToolTable({
                 {split ? 'Own' : 'Used'}
               </th>
               {split ? (
-                <th className="h-8 px-3 text-right font-medium">Helpers</th>
+                <th className="h-8 px-3 text-right font-medium">Sub-agents</th>
               ) : null}
               <th className="h-8 px-3 text-right font-medium">Of total</th>
             </tr>

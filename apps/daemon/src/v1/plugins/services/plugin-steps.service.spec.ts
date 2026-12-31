@@ -361,7 +361,7 @@ describe('PluginStepsService', () => {
 
     expect(looked.map(({ own }) => own)).toEqual([[]]);
     expect(snapshot!.problem).toBe(
-      'Slack is off for every agent in Connections',
+      'Slack is off for every agent in MCP servers',
     );
     expect(
       snapshot!.steps['check/work']!.map(({ server, state }) => [

@@ -58,7 +58,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     title: 'Chats',
     oneLiner: 'Give one agent a task and watch it work.',
     description:
-      'Pick the agent app, the model and the folder. Watch it think and tick off its task list, then read the diff and comment on any line. With a model chosen for suggested replies, your likely next message waits in grey in the field.',
+      'Pick the CLI, the model and the folder. Watch it think and tick off its task list, then read the diff and comment on any line. With a model chosen for suggested replies, your likely next message waits in grey in the field.',
     example:
       '“Add a dark mode toggle” — the agent finds the page, edits it, runs the tests and shows the diff.',
     where: [{ view: 'chats' }],
@@ -67,13 +67,13 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
   {
     id: 'agents',
     icon: Bot,
-    title: 'Agent apps',
+    title: 'CLIs',
     oneLiner: '{agents}, each on your own account.',
     description:
-      'Install an agent app and sign in without a terminal. Keep a work and a personal account side by side, and let an agent move to the next one when the first reaches its limit.',
+      'Install a CLI and sign in without a terminal. Keep a work and a personal account side by side, and let an agent move to the next one when the first reaches its limit.',
     example:
       'Your work account runs out at 3 pm — the personal one picks up the same task.',
-    where: [{ view: 'settings', within: 'Agent apps' }],
+    where: [{ view: 'settings', within: 'CLIs' }],
     animated: true,
   },
   {
@@ -117,7 +117,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     icon: navItem('tasks').icon,
     title: 'Task board',
     oneLiner: 'A queue of tasks your agents work through.',
-    description: `${PROJECT_MEANING} A task runs a chat or a team, by default on a branch and in a separate copy of its own. Autopilot takes the next one; a merged pull request closes it. Scheduled, under Tasks, starts work at the time you set.`,
+    description: `${PROJECT_MEANING} A task runs a chat or a team, by default on a branch and in a worktree of its own. Autopilot takes the next one; a merged pull request closes it. Scheduled, under Tasks, starts work at the time you set.`,
     example: 'Twelve bugs, Autopilot on, and you go make coffee.',
     where: [{ view: 'tasks' }, { view: 'tasks', within: 'Scheduled' }],
     animated: true,
@@ -155,13 +155,13 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     id: 'more',
     icon: Plus,
     title: 'And more',
-    oneLiner: 'Browser, pages, connections, usage and your phone.',
+    oneLiner: 'Browser, pages, MCP servers, usage and your phone.',
     description:
-      'Open web pages beside a chat; agents publish live pages and rich cards; Connections lets agents work in your other tools; Usage shows spend and tokens; pair your phone to follow chats from the couch.',
+      'Open web pages beside a chat; agents publish live pages and rich cards; MCP servers let agents work in your other tools; Usage shows spend and tokens; pair your phone to follow chats from the couch.',
     example:
       'A report your agent made opens next to the chat, and you check it from your phone.',
     where: [
-      { view: 'agents', within: 'Connections' },
+      { view: 'agents', within: 'MCP servers' },
       { view: 'settings', within: 'Usage and Phone access' },
     ],
     animated: false,

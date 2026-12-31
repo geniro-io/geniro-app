@@ -140,7 +140,7 @@ export async function buildArtifactFile(
     );
   }
   if (!response.ok) {
-    throw new Error(`the page could not be read (${response.status})`);
+    throw new Error(`artifact could not be read (${response.status})`);
   }
   const html = await response.text();
   // A parsed document runs nothing: a DOMParser document has scripting

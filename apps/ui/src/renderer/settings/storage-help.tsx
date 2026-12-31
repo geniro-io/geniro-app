@@ -127,4 +127,4 @@ export const CLEAR_CACHE_DESCRIPTION =
   'The web and script caches of the app window are emptied. Nothing you made is touched, and the graphics caches counted in the figure stay, so less can be freed than it shows. The caches refill as you use the app, so screens can open a little slower at first.';
 
 export const REMOVE_COPY_DESCRIPTION =
-  'The separate copy is deleted; its branch and every commit on it stay. Uncommitted changes on the card’s own branch are committed to it first. A copy with changes on another branch, with another git repository inside, or whose card is still open, is kept instead.';
+  'The worktree is deleted; its branch and every commit on it stay. Uncommitted changes on the card’s own branch are committed to it first. A worktree with changes on another branch, with another git repository inside, or whose card is still open, is kept instead.';

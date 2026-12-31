@@ -432,7 +432,7 @@ export function McpAddServerSheet({
     });
 
   const heading =
-    editing === null ? 'Add a connection' : `Edit ${editing.name}`;
+    editing === null ? 'Add an MCP server' : `Edit ${editing.name}`;
   const subline =
     editing !== null
       ? 'You review the change before agents get it'
@@ -690,7 +690,7 @@ export function McpAddServerSheet({
       )}
 
       {shownCopies.length === 0 || view === 'json' ? null : (
-        <Field label="Also in your agent apps">
+        <Field label="Also in your CLIs">
           {shownCopies.map((copy) => (
             <Checkbox
               key={copy.id}
@@ -743,7 +743,7 @@ export function McpAddServerSheet({
       width={420}
       title={heading}
       sub={subline}
-      phoneBar={{ title: heading, sub: 'Connections' }}
+      phoneBar={{ title: heading, sub: 'MCP servers' }}
       footer={actions}>
       {content}
     </SideSheet>

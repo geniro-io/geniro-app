@@ -84,7 +84,7 @@ const ITEM: Record<AppView, NavItem> = {
   },
   mcp: {
     view: 'mcp',
-    label: 'Connections',
+    label: 'MCP servers',
     icon: Plug,
   },
   settings: {

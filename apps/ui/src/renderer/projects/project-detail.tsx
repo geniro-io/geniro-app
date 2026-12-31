@@ -103,7 +103,7 @@ export interface SectionAsk {
 
 const SECTION_TITLE: Record<ProjectSection, string> = {
   instructions: 'Instructions',
-  tools: 'Connections',
+  tools: 'MCP servers',
   autopilot: 'Autopilot',
   'run-configurations': 'Saved setups',
 };
@@ -563,7 +563,7 @@ export function ProjectDetail({
             <ValueRow
               data-section-row="tools"
               icon={<Plug />}
-              label="Connections"
+              label="MCP servers"
               value={
                 mcpSummary === undefined ? undefined : (
                   <NamesValue
@@ -618,12 +618,12 @@ export function ProjectDetail({
           />
           <ValueRowControl
             icon={<Copy />}
-            label="Separate copy per task"
+            label="Worktree for each task"
             htmlFor="project-worktree"
             hint={
-              <HelpHint subject="Separate copy per task" reach="past">
+              <HelpHint subject="Worktree for each task" reach="past">
                 <p>
-                  On: each task’s agents work in a copy of the folder, on a
+                  On: each task’s agents work in a git worktree of the folder, on a
                   branch of its own. In a folder that is not a git repository
                   they work in the folder itself, and autopilot starts one task
                   at a time.
@@ -639,7 +639,7 @@ export function ProjectDetail({
             <Switch
               id="project-worktree"
               checked={project.createWorktree}
-              aria-label="Separate copy per task"
+              aria-label="Worktree for each task"
               onCheckedChange={(createWorktree) =>
                 void patchProject({ createWorktree })
               }

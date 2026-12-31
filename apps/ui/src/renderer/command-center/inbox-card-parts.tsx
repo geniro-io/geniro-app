@@ -315,7 +315,7 @@ export function InboxCardPages({
       data-slot="inbox-card-pages"
       className="flex min-w-0 flex-col gap-[6px]">
       <h4 className={SECTION_LABEL_CLASS}>
-        Pages from this chat · open full screen
+        Artifacts from this chat · open full screen
       </h4>
       <CompactPageList
         threadRunId={runId}

@@ -483,6 +483,35 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       },
     );
 
+    it.each([
+      ['a number', 42],
+      ['nothing', null],
+      ['a list', ['GEN-1']],
+    ])(
+      'is refused as here when it names %s for its card, and again after a restart',
+      async (_what, task) => {
+        const given = { ...SAID, task };
+        const here = await service.call(
+          { runId: 'worker', memberId: 'chat', conversationId: null },
+          'update_task',
+          given,
+        );
+        expect(here).toMatchObject({
+          isError: true,
+          text: expect.stringContaining('INVALID_ARGS'),
+        });
+
+        expect(await say(undefined, given)).toEqual(here);
+        restart();
+        expect(await say(true, given)).toEqual(here);
+
+        expect(await tasks.get(card)).toMatchObject({
+          status: 'in_progress',
+          report: null,
+        });
+      },
+    );
+
     it('is made once while the first is still being made', async () => {
       const move = vi.spyOn(tasks, 'moveStatus');
       const [first, second] = await Promise.all([say(), say(true)]);

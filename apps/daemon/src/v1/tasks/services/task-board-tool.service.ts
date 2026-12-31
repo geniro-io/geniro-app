@@ -263,8 +263,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
 
   private async cardOf(runId: string, named: unknown): Promise<Task | null> {
     const em = this.em.fork();
-    if (typeof named !== 'string') {
+    if (named === undefined) {
       return this.heldCard(runId, em);
+    }
+    if (typeof named !== 'string') {
+      return null;
     }
     try {
       return await this.findTask(named.trim(), em);

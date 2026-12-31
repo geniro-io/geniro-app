@@ -1100,7 +1100,7 @@ describe('ArtifactFrame — a folder button on the page', () => {
     focusFrame();
     await post({ type: 'open-path', path: '/Users/me/Click here to update' });
     expect(container.textContent).toContain(
-      'The page’s folder could not be shown: nothing is at that path'.replace(
+      'The artifact’s folder could not be shown: nothing is at that path'.replace(
         '’',
         "'",
       ),
@@ -1120,7 +1120,7 @@ describe('ArtifactFrame — a folder button on the page', () => {
     focusFrame();
     await post({ type: 'open-path', path: '/Users/me/reports' });
     expect(container.textContent).toContain(
-      "The page's folder could not be shown: That can only be done on your Mac.",
+      "The artifact's folder could not be shown: That can only be done on your Mac.",
     );
     expect(container.textContent).not.toContain('showInFinder');
     expect(container.textContent).not.toContain('no remote answer');
@@ -1304,7 +1304,7 @@ describe('ArtifactFrame — the page answers', () => {
     await settle(ANSWERS_RETRY_MS);
     await settle(ANSWERS_RETRY_MS);
     expect(container.textContent).toContain(
-      'Your picks on this page are not saved yet',
+      'Your picks on this artifact are not saved yet',
     );
   });
 

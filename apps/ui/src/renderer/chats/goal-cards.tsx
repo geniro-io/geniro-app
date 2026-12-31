@@ -355,7 +355,7 @@ function whyLines(
 const DECIDED_SIDE: Record<GoalCheckKind, string> = {
   [GoalCheckKind.Command]: '',
   [GoalCheckKind.Picture]: 'You confirm it by a picture.',
-  [GoalCheckKind.Page]: 'You confirm it by a page.',
+  [GoalCheckKind.Page]: 'You confirm it by an artifact.',
   [GoalCheckKind.Person]: 'You confirm it yourself.',
 };
 

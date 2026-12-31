@@ -463,7 +463,7 @@ describe('Settings: GitHub and GitLab', () => {
     });
     const { api, world } = fakeCodeApi(missing);
     await open(api);
-    expect(text()).toContain('Needs GitHub’s own app, gh');
+    expect(text()).toContain('Needs GitHub CLI (gh)');
     world.accounts = codeAccounts({
       github: { tool: { ...READY, state: 'missing', installing: true } },
     });

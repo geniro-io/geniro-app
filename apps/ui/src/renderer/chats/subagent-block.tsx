@@ -145,7 +145,7 @@ const CARD_NOUN = {
   'thread-start': 'a new chat',
   'thread-answer': 'an answer',
   script: 'a script',
-  artifact: 'a page',
+  artifact: 'an artifact',
   action: 'a button',
   workflow: 'a workflow',
   'team-notes': 'team notes',

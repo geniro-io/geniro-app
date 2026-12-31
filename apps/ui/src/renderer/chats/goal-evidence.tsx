@@ -29,7 +29,7 @@ type DecidedKind = Exclude<GoalCheckKind, 'command'>;
 
 const KIND_META: Record<DecidedKind, { icon: LucideIcon; words: string }> = {
   [GoalCheckKind.Picture]: { icon: Image, words: 'A picture you confirm' },
-  [GoalCheckKind.Page]: { icon: FileText, words: 'A page you confirm' },
+  [GoalCheckKind.Page]: { icon: FileText, words: 'An artifact you confirm' },
   [GoalCheckKind.Person]: { icon: UserRoundCheck, words: 'Your decision' },
 };
 
@@ -54,7 +54,7 @@ async function drawnPicture(url: string): Promise<string> {
 }
 
 const PAGE_GONE =
-  'This page is no longer available, so there is nothing here to confirm the goal by.';
+  'This artifact is no longer available, so there is nothing here to confirm the goal by.';
 
 /** What was put before the user, and whether it can be seen now: only what is seen may be confirmed. */
 function useShown(

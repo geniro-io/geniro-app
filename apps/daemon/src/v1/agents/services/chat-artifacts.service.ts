@@ -88,13 +88,13 @@ export class ChatArtifactsService {
     if (kept === 'too-large') {
       throw new BadRequestException(
         'ARTIFACT_ANSWERS_TOO_LARGE',
-        `a page's answers may hold ${MAX_ARTIFACT_ANSWERS_BYTES} characters of JSON`,
+        `an artifact's answers may hold ${MAX_ARTIFACT_ANSWERS_BYTES} characters of JSON`,
       );
     }
     if (kept === 'unreadable') {
       throw new InternalException(
         'ARTIFACT_ANSWERS_UNREADABLE',
-        "this page's kept answers could not be read, so none were changed",
+        "this artifact's kept answers could not be read, so none were changed",
       );
     }
     return kept ?? noSuchPage();
@@ -130,6 +130,6 @@ export class ChatArtifactsService {
 function noSuchPage(): never {
   throw new NotFoundException(
     'ARTIFACT_NOT_FOUND',
-    'this chat has no such page',
+    'this chat has no such artifact',
   );
 }

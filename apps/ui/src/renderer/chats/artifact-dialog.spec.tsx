@@ -281,7 +281,7 @@ describe('ArtifactDialog — the footer', () => {
   it('counts the answers the page holds, and says the update time is not recorded', async () => {
     await mountWith(storeHolding({ choice: 'second', note: 'keep it' }));
 
-    expect(footer()).toContain('2 answers saved on the page');
+    expect(footer()).toContain('2 answers saved on the artifact');
     expect(footer()).toContain('Updated time is not recorded');
   });
 

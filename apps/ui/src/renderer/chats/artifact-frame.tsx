@@ -259,7 +259,7 @@ export function ArtifactFrame({
       text:
         finder.failure === null
           ? null
-          : `The page's folder could not be shown: ${finder.failure}`,
+          : `The artifact's folder could not be shown: ${finder.failure}`,
       clear: finder.clearFailure,
     },
     { id: 'save', text: saveFailure, clear: () => setSaveFailure(null) },
@@ -321,7 +321,7 @@ export function ArtifactFrame({
             'absolute inset-0 rounded-lg border border-border bg-card',
             className,
           )}
-          what="the page"
+          what="the artifact"
           onRetry={retry}
         />
       )}

@@ -66,7 +66,7 @@ const ABOUT = {
     'Every chat and its messages, archived ones included, live in this one file.',
   searchIndex:
     'What search by meaning knows about your memory, knowledge and chats.',
-  chatFiles: 'Pictures, pages and uploads that chats hold.',
+  chatFiles: 'Pictures, artifacts and uploads that chats hold.',
   agentSessions:
     'Conversation stores your chats resume from. An archived chat’s go when it is deleted.',
   taskFiles: 'Pictures attached to board cards.',

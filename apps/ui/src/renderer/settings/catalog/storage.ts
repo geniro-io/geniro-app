@@ -34,7 +34,7 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
   },
   unusedChatFiles: {
     label: 'Unused chat files',
-    words: 'orphaned chat folders pictures pages uploads delete',
+    words: 'orphaned chat folders pictures artifacts pages uploads delete',
     desktopOnly: true,
   },
   unusedTaskFiles: {
@@ -74,7 +74,7 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
   chatFiles: {
     label: 'Files from chats',
     description: 'Deleted with their chat.',
-    words: 'chat files pictures pages uploads',
+    words: 'chat files pictures artifacts pages uploads',
     desktopOnly: true,
   },
   taskFiles: {

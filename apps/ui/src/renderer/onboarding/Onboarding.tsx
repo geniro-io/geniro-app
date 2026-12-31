@@ -484,8 +484,8 @@ export function Onboarding({
           : clis === null
             ? 'Looking for CLIs on this Mac…'
             : clis.some((cli) => cli.found)
-              ? 'Sign in to one app to go on, or press Later.'
-              : 'Install one app to go on, or press Later.';
+              ? 'Sign in to one CLI to go on, or press Later.'
+              : 'Install one CLI to go on, or press Later.';
 
   return (
     <AgentIdentityContext.Provider value={identities}>

@@ -88,7 +88,7 @@ export function cleanConfirm(option: StorageCleanOption): CleanConfirm {
     case StorageCleanTarget.OrphanChatFiles:
       return deleting(
         `Delete ${counted(option.count, 'unused chat folder', 'unused chat folders')}${sized(option)}?`,
-        'Folders of pictures and pages whose chat no longer exists. Only ones that have not changed for a while go; every chat you can open keeps its files.',
+        'Folders of pictures and artifacts whose chat no longer exists. Only ones that have not changed for a while go; every chat you can open keeps its files.',
       );
     case StorageCleanTarget.OrphanTaskFiles:
       return deleting(

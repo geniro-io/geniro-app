@@ -763,7 +763,7 @@ describe('RunTaskDialog where the code host has no login', () => {
       GITHUB,
       codeAccounts({ github: { tool: { ...READY, state: 'missing' } } }),
     );
-    expect(document.body.textContent).toContain('Needs GitHub’s own app, gh');
+    expect(document.body.textContent).toContain('Needs GitHub CLI (gh)');
     expect(button('Install and sign in')).toBeDefined();
   });
 

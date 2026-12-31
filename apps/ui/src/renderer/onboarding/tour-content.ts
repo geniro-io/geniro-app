@@ -155,9 +155,9 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     id: 'more',
     icon: Plus,
     title: 'And more',
-    oneLiner: 'Browser, pages, MCP servers, usage and your phone.',
+    oneLiner: 'Browser, artifacts, MCP servers, usage and your phone.',
     description:
-      'Open web pages beside a chat; agents publish live pages and rich cards; MCP servers let agents work in your other tools; Usage shows spend and tokens; pair your phone to follow chats from the couch.',
+      'Open web pages beside a chat; agents publish live artifacts and rich cards; MCP servers let agents work in your other tools; Usage shows spend and tokens; pair your phone to follow chats from the couch.',
     example:
       'A report your agent made opens next to the chat, and you check it from your phone.',
     where: [

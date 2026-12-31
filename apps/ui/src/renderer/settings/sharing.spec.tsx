@@ -784,7 +784,7 @@ describe('Sharing — explanations and long lists', () => {
     const toggle = container.querySelector<HTMLButtonElement>(
       '[data-slot="show-all"]',
     )!;
-    expect(toggle.textContent).toContain('Show all 7 pages');
+    expect(toggle.textContent).toContain('Show all 7 artifacts');
     const shared = container.querySelector('[aria-label="Shared now"]');
     expect(shared?.querySelector('.tabular-nums')?.textContent).toBe('7');
     expect(button('Stop all').textContent).toBe('Stop all');

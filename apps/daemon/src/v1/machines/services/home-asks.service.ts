@@ -24,6 +24,7 @@ export const CHAT_UNKNOWN = 'CHAT_NOT_OF_THIS_MAC';
 
 export const MAC_AWAY =
   'The Mac this chat was started from is not connected now, and this is there. Go on without it, or try again later.';
+export const MAC_AWAY_CODE = 'MAC_AWAY';
 /** Its answer was lost: what was asked may be done. */
 export const MAC_LEFT_CODE = 'MAC_LEFT';
 const MAC_LEFT =
@@ -65,7 +66,7 @@ interface HomeLine {
 export class HomeAsks {
   private readonly doers = new Map<Kind, Doer<Kind>>();
   private readonly lines = new Map<string, HomeLine[]>();
-  private readonly arrivals = new Set<() => void>();
+  private readonly arrivals = new Set<(home: string) => void>();
 
   constructor(private readonly homes: RunHomes) {}
 
@@ -75,7 +76,11 @@ export class HomeAsks {
 
   /** Whether the chat was started from another Geniro. */
   isAway(runId: string): boolean {
-    return this.homes.of(runId) !== null;
+    return this.homeOf(runId) !== null;
+  }
+
+  homeOf(runId: string): string | null {
+    return this.homes.of(runId)?.geniroId ?? null;
   }
 
   /** The Geniro `home` can be asked through this connection from now on. */
@@ -90,8 +95,13 @@ export class HomeAsks {
       { id, send, left, leave },
     ]);
     for (const arrival of [...this.arrivals]) {
-      arrival();
+      arrival(home);
     }
+  }
+
+  onArrived(listener: (home: string) => void): () => void {
+    this.arrivals.add(listener);
+    return () => this.arrivals.delete(listener);
   }
 
   left(id: string): void {
@@ -117,7 +127,7 @@ export class HomeAsks {
       return (await this.perform(runId, ask)) as HomeAnswers[Of];
     }
     if ((await this.lineTo(home.geniroId)) === null) {
-      throw new ConflictException('MAC_AWAY', MAC_AWAY);
+      throw new ConflictException(MAC_AWAY_CODE, MAC_AWAY);
     }
     // Two Macs name one Geniro when the second was set up from a copy of the
     // first: only the one that knows the chat does what is asked.

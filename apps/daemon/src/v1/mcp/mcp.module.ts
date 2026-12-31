@@ -54,6 +54,7 @@ import { LessonCheckService } from '../lessons/services/lesson-check.service';
 import { LessonFilingService } from '../lessons/services/lesson-filing.service';
 import { MachinesModule } from '../machines/machines.module';
 import { HomeAsks } from '../machines/services/home-asks.service';
+import { KeptReports } from '../machines/services/kept-reports.service';
 import { McpRegistryModule } from '../mcp-registry/mcp-registry.module';
 import { McpAgentToolsService } from '../mcp-registry/services/mcp-agent-tools.service';
 import { MemoryModule } from '../memory/memory.module';
@@ -197,7 +198,8 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         taskLinks: TaskLinkBroker,
         artifactPreviews: ArtifactPreviewService,
         epics: EpicToolsBroker,
-        home: HomeAsks,
+        homeAsks: HomeAsks,
+        reports: KeptReports,
         outsideReplies: OutsideReplyBroker,
       ) =>
         createMcpTools({
@@ -268,7 +270,11 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           taskLinks,
           artifactPreviews,
           epics,
-          home,
+          home: {
+            isAway: (runId) => homeAsks.isAway(runId),
+            ask: (runId, ask) => homeAsks.ask(runId, ask),
+            report: (runId, ask) => reports.send(runId, ask),
+          },
           outsideReplies,
         }),
       inject: [
@@ -341,6 +347,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         ArtifactPreviewService,
         EpicToolsBroker,
         HomeAsks,
+        KeptReports,
         OutsideReplyBroker,
       ],
     },

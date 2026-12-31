@@ -224,6 +224,33 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     name: string,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer> {
+    if (caller.late === true && name === 'update_task') {
+      return this.lateReport(caller, args);
+    }
+    return this.answered(caller, name, args);
+  }
+
+  /** What was done with the card since stands: a move counts only from the column its work left it in, and the rest is written without one. */
+  private async lateReport(
+    caller: BoardCaller,
+    args: Record<string, unknown>,
+  ): Promise<TaskBoardToolAnswer> {
+    const held = await this.heldCard(caller.runId, this.em.fork());
+    const { status: _status, fromStatus: _from, ...rest } = args;
+    if (held?.status === 'in_progress') {
+      const moved = await this.answered(caller, 'update_task', args);
+      if (!moved.isError) {
+        return moved;
+      }
+    }
+    return this.answered(caller, 'update_task', rest);
+  }
+
+  private async answered(
+    caller: BoardCaller,
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<TaskBoardToolAnswer> {
     try {
       return {
         text: await this.answer(caller.runId, name, args, caller),
@@ -276,7 +303,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       case 'create_task':
         return this.createTask(runId, args);
       case 'update_task':
-        return this.updateTask(runId, args);
+        return this.updateTask(caller, args);
       case 'delete_task':
         return this.deleteTask(runId, args);
     }
@@ -643,13 +670,19 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async updateTask(
-    runId: string,
+    { runId, late }: BoardCaller,
     args: Record<string, unknown>,
   ): Promise<string> {
     const em = this.em.fork();
     const { task, own } = await this.target(runId, args.task, em);
     const project = await this.requireProjectOf(task, em);
     const label = keyOf(task, project) ?? `card ${task.id}`;
+    if (late === true && !own) {
+      throw new BoardAnswer(
+        `Refused: ${label} is not the card this conversation works. Nothing was changed.`,
+        true,
+      );
+    }
 
     const fields = Object.fromEntries(
       UPDATE_FIELDS.filter((field) => args[field] !== undefined).map(

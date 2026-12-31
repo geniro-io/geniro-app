@@ -12,6 +12,7 @@ import {
   HOST_SEARCH_CHATS_TOOL,
 } from '../../agents/chat.types';
 import type { HomeAsks } from '../../machines/services/home-asks.service';
+import type { KeptReports } from '../../machines/services/kept-reports.service';
 import type { McpTool, McpToolResult } from '../mcp.types';
 
 /**
@@ -32,7 +33,10 @@ export const HOME_TOOLS: ReadonlySet<string> = new Set([
   HOST_LIST_SCHEDULES_TOOL,
 ]);
 
-export type AsksHome = Pick<HomeAsks, 'isAway' | 'ask'>;
+export type AsksHome = Pick<HomeAsks, 'isAway' | 'ask'> & {
+  /** What an agent says of its card, kept while that Geniro is away. */
+  report: KeptReports['send'];
+};
 
 /** Has a call of such a tool answered where the chat was started. */
 export function askedAtHome(tool: McpTool, home: AsksHome): McpTool {
@@ -50,13 +54,16 @@ export function askedAtHome(tool: McpTool, home: AsksHome): McpTool {
         return tool.call(name, args, context);
       }
       try {
-        return await home.ask(runId, {
-          kind: 'tool',
+        const ask = {
+          kind: 'tool' as const,
           name,
           args,
           memberId,
           conversationId,
-        });
+        };
+        return await (name === 'update_task'
+          ? home.report(runId, ask)
+          : home.ask(runId, ask));
       } catch (error) {
         const refused = error instanceof BaseException;
         return {

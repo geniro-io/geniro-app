@@ -247,6 +247,7 @@ beforeAllDaemon(async () => {
     'attached',
     'scratch',
     'reported',
+    'kept',
     'other',
     'program',
     'deleted',
@@ -1989,6 +1990,61 @@ describe('a chat of this Mac on the user’s server', () => {
         JSON.stringify((await ask(mac, 'GET', '/v1/tasks')).body),
       ).not.toContain('Sell it');
     });
+
+    it('has what it says of its card kept while this Mac is away, and written once it is back', async () => {
+      const grace = await agentNamed('Keeper', { location: LOCATION });
+      const projectId = await projectAt('kept');
+      const [moved, waiting] = await Promise.all(
+        ['Moved by hand', 'Left to its agent'].map(async (title) => {
+          const card = await ask(mac, 'POST', '/v1/tasks', {
+            projectId,
+            title,
+            agentId: grace,
+            status: 'todo',
+          });
+          const id = String(card.body.id);
+          const run = await ask(mac, 'POST', `/v1/tasks/${id}/runs`, {
+            from: 'todo',
+          });
+          expect(run.status, JSON.stringify(run.body)).toBe(201);
+          const runId = String(run.body.runId);
+          await settled(runId);
+          return { id, runId };
+        }),
+      );
+      gateway.cut();
+      await push('no-answer');
+      for (const { runId } of [moved!, waiting!]) {
+        const said = await call(
+          runId,
+          'update_task',
+          { status: 'in_review', report: 'Weighed.' },
+          grace,
+        );
+        expect(said.isError, said.text).toBe(false);
+        expect(said.text).toContain('do not send it again');
+      }
+      const status = await ask(mac, 'PATCH', `/v1/tasks/${moved!.id}/status`, {
+        from: 'in_progress',
+        to: 'done',
+      });
+      expect(status.status, JSON.stringify(status.body)).toBe(200);
+      gateway.mend();
+      await push();
+      const card = async (id: string) =>
+        (await ask(mac, 'GET', `/v1/tasks/${id}`)).body;
+      await vi.waitFor(async () => {
+        expect(await card(waiting!.id)).toMatchObject({
+          status: 'in_review',
+          report: 'Weighed.',
+        });
+        expect(await card(moved!.id)).toMatchObject({
+          status: 'done',
+          report: 'Weighed.',
+        });
+        expect(rowsOf('server', 'kept_reports', moved!.runId)).toEqual([]);
+      });
+    }, 60_000);
 
     it('sees the threads and the chats of this Mac, and writes to one', async () => {
       const here = await ask(mac, 'POST', '/v1/chats', {

@@ -8,21 +8,38 @@ import type { McpTool, McpToolResult } from '../mcp.types';
 import { HOME_TOOLS } from '../tools/home-gate';
 import { MCP_TOOLS } from '../tools/mcp-tools';
 
+const SAID_KEPT = 200;
+
 /** Answers here the tools a chat of this Geniro calls on the machine it runs on. */
 @Injectable()
 export class HomeToolsService implements OnModuleInit {
+  /** By `once`: a call whose answer was lost is asked again under the same one. */
+  private readonly said = new Map<string, Promise<McpToolResult>>();
+
   constructor(
     @Inject(MCP_TOOLS) private readonly tools: readonly McpTool[],
     private readonly home: HomeAsks,
   ) {}
 
   onModuleInit(): void {
-    this.home.answers('tool', (runId, ask) => this.call(runId, ask));
+    this.home.answers('tool', (runId, ask) => this.once(runId, ask));
+  }
+
+  private once(runId: string, ask: HomeAskOf<'tool'>): Promise<McpToolResult> {
+    if (ask.once === undefined) {
+      return this.call(runId, ask);
+    }
+    const said = this.said.get(ask.once) ?? this.call(runId, ask);
+    this.said.set(ask.once, said);
+    if (this.said.size > SAID_KEPT) {
+      this.said.delete(this.said.keys().next().value!);
+    }
+    return said;
   }
 
   private call(
     runId: string,
-    { name, args, memberId, conversationId }: HomeAskOf<'tool'>,
+    { name, args, memberId, conversationId, late }: HomeAskOf<'tool'>,
   ): Promise<McpToolResult> {
     const tool = HOME_TOOLS.has(name)
       ? this.tools.find((candidate) => candidate.handles(name))
@@ -41,6 +58,7 @@ export class HomeToolsService implements OnModuleInit {
       requestId: 0,
       remote: false,
       offeredThere: true,
+      late,
       whileCancellable: (call) => call(new AbortController().signal),
     });
   }

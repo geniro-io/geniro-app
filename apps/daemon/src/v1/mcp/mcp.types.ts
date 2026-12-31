@@ -102,6 +102,8 @@ export interface McpCallContext extends McpListContext {
   remote: boolean;
   /** A chat this Geniro started asks from the machine it works on, which offered the tool there. */
   offeredThere?: true;
+  /** It was said while this Mac was away. */
+  late?: true;
   /**
    * Set only on a call a code-mode script made: the `id` of that call's own
    * `tool_call` row. Every row a tool writes for the call carries it

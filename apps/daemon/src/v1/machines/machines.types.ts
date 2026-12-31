@@ -112,6 +112,16 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
     args: z.record(z.string(), z.unknown()),
     memberId: z.string().min(1).max(200),
     conversationId: z.string().max(200).nullable(),
+    once: z
+      .uuid()
+      .optional()
+      .describe('Asked again under the same one, it is not done twice'),
+    late: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Said while this Mac was away: what was done here since stands',
+      ),
   }),
   z.object({
     kind: z.literal('threadMessage'),

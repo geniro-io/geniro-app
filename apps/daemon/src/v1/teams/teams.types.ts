@@ -3675,6 +3675,8 @@ export interface BoardCaller {
   runId: string;
   memberId: string;
   conversationId: string | null;
+  /** Said of its card while the board was out of reach. */
+  late?: true;
 }
 
 export interface TaskBoardHandler {

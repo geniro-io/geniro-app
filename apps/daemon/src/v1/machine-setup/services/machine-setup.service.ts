@@ -17,7 +17,6 @@ import {
   type SyncLine,
 } from '../../machine-sync/services/machine-sync.service';
 import {
-  LoginNotAllowedError,
   type LoginOffer,
   type MachineLogin,
   type SignInAsk,

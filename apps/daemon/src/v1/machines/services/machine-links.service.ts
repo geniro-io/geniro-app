@@ -30,8 +30,9 @@ export class MachineLinks {
   private readonly listeners = new Set<() => void>();
 
   set({ machines, gitIdentity, codeDoor }: MachineLinksConfig): void {
-    const named = this.git === null && gitIdentity != null;
+    const before = this.git;
     this.git = gitIdentity ?? null;
+    const named = before === null && this.git !== null;
     this.door = codeDoor ?? null;
     for (const { session } of machines) {
       if (session !== null) {

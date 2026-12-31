@@ -46,6 +46,7 @@ import { triggerMemberId, triggerMemberOf } from '../utils/team-roster';
 import { agentsThatRunAuto } from '../utils/unattended';
 import {
   AgentCallsService,
+  CHAT_STOPPED,
   freeMemberId,
   standingCardMode,
   type StartOrder,
@@ -140,13 +141,17 @@ export class AgentStartsService implements OnModuleInit {
     request: RunTeamStartRequest,
     origin?: RowOrigin,
   ): Promise<AgentStartOutcome> {
-    return this.turns.run(runId, () => this.startNow(runId, request, origin));
+    const isStopped = this.calls.watchStop(runId);
+    return this.turns.run(runId, () =>
+      this.startNow(runId, request, origin, isStopped),
+    );
   }
 
   private async startNow(
     runId: string,
     request: RunTeamStartRequest,
     origin: RowOrigin | undefined,
+    isStopped: () => boolean,
   ): Promise<AgentStartOutcome> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
@@ -194,6 +199,9 @@ export class AgentStartsService implements OnModuleInit {
     const members = await this.membersOf(run, team, lead, request.members);
     if ('status' in members) {
       return members;
+    }
+    if (isStopped()) {
+      return refused('STOPPED', CHAT_STOPPED);
     }
     const decision = agentStartDecision({
       ...facts,

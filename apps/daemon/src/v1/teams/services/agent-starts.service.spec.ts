@@ -61,6 +61,7 @@ describe('AgentStartsService', () => {
   let service: AgentStartsService;
   let shown: RunStartProposal[];
   let made: number;
+  let isStopped: boolean;
   let lead: TeamMember | null;
   let team: Team | null;
   let seq: number;
@@ -71,6 +72,7 @@ describe('AgentStartsService', () => {
     raisePause: vi.fn(),
     savedFor: vi.fn(),
     declineStands: vi.fn(),
+    watchStop: vi.fn(),
   };
   const proposals = {
     proposeRunTeam: vi.fn(),
@@ -109,6 +111,8 @@ describe('AgentStartsService', () => {
     }));
     calls.raisePause.mockResolvedValue(null);
     calls.declineStands.mockResolvedValue(true);
+    isStopped = false;
+    calls.watchStop.mockImplementation(() => () => isStopped);
     calls.acceptStarts.mockImplementation(
       async (runId: string, orders: StartOrder[], { patch }: StartGroup) => {
         await runDao.updateWithoutActivity(runId, { ...patch }, orm.em.fork());
@@ -243,6 +247,31 @@ describe('AgentStartsService', () => {
       expect.objectContaining({ words: ASKS }),
     );
   });
+
+  it.each([
+    ['at once', ASKS],
+    ['on a card', null],
+  ])(
+    'starts nobody and asks nothing when the chat was stopped while its Mac was asked for an agent to start %s',
+    async (_how, userWords) => {
+      await chat();
+      await says(ASKS);
+      calls.savedFor.mockImplementation(async () => {
+        isStopped = true;
+        return { agentId: 'grace', here: false, member: member('grace') };
+      });
+
+      expect(
+        await start({
+          userWords,
+          members: [{ uses: 'grace', task: 'Review', title: 'Review' }],
+        }),
+      ).toMatchObject({ status: 'refused', code: 'STOPPED' });
+
+      expect(calls.acceptStarts).not.toHaveBeenCalled();
+      expect(shown).toEqual([]);
+    },
+  );
 
   it('spends the user’s words: the same request starts no second group unasked', async () => {
     await chat();

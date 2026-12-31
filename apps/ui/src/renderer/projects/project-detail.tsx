@@ -626,7 +626,8 @@ export function ProjectDetail({
                   On: each task’s agents work in a copy of the folder, on a
                   branch of its own. In a folder that is not a git repository
                   they work in the folder itself, and autopilot starts one task
-                  at a time.
+                  at a time. On the same disk, Git LFS files take no extra space
+                  in a copy until they change.
                 </p>
                 <p>
                   Off: agents work straight in the project folder, on the branch

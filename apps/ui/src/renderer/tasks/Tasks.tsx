@@ -71,6 +71,7 @@ import { usePersistedFlag } from '../components/use-persisted-flag';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, type DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { keepOnDevice, keptOnDevice } from '../device-storage';
 import {
   type NamesAround,
   NamesAroundContext,
@@ -175,7 +176,7 @@ function startingProject(
   projects: readonly ProjectDto[],
   pickedId: string | null,
 ): ProjectDto | null {
-  const last = localStorage.getItem(NEW_TASK_PROJECT_KEY);
+  const last = keptOnDevice(NEW_TASK_PROJECT_KEY);
   return (
     projects.find((project) => project.id === pickedId) ??
     projects.find((project) => project.id === last) ??
@@ -1828,7 +1829,7 @@ export function Tasks({
                 staged,
                 () => setDraft(null),
               );
-              localStorage.setItem(NEW_TASK_PROJECT_KEY, draftProject.id);
+              keepOnDevice(NEW_TASK_PROJECT_KEY, draftProject.id);
               if (created.type === TaskType.Epic) {
                 openEpic(created.id);
                 if (plan) {
@@ -2129,10 +2130,10 @@ function useTypesNotice(
   const notice = useNotice();
   const open = useLatestCallback(onOpenTypes, []);
   useEffect(() => {
-    if (!ready || localStorage.getItem(TYPES_NOTICE_KEY) !== null) {
+    if (!ready || keptOnDevice(TYPES_NOTICE_KEY) !== null) {
       return;
     }
-    localStorage.setItem(TYPES_NOTICE_KEY, '1');
+    keepOnDevice(TYPES_NOTICE_KEY, '1');
     if (hasTasks) {
       notice.show({
         id: 'board-types',

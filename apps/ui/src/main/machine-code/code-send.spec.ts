@@ -27,6 +27,14 @@ const mocks = vi.hoisted(() => ({
   userData: '',
   /** What taking a bundle into a repository waits for, told the refs it goes under. */
   beforeTaking: (_place: string): Promise<unknown> => Promise.resolve(),
+  /** Makes the copy of a chat in place of git, told what it would be. */
+  makeCopy: null as
+    | ((
+        project: string,
+        path: string,
+        checkout: readonly string[],
+      ) => Promise<void>)
+    | null,
 }));
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
@@ -49,9 +57,21 @@ vi.mock('./code-store', async (importOriginal) => {
   };
 });
 
+vi.mock('../worktree-lfs', async (importOriginal) => {
+  const real = await importOriginal<typeof WorktreeLfsModule>();
+  return {
+    ...real,
+    addFullCopy: (...args: Parameters<typeof real.addFullCopy>) =>
+      mocks.makeCopy === null
+        ? real.addFullCopy(...args)
+        : mocks.makeCopy(args[0], args[1], args[2]),
+  };
+});
+
 import { accounts, NO_ACCOUNT } from '../__tests__/fake-code-accounts';
 import { guardProfileFolders, hideDataFolder } from '../key-files';
 import { placeChat } from '../machine-chats/chat-place';
+import type * as WorktreeLfsModule from '../worktree-lfs';
 import { UNFINISHED_COPY } from '../worktree-lfs';
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
 import { takeChatCode } from './chat-code';
@@ -73,6 +93,7 @@ beforeEach(async () => {
   vi.stubEnv('HOME', two.home);
 });
 afterEach(() => {
+  mocks.makeCopy = null;
   vi.unstubAllEnvs();
   two.close();
 });
@@ -128,36 +149,144 @@ describe(
       expect(git(two.mac, 'count-objects', '-v')).toBe(objects);
     });
 
-    it('is all there though its folder was cut short in the making before', async () => {
+    describe('is all there though the app was stopped before', () => {
+      const branch = `geniro/chat-${RUN}`;
+      const path = () => join(two.data, 'worktrees', `chat-${RUN}`);
+      const records = () => read(two.data, 'worktrees.json');
+
+      /** Never comes back from making the copy, which it leaves as `leave` does. */
+      const stopWhileMaking = async (
+        leave: (project: string, path: string) => void,
+      ): Promise<void> => {
+        await new Promise<void>((stopped) => {
+          mocks.makeCopy = (project, to, [, , , , head]) => {
+            git(
+              project,
+              'worktree',
+              'add',
+              '-q',
+              '--lock',
+              '--reason',
+              UNFINISHED_COPY,
+              '-b',
+              branch,
+              to,
+              head!,
+            );
+            leave(project, to);
+            stopped();
+            return Promise.withResolvers<void>().promise;
+          };
+          void two.send();
+        });
+        mocks.makeCopy = null;
+      };
+
+      /** What the app does as it opens again, with nothing of before in memory. */
+      const open = async (over: string[] = []): Promise<void> => {
+        vi.resetModules();
+        const [places, worktrees] = await Promise.all([
+          import('../machine-chats/chat-place'),
+          import('../worktree-service'),
+        ]);
+        two.placing = places.placeChat;
+        await worktrees.reapFinishedWorktrees({
+          chat: async () => new Set(over),
+        });
+      };
+
+      it.each<[string, (project: string, path: string) => void]>([
+        [
+          'as the copy was half filled',
+          (_project, to) => {
+            rmSync(join(to, 'a.txt'));
+            writeFileSync(join(to, 'half'), '');
+          },
+        ],
+        [
+          'with the folder of the copy gone and git still holding it',
+          (_project, to) => rmSync(to, { recursive: true }),
+        ],
+        [
+          'with nothing but the branch left',
+          (project, to) =>
+            git(project, 'worktree', 'remove', '--force', '--force', to),
+        ],
+        [
+          'as the copy was whole and the changes were not laid into it',
+          (project, to) => git(project, 'worktree', 'unlock', to),
+        ],
+      ])('%s', async (_when, leave) => {
+        two.clone();
+        await two.send({ runId: OTHER_RUN });
+        two.write('a.txt', 'changed');
+        await stopWhileMaking(leave);
+        two.write('later.txt', 'later');
+        git(two.mac, 'add', 'later.txt');
+        git(two.mac, 'commit', '-qm', 'later');
+        await open();
+
+        const placed = await two.send();
+
+        expect(placed.branch).toBe(branch);
+        expect(read(placed.cwd, 'a.txt')).toBe('changed');
+        expect(git(placed.cwd, 'status', '--porcelain')).toBe(' M a.txt');
+        expect(git(placed.cwd, 'log', '-1', '--format=%s')).toBe('later');
+        expect(
+          git(two.projects[0]!.folder, 'worktree', 'list', '--porcelain'),
+        ).not.toContain('locked');
+        expect(records()).not.toContain('unfinished');
+      });
+
+      it('and nothing of it stays once its Mac gave the start up', async () => {
+        two.clone();
+        await two.send({ runId: OTHER_RUN });
+        await stopWhileMaking((_project, to) =>
+          rmSync(to, { recursive: true }),
+        );
+
+        await open([RUN]);
+
+        expect(existsSync(path())).toBe(false);
+        expect(git(two.projects[0]!.folder, 'branch', '--list', branch)).toBe(
+          '',
+        );
+        expect(records()).not.toContain(RUN);
+      });
+
+      it('and Remove of the half of it left commits nothing', async () => {
+        two.clone();
+        await two.send({ runId: OTHER_RUN });
+        await stopWhileMaking((_project, to) => rmSync(join(to, 'a.txt')));
+        await open();
+        const { removeWorktreeOnRequest } = await import('../worktree-service');
+
+        expect(
+          await removeWorktreeOnRequest(`chat-${RUN}`, {
+            chat: async (ids) => new Set(ids),
+          }),
+        ).toEqual({ removed: true, reason: null });
+
+        expect(existsSync(path())).toBe(false);
+        expect(git(two.projects[0]!.folder, 'branch', '--list', branch)).toBe(
+          '',
+        );
+      });
+    });
+
+    it('is all there when it is tried again after its copy could not be made', async () => {
       two.clone();
-      await two.send({ runId: OTHER_RUN });
       two.write('a.txt', 'changed');
-      const project = two.projects[0]!.folder;
-      const path = join(two.data, 'worktrees', `chat-${RUN}`);
-      git(
-        project,
-        'worktree',
-        'add',
-        '-q',
-        '--no-checkout',
-        '--lock',
-        '--reason',
-        UNFINISHED_COPY,
-        '-b',
-        `geniro/chat-${RUN}`,
-        path,
-        git(two.mac, 'rev-parse', 'HEAD'),
-      );
-      writeFileSync(join(path, 'half'), '');
+      mocks.makeCopy = async (project, _to, [, , branch, , head]) => {
+        git(project, 'branch', branch!, head!);
+        throw new Error('no space left on the disk');
+      };
+      await expect(two.send()).rejects.toThrow('no space left on the disk');
+      mocks.makeCopy = null;
 
       const placed = await two.send();
 
-      expect(placed.branch).toBe(`geniro/chat-${RUN}`);
-      expect(read(placed.cwd, 'a.txt')).toBe('changed');
       expect(git(placed.cwd, 'status', '--porcelain')).toBe(' M a.txt');
-      expect(git(project, 'worktree', 'list', '--porcelain')).not.toContain(
-        'locked',
-      );
     });
 
     it('comes from where the server can clone it, and only what is missing there from here', async () => {
@@ -312,12 +441,16 @@ describe(
       two.write('.env', 'KEY=1', thin);
       two.mayTake = true;
       const exclude = join(project, '.git', 'info', 'exclude');
-      rmSync(exclude, { force: true });
-      mkdirSync(exclude, { recursive: true });
+      mocks.makeCopy = async (folder, _to, checkout) => {
+        git(folder, 'worktree', 'add', '-q', ...checkout);
+        rmSync(exclude, { force: true });
+        mkdirSync(exclude, { recursive: true });
+      };
 
       await expect(
         two.send({ folder: thin, runId: OTHER_RUN }),
-      ).rejects.toThrow();
+      ).rejects.toThrow('EISDIR');
+      rmSync(exclude, { recursive: true });
 
       expect(refsOfChat(project, OTHER_RUN)).toBe('');
       git(project, 'fsck', '--connectivity-only');

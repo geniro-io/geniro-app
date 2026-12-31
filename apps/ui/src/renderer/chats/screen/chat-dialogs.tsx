@@ -15,7 +15,7 @@ import { SessionPicker } from '../session-picker';
 import { ShellOutputDialog } from '../shell-output-dialog';
 import { shellStopText } from '../shell-stop';
 import { SubagentDetail } from '../subagent-block';
-import { isTeamThread, runLabel } from '../thread-row-parts';
+import { isSavedTeamThread, runLabel } from '../thread-row-parts';
 import { subagentNamed, subagentTitle } from '../transcript-groups';
 import type { ChatsScreen } from './chats-screen';
 import type { AgentFactsPart } from './use-agent-facts';
@@ -357,7 +357,7 @@ export function ChatDialogs({
         busy={deleteBusy}
         error={deleteError}
         title={
-          deleting && isTeamThread(deleting) ? 'Delete run' : 'Delete chat'
+          deleting && isSavedTeamThread(deleting) ? 'Delete run' : 'Delete chat'
         }
         confirmLabel="Delete"
         busyLabel="Deleting…"

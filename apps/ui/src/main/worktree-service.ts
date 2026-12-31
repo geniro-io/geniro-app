@@ -30,6 +30,7 @@ import {
 import { isTriggerStart } from './trigger-conductor';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
+import { addFullCopy, clearUnfinishedCopy } from './worktree-lfs';
 import { readWorktreeEntries } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -601,14 +602,16 @@ async function addWorktree(
   },
 ): Promise<void> {
   if (reuseBranch) {
-    await git(folder, ['worktree', 'add', path, branch]);
+    await addFullCopy(folder, path, [path, branch], log);
     return;
   }
   const base = await serverBaseOf(folder, log, owner);
-  await git(folder, [
-    ...['worktree', 'add', '-b', branch, path],
-    ...(base === null ? [] : [base]),
-  ]);
+  await addFullCopy(
+    folder,
+    path,
+    ['-b', branch, path, ...(base === null ? [] : [base])],
+    log,
+  );
 }
 
 /**
@@ -676,6 +679,7 @@ async function prepareTaskWorktree(
   const path = taskWorktreePath(input.taskId);
   mkdirSync(worktreesRoot(), { recursive: true });
   const existing = readRegistry().find((row) => row.path === path);
+  await clearUnfinishedCopy(input.folder, path);
 
   if (existsSync(path)) {
     const standing = await branchCheckedOutAt(input.folder, path);
@@ -816,6 +820,7 @@ export async function prepareFireWorktree(
   const path = fireWorktreePath(input.fireId);
   mkdirSync(worktreesRoot(), { recursive: true });
   const existing = readFireRegistry().find((row) => row.path === path);
+  await clearUnfinishedCopy(input.folder, path);
 
   if (existsSync(path)) {
     if (

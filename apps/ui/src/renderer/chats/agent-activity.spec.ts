@@ -514,6 +514,8 @@ describe('computeAgentActivity — a call turn the daemon says is over', () => {
     startedAt: '2026-11-15T12:00:00.000Z',
     endedAt: '2026-11-15T12:05:00.000Z',
     status: 'completed',
+    launchId: null,
+    line: null,
     queued: false,
     member: null,
     activity: null,

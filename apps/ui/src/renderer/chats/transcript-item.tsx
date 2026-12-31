@@ -10,6 +10,7 @@ import {
   unansweredWords,
 } from './agent-event-rows';
 import { AgentJoinedRow } from './agent-joined-row';
+import { AgentsStartedRow } from './agents-started-row';
 import { AnswerBlock } from './answer-block';
 import { approvalOptionWords } from './approval-option';
 import { messageAttachments } from './attachment-payload';
@@ -662,6 +663,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (view.kind === 'agent-joined') {
         return <AgentJoinedRow message={view.message} joined={view.joined} />;
       }
+      if (view.kind === 'agents-started') {
+        return <AgentsStartedRow started={view.started} />;
+      }
       // Anything between this thread and another one: one card, not the
       // sentence the daemon wrote for it.
       if (view.kind === 'thread') {
@@ -1153,9 +1157,8 @@ export function unanswerableRequestIds(
 }
 
 function expiryCauseOf(payload: unknown): ExpiryCause {
-  return payloadString(payload, 'cause') === 'withdrawn'
-    ? 'withdrawn'
-    : 'turn-ended';
+  const cause = payloadString(payload, 'cause');
+  return cause === 'withdrawn' || cause === 'moved-on' ? cause : 'turn-ended';
 }
 
 /**

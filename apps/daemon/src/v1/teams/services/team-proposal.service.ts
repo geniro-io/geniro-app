@@ -600,6 +600,39 @@ export class TeamProposalService {
     return true;
   }
 
+  /** Take down a suggestion to split the work once the user typed on past it at `typedAt`: no answer, and no refusal. */
+  async closePassedSuggestion(runId: string, typedAt: number): Promise<void> {
+    const em = this.em.fork();
+    const standing = readPending(
+      (await this.runDao.getById(runId, em))?.pendingTeamProposal ?? null,
+    );
+    if (
+      standing?.proposal.mode !== 'run-start' ||
+      standing.proposal.asked ||
+      this.answering.has(standing.requestId)
+    ) {
+      return;
+    }
+    const [card] = await this.itemDao.rowsByPayloadId(
+      runId,
+      ['approval_request'],
+      [standing.requestId],
+      undefined,
+      em,
+    );
+    if (card === undefined || card.createdAt.getTime() >= typedAt) {
+      return;
+    }
+    const cards = await this.cardsOf(runId);
+    await cards.retireOwnedCard(
+      runId,
+      standing.requestId,
+      cardToolOf(standing.proposal),
+      'moved-on',
+    );
+    await this.runDao.setPendingTeamProposal(runId, null, this.em.fork());
+  }
+
   private responderFor(
     runId: string,
     requestId: string,
@@ -638,7 +671,10 @@ export class TeamProposalService {
     let verdict: TeamProposalVerdict = { kind: 'declined', note };
     let cleared = true;
     try {
-      await this.runDao.setPendingTeamProposal(runId, null, this.em.fork());
+      // A start takes the card down in the write that keeps its calls.
+      if (proposal.mode !== 'run-start' || !allow) {
+        await this.runDao.setPendingTeamProposal(runId, null, this.em.fork());
+      }
     } catch (error) {
       cleared = false;
       this.logger.error(

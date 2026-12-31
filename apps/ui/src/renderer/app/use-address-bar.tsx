@@ -7,6 +7,7 @@ import {
   underPhonePage,
 } from '../components/use-phone-back-entry';
 import { formatRoute, parseRoute, type Route } from '../routing';
+import { INTEGRATIONS_SETTINGS } from '../settings/catalog/integrations';
 import type { SettingsSection } from '../settings/Settings';
 import type { TaskAddress } from '../tasks/Tasks';
 import { teamRequestOf, viewOf } from './app-shared';
@@ -145,8 +146,12 @@ export function useAddressBar({
     setBoardProjectRequest,
     setSettingsSection,
   } = appPages;
-  const { settingsSectionOpen, showFirstPage, setSettingsSectionOpen } =
-    windowState;
+  const {
+    settingsSectionOpen,
+    showFirstPage,
+    setSettingsSectionOpen,
+    setSettingOpensAt,
+  } = windowState;
   const { noteJump, returnTo } = wayAround;
   const isShown = useLatestCallback(
     (projectId: string, taskId: string): boolean =>
@@ -293,6 +298,9 @@ export function useAddressBar({
         if (route.section !== null) {
           setSettingsSection(route.section);
           setSettingsSectionOpen(true);
+          if (route.setting !== undefined) {
+            setSettingOpensAt(INTEGRATIONS_SETTINGS[route.setting]);
+          }
         } else if (!history.state) {
           setSettingsSectionOpen(false);
         }

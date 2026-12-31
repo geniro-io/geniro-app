@@ -164,8 +164,6 @@ export function useThreadOpening({
   // A hosted surface shows one conversation; a queue left under any other run
   // (one thrown away, an analysis replaced) can never be drawn or sent.
   const { forgetRun, queues: queuedByRun } = messageQueue;
-  const openQueued =
-    activeRunId === null ? 0 : (queuedByRun[activeRunId]?.length ?? 0);
   useEffect(() => {
     if (!isHosted || activeRunId === null) {
       return;
@@ -729,7 +727,6 @@ export function useThreadOpening({
     shownCatchUp,
     taskWorktreeOf,
     setOwnPoolMember,
-    openQueued,
     resolveCallReading,
     callChannel,
     notSent,

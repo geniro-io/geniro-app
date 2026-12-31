@@ -5,8 +5,8 @@ const CALL_ERROR_CODE = /^([A-Z][A-Z_]+)(?:\[([a-z_]+)\])?: /;
 
 /**
  * What the broker adds to a failure for its CALLER to act on, none of which is
- * why the call failed. TWIN: `calleeFailedEnvelopeError` and `CallBroker`'s
- * reset wake in the daemon.
+ * why the call failed. TWIN: `withoutCallerHints` in the daemon's
+ * `teams/utils/callee-failure.ts`.
  */
 const CALLER_HINTS: readonly RegExp[] = [
   / — geniro starts you again when it resets, to continue it; wait for that rather than setting a timer or retrying$/,

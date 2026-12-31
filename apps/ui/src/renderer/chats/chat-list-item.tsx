@@ -607,6 +607,7 @@ export const ChatListItem = memo(function ChatListItem({
       suspendActivation={editing}
       data={{
         'data-slot': 'chat-row',
+        'data-run-id': runId,
         ...(sample ? { 'data-practice-run': runId } : {}),
       }}
       onPointerDown={longPress.onPointerDown}

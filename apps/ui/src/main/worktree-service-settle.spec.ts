@@ -371,6 +371,7 @@ describe('settleWorktreeForTask', () => {
       // rather than passing `--no-verify`. A repository whose hooks reject an
       // agent's half-finished tree must therefore keep the directory: it is
       // the only place that work still exists.
+      mkdirSync(join(repo, '.git', 'hooks'));
       const hook = join(repo, '.git', 'hooks', 'pre-commit');
       writeFileSync(hook, '#!/bin/sh\nexit 1\n');
       chmodSync(hook, 0o755);

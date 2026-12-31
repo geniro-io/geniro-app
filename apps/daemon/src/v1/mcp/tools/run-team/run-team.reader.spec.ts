@@ -52,7 +52,7 @@ describe('readRunTeamStartArgs', () => {
     if (!read.ok) {
       return;
     }
-    expect(read.query.team.members.map((member) => member.id)).toEqual(['dev']);
+    expect(read.query.members).toEqual([{ ...reader, title: 'Read the diff' }]);
     expect(read.query.plan).toEqual(['Read the diffs', 'Write the review']);
   });
 
@@ -72,7 +72,7 @@ describe('readRunTeamStartArgs', () => {
 
     expect(start).toMatchObject({
       ok: true,
-      query: { team: { members: [{ configDir }] } },
+      query: { members: [{ configDir }] },
     });
     expect(change).toMatchObject({
       ok: true,
@@ -142,12 +142,6 @@ describe('readRunTeamStartArgs', () => {
     expect(read.ok).toBe(false);
   });
 
-  it('refuses a start without a plan', () => {
-    const { plan: _plan, ...withoutPlan } = startArgs();
-
-    expect(readRunTeamStartArgs(withoutPlan).ok).toBe(false);
-  });
-
   it('refuses a plan longer than its line limit', () => {
     const plan = Array.from({ length: 13 }, (_, at) => `step ${at + 1}`);
 
@@ -165,8 +159,45 @@ describe('readRunTeamStartArgs', () => {
   });
 });
 
+describe('an agent to start', () => {
+  it('names a saved one by its handle and task alone', () => {
+    const start = (member: Record<string, unknown>) =>
+      readRunTeamStartArgs(startArgs({ team: { members: [member] } }));
+
+    expect(start({ uses: 'codex', task: 'Review the diff' })).toMatchObject({
+      ok: true,
+      query: {
+        members: [
+          { uses: 'codex', task: 'Review the diff', title: 'Review the diff' },
+        ],
+      },
+    });
+    expect(
+      start({ uses: 'codex', task: 'Review', model: 'gpt-5.5' }),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('leave out model'),
+    });
+    expect(start({ task: 'Review' }).ok).toBe(false);
+  });
+
+  it('starts from edits that only add, as an ordinary chat that has agents sends them', () => {
+    expect(
+      readRunTeamStartArgs({
+        summary: 'Two more',
+        reason: 'Different files',
+        user_words: 'split it',
+        edits: [{ op: 'add', member: { uses: 'codex', task: 'Review' } }],
+      }),
+    ).toMatchObject({
+      ok: true,
+      query: { userWords: 'split it', members: [{ uses: 'codex' }] },
+    });
+  });
+});
+
 describe('the form a call is read in', () => {
-  it('tells a plain chat sending edits that it runs no team yet', () => {
+  it('tells a chat with no agents that it has none to change', () => {
     const read = readRunTeamStartArgs({
       summary: 'Add a tester',
       reason: 'asked',
@@ -175,7 +206,7 @@ describe('the form a call is read in', () => {
 
     expect(read).toEqual({
       ok: false,
-      error: expect.stringContaining('this chat runs no team yet'),
+      error: expect.stringContaining('send team with the agents to start'),
     });
   });
 

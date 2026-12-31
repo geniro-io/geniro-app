@@ -9,6 +9,7 @@ import type {
   ItemWire,
   MonitorSnapshot,
   OpenMonitor,
+  RunCallState,
   RunStateWire,
   TurnEnding,
 } from '../chat.types';
@@ -83,6 +84,42 @@ export class RunStateService {
     this.callActivities = reader;
   }
 
+  /** Every call of a run, in start order, with what each running one is doing. */
+  async callsOf(
+    runId: string,
+    throughSeq?: number,
+    em: EntityManager = this.em.fork(),
+  ): Promise<RunCallState[]> {
+    const wire = (rows: readonly Item[]): ItemWire[] => rows.map(itemToWire);
+    const through =
+      throughSeq ??
+      this.seqs.writtenThrough(runId, await this.itemDao.maxSeq(runId, em));
+    const queuedCallIds = new Set(
+      wire(await this.itemDao.callQueueRows(runId, em))
+        .map((row) => payloadString(row.payload, 'callId'))
+        .filter((callId): callId is string => callId !== null),
+    );
+    const calls = foldRunCalls(
+      wire(
+        await this.kindRows.rowsOf(
+          runId,
+          ['call_started', 'call_result'],
+          through,
+        ),
+      ),
+      wire(await this.itemDao.callHandOffRows(runId, undefined, em)),
+      queuedCallIds,
+      await this.itemDao.callIdsWithStatus(runId, [...queuedCallIds], em),
+    );
+    const activities = this.callActivities(runId);
+    for (const call of calls) {
+      if (call.endedAt === null) {
+        call.activity = activities?.get(call.callId) ?? null;
+      }
+    }
+    return calls;
+  }
+
   async read(runId: string): Promise<RunStateWire> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
@@ -118,29 +155,7 @@ export class RunStateService {
             ),
           );
 
-    const queuedCallIds = new Set(
-      wire(await this.itemDao.callQueueRows(runId, em))
-        .map((row) => payloadString(row.payload, 'callId'))
-        .filter((callId): callId is string => callId !== null),
-    );
-    const calls = foldRunCalls(
-      wire(
-        await this.kindRows.rowsOf(
-          runId,
-          ['call_started', 'call_result'],
-          throughSeq,
-        ),
-      ),
-      wire(await this.itemDao.callHandOffRows(runId, undefined, em)),
-      queuedCallIds,
-      await this.itemDao.callIdsWithStatus(runId, [...queuedCallIds], em),
-    );
-    const activities = this.callActivities(runId);
-    for (const call of calls) {
-      if (call.endedAt === null) {
-        call.activity = activities?.get(call.callId) ?? null;
-      }
-    }
+    const calls = await this.callsOf(runId, throughSeq, em);
 
     const declarations = wire(
       await this.kindRows.rowsOf(runId, ['subagent_info'], throughSeq),

@@ -26,17 +26,16 @@ export function DynamicScene(): React.JSX.Element {
       <SceneLine className="justify-between">
         <b className="font-semibold">Billing fix</b>
         <Cue at={3}>
-          <ScenePill>team · 4 agents</ScenePill>
+          <ScenePill>3 agents</ScenePill>
         </Cue>
       </SceneLine>
       <Cue at={0}>
-        <UserBubble>Have a team ship the billing fix</UserBubble>
+        <UserBubble>Split the billing fix between three agents</UserBubble>
       </Cue>
       <Cue at={1}>
         <SceneBox>
           <SceneLine className="my-0">
-            <b className="font-semibold">Team plan</b>
-            <Muted>· this chat leads</Muted>
+            <b className="font-semibold">Start 3 agents?</b>
           </SceneLine>
           {members.map((member) => (
             <SceneLine key={member.name} className="my-[3px]">

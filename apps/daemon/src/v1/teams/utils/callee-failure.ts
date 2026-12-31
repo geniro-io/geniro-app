@@ -118,13 +118,34 @@ export function geniroSideFailure(message: string): CalleeFailureFields {
   };
 }
 
+/** How each thing a failure tells its CALLER to do begins; all of it stands after the reason. */
+const CALLER_HINTS = {
+  thread: ' — its conversation survives: thread: ',
+  resetWake: ' — geniro starts you again when it resets',
+  trust: ' Only the user can allow it, with ',
+  asking: ' geniro cannot continue this call with an answer',
+} as const;
+
+/** The `error` of a call that geniro itself continues once the usage limit resets. */
+export function withResetWakeHint(error: string | undefined): string {
+  return `${error}${CALLER_HINTS.resetWake}, to continue it; wait for that rather than setting a timer or retrying`;
+}
+
+/** A failed call's `error` as the user reads it: why it failed, without what it tells the caller to do. */
+export function withoutCallerHints(error: string): string {
+  return Object.values(CALLER_HINTS).reduce((reason, hint) => {
+    const at = reason.lastIndexOf(hint);
+    return at === -1 ? reason : reason.slice(0, at);
+  }, error);
+}
+
 /**
  * A callee its CLI would not start in a folder the user has not trusted: no
  * failure of the work, and no retry helps until the user acts, so it is told
  * as blocked rather than as `CALLEE_FAILED[crashed]`, whose arm is "retry once".
  */
 function trustRequiredEnvelopeError(folder: UntrustedFolder): string {
-  return `CALLEE_BLOCKED[workspace_trust_required]: the callee's CLI did not start, because the user has not trusted the folder ${JSON.stringify(folder.path)}. Only the user can allow it, with "${folder.press}" on this call in the chat; geniro then makes this call again by itself, once — do not call again: a new call to the same agent in the same folder is refused until then.`;
+  return `CALLEE_BLOCKED[workspace_trust_required]: the callee's CLI did not start, because the user has not trusted the folder ${JSON.stringify(folder.path)}.${CALLER_HINTS.trust}"${folder.press}" on this call in the chat; geniro then makes this call again by itself, once — do not call again: a new call to the same agent in the same folder is refused until then.`;
 }
 
 /**
@@ -133,7 +154,7 @@ function trustRequiredEnvelopeError(folder: UntrustedFolder): string {
  * promise that an answer will still reach it.
  */
 function endedAskingEnvelopeError(question: string): string {
-  return `CALLEE_ENDED_ASKING: the callee ended its turn with its question to you unanswered: ${JSON.stringify(question)}. geniro cannot continue this call with an answer (its CLI saved no session to resume, or the call has used its continuations), so the call ends here and the question is closed. If the work needs the answer, call the agent again with the answer in the brief.`;
+  return `CALLEE_ENDED_ASKING: the callee ended its turn with its question to you unanswered: ${JSON.stringify(question)}.${CALLER_HINTS.asking} (its CLI saved no session to resume, or the call has used its continuations), so the call ends here and the question is closed. If the work needs the answer, call the agent again with the answer in the brief.`;
 }
 
 /**
@@ -176,7 +197,7 @@ export function calleeFailedEnvelopeError(
   }
   const thread =
     outcome.sessionId !== null
-      ? ` — its conversation survives: thread: '${callId}' continues it instead of starting over`
+      ? `${CALLER_HINTS.thread}'${callId}' continues it instead of starting over`
       : '';
   return `${summary}${thread}`;
 }

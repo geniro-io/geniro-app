@@ -283,27 +283,34 @@ export function anySubagentRunning(
   );
 }
 
-type DaemonCallActivity = Pick<CallBlockEntry, 'daemonWait' | 'lastOutputAt'>;
+type DaemonCallActivity = Pick<
+  CallBlockEntry,
+  'daemonWait' | 'lastOutputAt' | 'resultLine'
+>;
 type DaemonCallActivities = ReadonlyMap<string, DaemonCallActivity>;
 
 /**
  * What the daemon reads of each call — what an open one waits on and when it
- * last produced anything, and the commands a finished one left running — as a
- * string equal exactly when it says the same.
+ * last produced anything, the commands a finished one left running and how it
+ * ended — as a string equal exactly when it says the same.
  */
 function callActivityKeyOf(
   calls: RunStateDto['calls'],
   shells: RunStateDto['shells'],
 ): string {
   const readings = new Map<string, DaemonCallActivity>();
-  for (const { callId, activity } of calls) {
+  for (const { callId, activity, line } of calls) {
     const daemonWait =
       activity?.state === 'waiting'
         ? { since: activity.since, waitsFor: activity.waitsFor }
         : undefined;
     const lastOutputAt = activity?.lastOutputAt ?? undefined;
-    if (daemonWait !== undefined || lastOutputAt !== undefined) {
-      readings.set(callId, { daemonWait, lastOutputAt });
+    if (daemonWait || lastOutputAt || line) {
+      readings.set(callId, {
+        daemonWait,
+        lastOutputAt,
+        ...(line ? { resultLine: line } : {}),
+      });
     }
   }
   for (const [callId, daemonWait] of commandsLeftByCall(calls, shells)) {
@@ -375,11 +382,18 @@ function readingOfCard(
           .sort()
           .at(-1)
       : undefined;
-  return daemonWait === undefined && lastOutputAt === undefined
+  const resultLine =
+    card.status === 'running' || card.status === 'pending'
+      ? undefined
+      : activities.get(card.callId)?.resultLine;
+  return daemonWait === undefined &&
+    lastOutputAt === undefined &&
+    resultLine === undefined
     ? null
     : {
         ...(daemonWait === undefined ? {} : { daemonWait }),
         ...(lastOutputAt === undefined ? {} : { lastOutputAt }),
+        ...(resultLine === undefined ? {} : { resultLine }),
       };
 }
 

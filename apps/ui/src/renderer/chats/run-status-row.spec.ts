@@ -32,6 +32,13 @@ describe('runStatusRowFields', () => {
     });
   });
 
+  it('replaces the agents under the chat whole, an empty list included', () => {
+    expect(runStatusRowFields(announce())).not.toHaveProperty('agentRows');
+    expect(runStatusRowFields(announce({ agentRows: [] }))).toEqual({
+      agentRows: [],
+    });
+  });
+
   it('writes a zero holding count, which says the hold is over', () => {
     expect(runStatusRowFields(announce({ holdingFor: 0 }))).toEqual({
       holdingFor: 0,

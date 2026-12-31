@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { ChatActionChips } from '../action-chip';
 import {
@@ -111,7 +111,8 @@ export function useComposerShelf({
     teamSnapshot;
   const { stateCalls, callChains, tasksByAgent, activeRunStatus } =
     threadActivity;
-  const { callBlockIndex, chatActions } = callReveal;
+  const { callBlockIndex, chatActions, askedAgent, openAskedAgent } =
+    callReveal;
   const { openNotes } = inspector;
   const { teamNotes, threadPlugins, pluginsOffline, openPlugin } = progress;
   const {
@@ -172,6 +173,21 @@ export function useComposerShelf({
     stateCalls,
     callClocks,
   ]);
+  useEffect(() => {
+    if (
+      askedAgent === null ||
+      askedAgent.runId !== activeRunId ||
+      !runState.calls.some(({ callId }) => callId === askedAgent.callId)
+    ) {
+      return;
+    }
+    const row = startedAgents.find(({ callIds }) =>
+      callIds.includes(askedAgent.callId),
+    );
+    if (row !== undefined) {
+      openAskedAgent(row);
+    }
+  }, [askedAgent, activeRunId, runState.calls, startedAgents, openAskedAgent]);
   /** The open popup's conversation as it stands now, its state included. */
   const callPopupRow = useMemo(
     () =>

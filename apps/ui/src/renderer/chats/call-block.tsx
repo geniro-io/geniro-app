@@ -22,6 +22,7 @@ import {
   WorkRow,
   WorkRows,
 } from './block-shell';
+import { plainPreview } from './brief-text';
 import {
   callClockTitle,
   useCallClockMs,
@@ -51,8 +52,10 @@ import { ContextFigures } from './context-figures';
 import { CallFolderTrustAction } from './folder-trust-action';
 import { jumpAnchorProps } from './jump-target';
 import { formatElapsed } from './live-row';
+import { useFreshLiveItem } from './live-text-store';
 import { MessageBubble } from './message-bubble';
 import { reasoningRunFoldKey, withReasoningRuns } from './reasoning-runs';
+import { RunAgentsContext } from './run-agents-context';
 import { RunStatusIcon } from './run-status';
 import { StalledCallStrip } from './stalled-call-strip';
 import { SubagentWorkRow } from './subagent-block';
@@ -67,6 +70,7 @@ import {
   callBlockContext,
   type CallBlockEntry,
   callBlockSummary,
+  callBlockSummaryRow,
   callBlockTasks,
   callBlockUsage,
   countTools,
@@ -1054,6 +1058,58 @@ function CallStateMark({
   );
 }
 
+/** A call's second line in an ordinary chat: what the callee last said, before that what it runs on, and once it is over how it ended. */
+function CallRowLine({
+  block,
+  standing,
+  nodes,
+}: {
+  block: CallBlockEntry;
+  standing: AgentStanding;
+  nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
+}): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
+  const seat =
+    block.calleeMemberId === null
+      ? undefined
+      : nodes?.get(block.calleeMemberId)?.seats?.[(block.member ?? 1) - 1];
+  const modelName = useModelDisplayName(
+    useContext(AgentsApiContext),
+    seat?.agent ?? null,
+    seat?.model ?? null,
+    seat?.configDir ?? null,
+  );
+  const live = useFreshLiveItem(callBlockSummaryRow(block));
+  const kind = calleeAgentOf(block, nodes);
+  const over =
+    standing.status === 'completed' ||
+    standing.status === 'failed' ||
+    standing.status === 'cancelled';
+  const words =
+    (live === null ? null : payloadString(live.payload, 'text')) ??
+    callBlockSummary(block);
+  const said = words === null ? null : plainPreview(words);
+  const text = over
+    ? (block.resultLine ??
+      said ??
+      (standing.status === 'completed' ? 'Done, no report' : standing.words))
+    : (said ??
+      [
+        kind === null ? null : agentShortName(identities, kind),
+        kind === null ? null : (modelName ?? 'default model'),
+      ]
+        .filter((part) => part !== null)
+        .join(' · '));
+  return (
+    <span
+      data-slot="call-row-line"
+      title={text}
+      className="block truncate max-sm:text-[13px]">
+      {text}
+    </span>
+  );
+}
+
 /** One call as a line of the card; see {@link CallActivityBlock}. */
 const CallRow = memo(function CallRow({
   block,
@@ -1135,6 +1191,8 @@ const CallRow = memo(function CallRow({
       </span>
     ) : null,
   ].filter((note) => note !== null);
+  const runAgents = useContext(RunAgentsContext);
+  const twoLines = runAgents !== null && !runAgents.savedTeam;
   return (
     <WorkRow
       oneLine
@@ -1168,6 +1226,11 @@ const CallRow = memo(function CallRow({
           )}
         </span>
       }
+      detail={
+        twoLines && notes.length === 0 && stall === null ? (
+          <CallRowLine block={block} standing={standing} nodes={nodes} />
+        ) : null
+      }
       state={
         <CallStateMark
           standing={standing}
@@ -1181,7 +1244,10 @@ const CallRow = memo(function CallRow({
           {notes.length === 0 ? null : (
             <div
               data-slot="call-row-notes"
-              className="flex min-w-0 flex-col gap-[2px] pr-[12px] pb-[8px] pl-[70px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+              className={cn(
+                'flex min-w-0 flex-col gap-[2px] pr-[12px] pb-[8px] pl-[70px] text-[12px] text-muted-foreground max-sm:text-[13px]',
+                twoLines && '-mt-[6px]',
+              )}>
               {notes}
             </div>
           )}

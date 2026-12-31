@@ -1879,8 +1879,10 @@ describe('a card whose Create is pressed again after a lost answer', () => {
       .mockImplementationOnce(lostAnswer)
       .mockResolvedValue(held);
     const updateTask = vi.fn(
-      async ({ updateTaskDto }: { updateTaskDto: UpdateTaskDto }) =>
-        ({ ...held, title: updateTaskDto.title ?? held.title }) as TaskDto,
+      async ({ updateTaskDto }: { updateTaskDto: UpdateTaskDto }) => ({
+        ...held,
+        title: updateTaskDto.title ?? held.title,
+      }),
     );
     const moveTaskStatus = vi.fn(async () => held);
     const reconcileTasks = vi.fn(async () => [held]);

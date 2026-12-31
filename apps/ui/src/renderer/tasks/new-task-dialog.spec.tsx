@@ -573,12 +573,12 @@ describe('what the create route is sent for a type, an epic and a wait', () => {
 describe('a Create whose answer was lost', () => {
   it('sends the same task again under its id, and the next task under another', async () => {
     const onCreate = vi.fn<CreateHandler>();
-    onCreate.mockImplementationOnce((async () => {
+    onCreate.mockImplementationOnce(() => {
       throw new FetchError(
         new DOMException('timed out', 'TimeoutError'),
         'daemon POST /v1/tasks failed (no answer): timed out',
       );
-    }) as never);
+    });
     const drawn = (shown: boolean): void =>
       root!.render(
         <NewTaskDialog

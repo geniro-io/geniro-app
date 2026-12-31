@@ -32,6 +32,7 @@ import {
   readMemoryPressureLevel,
 } from '../utils/system-resources';
 import { AgentSessionRegistry } from './agent-session.registry';
+import { ChatShellsService } from './chat-shells.service';
 import { MonitorRegistry } from './monitor.registry';
 import { ResourceAlertEventBus } from './resource-alert-events.bus';
 import { RunProcessReaper } from './run-process-reaper.service';
@@ -96,6 +97,7 @@ export class ResourceWatchService
     private readonly monitors: MonitorRegistry,
     private readonly reaper: RunProcessReaper,
     private readonly bus: ResourceAlertEventBus,
+    private readonly shells: Pick<ChatShellsService, 'closingEnded'>,
     options: ResourceWatchOptions = {},
   ) {
     this.logger = options.logger ?? new Logger(ResourceWatchService.name);
@@ -148,9 +150,15 @@ export class ResourceWatchService
         'this command is not one geniro may stop for its chat; open the chat’s processes instead',
       );
     }
-    const { stopped } = await this.reaper.stopRecorded(target.runId, [
-      { pid: target.pid, startedAt: target.startedAt },
-    ]);
+    const { stopped } = await this.shells.closingEnded(
+      target.runId,
+      [target.pid],
+      () =>
+        this.reaper.stopRecorded(target.runId, [
+          { pid: target.pid, startedAt: target.startedAt },
+        ]),
+      (answer) => answer.stopped.length > 0,
+    );
     if (this.alerts.get(key)?.id === alertId) {
       this.drop(key);
       this.bus.publish();

@@ -361,6 +361,79 @@ describe('AgentStartsService', () => {
     expect(await start()).toMatchObject({ status: 'starting' });
   });
 
+  it('starts from the card the agent it shows, though the chat has or had another under the same id', async () => {
+    const old = member('tests', {
+      agent: 'claude',
+      model: 'old-model',
+      configDir: '/profiles/work',
+      instructions: 'Old instructions',
+    });
+    team = teamOf([member(SINGLE_AGENT_NODE), old]);
+    lead = member(SINGLE_AGENT_NODE, { approval: 'ask' });
+    await chat({ teamId: chatTeamIdOf(RUN), teamOrigin: 'chat' });
+    await says(ASKS);
+
+    await start({
+      members: [
+        coder('tests', { model: 'new-model' }),
+        coder('tests', { name: 'more tests' }),
+      ],
+    });
+    expect(shown[0]!.members[0]!.member).toMatchObject({
+      agent: 'codex',
+      model: 'new-model',
+      profile: null,
+    });
+    await press(shown[0]!, true);
+
+    const [first, second] = calls.acceptStarts.mock
+      .calls[0]![1] as StartOrder[];
+    expect(first!.described).toMatchObject({
+      agent: 'codex',
+      model: 'new-model',
+    });
+    expect(first!.described).not.toHaveProperty('configDir');
+    expect(first!.described).not.toHaveProperty('instructions');
+    expect(second!.described).toMatchObject({ name: 'more tests' });
+    expect(
+      new Set([old.id, first!.described!.id, second!.described!.id]).size,
+    ).toBe(3);
+    expect(shown[0]!.team.members).toContainEqual(old);
+  });
+
+  it('lists a saved agent the chat already has once in the team of the card', async () => {
+    const grace = member('grace', { agent: 'codex' });
+    team = teamOf([member(SINGLE_AGENT_NODE), grace]);
+    lead = member(SINGLE_AGENT_NODE, { approval: 'ask' });
+    await chat({ teamId: chatTeamIdOf(RUN), teamOrigin: 'chat' });
+    await says(ASKS);
+    calls.savedFor.mockResolvedValue({
+      agentId: 'grace',
+      here: true,
+      member: grace,
+    });
+
+    await start({ members: [{ uses: 'grace', task: 'Review', title: 'R' }] });
+
+    expect(shown[0]!.team.members.map(({ id }) => id)).toEqual([
+      SINGLE_AGENT_NODE,
+      'grace',
+    ]);
+  });
+
+  it('closes a suggestion with the time of the message the user typed, and with no other message', async () => {
+    await chat();
+    await says('The manager says go', false);
+    await says('Never mind, go on');
+
+    await vi.waitFor(() =>
+      expect(proposals.closePassedSuggestion).toHaveBeenCalled(),
+    );
+    expect(proposals.closePassedSuggestion.mock.calls).toEqual([
+      [RUN, expect.any(Number)],
+    ]);
+  });
+
   it('starts nobody and shows no card where nobody would answer it', async () => {
     await chat({ startedUnattended: true });
     await says(ASKS);

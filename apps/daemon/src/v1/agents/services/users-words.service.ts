@@ -11,7 +11,7 @@ import { ItemDao } from '../dao/item.dao';
 import { storedCardQuestions } from '../utils/card-questions';
 import { asArray, asRecord, parseJsonColumn } from '../utils/json-util';
 import { isGeniroWritten, newestTyped, typedAt } from '../utils/typed-words';
-import { isBareAssent, wordsWithin } from '../utils/users-words';
+import { isBareAssent, withoutQuotes, wordsWithin } from '../utils/users-words';
 
 /** How many of the chat's newest rows of each kind are read for the user's words. */
 const WORDS_LOOKBACK = 100;
@@ -176,8 +176,8 @@ export class UsersWordsService {
   /**
    * Where the user asked for something in `quote`: in what a person typed in
    * this chat's open turn, or in the turn whose question their answer opened it
-   * with. Words already `spent`, a bare yes, and words the agent itself wrote
-   * on the card they answered prove nothing.
+   * with. Words already `spent`, a bare yes, a quoted line, and words the agent
+   * itself wrote on the card they answered prove nothing.
    */
   async asked(
     chatRunId: string,
@@ -276,7 +276,13 @@ export class UsersWordsService {
         const read = parseJsonColumn(payload);
         return typedAt(read) === null
           ? []
-          : [{ rowId: id, text: textOf(asRecord(read)?.text), card: null }];
+          : [
+              {
+                rowId: id,
+                text: withoutQuotes(textOf(asRecord(read)?.text)),
+                card: null,
+              },
+            ];
       });
     const answers = rows.flatMap((row) => {
       const payload = asRecord(parseJsonColumn(row.payload));

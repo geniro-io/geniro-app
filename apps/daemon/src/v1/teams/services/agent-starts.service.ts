@@ -46,6 +46,7 @@ import { triggerMemberId, triggerMemberOf } from '../utils/team-roster';
 import { agentsThatRunAuto } from '../utils/unattended';
 import {
   AgentCallsService,
+  freeMemberId,
   standingCardMode,
   type StartOrder,
   withoutPerson,
@@ -225,7 +226,12 @@ export class AgentStartsService implements OnModuleInit {
     }
     const next: Team = {
       ...team,
-      members: [...team.members, ...members.map(({ full }) => full)],
+      members: [
+        ...team.members,
+        ...members
+          .map(({ full }) => full)
+          .filter(({ id }) => !team.members.some((one) => one.id === id)),
+      ],
     };
     const proposal: RunStartProposal = {
       mode: 'run-start',
@@ -295,6 +301,13 @@ export class AgentStartsService implements OnModuleInit {
   ): Promise<StartMember[] | Refused> {
     const gone = readTeamDepartures(run.teamDeparted).length;
     const members: StartMember[] = [];
+    const taken = team.members.map(({ id }) => id);
+    // The card, its portrait and Start find an agent by its id, so none shares one with an agent the chat has or had.
+    const underFreeId = (member: TeamMember): TeamMember => {
+      const id = freeMemberId(member.id, taken);
+      taken.push(id);
+      return { ...member, id };
+    };
     let joining = 0;
     for (const request of asked) {
       if ('uses' in request) {
@@ -302,9 +315,10 @@ export class AgentStartsService implements OnModuleInit {
         if ('status' in saved) {
           return refused(...codeAndWords(saved.error));
         }
+        const full = saved.here ? saved.member : underFreeId(saved.member);
         members.push({
-          member: this.chatTeams.cardMemberOf(saved.member),
-          full: saved.member,
+          member: this.chatTeams.cardMemberOf(full),
+          full,
           task: request.task,
           title: request.title,
           agentId: saved.agentId,
@@ -313,10 +327,11 @@ export class AgentStartsService implements OnModuleInit {
         joining += saved.here ? 0 : 1;
         continue;
       }
-      const member = await this.chatTeams.describedMember(request, lead);
-      if ('code' in member) {
-        return refused(member.code, member.message);
+      const described = await this.chatTeams.describedMember(request, lead);
+      if ('code' in described) {
+        return refused(described.code, described.message);
       }
+      const member = underFreeId(described);
       members.push({
         member: this.chatTeams.cardMemberOf(member),
         full: member,

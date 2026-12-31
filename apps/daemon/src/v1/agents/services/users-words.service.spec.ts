@@ -138,6 +138,22 @@ describe('UsersWordsService', () => {
     });
   });
 
+  it('takes the agent’s own question, quoted in an answer sent as a message, for no request', async () => {
+    await typed(
+      [
+        'My answer to a question that is no longer open:',
+        '> Two files are left.\n>\n> Should I do it with two agents?',
+        'No, do it yourself. Give the docs to a third',
+      ].join('\n\n'),
+    );
+
+    expect(await asked('do it with two agents')).toBeNull();
+    expect(await asked('open: No, do it yourself')).toBeNull();
+    expect(await asked('Give the docs to a third')).toMatchObject({
+      rowId: 'item-1',
+    });
+  });
+
   it('lets one request start one group: the same words again prove nothing', async () => {
     await typed(`${ASKS}. Later give the docs to a third`);
     const first = (await asked(ASKS))!;

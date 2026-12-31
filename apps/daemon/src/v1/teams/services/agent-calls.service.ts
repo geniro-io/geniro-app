@@ -1631,7 +1631,7 @@ function joinedOf(
   };
 }
 
-function freeMemberId(id: string, taken: readonly string[]): string {
+export function freeMemberId(id: string, taken: readonly string[]): string {
   let free = id;
   for (let at = 2; taken.includes(free); at += 1) {
     free = `${id}-${at}`;

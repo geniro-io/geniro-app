@@ -19,6 +19,8 @@ export interface MemberMcpSignIn {
   loginPanel: React.ReactNode;
   /** Bumped each time a sign-in settles: the window reads that account again. */
   settledToken: number;
+  /** Puts away how the last sign-in ended; one under way goes on. */
+  forgetEnded: () => void;
 }
 
 export function useMemberMcpSignIn(
@@ -50,5 +52,10 @@ export function useMemberMcpSignIn(
     loginServer: login.login?.server ?? null,
     loginPanel: <CliServerLoginProgress login={login} />,
     settledToken,
+    forgetEnded: () => {
+      if (login.login !== null && isLoginOver(login.login.session)) {
+        login.dismiss();
+      }
+    },
   };
 }

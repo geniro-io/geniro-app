@@ -96,6 +96,7 @@ async function open(
           loginServer: underWay,
           loginPanel: underWay === null ? null : <button>Cancel</button>,
           settledToken: 0,
+          forgetEnded: () => undefined,
         }}
         configProfiles={PROFILES}
         agentLabelOf={(agent) => agent}

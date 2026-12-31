@@ -220,7 +220,12 @@ export function MemberConnections({
       whose={whose}
       variant="none"
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) {
+          signIn.forgetEnded();
+        }
+        onOpenChange(isOpen);
+      }}
       listKey={member.id}
       listing={undefined}
       loading={drawn.some((account) => account.loading)}

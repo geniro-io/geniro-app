@@ -222,7 +222,7 @@ Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` to
 
 - In the server's own window: the browser beside a chat, dictation, opening Finder and the terminal panel. A chat you started from the Mac has its terminal in the app on the Mac.
 - Search by meaning. An agent in a chat from the Mac searches your Mac's chats with the Mac's own search.
-- For chats started from the Mac: a schedule, a team, a project or a setting an agent saves through a card is saved on the server.
+- For chats started from the Mac: a card that saves a schedule, a team, a plugin, a project or a setting is approved in Geniro on the Mac and saved there. The server's own window shows it without its button.
 - For chats started from the server's own window: MCP servers you sign in to with a browser. Those with a key work.
 - For chats started from the Mac: earlier versions of a knowledge document, and how often an entry was read there does not count on the Mac.
 - Slack. It is connected on your Mac alone, and a team a Slack message starts works on the Mac.

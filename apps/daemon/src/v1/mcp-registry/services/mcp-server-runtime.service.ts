@@ -389,7 +389,17 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     }
     const id = mcpServerId(projectId, name);
     const server = stored.value;
-    const { bundle, unreadable } = await this.bundleOf(id, server);
+    const { bundle, unreadable } = await this.store
+      .files(projectId)
+      .whileSteady(name, (now) => {
+        if (now?.hash !== stored.hash) {
+          throw new BadRequestException(
+            'MCP_SERVER_NOT_READY',
+            `${name} was changed meanwhile`,
+          );
+        }
+        return this.bundleOf(id, server);
+      });
     if (unreadable) {
       throw new BadRequestException(
         'MCP_SERVER_NOT_READY',

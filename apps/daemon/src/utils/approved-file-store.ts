@@ -262,6 +262,14 @@ export class ApprovedFileStore<V> {
     };
   }
 
+  /** The file as it stands while nobody saves it, for what is kept beside it and saved together with it (`before`). */
+  whileSteady<T>(
+    key: string,
+    read: (stored: StoredApprovedFile<V> | null) => Promise<T>,
+  ): Promise<T> {
+    return this.serialized(key, async () => read(await this.get(key)));
+  }
+
   private readOrThrow(text: string, key: string): void {
     const read = this.options.read(text, key);
     if (!read.ok) {

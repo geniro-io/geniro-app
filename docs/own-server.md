@@ -59,7 +59,7 @@ Once the server is in the list, your Mac gets it ready. The window **Set up <nam
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent apps                       | The server installs the agent apps your Mac has, each with its vendor's own installer.                                                                                      |
 | Git name, time zone and language | The server takes the name and email your Mac's git signs with, unless it has its own, and shows and schedules everything in your Mac's time zone.                           |
-| GitHub                           | `gh` on the server gets the sign-in of `gh` on your Mac: of the account **Settings → Integrations** uses by default, when you chose one.                               |
+| GitHub                           | `gh` on the server gets the sign-in of `gh` on your Mac: of the account **Settings → Integrations** uses by default, when you chose one.                                    |
 | Claude                           | You press **Sign in to Claude** once. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
 | Codex                            | You press **Continue with ChatGPT** once. Each server then gets a session of its own, which it renews by itself.                                                            |
 | Memory and knowledge             | What agents remember and the documents they read go to the server, and what an agent there writes down comes back.                                                          |
@@ -106,7 +106,7 @@ They lie on the server where that app keeps them, in `~/.claude` for example, so
 
 **Two Macs on one user of a server are not kept apart.** Each has a memory and MCP servers of its own there, but the folders of the agent apps are one: where the Macs differ, the one that came first wins, and the other's window says so. Rules, permission rules and plugins of one work in the chats of the other. For two people use two servers.
 
-**MCP servers and keys.** All you keep in Geniro, with their keys, at once. Of a server you signed in to with a browser only the short pass goes, never what renews it: your Mac sends a new one while it is open, and with the Mac shut such a server works until the pass runs out, often within the hour. A server that starts a program needs that program there: one that is missing is named. A key inside an address or an argument goes too, in a file only your user may read there, but the program's command line shows it to that user. Servers at an address of your own network are refused there. Those kept in the settings of an agent app stay on the Mac and are named: move them to Geniro to have them there. You change servers on the Mac only.
+**MCP servers and keys.** All you keep in Geniro, with their keys, at once. Of a server you signed in to with a browser only the short pass goes, never what renews it: your Mac sends a new one while it is open, and with the Mac shut such a server works until the pass runs out, often within the hour. A server that starts a program needs that program there: one that is missing is named. A key inside an address or an argument goes too, in a file only your user may read there, but the program's command line shows it to that user. Servers at an address of your own network are refused there, and so are those reached by a name without https: on another network that name may lead to someone else. Those kept in the settings of an agent app stay on the Mac and are named: move them to Geniro to have them there. You change servers on the Mac only.
 
 ## 5. Open it from your Mac
 
@@ -223,7 +223,6 @@ Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` to
 - In the server's own window: the browser beside a chat, dictation, opening Finder and the terminal panel. A chat you started from the Mac has its terminal in the app on the Mac.
 - Search by meaning. An agent in a chat from the Mac searches your Mac's chats with the Mac's own search.
 - For chats started from the Mac: a schedule, a team, a project or a setting an agent saves through a card is saved on the server.
-- For chats started from the Mac: the manager in Command Center neither shows you their questions nor answers them. Answer in the chat itself.
 - For chats started from the server's own window: MCP servers you sign in to with a browser. Those with a key work.
 - For chats started from the Mac: earlier versions of a knowledge document, and how often an entry was read there does not count on the Mac.
 - Slack. It is connected on your Mac alone, and a team a Slack message starts works on the Mac.

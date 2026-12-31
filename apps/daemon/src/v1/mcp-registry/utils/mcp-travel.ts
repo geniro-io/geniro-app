@@ -73,6 +73,11 @@ export function packed(
     if (isOwnAddress(host)) {
       return { stays: `answers at ${host}, an address of this Mac’s own` };
     }
+    if (isIP(host) === 0 && !provesItsName(file.url ?? '')) {
+      return {
+        stays: `answers at ${host} without https, and on a server that name may lead to another one`,
+      };
+    }
   } else {
     const command = commandElsewhere(file.command ?? '');
     if (command === null) {
@@ -167,6 +172,11 @@ function commandElsewhere(command: string): string | null {
 
 function namesThisMac(value: string): boolean {
   return value.includes(homedir()) || MAC_PATH.test(value);
+}
+
+/** A certificate says who answers by a name; without one another network may give the name to anybody. */
+function provesItsName(url: string): boolean {
+  return URL.parse(url)?.protocol === 'https:';
 }
 
 function hostOf(url: string): string {

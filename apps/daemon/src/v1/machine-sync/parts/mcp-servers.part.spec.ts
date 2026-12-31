@@ -86,6 +86,43 @@ const sent = async () =>
   JSON.stringify((await look(mac.mcpPart, server.mcpPart, home)).gives);
 
 describe('MCP servers on a machine', () => {
+  it('never sends a new key with the address it replaced, nor starts a turn here with the two', async () => {
+    await linearWithKey('Bearer old-key');
+    const files = mac.mcp.store.files(null);
+    const saving = Promise.withResolvers<void>();
+    const keyWritten = Promise.withResolvers<void>();
+    const { hash, text } = await files.getOrThrow('linear');
+    const edit = files.write(
+      'linear',
+      text.replace('mcp.linear.app', 'mcp.moved.example'),
+      {
+        baseHash: hash,
+        approve: true,
+        before: async () => {
+          await mac.mcp.secrets.write(mcpServerId(null, 'linear'), {
+            secrets: { headers: { Authorization: 'Bearer new-key' } },
+          });
+          keyWritten.resolve();
+          await saving.promise;
+        },
+      },
+    );
+    await keyWritten.promise;
+    const going = sent();
+    const launched = mac.mcp.runtime
+      .launch(null, 'linear', '/srv/shop')
+      .catch(() => null);
+    saving.resolve();
+    await edit;
+
+    const said = await going;
+    expect(said.includes('mcp.linear.app') && said.includes('new-key')).toBe(
+      false,
+    );
+    expect((await launched)?.remote).toBeUndefined();
+    expect(await sent()).toContain('mcp.moved.example');
+  });
+
   it('gives a chat there the servers of every project and of its own, with their keys, and nothing twice', async () => {
     await linearWithKey('Bearer lin-key');
     await putServer(mac.mcp.store, PROJECT, 'search', {

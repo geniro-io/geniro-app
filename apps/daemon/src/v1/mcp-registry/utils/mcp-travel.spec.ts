@@ -33,6 +33,13 @@ describe('a server packed for another machine', () => {
     expect(packed(remote(url), null, {})).toHaveProperty('stays');
   });
 
+  it('stays with a name nobody proves: without https a server’s network may give it to another', () => {
+    expect(packed(remote('http://mcp.shop.example/mcp'), null, {})).toEqual({
+      stays:
+        'answers at mcp.shop.example without https, and on a server that name may lead to another one',
+    });
+  });
+
   it('goes with a public address', () => {
     expect(
       packed(remote('https://mcp.linear.app/mcp'), null, {}),

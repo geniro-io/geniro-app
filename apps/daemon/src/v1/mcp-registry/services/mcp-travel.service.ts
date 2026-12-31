@@ -200,9 +200,8 @@ export class McpTravel {
     const names = new Set<string>();
     const going = new Map<string, McpServerFile>();
     const unsure = new Set<string>();
-    for (const { key: name, value, state } of await this.store
-      .files(project)
-      .list()) {
+    const files = this.store.files(project);
+    for (const { key: name, value, state, hash } of await files.list()) {
       names.add(name);
       if (value === null || state !== 'approved' || !value.enabled) {
         continue;
@@ -210,11 +209,18 @@ export class McpTravel {
       const id = mcpServerId(project, name);
       let bundle: McpSecretBundle | null;
       try {
+        if (used && value.auth === 'oauth') {
+          await this.renew(id, value);
+        }
+        // An edit saves the keys and the address in one step, so they are read in one.
         bundle = !holdsSecrets(value)
           ? null
-          : used
-            ? await this.withFreshToken(id, value)
-            : await this.secrets.read(id);
+          : await files.whileSteady(name, (now) => {
+              if (now?.hash !== hash) {
+                throw new Error('it was changed meanwhile');
+              }
+              return this.secrets.read(id);
+            });
       } catch (error) {
         this.logger.warn(`the keys of ${name} were not read: ${String(error)}`);
         out.unsure.push({ project, name });
@@ -246,23 +252,16 @@ export class McpTravel {
     return { names, going, unsure };
   }
 
-  /** The keys of a server; a sign-in close to its end is renewed first, as a turn here would do. */
-  private async withFreshToken(
-    id: string,
-    server: McpServerFile,
-  ): Promise<McpSecretBundle | null> {
+  /** A sign-in close to its end is renewed, as a turn here would do. */
+  private async renew(id: string, server: McpServerFile): Promise<void> {
     const bundle = await this.secrets.read(id);
-    if (server.auth !== 'oauth' || bundle?.tokens === undefined) {
-      return bundle;
+    if (bundle?.tokens !== undefined) {
+      await this.oauth
+        .accessToken(id, server, bundle, { aheadMs: RENEW_AHEAD_MS })
+        .catch((error: unknown) => {
+          this.logger.warn(`a sign-in was not renewed: ${String(error)}`);
+        });
     }
-    const before = bundle.tokens.accessToken;
-    const now = await this.oauth
-      .accessToken(id, server, bundle, { aheadMs: RENEW_AHEAD_MS })
-      .catch((error: unknown) => {
-        this.logger.warn(`a sign-in was not renewed: ${String(error)}`);
-        return before;
-      });
-    return now === before ? bundle : this.secrets.read(id);
   }
 
   private keptByTheClis(): Promise<string[]> {

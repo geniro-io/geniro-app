@@ -243,6 +243,8 @@ export function workReadingOf(
   const asks = (card.run.awaiting ?? null) !== null;
   return {
     ...base,
+    // Back once and at work again: the time since its first start says nothing of this one.
+    clock: reported ? null : base.clock,
     state: 'live',
     attention: null,
     line: reported

@@ -708,12 +708,14 @@ function imagesNote(count: number, more: boolean, where: string): string {
 
 /** The answer field of a question in a chat's row on a phone: what is typed so far, pressed to type it in the dock. */
 function AnswerBelowButton({
-  text,
+  texts,
+  index,
   disabled,
   onPress,
 }: {
-  /** Null for a secret, which is never shown. */
-  text: LiveValue<string> | null;
+  /** What each question's field holds; null for a secret, which is never shown. */
+  texts: LiveValue<Record<number, string>> | null;
+  index: number;
   disabled: boolean;
   onPress: () => void;
 }): React.JSX.Element {
@@ -727,13 +729,23 @@ function AnswerBelowButton({
         FIELD_SURFACE,
         'flex h-touch w-full cursor-pointer items-center rounded-lg px-[10px] text-left font-normal text-hint',
       )}>
-      {text === null ? 'Type an answer…' : <TypedSoFar text={text} />}
+      {texts === null ? (
+        'Type an answer…'
+      ) : (
+        <TypedSoFar texts={texts} index={index} />
+      )}
     </button>
   );
 }
 
-function TypedSoFar({ text }: { text: LiveValue<string> }): React.JSX.Element {
-  const typed = useLiveValueFact(text, (words) => words.trim());
+function TypedSoFar({
+  texts,
+  index,
+}: {
+  texts: LiveValue<Record<number, string>>;
+  index: number;
+}): React.JSX.Element {
+  const typed = useLiveValueFact(texts, (kept) => (kept[index] ?? '').trim());
   return (
     <span className={cn('truncate', typed !== '' && 'text-foreground')}>
       {typed === '' ? 'Type an answer…' : typed}
@@ -1472,11 +1484,8 @@ function QuestionCard({
                   <div data-slot="answer-field" className={ANSWER_FIELD_CLASS}>
                     {answerBelow !== null ? (
                       <AnswerBelowButton
-                        text={
-                          active.secret
-                            ? null
-                            : liveField(textsStore, activeIndex)
-                        }
+                        texts={active.secret ? null : textsStore}
+                        index={activeIndex}
                         disabled={frozen}
                         onPress={answerBelow}
                       />

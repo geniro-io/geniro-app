@@ -127,7 +127,7 @@ describe('StartedWorks', () => {
       boardCard('run-2', { column: 'done', report: 'Shipped **it**.' }),
     ]);
     const presses = el.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="manager-chat-open"]',
+      '[data-slot="work-end"] [data-slot="manager-chat-open"]',
     );
     act(() => presses[0]!.click());
     expect(openCard).toHaveBeenCalledWith('run-1');

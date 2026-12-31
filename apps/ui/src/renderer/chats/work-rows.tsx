@@ -63,9 +63,11 @@ const ROWS_SHOWN = 6;
 function WorkClock({
   from,
   to,
+  className,
 }: {
   from: string;
   to: string | null;
+  className?: string;
 }): React.JSX.Element {
   const now = useSecondNow(to === null);
   const ms = Math.max(
@@ -76,7 +78,7 @@ function WorkClock({
     <span
       data-slot="work-time"
       title={`Started ${formatClockTime(from)}`}
-      className="tabular-nums">
+      className={cn('tabular-nums', className)}>
       {to === null ? formatElapsed(ms) : formatDuration(ms)}
     </span>
   );
@@ -100,7 +102,15 @@ function WorkState({ reading }: { reading: WorkReading }): React.JSX.Element {
       <span className={cn('truncate', (reading.plain || decides) && 'sr-only')}>
         {decides ? 'Needs your decision' : reading.words}
       </span>
-      {reading.clock === null ? null : <WorkClock {...reading.clock} />}
+      {reading.clock === null ? null : (
+        <WorkClock
+          {...reading.clock}
+          // Beside a wait's own words it would leave a narrow row no room for the name.
+          className={cn(
+            reading.state === 'live' && !reading.plain && 'compact:hidden',
+          )}
+        />
+      )}
     </span>
   );
 }
@@ -152,7 +162,7 @@ function WorkBody({
   return (
     <div
       data-slot="work-body"
-      className="flex min-w-0 flex-col gap-[10px] text-[13px] leading-[1.5] sm:pl-[58px]">
+      className="flex min-w-0 flex-col gap-[10px] text-[13px] leading-[1.5] roomy:pl-[58px]">
       {work.brief === '' ? null : (
         <ClampedText
           text={work.brief}
@@ -216,7 +226,7 @@ export function WorkAsk({
     return asks?.below.has(runId) === true ? (
       <p
         data-slot="work-answer-below"
-        className="m-0 px-[12px] pb-[10px] text-[12px] text-muted-foreground max-sm:text-[13px] sm:pl-[70px]">
+        className="m-0 px-[12px] pb-[10px] text-[12px] text-muted-foreground max-sm:text-[13px] roomy:pl-[70px]">
         Answer below
       </p>
     ) : null;
@@ -228,7 +238,7 @@ export function WorkAsk({
           key={card.id}
           data-slot="work-ask"
           data-row-card={card.id}
-          className="min-w-0 sm:pl-[58px]">
+          className="min-w-0 roomy:pl-[58px]">
           <AnswerBelowContext.Provider
             value={phone ? () => asks.answerBelow(card.id) : null}>
             {asks.render(card)}
@@ -251,7 +261,6 @@ function WorkRowView({
   report: string | null;
   end: RowEnd;
 }): React.JSX.Element {
-  const phone = useNarrowViewport();
   const goTo = useGoToThread(reading.state === 'deleted' ? null : work.runId);
   const memoryKey = `started-work:${work.id}`;
   const folded = useWorkFold({
@@ -266,7 +275,7 @@ function WorkRowView({
   const decides = reading.attention === 'decision';
   const archived = reading.state === 'archived';
   const line =
-    reading.line === null ? null : (
+    reading.line === null || (folded.open && report !== null) ? null : (
       <span
         data-slot="work-line"
         title={reading.line}
@@ -277,7 +286,7 @@ function WorkRowView({
             ? null
             : !reading.ended && reading.state !== 'failed-start'
               ? 'line-clamp-1'
-              : 'line-clamp-2 max-sm:line-clamp-3',
+              : 'line-clamp-2 compact:line-clamp-3',
         )}>
         {reading.line}
       </span>
@@ -286,7 +295,7 @@ function WorkRowView({
     <span
       data-slot="work-title"
       title={work.title}
-      className="min-w-0 truncate text-muted-foreground max-sm:whitespace-normal max-sm:line-clamp-2">
+      className="min-w-0 truncate text-muted-foreground compact:line-clamp-2 compact:whitespace-normal">
       {work.title}
     </span>
   );
@@ -303,8 +312,13 @@ function WorkRowView({
       data-slot="work-end"
       className="flex min-w-0 items-center gap-[8px] max-sm:gap-0">
       {archived ? <ArchivedThreadBadge /> : <WorkState reading={reading} />}
-      {press === null || phone ? null : (
-        <ManagerChatButton word={word} title={work.title} onPress={press} />
+      {press === null ? null : (
+        <ManagerChatButton
+          word={word}
+          title={work.title}
+          onPress={press}
+          className="compact:hidden"
+        />
       )}
       {more.length > 0 ? (
         <ThreadCardMoreMenu
@@ -328,38 +342,35 @@ function WorkRowView({
       className={cn(archived && 'opacity-70')}
       leading={<WorkerFace runsAs={work.runsAs} />}
       title={
-        phone ? (
-          <span title={work.runsAs.name} className="text-[15px] font-medium">
+        <span className="flex min-w-0 items-center gap-[8px]">
+          <span
+            title={work.runsAs.name}
+            className="max-w-[45%] shrink-0 truncate font-medium compact:max-w-full">
             {name}
           </span>
-        ) : (
-          <span className="flex min-w-0 items-center gap-[8px]">
-            <span
-              title={work.runsAs.name}
-              className="max-w-[45%] shrink-0 truncate font-medium">
-              {name}
-            </span>
+          <span className="flex min-w-0 items-center gap-[8px] compact:hidden">
             {tag}
             {about}
           </span>
-        )
+        </span>
       }
-      detail={phone ? undefined : line}
+      detail={
+        line === null ? null : <span className="compact:hidden">{line}</span>
+      }
       state={ends}
       fold={fold}
       notice={
         <>
-          {phone ? (
-            <div
-              onClick={folded.toggle}
-              className="-mt-[8px] flex min-w-0 cursor-pointer flex-col items-start gap-[2px] pr-[12px] pb-[10px] pl-[58px] text-[15px] leading-[20px]">
-              {about}
-              {tag}
-              {line}
-            </div>
-          ) : null}
-          {phone && decides && press !== null ? (
-            <div className="px-[12px] pb-[12px]">
+          <div
+            data-slot="work-under"
+            onClick={folded.toggle}
+            className="-mt-[8px] flex min-w-0 cursor-pointer flex-col items-start gap-[2px] pr-[12px] pb-[10px] pl-[70px] leading-[20px] roomy:hidden max-sm:text-[15px]">
+            {about}
+            {tag}
+            {line}
+          </div>
+          {decides && press !== null ? (
+            <div className="px-[12px] pb-[12px] roomy:hidden">
               <ManagerChatButton
                 word={word}
                 title={work.title}

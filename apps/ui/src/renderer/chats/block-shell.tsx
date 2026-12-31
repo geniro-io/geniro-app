@@ -307,7 +307,7 @@ export function WorkRow({
           open={open}
           className={cn(
             '-mr-[4px] size-[14px] text-hint',
-            topped && 'mt-[3px] self-start',
+            topped && 'mt-[3px] self-start max-sm:mt-[4px]',
           )}
         />
       )}
@@ -417,6 +417,7 @@ export function WorkRow({
         onClick={openFromHeader}
         className={cn(
           'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px]',
+          topped && 'max-sm:text-[15px]',
           !oneLine && 'compact:flex-wrap compact:gap-y-[4px]',
           fold !== undefined &&
             'cursor-pointer transition-colors duration-fast hover:bg-accent max-sm:min-h-touch',
@@ -433,6 +434,7 @@ export function WorkRow({
             className={cn(
               contentClass,
               'rounded-md text-left text-[13px] font-normal focus-outline',
+              topped && 'self-start max-sm:text-[15px]',
             )}>
             {content}
           </button>

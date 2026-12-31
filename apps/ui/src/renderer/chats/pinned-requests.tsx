@@ -377,6 +377,7 @@ function DockSteps({
 /** One part of the dock folded to a line, pressed to open it. */
 function DockLine({
   cards,
+  label = waitingOnYouLabel(cards),
   part,
   onOpen,
   onPointerDown,
@@ -384,6 +385,7 @@ function DockLine({
   slot = 'pinned-request-line',
 }: {
   cards: readonly DockCard[];
+  label?: string;
   part: DockPart;
   onOpen: () => void;
   onPointerDown?: () => void;
@@ -422,9 +424,7 @@ function DockLine({
         PHONE_TOUCH_ROW_CLASS,
       )}>
       <Glyph aria-hidden="true" className="size-[14px] shrink-0" />
-      <span className="min-w-0 flex-1 truncate">
-        {waitingOnYouLabel(cards)}
-      </span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
       <FoldChevron
         open={false}
         slot="pinned-request-chevron"
@@ -617,6 +617,11 @@ export function PinnedRequests<T extends DockCard>({
   const named = part === 'others' && !othersOpen ? relayed : shownCards;
   const waiting = named.filter(waits);
   const names = dockNamesOf(shownCards, askerOf);
+  // Two lines of the same words would not tell the Manager's card from the rest.
+  const ownLabel =
+    relayed.length > 0 && requests.length === 1
+      ? dockNamesOf(requests, () => 'Manager')[0]?.title
+      : undefined;
   const asideLine =
     typing === 'message' || answering
       ? null
@@ -632,6 +637,7 @@ export function PinnedRequests<T extends DockCard>({
         className="shrink-0 rounded-card bg-card shadow-[0_0_0_1px_var(--border)]">
         <DockLine
           cards={asideLine === 'own' ? requests : relayed}
+          label={asideLine === 'own' ? ownLabel : undefined}
           part={asideLine}
           onOpen={() => openPart(asideLine)}
         />
@@ -688,6 +694,7 @@ export function PinnedRequests<T extends DockCard>({
                 ? requests
                 : relayed
           }
+          label={part === 'own' && typing !== 'message' ? ownLabel : undefined}
           part={part}
           onPointerDown={() => {
             lentRoom.current = typing === 'message';

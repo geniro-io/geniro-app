@@ -38,7 +38,7 @@ export function StartRow({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <li data-slot={slot} className="flex min-w-0 flex-col">
+    <li data-slot={slot} className="@container/start-row flex min-w-0 flex-col">
       <div className="flex min-w-0 items-start">
         <button
           type="button"
@@ -47,7 +47,7 @@ export function StartRow({
           className="flex min-w-0 flex-1 items-start gap-[10px] px-[12px] py-[8px] text-left font-normal transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent/50 max-sm:py-[10px]">
           <span className="flex h-[36px] shrink-0 items-center">{face}</span>
           <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-            <span className="flex min-w-0 items-baseline gap-[6px] text-[13px] leading-[18px] max-sm:text-[15px] max-sm:leading-[20px]">
+            <span className="flex min-w-0 items-baseline gap-x-[6px] text-[13px] leading-[18px] max-sm:text-[15px] @max-[400px]/start-row:flex-wrap max-sm:leading-[20px]">
               <span
                 title={name}
                 className="max-w-[60%] shrink-0 truncate font-medium">
@@ -56,7 +56,7 @@ export function StartRow({
               {tag}
               <span
                 title={what}
-                className="min-w-0 truncate text-muted-foreground">
+                className="min-w-0 truncate text-muted-foreground @max-[400px]/start-row:line-clamp-2 @max-[400px]/start-row:basis-full @max-[400px]/start-row:whitespace-normal">
                 {what}
               </span>
             </span>

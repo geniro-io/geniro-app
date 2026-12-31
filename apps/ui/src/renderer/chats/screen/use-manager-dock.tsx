@@ -110,10 +110,15 @@ export function useManagerDock({
         setOpen(true);
         show(cardId);
       });
-      [...document.querySelectorAll<HTMLElement>('[data-dock-card]')]
+      const field = [
+        ...document.querySelectorAll<HTMLElement>('[data-dock-card]'),
+      ]
         .find((card) => card.dataset.dockCard === cardId)
-        ?.querySelector<HTMLElement>('textarea, input')
-        ?.focus();
+        ?.querySelector<HTMLTextAreaElement | HTMLInputElement>(
+          'textarea, input',
+        );
+      field?.focus();
+      field?.setSelectionRange(field.value.length, field.value.length);
     },
     [setOpen, show],
   );

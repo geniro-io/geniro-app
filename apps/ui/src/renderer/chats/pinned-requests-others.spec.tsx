@@ -157,7 +157,7 @@ describe('PinnedRequests over the requests of other chats', () => {
 
     press(el, 'button[data-part="others"]:not([hidden])');
     expect(openCard(el)).toBe('a');
-    expect(lines(el)).toEqual(['own: Waiting on you · 1 question']);
+    expect(lines(el)).toEqual(['own: Manager asks: Start with what?']);
 
     press(el, 'button[data-part="own"]:not([hidden])');
     expect(openCard(el)).toBe('own');

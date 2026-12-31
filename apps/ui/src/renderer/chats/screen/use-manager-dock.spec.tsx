@@ -52,7 +52,10 @@ const respond = vi.fn<(...answered: unknown[]) => Promise<void>>();
 function Screen({ cards }: { cards: readonly ChatDockCard[] }) {
   const parts = {
     composerDrafts: { attachments: { attachments: [] } },
-    requestCards: { managerChat: true, startedRunIds: new Set(['run-a']) },
+    requestCards: {
+      managerChat: true,
+      startedRunIds: new Set(['run-a', 'run-untouched']),
+    },
     entries: {
       renderRequestDockCard: ({ payload }: ChatDockCard) => {
         const { id, toolName, input } = payload as {
@@ -81,6 +84,7 @@ function Screen({ cards }: { cards: readonly ChatDockCard[] }) {
     <WorkAsksContext.Provider value={asks}>
       <div data-slot="row">
         <WorkAsk runId="run-a" />
+        <WorkAsk runId="run-untouched" />
       </div>
       {cards.length === 0 ? null : (
         <AnsweringContext.Provider value={answeringInDock}>
@@ -187,11 +191,11 @@ describe('useManagerDock', () => {
 
   it('on a phone types the answer in the dock, focused in the press itself', () => {
     stubPhoneViewport();
-    const { all } = draw(question('b'), question('a'));
+    const { all } = draw(question('b'), question('untouched'));
     expect(all('[data-slot="row"] textarea')).toHaveLength(0);
     act(() => all('[data-slot="answer-below"]')[0]!.click());
     expect(document.activeElement).toBe(
-      all('[data-dock-card="a"] textarea')[0],
+      all('[data-dock-card="untouched"] textarea')[0],
     );
   });
 });

@@ -634,7 +634,10 @@ describe('whether an account may push', () => {
  * account's.
  */
 describe('git under a chosen account', () => {
-  function world(userConfig: string, { answers = true } = {}) {
+  function world(
+    userConfig: string,
+    { answers = true, knowsNoRefresh = true } = {},
+  ) {
     const root = tempDir('code-account-git-');
     const gh = join(root, "Sam's tools", 'gh');
     const keychain = join(root, 'keychain');
@@ -646,7 +649,8 @@ describe('git under a chosen account', () => {
       `#!/bin/sh
 keychain='${keychain}'
 if [ "$2" = token ]; then
-  [ "$7" = --no-refresh ] || echo renewed >> '${root}/renewed'
+  if [ "$7" != --no-refresh ]; then echo renewed >> '${root}/renewed'
+  elif ! ${knowsNoRefresh}; then echo 'unknown flag: --no-refresh' >&2; exit 1; fi
   [ -e "$keychain/$6" ]; exit
 fi
 [ "$3" = get ] && ${answers} || exit 0
@@ -702,7 +706,7 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
   }
 
   it('is refused once the account loses its token, though gh would answer with the active one’s', () => {
-    const { run, signOut } = world('');
+    const { run, signOut, renewed } = world('');
     signOut();
     const { status, stdout, stderr } = run(
       ['credential', 'fill'],
@@ -711,6 +715,15 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
     expect(status).not.toBe(0);
     expect(stdout).toBe('');
     expect(stderr).toContain('arivera-acme is signed out');
+    expect(renewed()).toBe(false);
+  });
+
+  it('asks a gh that knows no --no-refresh without it', () => {
+    const { git, renewed } = world('', { knowsNoRefresh: false });
+    expect(
+      git(['credential', 'fill'], 'protocol=https\nhost=github.com\n\n'),
+    ).toContain('username=arivera-acme');
+    expect(renewed()).toBe(true);
   });
 
   it('ends git where gh gives no login, and asks no askpass program for another', () => {

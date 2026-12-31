@@ -89,7 +89,8 @@ function shellWord(value: string): string {
  * else is on PATH. It asks for the account's own token by name before every
  * call, since `gh` answers for an account without one with the active account's;
  * the token itself is thrown away. Looking never renews it, which the call
- * itself does when it has to; a `gh` that knows no such flag is asked without.
+ * itself does when it has to; only a `gh` that knows no such flag is asked
+ * without. So this step may be killed: `gh` killed while it renews a login loses it.
  */
 function ghScript(
   { login, folder }: Pick<CodeAccount, 'login' | 'folder'>,
@@ -104,7 +105,7 @@ function ghScript(
       ? [refuse('gh is not installed')]
       : [
           `export GH_CONFIG_DIR=${shellWord(folder)} GH_TOKEN= GITHUB_TOKEN=`,
-          `${ask} --no-refresh >/dev/null 2>&1 || ${ask} >/dev/null 2>&1 || { ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; }`,
+          `__geniro_said=$(${ask} --no-refresh 2>&1 >/dev/null) || case "$__geniro_said" in *'unknown flag'*) ${ask} >/dev/null 2>&1 ;; *) false ;; esac || { ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; }`,
           `exec ${shellWord(gh)} "$@"`,
         ]),
     '',

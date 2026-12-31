@@ -260,6 +260,7 @@ export function ghRunner(
       ...(stdin === undefined ? {} : { stdin }),
       env: { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
       timeoutMs: TIMEOUT_MS,
+      endGroupOnExit: true,
       processes,
     });
 }

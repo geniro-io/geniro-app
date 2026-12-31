@@ -7,6 +7,7 @@ import type {
   PullRequestLanding,
 } from '../shared/contracts';
 import type { PullRequestRef } from '../shared/pull-request-ref';
+import { EMPTY_ANSWERS_TO_STOP } from './cli-run';
 import { boundedDiff, countDiffLines } from './git-patch';
 import {
   collectCommits,
@@ -477,8 +478,9 @@ export interface HostRow {
 
 /**
  * A host's merge requests, one per target in order: the row, or null with the
- * reason it is not there. `more` is asked for beside the usual fields, of one
- * target only, since the batch is sized without it.
+ * reason it is not there; none for those left unasked once `glab` fell silent.
+ * `more` is asked for beside the usual fields, of one target only, since the
+ * batch is sized without it.
  */
 export async function readHost(
   host: string,
@@ -487,13 +489,18 @@ export async function readHost(
   more: readonly FieldSet[] = [],
 ): Promise<HostRow[]> {
   const rows: HostRow[] = [];
+  let empty = 0;
   const add = (
     answer: ProviderAnswer,
     entry: Record<string, unknown> | null = null,
   ): void => {
     rows.push({ answer, entry });
   };
-  for (let at = 0; at < targets.length; at += MERGE_REQUESTS_PER_QUERY) {
+  for (
+    let at = 0;
+    at < targets.length && empty < EMPTY_ANSWERS_TO_STOP;
+    at += MERGE_REQUESTS_PER_QUERY
+  ) {
     const chunk = targets.slice(at, at + MERGE_REQUESTS_PER_QUERY);
     const ask = (extra: readonly FieldSet[]): Promise<string> =>
       run([
@@ -518,6 +525,7 @@ export async function readHost(
       stdout = await ask(extra);
       answer = readAnswer(stdout);
     }
+    empty = stdout === '' ? empty + 1 : 0;
     const viewer =
       typeof answer === 'string'
         ? undefined

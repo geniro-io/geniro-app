@@ -466,6 +466,7 @@ export interface OwnedCardHost {
     runId: string,
     requestId: string,
     toolName: string,
+    cause?: UnanswerableWire['cause'],
   ): Promise<void>;
   isArchived(runId: string): Promise<boolean>;
   /** Write the verdict row alone: the answer goes elsewhere. */
@@ -4750,6 +4751,11 @@ export interface SendExtras {
   byPerson?: boolean;
   /** Refused while the team works rather than joined to what it does. */
   ownTurn?: boolean;
+  /**
+   * When a person pressed Send on these words in this chat's composer, kept on
+   * the row: only a row that has it proves what the user asked for.
+   */
+  typedAt?: string;
 }
 
 /** The refusal of a send its sender took back before the agent had it. */
@@ -6306,6 +6312,18 @@ export const RunCallStateSchema = z
       .nullable()
       .describe('when the broker settled it; null while it is out'),
     status: RunWorkStatusSchema,
+    launchId: z
+      .string()
+      .nullable()
+      .describe(
+        'the accepted start this call carries out; null for a call made without one',
+      ),
+    line: z
+      .string()
+      .nullable()
+      .describe(
+        'how it ended in one plain line: its result, or why it failed; null while it is out, when it was stopped, and when it said nothing',
+      ),
     queued: z
       .boolean()
       .describe(
@@ -6324,6 +6342,57 @@ export const RunCallStateSchema = z
   })
   .meta({ id: 'RunCallState' });
 export type RunCallState = z.infer<typeof RunCallStateSchema>;
+
+/** What an accepted start waits for before its agent begins. */
+export const AgentStartHoldSchema = z
+  .object({
+    kind: z.enum([
+      'turn',
+      'commands',
+      'monitors',
+      'sub-agents',
+      'card',
+      'restart',
+    ]),
+    count: z.number().int().nullable(),
+  })
+  .meta({ id: 'AgentStartHold' });
+export type AgentStartHold = z.infer<typeof AgentStartHoldSchema>;
+
+/** Something that keeps a chat from taking in the agents it started, in words for its agent. */
+export interface PromotionBlocker {
+  words: string;
+  hold: AgentStartHold | null;
+}
+
+/** One agent an ordinary chat started, as the chat list shows it under the chat. */
+export const RunAgentRowSchema = z
+  .object({
+    id: z
+      .string()
+      .describe(
+        'the start that opened the conversation, or its first call: the same before and after the agent begins',
+      ),
+    launchId: z
+      .string()
+      .nullable()
+      .describe('the start still waiting; null once the agent began'),
+    callId: z.string().nullable(),
+    memberId: z.string().nullable(),
+    name: z.string(),
+    title: z.string(),
+    status: z.enum(['pending', ...RunWorkStatusSchema.options]),
+    activity: CallActivitySchema.pick({
+      state: true,
+      waitsFor: true,
+    }).nullable(),
+    awaiting: z.enum(['answer', 'approval']).nullable(),
+    hold: AgentStartHoldSchema.nullable(),
+    line: z.string().nullable(),
+    startedAt: z.string().nullable(),
+  })
+  .meta({ id: 'RunAgentRow' });
+export type RunAgentRow = z.infer<typeof RunAgentRowSchema>;
 
 /** Tracking loss is distinct from any observed terminal outcome. */
 export const RunDelegateStatusSchema = z
@@ -10475,7 +10544,8 @@ export type AgentCacheResetWire = z.infer<typeof AgentCacheResetWireSchema>;
 export interface UnanswerableWire {
   id: string;
   toolName: string;
-  cause?: 'withdrawn';
+  /** `moved-on`: the user wrote on without answering a suggestion. */
+  cause?: 'withdrawn' | 'moved-on';
 }
 
 /** One persisted item, ready to fan out to its run's WS room (persist-then-emit). */
@@ -10745,6 +10815,8 @@ export interface RunStatusEvent {
    * when this event says nothing about it.
    */
   callsWaiting?: RunCallsWait | null;
+  /** {@link RunWire.agentRows}, or `undefined` when this event says nothing about it. */
+  agentRows?: RunAgentRow[];
   /**
    * The run's new status, or null when this event only says what the run is
    * DOING and asserts nothing about whether it is still going.
@@ -11847,26 +11919,33 @@ export const RunWireSchema = z.object({
     .array(
       z.object({
         memberId: z.string(),
-        agentId: z.string(),
+        agentId: z.string().nullable(),
         callable: z.boolean(),
         by: z.enum(['agent', 'user']),
       }),
     )
     .describe(
-      'Saved agents that joined this run while it ran, by the chat calling them or by the user',
+      'Agents that joined this run while it ran, by the chat starting them or by the user; agentId is null for one described in the chat, which no library holds',
     ),
   pendingAgentCalls: z
     .array(
       z.object({
         callId: z.string(),
-        agentId: z.string(),
+        launchId: z.string(),
+        agentId: z.string().nullable(),
         name: z.string(),
         title: z.string(),
         waitsFor: z.string().nullable(),
+        hold: AgentStartHoldSchema.nullable(),
       }),
     )
     .describe(
-      'Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way',
+      'Calls accepted in this chat that have not begun; waitsFor and hold name what was last found in the way',
+    ),
+  agentRows: z
+    .array(RunAgentRowSchema)
+    .describe(
+      "The agents this ordinary chat started since the user last wrote, and those still at work, in start order; empty for a saved team's run and a system chat",
     ),
   chatTeamSize: z
     .number()
@@ -12714,6 +12793,8 @@ export interface CallStartedPayload {
    * `apps/ui/src/renderer/chats/folder-trust.ts`.
    */
   retryOf?: string;
+  /** The accepted start this call carries out (`PendingAgentCall.launchId`): one start makes one call, however often it is tried. */
+  launchId?: string;
 }
 
 /** A `call_result` row's payload, beside the settled envelope's own keys. */

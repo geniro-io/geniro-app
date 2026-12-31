@@ -182,6 +182,8 @@ describe('callEndedPerDaemon', () => {
           startedAt: 'now',
           endedAt: null,
           status,
+          launchId: null,
+          line: null,
           queued: false,
           member: null,
           activity: null,

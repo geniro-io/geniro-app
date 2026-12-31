@@ -87,6 +87,7 @@ import { UsageOriginRecountService } from './v1/stats/services/usage-origin-reco
 import { StorageService } from './v1/storage/services/storage.service';
 import { TaskSettleService } from './v1/tasks/services/task-settle.service';
 import { AgentCallsService } from './v1/teams/services/agent-calls.service';
+import { AgentStartsService } from './v1/teams/services/agent-starts.service';
 import { RestartContinuationService } from './v1/teams/services/restart-continuation.service';
 import { TeamCardsService } from './v1/teams/services/team-cards.service';
 import { TeamExecutorService } from './v1/teams/services/team-executor.service';
@@ -178,6 +179,7 @@ let monitorChats: MonitorChatDelivery | null = null;
 let hostWakeChats: HostWakeChatDelivery | null = null;
 let restartContinuations: RestartContinuationService | null = null;
 let agentCalls: AgentCallsService | null = null;
+let agentStarts: AgentStartsService | null = null;
 let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
 let pullRequestFollows: PullRequestFollowService | null = null;
@@ -256,6 +258,11 @@ bootstrapper.addExtension(
         // On the same terms: an agent still owed the outcome of a share that
         // waited on the user's sign-in is woken again, once per boot.
         hostWakeChats?.startDelivering();
+        void agentStarts?.restore().catch((err: unknown) => {
+          Logger.warn(
+            `the agents under chats were not read again: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
         // What an update or a restart cut off continues by itself, on the
         // same terms: its agents need geniro's tools, and the monitor wakes
         // above must already be held for the chats it does not continue.
@@ -477,6 +484,7 @@ bootstrapper.addExtension(
       hostWakeChats = app.get(HostWakeChatDelivery);
       restartContinuations = app.get(RestartContinuationService);
       agentCalls = app.get(AgentCallsService);
+      agentStarts = app.get(AgentStartsService);
       shares = app.get(ShareService);
       threadDelivery = app.get(ThreadDeliveryService);
       pullRequestFollows = app.get(PullRequestFollowService);

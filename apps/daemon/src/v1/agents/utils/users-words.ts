@@ -10,6 +10,16 @@ export function comparable(text: string): string {
     .trim();
 }
 
+const QUOTED_LINE = /^\s*>/;
+
+/** The text with its quoted lines emptied: a quote repeats what somebody else wrote. */
+export function withoutQuotes(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => (QUOTED_LINE.test(line) ? '>' : line))
+    .join('\n');
+}
+
 const EDGE_MARKS = /^["'.,!?;:\s]+|["'.,!?;:\s]+$/g;
 const WORD = /[\p{L}\p{N}_]/u;
 

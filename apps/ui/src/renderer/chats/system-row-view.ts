@@ -99,6 +99,40 @@ export function readAgentJoined(payload: unknown): AgentJoinedNote | null {
       };
 }
 
+/**
+ * The agents an ordinary chat's accepted starts began, from a `system` row's
+ * `agentCalls`; null on a row of an older build, which names no agent app.
+ *
+ * TWIN PARSER: the start notice of `agent-calls.service.ts` in the daemon.
+ */
+export interface AgentsStartedNote {
+  readonly agents: readonly {
+    readonly launchId: string;
+    readonly name: string;
+    readonly agent: string;
+  }[];
+  /** The user's own words that started them without a card. */
+  readonly words: string | null;
+}
+
+export function readAgentsStarted(payload: unknown): AgentsStartedNote | null {
+  const note = recordOf(recordOf(payload)?.agentCalls);
+  if (note?.phase !== 'started' || !Array.isArray(note.calls)) {
+    return null;
+  }
+  const agents = note.calls.flatMap((raw: unknown) => {
+    const { launchId, name, agent } = recordOf(raw) ?? {};
+    return typeof launchId === 'string' &&
+      typeof name === 'string' &&
+      typeof agent === 'string'
+      ? [{ launchId, name, agent }]
+      : [];
+  });
+  return agents.length === 0
+    ? null
+    : { agents, words: typeof note.words === 'string' ? note.words : null };
+}
+
 type SettingsNoticeOf = NonNullable<ReturnType<typeof readSettingsNoticeRow>>;
 type ThreadRowOf = NonNullable<ReturnType<typeof readThreadMessageRow>>;
 type AgentCallEventsOf = NonNullable<ReturnType<typeof readAgentCallEvents>>;
@@ -138,6 +172,7 @@ export type SystemRowView =
       readonly message: string;
       readonly joined: AgentJoinedNote;
     }
+  | { readonly kind: 'agents-started'; readonly started: AgentsStartedNote }
   | {
       readonly kind: 'compaction';
       readonly message: string;
@@ -174,6 +209,7 @@ export function isPlainNoteRow(item: {
     kind === 'pull-request-news' ||
     kind === 'goal-event' ||
     kind === 'agent-joined' ||
+    kind === 'agents-started' ||
     kind === 'pull-request-merged'
   );
 }
@@ -226,6 +262,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
   const joined = readAgentJoined(payload);
   if (joined !== null) {
     return { kind: 'agent-joined', message, joined };
+  }
+  const started = readAgentsStarted(payload);
+  if (started !== null) {
+    return { kind: 'agents-started', started };
   }
   const facts = compactionFacts(payload);
   if (facts !== null) {

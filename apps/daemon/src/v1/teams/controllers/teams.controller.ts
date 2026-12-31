@@ -56,6 +56,7 @@ import {
 } from '../../agents/dto/chat.dto';
 import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { runListPageOf } from '../../agents/utils/run-list-page';
+import { typedAtOf } from '../../agents/utils/typed-words';
 import type { KnowledgeRenamed } from '../../projects/projects.types';
 import { ProjectCliProfilesDto } from '../dto/project-cli-profiles.dto';
 import {
@@ -337,6 +338,8 @@ export class TeamsController {
       dto.waitForAnswer === true,
       dto.resends,
       true,
+      undefined,
+      typedAtOf(dto.pressTrace),
     );
   }
 

@@ -187,6 +187,7 @@ describe('standScenariosFrom', () => {
       'agent-authored',
       'changes-by-pr',
       'saved-agents',
+      'chat-agents',
     ]);
   });
 
@@ -2521,7 +2522,11 @@ describe('StandScenariosSeeder', () => {
         (run) => run.profileId !== WORKING_RUNS_PROFILE,
       ),
     ).toEqual([]);
-    expect(await runs.listRunningTeamRuns(em)).toEqual([]);
+    expect(
+      (await runs.listRunningTeamRuns(em)).filter(
+        (run) => run.profileId !== WORKING_RUNS_PROFILE,
+      ),
+    ).toEqual([]);
     expect(await runs.listRunsWithRestartContinuation(em)).toEqual([]);
     expect(
       await em.find(NodeState, {

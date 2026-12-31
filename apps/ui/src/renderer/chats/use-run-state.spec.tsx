@@ -27,6 +27,8 @@ const state = (calls: number): RunStateDto => ({
     startedAt: 'now',
     endedAt: null,
     status: 'running' as const,
+    launchId: null,
+    line: null,
     queued: false,
     member: null,
     activity: null,

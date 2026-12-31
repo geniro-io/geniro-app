@@ -43,6 +43,7 @@ import {
   ChatMetricsLoaderContext,
 } from './chat-metrics';
 import { foldDurableTranscript } from './durable-transcript';
+import { RunAgentsContext, type RunAgentsView } from './run-agents-context';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import { TranscriptEntryView } from './transcript-entry';
 import {
@@ -2850,5 +2851,59 @@ describe('a call updates cut off twice, and once more before its caller read of 
     expect(eventCards()).toEqual(['call-2', 'call-3']);
     expect(container.textContent).toContain('All green.');
     expect(container.textContent).toContain('Agent app exited with code 1');
+  });
+});
+
+describe('the second line of a call row in an ordinary chat', () => {
+  const ordinary: RunAgentsView = {
+    projectId: null,
+    projectName: null,
+    savedTeam: false,
+    members: [],
+    joined: new Map(),
+    leadApproval: 'auto',
+  };
+  const line = (): string | undefined =>
+    container.querySelector('[data-slot="call-row-line"]')?.textContent;
+  const draw = (block: CallBlockEntry, view: RunAgentsView = ordinary): void =>
+    act(() =>
+      root.render(
+        <RunAgentsContext.Provider value={view}>
+          <CallBlock block={block} nodes={NODES} />
+        </RunAgentsContext.Provider>,
+      ),
+    );
+
+  it('goes from the callee’s last words to how it ended, as the chat list words it, and never leaves', () => {
+    const working = makeBlock('Sea haiku');
+    draw(working);
+    expect(line()).toBe('Waves rise and retreat');
+
+    draw({
+      ...working,
+      status: 'completed',
+      result: '# Haiku\n\nWaves rise and retreat, then rest',
+      resultLine: 'Waves rise and retreat, then rest',
+    });
+    expect(line()).toBe('Waves rise and retreat, then rest');
+
+    draw({ ...working, entries: [], status: 'completed', result: null });
+    expect(line()).toBe('Done, no report');
+  });
+
+  it('shows no Markdown marks of the report while the daemon’s line for it is not there yet', () => {
+    draw({
+      ...makeBlock('Sea haiku'),
+      status: 'completed',
+      result: '## Result\n\n**VAT** is added last',
+    });
+
+    expect(line()).toBe('Result VAT is added last');
+  });
+
+  it('is not drawn in a saved team’s run', () => {
+    draw(makeBlock('Sea haiku'), { ...ordinary, savedTeam: true });
+
+    expect(line()).toBeUndefined();
   });
 });

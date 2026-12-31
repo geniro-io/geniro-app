@@ -694,6 +694,8 @@ export interface StartTeamRunInput {
   prompt: string;
   /** What the user's row keeps when it must not hold `prompt` itself. */
   storedPrompt?: string;
+  /** {@link SendExtras.typedAt} of `prompt`. */
+  typedAt?: string;
   /** Pictures pasted with the task, for the agents the trigger feeds. */
   images?: SendMessageImage[];
   /**
@@ -905,6 +907,8 @@ interface RunContext {
   seedPrompt: string;
   /** {@link StartTeamRunInput.storedPrompt}, when this pass writes the seed row. */
   storedSeed?: string;
+  /** {@link SendExtras.typedAt} of the seed. */
+  seedTypedAt?: string;
   /** The member this pass starts and a message goes to: the run's lead as the pass begins. */
   lead: string | null;
   /** The run's snapshotted global instructions; every member composes it. */
@@ -1114,8 +1118,10 @@ function messagePayload(
   stored: readonly AttachmentWire[],
   review?: ReviewPayload,
   resends?: readonly string[],
+  typedAt?: string,
 ): {
   text: string;
+  typedAt?: string;
   literal?: true;
   images?: AttachmentWire[];
   review?: ReviewPayload;
@@ -1123,6 +1129,7 @@ function messagePayload(
 } {
   return {
     text: words.storedText ?? words.text,
+    ...(typedAt === undefined ? {} : { typedAt }),
     ...literalMark(words),
     ...(stored.length > 0 ? { images: [...stored] } : {}),
     ...(review === undefined ? {} : { review }),
@@ -1352,6 +1359,8 @@ export class TeamExecutorService
   private readonly poolChoices = new Map<string, Map<string, number>>();
   /** The unreachable account connectors already told of, by run then lane. */
   private readonly connectorWarnings = new Map<string, Map<string, string>>();
+  private readonly stopListeners = new Set<(runId: string) => void>();
+
   private readonly runSettledListeners = new Set<(runId: string) => void>();
 
   constructor(
@@ -3169,6 +3178,7 @@ export class TeamExecutorService
         cwd,
         seedPrompt: input.prompt,
         storedSeed: input.storedPrompt,
+        seedTypedAt: input.typedAt,
         lead,
         customInstructions: run.customInstructions,
         replyLanguage: run.replyLanguage,
@@ -3234,6 +3244,9 @@ export class TeamExecutorService
       driving.stopped = true;
     }
     this.userQuestions?.stopAsking(runId);
+    for (const listener of this.stopListeners) {
+      listener(runId);
+    }
     // Before the cancel, which can end a process at once: that ending says it
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
@@ -3489,6 +3502,24 @@ export class TeamExecutorService
     };
   }
 
+  /** Whether a pass of this run is under way, so calls go into it rather than opening one. */
+  isInPass(runId: string): boolean {
+    return this.registry.has(runId);
+  }
+
+  /** Whether a pass was opened and has not taken its work yet. */
+  isOpeningPass(runId: string): boolean {
+    return this.drivesStarting.has(runId);
+  }
+
+  /** Be told when the user stops a run; returns the unsubscribe. */
+  onStopped(listener: (runId: string) => void): () => void {
+    this.stopListeners.add(listener);
+    return () => {
+      this.stopListeners.delete(listener);
+    };
+  }
+
   onRunSettledCompleted(listener: (runId: string) => void): () => void {
     this.runSettledListeners.add(listener);
     return () => {
@@ -3601,6 +3632,8 @@ export class TeamExecutorService
     byPerson?: boolean,
     /** {@link SendExtras.ownTurn}. */
     ownTurn?: boolean,
+    /** {@link SendExtras.typedAt}. */
+    typedAt?: string,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
@@ -3681,7 +3714,7 @@ export class TeamExecutorService
           backgroundWork,
           said.storedText,
           review,
-          { resends, ownTurn, ...byPersonActs },
+          { resends, ownTurn, typedAt, ...byPersonActs },
         );
       },
       pressTrace,
@@ -3944,7 +3977,7 @@ export class TeamExecutorService
    * own agent is the lead member `agent`, so its session, its transcript and
    * its `node_state` row carry over. False when the run already names a team
    * or is archived; the caller has checked everything else. No row is written:
-   * `openChatTeamPass` starts the team.
+   * `openCallPass` starts the first agents.
    */
   /**
    * Record that the conversation on `sessionKey` now runs under team
@@ -4008,44 +4041,6 @@ export class TeamExecutorService
     this.callScopes.set(runId, { kind: 'chat', joined });
     await this.announceRun(runId);
     return true;
-  }
-
-  /**
-   * Start a promoted chat's first pass with `prompt` as the lead's turn, shown
-   * as `notice`, never as the user's words; the seq of that notice row. A pass
-   * that cannot start leaves a red row saying the next message starts it, and
-   * answers null.
-   */
-  async openChatTeamPass(
-    runId: string,
-    prompt: string,
-    notice: string,
-  ): Promise<number | null> {
-    try {
-      const run = assertTeamRun(
-        await this.runDao.getById(runId, this.em.fork()),
-        runId,
-      );
-      const opened = await this.walkAgain(this.em.fork(), run, prompt, [], {
-        severity: 'info',
-        message: notice,
-        chatTeam: { phase: 'started' },
-      });
-      return opened.seq;
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      this.logger.error(`run ${runId} could not start its team: ${reason}`);
-      await this.writeRunNote(runId, {
-        severity: 'error',
-        message: `This chat is now a team, but its first pass could not start (${reason}). Your next message starts it.`,
-        chatTeam: { phase: 'started' },
-      }).catch((noteError: unknown) => {
-        this.logger.error(
-          `run ${runId}: the note that its team did not start was not written: ${noteError instanceof Error ? noteError.message : String(noteError)}`,
-        );
-      });
-      return null;
-    }
   }
 
   /**
@@ -4838,6 +4833,7 @@ export class TeamExecutorService
           storedImages,
           review,
           extras?.resends,
+          extras?.typedAt,
         ),
         ...(extras?.answerFor === undefined
           ? {}
@@ -14261,6 +14257,7 @@ export class TeamExecutorService
             stored,
             review?.payload,
             extras?.resends,
+            extras?.typedAt,
           ),
           deliveryId,
           readReported: true,
@@ -15003,6 +15000,9 @@ export class TeamExecutorService
           messagePayload(
             { text: seedPrompt, storedText: run.storedSeed },
             run.seedAttachments,
+            undefined,
+            undefined,
+            run.seedTypedAt,
           ),
           run.seedMessageId,
         );

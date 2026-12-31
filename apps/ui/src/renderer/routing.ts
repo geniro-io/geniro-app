@@ -24,7 +24,12 @@ export type Route =
   | { view: 'knowledge'; documentId: string | null }
   | { view: 'mcp'; projectId: string | null }
   | { view: 'command-center' }
-  | { view: 'settings'; section: SettingsSection | null };
+  | {
+      view: 'settings';
+      section: SettingsSection | null;
+      /** The setting its section opens at. */
+      setting?: 'github';
+    };
 
 /** The teams view's hash before the rename, still found in saved links. */
 const LEGACY_TEAMS_VIEW = 'workflows';
@@ -105,7 +110,11 @@ export function parseRoute(hash: string): Route | null {
           return { view: 'mcp', projectId: null };
         }
         const section = sectionNamed(id);
-        return section === null ? null : { view: 'settings', section };
+        return section === null
+          ? null
+          : section === 'integrations' && rawSection === 'github'
+            ? { view: 'settings', section, setting: rawSection }
+            : { view: 'settings', section };
       }
       default:
         return null;
@@ -236,7 +245,9 @@ export function formatRoute(route: Route): string {
       ? route.section
       : route.view === 'tasks' || route.view === 'initiatives'
         ? route.taskId
-        : undefined;
+        : route.view === 'settings'
+          ? route.setting
+          : undefined;
   return `#/${route.view}/${encodeURIComponent(id)}${
     tail === undefined ? '' : `/${encodeURIComponent(tail)}`
   }`;

@@ -767,7 +767,7 @@ exit 1`,
           reason: 'signed-out',
           cli: 'gh',
           host: 'github.com',
-          command: ['gh', 'auth', 'login'],
+          command: null,
         },
       },
     ]);

@@ -113,6 +113,34 @@ describe('CodeAccountsService: GitHub', () => {
     expect(offline.accounts?.[0]?.state).toBe('unread');
   });
 
+  it('does not call an account signed out when gh gave up waiting for the Keychain', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { tools } = fakeTools(
+        ({ line }) =>
+          line.startsWith('auth status --hostname')
+            ? { code: 1, stderr: `github.com\n${refused('alex-rivera', true)}` }
+            : undefined,
+        ({ line }) => {
+          if (!line.startsWith('api user')) {
+            return undefined;
+          }
+          vi.setSystemTime(Date.now() + 3_000);
+          return {
+            code: 4,
+            stderr:
+              'To get started with GitHub CLI, please run:  gh auth login',
+          };
+        },
+        ({ tool }) => (tool === 'glab' ? NO_GITLAB : undefined),
+      );
+      const { github } = await fakeAccounts(tools).accounts.list();
+      expect(github.accounts?.[0]?.state).toBe('unread');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('asks gh not to renew tokens, and an older gh without that flag', async () => {
     const { tools, calls } = fakeTools(
       ({ line }) =>

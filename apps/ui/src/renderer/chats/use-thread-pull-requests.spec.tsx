@@ -881,6 +881,28 @@ describe('useThreadPullRequests refresh triggers', () => {
     expect(asked).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps asking about a signed-out account, whose sign-in nothing here announces', async () => {
+    asked.mockImplementation((refs) =>
+      Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          pullRequest: null,
+          access: {
+            reason: 'signed-out' as const,
+            cli: 'gh' as const,
+            host: 'github.com',
+            command: null,
+          },
+        })),
+      ),
+    );
+    await remount();
+
+    await advance(OPEN_REFRESH_MS);
+
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
   it('reads nothing on a timer while the document is hidden', async () => {
     await setVisibility('hidden');
     asked.mockClear();

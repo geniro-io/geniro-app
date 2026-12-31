@@ -70,6 +70,8 @@ let version: string;
 let ghPath: string | null;
 /** Which questions about a token `gh` leaves unanswered: of the Keychain alone, or of the user's own settings. */
 let unanswered: 'keychain' | 'settings' | null;
+/** How long `gh` waited for the Keychain before it said there is no token. */
+let gaveUpAfterMs: number | null;
 /** A `gh` from before tokens were renewed. */
 let oldFlags: boolean;
 let calls: ToolCall[];
@@ -87,6 +89,7 @@ beforeEach(async () => {
   ghPath = '/opt/tools/gh';
   oldFlags = false;
   unanswered = null;
+  gaveUpAfterMs = null;
   orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
@@ -118,9 +121,13 @@ beforeEach(async () => {
       if (oldFlags && line.endsWith('--no-refresh')) {
         return { code: 1, stderr: 'unknown flag: --no-refresh' };
       }
+      if (gaveUpAfterMs !== null) {
+        vi.setSystemTime(Date.now() + gaveUpAfterMs);
+      }
       const found =
-        signedIn.has(login) ||
-        (env?.GH_CONFIG_DIR === undefined && inFile.has(login));
+        gaveUpAfterMs === null &&
+        (signedIn.has(login) ||
+          (env?.GH_CONFIG_DIR === undefined && inFile.has(login)));
       return found
         ? {}
         : {
@@ -442,6 +449,23 @@ describe('an account that cannot be used', () => {
     );
   });
 
+  it.each([3_000, 60_000])(
+    'is not called signed out by a gh that waited %i ms for the Keychain and then found no token',
+    async (waited) => {
+      const run = await projectWith('storefront', 'arivera-acme');
+      await accounts.ofRun(run);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        gaveUpAfterMs = waited;
+        const silent = await accounts.ofRun(run);
+        expect(silent?.problem).not.toContain('signed out');
+        expect(hostsOf(codeAccountEnv(silent))).not.toContain('oauth_token');
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('works again once it is signed in again', async () => {
     const run = await projectWith('storefront', 'arivera-acme');
     signedIn.clear();
@@ -619,7 +643,12 @@ describe('whether an account may push', () => {
 describe('git under a chosen account', () => {
   function world(
     userConfig: string,
-    { answers = true, knowsNoRefresh = true, silent = false } = {},
+    {
+      answers = true,
+      knowsNoRefresh = true,
+      silent = false,
+      waits = false,
+    } = {},
   ) {
     const root = tempDir('code-account-git-');
     const gh = join(root, "Sam's tools", 'gh');
@@ -635,6 +664,7 @@ if [ "$2" = token ]; then
   if [ "$7" != --no-refresh ]; then echo renewed >> '${root}/renewed'
   elif ! ${knowsNoRefresh}; then echo 'unknown flag: --no-refresh' >&2; exit 1; fi
   ${silent} && exit 1
+  ${waits} && { echo 60 > '${root}/now'; echo 'no oauth token found for github.com' >&2; exit 1; }
   [ -e "$keychain/$6" ] || { echo 'no oauth token found for github.com' >&2; exit 1; }
   exit
 fi
@@ -653,11 +683,18 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
       writeFileSync(join(folder, name), text, { mode: 0o700 });
     }
     writeFileSync(join(root, 'gitconfig'), userConfig);
+    mkdirSync(join(root, 'clock'));
+    writeFileSync(join(root, 'now'), '0');
+    writeFileSync(
+      join(root, 'clock', 'date'),
+      `#!/bin/sh\ncat '${root}/now'\n`,
+      { mode: 0o700 },
+    );
     const askpass = join(root, 'askpass');
     writeFileSync(askpass, '#!/bin/sh\necho somebody-else\n', { mode: 0o700 });
     const env = {
       HOME: root,
-      PATH: process.env.PATH,
+      PATH: `${join(root, 'clock')}:${process.env.PATH}`,
       GIT_ASKPASS: askpass,
       GIT_CONFIG_GLOBAL: join(root, 'gitconfig'),
       GIT_CONFIG_NOSYSTEM: '1',
@@ -703,14 +740,21 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
     expect(renewed()).toBe(false);
   });
 
-  it('is refused while gh does not say whether it holds a token, and not called signed out', () => {
-    const { status, stdout, stderr } = world('', { silent: true }).run(
+  it.each([
+    ['does not say whether it holds a token', { silent: true }],
+    ['gives up waiting for the Keychain', { waits: true }],
+    [
+      'gives up waiting and knows no --no-refresh',
+      { waits: true, knowsNoRefresh: false },
+    ],
+  ])('is refused while gh %s, and not called signed out', (_case, how) => {
+    const { status, stdout, stderr } = world('', how).run(
       ['credential', 'fill'],
       'protocol=https\nhost=github.com\n\n',
     );
     expect(status).not.toBe(0);
     expect(stdout).toBe('');
-    expect(stderr).not.toContain('signed out');
+    expect(stderr).toContain('did not say');
   });
 
   it('asks a gh that knows no --no-refresh without it', () => {

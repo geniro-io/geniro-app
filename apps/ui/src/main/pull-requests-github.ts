@@ -563,7 +563,7 @@ const signedOutAccess: PullRequestAccess = {
   reason: 'signed-out',
   cli: 'gh',
   host: GITHUB_HOST,
-  command: ['gh', 'auth', 'login'],
+  command: null,
 };
 
 const FILE_STATUSES: Record<string, GitChangeStatus> = {

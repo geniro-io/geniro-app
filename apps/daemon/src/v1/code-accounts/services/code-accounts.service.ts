@@ -4,7 +4,10 @@ import {
   CodeAccountService,
   LOGIN_UNKNOWN,
 } from '../../agents/services/code-account.service';
-import { codeAccountEnv } from '../../agents/utils/code-account-env';
+import {
+  codeAccountEnv,
+  GH_KEYCHAIN_WAIT_MS,
+} from '../../agents/utils/code-account-env';
 import { parsePullRequestUrl } from '../../agents/utils/pull-request-ref';
 import type {
   CodeAccess,
@@ -25,8 +28,10 @@ import { GithubAccountService } from './github-account.service';
 /** `gh auth status` saying that it holds no account, the one answer that names none. */
 const NO_ACCOUNTS = /not logged in ?to any/iu;
 
-/** `gh` reached GitHub and was refused, or holds no token to ask with: the login is what is wrong. */
-const LOGIN_REFUSED = /HTTP 401|gh auth login/u;
+/** GitHub refused the login. */
+const LOGIN_REFUSED = /HTTP 401/u;
+/** What `gh` says at once when it holds no token to ask with. */
+const NO_LOGIN = /gh auth login/u;
 
 /**
  * The user's GitHub accounts and GitLab servers, read from `gh` and `glab` on
@@ -197,6 +202,7 @@ export class CodeAccountsService {
   }
 
   private async askAsActive(): Promise<'accepted' | 'refused' | 'unread'> {
+    const askedAt = Date.now();
     const { code, stderr } = await this.tools.run('gh', [
       'api',
       'user',
@@ -205,10 +211,12 @@ export class CodeAccountsService {
       '--jq',
       '.id',
     ]);
-    return code === 0
-      ? 'accepted'
-      : LOGIN_REFUSED.test(stderr)
-        ? 'refused'
-        : 'unread';
+    if (code === 0) {
+      return 'accepted';
+    }
+    return LOGIN_REFUSED.test(stderr) ||
+      (NO_LOGIN.test(stderr) && Date.now() - askedAt < GH_KEYCHAIN_WAIT_MS)
+      ? 'refused'
+      : 'unread';
   }
 }

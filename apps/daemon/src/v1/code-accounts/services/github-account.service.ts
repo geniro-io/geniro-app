@@ -13,6 +13,7 @@ import {
   type CodeAccount,
   codeAccountEnv,
   codeAccountFiles,
+  GH_KEYCHAIN_WAIT_MS,
 } from '../../agents/utils/code-account-env';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectsService } from '../../projects/services/projects.service';
@@ -30,7 +31,7 @@ const ACCESS_FRESH_MS = 5 * 60_000;
 /** An answer GitHub did not give is asked for again sooner. */
 const UNREAD_FRESH_MS = 30_000;
 const NO_ACCESS = /HTTP 40[34]/u;
-/** What `gh` says of an account it holds no token for; any other failure leaves that untold. */
+/** What `gh` says at once of an account it holds no token for; any other failure leaves that untold. */
 const NO_TOKEN = /no oauth token found/iu;
 const PRIVATE_FILE = 0o600;
 const PRIVATE_PROGRAM = 0o700;
@@ -304,6 +305,7 @@ export class GithubAccountService implements OnModuleInit {
     login: string,
     settings?: string,
   ): Promise<boolean | null> {
+    const askedAt = Date.now();
     const { code, stderr } = await this.tools.readLogin(
       ['auth', 'token', '--hostname', GITHUB_HOST, '--user', login],
       {
@@ -311,7 +313,12 @@ export class GithubAccountService implements OnModuleInit {
         ...(settings === undefined ? {} : { env: { GH_CONFIG_DIR: settings } }),
       },
     );
-    return code === 0 ? true : NO_TOKEN.test(stderr) ? false : null;
+    if (code === 0) {
+      return true;
+    }
+    return NO_TOKEN.test(stderr) && Date.now() - askedAt < GH_KEYCHAIN_WAIT_MS
+      ? false
+      : null;
   }
 
   private async noAccountFolder(): Promise<string> {

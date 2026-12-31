@@ -22,6 +22,12 @@ export const CODE_ACCOUNT_BIN = 'bin';
 const GH_FILE = `${CODE_ACCOUNT_BIN}/gh`;
 
 /**
+ * `gh` waits this long for the Keychain (60 s since 2.103) and then says what it
+ * says of an account that is signed out. Only a sooner answer means that.
+ */
+export const GH_KEYCHAIN_WAIT_MS = 3_000;
+
+/**
  * The env that makes `gh` and git act as `account`; empty for none, so a
  * process nobody chose an account for starts exactly as it would without this.
  * `inherited` is what the process gets beside it: git reads a numbered list,
@@ -105,7 +111,11 @@ function ghScript(
       ? [refuse('gh is not installed')]
       : [
           `export GH_CONFIG_DIR=${shellWord(folder)} GH_TOKEN= GITHUB_TOKEN=`,
-          `__geniro_said=$(${ask} --no-refresh 2>&1 >/dev/null) || case "$__geniro_said" in *'unknown flag'*) ${ask} >/dev/null 2>&1 ;; *'no oauth token found'*) false ;; *) ${refuse(`gh did not say whether the GitHub account ${login} is signed in, so it was not run`)} ;; esac || { ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; }`,
+          '__geniro_asked=$(date +%s)',
+          `__geniro_said=$(${ask} --no-refresh 2>&1 >/dev/null) || case "$__geniro_said" in *'unknown flag'*) __geniro_said=$(${ask} 2>&1 >/dev/null) ;; *) false ;; esac || {`,
+          `  case "$__geniro_said" in *'no oauth token found'*) if [ $(($(date +%s) - __geniro_asked)) -lt ${GH_KEYCHAIN_WAIT_MS / 1000} ]; then ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; fi ;; esac`,
+          `  ${refuse(`gh did not say whether the GitHub account ${login} is signed in, so it was not run`)}`,
+          '}',
           `exec ${shellWord(gh)} "$@"`,
         ]),
     '',

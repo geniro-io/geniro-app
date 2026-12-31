@@ -54,11 +54,13 @@ export function PlaceSelect({
       className={className}
       aria-label="Runs on"
       value={picked === false ? INHERITED : (runsOn.location ?? THIS_MAC)}
-      {...(own === undefined
+      {...(own === undefined && look !== 'row'
         ? {}
         : {
             triggerLabel: (
-              <OwnValue own={own}>{runsOn.name ?? 'This Mac'}</OwnValue>
+              <OwnValue own={own === true} oneLine>
+                {runsOn.name ?? 'This Mac'}
+              </OwnValue>
             ),
           })}
       groups={[

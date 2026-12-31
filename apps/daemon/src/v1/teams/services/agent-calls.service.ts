@@ -581,10 +581,10 @@ export class AgentCallsService implements OnModuleInit {
     const members = new Map<string, string>();
     const gone = new Set<string>();
     for (const member of team.members) {
-      const agentId =
-        agentOf.get(member.id) ??
-        uses[member.id] ??
-        (member.id === lead ? run.agentId : member.id);
+      // One described in the chat is nobody's saved agent, whatever its id reads like.
+      const agentId = agentOf.has(member.id)
+        ? (agentOf.get(member.id) ?? null)
+        : (uses[member.id] ?? (member.id === lead ? run.agentId : member.id));
       if (agentId === null) {
         continue;
       }
@@ -893,7 +893,7 @@ export class AgentCallsService implements OnModuleInit {
   async acceptStarts(
     runId: string,
     orders: readonly StartOrder[],
-    { patch, ...told }: StartGroup,
+    { patch, words, ...told }: StartGroup,
   ): Promise<PendingAgentCall[]> {
     const accepted = await this.inTurn(runId, async () => {
       const run = await this.runTaking(runId);
@@ -907,6 +907,7 @@ export class AgentCallsService implements OnModuleInit {
           launchId: randomUUID(),
           message: task,
           mode: 'async',
+          ...(words === undefined ? {} : { words }),
           ...(calls.length === 0 ? told : {}),
         });
       }
@@ -1036,7 +1037,6 @@ export class AgentCallsService implements OnModuleInit {
       return;
     }
     await this.noteWhoIsHere(runId);
-    const words = waiting.find((call) => call.words !== undefined)?.words;
     const notice = {
       severity: 'info',
       message: startedWords(ready.map(({ call }) => call.name)),
@@ -1049,8 +1049,8 @@ export class AgentCallsService implements OnModuleInit {
           agent: member.agent,
           name: call.name,
           title: call.title,
+          ...(call.words === undefined ? {} : { words: call.words }),
         })),
-        ...(words === undefined ? {} : { words }),
       },
     };
     const lead = triggerMemberId(roster.team) ?? SINGLE_AGENT_NODE;
@@ -1593,13 +1593,6 @@ export class AgentCallsService implements OnModuleInit {
         `${CALLS_PER_MESSAGE} calls were made and nobody is here to allow more — finish with what you have`,
       );
     }
-    const standing = standingCardMode(run);
-    if (standing === 'run-start') {
-      return refuse(
-        'CALLS_PAUSED',
-        `${CALLS_PER_MESSAGE} calls were made since the user last wrote, and another card waits for them. End your turn: you are started again with their answer`,
-      );
-    }
     const refusal = await this.raisePause(run, calls);
     return refuse(
       'CALLS_PAUSED',
@@ -1610,8 +1603,11 @@ export class AgentCallsService implements OnModuleInit {
     );
   }
 
-  /** Ask the user whether the chat may go on calling; why the card could not be shown, or null. */
+  /** Ask the user whether the chat may go on calling; why the card could not be shown, or null. Never in place of a start they have yet to answer. */
   async raisePause(run: Run, calls: number): Promise<string | null> {
+    if (standingCardMode(run) === 'run-start') {
+      return `${CALLS_PER_MESSAGE} calls were made since the user last wrote, and another card waits for them. End your turn: you are started again with their answer`;
+    }
     const outcome = await this.proposals.proposeRunTeam(run.id, async () => ({
       ok: true,
       proposal: await this.pauseCard(run, calls),

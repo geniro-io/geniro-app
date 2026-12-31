@@ -154,6 +154,19 @@ describe('UsersWordsService', () => {
     });
   });
 
+  it('takes the words of a code block for no request', async () => {
+    await typed(
+      [
+        'Why does this test fail?',
+        `\`\`\`ts\nit('${ASKS}', () => {});\n\`\`\``,
+        'Give the docs to a third',
+      ].join('\n\n'),
+    );
+
+    expect(await asked(ASKS)).toBeNull();
+    expect(await asked('Give the docs to a third')).not.toBeNull();
+  });
+
   it('lets one request start one group: the same words again prove nothing', async () => {
     await typed(`${ASKS}. Later give the docs to a third`);
     const first = (await asked(ASKS))!;

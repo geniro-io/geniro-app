@@ -1,28 +1,24 @@
-import {
-  Check,
-  CircleSlash,
-  type LucideIcon,
-  MessageCircleQuestion,
-  X,
-} from 'lucide-react';
+import { type LucideIcon, MessageCircleQuestion } from 'lucide-react';
 import { useId } from 'react';
 
 import { ThreadCardActions } from '../components/thread-card-actions';
+import {
+  RECEIPT_LOOK,
+  type ReceiptOutcome,
+} from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { PHONE_TOUCH_CLUSTER_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
 /** What came of a chat's request, for its glyph. */
-export type ThreadReceiptOutcome = 'yes' | 'no' | 'closed' | 'waiting';
+export type ThreadReceiptOutcome = ReceiptOutcome | 'waiting';
 
 const OUTCOME_LOOK: Record<
   ThreadReceiptOutcome,
   { icon: LucideIcon; className: string }
 > = {
-  yes: { icon: Check, className: 'text-success' },
-  no: { icon: X, className: 'text-destructive' },
-  closed: { icon: CircleSlash, className: 'text-hint' },
+  ...RECEIPT_LOOK,
   waiting: { icon: MessageCircleQuestion, className: 'text-attention' },
 };
 

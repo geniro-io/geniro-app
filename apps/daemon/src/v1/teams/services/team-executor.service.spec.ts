@@ -7278,13 +7278,14 @@ function settlementOf(work: Promise<unknown>): {
 }
 
 describe('TeamExecutorService — Retry in a chat an agent leads', () => {
-  const chatOf = async () => {
+  const chatOf = async (typedAt?: string) => {
     const ctx = setup();
     const run = await ctx.service.startRun({
       slug: 'team',
       team: teamOf([member('a')]),
       cwd: dir,
       prompt: 'ship it',
+      ...(typedAt === undefined ? {} : { typedAt }),
     });
     Object.assign(ctx.runDao.runs.get(run.id)!, {
       teamId: 'agent:a',
@@ -7318,6 +7319,24 @@ describe('TeamExecutorService — Retry in a chat an agent leads', () => {
       errorCode: 'RETRY_STALE',
     });
     expect(claude.starts).toHaveLength(2);
+  });
+
+  it('keeps the message the user’s own typed words when it is sent again', async () => {
+    const typedAt = '2026-12-31T10:00:00.000Z';
+    const { service, run, fail, errors, itemDao } = await chatOf(typedAt);
+    await fail(0);
+
+    await service.retryLead(run.id, errors()[0]!);
+    await drain();
+
+    expect(
+      itemDao.items
+        .filter((row) => row.runId === run.id && row.role === 'user')
+        .map(
+          ({ payload }) =>
+            (JSON.parse(payload) as { typedAt?: string }).typedAt,
+        ),
+    ).toEqual([typedAt, typedAt]);
   });
 
   it('never sends a message from before the chat became a team, when the failed turn answered a called agent', async () => {

@@ -11,12 +11,24 @@ export function comparable(text: string): string {
 }
 
 const QUOTED_LINE = /^\s*>/;
+const FENCE = /^\s*(`{3,}|~{3,})/;
 
-/** The text with its quoted lines emptied: a quote repeats what somebody else wrote. */
+/** The text with its quoted lines and code blocks emptied: both repeat what somebody else wrote. */
 export function withoutQuotes(text: string): string {
+  let open: string | null = null;
   return text
     .split('\n')
-    .map((line) => (QUOTED_LINE.test(line) ? '>' : line))
+    .map((line) => {
+      const fence = FENCE.exec(line)?.[1] ?? null;
+      if (open !== null) {
+        if (fence?.startsWith(open)) {
+          open = null;
+        }
+        return '>';
+      }
+      open = fence;
+      return fence !== null || QUOTED_LINE.test(line) ? '>' : line;
+    })
     .join('\n');
 }
 

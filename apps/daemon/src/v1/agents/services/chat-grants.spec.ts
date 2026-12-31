@@ -113,6 +113,19 @@ describe('ChatGrants', () => {
     expect(grants.allows('run-1', GET)).toBe(false);
   });
 
+  it('forgets, once the chat’s work ended, a call that came past its card and was never made', () => {
+    const grants = new ChatGrants();
+    const call = ['mcp__geniro__call_agent', { agent: 'Grace' }] as const;
+    grants.declineNewAgents('run-1', new Set());
+
+    expect(grants.allows('run-1', ...call)).toBe(true);
+    grants.forgetUnasked('run-1');
+
+    expect(grants.takeUnasked('run-1', 'Grace')).toBe(false);
+    expect(grants.allows('run-1', ...call)).toBe(true);
+    expect(grants.takeUnasked('run-1', 'Grace')).toBe(true);
+  });
+
   it('lets a file change in the granted folder through, and nothing outside it or in another run', () => {
     const grants = new ChatGrants();
     const edit = (path: string) => ({

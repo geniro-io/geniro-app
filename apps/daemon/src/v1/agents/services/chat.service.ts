@@ -165,6 +165,7 @@ import {
   withCompactionTurnMark,
 } from '../utils/carried-compaction-rows';
 import { withCarriedContext } from '../utils/carried-context';
+import { readAgentStarts } from '../utils/chat-team';
 import { codeAccountEnv } from '../utils/code-account-env';
 import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
@@ -359,7 +360,7 @@ import {
   threadMessagesRow,
 } from '../utils/thread-message-text';
 import { toolActivityLabel } from '../utils/tool-activity-label';
-import { isGeniroWritten } from '../utils/typed-words';
+import { isGeniroWritten, retypedAt } from '../utils/typed-words';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -580,6 +581,13 @@ interface CardReply {
   /** Called once the agent has it, or nothing will send it any more. */
   settled?: () => void;
 }
+
+/** The row of a turn a card's verdict opens: the card itself says what the user chose. */
+const CARD_VERDICT_ROW: HostRowWire = {
+  severity: 'info',
+  message: 'Told the agent your answer on the card',
+  woke: true,
+};
 
 function joinReplies(replies: readonly CardReply[]): CardReply {
   const [only] = replies;
@@ -2445,23 +2453,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.giveUpReplies(runId, held);
       return;
     }
-    const kept = stopped
-      ? held.filter((reply) => reply.answers.length === 0)
-      : held;
-    if (kept.length < held.length) {
-      this.giveUpReplies(
-        runId,
-        held.filter((reply) => !kept.includes(reply)),
-      );
+    const answers = held.filter((reply) => reply.answers.length > 0);
+    const verdicts = held.filter((reply) => reply.answers.length === 0);
+    if (stopped && answers.length > 0) {
+      this.giveUpReplies(runId, answers);
     }
+    const kept = stopped ? verdicts : held;
     if (kept.length > 0 && this.mustHoldVerdict(runId)) {
       this.heldReplies.set(runId, kept);
       return;
     }
     this.heldReplies.delete(runId);
-    if (kept.length > 0) {
-      void this.sendCardReply(runId, joinReplies(kept));
+    if (kept.length === 0) {
+      return;
     }
+    // An answer is the user's message, a verdict a note of Geniro's: each opens a turn of its own.
+    const next = stopped || answers.length === 0 ? verdicts : answers;
+    if (next !== verdicts && verdicts.length > 0) {
+      this.heldReplies.set(runId, verdicts);
+    }
+    void this.sendCardReply(runId, joinReplies(next));
   }
 
   /**
@@ -2621,7 +2632,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           ? {}
           : { answersCard }),
         ...(reply.answers.length === 0
-          ? { byGeniro: true }
+          ? { hostRow: CARD_VERDICT_ROW }
           : { cardIds: reply.answers }),
       });
     } catch (err) {
@@ -2639,12 +2650,42 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `run ${runId} could not deliver a card's answer: ${reason}`,
       );
       this.giveUpReplies(runId, [reply], reason);
+      if (reply.answers.length === 0) {
+        await this.noteVerdictNotTold(runId, reason);
+      }
+      if (!this.registry.has(runId) && !this.finalizing.has(runId)) {
+        this.releaseHeldReplies(runId);
+      }
       return;
     } finally {
       this.leavingReplies.delete(reply);
     }
     await this.answerOutbox?.handedOver(runId, reply.answers);
     reply.settled?.();
+  }
+
+  private async noteVerdictNotTold(
+    runId: string,
+    reason: string,
+  ): Promise<void> {
+    if (this.deleting.has(runId) || (await this.isArchived(runId))) {
+      return;
+    }
+    await this.persist(
+      this.em.fork(),
+      runId,
+      await this.seqs.reserve(runId),
+      'system',
+      null,
+      {
+        severity: 'warning',
+        message: `The agent was not told your answer on the card: ${reason}. Send it a message to go on.`,
+      },
+    ).catch((err: unknown) => {
+      this.logger.error(
+        `run ${runId} could not say that a verdict was not told: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
   }
 
   /**
@@ -7503,6 +7544,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         byPerson: true,
         ...(resend.hostRow === undefined ? {} : { hostRow: resend.hostRow }),
         storedText: resend.storedText,
+        typedAt: retypedAt(
+          failed?.asked ?? [],
+          readAgentStarts(run.agentStarts).spent,
+        ),
         byGeniro: failed?.asked.some(isGeniroWritten),
       });
       return { retried: true };

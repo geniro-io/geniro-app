@@ -5984,6 +5984,28 @@ describe('ChatService', () => {
           expect(mark!.unsentReason).toBeTruthy();
         });
 
+        it('goes out as the user’s only words, the verdict on another card after it in a turn of its own', async () => {
+          const { service, cursor, itemDao, run } = await answeredWhileBusy();
+          await service.deliverOwnedCardVerdict(
+            run.id,
+            'card-1',
+            true,
+            'Approved — saved',
+          );
+
+          await settle(cursor);
+          await drain();
+          expect(promptOf(cursor)).toContain('Postgres');
+          expect(promptOf(cursor)).not.toContain('Approved —');
+          await settle(cursor);
+          await drain();
+          expect(promptOf(cursor)).toContain('Approved —');
+
+          expect(sentMessages(itemDao).map(({ text }) => text)).toEqual([
+            'Postgres',
+          ]);
+        });
+
         it('never retires the next question, and goes out with its answer', async () => {
           const { cursor, userQuestions, approvals, itemDao, run, card } =
             await answeredWhileBusy();
@@ -7220,6 +7242,14 @@ describe('ChatService', () => {
     });
 
     describe('deferred cards another module owns', () => {
+      const toldAgent = (
+        cursor: { start: { mock: { calls: unknown[][] } } },
+        words: string,
+      ): boolean =>
+        cursor.start.mock.calls.some(([input]) =>
+          (input as AgentTurnInput).prompt.includes(words),
+        );
+
       const CARD = { toolName: 'propose_team', input: { slug: 'team' } };
 
       async function chat(
@@ -7384,12 +7414,7 @@ describe('ChatService', () => {
             outcome: { kind: 'not-saved', cause: 'changed' },
           },
         ]);
-        expect(
-          itemDao.items.some(
-            (item) =>
-              item.kind === 'message' && item.payload.includes('Not saved'),
-          ),
-        ).toBe(false);
+        expect(toldAgent(cursor, 'Not saved')).toBe(false);
       });
 
       it('holds a verdict pressed during a turn until that turn ends', async () => {
@@ -7398,11 +7423,7 @@ describe('ChatService', () => {
         await service.raiseOwnedCard(run.id, 'card-1', CARD, () => undefined);
         await service.sendMessage(run.id, 'meanwhile, rename the reviewer');
         const turnsBefore = cursor.start.mock.calls.length;
-        const verdictMessage = (): boolean =>
-          itemDao.items.some(
-            (item) =>
-              item.kind === 'message' && item.payload.includes('Approved —'),
-          );
+        const verdictMessage = (): boolean => toldAgent(cursor, 'Approved —');
 
         await service.deliverOwnedCardVerdict(
           run.id,
@@ -7421,27 +7442,56 @@ describe('ChatService', () => {
         expect(cursor.start.mock.calls.length).toBe(turnsBefore + 1);
       });
 
-      it('marks the words Geniro sends for a pressed card as its own, so they prove nothing the user said', async () => {
+      it('puts no message in the user’s name into the chat when they answer a card', async () => {
         const { service, cursor, itemDao } = setup();
         const run = await chat(service, cursor);
         await service.raiseOwnedCard(run.id, 'card-1', CARD, () => undefined);
+        const messages = (): number =>
+          itemDao.items.filter((item) => item.kind === 'message').length;
+        const before = messages();
 
         await service.deliverOwnedCardVerdict(
           run.id,
           'card-1',
-          true,
-          'The user approved starting "split it between two agents"',
+          false,
+          '(The user said "Not now": do this work yourself.)',
         );
 
-        const said = itemDao.items.findLast((item) => item.kind === 'message')!;
-        expect(said.role).toBe('user');
-        const payload = JSON.parse(said.payload) as Record<string, unknown>;
-        expect(payload).toMatchObject({ byGeniro: true });
-        expect(payload).not.toHaveProperty('typedAt');
+        expect(toldAgent(cursor, 'do this work yourself')).toBe(true);
+        expect(messages()).toBe(before);
+        expect(
+          itemDao.items.map(({ payload }) => payload).join(),
+        ).not.toContain('do this work yourself');
+        const opener = itemDao.items.findLast(
+          (item) => item.kind === 'system',
+        )!;
+        expect(JSON.parse(opener.payload)).toMatchObject({ woke: true });
+      });
+
+      it('says in the chat that the agent was not told the answer when its turn cannot start', async () => {
+        const { service, cursor, itemDao } = setup();
+        const run = await chat(service, cursor);
+        await service.raiseOwnedCard(run.id, 'card-1', CARD, () => undefined);
+        cursor.start.mockImplementationOnce(() => {
+          throw new Error('spawn failed');
+        });
+
+        await service.deliverOwnedCardVerdict(run.id, 'card-1', false, 'no');
+
+        expect(
+          itemDao.items
+            .filter((item) => item.kind === 'system')
+            .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
+            .filter(({ severity }) => severity === 'warning'),
+        ).toEqual([
+          expect.objectContaining({
+            message: expect.stringContaining('spawn failed') as string,
+          }),
+        ]);
       });
 
       it('releases a held verdict when the turn it waited behind fails to start', async () => {
-        const { service, cursor, itemDao } = setup();
+        const { service, cursor } = setup();
         const run = await chat(service, cursor);
         await service.raiseOwnedCard(run.id, 'card-1', CARD, () => undefined);
         let pressed!: Promise<void>;
@@ -7462,12 +7512,7 @@ describe('ChatService', () => {
         await pressed;
 
         await vi.waitFor(() =>
-          expect(
-            itemDao.items.some(
-              (item) =>
-                item.kind === 'message' && item.payload.includes('Approved —'),
-            ),
-          ).toBe(true),
+          expect(toldAgent(cursor, 'Approved —')).toBe(true),
         );
       });
 
@@ -7512,11 +7557,7 @@ describe('ChatService', () => {
           .listByRun(run.id)
           .find((entry) => entry.question)!.requestId;
         await service.raiseOwnedCard(run.id, 'card-1', CARD, () => undefined);
-        const verdictSent = (): boolean =>
-          itemDao.items.some(
-            (item) =>
-              item.kind === 'message' && item.payload.includes('Approved —'),
-          );
+        const verdictSent = (): boolean => toldAgent(cursor, 'Approved —');
 
         await service.deliverOwnedCardVerdict(
           run.id,
@@ -7536,7 +7577,7 @@ describe('ChatService', () => {
       });
 
       it('drops a held verdict when its chat is archived', async () => {
-        const { service, cursor, itemDao } = setup();
+        const { service, cursor } = setup();
         const run = await chat(service, cursor);
         await service.raiseOwnedCard(run.id, 'card-1', CARD, () => undefined);
         await service.sendMessage(run.id, 'working');
@@ -7550,12 +7591,7 @@ describe('ChatService', () => {
         await service.archive(run.id);
         await drain();
 
-        expect(
-          itemDao.items.some(
-            (item) =>
-              item.kind === 'message' && item.payload.includes('Approved —'),
-          ),
-        ).toBe(false);
+        expect(toldAgent(cursor, 'Approved —')).toBe(false);
       });
 
       it('keeps the verdict row when the chat refuses the message', async () => {
@@ -7568,11 +7604,7 @@ describe('ChatService', () => {
         expect(
           itemDao.items.filter((i) => i.kind === 'approval_verdict'),
         ).toHaveLength(1);
-        expect(
-          itemDao.items.some(
-            (i) => i.kind === 'message' && i.payload.includes('no'),
-          ),
-        ).toBe(false);
+        expect(toldAgent(cursor, 'no')).toBe(false);
       });
 
       it('closes the standing card when its chat is archived', async () => {
@@ -7758,14 +7790,11 @@ describe('ChatService', () => {
           allow: false,
           answer: 'too big',
         });
-        const message = itemDao.items.find(
-          (item) =>
-            item.kind === 'message' &&
-            item.payload.includes('Declined — too big'),
-        );
+        const opener = itemDao.items.findLast((item) => item.kind === 'system');
         // The row first: the message starts a turn that must find the card
         // already answered.
-        expect(verdict!.seq).toBeLessThan(message!.seq);
+        expect(verdict!.seq).toBeLessThan(opener!.seq);
+        expect(toldAgent(cursor, 'Declined — too big')).toBe(true);
         expect(cursor.start.mock.calls.length).toBe(turnsBefore + 1);
       });
     });
@@ -9904,6 +9933,30 @@ describe('ChatService', () => {
       await service.retry(run.id, failed);
 
       expect(prompts()).toEqual(['message A', 'message B', 'message A']);
+    });
+
+    it('keeps the message the user’s own typed words when it is sent again, unless they started agents already', async () => {
+      const { service, run, fail, itemDao, runDao } = await chat();
+      const typedAt = '2026-12-31T10:00:00.000Z';
+      const again = () =>
+        JSON.parse(
+          itemDao.items.findLast((row) => row.role === 'user')!.payload,
+        ) as { typedAt?: string };
+      await service.sendMessage(run.id, 'do it with two agents', [], {
+        typedAt,
+      });
+
+      await service.retry(run.id, await fail());
+      expect(again().typedAt).toBe(typedAt);
+
+      const { id } = itemDao.items.findLast((row) => row.role === 'user')!;
+      Object.assign(runDao.runs.get(run.id)!, {
+        agentStarts: JSON.stringify({
+          spent: [{ rowId: id, from: 0, to: 21 }],
+        }),
+      });
+      await service.retry(run.id, await fail());
+      expect(again()).not.toHaveProperty('typedAt');
     });
 
     it('repeats the turn Geniro started, not the request before it that had worked', async () => {

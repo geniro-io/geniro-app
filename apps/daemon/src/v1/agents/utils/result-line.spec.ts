@@ -21,6 +21,16 @@ describe('the one line a finished agent is shown by', () => {
     expect(resultLine('```\n\n---')).toBeNull();
   });
 
+  it('passes over a table for the words under it, and is its first row when there is nothing else', () => {
+    const table = '| File | Change |\n| --- | :---: |\n| `a.ts` | **new** |';
+
+    expect(resultLine(`${table}\n\nBoth files are in.`)).toBe(
+      'Both files are in.',
+    );
+    expect(resultLine(table)).toBe('a.ts · new');
+    expect(resultLine(`## Changed files\n\n${table}`)).toBe('Changed files');
+  });
+
   it('is cut between words', () => {
     const line = resultLine('word '.repeat(100))!;
 

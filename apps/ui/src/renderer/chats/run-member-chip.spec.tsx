@@ -100,6 +100,19 @@ function props(): WhoChipProps {
 }
 
 describe('RunMemberChip', () => {
+  it('names a member by its name, and a chat’s own agent by its app as before it called others', async () => {
+    await render(offerOf());
+    expect(props().who).toBe(LEAD.name);
+
+    const { root } = openRoot();
+    await act(async () => {
+      root.render(
+        <RunMemberChip memberId={LEAD.id} offer={offerOf()} named={false} />,
+      );
+    });
+    expect(props().who).toBeUndefined();
+  });
+
   it('keeps the settings it runs on and names the pool member it moves to at its next turn', async () => {
     const moving: RunMemberSettingsTarget = {
       ...LEAD,

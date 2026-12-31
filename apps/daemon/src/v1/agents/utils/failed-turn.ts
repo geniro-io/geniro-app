@@ -6,7 +6,7 @@ import { UI_OBSCURED_MASK } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
 
-export type FailedTurnRow = Pick<Item, 'seq' | 'payload'>;
+export type FailedTurnRow = Pick<Item, 'id' | 'seq' | 'payload'>;
 
 export interface FailedTurn {
   /** The error row the retry answers. */

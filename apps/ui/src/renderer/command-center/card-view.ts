@@ -20,7 +20,7 @@ import {
   threadWaitsOf,
   waitsOnScript,
 } from '../chats/run-status';
-import { isTeamThread, threadAgentLabel } from '../chats/thread-row-parts';
+import { isSavedTeamThread, threadAgentLabel } from '../chats/thread-row-parts';
 import {
   AWAITING_REPLY_TEXT,
   threadStateOf,
@@ -433,7 +433,8 @@ export function threadIdentityOf(
       flag,
     },
     agentLabel: agentLabelOf(card, identities, teams),
-    isTeam: isTeamThread(run),
+    isTeam: isSavedTeamThread(run),
+    leadsAgents: run.teamOrigin === 'chat',
     boardCard:
       task === null || task === undefined
         ? null

@@ -73,7 +73,7 @@ export const PendingAgentCallSchema = z.object({
   leadNote: z.string().optional(),
   /** `leadNote` holds the user's note, which allows one change without a card. */
   remark: z.boolean().optional(),
-  /** The user's own words that started this group without a card; on its first call. */
+  /** The user's own words that started this call without a card. */
   words: z.string().optional(),
 });
 export type PendingAgentCall = z.infer<typeof PendingAgentCallSchema> & {

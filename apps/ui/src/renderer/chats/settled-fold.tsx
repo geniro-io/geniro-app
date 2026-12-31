@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 
 import {
+  receiptOutcome,
   ReceiptRow,
   TranscriptCardHeader,
   useCardLayout,
@@ -160,7 +161,7 @@ export function RelayedReceipt({
   fold,
 }: {
   relayed: CardFold;
-  outcome: boolean;
+  outcome: boolean | null;
   verb: string;
   line: string;
   lineTitle?: string;
@@ -169,7 +170,7 @@ export function RelayedReceipt({
   return (
     <>
       <ThreadReceipt
-        outcome={outcome ? 'yes' : 'no'}
+        outcome={receiptOutcome(outcome)}
         verb={verb}
         name={relayed.askedBy}
         line={fold.open ? undefined : line}
@@ -212,8 +213,8 @@ export function SettledCardHeader({
   summary: string;
   /** A summary of a word or two: the title gives way, never it. */
   summaryWhole?: boolean;
-  /** Whether it went through: the glyph's colour. */
-  outcome: boolean;
+  /** Whether it went through, null when it closed with no answer: the glyph. */
+  outcome: boolean | null;
   /** The verdict's time (ISO). */
   time?: string | null;
   icon?: React.ReactNode;
@@ -271,7 +272,7 @@ export function SettledCardHeader({
   if (fold.collapsed) {
     return (
       <ReceiptRow
-        outcome={outcome ? 'yes' : 'no'}
+        outcome={receiptOutcome(outcome)}
         verb={verb}
         whole={summaryWhole}
         detail={cut === -1 ? title : summary.slice(cut + 3)}

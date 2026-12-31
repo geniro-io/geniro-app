@@ -1,4 +1,4 @@
-import { Check, X } from 'lucide-react';
+import { Check, CircleSlash, type LucideIcon, X } from 'lucide-react';
 import type * as React from 'react';
 import { createContext, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -463,6 +463,23 @@ export function eventRowPeekWordsClass(wraps: boolean): string {
   );
 }
 
+/** What came of a card, for its glyph: let through, refused, or closed with no answer. */
+export type ReceiptOutcome = 'yes' | 'no' | 'closed';
+
+export const RECEIPT_LOOK: Record<
+  ReceiptOutcome,
+  { icon: LucideIcon; className: string }
+> = {
+  yes: { icon: Check, className: 'text-success' },
+  no: { icon: X, className: 'text-destructive' },
+  closed: { icon: CircleSlash, className: 'text-hint' },
+};
+
+/** The outcome of a verdict; null where the card closed with no answer. */
+export function receiptOutcome(verdict: boolean | null): ReceiptOutcome {
+  return verdict === null ? 'closed' : verdict ? 'yes' : 'no';
+}
+
 /**
  * One line saying what the user answered — "You approved · pnpm db:migrate ·
  * 15:31" — with a glyph in the outcome's colour: the verdict at an answered
@@ -484,7 +501,7 @@ export function ReceiptRow({
   title,
   toggleRef,
 }: {
-  outcome: 'yes' | 'no';
+  outcome: ReceiptOutcome;
   /** "You approved", "You answered", "You declined". */
   verb: string;
   detail?: React.ReactNode;
@@ -502,19 +519,13 @@ export function ReceiptRow({
   toggleRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element {
   const pressed = onToggle !== undefined;
+  const { icon: Glyph, className: tint } = RECEIPT_LOOK[outcome];
   const line = (
     <>
       <span
         data-slot="receipt-glyph"
-        className={cn(
-          'flex shrink-0 items-center [&_svg]:size-[14px]',
-          outcome === 'yes' ? 'text-success' : 'text-destructive',
-        )}>
-        {outcome === 'yes' ? (
-          <Check aria-hidden="true" />
-        ) : (
-          <X aria-hidden="true" />
-        )}
+        className={cn('flex shrink-0 items-center [&_svg]:size-[14px]', tint)}>
+        <Glyph aria-hidden="true" />
       </span>
       <span
         data-slot="receipt-verb"

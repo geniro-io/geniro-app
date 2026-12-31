@@ -32,7 +32,7 @@ In `utils/spawn-cli.ts` unless noted.
 - A message that would cancel background sub-agents (`subagentsAFollowUpCancels`, cursor) is never delivered unasked: `ask` answers `FOLLOW_UP_CANCELS_SUBAGENTS` and writes nothing, `cancel` is the user's confirmation.
 - Any ending but a completed one keeps the unfinished message: the live tail is filed (`persistPartialTail`, `partial: true`) ahead of the ending's row.
 - Closing a session under a stopped turn waits for that turn's own end, at most `TurnDriver.closeGraceMs`: claude's `result` line carries what the turn spent since the last poll. A stretch stopped between turns asks the cost first (`askFinalSpend`), within the same bound.
-- Only `cancelRequested` settles `cancelled`. Any other signal settles `failed`, naming the signal.
+- Only `cancelRequested` settles `cancelled`. Any other signal settles `failed`, naming the signal. Closing the session of a process that has exited by itself never sets it, or the failure would read as a Stop.
 - Stopping a foreground command (`ChatShellsService.killForeground`): attribute first (only this run's live CLI's processes, never the CLI itself), then only what its session recorded for that call while any of it runs (two commands written alike cannot be told apart by text), then match, then signal the whole tree; write nothing. A detached command's Stop never matches across the whole table (`daemon-run-processes.md` → Kills). While codex still reports a command running, a match that finds nothing means Stop says it cannot tell which process it is and keeps the row.
 
 ## Work between turns

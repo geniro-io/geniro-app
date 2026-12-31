@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- The **Run task** window names who and where a run really goes to: the folder the task names instead of its project’s, the copy it already has, or its linked chat’s folder and agent
+- The **Run task** window names who and where a run really goes to: the folder the task names instead of its project’s, the worktree it already has, or its linked chat’s folder and agent

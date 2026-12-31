@@ -306,7 +306,7 @@ export function AgentPanel({
             edit((current) => withExtra(current, text)),
           onReset: differsFromBase(doc) ? () => edit(followingBase) : null,
           asleep: wire.settingsAsleep
-            ? `Its own model settings were written for another app than ${baseNamed!.name} runs now, so they do not apply.`
+            ? `Its own model settings were written for another CLI than ${baseNamed!.name} runs now, so they do not apply.`
             : null,
         };
 

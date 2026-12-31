@@ -117,7 +117,7 @@ function chainWords(
               ...(entry.approval === undefined
                 ? []
                 : [approvalWords(entry.approval)]),
-              `Connections ${connectionsWords(entry, serverNameOf)}`,
+              `MCP servers ${connectionsWords(entry, serverNameOf)}`,
             ]
           : []),
       ].join(' · '),
@@ -217,7 +217,7 @@ function partsOf(
     ...(own.has('tools')
       ? [
           named(
-            'Connections',
+            'MCP servers',
             connectionsWords(below, serverNameOf),
             connectionsWords(member, serverNameOf),
             null,

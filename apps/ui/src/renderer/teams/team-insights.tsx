@@ -238,7 +238,7 @@ export function TeamResults({
             <ValueRow
               className={DETAIL_ROW}
               data-section-row="tools"
-              label="Tools and connections"
+              label="Tools and MCP servers"
               value={
                 results === null ? (
                   <Skeleton className="w-[64px]" />
@@ -340,7 +340,7 @@ export function TeamFigures({
             tools={stats.data?.figures.metrics.tools ?? []}
             mcpServers={stats.data?.figures.metrics.mcpServers ?? []}
             emptyLabel="No saved tool calls in this period."
-            emptyConnectionsLabel="No saved connection calls in this period."
+            emptyConnectionsLabel="No saved MCP server calls in this period."
             framed
           />
         </>

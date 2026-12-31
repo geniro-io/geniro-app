@@ -83,15 +83,15 @@ export const GROK_CONTEXT_WINDOWS_REASON = NO_DOCUMENTED_SOURCE(
   'a context-window setting among the session’s config options',
 );
 export const GROK_MCP_LISTING_REASON =
-  'Geniro does not read Grok’s own connections or its mcp list output';
+  'Geniro does not read Grok’s own MCP servers or its mcp list output';
 export const GROK_MCP_TOGGLE_REASON =
-  'Geniro does not edit Grok’s own connections';
+  'Geniro does not edit Grok’s own MCP servers';
 export const GROK_MCP_ALLOW_LIST_REASON =
-  'this agent app cannot limit the connections of one agent';
+  'this CLI cannot limit the MCP servers of one agent';
 export const GROK_MCP_LOGIN_REASON =
-  'Geniro does not sign in to Grok’s own connections';
+  'Geniro does not sign in to Grok’s own MCP servers';
 export const GROK_MCP_APPROVE_REASON =
-  'Geniro does not edit Grok’s own connections';
+  'Geniro does not edit Grok’s own MCP servers';
 export const GROK_MCP_USER_DISABLED_REASON =
   'switched off in Grok’s own configuration, which Geniro cannot undo';
 export const GROK_USER_INSTRUCTIONS_REASON = NO_DOCUMENTED_SOURCE(

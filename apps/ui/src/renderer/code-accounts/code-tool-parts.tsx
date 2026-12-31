@@ -41,7 +41,7 @@ export function InstallCodeTool({
         variant="secondary"
         size="sm"
         busy={tool.installing}
-        title={`Installs ${cli}, ${CODE_HOST_NAME[host]}’s own app, on this Mac with Homebrew, then signs you in.`}
+        title={`Installs ${CODE_HOST_NAME[host]} CLI (${cli}) on this Mac with Homebrew, then signs you in.`}
         onClick={() => install(host, then)}>
         Install and sign in
       </Button>

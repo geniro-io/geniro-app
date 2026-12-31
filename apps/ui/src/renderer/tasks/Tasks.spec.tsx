@@ -3287,7 +3287,7 @@ describe('tasks linked to Linear or Jira', () => {
     await press(cardNode(el));
     expect(cardPage(el)?.textContent).toContain('Linear isn’t connected');
 
-    await pressButton('Open Connections', cardPage(el)!);
+    await pressButton('Open MCP servers', cardPage(el)!);
     expect(onOpenConnections).toHaveBeenCalledOnce();
     expect(mocks.refreshTrackerCards).not.toHaveBeenCalled();
   });
@@ -3322,7 +3322,7 @@ describe('tasks linked to Linear or Jira', () => {
     });
   });
 
-  it('leads a phone from an empty board to Connections while no tracker was added', async () => {
+  it('leads a phone from an empty board to MCP servers while no tracker was added', async () => {
     stubPhoneViewport();
     mocks.reconcileTasks.mockResolvedValue([]);
     const onOpenConnections = vi.fn();

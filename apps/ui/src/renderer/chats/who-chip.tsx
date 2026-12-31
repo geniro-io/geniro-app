@@ -292,10 +292,8 @@ export function WhoChip({
       : {
           width: searchable ? 320 : 216,
           search: {
-            label: searchable ? 'Search agents and teams' : 'Search agent apps',
-            placeholder: searchable
-              ? 'Search agents, teams…'
-              : 'Search agent apps…',
+            label: searchable ? 'Search agents and teams' : 'Search CLIs',
+            placeholder: searchable ? 'Search agents, teams…' : 'Search CLIs…',
             value: query,
             onValueChange: setQuery,
           },
@@ -432,7 +430,7 @@ export function WhoChip({
                       ? 'Team'
                       : chosenAgentId !== null
                         ? 'Agent'
-                        : 'Agent app',
+                        : 'CLI',
                     ...(glyph === null
                       ? {}
                       : chosenAgent !== null || chosenTeam !== undefined
@@ -447,7 +445,7 @@ export function WhoChip({
                         ? whoText
                         : agentDisplayName(identities, agentKind)),
                     level: {
-                      title: searchable ? 'Who works' : 'Agent app',
+                      title: searchable ? 'Who works' : 'CLI',
                       ...(leftPane.search === undefined
                         ? {}
                         : { search: leftPane.search }),

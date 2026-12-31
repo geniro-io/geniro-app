@@ -1,6 +1,6 @@
 ### Fixed
 
-- **Scheduled tasks:** a run no longer starts in a copy of the wrong folder when its project, or the project's folder, is changed while the run is being prepared; the run is marked failed and says why
+- **Scheduled tasks:** a run no longer starts in a worktree of the wrong folder when its project, or the project's folder, is changed while the run is being prepared; the run is marked failed and says why
 
 ### Internal
 

@@ -179,7 +179,7 @@ describe('McpSection — off for every agent', () => {
     expect(onSetEnabled).not.toHaveBeenCalled();
   });
 
-  it('offers a switch for none while the whole account is off, and leaves the agent app’s own servers alone', () => {
+  it('offers a switch for none while the whole account is off, and leaves the CLI’s own servers alone', () => {
     const { el } = windowOf({ names: [], allPrefix: 'claude.ai ' });
 
     expect(switchOf(el, 'claude.ai Gmail')).toBeNull();
@@ -571,7 +571,7 @@ describe('McpSection — before and without an answer', () => {
       '[data-slot="mcp-listing-notice"]',
     )!;
     expect(notice.textContent).toContain(
-      'Couldn’t list the agent app’s own connections',
+      'Couldn’t list the CLI’s own MCP servers',
     );
     expect(notice.title).toBe('grok lists no servers');
     expect(el.textContent).not.toContain('No servers');

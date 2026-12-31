@@ -610,7 +610,7 @@ export function CallConversationFooter({
                   data-slot="block-footer-count"
                   title={
                     readings.toolCountIsConversation
-                      ? `Every tool ${callee} has run in this conversation, its helpers' not included`
+                      ? `Every tool ${callee} has run in this conversation, its sub-agents' not included`
                       : undefined
                   }>
                   {readings.toolCount} tool{readings.toolCount === 1 ? '' : 's'}
@@ -1311,7 +1311,7 @@ const CallRow = memo(function CallRow({
               toolCount={readings.toolCount}
               toolsTitle={
                 readings.toolCountIsConversation
-                  ? `Every tool ${callee} has run in this conversation, its helpers' not included`
+                  ? `Every tool ${callee} has run in this conversation, its sub-agents' not included`
                   : undefined
               }
               onShowWhole={

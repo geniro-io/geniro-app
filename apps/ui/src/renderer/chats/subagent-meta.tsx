@@ -84,7 +84,7 @@ function figureHint({
   tokensProcessed: number | null;
 }): string | null {
   if (legacy) {
-    return 'Recorded before requests and tokens were counted for helpers.';
+    return 'Recorded before requests and tokens were counted for sub-agents.';
   }
   if (costUsd === null && tokensProcessed !== null) {
     return 'No price is known for this model.';

@@ -133,7 +133,7 @@ export function TurnEndFigures({
           worked === null
             ? undefined
             : worked.source === 'cli'
-              ? `How long the agent worked, as the agent app itself measured it${apiSuffix(item.payload)}`
+              ? `How long the agent worked, as the CLI itself measured it${apiSuffix(item.payload)}`
               : 'How long this reply worked — measured from the transcript, minus any time waiting on you'
         }>
         {`${label}${worked === null ? '' : ` · ${formatDuration(worked.ms)}`}`}

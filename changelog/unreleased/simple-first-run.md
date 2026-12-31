@@ -1,6 +1,6 @@
 ### Improved
 
-- **First run** has three steps instead of six: connect an agent app, bring your work in, pick where to start; every step can wait with Later
+- **First run** has three steps instead of six: connect a CLI, bring your work in, pick where to start; every step can wait with Later
 - **Help → Look around Geniro** (it was Geniro guide) is a shorter tour in plain words, easy to use on a phone
 - **Teams:** the first team starts from one window: describe the job, start with an example, start empty or open a team file
 - The window about agents getting their own list shows each team before and after, with your agents' faces

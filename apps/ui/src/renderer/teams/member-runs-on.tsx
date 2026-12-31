@@ -155,7 +155,7 @@ export function MemberRunsOn({
         </div>
       )}
       <ValueRow
-        label="Connections"
+        label="MCP servers"
         data-view="tools"
         value={
           <OwnValue own={own.has('tools')}>{connectionsWords(member)}</OwnValue>

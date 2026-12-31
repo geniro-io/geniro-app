@@ -17,7 +17,7 @@ const MORE: readonly { icon: LucideIcon; title: string; line: string }[] = [
   },
   {
     icon: AppWindow,
-    title: 'Pages and cards',
+    title: 'Artifacts and cards',
     line: 'Reports, charts, plans you can click.',
   },
   {

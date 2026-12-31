@@ -423,14 +423,11 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} />));
     await flush();
     await act(async () =>
-      actionIn(
-        rowNamed('Separate copies of finished tasks'),
-        'Choose…',
-      ).click(),
+      actionIn(rowNamed('Worktrees of finished tasks'), 'Choose…').click(),
     );
 
     await act(async () =>
-      actionIn(rowNamed('Separate copies of finished tasks'), 'Remove').click(),
+      actionIn(rowNamed('Worktrees of finished tasks'), 'Remove').click(),
     );
     await act(async () => dialogButton('Remove').click());
     await flush();
@@ -965,15 +962,11 @@ describe('Storage — what can be freed', () => {
   it('keeps a copy of an open card out of what can be freed, listed apart where it can still be seen', async () => {
     await open(usage(), WITH_CARD_OPEN);
 
-    expect(namesIn('Can be freed')).toContain(
-      'Separate copies of finished tasks',
-    );
+    expect(namesIn('Can be freed')).toContain('Worktrees of finished tasks');
     expect(groupOf('Can be freed').textContent).not.toContain('feat/open');
-    await openRow('Other separate copies');
-    expect(rowNamed('Other separate copies').textContent).toContain(
-      'feat/open',
-    );
-    expect(rowNamed('Other separate copies').textContent).toContain(
+    await openRow('Other worktrees');
+    expect(rowNamed('Other worktrees').textContent).toContain('feat/open');
+    expect(rowNamed('Other worktrees').textContent).toContain(
       'card still open',
     );
   });
@@ -996,7 +989,7 @@ describe('Storage — what can be freed', () => {
       rowNamed(name).querySelector('[data-slot="storage-warning"]')
         ?.textContent ?? undefined;
     expect(warning('Chat history')).toBe('Very large');
-    expect(warning('Separate copies of finished tasks')).toBe('Large');
+    expect(warning('Worktrees of finished tasks')).toBe('Large');
     expect(warning('Team backups')).toBeUndefined();
   });
 

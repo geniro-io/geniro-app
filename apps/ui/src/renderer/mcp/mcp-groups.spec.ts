@@ -108,16 +108,16 @@ describe('projectViewOf', () => {
     [
       { own: 1, global: 2 },
       2,
-      '3 connections: 1 of its own, 2 every project gets. 2 more wait on you.',
+      '3 MCP servers: 1 of its own, 2 every project gets. 2 more wait on you.',
     ],
-    [{ own: 0, global: 14 }, 0, '14 connections, all from every project.'],
+    [{ own: 0, global: 14 }, 0, '14 MCP servers, all from every project.'],
     [
       { own: 0, global: 1 },
       1,
-      '1 connection, one every project gets. 1 more waits on you.',
+      '1 MCP server, one every project gets. 1 more waits on you.',
     ],
-    [{ own: 2, global: 0 }, 0, '2 connections, all its own.'],
-    [{ own: 0, global: 0 }, 0, 'no connections.'],
+    [{ own: 2, global: 0 }, 0, '2 MCP servers, all its own.'],
+    [{ own: 0, global: 0 }, 0, 'no MCP servers.'],
   ])('says %o with %i waiting', (gets, waiting, said) => {
     const words = projectGetsWords('Atlas', { gets, waiting });
 

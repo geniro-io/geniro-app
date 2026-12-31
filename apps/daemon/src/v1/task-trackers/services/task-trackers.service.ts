@@ -406,7 +406,7 @@ export class TaskTrackersService {
     if (connection === undefined) {
       throw new NotFoundException(
         'TRACKER_CONNECTION_UNKNOWN',
-        'this project has no such connection to an issue tracker',
+        'this project has no such MCP server for an issue tracker',
       );
     }
     if (!isReadable(connection)) {
@@ -528,8 +528,8 @@ function failureOf(reading: TrackerIssueReading): TrackerFailureCode | null {
 }
 
 const REFUSALS: Readonly<Record<TrackerFailureCode, string>> = {
-  TRACKER_OFF: 'this connection is switched off for the project',
-  TRACKER_NOT_READY: 'this connection is not signed in or not ready',
+  TRACKER_OFF: 'this MCP server is switched off for the project',
+  TRACKER_NOT_READY: 'this MCP server is not signed in or not ready',
   TRACKER_TOOLS_CHANGED: 'the tracker answered in a way Geniro cannot read',
   TRACKER_REFUSED: 'the tracker refused this sign-in',
   TRACKER_BUSY: 'the tracker is limiting requests',

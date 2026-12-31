@@ -474,7 +474,7 @@ describe('the Take tasks window', () => {
 
     expect(dialog()?.textContent).toContain('Linear is off for App');
     expect(button('Add tasks').disabled).toBe(true);
-    await press(button('Open Connections'));
+    await press(button('Open MCP servers'));
     expect(openConnections).toHaveBeenCalledOnce();
   });
 
@@ -694,7 +694,7 @@ describe('the Take tasks window', () => {
 
     expect(dialog()?.textContent).toContain('Linear isn’t connected');
     expect(dialog()?.textContent).toContain('Sign in to Linear on your Mac');
-    expect(button('Open Connections')).toBeUndefined();
+    expect(button('Open MCP servers')).toBeUndefined();
     expect(api.listTrackerIssues).not.toHaveBeenCalled();
   });
 

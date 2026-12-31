@@ -11,4 +11,4 @@
 
 ### Fixed
 
-- **Teams, Knowledge and Connections** are one press away again when the main menu is folded: every page of Tasks and Agents now has its section's tabs at the top
+- **Teams, Knowledge and MCP servers** are one press away again when the main menu is folded: every page of Tasks and Agents now has its section's tabs at the top

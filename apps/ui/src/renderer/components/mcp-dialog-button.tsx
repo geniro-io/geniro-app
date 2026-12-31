@@ -169,13 +169,13 @@ export function McpDialogButton({
           variant="ghost"
           size="icon"
           aria-expanded={open}
-          aria-label="Connections"
-          title="Connections this agent loads here"
+          aria-label="MCP servers"
+          title="MCP servers this agent loads here"
           className={cn('shrink-0 text-muted-foreground', className)}
           onClick={toggle}>
           <Plug aria-hidden="true" className="size-3.5 shrink-0" />
           {count > 0 ? (
-            <span className="sr-only">{count} connections</span>
+            <span className="sr-only">{count} MCP servers</span>
           ) : null}
         </Button>
       )}

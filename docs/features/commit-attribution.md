@@ -27,7 +27,7 @@ The first trailer is written by the agent's own CLI and Geniro leaves it alone. 
 
 - **Co-author** changes nothing about who is accountable: signatures, DCO sign-offs and CLA checks keep working as they do for your own commits.
 - **Author** shows the member at the top of the commit on GitHub and in your git client, but repositories that check DCO sign-offs, CLAs or commit authors may refuse those commits, and GitHub's squash merge lists every member again as a co-author of the squashed commit.
-- **Add the app and model** (off by default) adds `Geniro-Agent: claude · opus` too (the CLI and the model id the member runs on), for history read outside Geniro.
+- **Add the CLI and model** (off by default) adds `Geniro-Agent: claude · opus` too (the CLI and the model id the member runs on), for history read outside Geniro.
 
 A team run takes the settings in force when it starts; a change applies to team runs started after it. Only teams from your Teams library are marked: commits you make yourself, chats without a team, teams put together in a chat and old commits are never touched, and Geniro never writes your git config.
 

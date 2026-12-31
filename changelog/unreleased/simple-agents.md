@@ -10,11 +10,11 @@
 
 ### Improved
 
-- **Agents:** a card shows two lines of what the agent does, on the Mac with its app and model, and no card moves when you open one
+- **Agents:** a card shows two lines of what the agent does, on the Mac with its CLI and model, and no card moves when you open one
 - **Agents:** the panel shows the whole role, with every setting in view on a 13-inch screen unless the role is a long one
 - **Agents:** the search is always there and looks through names, job titles and roles
 - **Agents on a phone:** the list reads as names and roles, and pictures, colours and emoji are easy to hit
-- Plainer names on an agent: Permissions (was Approvals), Connections (Tools) and Email on commits (Commit address)
+- Plainer names on an agent: Permissions (was Approvals), MCP servers (Tools) and Email on commits (Commit address)
 - **Agents:** the panel says where an agent is used, with links to its teams
 
 ### Fixed

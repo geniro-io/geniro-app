@@ -116,7 +116,7 @@ Geniro has **no cloud backend, no account and no telemetry**. Chats, teams and t
 
 - The daemon listens on loopback only, with a fresh credential every launch.
 - Secrets live in the macOS Keychain, never in a database or a file.
-- Agent-built pages run in a sandbox.
+- Artifacts run in a sandbox.
 - Geniro's own network calls are few: app updates, the public model price list, and your own git asking your server for the code a new task copy starts from.
 
 The full list: [Local-first, for real](docs/features/local-first.md).
@@ -128,7 +128,7 @@ The full list: [Local-first, for real](docs/features/local-first.md).
 - [Agent pools](docs/features/teams.md#-agent-pools): fall back to the next setup at a usage limit
 - [Scheduled tasks](docs/features/scheduled-tasks.md): a project's prompt that runs by itself
 - [Browser](docs/features/browser.md): a browser beside every chat
-- [Artifacts and sharing](docs/features/artifacts-and-sharing.md): live HTML pages, encrypted links
+- [Artifacts and sharing](docs/features/artifacts-and-sharing.md): live HTML artifacts, encrypted links
 - [Rich cards](docs/features/rich-cards.md): charts, comparisons, plans, questions; set Geniro up by asking
 - [Plugins](docs/features/plugins.md): blocks that show something from your Mac
 - [Goals and outcomes](docs/features/goals-and-outcomes.md): what a run set out to do

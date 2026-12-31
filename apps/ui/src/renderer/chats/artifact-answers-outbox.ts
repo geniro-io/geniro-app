@@ -186,12 +186,12 @@ function send(page: PageAnswers): void {
           page.failedAttempts = 0;
           page.outage = null;
           page.refused = new Set([...page.refused, ...batch.keys()]);
-          page.refusal = `Your picks on this page were not saved: ${reason}`;
+          page.refusal = `Your picks on this artifact were not saved: ${reason}`;
           return;
         }
         page.failedAttempts += 1;
         if (page.failedAttempts === QUIET_ATTEMPTS) {
-          page.outage = `Your picks on this page are not saved yet. Geniro keeps trying: ${reason}`;
+          page.outage = `Your picks on this artifact are not saved yet. Geniro keeps trying: ${reason}`;
         }
       },
     )

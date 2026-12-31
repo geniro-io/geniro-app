@@ -137,7 +137,7 @@ export function workedTitle(
     return 'Not measured: none of its replies was timed.';
   }
   return row.measuredWorkedMs > 0
-    ? `Includes ${formatDuration(row.measuredWorkedMs)} Geniro timed itself, for replies its app did not time.`
+    ? `Includes ${formatDuration(row.measuredWorkedMs)} Geniro timed itself, for replies its CLI did not time.`
     : undefined;
 }
 

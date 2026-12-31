@@ -116,7 +116,7 @@ export const TurnBlock = memo(function TurnBlock({
       <span
         data-role="subagent-label"
         className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase opacity-70">
-        helper
+        sub-agent
       </span>
     );
   const mark = useContext(JumpMarkContext);

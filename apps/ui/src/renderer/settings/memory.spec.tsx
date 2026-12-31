@@ -928,7 +928,7 @@ describe('Memory', () => {
     expect(api.updateMemory).not.toHaveBeenCalled();
   });
 
-  it('turns the agent apps’ own memory off once an import brought notes in, over the settings as they are then, and says so', async () => {
+  it('turns the CLIs’ own memory off once an import brought notes in, over the settings as they are then, and says so', async () => {
     const api = fakeApi();
     api.previewMemoryImport.mockResolvedValue({
       rows: [importableRow('claude:/n.md#1'), importableRow('big', 'too long')],
@@ -954,11 +954,11 @@ describe('Memory', () => {
     expect(writes).toEqual([{ memory: { nativeMemoryOff: true } }]);
     expect(stored.memory.agentWrites).toBe('pending');
     expect(document.body.textContent).toContain(
-      'Imported 1 note; 1 note could not be imported. The agent apps’ own memory is now off for new chats',
+      'Imported 1 note; 1 note could not be imported. The CLIs’ own memory is now off for new chats',
     );
   });
 
-  it('leaves the agent apps’ own memory alone after an import that brought nothing in, or when it is already off', async () => {
+  it('leaves the CLIs’ own memory alone after an import that brought nothing in, or when it is already off', async () => {
     const api = fakeApi();
     api.previewMemoryImport.mockResolvedValue({
       rows: [importableRow('claude:/n.md#1')],
@@ -1467,7 +1467,7 @@ describe('Memory', () => {
   });
 });
 
-describe('Memory and the agent apps’ own memory', () => {
+describe('Memory and the CLIs’ own memory', () => {
   const toggle = () =>
     document.querySelector<HTMLElement>('#settings-memory-native-off')!;
 
@@ -1493,7 +1493,7 @@ describe('Memory and the agent apps’ own memory', () => {
     await render();
     expect(
       toggle().closest('[data-slot="settings-panel-row"]')?.textContent,
-    ).toContain('Turn off the agent apps’ own memory');
+    ).toContain('Turn off the CLIs’ own memory');
     expect(toggle().getAttribute('aria-checked')).toBe('false');
 
     await press(toggle());

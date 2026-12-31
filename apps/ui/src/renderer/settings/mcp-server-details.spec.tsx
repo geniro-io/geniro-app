@@ -211,7 +211,7 @@ describe('McpServerDetails', () => {
       false,
     );
     expect(
-      groupNamed('In your agent apps’ own settings')
+      groupNamed('In your CLIs’ own settings')
         ?.querySelector('[data-slot="show-all"]')
         ?.getAttribute('aria-expanded'),
     ).toBe('false');
@@ -255,10 +255,10 @@ describe('McpServerDetails', () => {
     const actions = renderDetails(server, [], {
       identities: PUBLISHED_IDENTITIES,
     });
-    const copies = groupNamed('In your agent apps’ own settings');
+    const copies = groupNamed('In your CLIs’ own settings');
 
     expect(copies?.querySelector('h2')?.textContent).toBe(
-      'In your agent apps’ own settings',
+      'In your CLIs’ own settings',
     );
     expect(copies?.querySelector(':scope > p')).toBeNull();
     expect(groupNamed('Duplicates')).toBeNull();

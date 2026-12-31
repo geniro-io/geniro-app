@@ -93,7 +93,7 @@ export function ArtifactDialog({
       ? ['Answers are not available in this view', 'Answers not available here']
       : saved === null
         ? ['Reading answers…', 'Reading answers…']
-        : [`${savedText} on the page`, savedText];
+        : [`${savedText} on the artifact`, savedText];
 
   return (
     <Dialog
@@ -167,7 +167,7 @@ export function ArtifactDialog({
           data-slot="artifact-footer">
           <FooterNote full={answersText[0]} short={answersText[1]} />
           <FooterNote
-            full={updated ?? 'Updated time is not recorded for this page'}
+            full={updated ?? 'Updated time is not recorded for this artifact'}
             short={updated ?? 'Update time not recorded'}
           />
         </footer>

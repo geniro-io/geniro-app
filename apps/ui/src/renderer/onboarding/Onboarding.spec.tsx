@@ -356,7 +356,7 @@ describe('Onboarding', () => {
     );
     await mount();
     expect(container.querySelector('footer [role="status"]')?.textContent).toBe(
-      'Install one app to go on, or press Later.',
+      'Install one CLI to go on, or press Later.',
     );
 
     await click(footerButton('Later'));

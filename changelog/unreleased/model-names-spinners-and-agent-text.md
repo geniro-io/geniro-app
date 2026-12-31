@@ -8,7 +8,7 @@
 ### Fixed
 
 - A question card Geniro could no longer take an answer for says it is no longer waiting, instead of claiming the turn ended
-- An agent that tries to publish a page Geniro refuses is told it failed, on every agent, so it fixes the page
+- An agent that tries to publish an artifact Geniro refuses is told it failed, on every agent, so it fixes the artifact
 - Closing a chat no longer leaves short timers running in the background
 
 ### Internal

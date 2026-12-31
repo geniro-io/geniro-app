@@ -22,6 +22,6 @@
 
 ### Improved
 
-- **Projects, tasks and schedules:** one field says who does the work, an agent or a team, and on a task or a schedule also an agent app on its own, in place of separate agent, model, effort and account fields
+- **Projects, tasks and schedules:** one field says who does the work, an agent or a team, and on a task or a schedule also a CLI on its own, in place of separate agent, model, effort and account fields
 - **Team pages:** each person's card shows the model, and the account when it is not the default one, and says what the team changed on it; documents of the team have a row of their own
 - **Team results:** a team that others follow counts all of them together, and each of them shows its own share

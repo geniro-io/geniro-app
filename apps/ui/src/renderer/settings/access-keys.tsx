@@ -22,6 +22,7 @@ import {
   SettingsPanel,
   SettingsPanelRow,
 } from '../components/settings-panel';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
@@ -279,6 +280,7 @@ function NewKeyDialog({
       open
       onClose={onClose}
       closeHeld={busy}
+      holdsText={() => created === null && isTypedText(name.get())}
       title={created === null ? 'New access key' : 'Copy the key now'}
       className="max-w-[400px]">
       {created === null ? (

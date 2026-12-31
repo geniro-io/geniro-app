@@ -11,6 +11,7 @@ import { CopyCommand } from '../components/copy-command';
 import { FormErrorSlot } from '../components/form-error-slot';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
@@ -110,6 +111,7 @@ export function AddMachineDialog({
       open={open}
       onClose={close}
       closeHeld={busy}
+      holdsText={() => isTypedText(line.get()) || isTypedText(address.get())}
       initialFocus={lineRef}
       title="Add machine"
       className="max-w-[440px]">

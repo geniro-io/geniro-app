@@ -4,6 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccessKeysState } from '../../shared/access-keys';
+import {
+  DIALOG_EXITS,
+  lastInputWasPointer,
+  leaveAsked,
+  pressButton,
+  typeInto,
+} from '../__tests__/dialog-exits';
 import { AccessKeys } from './access-keys';
 
 const STATE: AccessKeysState = {
@@ -74,6 +81,21 @@ describe('Settings → Access keys', () => {
     await press('Done');
     expect(document.body.textContent).not.toContain('geniro_once');
     expect(host.textContent).toContain('http://127.0.0.1:5000');
+  });
+
+  it('asks before a typed name is dropped, never once the key is made', async () => {
+    createAccessKey.mockResolvedValue({ secret: 'geniro_once', state: STATE });
+    lastInputWasPointer();
+    await show();
+    await press('New key');
+    typeInto('#access-key-name', 'CI');
+    DIALOG_EXITS[0]!.leave();
+    expect(leaveAsked()).toBe(true);
+    pressButton('Keep editing');
+    await press('Create key');
+    DIALOG_EXITS[0]!.leave();
+    expect(leaveAsked()).toBe(false);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('says that a key to run chats runs commands here', async () => {

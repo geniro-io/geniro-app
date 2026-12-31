@@ -33,7 +33,13 @@ import {
   FloatingStatus,
   FloatingStatusCard,
 } from '../components/floating-status';
+import {
+  createLiveValue,
+  type LiveValue,
+  useLiveValue,
+} from '../components/live-value';
 import { DataState } from '../components/load-state';
+import { holdsWords } from '../components/overlay-closers';
 import { PageHeader } from '../components/page-header';
 import { SECTION_HEADER_COLUMN } from '../components/section-header';
 import { Button } from '../components/ui/button';
@@ -329,6 +335,7 @@ export function EpicPage({
               {(read) => (
                 <>
                   <EpicAsk
+                    epicId={epic.id}
                     phase={phase}
                     proposal={read.proposal}
                     unmet={
@@ -472,8 +479,18 @@ export function verdicts(
   return doneWhen.filter((item) => item.verdict === verdict).length;
 }
 
+/** What should change in each epic's plan, as typed and not sent; null while it is not being written. Held until a restart. */
+const planNotes = new Map<string, LiveValue<string | null>>();
+
+function planNoteOf(epicId: string): LiveValue<string | null> {
+  const held = planNotes.get(epicId) ?? createLiveValue<string | null>(null);
+  planNotes.set(epicId, held);
+  return held;
+}
+
 /** The one thing the epic asks of the user now, or what its agent is doing. */
 export function EpicAsk({
+  epicId,
   phase,
   proposal,
   unmet,
@@ -488,6 +505,7 @@ export function EpicAsk({
   onClose,
   wayOutInMenu = false,
 }: {
+  epicId: string;
   phase: EpicPhase;
   proposal: EpicPlan | null;
   unmet: number;
@@ -505,7 +523,14 @@ export function EpicAsk({
   /** Declining a change stands in the page's own ⋯. */
   wayOutInMenu?: boolean;
 }): React.JSX.Element | null {
-  const [note, setNote] = useState<string | null>(null);
+  const planNote = planNoteOf(epicId);
+  const note = useLiveValue(planNote);
+  /** Opened by a press here, so it takes the caret; one that was left open does not. */
+  const [pressed, setPressed] = useState(false);
+  const askForChanges = (): void => {
+    setPressed(true);
+    planNote.set('');
+  };
   const busy = api.pressing;
   const allMet = unmet + unchecked === 0;
   if (note !== null && proposal !== null) {
@@ -522,24 +547,25 @@ export function EpicAsk({
                   .decline(proposal.revision, note.trim())
                   .then((sent) => {
                     if (sent) {
-                      setNote(null);
+                      planNote.set(null);
                     }
                   });
               }}>
               Send
             </Button>
-            <Button variant="ghost" onClick={() => setNote(null)}>
+            <Button variant="ghost" onClick={() => planNote.set(null)}>
               Cancel
             </Button>
           </>
         }>
         <Textarea
-          autoFocus
+          {...holdsWords(note.trim() !== '', { kept: true })}
+          autoFocus={pressed}
           aria-label="What should change in the plan"
           placeholder="For example: split the first task, leave Apple Pay for later"
           rows={3}
           value={note}
-          onChange={(event) => setNote(event.target.value)}
+          onChange={(event) => planNote.set(event.target.value)}
         />
       </Ask>
     );
@@ -569,7 +595,7 @@ export function EpicAsk({
             <Button
               variant="secondary"
               disabled={busy !== null}
-              onClick={() => setNote('')}>
+              onClick={askForChanges}>
               Ask for changes
             </Button>
           </>
@@ -605,7 +631,7 @@ export function EpicAsk({
             <Button
               variant="secondary"
               disabled={busy !== null}
-              onClick={() => setNote('')}>
+              onClick={askForChanges}>
               Ask for changes
             </Button>
             {wayOutInMenu ? null : checked ? (

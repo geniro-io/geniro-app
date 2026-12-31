@@ -1,9 +1,11 @@
 import { LiveTextarea } from '../components/live-text-fields';
 import {
+  createLiveValue,
   type LiveValue,
   useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 
 /**
  * TWIN LIMIT: `MAX_ANSWER_LENGTH` in `apps/daemon/src/v1/agents/chat.types.ts`
@@ -15,18 +17,37 @@ import {
  */
 export const MAX_ANSWER_LENGTH = 32_768;
 
+/** The notes typed and not sent, by the card they are typed on, held until a restart. */
+const notes = new Map<string, LiveValue<string>>();
+
+function noteOf(cardKey: string): LiveValue<string> {
+  const held = notes.get(cardKey) ?? createLiveValue('');
+  notes.set(cardKey, held);
+  return held;
+}
+
+/** Drops what is held in memory, as a reload does. */
+export function dropVerdictNotes(): void {
+  notes.clear();
+}
+
 /**
  * The optional note a proposal card sends beside its verdict, on either
- * button — the plan card's and the team card's one contract.
+ * button — the plan card's and the team card's one contract. Under a `cardKey`,
+ * which no other request shares, it stays while its card is off the screen.
  */
 export function useVerdictNote(
   respond: (allow: boolean, answer?: string) => void,
+  cardKey: string | undefined,
 ): {
   text: LiveValue<string>;
   tooLong: boolean;
+  kept: boolean;
   send: (allow: boolean) => void;
 } {
-  const text = useOwnLiveValue('');
+  const own = useOwnLiveValue('');
+  const kept = cardKey !== undefined;
+  const text = kept ? noteOf(cardKey) : own;
   const tooLong = useLiveValueFact(
     text,
     (value) => value.trim().length > MAX_ANSWER_LENGTH,
@@ -45,22 +66,27 @@ export function useVerdictNote(
       respond(allow, trimmed);
     }
   };
-  return { text, tooLong, send };
+  return { text, tooLong, kept, send };
 }
 
 /** The note box, and the line saying a note is too long to send. */
 export function VerdictNoteField({
   text,
   tooLong,
+  kept,
   placeholder,
 }: {
   text: LiveValue<string>;
   tooLong: boolean;
+  /** The note is there again once its card is. */
+  kept: boolean;
   placeholder: string;
 }): React.JSX.Element {
+  const typed = useLiveValueFact(text, (value) => value.trim() !== '');
   return (
     <>
       <LiveTextarea
+        {...holdsWords(typed, { kept })}
         text={text}
         rows={2}
         className="min-h-0 text-sm"

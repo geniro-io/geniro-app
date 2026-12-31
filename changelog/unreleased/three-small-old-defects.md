@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- **Phone and Mac:** leaving a window asks only when something you typed would be lost; an unsent answer, reply, message, review comment, agent’s form or goal evidence is kept and is there when you come back
+- **Phone and Mac:** leaving a window asks only when something you typed would be lost; an unsent answer, reply, message, review comment, agent’s form, goal evidence or note on a plan is kept and is there when you come back

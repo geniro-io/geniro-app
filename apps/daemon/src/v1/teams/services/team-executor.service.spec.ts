@@ -196,6 +196,7 @@ import {
   DEFAULT_COMMIT_ATTRIBUTION,
 } from '../../agents/utils/commit-identity';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
+import { itemToWire } from '../../agents/utils/item-wire';
 import { lateResultNotice } from '../../agents/utils/late-script-result';
 import { unreachableConnectorsNotice } from '../../agents/utils/mcp-allow-list';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
@@ -205,6 +206,7 @@ import {
   readAttention,
 } from '../../agents/utils/run-attention';
 import { readRestartContinuation } from '../../agents/utils/run-restart-continuation';
+import { foldRunCalls } from '../../agents/utils/run-state-folds';
 import {
   callSessionKey,
   nodeSessionKey,
@@ -10653,6 +10655,39 @@ describe('TeamExecutorService — agent calls', () => {
       service.sendCallMessage(run.id, 'helper', 'call-9', 'unknown'),
     ).rejects.toThrow('no longer running');
     expect(userTexts(itemDao, run.id)).toEqual(['go', 'use v2']);
+  });
+
+  it('leaves the first line of a finished agent’s report for the chat list, read off the row its real result was written as', async () => {
+    const { service, claude, itemDao, callBroker } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const envelope = callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'help me',
+    });
+    await drain();
+
+    completeTurn(claude.starts[1]!, '## Result\n\n**VAT** is added last.');
+    await envelope;
+    await drain();
+
+    expect(
+      foldRunCalls(
+        itemDao.items
+          .filter(
+            ({ kind }) => kind === 'call_started' || kind === 'call_result',
+          )
+          .map(itemToWire),
+      ),
+    ).toMatchObject([{ status: 'completed', line: 'VAT is added last.' }]);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
   });
 
   it('refuses a message whose member is not the call’s callee, and tells nobody', async () => {

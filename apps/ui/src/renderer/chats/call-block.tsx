@@ -22,6 +22,7 @@ import {
   WorkRow,
   WorkRows,
 } from './block-shell';
+import { plainPreview } from './brief-text';
 import {
   callClockTitle,
   useCallClockMs,
@@ -1084,9 +1085,10 @@ function CallRowLine({
     standing.status === 'completed' ||
     standing.status === 'failed' ||
     standing.status === 'cancelled';
-  const said =
+  const words =
     (live === null ? null : payloadString(live.payload, 'text')) ??
     callBlockSummary(block);
+  const said = words === null ? null : plainPreview(words);
   const text = over
     ? (block.resultLine ??
       said ??

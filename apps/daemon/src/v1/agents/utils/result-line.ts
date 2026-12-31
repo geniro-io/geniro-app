@@ -1,5 +1,5 @@
 import type { RunWorkStatus } from '../chat.types';
-import { asRecord, asString, payloadString } from './json-util';
+import { asRecord, payloadString } from './json-util';
 
 export const RESULT_LINE_MAX = 160;
 
@@ -58,8 +58,8 @@ export function callResultLine(
     return null;
   }
   if (status === 'completed') {
-    const result = asString(asRecord(payload)?.result);
-    return result === null ? null : resultLine(result);
+    const report = payloadString(asRecord(payload)?.result, 'text');
+    return report === null ? null : resultLine(report);
   }
   const error = payloadString(payload, 'error');
   return error === null

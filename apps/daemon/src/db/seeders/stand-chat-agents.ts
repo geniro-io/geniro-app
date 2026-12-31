@@ -392,7 +392,14 @@ function writeAgentsChat(
             mode: 'async',
             sessionId: null,
             ...(one.helper.row.status === 'completed'
-              ? { status: 'ok', result: one.helper.row.line ?? '' }
+              ? {
+                  status: 'ok',
+                  result: {
+                    call_id: one.callId,
+                    agent: one.memberId,
+                    text: one.helper.row.line ?? '',
+                  },
+                }
               : {
                   status: 'error',
                   error:

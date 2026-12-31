@@ -2891,6 +2891,16 @@ describe('the second line of a call row in an ordinary chat', () => {
     expect(line()).toBe('Done, no report');
   });
 
+  it('shows no Markdown marks of the report while the daemon’s line for it is not there yet', () => {
+    draw({
+      ...makeBlock('Sea haiku'),
+      status: 'completed',
+      result: '## Result\n\n**VAT** is added last',
+    });
+
+    expect(line()).toBe('Result VAT is added last');
+  });
+
   it('is not drawn in a saved team’s run', () => {
     draw(makeBlock('Sea haiku'), { ...ordinary, savedTeam: true });
 

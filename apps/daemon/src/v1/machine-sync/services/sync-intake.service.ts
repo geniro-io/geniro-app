@@ -14,11 +14,21 @@ import { SYNCED_PARTS } from './machine-sync.service';
 /** The fact that says by which access its Mac last came. */
 const ACCESS = 'access';
 
+const takenOut = (): ConflictException =>
+  new ConflictException(
+    'MAC_NOT_LET_IN',
+    'This Mac was taken out here. What it sent was not kept.',
+  );
+
 /** The machine's side: what a Mac that sends its chats here is told and gives. */
 @Injectable()
 export class SyncIntake {
   /** Each Mac's requests, one after another: a give is judged by what the look before it said. */
   private readonly turns = new Map<string, Promise<unknown>>();
+  /** Accesses taken back since the start; each line for a Mac has an id of its own, so none comes back. */
+  private readonly ended = new Set<string>();
+  /** How often nobody was left. */
+  private emptied = 0;
 
   constructor(
     @Inject(SYNCED_PARTS)
@@ -29,7 +39,15 @@ export class SyncIntake {
   /** `access` is what lets that Mac in here, as the gateway says it. */
   read(home: string, id: string, access?: string): Promise<unknown> {
     const part = this.find(id);
+    const since = this.emptied;
     return this.inTurn(home, async () => {
+      // Asked before its Mac was taken out: it lets nobody in again.
+      if (
+        this.emptied !== since ||
+        (access !== undefined && this.ended.has(access))
+      ) {
+        throw takenOut();
+      }
       const store = await this.homes.admit(home);
       if (access !== undefined) {
         await store.setFact(ACCESS, access);
@@ -51,10 +69,7 @@ export class SyncIntake {
     return this.inTurn(home, () => {
       // Sent before its Mac was taken out: it would stand here with nobody left to take it away.
       if (this.homes.isShut(home)) {
-        throw new ConflictException(
-          'MAC_NOT_LET_IN',
-          'This Mac was taken out here. What it sent was not kept.',
-        );
+        throw takenOut();
       }
       return part.take(home, checked.data);
     });
@@ -67,6 +82,11 @@ export class SyncIntake {
    */
   async erase(access: string | null): Promise<SyncErased> {
     this.requireMachine();
+    if (access === null) {
+      this.emptied += 1;
+    } else {
+      this.ended.add(access);
+    }
     const erased: SyncErased = { unreturned: [], left: [] };
     for (const home of this.homes.known()) {
       await this.inTurn(home, async () => {

@@ -25,6 +25,7 @@ export class AppSettingsPart extends SyncedPart<There, HomeAppSettings> {
   readonly title = 'Rules, skills and plugins';
   readonly thereSchema = thereSchema;
   readonly givenSchema = HomeAppSettingsSchema;
+  override readonly mustHold = true;
 
   constructor(
     private readonly homes: HomeStores,

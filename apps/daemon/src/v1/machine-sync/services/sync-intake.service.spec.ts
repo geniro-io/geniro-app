@@ -127,6 +127,26 @@ describe('what Macs share with a machine', () => {
     expect(await macsThere([home])).toEqual([home]);
   });
 
+  it('lets no Mac in by a look that waited while it was taken out', async () => {
+    const home = randomUUID();
+    await share(home, 'key');
+    const gone = intake.erase('key');
+    await expect(intake.read(home, mac.memoryPart.id, 'key')).rejects.toThrow(
+      'was taken out here',
+    );
+    await gone;
+    expect(server.stores.known()).toEqual([]);
+  });
+
+  it('lets nobody in by a first look asked before the last Mac was taken out', async () => {
+    const waiting = expect(
+      intake.read(randomUUID(), mac.memoryPart.id, 'key'),
+    ).rejects.toThrow('was taken out here');
+    await intake.erase(null);
+    await waiting;
+    expect(server.stores.known()).toEqual([]);
+  });
+
   it('goes by the access its Mac came by last', async () => {
     const home = randomUUID();
     await share(home, 'first-key');

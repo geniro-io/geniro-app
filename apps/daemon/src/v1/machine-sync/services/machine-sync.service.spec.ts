@@ -42,7 +42,7 @@ class WordsPart extends SyncedPart<
 
   constructor(
     readonly id: string,
-    override readonly mustHold = false,
+    override mustHold = false,
   ) {
     super();
   }
@@ -312,6 +312,20 @@ describe('MachineSync', () => {
       expect(there.get('second')).not.toContain('three');
     });
 
+    it('is told anew for a new place, and lets no chat begin there until then', async () => {
+      connect();
+      await hold();
+      answer = async (id) => {
+        if (id === 'first') {
+          throw new MachineRefusal(500, 'INTERNAL', 'Internal server error');
+        }
+      };
+      await expect(
+        sync.inStep(links.open('dev')!, { projectId: PROJECT, teamSlug: null }),
+      ).rejects.toMatchObject({ errorCode: 'MACHINE_RULES_NOT_THERE' });
+      answer = async () => undefined;
+    });
+
     it('lets nothing begin while the machine cannot be told, a new chat neither', async () => {
       connect();
       await hold();
@@ -331,6 +345,30 @@ describe('MachineSync', () => {
       await hold();
       expect(there.get('first')).toContain('two');
     });
+  });
+
+  it('never lets an older look land after a newer one', async () => {
+    connect();
+    await settled();
+    const slow = Promise.withResolvers<void>();
+    let asked = 0;
+    answer = async (id) => {
+      asked += id === 'first' ? 1 : 0;
+      if (id === 'first' && asked === 2) {
+        await slow.promise;
+      }
+    };
+    first.words.push('older');
+    const older = sync.again('dev');
+    await vi.waitFor(() => expect(asked).toBe(2));
+    first.mustHold = true;
+    first.words.push('newer');
+    first.tell();
+    const held = sync.hold(links.open('dev')!);
+    await pass(0);
+    slow.resolve();
+    await Promise.all([older, held]);
+    expect(there.get('first')).toEqual(['one', 'older', 'newer']);
   });
 
   it('says why one part is not in step, and keeps the others so', async () => {

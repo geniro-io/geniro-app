@@ -81,6 +81,8 @@ interface Machine {
   later: Map<string, NodeJS.Timeout>;
   /** By part, over which connection and as of which change here the machine was found to have it all. */
   told: Map<string, string>;
+  /** By part, the look at it that is on its way: what an older one gives never lands on top of a newer one's. */
+  looking: Map<string, Promise<unknown>>;
 }
 
 /**
@@ -205,6 +207,12 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
   ): Promise<{ lacking: string[]; end: () => void }> {
     const { starting } = this.machineOf(link.id);
     starting.add(place);
+    // What it was told before this place was known says nothing of it.
+    for (const part of this.parts) {
+      if (part.mustHold) {
+        this.changes.set(part.id, this.changesOf(part.id) + 1);
+      }
+    }
     let timer: NodeJS.Timeout | undefined;
     let isOver = false;
     await Promise.race([
@@ -246,7 +254,7 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
         if (!this.isTold(machine, link, part.id)) {
           throw new ConflictException(
             'MACHINE_RULES_NOT_THERE',
-            `${link.name} could not be told what you switched off for your accounts here, so nothing was sent to it. Try again in a moment.`,
+            `${link.name} could not be told what you switched off here, so nothing was sent to it. Try again in a moment.`,
           );
         }
       }
@@ -307,6 +315,7 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       soon: null,
       later: new Map(),
       told: new Map(),
+      looking: new Map(),
     };
     this.machines.set(machineId, machine);
     return machine;
@@ -359,14 +368,32 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private async lookAt(
+  private lookAt(
     part: SyncedPart<unknown, unknown>,
     link: OpenLink,
     home: string,
     about: SyncedMachine,
-    { states, told }: Machine,
+    machine: Machine,
   ): Promise<number | null> {
+    const { looking } = machine;
+    const look = (): Promise<number | null> =>
+      this.lookNow(part, link, home, about, machine);
+    const mine = (looking.get(part.id) ?? Promise.resolve()).then(look, look);
+    looking.set(part.id, mine);
+    return mine;
+  }
+
+  private async lookNow(
+    part: SyncedPart<unknown, unknown>,
+    link: OpenLink,
+    home: string,
+    known: SyncedMachine,
+    machine: Machine,
+  ): Promise<number | null> {
+    const { states, told } = machine;
     const standing = this.standing(link, part.id);
+    // Read after `standing`: a place that came meanwhile is told of too, or told anew.
+    const about = part.mustHold ? await this.describe(link, machine) : known;
     const before = states.get(part.id) ?? NOT_YET;
     if (before.state !== 'done') {
       states.set(part.id, { ...before, state: 'working' });

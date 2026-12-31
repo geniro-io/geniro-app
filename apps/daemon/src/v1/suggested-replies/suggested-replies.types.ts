@@ -2,6 +2,10 @@ import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
 
+import {
+  BackgroundHoldSchema,
+  BackgroundStandInSchema,
+} from '../background-jobs/background-jobs.types';
 import { AgentKindSchema } from '../runs/runs.types';
 
 /** What a model's guess came to; `chance` is its own number, null when it gave none. */
@@ -82,6 +86,12 @@ export const SuggestedRepliesStatusSchema = z.object({
     .string()
     .nullable()
     .describe("what the agent's list calls the model, else its id"),
+  hold: BackgroundHoldSchema.nullable().describe(
+    'what the one model of every chat waits for: a limit until it resets, a lapsed sign-in until the account is back',
+  ),
+  standIn: BackgroundStandInSchema.nullable().describe(
+    "the account that stands in for the chosen model's own",
+  ),
 });
 export type SuggestedRepliesStatus = z.infer<
   typeof SuggestedRepliesStatusSchema
@@ -162,6 +172,10 @@ export const SUGGESTED_REPLY_FIGURES_DAYS = 30;
 
 export const SuggestedReplyFiguresSchema = z.object({
   days: z.number().int(),
+  written: z
+    .number()
+    .int()
+    .describe('guesses the model wrote, most of them not sure enough to show'),
   shown: z.number().int(),
   used: z.number().int(),
   sentAsIs: z.number().int(),

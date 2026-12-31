@@ -10,6 +10,7 @@ import { ConflictException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import { RunDao } from '../../agents/dao/run.dao';
+import { BackgroundAccountsService } from '../../background-jobs/services/background-accounts.service';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import {
   LessonSegmentDao,
@@ -17,9 +18,13 @@ import {
 } from '../dao/lesson-segment.dao';
 import type { LessonSegment } from '../entity/lesson-segment.entity';
 import { LESSON_SEGMENT_MAX_ATTEMPTS } from '../lessons.types';
+import { isCheckPending, waitOf } from '../utils/segment-wait';
 import { LessonCheckService } from './lesson-check.service';
 import { LessonReflectionService } from './lesson-reflection.service';
-import { LessonsConfigService } from './lessons-config.service';
+import {
+  type LessonModelSettings,
+  LessonsConfigService,
+} from './lessons-config.service';
 import { LessonsEventBus } from './lessons-events.bus';
 
 /** How often the runner looks for a lease that ran out with nothing else waking it. */
@@ -33,7 +38,10 @@ export const LESSON_RUNNER_TICK_MS = 60_000;
  * it takes back what the last launch left running. No spend limit: what each
  * run cost is shown, not capped. "Reflect now" starts its own reflection at
  * once, outside this queue. Nothing queued starts before the user's settings
- * arrive: they name the model and the account it is billed to.
+ * arrive: they name the model and the account it is billed to. A stretch its
+ * account's limit stopped is passed over until the named reset, one a lapsed
+ * sign-in stopped until the account is signed in, and either until the user
+ * names another model for that work.
  */
 @Injectable()
 export class LessonAutoRunner
@@ -55,11 +63,23 @@ export class LessonAutoRunner
     private readonly checks: LessonCheckService,
     private readonly events: LessonsEventBus,
     private readonly config: LessonsConfigService,
+    private readonly accounts: BackgroundAccountsService,
   ) {}
 
   onModuleInit(): void {
     this.subscription = this.events.allChanges().subscribe(() => this.kick());
-    this.offConfigured = this.config.onConfigured(() => this.kick());
+    this.offConfigured = this.config.onConfigured((changed) => {
+      if (!changed.reflector && !changed.checker) {
+        this.kick();
+        return;
+      }
+      void this.release(changed)
+        .catch((err: unknown) => {
+          this.logger.warn(`waiting lessons not released: ${messageOf(err)}`);
+        })
+        .finally(() => this.kick());
+    });
+    this.accounts.onChanged(() => this.kick());
   }
 
   onApplicationBootstrap(): void {
@@ -107,11 +127,12 @@ export class LessonAutoRunner
 
   private async step(): Promise<void> {
     const em = this.em.fork();
-    const running = await this.segments.listByStatus(
+    const busy = await this.segments.listByStatus(
       RUNNING_SEGMENT_STATUSES,
       null,
       em,
     );
+    const running = busy.filter((segment) => !isCheckPending(segment));
     const now = Date.now();
     for (const segment of running) {
       if (segment.leaseUntil !== null && segment.leaseUntil.getTime() < now) {
@@ -124,8 +145,15 @@ export class LessonAutoRunner
     ) {
       return;
     }
+    const check = busy.find(
+      (segment) => isCheckPending(segment) && this.mayStart(segment, now),
+    );
+    if (check !== undefined) {
+      await this.checks.resume(check);
+      return;
+    }
     for (const segment of await this.segments.listQueued(em)) {
-      if (segment.leaseUntil !== null && !leaseExpired(segment, now)) {
+      if (!this.mayStart(segment, now)) {
         continue;
       }
       if ((await this.runDao.getById(segment.runId, em)) === null) {
@@ -147,14 +175,56 @@ export class LessonAutoRunner
     }
   }
 
-  /** What the last launch left running cannot finish: each is taken back now. */
+  /** What waits for an account the settings no longer name runs by the settings now. */
+  private async release(changed: LessonModelSettings): Promise<void> {
+    const em = this.em.fork();
+    const released =
+      (changed.reflector ? await this.segments.release('queued', em) : 0) +
+      (changed.checker ? await this.segments.release('checking', em) : 0);
+    if (released > 0) {
+      this.events.publishChanged(null);
+    }
+  }
+
+  /** Whether nothing holds this stretch: a limit until its reset, a lapsed sign-in until the account is back. */
+  private mayStart(segment: LessonSegment, now: number): boolean {
+    const wait = waitOf(segment);
+    if (wait?.hold.cause === 'signed_out') {
+      const { account } = wait.hold;
+      return (
+        this.accounts.isBack(account) ||
+        (leaseExpired(segment, now) && !this.accounts.isSignedOut(account))
+      );
+    }
+    return segment.leaseUntil === null || leaseExpired(segment, now);
+  }
+
+  /**
+   * What the last launch left running cannot finish: each is taken back now.
+   * What waits says again which accounts are spent; what an older version left
+   * waiting never named its account, and one try at no attempt's cost does.
+   */
   private async recover(): Promise<void> {
     const em = this.em.fork();
     for (const segment of await this.segments.listByStatus(
-      RUNNING_SEGMENT_STATUSES,
+      ['queued', ...RUNNING_SEGMENT_STATUSES],
       null,
       em,
     )) {
+      const wait = waitOf(segment);
+      if (wait !== null) {
+        this.accounts.note(wait.hold, wait.model);
+      }
+      if (
+        segment.status === 'queued' &&
+        segment.waitsFor === null &&
+        segment.leaseUntil !== null
+      ) {
+        await this.segments.updateById(segment.id, { leaseUntil: null }, em);
+      }
+      if (segment.status === 'queued' || isCheckPending(segment)) {
+        continue;
+      }
       const runId =
         segment.status === 'checking'
           ? segment.checkRunId

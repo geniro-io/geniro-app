@@ -21,6 +21,7 @@ import {
 } from '../components/mcp-server-labels';
 import { SecretField } from '../components/secret-field';
 import { SideSheet } from '../components/side-sheet';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { CodeEditor } from '../components/ui/code-editor';
@@ -51,6 +52,7 @@ import {
   type EnvDraft,
   type EnvPatch,
   formFits,
+  hasTypedDraft,
   inputOfJson,
   MCP_NAME_MAX,
   type McpAddInitial,
@@ -720,6 +722,10 @@ export function McpAddServerSheet({
         open
         onClose={onClose}
         closeHeld={busy}
+        holdsText={() =>
+          hasTypedDraft(draft, { ...EMPTY_DRAFT, ...initial }) ||
+          (view === 'json' && isTypedText(jsonText, definitionJsonOf(draft)))
+        }
         title={heading}
         initialFocus={nameRef}
         className="max-w-[560px]">

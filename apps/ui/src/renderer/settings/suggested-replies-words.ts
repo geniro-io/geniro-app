@@ -57,8 +57,9 @@ export function writerNote(
   return [says, none].filter((line) => line !== null).join(' ');
 }
 
-/** What the last days of suggestions came to; null when none was shown. */
+/** What the last days of suggestions came to; null when none was written. */
 export function figuresLine({
+  written,
   shown,
   used,
   costUsd,
@@ -67,12 +68,11 @@ export function figuresLine({
   unusedBeforeRest,
   days,
 }: SuggestedReplyFiguresDto): string | null {
-  if (shown === 0 && (costUsd === null || costUsd === 0)) {
+  if (written === 0 && shown === 0 && (costUsd === null || costUsd === 0)) {
     return null;
   }
   return [
-    `${formatCount(shown)} shown`,
-    `${formatCount(used)} used in the last ${days} days`,
+    `${formatCount(written)} written, ${formatCount(shown)} sure enough to show, ${formatCount(used)} used in the last ${days} days`,
     costUsd === null
       ? null
       : markEstimate(formatUsd(costUsd), estimatedCostUsd),

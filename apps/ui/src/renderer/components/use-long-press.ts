@@ -3,9 +3,9 @@ import { useEffect, useRef } from 'react';
 
 import { useLatestCallback } from './use-latest-callback';
 
-const HOLD_MS = 450;
+export const HOLD_MS = 450;
 /** How far a finger may drift before the press counts as a scroll. */
-const SLOP_PX = 10;
+export const SLOP_PX = 10;
 
 /**
  * A finger held on an element, as a second way to the menu its own button

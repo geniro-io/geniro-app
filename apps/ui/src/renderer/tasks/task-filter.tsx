@@ -101,7 +101,10 @@ export function TaskFilter({
         open={open}
         data-menu-trigger
         aria-haspopup="dialog"
-        className={cn('min-w-[94px] shrink-[10]', className)}
+        className={cn(
+          'min-w-[94px] shrink-[10] max-sm:max-w-max max-sm:min-w-[94px] max-sm:flex-1',
+          className,
+        )}
         wordsClassName="max-w-[180px]"
         onClick={() => setOpen((current) => !current)}
       />

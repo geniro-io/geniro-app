@@ -11,6 +11,10 @@ import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
+import {
+  backgroundServices,
+  noPins,
+} from '../../background-jobs/__tests__/background-services';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Run } from '../../runs/entity/run.entity';
@@ -123,6 +127,8 @@ function build(
     project?: { id: string; folder: string } | null;
     createFails?: Error;
     sendFails?: Error;
+    /** The error the check's chat ended on. */
+    checkSaid?: string;
   } = {},
 ) {
   const rows = options.rows ?? [proposalOf('p1'), proposalOf('p2')];
@@ -136,6 +142,7 @@ function build(
           ? runOf({
               id: 'chk',
               agentKind: 'codex',
+              configDir: '/profiles/codex-b',
               model: 'gpt-judge',
             })
           : source,
@@ -143,7 +150,20 @@ function build(
     ),
     existingIds: vi.fn(() => Promise.resolve(new Set(options.existing ?? []))),
   };
-  const itemDao = { getByRun: vi.fn(() => Promise.resolve([])) };
+  const itemDao = {
+    getByRun: vi.fn(() =>
+      Promise.resolve(
+        options.checkSaid === undefined
+          ? []
+          : [
+              {
+                kind: 'error',
+                payload: JSON.stringify({ message: options.checkSaid }),
+              },
+            ],
+      ),
+    ),
+  };
   const chats = {
     createChat: vi.fn((_input: Record<string, unknown>) =>
       options.createFails === undefined
@@ -197,7 +217,8 @@ function build(
     ),
   };
   const statuses = new Subject<RunStatusEvent>();
-  const config = new LessonsConfigService();
+  const { accounts, standIns } = backgroundServices();
+  const config = new LessonsConfigService(standIns, noPins);
   config.set({
     ...DEFAULT_LESSONS_CONFIG,
     checker: options.checker === undefined ? CHECKER : options.checker,
@@ -220,6 +241,8 @@ function build(
     filing as unknown as LessonFilingService,
     config,
     new LessonsEventBus(),
+    accounts,
+    noPins,
   );
   return {
     service,
@@ -648,6 +671,36 @@ describe('LessonCheckService check runs that settle without verdicts', () => {
     });
     expect(reason).toBe('check: the check ended without its verdicts');
     expect(built.filing.deliver).not.toHaveBeenCalled();
+    built.service.onModuleDestroy();
+  });
+
+  it('holds the lessons while the checker’s account is at its limit, at no attempt’s cost, and starts the check again when told', async () => {
+    const segment = segmentOf();
+    const built = build({
+      segment,
+      checkSaid:
+        "You've hit your weekly limit · resets Jan 3, 2099 at 3pm (Asia/Tbilisi)",
+    });
+    built.service.onModuleInit();
+
+    built.statuses.next({ runId: 'chk', status: 'failed' });
+
+    await vi.waitFor(() =>
+      expect(built.segments.updateById).toHaveBeenCalledWith(
+        'seg-1',
+        expect.objectContaining({
+          checkRunId: null,
+          leaseUntil: new Date('2099-01-03T11:00:00.000Z'),
+          waitsFor: expect.stringContaining('/profiles/codex-b'),
+        }),
+        expect.anything(),
+      ),
+    );
+    expect(built.chats.createChat).not.toHaveBeenCalled();
+    expect(built.filing.deliverUnchecked).not.toHaveBeenCalled();
+
+    await built.service.resume({ ...segment, checkRunId: null });
+    expect(built.chats.createChat).toHaveBeenCalledTimes(1);
     built.service.onModuleDestroy();
   });
 

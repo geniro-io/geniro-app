@@ -646,6 +646,7 @@ export const settingsPatchSchema = z.strictObject({
     .optional(),
   lastChangeChatApproval: z.string().min(1).max(32).nullable().optional(),
   lastMemoryTriage: memoryTriageConfig,
+  lastBackgroundChoice: memoryTriageConfig,
   lastManagerConfig: managerConfig,
   // The OTHER model settings, per CLI, as `{parameterId: value}`. Both halves
   // are the CLI's own words (`optimize_for` → `balanced`), so both are bounded

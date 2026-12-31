@@ -403,7 +403,7 @@ export class LessonFilingService {
     const checking =
       lessons.length > 0 &&
       this.checkStarter !== null &&
-      this.config.checkChoice() !== null;
+      this.config.checkPlace(null, null) !== null;
     const placement = lessonPlacement(
       source,
       this.knowledge.enabled && lessons.length > 0

@@ -1019,3 +1019,95 @@ describe('what a draft stages for the card it becomes', () => {
     expect(onCreate.mock.calls[1]![1].uploads).toEqual([]);
   });
 });
+
+const EXITS = [
+  {
+    exit: '✕',
+    leave: () =>
+      document
+        .querySelector<HTMLElement>('[data-slot="dialog-close"]')!
+        .click(),
+  },
+  {
+    exit: 'Escape',
+    leave: () =>
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      ),
+  },
+  {
+    exit: 'a press outside',
+    leave: () =>
+      document.querySelector<HTMLElement>('[role="dialog"]')!.click(),
+  },
+];
+
+const asked = (): boolean =>
+  document.body.textContent.includes('Leave without saving?');
+
+const answer = (name: string): void => {
+  act(() => {
+    [...document.body.querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === name)!
+      .click();
+  });
+};
+
+const typeDescription = (text: string): void => {
+  const field = document.body.querySelector<HTMLTextAreaElement>(
+    '#new-task-description',
+  )!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(field, text);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
+
+describe.each(EXITS)('NewTaskDialog — leaving through $exit', ({ leave }) => {
+  it('asks before it drops a typed title, keeps it on Keep editing and closes on Leave', () => {
+    const onClose = vi.fn();
+    open({ onClose });
+    typeTitle('Half a thought');
+
+    act(leave);
+    expect(asked()).toBe(true);
+    answer('Keep editing');
+    expect(asked()).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      document.body.querySelector<HTMLInputElement>('#new-task-title')!.value,
+    ).toBe('Half a thought');
+
+    act(leave);
+    answer('Leave');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks about a description typed with no title', () => {
+    const onClose = vi.fn();
+    open({ onClose });
+    typeDescription('Why it matters');
+
+    act(leave);
+
+    expect(asked()).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes at once where what was typed is erased again', () => {
+    const onClose = vi.fn();
+    open({ onClose });
+    typeTitle('Gone');
+    typeTitle('');
+    typeDescription('Gone too');
+    typeDescription('  ');
+
+    act(leave);
+
+    expect(asked()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

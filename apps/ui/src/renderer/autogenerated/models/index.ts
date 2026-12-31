@@ -3452,6 +3452,196 @@ export type AttachmentMediaType = typeof AttachmentMediaType[keyof typeof Attach
 /**
  * 
  * @export
+ * @interface BackgroundAccount
+ */
+export interface BackgroundAccount {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof BackgroundAccount
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundAccount
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface BackgroundAllowance
+ */
+export interface BackgroundAllowance {
+    /**
+     * 
+     * @type {BackgroundAccount}
+     * @memberof BackgroundAllowance
+     */
+    account: BackgroundAccount;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof BackgroundAllowance
+     */
+    signedOut: boolean;
+    /**
+     * 
+     * @type {number}
+     * @memberof BackgroundAllowance
+     */
+    usedPercent: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundAllowance
+     */
+    window: BackgroundAllowanceWindowEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundAllowance
+     */
+    resetsAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const BackgroundAllowanceWindowEnum = {
+    Session: 'session',
+    Weekly: 'weekly'
+} as const;
+export type BackgroundAllowanceWindowEnum = typeof BackgroundAllowanceWindowEnum[keyof typeof BackgroundAllowanceWindowEnum];
+
+/**
+ * 
+ * @export
+ * @interface BackgroundAllowancesDto
+ */
+export interface BackgroundAllowancesDto {
+    /**
+     * One an account, in the order asked
+     * @type {Array<BackgroundAllowance>}
+     * @memberof BackgroundAllowancesDto
+     */
+    allowances: Array<BackgroundAllowance>;
+}
+/**
+ * 
+ * @export
+ * @interface BackgroundAllowancesQueryDto
+ */
+export interface BackgroundAllowancesQueryDto {
+    /**
+     * 
+     * @type {Array<BackgroundAccount>}
+     * @memberof BackgroundAllowancesQueryDto
+     */
+    accounts: Array<BackgroundAccount>;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundAllowancesQueryDto
+     */
+    model: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface BackgroundHold
+ */
+export interface BackgroundHold {
+    /**
+     * 
+     * @type {BackgroundAccount}
+     * @memberof BackgroundHold
+     */
+    account: BackgroundAccount;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundHold
+     */
+    cause: BackgroundHoldCauseEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundHold
+     */
+    window: BackgroundHoldWindowEnum | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof BackgroundHold
+     */
+    usedPercent: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundHold
+     */
+    resetsAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const BackgroundHoldCauseEnum = {
+    Limit: 'limit',
+    NearLimit: 'near_limit',
+    SignedOut: 'signed_out'
+} as const;
+export type BackgroundHoldCauseEnum = typeof BackgroundHoldCauseEnum[keyof typeof BackgroundHoldCauseEnum];
+
+/**
+ * @export
+ */
+export const BackgroundHoldWindowEnum = {
+    Session: 'session',
+    Weekly: 'weekly'
+} as const;
+export type BackgroundHoldWindowEnum = typeof BackgroundHoldWindowEnum[keyof typeof BackgroundHoldWindowEnum];
+
+/**
+ * 
+ * @export
+ * @interface BackgroundHoldGroup
+ */
+export interface BackgroundHoldGroup {
+    /**
+     * 
+     * @type {BackgroundHold}
+     * @memberof BackgroundHoldGroup
+     */
+    hold: BackgroundHold;
+    /**
+     * The active jobs that wait for it
+     * @type {Array<string>}
+     * @memberof BackgroundHoldGroup
+     */
+    jobIds: Array<string>;
+    /**
+     * Suggested replies stand still for it too
+     * @type {boolean}
+     * @memberof BackgroundHoldGroup
+     */
+    suggestedReplies: boolean;
+    /**
+     * The user put this account in the place of another one
+     * @type {boolean}
+     * @memberof BackgroundHoldGroup
+     */
+    standsIn: boolean;
+}
+/**
+ * 
+ * @export
  * @interface BackgroundJob
  */
 export interface BackgroundJob {
@@ -3479,6 +3669,24 @@ export interface BackgroundJob {
      * @memberof BackgroundJob
      */
     phase: string | null;
+    /**
+     * Which part of the job runs, waits or failed
+     * @type {string}
+     * @memberof BackgroundJob
+     */
+    step: BackgroundJobStepEnum;
+    /**
+     * 
+     * @type {BackgroundAccount}
+     * @memberof BackgroundJob
+     */
+    account: BackgroundAccount | null;
+    /**
+     * 
+     * @type {BackgroundHold}
+     * @memberof BackgroundJob
+     */
+    wait: BackgroundHold | null;
     /**
      * 
      * @type {string}
@@ -3556,6 +3764,15 @@ export const BackgroundJobStatusEnum = {
 export type BackgroundJobStatusEnum = typeof BackgroundJobStatusEnum[keyof typeof BackgroundJobStatusEnum];
 
 /**
+ * @export
+ */
+export const BackgroundJobStepEnum = {
+    Read: 'read',
+    Check: 'check'
+} as const;
+export type BackgroundJobStepEnum = typeof BackgroundJobStepEnum[keyof typeof BackgroundJobStepEnum];
+
+/**
  * 
  * @export
  * @interface BackgroundJobLessons
@@ -3605,17 +3822,124 @@ export interface BackgroundJobListDto {
      */
     finished: Array<BackgroundJob>;
     /**
+     * Every job that failed for good in the last day, newest first
+     * @type {Array<BackgroundJob>}
+     * @memberof BackgroundJobListDto
+     */
+    failed: Array<BackgroundJob>;
+    /**
+     * Accounts that stop requests, one entry an account
+     * @type {Array<BackgroundHoldGroup>}
+     * @memberof BackgroundJobListDto
+     */
+    holds: Array<BackgroundHoldGroup>;
+    /**
+     * 
+     * @type {Array<BackgroundStandIn>}
+     * @memberof BackgroundJobListDto
+     */
+    standIns: Array<BackgroundStandIn>;
+    /**
      * 
      * @type {string}
      * @memberof BackgroundJobListDto
      */
     nextBefore: string | null;
     /**
-     * How many jobs are queued or running, those waiting to be tried again left out
+     * How many jobs are queued or running, those waiting for an account left out
      * @type {number}
      * @memberof BackgroundJobListDto
      */
     running: number;
+}
+/**
+ * 
+ * @export
+ * @interface BackgroundJobsRunDto
+ */
+export interface BackgroundJobsRunDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof BackgroundJobsRunDto
+     */
+    queued: number;
+    /**
+     * Jobs that already run, finished or are gone
+     * @type {number}
+     * @memberof BackgroundJobsRunDto
+     */
+    skipped: number;
+}
+/**
+ * 
+ * @export
+ * @interface BackgroundModelChoice
+ */
+export interface BackgroundModelChoice {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof BackgroundModelChoice
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundModelChoice
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundModelChoice
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundModelChoice
+     */
+    contextWindow: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof BackgroundModelChoice
+     */
+    modelParameters: { [key: string]: string; };
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundModelChoice
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface BackgroundStandIn
+ */
+export interface BackgroundStandIn {
+    /**
+     * The account it stands in for
+     * @type {BackgroundAccount}
+     * @memberof BackgroundStandIn
+     */
+    account: BackgroundAccount;
+    /**
+     * 
+     * @type {BackgroundModelChoice}
+     * @memberof BackgroundStandIn
+     */
+    choice: BackgroundModelChoice;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackgroundStandIn
+     */
+    until: string | null;
 }
 /**
  * 
@@ -25031,6 +25355,50 @@ export type RunAwaiting = typeof RunAwaiting[keyof typeof RunAwaiting];
 /**
  * 
  * @export
+ * @interface RunBackgroundJobsDto
+ */
+export interface RunBackgroundJobsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RunBackgroundJobsDto
+     */
+    jobIds: Array<string>;
+    /**
+     * 
+     * @type {BackgroundModelChoice}
+     * @memberof RunBackgroundJobsDto
+     */
+    choice: BackgroundModelChoice;
+    /**
+     * 
+     * @type {RunBackgroundJobsDtoLater}
+     * @memberof RunBackgroundJobsDto
+     */
+    later: RunBackgroundJobsDtoLater | null;
+}
+/**
+ * 
+ * @export
+ * @interface RunBackgroundJobsDtoLater
+ */
+export interface RunBackgroundJobsDtoLater {
+    /**
+     * 
+     * @type {BackgroundAccount}
+     * @memberof RunBackgroundJobsDtoLater
+     */
+    account: BackgroundAccount;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunBackgroundJobsDtoLater
+     */
+    on: boolean;
+}
+/**
+ * 
+ * @export
  * @interface RunCallState
  */
 export interface RunCallState {
@@ -32916,6 +33284,18 @@ export interface SuggestedRepliesStatusDto {
      * @memberof SuggestedRepliesStatusDto
      */
     modelName: string | null;
+    /**
+     * 
+     * @type {BackgroundHold}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    hold: BackgroundHold | null;
+    /**
+     * 
+     * @type {BackgroundStandIn}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    standIn: BackgroundStandIn | null;
 }
 
 
@@ -33025,6 +33405,12 @@ export interface SuggestedReplyFiguresDto {
      * @memberof SuggestedReplyFiguresDto
      */
     days: number;
+    /**
+     * guesses the model wrote, most of them not sure enough to show
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    written: number;
     /**
      * 
      * @type {number}

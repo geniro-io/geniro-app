@@ -3000,8 +3000,11 @@ export interface AgentPlainAskInput {
  */
 export type AgentPlainFailure = 'limited' | 'unreachable' | 'refused';
 
-/** `usage` is what the CLI reported spending, answered or not. */
-export type AgentPlainAnswer = { usage: AgentUsage | null } & (
+/**
+ * `usage` is what the CLI reported spending, answered or not; `said` its own
+ * words about a spent allowance, which name the reset.
+ */
+export type AgentPlainAnswer = { usage: AgentUsage | null; said?: string } & (
   { text: string; failure: null } | { text: null; failure: AgentPlainFailure }
 );
 

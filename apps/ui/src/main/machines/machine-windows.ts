@@ -19,8 +19,14 @@ const COOKIE_LIFE_S = 365 * 24 * 60 * 60;
 const RELOAD_AFTER_FAILURE_MS = 3_000;
 /** How long a quit waits for a page to put its drafts away. */
 const CLOSE_WAIT_MS = 2_000;
-/** A page saves its edits as it is told to close, and closes once they are saved. */
-const CLOSE_AGAIN_MS = 300;
+/** A page saves its edits as it is asked, and is asked again until they are saved. */
+const ASK_AGAIN_MS = 300;
+/** What a page hears before it unloads, sent without unloading it: true while its edits are not saved. */
+const ASK_UNSAVED_EDITS = `(() => {
+  const leaving = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(leaving);
+  return leaving.defaultPrevented;
+})()`;
 
 export interface MachineWindowsDeps {
   /** What every window of the app gets: links, menu, the pinned top frame. */
@@ -42,8 +48,6 @@ export class MachineWindows {
   >();
   private readonly proxies = new Map<string, Promise<EgressProxy | null>>();
   private leaving = false;
-  /** Windows that hold edits a close would lose, while a quit gives them time to be saved. */
-  private holding: Set<BrowserWindow> | null = null;
   /** Machines whose page still stands where another sign-in was. */
   private readonly signedInAnew = new Set<string>();
 
@@ -97,9 +101,7 @@ export class MachineWindows {
       }
     });
     win.webContents.on('will-prevent-unload', (event) => {
-      if (this.holding !== null) {
-        this.holding.add(win);
-      } else if (this.leaving || mayDiscard(win)) {
+      if (this.leaving || mayDiscard(win)) {
         event.preventDefault();
       }
     });
@@ -128,19 +130,15 @@ export class MachineWindows {
   }
 
   /**
-   * Whether the app may quit. A page closes by itself once its edits are saved;
-   * about those that stay unsaved the user is asked, and may go on editing.
+   * Whether the app may quit. Each page is given time to save its edits; about
+   * those that stay unsaved the user is asked, and may go on editing. No window
+   * closes here: one of them may still keep the app open.
    */
   async mayLeave(): Promise<boolean> {
-    const holding = (this.holding = new Set<BrowserWindow>());
-    try {
-      const wins = [...this.windows.values()].map(({ win }) => win);
-      await Promise.all(wins.map((win) => closedOnceSaved(win)));
-    } finally {
-      this.holding = null;
-    }
-    return [...holding].every((win) => {
-      if (win.isDestroyed()) {
+    const wins = [...this.windows.values()].map(({ win }) => win);
+    const unsaved = await Promise.all(wins.map((win) => keepsUnsaved(win)));
+    return wins.every((win, index) => {
+      if (!unsaved[index] || win.isDestroyed()) {
         return true;
       }
       showWindow(win);
@@ -271,17 +269,31 @@ async function tokenOf(own: Session): Promise<string | null> {
   return cookie?.value ?? null;
 }
 
-async function closedOnceSaved(win: BrowserWindow): Promise<void> {
-  for (
-    let left = SAVE_EDITS_TIMEOUT_MS;
-    left > 0 && !win.isDestroyed();
-    left -= CLOSE_AGAIN_MS
-  ) {
-    win.close();
+/** Whether a page still holds edits after the time to save them; one that never answers holds none. */
+async function keepsUnsaved(win: BrowserWindow): Promise<boolean> {
+  let unsaved = false;
+  let giveUp: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    giveUp = setTimeout(resolve, SAVE_EDITS_TIMEOUT_MS, null);
+  });
+  while (!win.isDestroyed()) {
+    const answer: unknown = await Promise.race([
+      late,
+      win.webContents.executeJavaScript(ASK_UNSAVED_EDITS).catch(() => false),
+    ]);
+    if (answer === null) {
+      break;
+    }
+    unsaved = answer === true;
+    if (!unsaved) {
+      break;
+    }
     await new Promise((resolve) => {
-      setTimeout(resolve, CLOSE_AGAIN_MS);
+      setTimeout(resolve, ASK_AGAIN_MS);
     });
   }
+  clearTimeout(giveUp);
+  return unsaved;
 }
 
 function mayDiscard(win: BrowserWindow): boolean {

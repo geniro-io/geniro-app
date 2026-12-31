@@ -7,8 +7,10 @@ const h = vi.hoisted(() => ({
   proxiesOpen: 0,
   proxyReady: Promise.resolve(),
   cookies: [] as { name: string; value: string }[],
-  /** How many times the page answers a close with unsaved edits. */
-  unsavedFor: 0,
+  /** How many times each page, by its window's place, says its edits are unsaved. */
+  unsavedFor: [] as number[],
+  /** The pages that answer nothing at all. */
+  silent: false,
   /** The answers to "Close without saving?", first to last. */
   answers: [] as number[],
   loads: [] as string[],
@@ -22,17 +24,29 @@ interface FakeWindow {
 vi.mock('electron', () => {
   class BrowserWindow {
     static getAllWindows = () => h.windows;
-    private preventsUnload: ((event: object) => void) | undefined;
+    private readonly page = new EventTarget();
     webContents = {
-      on: (name: string, heard: (event: object) => void) => {
-        if (name === 'will-prevent-unload') {
-          this.preventsUnload = heard;
-        }
-      },
+      on: () => undefined,
+      executeJavaScript: (code: string) =>
+        h.silent
+          ? Promise.withResolvers<unknown>().promise
+          : Promise.resolve(
+              (
+                new Function('window', `return ${code}`) as (
+                  window: EventTarget,
+                ) => unknown
+              )(this.page),
+            ),
     };
     gone = false;
     constructor() {
-      h.windows.push(this);
+      const place = h.windows.push(this) - 1;
+      this.page.addEventListener('beforeunload', (event) => {
+        if ((h.unsavedFor[place] ?? 0) > 0) {
+          h.unsavedFor[place]! -= 1;
+          event.preventDefault();
+        }
+      });
     }
     isDestroyed = () => this.gone;
     on = () => this;
@@ -42,16 +56,7 @@ vi.mock('electron', () => {
     show = () => undefined;
     focus = () => undefined;
     close = () => {
-      let isLetGo = h.unsavedFor === 0;
-      if (!isLetGo) {
-        h.unsavedFor -= 1;
-        this.preventsUnload?.({
-          preventDefault: () => {
-            isLetGo = true;
-          },
-        });
-      }
-      this.gone = isLetGo;
+      this.gone = true;
     };
     destroy = () => {
       this.gone = true;
@@ -116,7 +121,8 @@ beforeEach(() => {
   h.proxiesOpen = 0;
   h.proxyReady = Promise.resolve();
   h.cookies = [];
-  h.unsavedFor = 0;
+  h.unsavedFor = [];
+  h.silent = false;
   h.answers = [];
   h.loads = [];
 });
@@ -148,30 +154,53 @@ describe('MachineWindows', () => {
   });
 
   describe('before the app quits', () => {
-    const asked = async (unsavedFor: number, answers: number[]) => {
+    const asked = async (unsavedFor: number[], answers: number[]) => {
       const machines = windows();
-      await machines.open(BOX, 48_300, new AbortController().signal);
+      for (const [index] of unsavedFor.entries()) {
+        await machines.open(
+          { ...BOX, id: `box-${index}` },
+          48_300 + index,
+          new AbortController().signal,
+        );
+      }
       vi.useFakeTimers();
       h.unsavedFor = unsavedFor;
       h.answers = answers;
-      const leaving = machines.mayLeave();
+      let leave: boolean | undefined;
+      void machines.mayLeave().then((may) => {
+        leave = may;
+      });
       await vi.advanceTimersByTimeAsync(2 * SAVE_EDITS_TIMEOUT_MS);
-      return leaving;
+      return { machines, leave };
     };
+    const open = () => h.windows.map((win) => !win.gone);
 
     it('gives a page the time to save its edits, and asks nothing about them', async () => {
-      await expect(asked(2, [])).resolves.toBe(true);
-      expect(h.windows[0]?.gone).toBe(true);
+      await expect(asked([2], [])).resolves.toMatchObject({ leave: true });
     });
 
-    it('stays with the edits that could not be saved when the user goes on editing', async () => {
-      await expect(asked(Infinity, [1])).resolves.toBe(false);
-      expect(h.windows[0]?.gone).toBe(false);
-      expect(h.proxiesOpen).toBe(1);
+    it('closes no window while another may still keep the app open', async () => {
+      await expect(asked([2, Infinity], [1])).resolves.toMatchObject({
+        leave: false,
+      });
+      expect(open()).toEqual([true, true]);
+      expect(h.proxiesOpen).toBe(2);
     });
 
-    it('leaves once the user gives them up', async () => {
-      await expect(asked(Infinity, [0])).resolves.toBe(true);
+    it('closes the windows only once the app really quits', async () => {
+      const { machines, leave } = await asked([0, Infinity], [0]);
+      expect(leave).toBe(true);
+      expect(open()).toEqual([true, true]);
+
+      const gone = machines.shutdown();
+      await vi.advanceTimersByTimeAsync(SAVE_EDITS_TIMEOUT_MS);
+      await gone;
+      expect(open()).toEqual([false, false]);
+    });
+
+    it('does not hang on a page that answers nothing', async () => {
+      h.silent = true;
+      await expect(asked([0], [])).resolves.toMatchObject({ leave: true });
     });
   });
 

@@ -119,9 +119,11 @@ export const TASK_REPORT_INSTRUCTIONS_TEAM = [
   REPORT_FALLBACK,
 ].join('\n');
 
-/** The same ask of an agent on another machine, whose board tools read that machine's board. */
-const TASK_REPORT_INSTRUCTIONS_MACHINE =
-  'The card you work is on another computer’s task board, so the task tools here do not know it: do not look for it, and do not make one like it. Open a pull request with your work, and end with a short report as your last message: what changed, how you checked it, and what is left.';
+/** The same ask of an agent on another machine, whose board tools are answered by the user's Mac. */
+const TASK_REPORT_INSTRUCTIONS_MACHINE = [
+  TASK_REPORT_INSTRUCTIONS_TEAM,
+  'The board is on the user’s Mac. When a task tool says the Mac is not connected, finish the work, try `update_task` once more at the end, and give the same report as your last message.',
+].join('\n');
 
 /** Last of all, since the ask above shows the call without the note and would be followed as it stands. */
 const EPIC_FINISH_ASK = `This card is a task of an initiative, so the \`update_task\` call that moves it to \`in_review\` or \`done\` carries \`handoff\` as well, or it is refused and nothing is saved. Send the whole call at once: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`;
@@ -215,7 +217,7 @@ export function composeTaskInstructions(
     labelInstructions,
     checkout,
     ask,
-    ofEpic && kind !== 'machine' ? EPIC_FINISH_ASK : null,
+    ofEpic ? EPIC_FINISH_ASK : null,
   ]
     .filter((part): part is string => part !== null)
     .join('\n\n');

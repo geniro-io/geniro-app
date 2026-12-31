@@ -225,8 +225,10 @@ export class FakeSlackCompany {
     return {
       ok: true,
       app_id: `A${this.made.indexOf(app) + 1}`,
-      api_access_tokens: { bot_access_token: tokens.botToken },
-      app_level_token: tokens.appToken,
+      api_access_tokens: {
+        bot_access_token: tokens.botToken,
+        app_level_token: tokens.appToken,
+      },
     };
   }
 }

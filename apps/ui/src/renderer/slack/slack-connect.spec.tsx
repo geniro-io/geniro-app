@@ -390,6 +390,42 @@ describe('a bot through the company’s app', () => {
     expect(api.checkSlackCompanyBot).not.toHaveBeenCalled();
   });
 
+  it('tells of a bot a join stands still at in one place, with both ways on, and still names another one left behind', async () => {
+    const bot = (id: string, name: string) => ({
+      id,
+      clientId: CLIENT_ID,
+      name,
+      control: SlackCompanyControl.Held,
+      accessEnded: false,
+    });
+    const failed = joining({
+      phase: SlackCompanyPhase.Failed,
+      botId: 'b1',
+      step: 1,
+      problem: 'Slack asked to wait a minute',
+    });
+    const render = mount();
+    await render({
+      ...failed,
+      company: { ...failed.company, left: [bot('b1', 'Geniro Anna')] },
+    });
+    expect(shown()).toContain('Slack asked to wait a minute.');
+    expect(shown()).not.toContain('no longer uses it');
+    expect(buttons('Delete it')).toHaveLength(0);
+    expect(buttons('Try again')).toHaveLength(1);
+    await press('Delete the bot');
+    expect(api.deleteSlackCompanyBot).toHaveBeenCalledExactlyOnceWith({
+      id: 'b1',
+    });
+
+    await render({
+      ...failed,
+      company: { ...failed.company, left: [bot('b2', 'Older')] },
+    });
+    expect(shown()).toContain('Older is still in Slack');
+    expect(buttons('Delete the bot')).toHaveLength(0);
+  });
+
   it('says that the bot is not connected while the company’s app controls it, and leaves Try now and a way out', async () => {
     await mount()(
       joining({

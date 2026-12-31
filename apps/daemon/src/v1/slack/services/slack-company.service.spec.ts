@@ -248,6 +248,7 @@ describe('a bot through the company’s app', () => {
     await until(built, 'failed');
     const { task: failed, left } = await view(built);
     expect(failed?.problem).toContain('The bot is made, but not connected');
+    expect(failed?.botId).toBe(left[0]!.id);
     expect(left).toEqual([expect.objectContaining({ name: '@geniro_anna' })]);
     expect(keysLeft()).toEqual(NONE);
   });

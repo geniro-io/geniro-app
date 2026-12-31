@@ -564,7 +564,7 @@ export class SlackConnectionService
       throw new BadRequestException(
         error.passing ? 'SLACK_UNREACHABLE' : 'SLACK_TOKEN_REFUSED',
         error.passing
-          ? 'Slack did not answer, try again'
+          ? `${error.message}, try again`
           : `${what} did not work: ${error.message}`,
       );
     }

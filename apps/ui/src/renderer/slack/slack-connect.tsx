@@ -17,7 +17,11 @@ import {
   SlackColleagues,
   type SlackColleaguesApi,
 } from './slack-colleagues';
-import { LeftBotRows, type SlackCompanyRowsApi } from './slack-company-rows';
+import {
+  LeftBotRows,
+  leftBots,
+  type SlackCompanyRowsApi,
+} from './slack-company-rows';
 import { SLACK_STATE, SlackMark } from './slack-connection';
 import { joinOf, SlackJoin, type SlackJoinApi } from './slack-join';
 import { SlackOneCommand, type SlackSetupApi } from './slack-one-command';
@@ -102,7 +106,7 @@ export function SlackConnect({
       titleDot={<SlackMark />}
       settingId={INTEGRATIONS_SETTINGS.slack.id}
       note={<StatusDot {...SLACK_STATE[status.state]} />}>
-      {company.left.length + company.owed.length === 0 ? null : (
+      {leftBots(status).length + company.owed.length === 0 ? null : (
         <SettingsPanel>
           <LeftBotRows api={api} status={status} onStatus={onStatus} />
         </SettingsPanel>

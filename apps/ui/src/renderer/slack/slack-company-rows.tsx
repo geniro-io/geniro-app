@@ -147,6 +147,18 @@ function OwedRow({
 }
 
 /** The bots that stand in Slack and that Geniro uses no more, and permissions that may still stand there. */
+/** The bots left behind. One a join stands still at is none: the steps of the join tell of it. */
+export function leftBots({
+  company: { left, task },
+}: SlackStatusDto): SlackStatusDto['company']['left'] {
+  const joining =
+    task?.purpose === SlackCompanyPurpose.Join &&
+    (task.phase !== SlackCompanyPhase.Failed || task.step !== null)
+      ? task.botId
+      : null;
+  return left.filter(({ id }) => id !== joining);
+}
+
 export function LeftBotRows({
   api,
   status,
@@ -156,8 +168,8 @@ export function LeftBotRows({
   status: SlackStatusDto;
   onStatus: (status: SlackStatusDto) => void;
 }): React.JSX.Element[] {
-  const { left, owed, task } = status.company;
-  const bots = left.map(({ id, name, accessEnded, control }) => (
+  const { owed, task } = status.company;
+  const bots = leftBots(status).map(({ id, name, accessEnded, control }) => (
     <PressRow
       key={id}
       api={api}

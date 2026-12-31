@@ -132,10 +132,24 @@ export function SlackJoin({
       );
     }
   };
+  const botId = task?.botId ?? null;
+  const deleteBot =
+    botId === null ? null : (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        onClick={() =>
+          void press(() => api.deleteSlackCompanyBot({ id: botId }))
+        }>
+        Delete the bot
+      </Button>
+    );
   const cancel = (): void =>
     void press(() =>
       api.cancelSlackCompanyTask({
-        cancelSlackCompanyTaskDto: { botId: task?.botId ?? null },
+        cancelSlackCompanyTaskDto: { botId },
       }),
     );
   /** An admin approved the bot, and Slack leaves the install to the user. */
@@ -325,20 +339,7 @@ export function SlackJoin({
             </>
           ) : heldBack ? (
             <>
-              {again === null && typeof task?.botId === 'string' ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() =>
-                    void press(() =>
-                      api.deleteSlackCompanyBot({ id: task.botId! }),
-                    )
-                  }>
-                  Delete the bot
-                </Button>
-              ) : null}
+              {again === null ? deleteBot : null}
               <Button
                 type="button"
                 size="sm"
@@ -348,14 +349,19 @@ export function SlackJoin({
               </Button>
             </>
           ) : failed && step !== null ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              busy={busy}
-              onClick={join}>
-              Try again
-            </Button>
+            <>
+              {company.left.some(({ id: left }) => left === task?.botId)
+                ? deleteBot
+                : null}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                busy={busy}
+                onClick={join}>
+                Try again
+              </Button>
+            </>
           ) : working ? undefined : (
             foot?.actions
           )

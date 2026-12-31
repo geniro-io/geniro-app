@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { Injectable, Logger } from '@nestjs/common';
-import { NotFoundException } from '@packages/common';
+import { ConflictException, NotFoundException } from '@packages/common';
 
 import { type RunStatusEvent, RunWireSchema } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -125,11 +125,17 @@ export class MachineCopiesService {
     const runId = String(page.run.id);
     this.runs.add(runId, link.id);
     try {
-      await this.write(link, runId, page, {
+      const written = await this.write(link, runId, page, {
         own: { ...mac, location: machineLocation(link.id) },
         source,
         unattended: [...unattended],
       });
+      if (!written) {
+        throw new ConflictException(
+          'RUN_OF_THIS_MAC',
+          `this Mac has a chat of its own under the id ${runId}`,
+        );
+      }
     } catch (error) {
       this.runs.remove(runId);
       throw error;
@@ -425,7 +431,12 @@ export class MachineCopiesService {
       // Read inside: the user may have pinned, regrouped or deleted it since the page was asked for.
       const here = await this.rows.runRow(runId, em);
       const now = here ?? first?.own;
-      if (now === undefined || !this.runs.follows(runId, link.id)) {
+      if (
+        now === undefined ||
+        !this.runs.follows(runId, link.id) ||
+        // A chat that does not run there is never written over with one that does.
+        (here !== undefined && here.location !== machineLocation(link.id))
+      ) {
         return false;
       }
       await this.rows.addItems(ofRun(runId, page.items), em);

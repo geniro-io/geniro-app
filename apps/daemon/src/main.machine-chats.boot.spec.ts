@@ -1474,6 +1474,56 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
   });
 
+  const startedHere = async (runId: string): Promise<void> => {
+    const started = await ask(mac, 'POST', '/v1/chats', {
+      runId,
+      agentKind: 'claude',
+      cwd: join(root, 'shelf'),
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+  };
+  const beganThere = async (runId: string, text: string): Promise<void> => {
+    const begun = await ask(server, 'POST', '/v1/chats', {
+      runId,
+      agentKind: 'claude',
+      cwd: join(root, 'there'),
+    });
+    expect(begun.status, JSON.stringify(begun.body)).toBe(201);
+    const told = await ask(server, 'POST', `/v1/chats/${runId}/messages`, {
+      text,
+      clientMessageId: randomUUID(),
+    });
+    expect(told.status, JSON.stringify(told.body)).toBe(201);
+  };
+
+  it('leaves a chat of this Mac as it was though the server has one of its own under the same id', async () => {
+    const [shared, other] = [randomUUID(), randomUUID()];
+    await startedHere(shared);
+    const [mine] = rowsOf<object>('mac', 'runs', shared);
+    gateway.cut();
+    await push('no-answer');
+    // The newer of the two is asked for first.
+    await beganThere(other, 'Another one');
+    await beganThere(shared, 'The one there');
+    gateway.mend();
+    await push();
+
+    await listed(other);
+    expect(rowsOf('mac', 'runs', shared)).toEqual([mine]);
+    expect(itemsOf('mac', shared)).toEqual([]);
+  });
+
+  it('starts nothing on the server under the id of a chat this Mac already has', async () => {
+    const runId = randomUUID();
+    await startedHere(runId);
+
+    const again = await askToStart(runId);
+
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body).toMatchObject({ id: runId, location: null });
+    expect(rowsOf('server', 'runs', runId)).toEqual([]);
+  });
+
   describe('what its agent asks of this Mac', () => {
     /** A call of the chat's agent, as its CLI on the server makes it. */
     const call = async (

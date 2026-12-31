@@ -375,7 +375,7 @@ export class MachineStartsService implements OnModuleInit {
     const runId = (await this.unheardOfCard(start)) ?? start.runId;
     if (this.runs.has(runId)) {
       await this.asked.forget(runId);
-    } else {
+    } else if ((await this.chats.runWiresOf([runId])).length === 0) {
       await this.askFor(runId, start);
     }
     const [wire] = await this.chats.runWiresOf([runId]);

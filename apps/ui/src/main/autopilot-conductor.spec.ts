@@ -407,8 +407,8 @@ describe('AutopilotConductor', () => {
   // its default — resolved by the daemon, which holds both rows. The conductor
   // used to read the PROJECT's, which is the same answer right up until a task
   // names one, and then runs every autopilot start in the wrong repository.
-  it('cuts the worktree from the folder the HANDOUT names', async () => {
-    const { fetchMock } = daemon({
+  it('cuts the worktree from the folder the HANDOUT names, and tells the daemon which', async () => {
+    const { fetchMock, starts } = daemon({
       p1: {
         projectId: 'p1',
         eligible: [
@@ -429,6 +429,7 @@ describe('AutopilotConductor', () => {
       taskId: 't1',
       folder: '/other',
     });
+    expect(starts[0]?.body).toMatchObject({ folder: '/other' });
   });
 
   it('starts nothing while the breaker is open', async () => {

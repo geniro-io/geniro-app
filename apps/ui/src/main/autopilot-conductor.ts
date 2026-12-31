@@ -359,6 +359,9 @@ export class AutopilotConductor {
         {
           stampDir: run.folder,
           branch: null,
+          ...(run.checkout || run.elsewhere === true
+            ? { folder: run.folder }
+            : {}),
           ...(run.checkout ? { checkout: { confirmed: false } } : {}),
         },
         { startedBy: 'autopilot', approval: AUTOPILOT_APPROVAL },

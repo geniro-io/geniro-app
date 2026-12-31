@@ -252,7 +252,7 @@ export class TaskQueueService {
     /** The checkout each startable card that gets no worktree works in. */
     const checkoutRoots = new Map<string, string>();
 
-    const startable: typeof raw.waitingTasks = [];
+    const startable: { task: Task; folder: string }[] = [];
     const blocked: BlockedTask[] = [];
     const stopped = new Set(raw.stoppedTaskIds);
     const working = new Set(raw.active.map((active) => active.id));
@@ -408,9 +408,13 @@ export class TaskQueueService {
       if (elsewhere) {
         cardsElsewhere.add(task.id);
       }
+      const folder =
+        attachedRun === undefined
+          ? await this.workplaces.folderOf(task, raw)
+          : (task.folder ?? raw.folder);
       const checkout =
         attachedRun === undefined && !elsewhere
-          ? await checkoutOf(task.folder ?? raw.folder)
+          ? await checkoutOf(folder)
           : null;
       const inCheckout =
         checkout !== null && this.workplaces.usesCheckout(task, raw, checkout);
@@ -486,16 +490,16 @@ export class TaskQueueService {
         });
         continue;
       }
-      startable.push(task);
+      startable.push({ task, folder });
     }
 
     const queued = startable
       .slice()
-      .sort((a, b) => a.position - b.position)
-      .map((task) =>
+      .sort((a, b) => a.task.position - b.task.position)
+      .map(({ task, folder }) =>
         toQueued(
           task,
-          raw.folder,
+          folder,
           raw.taskKey,
           raw.attachedRuns.has(task.id),
           checkoutRoots.has(task.id),
@@ -585,9 +589,8 @@ function toQueued(
     number: number | null;
     status: QueuedTask['status'];
     position: number;
-    folder: string | null;
   },
-  projectFolder: string,
+  folder: string,
   taskKey: string | null,
   runAttached: boolean,
   checkout: boolean,
@@ -603,7 +606,7 @@ function toQueued(
     // runs in the Electron process off this handout alone, and a second copy
     // of "null means the project's" is how the timer and the board come to cut
     // worktrees from two different repositories.
-    folder: task.folder ?? projectFolder,
+    folder,
     runAttached,
     checkout,
     elsewhere,

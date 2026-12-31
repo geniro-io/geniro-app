@@ -136,6 +136,7 @@ describe('startCardPress', () => {
     expect(starts).toHaveLength(1);
     expect(starts[0]).toMatchObject({
       branch: 'geniro/task-t1',
+      folder: '/repo',
       from: 'todo',
       startedBy: 'user',
       prompt: 'the tests still fail',
@@ -267,8 +268,8 @@ describe('startCardPress', () => {
     });
   });
 
-  it("leaves the task's OWN worktree alone when the start is refused", async () => {
-    daemon({
+  it("leaves the task's OWN worktree alone when the start is refused, and names no folder for it", async () => {
+    const { starts } = daemon({
       card: card(),
       projectFolder: '/repo',
       start: refusal(400, 'TASK_STATUS_CONFLICT', 'task t1 moved'),
@@ -288,6 +289,7 @@ describe('startCardPress', () => {
       () => undefined,
     );
 
+    expect(starts[0]).not.toHaveProperty('folder');
     expect(d.discardWorktree).not.toHaveBeenCalled();
   });
 
@@ -525,6 +527,7 @@ describe('startCardPress', () => {
       expect(d.gitStamp).toHaveBeenCalledWith('/repo');
       expect(starts[0]).toMatchObject({
         checkout: true,
+        folder: '/repo',
         startedBy: 'user',
         startSha: START_SHA,
         startDirty: true,

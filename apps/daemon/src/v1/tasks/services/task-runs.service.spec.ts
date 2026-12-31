@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   defineConfig,
@@ -67,7 +67,9 @@ import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction, instructionParts } from '../__tests__/fixtures';
 import { linkedToLinear } from '../__tests__/linked-card';
+import { linkWorktree } from '../__tests__/linked-worktree';
 import { TaskDao } from '../dao/task.dao';
+import { startTaskRunSchema } from '../dto/task-run.dto';
 import { Task } from '../entity/task.entity';
 import type { ProjectRunStart, StartTaskRun } from '../tasks.types';
 import { AUTOPILOT_APPROVAL } from '../utils/run-target';
@@ -271,9 +273,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   });
 
   beforeAll(async () => {
-    worktreesRoot = realpathSync(
-      mkdtempSync(join(tmpdir(), 'geniro-task-run-')),
+    worktreesRoot = join(
+      realpathSync(mkdtempSync(join(tmpdir(), 'geniro-task-run-'))),
+      'worktrees',
     );
+    mkdirSync(worktreesRoot);
     worktree = worktreesRoot;
     orm = await MikroORM.init(
       defineConfig({
@@ -291,7 +295,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
   afterAll(async () => {
     await orm.close(true);
-    rmSync(worktreesRoot, { recursive: true, force: true });
+    rmSync(dirname(worktreesRoot), { recursive: true, force: true });
   });
 
   beforeEach(async () => {
@@ -1673,7 +1677,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     );
   });
 
-  describe('an Unlink of a card whose thread works on a server', () => {
+  describe('a card whose agent works on a server', () => {
     let links: MachineLinks;
     let unlinks: UnlinksThereService;
     const ask = vi.fn(async (_runId: string, _ask: unknown) => undefined);
@@ -1729,7 +1733,17 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     afterEach(() => unlinks.onModuleDestroy());
 
-    it('takes the leave back there, once', async () => {
+    it('starts nothing there from a folder its project has no more', async () => {
+      await expect(
+        service.start(
+          task.id,
+          start({ branch: undefined, folder: '/tmp/where-it-was' }),
+        ),
+      ).rejects.toMatchObject({ errorCode: 'RUN_PROJECT_MOVED' });
+      expect(startAgentRun).not.toHaveBeenCalled();
+    });
+
+    it('has its leave taken back there by an Unlink, once', async () => {
       await service.start(task.id, start({ branch: undefined }));
       expect(told()).toEqual([]);
 
@@ -2739,6 +2753,72 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).rejects.toThrow('RUN_BUSY');
 
       expect(await todoOrder()).toEqual(['second', 'third', 'first']);
+    });
+  });
+
+  describe('a card whose folder is changed while it is being started', () => {
+    const PROJECT = '/tmp/geniro-task-runs-spec';
+    const sent = (folder: string): StartTaskRun =>
+      startTaskRunSchema.parse({ ...start(), folder });
+
+    it.each<[string, { project?: string; card?: string }]>([
+      ['its project was given another', { project: '/tmp/geniro-moved' }],
+      ['the card was given one of its own', { card: '/tmp/geniro-moved' }],
+    ])(
+      'starts nothing in a copy of the old folder once %s, and can be started again',
+      async (_, { project, card }) => {
+        const task = await seed();
+        if (project !== undefined) {
+          await projectDao.updateById(projectId, { folder: project }, em);
+        }
+        await taskDao.updateById(task.id, { folder: card ?? null }, em);
+
+        await expect(
+          service.start(task.id, sent(PROJECT)),
+        ).rejects.toMatchObject({
+          errorCode: 'RUN_PROJECT_MOVED',
+          statusCode: 409,
+        });
+        expect(createChat).not.toHaveBeenCalled();
+        expect((await tasks.get(task.id)).status).toBe('todo');
+
+        await service.start(task.id, sent('/tmp/geniro-moved'));
+        expect(createChat).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('goes on in the copy an earlier run worked in, though the project has another folder', async () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-begun-')));
+      const repo = join(root, 'repo');
+      const plain = join(root, 'plain');
+      mkdirSync(join(repo, '.git'), { recursive: true });
+      mkdirSync(plain);
+      try {
+        const task = await seed();
+        linkWorktree(repo, worktree);
+        await taskDao.updateById(task.id, { worktreePath: worktree }, em);
+        await projectDao.updateById(projectId, { folder: plain }, em);
+
+        await service.start(task.id, startTaskRunSchema.parse(start()));
+
+        expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: worktree });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    it('goes by the folder the card names, whatever its project has', async () => {
+      const task = await seed();
+      await taskDao.updateById(task.id, { folder: '/tmp/geniro-own' }, em);
+      await projectDao.updateById(
+        projectId,
+        { folder: '/tmp/geniro-moved' },
+        em,
+      );
+
+      await service.start(task.id, sent('/tmp/geniro-own'));
+
+      expect(createChat).toHaveBeenCalledTimes(1);
     });
   });
 

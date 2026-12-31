@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -23,6 +23,7 @@ import type { ThreadInboxService } from '../../agents/services/thread-inbox.serv
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { fakeLiveWork } from '../../tasks/__tests__/fake-live-work';
+import { linkWorktree } from '../../tasks/__tests__/linked-worktree';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
@@ -242,6 +243,7 @@ describe('CommandCenterStartsService', () => {
 
   function makeStarts(
     profiles?: ProfileIdentityService,
+    worktreesRoot = '/nowhere/worktrees',
   ): CommandCenterStartsService {
     return new CommandCenterStartsService(
       db.em,
@@ -283,7 +285,7 @@ describe('CommandCenterStartsService', () => {
         new RunDao(db.em),
         fakeLiveWork().liveWork,
         { locationOf: async () => null } as unknown as TeamOverlayService,
-        '/nowhere/worktrees',
+        worktreesRoot,
       ),
     );
   }
@@ -689,6 +691,24 @@ describe('CommandCenterStartsService', () => {
     expect(await service.approvedStarts()).toMatchObject([
       { folder: plain, checkout: true },
     ]);
+  });
+
+  it('starts a begun card from the repository its copy is in, once the project has another folder', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-begun-')));
+    const before = join(root, 'before');
+    const task = await seedTask({
+      startRequestedAt: new Date(1000),
+      startRequestedByRunId: MANAGER,
+      startApprovedAt: new Date(1000),
+    });
+    const worktreesRoot = join(root, 'worktrees');
+    await taskDao.updateById(task.id, {
+      worktreePath: linkWorktree(before, join(worktreesRoot, task.id)),
+    });
+
+    expect(
+      await makeStarts(undefined, worktreesRoot).approvedStarts(),
+    ).toMatchObject([{ folder: before, checkout: false }]);
   });
 
   describe('failed', () => {

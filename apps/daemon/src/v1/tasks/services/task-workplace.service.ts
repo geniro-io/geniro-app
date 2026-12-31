@@ -18,6 +18,7 @@ import { isChatTeamRun } from '../../agents/utils/run-kind';
 import { isFolderGone } from '../../agents/utils/turn-folder';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
+import { taskIdOfWorktree } from '../../projects/utils/task-worktree';
 import { Run } from '../../runs/entity/run.entity';
 import { type AgentKind, isTerminalRunStatus } from '../../runs/runs.types';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
@@ -54,6 +55,28 @@ export class TaskWorkplaceService {
     @Optional() worktreesRoot?: string,
   ) {
     this.worktreesRoot = worktreesRoot ?? taskWorktreesRoot();
+  }
+
+  /**
+   * The folder a card's run is made from: its own, else its project's. A card
+   * begun in a worktree of its own goes on there after its project moves to
+   * another repository (user decision), so that worktree's repository answers.
+   */
+  async folderOf(
+    task: Pick<Task, 'id' | 'folder' | 'worktreePath'>,
+    project: { folder: string },
+  ): Promise<string> {
+    if (task.folder !== null) {
+      return task.folder;
+    }
+    const begun =
+      task.worktreePath !== null &&
+      taskIdOfWorktree(task.worktreePath) === task.id
+        ? await mainRepositoryOfWorktree(join(this.worktreesRoot, task.id))
+        : null;
+    return begun === null || begun === (await repositoryRootOf(project.folder))
+      ? project.folder
+      : begun;
   }
 
   /**
@@ -220,7 +243,7 @@ export class TaskWorkplaceService {
         `no task with id ${taskId}`,
       );
     }
-    const folder = task.folder ?? project.folder;
+    const folder = await this.folderOf(task, project);
     const checkout = await checkoutStateOf(folder);
     const { root, ...state } = checkout;
     const run =

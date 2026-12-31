@@ -356,7 +356,16 @@ export class TaskRunsService implements OnModuleInit {
     }
     await this.assertNotAlreadyRunning(task, em);
     await this.assertAutopilotMayStart(project, task, input, em);
-    const folder = task.folder ?? project.folder;
+    const folder = await this.workplaces.folderOf(task, project);
+    if (
+      folderMoved(input.folder, task.folder ?? project.folder) &&
+      folderMoved(input.folder, folder)
+    ) {
+      throw new ConflictException(
+        'RUN_PROJECT_MOVED',
+        'The folder this task works in was changed while it was starting — start it again',
+      );
+    }
     const location = await this.workplaces.locationOf(target, project.id);
     if (
       location !== null &&
@@ -574,8 +583,7 @@ export class TaskRunsService implements OnModuleInit {
   async startProjectRun(input: ProjectRunStart): Promise<{ runId: string }> {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
-    const folder = input.ownFolder ?? project.folder;
-    if (input.folder !== undefined && input.folder !== folder) {
+    if (folderMoved(input.folder, input.ownFolder ?? project.folder)) {
       throw new BadRequestException(
         'RUN_PROJECT_MOVED',
         'its project, or the project’s folder, was changed while the run was being prepared',
@@ -1477,6 +1485,11 @@ export class TaskRunsService implements OnModuleInit {
     }
     return project;
   }
+}
+
+/** Whether the folder a caller read, and may have cut a worktree from, is no longer the one named. */
+function folderMoved(read: string | undefined, named: string): boolean {
+  return read !== undefined && read !== named;
 }
 
 /** The card's option, or the worktree it kept, moved between the caller's read and this start. */

@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 import {
   defineConfig,
@@ -36,6 +36,7 @@ import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
+import { linkWorktree } from '../__tests__/linked-worktree';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import { TaskWorkplaceService } from './task-workplace.service';
@@ -144,17 +145,8 @@ describe('TaskWorkplaceService', () => {
     return run.id;
   };
 
-  /** A worktree of `repo` at `tree`, laid out as `git worktree add` writes it. */
-  const linkTree = (tree: string, head: string): string => {
-    const gitdir = join(repo, '.git', 'worktrees', basename(tree));
-    mkdirSync(tree, { recursive: true });
-    mkdirSync(gitdir, { recursive: true });
-    writeFileSync(join(tree, '.git'), `gitdir: ${gitdir}\n`);
-    writeFileSync(join(gitdir, 'commondir'), '../..\n');
-    writeFileSync(join(gitdir, 'gitdir'), `${join(tree, '.git')}\n`);
-    writeFileSync(join(gitdir, 'HEAD'), head);
-    return tree;
-  };
+  const linkTree = (tree: string, head: string): string =>
+    linkWorktree(repo, tree, head);
 
   it.each<[string, string | null, string | null, Date | null, boolean]>([
     ['the Mac, where it ran', null, null, null, true],
@@ -338,6 +330,69 @@ describe('TaskWorkplaceService', () => {
         alias,
       ).read(card.id),
     ).toMatchObject({ existing: { folder: copy } });
+  });
+
+  describe('once its project was given a folder in another repository', () => {
+    let elsewhere: string;
+    beforeEach(() => {
+      elsewhere = join(root, 'elsewhere');
+      mkdirSync(join(elsewhere, '.git'), { recursive: true });
+      writeFileSync(join(elsewhere, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    });
+
+    /** A card whose worktree of `repo` stands, in a project that names `folder` now. */
+    const begun = async (
+      folder: string,
+      { ran = true, own = null }: { ran?: boolean; own?: string | null } = {},
+    ): Promise<{ id: string; copy: string }> => {
+      const card = await cardIn({ folder });
+      const copy = linkTree(
+        join(worktrees, card.id),
+        'ref: refs/heads/geniro/task\n',
+      );
+      await taskDao.updateById(
+        card.id,
+        { worktreePath: ran ? copy : null, folder: own },
+        em,
+      );
+      return { id: card.id, copy };
+    };
+
+    it('goes on in the copy its work is in', async () => {
+      const { id, copy } = await begun(elsewhere);
+
+      expect(await service.read(id)).toMatchObject({
+        place: 'worktree',
+        folder: repo,
+        existing: { folder: copy, worktreeOf: repo },
+      });
+    });
+
+    it('goes on in it when the new folder is in no repository', async () => {
+      const plain = join(root, 'plain');
+      mkdirSync(plain);
+      const { id, copy } = await begun(plain);
+
+      expect(await service.read(id)).toMatchObject({
+        place: 'worktree',
+        existing: { folder: copy },
+      });
+    });
+
+    it.each<[string, { ran?: boolean; own?: () => string }]>([
+      ['a card no run of which worked in the copy', { ran: false }],
+      ['a card given that folder itself', { own: () => elsewhere }],
+    ])('leaves the old repository for %s', async (_, { ran, own }) => {
+      const { id } = await begun(own === undefined ? elsewhere : repo, {
+        ran,
+        own: own?.() ?? null,
+      });
+
+      expect(await service.read(id)).toMatchObject({
+        folder: elsewhere,
+        existing: null,
+      });
+    });
   });
 
   it('names no copy when it is removed while it is read', async () => {

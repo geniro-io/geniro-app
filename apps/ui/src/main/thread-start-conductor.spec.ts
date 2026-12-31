@@ -195,6 +195,7 @@ describe('ThreadStartConductor', () => {
     expect(starts[0]?.body).not.toHaveProperty('cwd');
     expect(starts[0]?.body).toMatchObject({
       branch: 'geniro/t1',
+      folder: '/repo',
       from: 'todo',
       startedBy: 'manager',
       startSha: START_SHA,

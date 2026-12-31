@@ -24,7 +24,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   GeniroToolsController: 'set',
   KeptSessionsController: 'getConfig setConfig',
   McpController:
-    'saySame recheckServer setEnabled copyPluginServer readConfig writeConfig addServer',
+    'saySame recheckServer copyPluginServer readConfig writeConfig addServer',
   MemoryCheckController: 'pairs check',
   MemoryImportController: 'preview triage triageAgents import',
   ProfileIdentityController: 'read',

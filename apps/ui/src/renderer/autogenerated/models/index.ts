@@ -22711,6 +22711,25 @@ export interface PluginBlockListDto {
      * @memberof PluginBlockListDto
      */
     blocks: Array<PluginBlock>;
+    /**
+     * 
+     * @type {PluginBlockListDtoNoFolder}
+     * @memberof PluginBlockListDto
+     */
+    noFolder?: PluginBlockListDtoNoFolder;
+}
+/**
+ * For a chat of a server whose folder of this Mac is gone, or that never had one, and which plugins would stand by: none of them runs. Absent otherwise
+ * @export
+ * @interface PluginBlockListDtoNoFolder
+ */
+export interface PluginBlockListDtoNoFolder {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginBlockListDtoNoFolder
+     */
+    folder: string | null;
 }
 /**
  * 

@@ -194,6 +194,8 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
       request: z.string().min(1).max(500),
     })
     .describe('Written only after the user’s own press on that very card'),
+  // A finished page, pictures inside it: the Mac draws it and reads nothing else.
+  z.object({ kind: z.literal('previewPage'), html: z.string().min(1) }),
 ]);
 export type HomeAsk = z.infer<typeof HomeAskSchema>;
 export type HomeAskOf<Kind extends HomeAsk['kind']> = Extract<

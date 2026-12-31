@@ -52,6 +52,9 @@ const THOUSANDS_LIMIT_MS = 30_000;
 const HELD_CALL_LIMIT_MS = 25_000;
 
 const KEY_ID = randomUUID();
+/** A picture of one white dot. */
+const PREVIEW_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
 
 let root: string;
 let mac: BootedDaemon;
@@ -1889,6 +1892,48 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(told.status, JSON.stringify(told.body)).toBe(201);
   };
 
+  it("tells the agent of a Mac's chat that no Finder stands where it runs, and analyses it in the Mac's folder", async () => {
+    const runId = await start('Say which computer you are on');
+    await settled(runId);
+    await same(runId);
+    const system = () =>
+      readFileSync(join(root, 'prompts.log.system'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as [string, string])
+        .findLast(([prompt]) => prompt.includes('which computer'))![1];
+    expect(system()).not.toContain('Finder');
+    expect(system()).toContain("This chat runs on a server of the user's");
+    const listed = await ask(
+      server,
+      'POST',
+      `/v1/mcp/${runId}/agent`,
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'execute',
+          arguments: {
+            code: "return [await geniro.describe('list_threads'), await geniro.describe('show_artifact')]",
+            description: 'Read two descriptions',
+          },
+        },
+      },
+      { accept: 'application/json, text/event-stream' },
+    );
+    const descriptions = JSON.stringify(listed.body);
+    expect(descriptions).toContain("Geniro threads on the user's Mac");
+    expect(descriptions).toContain("copies the folder's path");
+    expect(descriptions).not.toContain('Finder');
+
+    const analysis = await ask(mac, 'POST', `/v1/chats/${runId}/analyses`, {
+      agentKind: 'claude',
+    });
+    expect(analysis.status, JSON.stringify(analysis.body)).toBe(201);
+    expect(analysis.body.cwd).toBe(join(root, 'shelf'));
+  });
+
   it('leaves a chat of this Mac as it was though the server has one of its own under the same id', async () => {
     const [shared, other] = [randomUUID(), randomUUID()];
     await startedHere(shared);
@@ -2147,6 +2192,7 @@ describe('a chat of this Mac on the user’s server', () => {
     const withWindow = async (
       use: (
         asked: { runId: string; op: unknown; allowedHosts: unknown }[],
+        pages: Promise<string>[],
       ) => Promise<void>,
     ): Promise<void> => {
       const window = io(`http://${mac.info.host}:${mac.info.port}`, {
@@ -2155,13 +2201,31 @@ describe('a chat of this Mac on the user’s server', () => {
         auth: { token: mac.info.token },
       });
       const asked: { runId: string; op: unknown; allowedHosts: unknown }[] = [];
-      window.on('browser_request', ({ id, runId, op, allowedHosts }) => {
+      const pages: Promise<string>[] = [];
+      window.on('browser_request', async ({ id, runId, op, allowedHosts }) => {
         asked.push({ runId, op, allowedHosts });
+        const told = { id, ok: true, text: 'The shelf page', tab: 't1' };
+        if (op.kind !== 'artifactPreview') {
+          window.emit('browser_reply', told);
+          return;
+        }
+        pages.push(
+          fetch(
+            `http://${mac.info.host}:${mac.info.port}${op.pages.light[0]}`,
+          ).then((page) => page.text()),
+        );
+        await pages[0];
         window.emit('browser_reply', {
-          id,
-          ok: true,
-          text: 'The shelf page',
-          tab: 't1',
+          ...told,
+          shots: ['light', 'dark'].map((theme) => ({
+            theme,
+            png: PREVIEW_PNG,
+            height: 10,
+            clipped: false,
+            findings: [],
+            more: 0,
+            unscored: { count: 0, examples: [] },
+          })),
         });
       });
       await new Promise<void>((resolve) => {
@@ -2171,7 +2235,7 @@ describe('a chat of this Mac on the user’s server', () => {
         });
       });
       try {
-        await use(asked);
+        await use(asked, pages);
       } finally {
         window.close();
       }
@@ -2245,6 +2309,26 @@ describe('a chat of this Mac on the user’s server', () => {
           ]),
         );
         await settled(runId);
+      }));
+
+    it('has this Mac draw the preview of a page its chat there made', () =>
+      withWindow(async (asked, pages) => {
+        const runId = await start('Hello');
+        await settled(runId);
+
+        const drawn = await call(runId, 'show_artifact', {
+          title: 'Shelf count',
+          html: '<g-page><p>Seven red parcels</p></g-page>',
+          preview: true,
+        });
+
+        expect(drawn.text).toContain(
+          'Preview of "Shelf count" — NOT published',
+        );
+        expect(asked.map(({ op, runId: of }) => [of, op])).toMatchObject([
+          [runId, { kind: 'artifactPreview' }],
+        ]);
+        expect(await pages[0]).toContain('Seven red parcels');
       }));
   });
 

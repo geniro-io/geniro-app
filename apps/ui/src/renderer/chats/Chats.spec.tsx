@@ -40615,7 +40615,9 @@ describe('Chats — a chat on a server of the user’s own', () => {
 
     await pickSetting(container, 'Runs on', 'Dev server');
     expect(modelTrigger(container).textContent).toContain('Dev server');
-    expect(await hasProfileRow(container)).toBe(false);
+    const account = await openAxis(container, 'Account');
+    expect(account?.map(optionLabel)).toEqual(['The account on Dev server']);
+    await clickEl(modelTrigger(container));
     await act(async () => {
       typeIntoComposer(container, 'hello');
     });
@@ -41170,6 +41172,114 @@ describe('Chats — a chat on a server of the user’s own', () => {
       setupPressDto: { row: 'claude', kind: 'sign-in' },
     });
     expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
+  });
+
+  it("shows a server's waiting sign-in before any turn failed, with its button, and none that is done", async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    let state = 'needs-you';
+    machineSetupApi.readMachineSetups.mockImplementation(
+      () =>
+        Promise.resolve({
+          machines: [
+            {
+              machineId: 'dev',
+              rows: [
+                {
+                  id: 'claude',
+                  title: 'Claude Code',
+                  state,
+                  note: null,
+                  stays: [],
+                  fix: null,
+                  page: null,
+                  asksCode: false,
+                  actions:
+                    state === 'done'
+                      ? []
+                      : [{ kind: 'sign-in', label: 'Sign in' }],
+                },
+              ],
+            },
+          ],
+          vendors: [],
+        }) as never,
+    );
+    onTestFinished(() => {
+      machineSetupApi.readMachineSetups.mockImplementation(() =>
+        Promise.resolve({ machines: [], vendors: [] }),
+      );
+    });
+    const { client } = makeClient();
+    asOnTheMac(client);
+    let announce: () => void = () => undefined;
+    client.onMachineSetupChanged = (listener) => {
+      announce = listener;
+      return () => undefined;
+    };
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+
+    await clickEl(
+      container.querySelector('button[aria-label="Sign in: Claude Code"]')!,
+    );
+    expect(machineSetupApi.pressMachineSetup).toHaveBeenCalledWith({
+      machineId: 'dev',
+      setupPressDto: { row: 'claude', kind: 'sign-in' },
+    });
+
+    state = 'done';
+    await act(async () => announce());
+
+    expect(
+      container.querySelector('[data-slot="machine-setup-step"]'),
+    ).toBeNull();
+  });
+
+  it("only reads a server's waiting sign-in on a paired phone, saying it is pressed on the Mac", async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    machineSetupApi.readMachineSetups.mockImplementation(
+      () =>
+        Promise.resolve({
+          machines: [
+            {
+              machineId: 'dev',
+              rows: [
+                {
+                  id: 'claude',
+                  title: 'Claude Code',
+                  state: 'needs-you',
+                  note: null,
+                  stays: [],
+                  fix: null,
+                  page: null,
+                  asksCode: false,
+                  actions: [{ kind: 'sign-in', label: 'Sign in' }],
+                },
+              ],
+            },
+          ],
+          vendors: [],
+        }) as never,
+    );
+    onTestFinished(() => {
+      machineSetupApi.readMachineSetups.mockImplementation(() =>
+        Promise.resolve({ machines: [], vendors: [] }),
+      );
+    });
+    const { client } = makeClient();
+    asOnTheMac(client);
+    runtime.remote = true;
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+
+    const step = container.querySelector('[data-slot="machine-setup-step"]')!;
+    expect(step.querySelectorAll('button')).toHaveLength(0);
+    expect(container.textContent).toContain(
+      'Sign in on your Mac: a server is signed in to from there.',
+    );
+    expect(machineSetupApi.pressMachineSetup).not.toHaveBeenCalled();
   });
 
   it('shows how the pressed sign-in on the server stands, takes its code, and drops it once done', async () => {

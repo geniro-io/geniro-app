@@ -3989,6 +3989,8 @@ export interface AgentTurnInput {
    * offers.
    */
   geniroTools?: GeniroToolsMode;
+  /** The chat was started on a Mac and runs on this server (`Run.home`), so the words of the preamble differ. */
+  awayFromMac?: boolean;
   /**
    * Which script namespaces beside `geniro` code mode's `execute` offers this
    * turn (`GeniroToolsModeService.bridges`); absent reads none.
@@ -4211,6 +4213,7 @@ export type TurnInstructionInput = Pick<
   | 'lessonsLane'
   | 'callSurfacePrompt'
   | 'geniroTools'
+  | 'awayFromMac'
   | 'codeModeBridges'
 >;
 

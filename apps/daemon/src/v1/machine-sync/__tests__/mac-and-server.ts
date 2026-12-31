@@ -18,8 +18,12 @@ import { PullRequestFollowDao } from '../../agents/dao/pull-request-follow.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AccountConnections } from '../../agents/services/account-connections.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { CodeAccountService } from '../../agents/services/code-account.service';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import type { NotifyBroker } from '../../agents/services/notify.broker';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeDocumentDao } from '../../knowledge/dao/knowledge-document.dao';
 import { KnowledgeRevisionDao } from '../../knowledge/dao/knowledge-revision.dao';
@@ -65,6 +69,7 @@ import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import type { ShareService } from '../../shares/services/share.service';
+import { SuggestedRepliesConfigService } from '../../suggested-replies/services/suggested-replies-config.service';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { MachineReturn } from '../entity/machine-return.entity';
@@ -181,6 +186,15 @@ export async function geniro(projects = [PROJECT, OTHER_PROJECT]) {
   const homes = new RunHomes(em);
   const appSettings = new AppSettingsSnapshotService();
   const tools = new GeniroToolsModeService();
+  const suggestions = new SuggestedRepliesConfigService();
+  const pullRequests = new PullRequestNewsService(
+    em,
+    new PullRequestFollowDao(em),
+    new RunDao(em),
+    new AgentEventBus(),
+    {} as NotifyBroker,
+    { onAnswered: () => undefined } as unknown as ApprovalRegistry,
+  );
   const connections = new AccountConnections(
     new AgentAdapterRegistry([new ClaudeAdapter(), new CodexAdapter()]),
     { file: join(tempDir('connections-'), 'off.json') },
@@ -213,6 +227,7 @@ export async function geniro(projects = [PROJECT, OTHER_PROJECT]) {
     tools,
     connections,
     codeAccounts,
+    suggestions,
     tempDir('homes-'),
   );
   await stores.load();
@@ -225,16 +240,20 @@ export async function geniro(projects = [PROJECT, OTHER_PROJECT]) {
     stores,
     appSettings,
     tools,
+    suggestions,
     connections,
     codeAccounts,
     github,
     projectEvents,
     sharing,
+    pullRequests,
     appSettingsPart: new AppSettingsPart(
       stores,
       appSettings,
       tools,
       sharing as unknown as ShareService,
+      suggestions,
+      pullRequests,
     ),
     accountRulesPart: new AccountRulesPart(
       stores,

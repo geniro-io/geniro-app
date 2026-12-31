@@ -14,6 +14,11 @@ import {
   RunLocationSchema,
 } from '../chat.types';
 
+/** Where the folder a change is about stands, when not on this computer. */
+export class McpPlaceQueryDto extends createZodDto(
+  z.object({ location: RunLocationSchema.optional() }),
+) {}
+
 /**
  * Query for the MCP-server listing — which agent, and the folder whose servers
  * it would load (validated server-side by `resolveValidCwd`). `refresh` skips

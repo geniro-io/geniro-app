@@ -413,7 +413,7 @@ export function ThreadDock({
                         ),
                         ...(machine === null
                           ? { onConfigDirChange: changeRunConfigDir }
-                          : {}),
+                          : { accountOn: machine.name }),
                         onBrowseConfigDir: () => void pickRunConfigDir(),
                       }}
                     />

@@ -38,6 +38,7 @@ import { TravellingFiles } from './travelling-files.service';
 /** A read that takes longer is answered from the copy. */
 const READ_TIMEOUT_MS = 8_000;
 const FILE_TIMEOUT_MS = 60_000;
+const PLACE_WRITE_TIMEOUT_MS = 60_000;
 
 export interface ChatRequest {
   runId: string;
@@ -120,6 +121,36 @@ export class MachineForwardService implements OnModuleInit {
       };
     } catch {
       return null;
+    }
+  }
+
+  /** A change to what a CLI offers there, made where the folder is or refused; never made here instead. */
+  async writeAt(
+    machineId: string,
+    request: Pick<ChatRequest, 'method' | 'path' | 'body' | 'guest'>,
+  ): Promise<unknown> {
+    const link = this.links.require(machineId);
+    const [address, search] = request.path.split('?', 2);
+    const query = new URLSearchParams(search);
+    query.delete('location');
+    const { configDir: _account, ...body } = (request.body ?? {}) as Record<
+      string,
+      unknown
+    >;
+    try {
+      return await this.client.json(link, {
+        method: request.method,
+        path: `${address}?${query.toString()}`,
+        body,
+        guest: request.guest,
+        // A CLI's switch re-dials its servers before it answers.
+        timeoutMs: PLACE_WRITE_TIMEOUT_MS,
+      });
+    } catch (error) {
+      if (error instanceof MachineRefusal) {
+        throw asHttp(error);
+      }
+      throw error;
     }
   }
 

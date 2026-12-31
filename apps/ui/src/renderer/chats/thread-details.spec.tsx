@@ -11,6 +11,7 @@ import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import {
   PlaceFacts,
+  repositoryOf,
   ThreadDetails,
   type ThreadDetailsProps,
 } from './thread-details';
@@ -331,6 +332,38 @@ describe('the place of a chat', () => {
     await settle();
 
     expect(row(el, 'details-place')!.textContent).toBe('atlas-webfix/login');
+  });
+
+  it("says how a server's card chat works, and names its repository by this Mac's folder", async () => {
+    const machine = {
+      id: 'm1',
+      name: 'dev-server',
+      heardAt: '2026-01-01T00:00:00.000Z',
+      gone: false,
+      folder: '/Users/me/atlas-web',
+      brought: null,
+    };
+    const el = mount(
+      <PlaceFacts
+        place={{
+          cwd: '/srv/trees/42',
+          worktreeOf: repositoryOf(machine, true, null),
+          project: { name: 'atlas-web', color: null },
+          workplace: 'machine',
+          machine,
+        }}
+      />,
+    );
+    await settle();
+
+    const facts = [...el.querySelectorAll('li')].map((fact) =>
+      [...fact.children].slice(1).map((part) => part.textContent),
+    );
+    expect(facts).toContainEqual(['Runs on', 'dev-server']);
+    expect(facts).toContainEqual(['Works', 'On a server']);
+    expect(facts).toContainEqual(['Repository', '/Users/me/atlas-web']);
+    expect(repositoryOf(machine, false, null)).toBeNull();
+    expect(repositoryOf(null, true, '/work/atlas-web')).toBe('/work/atlas-web');
   });
 
   it('has no row in a chat with neither a folder nor a project', () => {

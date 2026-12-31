@@ -5,6 +5,7 @@ import type {
   ItemWire,
   RunDeltaEvent,
   RunStatusEvent,
+  SuggestedReplyClosed,
 } from '../../agents/chat.types';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -235,6 +236,10 @@ export class MachineSocketsService {
       if (ofCopy(runId)) {
         this.bus.publishThreadMessagesChanged(runId);
       }
+    });
+    // Named by its own id alone: taken or hidden there, it goes here too.
+    socket.on('suggested_reply_closed', (closed: SuggestedReplyClosed) => {
+      this.bus.publishSuggestedReplyClosed(closed);
     });
     socket.on('review_comments_changed', ({ runId }: { runId: string }) => {
       if (ofCopy(runId)) {

@@ -9631,6 +9631,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           agentOptions,
           geniroTools: this.geniroToolsMode?.modeOf(runId) ?? 'classic',
           codeModeBridges: this.geniroToolsMode?.bridgesOf(runId),
+          ...(run.home ? { awayFromMac: true } : {}),
           ...(lessonsLane === undefined ? {} : { lessonsLane }),
           resumeSessionId,
           // Only ever set alongside a resume id — `retry` refuses the pairing

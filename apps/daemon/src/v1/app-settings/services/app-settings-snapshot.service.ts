@@ -45,6 +45,11 @@ export class AppSettingsSnapshotService {
     return this.homeOf(runId)?.agentsMayShare ?? null;
   }
 
+  /** The pull request switch of the Mac whose chat this is, null for a chat of this Geniro. */
+  pullRequestFixOf(runId: string): HomeAppSettings['pullRequestFix'] {
+    return this.homeOf(runId)?.pullRequestFix ?? null;
+  }
+
   /** The limit of the Geniro the run was started from, null for none. */
   agentsAtOnceOf(runId: string): number | null {
     const settings = this.homeOf(runId) ?? this.snapshot?.settings;

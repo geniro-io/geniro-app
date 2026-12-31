@@ -405,6 +405,25 @@ export function useThreadSignIns({
   if (pressed !== null && (!pressedHere || signInStep?.state === 'done')) {
     setPressed(null);
   }
+  const chatAgents =
+    machine === null
+      ? []
+      : runAccountsOf(
+          {
+            teamId: activeRun?.teamId,
+            agentKind: activeRun?.agentKind,
+            configDir: activeRun?.configDir,
+          },
+          wfNodes.agents,
+        ).map(({ agent }) => agent as string);
+  /** Said before any turn, as for an account of this Mac: the server's sign-ins that wait for the user. */
+  const waiting = setupRows.filter(
+    ({ id, state }) =>
+      chatAgents.includes(id) && (state === 'needs-you' || state === 'failed'),
+  );
+  const signInSteps = [
+    ...new Set([...(signInStep ? [signInStep] : []), ...waiting]),
+  ];
   const pressSetup = useLatestCallback(
     async (row: string, kind: SetupAction['kind']): Promise<void> => {
       if (machineId === null) {
@@ -569,18 +588,18 @@ export function useThreadSignIns({
   const dockShown = useMemo(
     (): ShownDockCard[] =>
       // Open requests arrive with the state read: a card listed before them holds the dock's tab.
-      !runStateFresh || signInRows.length + (signInStep ? 1 : 0) === 0
+      !runStateFresh || signInRows.length + signInSteps.length === 0
         ? dockCards
         : [
             {
               id: SIGN_INS_CARD_ID,
               kind: 'sign-ins',
-              count: signInRows.length + (signInStep ? 1 : 0),
+              count: signInRows.length + signInSteps.length,
               rows: signInRows,
             },
             ...dockCards,
           ],
-    [runStateFresh, signInRows, signInStep, dockCards],
+    [runStateFresh, signInRows, signInSteps.length, dockCards],
   );
   const docked = dockShown.length > 0;
   /** The composer shows a model button, so a phone's empty field, which puts it away, offers it in +. */
@@ -596,24 +615,34 @@ export function useThreadSignIns({
     compactComposer || phoneViewport ? 'line' : 'thread';
   const renderSignInsCard = (rows: readonly SignInRow[]): React.JSX.Element => (
     <>
-      {signInStep === undefined ? null : (
+      {signInSteps.length === 0 ? null : (
         <div className="flex flex-col rounded-card bg-card px-[12px] py-[4px]">
           <ul className="m-0 list-none p-0">
-            <Step
-              row={signInStep}
-              quiet={false}
-              onPress={(kind) => void pressSetup(signInStep.id, kind)}
-              onCode={(code) => void giveSetupCode(signInStep.id, code)}
-            />
+            {signInSteps.map((step) => (
+              <Step
+                key={step.id}
+                row={step}
+                quiet={isRemoteRuntime()}
+                onPress={(kind) => void pressSetup(step.id, kind)}
+                onCode={(code) => void giveSetupCode(step.id, code)}
+              />
+            ))}
           </ul>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="mb-[4px] self-end"
-            onClick={() => setPressed(null)}>
-            Close
-          </Button>
+          {isRemoteRuntime() ? (
+            <p className="m-0 pb-[8px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+              Sign in on your Mac: a server is signed in to from there.
+            </p>
+          ) : null}
+          {signInStep === undefined || waiting.includes(signInStep) ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="mb-[4px] self-end"
+              onClick={() => setPressed(null)}>
+              Close
+            </Button>
+          )}
         </div>
       )}
       {rows.length === 0 ? null : (

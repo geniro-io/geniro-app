@@ -33,6 +33,48 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('closes here a suggested reply taken or hidden on the server', async () => {
+  const links = new MachineLinks();
+  const bus = new AgentEventBus();
+  const closed: { id: string }[] = [];
+  bus.allSuggestedRepliesClosed().subscribe((said) => closed.push(said));
+  const sockets = new MachineSocketsService(
+    links,
+    {
+      json: async () => ({ format: MACHINE_EXCHANGE_FORMAT, agents: [] }),
+      credentials: () => ({}),
+    } as unknown as MachineClient,
+    new MachineRuns(),
+    bus,
+    { setHeard: vi.fn() } as unknown as MachineCopiesService,
+    {} as MachineSync,
+    {} as HomeDoor,
+    { ownId: async () => 'home' } as unknown as ProfileIdentityService,
+    { stop: () => undefined, look: vi.fn() } as unknown as MachineOwnChats,
+    {} as AccountSignIns,
+  );
+  links.onChanged(() => sockets.sync());
+  links.set({
+    machines: [
+      {
+        id: 'dev',
+        name: 'Dev server',
+        geniroId: 'g',
+        state: 'ready',
+        silentSince: null,
+        port: 48_200,
+        session: 'a-session-token-of-its-own',
+      },
+    ],
+  });
+  await vi.advanceTimersByTimeAsync(0);
+
+  hears.get('suggested_reply_closed')!({ id: 'sr_1' });
+
+  expect(closed).toEqual([{ id: 'sr_1' }]);
+  sockets.stop();
+});
+
 it('finds a server ready again after an update nobody announced', async () => {
   const links = new MachineLinks();
   let format = MACHINE_EXCHANGE_FORMAT + 1;

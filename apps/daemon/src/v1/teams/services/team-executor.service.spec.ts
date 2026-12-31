@@ -14029,6 +14029,8 @@ describe('TeamExecutorService — agent calls', () => {
       agentsAtOnce: ofTheMac,
       tools: null,
       agentsMayShare: false,
+      pullRequestFix: null,
+      suggestedReplies: null,
     }));
     const { service, claude, callBroker } = setup(4870, { appSettings });
     const ids = [1, 2, 3];

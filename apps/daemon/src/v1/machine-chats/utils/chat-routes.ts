@@ -71,7 +71,7 @@ const MARKS: Marks = {
   SkillsController: [['place', 'listSkills listVocabulary']],
   CapabilitiesController: [['place', 'getCapabilities']],
   McpController: [
-    ['place', 'listMcpServers'],
+    ['place', 'listMcpServers setEnabled'],
     [
       'here',
       'handleGateway getGatewayNotAllowed deleteGatewayNotAllowed handle handleConversation getNotAllowed deleteNotAllowed getConversationNotAllowed deleteConversationNotAllowed',

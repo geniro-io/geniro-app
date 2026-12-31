@@ -811,6 +811,7 @@ export class RunDao extends BaseDao<Run> {
       | 'title'
       | 'createdAt'
       | 'cwd'
+      | 'remoteState'
       | 'archivedAt'
       | 'projectId'
       | 'projectSource'
@@ -831,6 +832,7 @@ export class RunDao extends BaseDao<Run> {
           'title',
           'createdAt',
           'cwd',
+          'remoteState',
           'archivedAt',
           'projectId',
           'projectSource',

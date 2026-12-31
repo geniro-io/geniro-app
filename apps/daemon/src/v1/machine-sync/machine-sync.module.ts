@@ -10,6 +10,7 @@ import { McpRegistryModule } from '../mcp-registry/mcp-registry.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { SharesModule } from '../shares/shares.module';
+import { SuggestedRepliesModule } from '../suggested-replies/suggested-replies.module';
 import { MachineSyncController } from './controllers/machine-sync.controller';
 import { AccountRulesPart } from './parts/account-rules.part';
 import { AppSettingsPart } from './parts/app-settings.part';
@@ -43,6 +44,7 @@ const PARTS = [
     McpRegistryModule,
     ProjectsModule,
     SharesModule,
+    SuggestedRepliesModule,
   ],
   controllers: [MachineSyncController],
   providers: [

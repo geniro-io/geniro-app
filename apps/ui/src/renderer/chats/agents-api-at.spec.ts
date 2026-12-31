@@ -10,6 +10,7 @@ function anApi() {
     listAgentVocabulary: vi.fn(),
     listAgentSkills: vi.fn(),
     listAgentMcpServers: vi.fn(),
+    setAgentMcpServerEnabled: vi.fn(),
     getModelPrice: vi.fn(),
   };
   return { api, client: api as unknown as AgentsApi };
@@ -40,6 +41,28 @@ describe('which machine says what a CLI offers', () => {
     });
     expect(there.getModelPrice).toBe(api.getModelPrice);
     expect(agentsApiAt(client, location)).toBe(there);
+  });
+
+  it("switches a CLI's server where the chat runs", () => {
+    const { api, client } = anApi();
+    const change = {
+      setMcpServerEnabledDto: {
+        agent: 'claude' as const,
+        cwd: '/srv/atlas',
+        server: 'jira',
+        enabled: false,
+      },
+    };
+
+    void agentsApiAt(client, 'machine:dev').setAgentMcpServerEnabled(change);
+
+    expect(api.setAgentMcpServerEnabled.mock.calls[0]![0]).toEqual({
+      ...change,
+      location: 'machine:dev',
+    });
+    expect(agentsApiAt(client, null).setAgentMcpServerEnabled).toBe(
+      api.setAgentMcpServerEnabled,
+    );
   });
 
   it('is the client itself for a chat of this Mac', () => {

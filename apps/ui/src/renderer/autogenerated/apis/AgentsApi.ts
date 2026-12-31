@@ -104,6 +104,7 @@ export interface AgentsApiSayAgentMcpServersSameRequest {
 
 export interface AgentsApiSetAgentMcpServerEnabledRequest {
     setMcpServerEnabledDto: SetMcpServerEnabledDto;
+    location?: string;
 }
 
 export interface AgentsApiSetAgentOptionsRequest {
@@ -927,6 +928,10 @@ export class AgentsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 

@@ -24,6 +24,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import type {
+  SuggestedRepliesConfig,
   SuggestedRepliesState,
   SuggestedRepliesStatus,
   SuggestedReplyNoneReason,
@@ -113,11 +114,12 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     run: Run,
     memberId: string | null,
   ): Promise<SuggestedReplyWriter | SuggestedReplyNoneReason> {
-    const state = this.state();
+    const config = this.config.configFor(run.id);
+    const state = this.state(config);
     if (state !== 'ready' && state !== 'not_answering') {
       return state === 'no_writer' ? 'no_model' : state;
     }
-    const { writer, chosen } = this.config.config;
+    const { writer, chosen } = config;
     if (writer === 'chosen') {
       return !chosen?.model ? 'no_model' : { ...chosen, model: chosen.model };
     }
@@ -169,9 +171,11 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     this.review();
   }
 
-  private state(): SuggestedRepliesState {
-    const { chosen } = this.config.config;
-    return suggestedRepliesStateOf(this.config.config, {
+  private state(
+    config: SuggestedRepliesConfig = this.config.config,
+  ): SuggestedRepliesState {
+    const { chosen } = config;
+    return suggestedRepliesStateOf(config, {
       anyWriter: [...this.adapters.all().keys()].some(
         (agent) => this.canAsk(agent) && isInstalled(agent),
       ),

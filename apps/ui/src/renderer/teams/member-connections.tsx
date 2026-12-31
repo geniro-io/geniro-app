@@ -112,7 +112,7 @@ export function MemberConnections({
   focus?: ConnectionFocusTarget | null;
   /**
    * The server it works on, or null for this Mac: its app's connections are
-   * read there, and what changes the app's own settings is not offered.
+   * read there, and no sign-in, edited file or copy of this Mac is offered.
    */
   location?: string | null;
   agentsApi: DaemonApis['agents'] | null;
@@ -390,7 +390,7 @@ export function MemberConnections({
             }
       }
       onTurnOnInApp={
-        agentsApi === null || folder === null || !isHere
+        agentsApi === null || folder === null
           ? undefined
           : ({ profile, server }) =>
               void agentsApi

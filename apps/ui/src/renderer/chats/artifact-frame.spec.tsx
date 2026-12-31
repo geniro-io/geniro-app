@@ -22,6 +22,7 @@ import type { AppView } from '../components/nav-rail';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { FRAME_STEP_MS, HISTORY_CAP } from '../components/use-phone-back-entry';
+import { FolderHostContext, folderHostOf } from '../folder-host';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import {
   ANSWERS_RETRY_MS,
@@ -1047,6 +1048,36 @@ describe('ArtifactFrame — a folder button on the page', () => {
     focusFrame();
     await post({ type: 'open-path', path: '/Users/me/reports' });
     expect(showInFinder).toHaveBeenCalledWith('/Users/me/reports');
+  });
+
+  it('copies the path of a server chat’s page rather than asking this Mac to show it', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    await act(async () => {
+      root.render(
+        <FolderHostContext.Provider value={folderHostOf({ id: 'm1' })}>
+          <ArtifactUrlContext.Provider value={() => URL}>
+            <ArtifactFrame artifact={ARTIFACT} />
+          </ArtifactUrlContext.Provider>
+        </FolderHostContext.Provider>,
+      );
+    });
+    focusFrame();
+    await post({ type: 'open-path', path: '/srv/reports' });
+
+    expect(showInFinder).not.toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledWith('/srv/reports');
+    writeText.mockClear();
+    activation.isActive = false;
+    await post({ type: 'open-path', path: '/srv/other' });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Path copied',
+    );
+    Reflect.deleteProperty(navigator, 'clipboard');
   });
 
   it('shows nothing the page asks for without a fresh click, though it holds focus', async () => {

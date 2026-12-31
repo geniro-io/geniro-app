@@ -33,6 +33,72 @@ async function verdict(answer: () => Promise<unknown>): Promise<boolean> {
   return takeBack.mock.calls.length > 0;
 }
 
+describe("a CLI's switch for a folder of a server", () => {
+  function forwarding(json: () => Promise<unknown>) {
+    const sent = vi.fn(json);
+    const forward = new MachineForwardService(
+      {
+        require: (id: string) => ({ id, name: 'Dev server' }),
+      } as never,
+      { json: sent } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    return { forward, sent };
+  }
+  const toggle = {
+    method: 'PUT',
+    path: '/v1/agents/mcp?location=machine%3Adev',
+    body: {
+      agent: 'claude',
+      cwd: '/srv/atlas',
+      server: 'jira',
+      enabled: false,
+      configDir: '/Users/me/.claude-work',
+    },
+    guest: false,
+  };
+
+  it("is made there, without this Mac's account folder", async () => {
+    const { forward, sent } = forwarding(async () => ({ servers: [] }));
+
+    await expect(forward.writeAt('dev', toggle)).resolves.toEqual({
+      servers: [],
+    });
+
+    expect(sent).toHaveBeenCalledWith(
+      { id: 'dev', name: 'Dev server' },
+      expect.objectContaining({
+        method: 'PUT',
+        path: '/v1/agents/mcp?',
+        body: {
+          agent: 'claude',
+          cwd: '/srv/atlas',
+          server: 'jira',
+          enabled: false,
+        },
+        guest: false,
+      }),
+    );
+  });
+
+  it('is refused where the server refuses it', async () => {
+    const { forward } = forwarding(() =>
+      Promise.reject(new MachineRefusal(400, 'MCP_BAD', 'no such server')),
+    );
+
+    await expect(forward.writeAt('dev', toggle)).rejects.toMatchObject({
+      errorCode: 'MCP_BAD',
+    });
+  });
+});
+
 describe('what a press opened on this Mac', () => {
   it('is taken back when the machine refused the press', async () => {
     await expect(

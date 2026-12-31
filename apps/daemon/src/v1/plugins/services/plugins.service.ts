@@ -321,7 +321,11 @@ export class PluginsService implements OnModuleInit {
   }
 
   async blocksForRun(runId: string): Promise<PluginBlockList> {
-    return { blocks: await this.runner.blocksForRun(runId) };
+    const noFolder = await this.runner.noFolderFor(runId);
+    return {
+      blocks: await this.runner.blocksForRun(runId),
+      ...(noFolder === undefined ? {} : { noFolder }),
+    };
   }
 
   blocksForProject(

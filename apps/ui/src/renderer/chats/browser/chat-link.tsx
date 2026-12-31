@@ -17,7 +17,7 @@ import { ContextMenu, useContextMenu } from '../../components/ui/context-menu';
 import type { MenuGroup } from '../../components/ui/menu';
 import { POPOVER_PANEL_SELECTOR } from '../../components/ui/popover';
 import { useLatestCallback } from '../../components/use-latest-callback';
-import { isRemoteRuntime } from '../../remote/remote-session';
+import { useFoldersElsewhere, useFoldersOnMachine } from '../../folder-host';
 import { parseRoute } from '../../routing';
 import {
   type FileKind,
@@ -141,8 +141,13 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   const web = href !== undefined && WEB_ADDRESS.test(href) ? href : null;
   const isOnlyHere = web !== null && pane?.isOnlyHere?.(web) === true;
   const fileLink = web === null && app === null ? fileLinkOf(href) : null;
+  // A path of another computer is never opened here: this Mac may hold a file of the same name.
+  const onMachine = useFoldersOnMachine();
+  const elsewhere = useFoldersElsewhere();
   const file =
-    readFile === null || fileLink === null ? null : fileActionOf(fileLink);
+    readFile === null || fileLink === null
+      ? null
+      : fileActionOf(fileLink, elsewhere);
   const localPath = file === null ? (fileLink?.path ?? null) : null;
 
   useEffect(() => {
@@ -228,7 +233,11 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
       if (localPath !== null) {
         event.preventDefault();
         if (!isModifiedClick(event)) {
-          finder.show(localPath);
+          if (onMachine) {
+            actOnFile({ path: localPath, action: 'copy' });
+          } else {
+            finder.show(localPath);
+          }
         }
         return;
       }
@@ -249,6 +258,7 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
       finder.show,
       readFile,
       actOnFile,
+      onMachine,
     ],
   );
 
@@ -295,7 +305,7 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
                   ? isOnlyHere
                     ? LINK_MENU_ONLY_HERE
                     : LINK_MENU
-                  : isRemoteRuntime()
+                  : elsewhere
                     ? FILE_MENU_REMOTE
                     : FILE_MENU
               }
@@ -347,13 +357,20 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   if (localPath !== null) {
     return {
       onClick,
-      title: 'Show in Finder',
-      beside:
-        finder.failure === null ? null : (
-          <span role="status" className="ml-1 text-xs text-destructive">
-            Not shown in Finder: {finder.failure}
-          </span>
-        ),
+      title: onMachine ? 'Copy path' : 'Show in Finder',
+      beside: pathCopied ? (
+        <span role="status" className="ml-1 text-xs text-muted-foreground">
+          Path copied
+        </span>
+      ) : copyFailed ? (
+        <span role="status" className="ml-1 text-xs text-destructive">
+          Couldn’t copy the path
+        </span>
+      ) : finder.failure === null ? null : (
+        <span role="status" className="ml-1 text-xs text-destructive">
+          Not shown in Finder: {finder.failure}
+        </span>
+      ),
     };
   }
   if (pane === null || web === null) {
@@ -383,13 +400,15 @@ const FILE_ACTION_TITLES: Record<FileAction, string> = {
   copy: 'Copy path',
 };
 
-function fileActionOf(link: FileLink): {
+function fileActionOf(
+  link: FileLink,
+  remote: boolean,
+): {
   path: string;
   kind: FileKind;
   action: FileAction;
   probe: boolean;
 } {
-  const remote = isRemoteRuntime();
   const bare = needsContentProbe(link);
   const action: FileAction =
     opensInApp(link) || (bare && remote) ? 'open' : remote ? 'copy' : 'reveal';

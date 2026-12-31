@@ -293,6 +293,63 @@ describe('ModelSettingsSelect', () => {
     expect(chosen).toEqual([60, null]);
   });
 
+  it('keeps the Account row on a server, naming it, with one marked line and no folder of this Mac', () => {
+    const chosen: (string | null)[] = [];
+    let browsed = 0;
+    const { el } = render({
+      configDir: '/profiles/personal',
+      recentConfigDirs: ['/profiles/team'],
+      configDirUnavailableReason: null,
+      onConfigDirChange: (next) => chosen.push(next),
+      onBrowseConfigDir: () => (browsed += 1),
+      runsOn: {
+        places: [{ location: 'machine:dev', name: 'Dev server' }],
+        location: 'machine:dev',
+        name: 'Dev server',
+        onLocationChange: () => undefined,
+      } as never,
+    });
+
+    open(el);
+    expect(axisRows(el).slice(0, 2)).toEqual(['Model', 'Account']);
+    expect(axisRow(el, 'Account')?.textContent).toContain('Dev server');
+
+    openAxis(el, 'Account');
+    expect(submenuListRows(el)).toEqual([
+      {
+        label: 'The account on Dev server',
+        subLabel: 'Sign-ins of a server are in Settings, Machines.',
+        checked: true,
+      },
+    ]);
+    act(() => {
+      submenuRow(el, 'The account on Dev server')!.click();
+    });
+    expect(chosen).toEqual([]);
+    expect(browsed).toBe(0);
+  });
+
+  it("shows the server's account in the settings of a chat that already runs there", () => {
+    const { el } = render({
+      configDir: null,
+      configDirUnavailableReason: null,
+      accountOn: 'Dev server',
+    });
+
+    open(el);
+    expect(axisRow(el, 'Account')?.textContent).toContain('Dev server');
+  });
+
+  it('draws no Account row on a server for a CLI that takes no config directory', () => {
+    const { el } = render({
+      configDirUnavailableReason: 'no config directory',
+      accountOn: 'Dev server',
+    });
+
+    open(el);
+    expect(axisRows(el)).not.toContain('Account');
+  });
+
   it('lists the PROFILE with the main settings, after the model, and offers its recents behind it', () => {
     const chosen: (string | null)[] = [];
     const { el } = render({

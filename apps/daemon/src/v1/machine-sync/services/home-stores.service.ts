@@ -19,6 +19,7 @@ import { AppSettingsSnapshotService } from '../../app-settings/services/app-sett
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { RunHomes } from '../../machines/services/run-homes.registry';
 import { MemoryService } from '../../memory/services/memory.service';
+import { SuggestedRepliesConfigService } from '../../suggested-replies/services/suggested-replies-config.service';
 import { eraseStore, type HomeAccountRules, HomeStore } from './home-store';
 
 const FOLDER = 'homes';
@@ -46,6 +47,7 @@ export class HomeStores implements OnModuleDestroy {
     private readonly tools: GeniroToolsModeService,
     private readonly connections: AccountConnections,
     private readonly codeAccounts: CodeAccountService,
+    private readonly suggestions: SuggestedRepliesConfigService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() folder?: string,
   ) {
@@ -80,6 +82,9 @@ export class HomeStores implements OnModuleDestroy {
         : (this.stores.get(home.geniroId)?.app ?? null);
     };
     this.appSettings.useHomes(appOf);
+    this.suggestions.useHomes(
+      (runId) => appOf(runId)?.suggestedReplies ?? null,
+    );
     this.tools.useHomes((runId) => appOf(runId)?.tools ?? null);
     this.connections.useHomes((runId) =>
       this.isOfAMac(runId) ? (this.rulesOf(runId)?.connectionsOff ?? {}) : null,

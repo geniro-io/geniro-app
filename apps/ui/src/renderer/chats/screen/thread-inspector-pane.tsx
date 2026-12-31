@@ -13,6 +13,7 @@ import { mcpConfigActions } from '../mcp-config-actions';
 import { agentWithoutCommands } from '../named-by-process';
 import { RunMemberConnections } from '../run-member-connections';
 import { isWorkingRunStatus } from '../run-status';
+import { repositoryOf } from '../thread-details';
 import { ThreadInspector } from '../thread-inspector';
 import type { Span } from '../turn-duration';
 import type { AgentMcpScope } from '../use-agent-mcp';
@@ -362,7 +363,11 @@ export function ThreadInspectorPane({
         onOpenTimeAndCost: () => openRunPopup('waterfall'),
         place: {
           cwd: hosted?.hideHeaderFolder === true ? null : activeRun.cwd,
-          worktreeOf: taskWorktreeOf,
+          worktreeOf: repositoryOf(
+            machine,
+            Boolean(activeRun.taskId),
+            taskWorktreeOf,
+          ),
           project: activeRun.project
             ? {
                 name: activeRun.project.name,
@@ -427,16 +432,17 @@ export function ThreadInspectorPane({
             onClose={onClose}
           />
         ),
+        // Geniro's own list is this Mac's and is kept in step on a server; a CLI's switch is made where the chat runs.
+        mcpRegistryFor: (scope: AgentMcpScope) =>
+          chatRegistryOf({
+            agent: scope.agent,
+            signIn: apis.mcpRegistry,
+            state: mcpRegistryServers,
+            profile: scope.configDir,
+          }),
+        onSetMcpEnabled: mcp.setEnabled,
         ...(machine === null
           ? {
-              mcpRegistryFor: (scope: AgentMcpScope) =>
-                chatRegistryOf({
-                  agent: scope.agent,
-                  signIn: apis.mcpRegistry,
-                  state: mcpRegistryServers,
-                  profile: scope.configDir,
-                }),
-              onSetMcpEnabled: mcp.setEnabled,
               onAddMcpPluginServer: mcp.addPluginServer,
               mcpConfigActionsFor: (scope: AgentMcpScope) =>
                 mcpConfigActions(agentsApi, scope),

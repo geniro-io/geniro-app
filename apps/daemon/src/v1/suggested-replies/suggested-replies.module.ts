@@ -35,6 +35,6 @@ import { SuggestedReplyWriterService } from './services/suggested-reply-writer.s
     SuggestedReplyWriterService,
     SuggestedRepliesService,
   ],
-  exports: [SuggestedReplyWriterService],
+  exports: [SuggestedRepliesConfigService, SuggestedReplyWriterService],
 })
 export class SuggestedRepliesModule {}

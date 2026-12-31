@@ -53,6 +53,7 @@ beforeEach(() => {
   const home = new HomeAsks({ of: () => null } as never);
   home.answers('tool', done);
   home.answers('threadMessage', done);
+  home.answers('previewPage', done);
   const hosts = new BrowserHostApprovals();
   permits = new ChatPermits(
     { fork: () => null, cardOf: async () => card } as never,
@@ -147,6 +148,24 @@ describe('who asks of this Mac', () => {
     expect(await browse(OPEN)).toMatchObject({ code: 'RUN_ARCHIVED' });
     expect(done).not.toHaveBeenCalled();
     expect(browsed).not.toHaveBeenCalled();
+  });
+
+  it("draws a server's page only for a chat started here, never a chat of another or one only listed", async () => {
+    const draw = { kind: 'previewPage', html: '<p>Totals</p>' };
+    expect(await asks(draw)).toEqual({ ok: true, value: 'done' });
+
+    expect(
+      await door.answer({ id: 'another' } as OpenLink, {
+        runId: RUN,
+        ask: draw,
+      }),
+    ).toMatchObject({ ok: false, code: 'CHAT_NOT_OF_THIS_MAC' });
+    state = { source: null, unattended: [] };
+    expect(await asks(draw)).toMatchObject({
+      ok: false,
+      code: 'NOT_STARTED_HERE',
+    });
+    expect(done).toHaveBeenCalledOnce();
   });
 
   it('writes to another thread only from a chat that reaches threads here', async () => {

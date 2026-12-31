@@ -24,32 +24,34 @@ export function PluginPartHead({
   offline?: boolean;
 }): React.JSX.Element | null {
   const { heading, problem, folder } = part;
-  if (heading === null) {
+  if (heading === null && problem === null) {
     return null;
   }
   return (
     <>
-      <div
-        data-slot="plugin-part-head"
-        data-plugin-key={pluginPartKey(part)}
-        className={cn(
-          'flex h-[34px] items-center gap-[8px] border-b border-border px-[14px] text-[12px]',
-          !first && 'border-t',
-        )}>
-        {heading.color === null ? (
+      {heading === null ? null : (
+        <div
+          data-slot="plugin-part-head"
+          data-plugin-key={pluginPartKey(part)}
+          className={cn(
+            'flex h-[34px] items-center gap-[8px] border-b border-border px-[14px] text-[12px]',
+            !first && 'border-t',
+          )}>
+          {heading.color === null ? (
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full bg-muted-foreground"
+            />
+          ) : (
+            <PaletteDot color={heading.color} size="sm" />
+          )}
           <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-muted-foreground"
-          />
-        ) : (
-          <PaletteDot color={heading.color} size="sm" />
-        )}
-        <span
-          title={heading.name}
-          className="min-w-0 truncate font-medium text-foreground">
-          {heading.name}
-        </span>
-      </div>
+            title={heading.name}
+            className="min-w-0 truncate font-medium text-foreground">
+            {heading.name}
+          </span>
+        </div>
+      )}
       {problem === null ? null : (
         <Row
           data-slot="plugin-part-problem"
@@ -57,7 +59,9 @@ export function PluginPartHead({
           <RowText className="text-muted-foreground" title={folder}>
             {problem === 'unread'
               ? `Its plugins ${PLUGIN_PART_PROBLEMS.unread}`
-              : `Folder not found: ${shortenPath(folder)}`}
+              : folder === ''
+                ? 'No plugin runs here: this chat has no folder on your Mac.'
+                : `Folder not found: ${shortenPath(folder)}`}
           </RowText>
           {problem === 'unread' ? (
             <Button

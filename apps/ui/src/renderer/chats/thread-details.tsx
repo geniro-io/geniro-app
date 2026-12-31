@@ -225,6 +225,15 @@ function PlaceFact({
   );
 }
 
+/** The repository a card chat's copy was cut from: on a server that is this Mac's folder, not a path of the server's. */
+export function repositoryOf(
+  machine: ThreadPlace['machine'],
+  cardChat: boolean,
+  worktreeOf: string | null,
+): string | null {
+  return machine ? (cardChat ? machine.folder : null) : worktreeOf;
+}
+
 /** What the place is called: its project, else its folder; null for a chat with neither. */
 export function placeNameOf({
   project,
@@ -313,7 +322,7 @@ export function PlaceFacts({
           name="Branch"
           value={branch}
         />
-        {works === null || machine !== null ? null : (
+        {works === null ? null : (
           <PlaceFact
             icon={<WorksIcon aria-hidden="true" />}
             name="Works"

@@ -2721,6 +2721,7 @@ export abstract class AgentAdapter {
       // An `internalProbe` turn has no transcript for the preamble to describe.
       includePreamble: input.internalProbe !== true,
       geniroTools: input.geniroTools,
+      awayFromMac: input.awayFromMac,
       codeModeBridges: input.codeModeBridges,
       backgroundWorkNote: this.getConfig().backgroundWork.agentNote,
       replyLanguage: input.replyLanguage,

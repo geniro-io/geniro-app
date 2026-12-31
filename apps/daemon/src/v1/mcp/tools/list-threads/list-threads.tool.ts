@@ -10,6 +10,7 @@ import type {
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
 import { historyResultText } from '../history-mcp-tool';
+import type { AsksHome } from '../home-gate';
 import { offersThreadTools, type ThreadToolGates } from '../thread-tools-offer';
 import { listThreadsInstructions } from './list-threads.instructions';
 import { readListThreadsArgs } from './list-threads.reader';
@@ -30,6 +31,7 @@ export class ListThreadsTool extends BaseMcpTool {
   constructor(
     private readonly threads: ThreadDeliveryService,
     private readonly gates: ThreadToolGates,
+    private readonly home?: AsksHome,
   ) {
     super();
   }
@@ -38,8 +40,8 @@ export class ListThreadsTool extends BaseMcpTool {
     return offersThreadTools(this.gates, context);
   }
 
-  protected instructions(): string {
-    return listThreadsInstructions();
+  protected instructions({ runId }: McpListContext): string {
+    return listThreadsInstructions(this.home?.isAway(runId) === true);
   }
 
   protected inputSchema(): Record<string, unknown> {

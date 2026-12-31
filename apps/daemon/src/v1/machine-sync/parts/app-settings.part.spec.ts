@@ -133,6 +133,82 @@ it('lets the agents of a Mac share pages by the switch of that Mac', async () =>
   expect(server.sharing.agentsMayShare(its)).toBe(false);
 });
 
+it("has a Mac's chats drafted by that Mac's choice, without its account folder", async () => {
+  const [mac, server] = [await geniro(), await geniro()];
+  limit(mac, null);
+  mac.suggestions.set({
+    enabled: true,
+    writer: 'chosen',
+    chosen: {
+      agent: 'claude',
+      model: 'haiku',
+      effort: null,
+      modelParameters: {},
+      configDir: '/Users/me/.claude-work',
+    },
+  });
+  const its = await chatThere(server, HOME);
+  const own = randomUUID();
+
+  await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
+
+  expect(server.suggestions.configFor(its)).toEqual({
+    enabled: true,
+    writer: 'chosen',
+    chosen: {
+      agent: 'claude',
+      model: 'haiku',
+      effort: null,
+      modelParameters: {},
+      configDir: null,
+    },
+  });
+  expect(server.suggestions.configFor(own)).toEqual(server.suggestions.config);
+  expect(server.suggestions.configFor(own).enabled).toBe(false);
+
+  mac.suggestions.set({ enabled: false, writer: null, chosen: null });
+  await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
+  expect(server.suggestions.configFor(its).enabled).toBe(false);
+});
+
+it("fixes the pull requests of a Mac's chats only while that Mac's switch is on", async () => {
+  const [mac, server] = [await geniro(), await geniro()];
+  limit(mac, null);
+  const its = await chatThere(server, HOME);
+  const own = randomUUID();
+  const followSince = '2026-01-01T00:00:00Z';
+  server.pullRequests.setFixConfig({
+    autoFix: true,
+    offSince: null,
+    followSince,
+  });
+  let switched = 0;
+  server.pullRequests.onHomesSwitched(() => (switched += 1));
+  let news = 0;
+  mac.appSettingsPart.onChanged(() => (news += 1));
+  const onOf = (id: string) =>
+    server.pullRequests.chatFix({
+      id,
+      pullRequestFix: null,
+      pullRequestFixAt: null,
+    });
+
+  mac.pullRequests.setFixConfig({
+    autoFix: false,
+    offSince: '2026-02-01T00:00:00Z',
+    followSince,
+  });
+  expect(news).toBe(1);
+  await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
+
+  expect(onOf(its)).toEqual({ on: false, from: 'app' });
+  expect(onOf(own)).toEqual({ on: true, from: 'app' });
+  expect(switched).toBe(1);
+
+  await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
+  expect(switched).toBe(1);
+});
+
 it('gives nothing before the app has said what is set', async () => {
   const [mac, server] = [await geniro(), await geniro()];
 

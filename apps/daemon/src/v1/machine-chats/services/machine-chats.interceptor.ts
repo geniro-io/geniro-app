@@ -68,9 +68,19 @@ export class MachineChatsInterceptor implements NestInterceptor {
       context.getHandler().name,
     );
     if (machineId !== null) {
-      return route === 'place'
+      if (route !== 'place') {
+        return next.handle();
+      }
+      return request.method === 'GET'
         ? answered(this.forward.readAt(machineId, request.url), next)
-        : next.handle();
+        : this.forward
+            .writeAt(machineId, {
+              method: request.method,
+              path: request.url,
+              body: request.body,
+              guest: cameViaRemote(request.headers),
+            })
+            .then((value) => of(value));
     }
     if (runId === undefined) {
       return next.handle();

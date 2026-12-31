@@ -10,6 +10,7 @@ import {
   MAX_KEPT_SESSION_LIMIT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
+  PullRequestFixConfigSchema,
   REPLY_LANGUAGE_MAX_LENGTH,
   ReplyLanguageSchema,
 } from '../agents/chat.types';
@@ -20,6 +21,7 @@ import {
   COMMIT_TEMPLATE_MAX_LENGTH,
 } from '../agents/utils/commit-identity';
 import { AgentKind } from '../runs/runs.types';
+import { SuggestedRepliesConfigSchema } from '../suggested-replies/suggested-replies.types';
 
 /**
  * The settings an agent reads and changes through a card: the copy the app
@@ -98,6 +100,14 @@ export const HomeAppSettingsSchema = z.object({
     .boolean()
     .default(false)
     .describe('Whether its agents may share the pages they publish'),
+  pullRequestFix: PullRequestFixConfigSchema.nullable()
+    .default(null)
+    .describe('Its general switch of fixing pull requests'),
+  suggestedReplies: SuggestedRepliesConfigSchema.nullable()
+    .default(null)
+    .describe(
+      'Who drafts the next message of its chats, without its account folder',
+    ),
 });
 export type HomeAppSettings = z.infer<typeof HomeAppSettingsSchema>;
 

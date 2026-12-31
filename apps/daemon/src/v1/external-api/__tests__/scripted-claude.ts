@@ -94,6 +94,9 @@ if (argv.includes('--version')) {
     } else if (said.type === 'user') {
       const text = textOf(said.message);
       appendFileSync(${JSON.stringify(log)}, JSON.stringify(text) + '\\n');
+      const systemFile = flag('--append-system-prompt-file');
+      const system = systemFile ? readFileSync(systemFile, 'utf8') : flag('--append-system-prompt');
+      if (system) appendFileSync(${JSON.stringify(log)} + '.system', JSON.stringify([text, system]) + '\\n');
       send({ type: 'system', subtype: 'init', cwd: process.cwd(), model: 'stub', tools: [], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
       send({ type: 'user', parent_tool_use_id: null, message: said.message, isReplay: true });
       work(text.trim());

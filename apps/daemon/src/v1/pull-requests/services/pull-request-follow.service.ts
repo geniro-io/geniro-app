@@ -160,6 +160,13 @@ export class PullRequestFollowService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    this.news.onHomesSwitched(() => {
+      void this.settleAll().catch((error: unknown) => {
+        this.logger.warn(
+          `switches of a Mac not applied: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    });
     this.bus.allPullRequestsCaptured().subscribe(({ runId, pullRequests }) => {
       this.quietly(runId, () => this.captured(runId, pullRequests));
     });
@@ -961,17 +968,25 @@ export class PullRequestFollowService implements OnModuleInit {
   async setConfig(config: PullRequestFixConfig): Promise<void> {
     const before = this.news.fixConfig();
     this.news.setFixConfig(config);
-    const { offSince } = config;
-    await this.settleSwitches(
-      () => true,
-      (follow) =>
-        offSince !== null &&
-        Date.parse(offSince) > Date.parse(follow.personAt ?? follow.openedAt),
-    );
+    await this.settleAll();
     if (before !== null && JSON.stringify(before) !== JSON.stringify(config)) {
       const open = await this.follows.listOpen();
       await this.news.announceAll(open.map((follow) => follow.prKey));
     }
+  }
+
+  /** After a general switch moved, here or on the Mac a chat is from. */
+  private async settleAll(): Promise<void> {
+    await this.settleSwitches(
+      () => true,
+      (follow) => {
+        const offSince = this.news.fixConfigOf(follow.runId)?.offSince ?? null;
+        return (
+          offSince !== null &&
+          Date.parse(offSince) > Date.parse(follow.personAt ?? follow.openedAt)
+        );
+      },
+    );
   }
 
   async setFix(

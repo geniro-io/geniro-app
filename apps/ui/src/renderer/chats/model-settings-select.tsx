@@ -96,6 +96,8 @@ const APPROVAL = 'approval';
 const PROFILE = 'profile';
 const AGENT = 'agent';
 const ACCOUNT_ROW = 'axis:profile:';
+/** Its one row, which picks nothing. */
+const SERVER_ACCOUNT = 'server-account';
 
 /**
  * The profile submenu's two ACTION rows — a path is never one of these, since
@@ -250,6 +252,8 @@ export interface ModelSettingsSelectProps {
   onConfigDirChange?: (configDir: string | null) => void;
   /** Where the agent works; with only this Mac to offer it draws no row. An account of this Mac is not offered elsewhere. */
   runsOn?: RunsOn;
+  /** The server of a chat that already runs on one, whose account is its own. */
+  accountOn?: string | null;
   /** Open the native directory dialog. Absent hides the axis. */
   onBrowseConfigDir?: () => void;
   /** Name a non-default profile on the chip itself, not only in its menu. */
@@ -308,6 +312,14 @@ export interface InheritedModelSettings {
   parameterValues: Record<string, string>;
 }
 
+/** The server the chat runs or will run on; its account is not one of this Mac's. */
+function serverOf(p: ModelSettingsSelectProps): string | null {
+  return (
+    p.accountOn ??
+    ((p.runsOn?.location ?? null) === null ? null : (p.runsOn?.name ?? null))
+  );
+}
+
 /** The profile axis stands for a CLI that takes one, on a surface that writes it. */
 function offersProfile(p: ModelSettingsSelectProps): boolean {
   return (
@@ -315,6 +327,29 @@ function offersProfile(p: ModelSettingsSelectProps): boolean {
     p.onConfigDirChange !== undefined &&
     p.onBrowseConfigDir !== undefined
   );
+}
+
+/** What stands for the Account row on a server: the server's own account, and where it is signed in. */
+function serverAccountRow(server: string): MenuItem {
+  return {
+    value: ACCOUNT_ROW,
+    icon: <IdCard />,
+    label: 'Account',
+    hint: server,
+    submenu: [
+      {
+        items: [
+          {
+            value: SERVER_ACCOUNT,
+            label: `The account on ${server}`,
+            subLabel: 'Sign-ins of a server are in Settings, Machines.',
+            icon: <IdCard />,
+            checked: true,
+          },
+        ],
+      },
+    ],
+  };
 }
 
 /**
@@ -349,6 +384,7 @@ export function modelSettingsRows(
     namedModelOnly = false,
     modelName = null,
   } = p;
+  const server = serverOf(p);
   const efforts = p.efforts.map((entry) => ({
     ...entry,
     label: effortWords(entry.label),
@@ -724,7 +760,11 @@ export function modelSettingsRows(
     ),
     settingsLoading ? PENDING_AXES : null,
     approvalRow,
-    (p.runsOn?.location ?? null) === null ? profileRow : null,
+    server === null
+      ? profileRow
+      : p.configDirUnavailableReason === null
+        ? serverAccountRow(server)
+        : null,
     runsOnRow(p.runsOn),
     axis(
       <Maximize2 />,
@@ -1048,6 +1088,7 @@ export function ModelSettingsSelect(
       onConfigDirChange !== undefined,
       onBrowseConfigDir !== undefined,
       runsOn,
+      props.accountOn,
       models,
       model,
       efforts,
@@ -1126,8 +1167,9 @@ export function ModelSettingsSelect(
         : namedModelOnly
           ? 'Pick a model…'
           : 'Default model';
+  const server = serverOf(props);
   const namedProfile =
-    showProfile && offersProfile(props)
+    showProfile && offersProfile(props) && server === null
       ? {
           name:
             configDir === null
@@ -1140,9 +1182,11 @@ export function ModelSettingsSelect(
   const label = part === 'account' ? 'Account' : 'Model';
   const wholeText =
     part === 'account'
-      ? configDir === null
-        ? 'Default'
-        : configDirName(configDir, configProfiles)
+      ? server !== null
+        ? server
+        : configDir === null
+          ? 'Default'
+          : configDirName(configDir, configProfiles)
       : [
           agentShortName(identities, agentKind),
           modelText,

@@ -59,7 +59,16 @@ const ROW_BUTTON_VIEW = [
 ];
 const TEN_MINUTES_MS = 600_000;
 
-type RunRow = { id: string; cwd: string | null };
+type RunRow = { id: string; cwd: string | null; remoteState?: string };
+
+/** A copied chat of a server, started in `from` on this Mac, or in the server's own window. */
+const serverChat = (from: string | null): string =>
+  JSON.stringify({
+    machine: { id: 'm1', name: 'dev-server', geniroId: 'g1' },
+    wire: {},
+    heardAt: '2026-01-01T00:00:00.000Z',
+    source: from === null ? null : { folder: from, checkout: null, place: {} },
+  });
 
 function result(
   change: Partial<ManagedCommandResult> = {},
@@ -481,6 +490,63 @@ describe('PluginRunnerService', () => {
       runs.set('no-folder', { id: 'no-folder', cwd: null });
 
       expect(await runner.blocksForRun('no-folder')).toEqual([]);
+    });
+  });
+
+  describe('a chat of a server', () => {
+    it('runs an approved plugin in the folder of this Mac the chat was started in', async () => {
+      await approvedPlugin('deploys');
+      runs.set('there', {
+        id: 'there',
+        cwd: null,
+        remoteState: serverChat(work),
+      });
+
+      expect(await runner.blocksForRun('there')).toMatchObject([
+        { slug: 'deploys', folder: work },
+      ]);
+      await runner.run('deploys', { runId: 'there' });
+
+      expect(calls.map((call) => call.cwd)).toEqual([work]);
+      expect(await runner.noFolderFor('there')).toBeUndefined();
+    });
+
+    it('says the folder is gone instead of showing its plugins, and runs nothing', async () => {
+      await approvedPlugin('deploys', { folders: [] });
+      const gone = join(root, 'gone');
+      runs.set('there', {
+        id: 'there',
+        cwd: null,
+        remoteState: serverChat(gone),
+      });
+
+      expect(await runner.blocksForRun('there')).toEqual([]);
+      expect(await runner.noFolderFor('there')).toEqual({ folder: gone });
+      await expect(
+        runner.run('deploys', { runId: 'there' }),
+      ).rejects.toMatchObject({ errorCode: 'PLUGIN_FOLDER_INVALID' });
+      expect(calls).toEqual([]);
+    });
+
+    it('says a chat begun on the server has no folder, only where a plugin would stand by', async () => {
+      runs.set('there', {
+        id: 'there',
+        cwd: null,
+        remoteState: serverChat(null),
+      });
+      await approvedPlugin('deploys');
+      expect(await runner.noFolderFor('there')).toBeUndefined();
+
+      await approvedPlugin('anywhere', { folders: [] });
+      expect(await runner.noFolderFor('there')).toEqual({ folder: null });
+    });
+
+    it('leaves a chat of this Mac as it was', async () => {
+      await approvedPlugin('deploys', { folders: [] });
+      runs.set('no-folder', { id: 'no-folder', cwd: null });
+
+      expect(await runner.noFolderFor('no-folder')).toBeUndefined();
+      expect(await runner.noFolderFor('run-1')).toBeUndefined();
     });
   });
 

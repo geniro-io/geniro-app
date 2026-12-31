@@ -955,6 +955,8 @@ interface RunContext {
   replyLanguage: string | null;
   /** The run's snapshotted project instructions; every member composes them. */
   projectInstructions: string | null;
+  /** The run was started on a Mac and works on this server (`Run.home`). */
+  awayFromMac?: boolean;
   /** The run's snapshotted memory index; every member composes it. */
   memoryIndex: string | null;
   /** The run's snapshotted knowledge index; every member composes it. */
@@ -3257,6 +3259,7 @@ export class TeamExecutorService
         customInstructions: run.customInstructions,
         replyLanguage: run.replyLanguage,
         projectInstructions: run.projectInstructions,
+        ...(run.home ? { awayFromMac: true } : {}),
         memoryIndex: run.memoryIndex,
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
@@ -4954,6 +4957,7 @@ export class TeamExecutorService
         customInstructions: run.customInstructions,
         replyLanguage: run.replyLanguage,
         projectInstructions: run.projectInstructions,
+        ...(run.home ? { awayFromMac: true } : {}),
         memoryIndex: run.memoryIndex,
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
@@ -10057,6 +10061,7 @@ export class TeamExecutorService
               },
         geniroTools,
         codeModeBridges: this.geniroToolsMode?.bridgesOf(runId),
+        ...(run.awayFromMac === true ? { awayFromMac: true } : {}),
         // This member's own CLI's slice, the user's current switches first (the
         // run's copy until Electron has pushed any); an option it does not carry
         // reads as that option's declared default, never as off.

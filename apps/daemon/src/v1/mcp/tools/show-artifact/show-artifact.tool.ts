@@ -13,6 +13,7 @@ import type {
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
+import type { AsksHome } from '../home-gate';
 import { showArtifactInstructions } from './show-artifact.instructions';
 import {
   artifactPreviewResultText,
@@ -32,6 +33,7 @@ export class ShowArtifactTool extends BaseMcpTool {
     private readonly shares: ShareService,
     private readonly previews: ArtifactPreviewService,
     private readonly attachments: AttachmentStoreService,
+    private readonly home?: AsksHome,
   ) {
     super();
   }
@@ -44,6 +46,7 @@ export class ShowArtifactTool extends BaseMcpTool {
     return showArtifactInstructions(
       this.artifacts.inTeamRun(runId),
       this.shares.agentsMayShare(runId),
+      this.home?.isAway(runId) === true,
     );
   }
 

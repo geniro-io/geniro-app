@@ -2,8 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { BaseException, ConflictException } from '@packages/common';
 
 import type { SavedAgentWire } from '../../agent-library/agent-library.types';
-import type { ThreadMessageAnswer } from '../../agents/chat.types';
-import type { BrowserOutcome } from '../../browser/browser.types';
+import type {
+  HostToolFailure,
+  ThreadMessageAnswer,
+} from '../../agents/chat.types';
+import type { BrowserOutcome, PreviewShot } from '../../browser/browser.types';
 import type { McpToolResult } from '../../mcp/mcp.types';
 import type { AgentShareOutcome } from '../../shares/shares.types';
 import type { AccountSwitches } from '../../teams/utils/agent-pool';
@@ -43,7 +46,12 @@ export interface HomeAnswers {
   share: AgentShareOutcome;
   cardPrepare: unknown;
   cardWrite: unknown;
+  previewPage: PreviewDrawing;
 }
+/** A page drawn in each theme, or why it was not. */
+export type PreviewDrawing =
+  | { status: 'drawn'; shots: PreviewShot[] }
+  | { status: 'unavailable'; reason: string; failure?: HostToolFailure };
 type Kind = keyof HomeAnswers;
 type Doer<Of extends Kind> = (
   runId: string,

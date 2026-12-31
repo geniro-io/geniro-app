@@ -933,9 +933,11 @@ describe('Dialog — a platform Back over typed words', () => {
     {
       kept = false,
       draft,
+      holdsText,
     }: {
       kept?: boolean;
       draft?: React.ComponentProps<typeof Dialog>['draft'];
+      holdsText?: () => boolean;
     } = {},
   ): Promise<void> {
     await act(async () => {
@@ -945,6 +947,7 @@ describe('Dialog — a platform Back over typed words', () => {
           fullScreen
           onClose={onClose}
           draft={draft}
+          holdsText={holdsText}
           title="New task">
           <div {...(kept ? holdsWords(true, { kept }) : {})}>
             <input aria-label="Title" />
@@ -998,6 +1001,30 @@ describe('Dialog — a platform Back over typed words', () => {
       type(each.text);
     }
 
+    await back();
+
+    expect(asked()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a Back over the question its ✕ raised as Keep editing, and asks nothing once the words are erased', async () => {
+    const onClose = vi.fn();
+    await renderForm(onClose, { holdsText: () => titleField().value !== '' });
+    type('half a thought');
+    expect(overlaysTypedWords()).toBe('lost');
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!
+        .click();
+    });
+    expect(asked()).toBe(true);
+    await back();
+    expect(asked()).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+
+    type('');
+    expect(overlaysTypedWords()).toBeNull();
     await back();
 
     expect(asked()).toBe(false);

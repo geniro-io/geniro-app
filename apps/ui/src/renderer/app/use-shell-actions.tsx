@@ -27,6 +27,7 @@ import {
   useBackgroundJobHistory,
   useBackgroundJobs,
 } from '../use-background-jobs';
+import { useCliLogin } from '../use-cli-login';
 import { useLeaveWindows } from '../use-leave-windows';
 import type { AppPagesPart } from './use-app-pages';
 import type { ShellDataPart } from './use-shell-data';
@@ -35,6 +36,9 @@ import type { WindowStatePart } from './use-window-state';
 
 const isChatSearchChord = (event: KeyboardEvent): boolean =>
   matchesShortcut(event, 'chat-search');
+
+/** The daemon itself starts what waited for a sign-in. */
+const noFollowUp = (): void => undefined;
 
 /** Jumps between pages, menu commands and shortcuts. */
 export function useShellActions({
@@ -170,6 +174,7 @@ export function useShellActions({
     watching: () => view === 'chats' && managerOpen && isWindowWatched(),
   });
   const backgroundJobs = useBackgroundJobs(apis, client);
+  const backgroundLogin = useCliLogin(apis, noFollowUp, client);
   const backgroundHistory = useBackgroundJobHistory(
     apis,
     client,
@@ -311,6 +316,7 @@ export function useShellActions({
     openThreadFromTitleBar,
     backgroundJobs,
     backgroundHistory,
+    backgroundLogin,
     openLessonsReview,
     toggleFolderTerminal,
     openKnowledge,

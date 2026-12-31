@@ -182,6 +182,7 @@ export function ShellPages({
     openThreadFromTitleBar,
     openMemoryConflicts,
     mcpOverview,
+    backgroundJobs,
   } = shellActions;
   const { sectionNav, memoryWaiting, suggestedReplies } = shellStatus;
   return (
@@ -527,6 +528,7 @@ export function ShellPages({
                 onMemoryConflictsOpened={() => setMemoryConflictsRequest(false)}
                 memoryWaiting={memoryWaiting}
                 suggestedReplies={suggestedReplies}
+                backgroundJobs={backgroundJobs.data}
                 onOpenThread={openThreadFromPage}
                 section={settingsSection}
                 opensAt={settingOpensAt}

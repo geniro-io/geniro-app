@@ -26,7 +26,7 @@ import { PartialStreamService } from '../../agents/services/partial-stream.servi
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import type { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
-import { BackgroundJobsRegistry } from '../../background-jobs/services/background-jobs.registry';
+import { backgroundServices } from '../../background-jobs/__tests__/background-services';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { CommandCenterEventBus } from '../../command-center/services/command-center-events.bus';
 import { DebugLogService } from '../../diagnostics/services/debug-log.service';
@@ -378,11 +378,13 @@ describe('NotificationsGateway', () => {
 
   it('broadcasts a background jobs change to every client, naming the kind only, and stops on destroy', () => {
     const lessons = new LessonsEventBus();
-    const registry = new BackgroundJobsRegistry();
+    const { registry } = backgroundServices();
     registry.register({
       kind: 'lessons',
       active: () => Promise.resolve([]),
       finished: () => Promise.resolve([]),
+      failedSince: () => Promise.resolve([]),
+      run: () => Promise.resolve(false),
       changes: () => lessons.allChanges(),
     });
     const gw = new NotificationsGateway(

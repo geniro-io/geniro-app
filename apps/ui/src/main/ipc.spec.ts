@@ -92,6 +92,7 @@ const mocks = vi.hoisted(() => {
     lastAnalysisConfig: null,
     lastChangeChatApproval: null,
     lastMemoryTriage: null,
+    lastBackgroundChoice: null,
     lastManagerConfig: null,
     lastModelParameters: {},
     cliPaths: {},

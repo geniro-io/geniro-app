@@ -6,11 +6,11 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { PLAIN_ASK_TIMEOUT_MS } from '../../agents/adapters/adapter.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
-import { ChatMetricsService } from '../../agents/services/chat-metrics.service';
 import { EffortsService } from '../../agents/services/efforts.service';
 import { ThreadExcerptService } from '../../agents/services/thread-excerpt.service';
 import { publishAskSpend } from '../../agents/utils/ask-spend';
 import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
+import { BackgroundAccountsService } from '../../background-jobs/services/background-accounts.service';
 import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import { localDateKey } from '../../stats/utils/usage-fold';
 import {
@@ -49,8 +49,6 @@ const EFFORT_ASK_TIMEOUT_MS = 60_000;
 const ANSWER_WITHIN_MS = 70_000;
 const ASKS_AT_ONCE = 2;
 export const ASKS_PER_DAY = 300;
-/** From this much of the account's allowance on, what is left is for the user's own work. */
-const NEAR_LIMIT_PERCENT = 90;
 /** After this many shown in a row with none used, only every {@link RESTING_EVERY}th answer is asked about. */
 export const UNUSED_BEFORE_REST = 20;
 export const RESTING_EVERY = 4;
@@ -95,7 +93,7 @@ export class SuggestedRepliesService implements OnModuleInit {
     private readonly writers: SuggestedReplyWriterService,
     private readonly excerpts: ThreadExcerptService,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly metrics: ChatMetricsService,
+    private readonly accounts: BackgroundAccountsService,
     private readonly days: SuggestedReplyDayDao,
     private readonly usage: UsageEventDao,
     private readonly bus: AgentEventBus,
@@ -198,6 +196,7 @@ export class SuggestedRepliesService implements OnModuleInit {
     );
     return {
       days: SUGGESTED_REPLY_FIGURES_DAYS,
+      written: sums.calls - sums.failed,
       shown: sums.shown,
       used: sums.used,
       sentAsIs: sums.sent_as_is,
@@ -256,12 +255,9 @@ export class SuggestedRepliesService implements OnModuleInit {
     if (typeof writer === 'string') {
       return passing(writer);
     }
-    const used = this.metrics.knownPlanUse(
-      writer.agent,
-      writer.configDir,
-      writer.model,
-    );
-    if (used !== null && used >= NEAR_LIMIT_PERCENT) {
+    const account = { agentKind: writer.agent, configDir: writer.configDir };
+    if (this.accounts.holdOf(account, writer.model) !== null) {
+      this.writers.review();
       return passing('near_limit');
     }
     if (this.writers.isPaused(writer)) {
@@ -312,7 +308,7 @@ export class SuggestedRepliesService implements OnModuleInit {
       )
         ? writer.effort
         : null;
-    const { text, usage, failure } = await this.adapters
+    const { text, usage, failure, said } = await this.adapters
       .for(writer.agent)
       .askPlain(
         {
@@ -337,6 +333,12 @@ export class SuggestedRepliesService implements OnModuleInit {
       },
       usage,
     );
+    const account = { agentKind: writer.agent, configDir: writer.configDir };
+    if (failure === null) {
+      this.accounts.worked(account);
+    } else if (failure === 'limited') {
+      this.accounts.readRefusal(account, writer.model, said ?? '');
+    }
     this.writers.noteAnswer(
       writer,
       failure === null

@@ -6,7 +6,7 @@ import { sql } from 'kysely';
 import { readOffThread } from '../../../db/off-thread-read';
 import { MACHINE_LOCATION_PREFIX } from '../../machines/machines.types';
 import { Run } from '../../runs/entity/run.entity';
-import type { TaskRunPlace } from '../../runs/runs.types';
+import type { AgentKind, TaskRunPlace } from '../../runs/runs.types';
 import { baseTeamSnapshotOf } from '../../teams/utils/team-snapshot';
 import type {
   ActivityWindow,
@@ -1196,6 +1196,32 @@ export class RunDao extends BaseDao<Run> {
       );
       for (const run of rows) {
         out.set(run.id, run.title);
+      }
+    }
+    return out;
+  }
+
+  /** The CLI and account each of these runs names; a run with no agent is left out. */
+  async accountsOf(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, { agentKind: AgentKind; configDir: string | null }>> {
+    const out = new Map<
+      string,
+      { agentKind: AgentKind; configDir: string | null }
+    >();
+    for (const batch of idBatches([...new Set(runIds)])) {
+      const rows = await this.getRepo(txEm).find(
+        { id: { $in: batch } },
+        {
+          fields: ['id', 'agentKind', 'configDir'],
+          disableIdentityMap: true,
+        },
+      );
+      for (const { id, agentKind, configDir } of rows) {
+        if (agentKind !== null) {
+          out.set(id, { agentKind, configDir });
+        }
       }
     }
     return out;

@@ -20,13 +20,13 @@ import { configDirName } from '../chats/settings-attention';
 import { useAgentModelParameters } from '../chats/use-agent-model-parameters';
 import { useAgentModels } from '../chats/use-agent-models';
 import { useModelNameLookup } from '../chats/use-model-display-name';
+import { accountName } from '../components/background-choice';
+import { pausedWords, resetMoment } from '../components/background-hold-words';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorBanner } from '../components/error-banner';
 import { SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
-import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
-import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import {
   type CliLoginController,
@@ -37,9 +37,9 @@ import {
 import { GENERAL_SETTINGS } from './catalog/general';
 import {
   blankTriageChoice,
-  MemoryTriageSettings,
   oneOffParametersOf,
 } from './memory-triage-settings';
+import { ModelChoiceRows, ModelModeSelect } from './model-choice-rows';
 import type { CatalogEntry } from './settings-catalog';
 import {
   suggestedRepliesProblem,
@@ -231,6 +231,21 @@ export function SuggestedRepliesRows({
           able.map(({ agent }) => agent),
         )
       : null;
+  const now = Date.now();
+  const paused =
+    enabled && problem === null && status?.hold
+      ? pausedWords(
+          status.hold,
+          accountName(status.hold.account, profiles.configProfiles),
+          now,
+        )
+      : null;
+  const replaced =
+    writer === 'chosen' && status?.standIn
+      ? `On ${accountName(status.standIn.choice, profiles.configProfiles)}${status.standIn.until === null ? ' for now' : ` until ${resetMoment(status.standIn.until, now)}`}.`
+      : null;
+  // The account the replies run on now is the one to sign in to.
+  const runsOn = status?.standIn ? status.standIn.choice : chosen;
   const signsIn =
     problem !== null &&
     status?.state === 'signed_out' &&
@@ -243,7 +258,7 @@ export function SuggestedRepliesRows({
   }): boolean =>
     target.kind === chosen?.agent &&
     target.server === null &&
-    target.configDir === chosen.configDir;
+    target.configDir === runsOn?.configDir;
   const session = loginBesideAccount(login.login);
   // The running sign-in and its Cancel hang off these choices.
   const signingIn =
@@ -267,84 +282,84 @@ export function SuggestedRepliesRows({
           onCheckedChange={(next) => onSave({ enabled: next })}
         />
       </Row>
-      <Row
-        entry={GENERAL_SETTINGS.suggestedRepliesWriter}
-        layout={remote ? 'fit' : 'choice'}
-        attention={problem?.needsUser === true}
-        line={
-          problem?.text ??
-          writerNote(writer, capabilities?.agents ?? [], lightNameOf)
+      <ModelChoiceRows
+        namedModelOnly
+        // An ask reads a bounded excerpt, so no window changes it.
+        offersContextWindow={false}
+        modelName={chosenName}
+        parameterIds={
+          picked === null
+            ? undefined
+            : oneOffParametersOf(capabilities, picked.agent)
         }
-        valueOnPhone={remote ? phoneWriter() : undefined}>
-        <div className="flex min-w-0 flex-col items-end gap-2 max-sm:w-full max-sm:items-start">
-          <Select
-            aria-label="Written by"
-            className="w-[272px] max-w-full max-sm:w-full sm:ml-auto"
-            placeholder="Choose a model…"
-            groups={[{ items: WRITER_CHOICES }]}
-            value={writer}
-            disabled={held || !enabled}
-            onValueChange={(next) => pickWriter(next as SuggestedReplyWriter)}
-          />
-          {writer !== 'chosen' || picked === null ? null : (
-            <div
-              inert={held || !enabled}
-              className={cn('max-w-full', (held || !enabled) && 'opacity-45')}>
-              <MemoryTriageSettings
-                namedModelOnly
-                // An ask reads a bounded excerpt, so no window changes it.
-                offersContextWindow={false}
-                modelName={chosenName}
-                agents={offered}
-                value={{
-                  ...blankTriageChoice(picked.agent),
-                  model: picked.model,
-                  effort: picked.effort,
-                  modelParameters: picked.modelParameters,
-                  configDir: picked.configDir,
-                }}
-                onChange={({
-                  agent,
-                  model,
-                  effort,
-                  modelParameters,
-                  configDir,
-                }) =>
-                  onSave({
-                    chosen: {
-                      agent,
-                      model,
-                      modelName:
-                        listedName(model) ??
-                        (model === picked.model ? picked.modelName : null),
-                      effort,
-                      modelParameters,
-                      configDir,
-                    },
-                  })
-                }
-                agentLabel="Agent that writes suggested replies"
-                agentsApi={agentsApi}
-                capabilities={capabilities}
-                capabilitiesLoading={capabilitiesLoading}
-                recentConfigDirs={profiles.recentConfigDirs}
-                configProfiles={profiles.configProfiles}
-              />
-            </div>
-          )}
-          {signsIn && chosen !== null ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              busy={login.starting !== null && mine(login.starting)}
-              disabled={loginUnderWay(login)}
-              onClick={() => void login.start(chosen.agent, chosen.configDir)}>
-              Sign in
-            </Button>
-          ) : null}
-        </div>
-      </Row>
+        agents={offered}
+        disabled={held || !enabled}
+        value={
+          writer !== 'chosen' || picked === null || remote
+            ? null
+            : {
+                ...blankTriageChoice(picked.agent),
+                model: picked.model,
+                effort: picked.effort,
+                modelParameters: picked.modelParameters,
+                configDir: picked.configDir,
+              }
+        }
+        onChange={({ agent, model, effort, modelParameters, configDir }) =>
+          onSave({
+            chosen: {
+              agent,
+              model,
+              modelName:
+                listedName(model) ??
+                (model === picked?.model ? picked.modelName : null),
+              effort,
+              modelParameters,
+              configDir,
+            },
+          })
+        }
+        agentsApi={agentsApi}
+        capabilities={capabilities}
+        capabilitiesLoading={capabilitiesLoading}
+        recentConfigDirs={profiles.recentConfigDirs}
+        configProfiles={profiles.configProfiles}>
+        <Row
+          entry={GENERAL_SETTINGS.suggestedRepliesWriter}
+          layout={remote ? 'fit' : 'choice'}
+          attention={problem?.needsUser === true || paused !== null}
+          line={
+            problem?.text ??
+            paused ??
+            replaced ??
+            writerNote(writer, capabilities?.agents ?? [], lightNameOf)
+          }
+          valueOnPhone={remote ? phoneWriter() : undefined}>
+          <div className="flex min-w-0 flex-col items-end gap-2 max-sm:w-full max-sm:items-start">
+            <ModelModeSelect
+              label="Written by"
+              placeholder="Choose a model…"
+              options={WRITER_CHOICES}
+              value={writer}
+              disabled={held || !enabled}
+              onValueChange={(next) => pickWriter(next as SuggestedReplyWriter)}
+            />
+            {signsIn && chosen !== null && runsOn !== null ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                busy={login.starting !== null && mine(login.starting)}
+                disabled={loginUnderWay(login)}
+                onClick={() =>
+                  void login.start(chosen.agent, runsOn.configDir)
+                }>
+                Sign in
+              </Button>
+            ) : null}
+          </div>
+        </Row>
+      </ModelChoiceRows>
       {signsIn &&
       (session !== null
         ? mine(session)

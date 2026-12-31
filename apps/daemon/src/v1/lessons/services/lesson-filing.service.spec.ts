@@ -240,7 +240,7 @@ function build(
     write: vi.fn(() => Promise.resolve()),
   };
   const config = {
-    checkChoice: vi.fn(() => options.checker ?? null),
+    checkPlace: vi.fn(() => options.checker ?? null),
   };
   const events = {
     publishChanged: vi.fn(),

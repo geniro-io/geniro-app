@@ -56,7 +56,7 @@ export class LessonSegment extends TimestampsEntity {
 
   /**
    * Until when a running reflection or check holds the stretch; the runner
-   * takes it back after. On a queued one, when the runner may try it again.
+   * takes it back after. On one that waits, when the runner may try it again.
    */
   @Property({ type: DateTimeType, nullable: true })
   leaseUntil: Date | null = null;
@@ -79,4 +79,12 @@ export class LessonSegment extends TimestampsEntity {
 
   @Property({ type: 'integer' })
   attempts: number = 0;
+
+  /** `SegmentWait` as JSON: the account a queued stretch, or a check not started, waits for. */
+  @Property({ type: 'text', nullable: true })
+  waitsFor: string | null = null;
+
+  /** `SegmentRunsOn` as JSON: what the user picked for this stretch alone. */
+  @Property({ type: 'text', nullable: true })
+  runsOn: string | null = null;
 }

@@ -18,6 +18,7 @@ import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { FormErrorSlot } from '../components/form-error-slot';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
@@ -521,6 +522,9 @@ export function NewTaskDialog({
       open={open}
       onClose={onClose}
       closeHeld={creating}
+      holdsText={() =>
+        isTypedText(title.get()) || isTypedText(description.get())
+      }
       fullScreen={phone}
       title={
         phone ? (

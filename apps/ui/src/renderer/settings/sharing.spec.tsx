@@ -10,6 +10,12 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
+import {
+  DIALOG_EXITS,
+  lastInputWasPointer,
+  leaveAsked,
+  pressButton,
+} from '../__tests__/dialog-exits';
 import type {
   RevokeAllSharesDto,
   Share,
@@ -846,3 +852,45 @@ describe('Sharing — explanations and long lists', () => {
     expect(document.querySelector('[data-slot="sharing-form"]')).toBeNull();
   });
 });
+
+describe.each(DIALOG_EXITS)(
+  'Add a place — leaving through $exit',
+  ({ leave }) => {
+    const open = async (): Promise<void> => {
+      install({
+        destinations: [],
+        defaultDestinationId: null,
+        agentsMayShare: false,
+        autoRevokeAfterDays: null,
+      });
+      await render(fakeApi());
+      lastInputWasPointer();
+      await press(button('Add a place'));
+    };
+
+    it('asks before it drops a typed field, keeps it and closes on Leave', async () => {
+      await open();
+      act(() => labelled('Bucket')!.focus());
+      await type('Bucket', 'company-share');
+
+      leave();
+      expect(leaveAsked()).toBe(true);
+      pressButton('Keep editing');
+      expect(labelled('Bucket')!.value).toBe('company-share');
+
+      leave();
+      pressButton('Leave');
+      expect(document.querySelector('[data-slot="sharing-form"]')).toBeNull();
+      expect(writes).toEqual([]);
+    });
+
+    it('closes at once with nothing typed', async () => {
+      await open();
+
+      leave();
+
+      expect(leaveAsked()).toBe(false);
+      expect(document.querySelector('[data-slot="sharing-form"]')).toBeNull();
+    });
+  },
+);

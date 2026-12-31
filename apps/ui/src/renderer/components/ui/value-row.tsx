@@ -165,6 +165,7 @@ export function ValueRow({
   value,
   ink,
   text,
+  under,
   opens = 'page',
   className,
   ...props
@@ -182,6 +183,7 @@ export function ValueRow({
         value={value}
         ink={ink}
         text={text}
+        under={under}
         opens={opens}
       />
     </button>

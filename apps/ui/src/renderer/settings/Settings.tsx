@@ -43,6 +43,7 @@ import type { ThemePreference } from '../../shared/themes';
 import { agentDisplayName } from '../agent-identity';
 import type {
   AgentKind,
+  BackgroundJobListDto,
   KeptSessionConfigStateDto,
   McpDiscoveredServer,
   RunDto,
@@ -167,6 +168,7 @@ import {
   UPDATE_CHANNEL_PICTURES,
 } from './setting-pictures';
 import {
+  heldChatsWords,
   settingsWaitingCounts,
   settingsWaitingTitles,
 } from './settings-attention';
@@ -459,6 +461,7 @@ export function Settings({
   onMemoryConflictsOpened,
   memoryWaiting = null,
   suggestedReplies = null,
+  backgroundJobs = null,
   onOpenThread,
   onOpenKnowledge,
   onRunOnboarding,
@@ -494,6 +497,8 @@ export function Settings({
   memoryWaiting?: number | null;
   /** Whether replies can be suggested, as the shell reads it for its count; null until read. */
   suggestedReplies?: SuggestedRepliesStatusDto | null;
+  /** The background work the shell reads for the title bar. */
+  backgroundJobs?: BackgroundJobListDto | null;
   /**
    * The pane to show. Owned by the app shell rather than by this screen so
    * another screen can open Settings AT a section — which is how the composer's
@@ -557,17 +562,22 @@ export function Settings({
   const waiting = settingsWaitingCounts(waitingInput);
   const waitingTitles = settingsWaitingTitles(waitingInput);
   const navCounts: Partial<Record<SettingsSection, number>> = {
-    general: waiting.general,
     agents: waiting.agents,
     memory: waiting.memory,
   };
   const navCountTitles: Partial<Record<SettingsSection, string>> = {
-    general: waitingTitles.general,
     agents: waitingTitles.agents,
     memory: waitingTitles.memory,
   };
-  const navNotes: Partial<Record<SettingsSection, string>> =
-    waiting.general > 0 ? { general: 'Needs a model' } : {};
+  const heldChats = heldChatsWords(backgroundJobs);
+  const navNotes: Partial<Record<SettingsSection, string>> = {
+    ...(waiting.general > 0
+      ? { general: 'Needs a model' }
+      : suggestedReplies?.hold
+        ? { general: 'Suggested replies are paused' }
+        : {}),
+    ...(heldChats === null ? {} : { memory: heldChats }),
+  };
   const readyAgents =
     detections === null
       ? null
@@ -2503,6 +2513,14 @@ export function Settings({
                       knowledgeApi={apis?.knowledge ?? null}
                       lessonsClient={client}
                       cliDetections={clis}
+                      background={{
+                        list: backgroundJobs,
+                        jobsApi: apis?.backgroundJobs ?? null,
+                        agentsApi: apis?.agents ?? null,
+                        capabilities,
+                        capabilitiesLoading,
+                        login,
+                      }}
                     />
                   ) : section === 'knowledge' ? (
                     <SettingsGroups>

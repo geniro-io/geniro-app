@@ -11,9 +11,12 @@ import type { RunStatusEvent } from '../../agents/chat.types';
 import type { GoalDao } from '../../agents/dao/goal.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
-import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
+import {
+  backgroundServices,
+  noPins,
+} from '../../background-jobs/__tests__/background-services';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { RunPlace } from '../../projects/projects.types';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -198,7 +201,8 @@ function build(
   const projectScope = {
     projectOfRun: vi.fn(() => Promise.resolve(options.project ?? null)),
   };
-  const config = new LessonsConfigService();
+  const { accounts, standIns } = backgroundServices();
+  const config = new LessonsConfigService(standIns, noPins);
   config.set({ ...DEFAULT_LESSONS_CONFIG, ...options.config });
   const events = new LessonsEventBus();
   const memory = {
@@ -226,22 +230,8 @@ function build(
     proposals as unknown as LessonProposalDao,
     config,
     events,
-    {
-      all: () =>
-        new Map([
-          [
-            'claude',
-            {
-              failureFrom: (message: string) => ({
-                class: message.includes('weekly limit')
-                  ? 'rate_limited'
-                  : 'crashed',
-                resetsAt: null,
-              }),
-            },
-          ],
-        ]),
-    } as unknown as AgentAdapterRegistry,
+    accounts,
+    noPins,
   );
   return {
     service,
@@ -1059,50 +1049,6 @@ describe('LessonReflectionService: a reflection that ends without filing', () =>
     );
     fixture.service.onModuleDestroy();
   });
-
-  it.each([
-    { attempts: 1, status: 'queued', hours: 1 },
-    { attempts: 2, status: 'queued', hours: 5 },
-    { attempts: 3, status: 'failed', hours: null },
-  ])(
-    'holds a stretch that met the usage limit on attempt $attempts for $hours h instead of trying again at once',
-    async ({ attempts, status, hours }) => {
-      const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
-      try {
-        const fixture = build({
-          reflectionSegment: reflecting(attempts),
-          runItems: [
-            {
-              seq: 1,
-              kind: 'error',
-              role: null,
-              payload: JSON.stringify({
-                message: "You've hit your weekly limit",
-              }),
-            },
-          ],
-        });
-        fixture.service.onModuleInit();
-
-        fixture.statuses.next({ runId: 'refl-9', status: 'failed' });
-
-        await vi.waitFor(() =>
-          expect(fixture.segments.updateById).toHaveBeenCalledWith(
-            'seg-9',
-            expect.objectContaining({
-              status,
-              leaseUntil:
-                hours === null ? null : new Date(1_000 + hours * 3_600_000),
-            }),
-            fixture.em,
-          ),
-        );
-        fixture.service.onModuleDestroy();
-      } finally {
-        clock.mockRestore();
-      }
-    },
-  );
 
   it('leaves the stretch failed once its attempts are spent', async () => {
     const fixture = build({

@@ -19,6 +19,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { useOwnLiveValue } from '../components/live-value';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
@@ -391,6 +392,7 @@ export function AnalyzeThreadDialog({
       // Held while the analysis is being started: closing then would hide
       // whether it started at all.
       closeHeld={starting}
+      holdsText={() => isTypedText(focus.get())}
       initialFocus={cancelRef}
       title={team === null ? 'Analyze chat' : 'Analyze team'}
       className="max-w-[480px]">

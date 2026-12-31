@@ -13,8 +13,11 @@ import { cn } from './ui/utils';
 
 /** The header's Display button and the panel it opens: how a list is grouped and ordered. */
 export function DisplayPanelButton({
+  showing,
   children,
 }: {
+  /** On a phone: how the list is drawn now, said by the button in place of its sliders. */
+  showing?: { icon: React.ReactNode; label: string };
   children: (close: () => void) => React.ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -30,23 +33,38 @@ export function DisplayPanelButton({
         data-slot="display-button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label="Display"
+        aria-label={
+          showing === undefined ? 'Display' : `Display: ${showing.label}`
+        }
         className={cn(
           'text-foreground max-sm:text-[15px]',
+          showing !== undefined && 'shrink-0',
           open && 'bg-accent',
         )}
         onClick={() => setOpen((current) => !current)}>
-        <SlidersHorizontal
-          className="size-[14px] max-sm:size-[17px]"
-          aria-hidden
-        />
-        <span className="@max-[700px]/page-header:hidden max-sm:hidden">
-          Display
-        </span>
-        <ChevronDown
-          className="size-[12px] text-hint @max-[700px]/page-header:hidden max-sm:hidden"
-          aria-hidden
-        />
+        {showing === undefined ? (
+          <>
+            <SlidersHorizontal
+              className="size-[14px] max-sm:size-[17px]"
+              aria-hidden
+            />
+            <span className="@max-[700px]/page-header:hidden max-sm:hidden">
+              Display
+            </span>
+            <ChevronDown
+              className="size-[12px] text-hint @max-[700px]/page-header:hidden max-sm:hidden"
+              aria-hidden
+            />
+          </>
+        ) : (
+          <>
+            <span aria-hidden className="flex [&_svg]:size-[17px]">
+              {showing.icon}
+            </span>
+            <span className="font-normal">{showing.label}</span>
+            <ChevronDown className="size-[12px] text-hint" aria-hidden />
+          </>
+        )}
       </Button>
       <BoardPanel
         open={open}

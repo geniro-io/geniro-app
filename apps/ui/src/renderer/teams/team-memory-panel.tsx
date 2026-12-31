@@ -105,7 +105,8 @@ export function TeamMemoryPanel({
           changed={current.kind === 'edit' ? current.changed : null}
           onTakeChanged={editor.takeChanged}
           onSubmit={() => void editor.submit()}
-          onCancel={close}
+          onCancel={current.kind === 'new' ? editor.discard : close}
+          onEscape={close}
         />
       )}
     </Dialog>

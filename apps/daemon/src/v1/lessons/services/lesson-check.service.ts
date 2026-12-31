@@ -14,7 +14,9 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
+import { ConfigDirPinService } from '../../agents/services/config-dir-pin.service';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
+import { BackgroundAccountsService } from '../../background-jobs/services/background-accounts.service';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -38,6 +40,7 @@ import {
   lessonsCheckGuide,
 } from '../utils/lessons-check-guide';
 import { runFailureOf } from '../utils/run-failure';
+import { pickedFor, refusedWaitOf, waitFields } from '../utils/segment-wait';
 import { LessonFilingService } from './lesson-filing.service';
 import { LessonsConfigService } from './lessons-config.service';
 import { LessonsEventBus } from './lessons-events.bus';
@@ -66,7 +69,8 @@ export type LessonChecked =
  * `check_lessons`, before anything reaches memory. `keep` and `rewrite` are
  * filed, `drop` stays on the card with its reason. A check that cannot answer
  * after `LESSON_SEGMENT_MAX_ATTEMPTS` leaves its lessons for the user's Save
- * or Reject.
+ * or Reject. One its account's limit or lapsed sign-in stopped is no attempt:
+ * the lessons wait, held, until `LessonAutoRunner` starts the check again.
  */
 @Injectable()
 export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
@@ -88,6 +92,8 @@ export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
     private readonly filing: LessonFilingService,
     private readonly config: LessonsConfigService,
     private readonly events: LessonsEventBus,
+    private readonly accounts: BackgroundAccountsService,
+    private readonly pins: ConfigDirPinService,
   ) {}
 
   onModuleInit(): void {
@@ -126,26 +132,32 @@ export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
     segment: LessonSegment,
     rows: readonly LessonProposal[],
   ): Promise<void> {
-    const choice = this.config.checkChoice();
     const em = this.em.fork();
     const source = await this.runDao.getById(segment.runId, em);
-    if (choice === null || source === null || rows.length === 0) {
+    if (source === null || rows.length === 0) {
       await this.filing.deliver(segment, rows, null);
       return;
     }
-    const attempt = (this.attempts.get(segment.id) ?? 0) + 1;
-    this.attempts.set(segment.id, attempt);
     const project = await this.projectScope.projectOfRun(source);
+    const place = this.config.checkPlace(
+      (source.cwd === null ? null : existingDirectory(source.cwd)) ??
+        (project?.folder === undefined || project.folder === null
+          ? null
+          : existingDirectory(project.folder)) ??
+        environment.userDataDir,
+      pickedFor(segment, 'check'),
+    );
+    if (place === null) {
+      await this.filing.deliver(segment, rows, null);
+      return;
+    }
+    this.attempts.set(segment.id, (this.attempts.get(segment.id) ?? 0) + 1);
+    const { choice, cwd } = place;
     let runId: string;
     try {
       const run = await this.chats.createChat({
         agentKind: choice.agentKind,
-        cwd:
-          (source.cwd === null ? null : existingDirectory(source.cwd)) ??
-          (project?.folder === undefined || project.folder === null
-            ? null
-            : existingDirectory(project.folder)) ??
-          environment.userDataDir,
+        cwd,
         projectId: project?.id ?? null,
         approval: LESSONS_REFLECTION_APPROVAL,
         model: choice.model ?? undefined,
@@ -175,6 +187,7 @@ export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
         status: 'checking',
         checkRunId: runId,
         leaseUntil: new Date(Date.now() + LESSON_SEGMENT_LEASE_MS),
+        waitsFor: null,
       },
       em,
     );
@@ -212,6 +225,11 @@ export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     this.events.publishChanged(segment.runId);
+  }
+
+  /** Start the check of a stretch whose lessons waited for it. */
+  async resume(segment: LessonSegment): Promise<void> {
+    await this.start(segment, await this.heldRows(segment));
   }
 
   /** Where `check_lessons` lands: a verdict for every lesson, or nothing recorded. */
@@ -305,18 +323,32 @@ export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
     if (segment === null || segment.status !== 'checking') {
       return;
     }
-    const rows = await this.heldRows(segment);
-    await this.failAttempt(
-      segment,
-      rows,
-      runId,
-      await runFailureOf(
-        this.itemDao,
-        await this.runDao.getById(runId, em),
-        'the check ended without its verdicts',
-        em,
-      ),
+    const run = await this.runDao.getById(runId, em);
+    const reason = await runFailureOf(
+      this.itemDao,
+      run,
+      'the check ended without its verdicts',
+      em,
     );
+    const wait =
+      run === null
+        ? null
+        : refusedWaitOf(this.accounts, this.pins, run, reason);
+    const rows = await this.heldRows(segment);
+    if (wait === null || rows.length === 0) {
+      await this.failAttempt(segment, rows, runId, reason);
+      return;
+    }
+    const attempts = this.attempts.get(segment.id);
+    if (attempts !== undefined) {
+      this.attempts.set(segment.id, attempts - 1);
+    }
+    await this.segments.updateById(
+      segment.id,
+      { checkRunId: null, failReason: reason, ...waitFields(wait) },
+      em,
+    );
+    this.events.publishChanged(segment.runId);
   }
 
   private async failAttempt(

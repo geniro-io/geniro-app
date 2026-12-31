@@ -8,6 +8,7 @@ import type { TargetTeam } from '../chats/target-select';
 import { FormErrorSlot } from '../components/form-error-slot';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
@@ -154,6 +155,10 @@ export function NewProjectDialog({
       open={open}
       onClose={close}
       closeHeld={creating}
+      holdsText={() =>
+        isTypedText(nameText.get(), presetName ?? '') ||
+        isTypedText(folderText.get())
+      }
       title="New project"
       className="max-w-[360px]">
       <div className="flex flex-col gap-3">

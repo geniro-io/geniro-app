@@ -14,7 +14,7 @@ describe('readSuggestedReply', () => {
     ['Теперь тесты и PR | 60', 'Теперь тесты и PR'],
     ['мержи #11571 | 72', 'мержи #11571'],
     ['Готово, проверяй | 41', 'Готово, проверяй'],
-    ['Let me know when it is live | 40', 'Let me know when it is live'],
+    ['Let me know when it is live | 30', 'Let me know when it is live'],
     ['Да | 55', 'Да'],
     ['отлично, продолжай | 50', 'отлично, продолжай'],
     ['go with a | b split | 48', 'go with a | b split'],
@@ -36,13 +36,13 @@ describe('readSuggestedReply', () => {
     });
   });
 
-  it('holds back a fit message below 40 percent, and keeps its number', () => {
-    expect(readSuggestedReply('run the tests | 39', null)).toEqual({
+  it('holds back a fit message below 30 percent, and keeps its number', () => {
+    expect(readSuggestedReply('run the tests | 29', null)).toEqual({
       status: 'none',
       reason: 'low_chance',
-      chance: 39,
+      chance: 29,
     });
-    expect(readSuggestedReply('run the tests | 40', null).status).toBe('ready');
+    expect(readSuggestedReply('run the tests | 30', null).status).toBe('ready');
   });
 
   it.each([

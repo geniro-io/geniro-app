@@ -4,10 +4,12 @@ import { filter, merge, mergeMap, type Observable } from 'rxjs';
 
 import { RunDao } from '../../agents/dao/run.dao';
 import type {
+  BackgroundAccount,
   BackgroundJob,
   BackgroundJobLessons,
   BackgroundJobSource,
   BackgroundJobStatus,
+  BackgroundModelChoice,
 } from '../../background-jobs/background-jobs.types';
 import { BackgroundJobsRegistry } from '../../background-jobs/services/background-jobs.registry';
 import { MemoryService } from '../../memory/services/memory.service';
@@ -20,6 +22,12 @@ import {
 import type { LessonProposal } from '../entity/lesson-proposal.entity';
 import type { LessonSegment } from '../entity/lesson-segment.entity';
 import type { LessonSegmentStatus } from '../lessons.types';
+import {
+  isCheckPending,
+  pickedFor,
+  type SegmentRunsOn,
+  waitOf,
+} from '../utils/segment-wait';
 import { LessonSpendService } from './lesson-spend.service';
 import { LessonsEventBus } from './lessons-events.bus';
 
@@ -94,6 +102,63 @@ export class LessonBackgroundJobSource
     );
   }
 
+  async failedSince(since: Date): Promise<BackgroundJob[]> {
+    const em = this.em.fork();
+    return this.jobsOf(
+      await this.segments.listChangedSince(['failed'], since, em),
+      em,
+    );
+  }
+
+  /**
+   * A failed or waiting stretch goes back to the queue with its attempts whole.
+   * A thread keeps one queued stretch: when a later archive already queued one,
+   * that one, which reads as much and more, takes the pick instead.
+   */
+  async run(jobId: string, choice: BackgroundModelChoice): Promise<boolean> {
+    const em = this.em.fork();
+    const segment = await this.segments.getById(
+      jobId.slice(`${this.kind}:`.length),
+      em,
+    );
+    if (segment === null) {
+      return false;
+    }
+    const pick = (step: SegmentRunsOn['step']) => ({
+      runsOn: JSON.stringify({ step, choice } satisfies SegmentRunsOn),
+      leaseUntil: null,
+      failReason: null,
+    });
+    const { status, checkRunId } = segment;
+    let done = false;
+    if (isCheckPending(segment)) {
+      done = await this.segments.updateWhile(
+        segment.id,
+        segment,
+        pick('check'),
+        em,
+      );
+    } else if (status === 'queued' || status === 'failed') {
+      const queued =
+        status === 'failed'
+          ? await this.segments.queuedOf(segment.runId, em)
+          : null;
+      done = await this.segments.updateWhile(
+        (queued ?? segment).id,
+        queued ?? { status, checkRunId },
+        { ...pick('read'), status: 'queued', attempts: 0 },
+        em,
+      );
+      if (done && queued !== null) {
+        await this.segments.updateById(segment.id, { status: 'skipped' }, em);
+      }
+    }
+    if (done) {
+      this.events.publishChanged(segment.runId);
+    }
+    return done;
+  }
+
   private async isLessonsRun(runId: string): Promise<boolean> {
     const run = await this.runDao
       .getById(runId, this.em.fork())
@@ -115,6 +180,12 @@ export class LessonBackgroundJobSource
       segments.map((segment) => segment.runId),
       em,
     );
+    const accounts = await this.runDao.accountsOf(
+      segments.flatMap(({ reflectionRunId, checkRunId }) =>
+        [reflectionRunId, checkRunId].filter((id) => id !== null),
+      ),
+      em,
+    );
     const samples = await this.spending.samplesOf(segments, em);
     const filed = await this.proposals.ofSegments(
       segments.map((segment) => segment.id),
@@ -132,12 +203,28 @@ export class LessonBackgroundJobSource
     }
     return segments.map((segment) => {
       const sample = samples.get(segment.id);
-      const status = jobStatusOf(segment.status);
+      const status = jobStatusOf(segment);
+      const step = segment.status === 'checking' ? 'check' : 'read';
+      const wait = status === 'queued' ? waitOf(segment) : null;
       return {
         id: `lessons:${segment.id}`,
         kind: 'lessons',
         status,
         phase: status === 'running' ? segment.status : null,
+        step,
+        account:
+          status === 'done'
+            ? null
+            : (wait?.hold.account ??
+              (status === 'queued'
+                ? accountOf(pickedFor(segment, step))
+                : accounts.get(
+                    (step === 'check'
+                      ? segment.checkRunId
+                      : segment.reflectionRunId) ?? '',
+                  )) ??
+              null),
+        wait: wait?.hold ?? null,
         runId: segment.runId,
         title: titles.get(segment.runId) ?? null,
         startedAt: segment.closedAt.toISOString(),
@@ -145,13 +232,10 @@ export class LessonBackgroundJobSource
           status === 'done' || status === 'failed'
             ? segment.updatedAt.toISOString()
             : null,
-        model: sample?.model ?? null,
+        model: wait === null ? (sample?.model ?? null) : wait.model,
         costUsd: sample?.usd ?? null,
         durationMs: sample?.durationMs ?? null,
-        error:
-          status === 'failed' || waitsToRetry(segment)
-            ? segment.failReason
-            : null,
+        error: status === 'failed' ? segment.failReason : null,
         lessons:
           status === 'done'
             ? lessonsOf(bySegment.get(segment.id) ?? [], pending)
@@ -161,16 +245,19 @@ export class LessonBackgroundJobSource
   }
 }
 
-function waitsToRetry(segment: LessonSegment): boolean {
-  return (
-    segment.status === 'queued' &&
-    segment.leaseUntil !== null &&
-    segment.leaseUntil.getTime() > Date.now()
-  );
+function accountOf(
+  choice: BackgroundModelChoice | null,
+): BackgroundAccount | null {
+  return choice === null
+    ? null
+    : { agentKind: choice.agentKind, configDir: choice.configDir };
 }
 
-function jobStatusOf(status: LessonSegmentStatus): BackgroundJobStatus {
-  switch (status) {
+function jobStatusOf(segment: LessonSegment): BackgroundJobStatus {
+  if (isCheckPending(segment)) {
+    return 'queued';
+  }
+  switch (segment.status) {
     case 'queued':
       return 'queued';
     case 'reflecting':

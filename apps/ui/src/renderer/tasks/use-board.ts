@@ -333,16 +333,18 @@ export interface BoardApi {
   uploadFiles: (taskId: string, files: readonly File[]) => Promise<void>;
   /** Drop one reference. The FILE on disk is untouched. */
   detachFile: (taskId: string, attachmentId: string) => Promise<void>;
-  moveTask: (taskId: string, to: string) => Promise<void>;
+  /** Answers whether the daemon took it. */
+  moveTask: (taskId: string, to: string) => Promise<boolean>;
   /**
    * Drop a card into column `to` ahead of `beforeTaskId` (null = at the end) —
    * a status move when the column differs, then the column's new order.
+   * Answers whether the daemon took it.
    */
   placeTask: (
     taskId: string,
     to: string,
     beforeTaskId: string | null,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   /**
    * Delete a card from the board, stopping the agent that works it first when
    * `stopAgent` is set. Answers `agent-working`, with nothing changed, when an
@@ -1064,10 +1066,10 @@ export function useBoard(
   );
 
   const moveTask = useLatestCallback(
-    async (taskId: string, to: string): Promise<void> => {
+    async (taskId: string, to: string): Promise<boolean> => {
       const before = tasks.find((row) => row.id === taskId);
       if (!apis || before === undefined || before.status === to) {
-        return;
+        return false;
       }
       // Optimistic: the card follows the pointer immediately, and the write
       // catches up. `from` carries the status this board believes the card is
@@ -1093,6 +1095,7 @@ export function useBoard(
               : row,
           ),
         );
+        return true;
       } catch (err: unknown) {
         // Put it back where the user took it from, and say so — a silent
         // snap-back reads as the app losing the drag. Restore ONLY if the row
@@ -1109,6 +1112,7 @@ export function useBoard(
         setError(describeDaemonError(err), before.projectId, null, taskId, [
           'status',
         ]);
+        return false;
       }
     },
     [apis, tasks],
@@ -1165,7 +1169,7 @@ export function useBoard(
       taskId: string,
       to: string,
       beforeTaskId: string | null,
-    ): Promise<void> => {
+    ): Promise<boolean> => {
       const before = tasks.find((row) => row.id === taskId);
       const ids = columnOrderAfterDrop(
         tasks.filter((row) => row.projectId === before?.projectId),
@@ -1174,7 +1178,7 @@ export function useBoard(
         beforeTaskId,
       );
       if (!apis || before === undefined || ids === null) {
-        return;
+        return false;
       }
       const status = to as TaskStatus;
       setTasks((current) => arrangeColumn(current, status, ids));
@@ -1202,11 +1206,13 @@ export function useBoard(
             ids.filter((id) => byId.has(id)),
           ),
         );
+        return true;
       } catch (err: unknown) {
         setError(describeDaemonError(err), before.projectId, null, taskId, [
           'status',
         ]);
         reload();
+        return false;
       }
     },
     [apis, tasks, reload],

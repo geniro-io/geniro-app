@@ -39,8 +39,9 @@ import {
   SettingsPanel,
   SettingsPanelRow,
 } from '../components/settings-panel';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
-import { Dialog } from '../components/ui/dialog';
+import { Dialog, DialogLeaveQuestion } from '../components/ui/dialog';
 import type { MenuGroup } from '../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { Select } from '../components/ui/select';
@@ -126,6 +127,18 @@ function whoOfConfig(
     targetLabel(target, library.teams, identities, library.agents) ??
     'Same as project'
   );
+}
+
+/** The editor's state as it opens on `offered`, saving back to `id`. */
+function editorOf(
+  id: string | null,
+  offered: RunConfigDraft,
+): {
+  id: string | null;
+  draft: LiveValue<RunConfigDraft>;
+  offered: RunConfigDraft;
+} {
+  return { id, offered, draft: createLiveValue(offered) };
 }
 
 function draftOf(config: RunConfig): RunConfigDraft {
@@ -257,7 +270,11 @@ export function RunConfigPicker({
   const [editing, setEditing] = React.useState<{
     id: string | null;
     draft: LiveValue<RunConfigDraft>;
+    /** What the editor opened with. */
+    offered: RunConfigDraft;
   } | null>(null);
+  /** Escape was pressed over typed words, and the leave question is up. */
+  const [escaped, setEscaped] = React.useState(false);
   /** The row whose Delete has been pressed once — the second press commits. */
   const [confirmingDelete, setConfirmingDelete] = React.useState<string | null>(
     null,
@@ -305,10 +322,10 @@ export function RunConfigPicker({
           : configsRef.current.find((config) => config.id === openEditing);
       setEditing(
         openTo === 'new'
-          ? { id: null, draft: createLiveValue(freshDraft()) }
+          ? editorOf(null, freshDraft())
           : opened === undefined
             ? null
-            : { id: opened.id, draft: createLiveValue(draftOf(opened)) },
+            : editorOf(opened.id, draftOf(opened)),
       );
       setConfirmingDelete(null);
       setError(null);
@@ -318,7 +335,7 @@ export function RunConfigPicker({
 
   const startNew = useLatestCallback((): void => {
     setError(null);
-    setEditing({ id: null, draft: createLiveValue(freshDraft()) });
+    setEditing(editorOf(null, freshDraft()));
   }, [freshDraft]);
 
   const commit = useLatestCallback((): void => {
@@ -347,7 +364,26 @@ export function RunConfigPicker({
 
   const openEditor = (config: RunConfig): void => {
     setError(null);
-    setEditing({ id: config.id, draft: createLiveValue(draftOf(config)) });
+    setEditing(editorOf(config.id, draftOf(config)));
+  };
+
+  const holdsNewText =
+    editing !== null && editing.id === null
+      ? (): boolean => {
+          const now = editing.draft.get();
+          const { offered } = editing;
+          return (
+            isTypedText(now.name, offered.name) ||
+            isTypedText(now.prompt ?? '', offered.prompt ?? '')
+          );
+        }
+      : undefined;
+
+  const dropEditor = (): void => {
+    setEscaped(false);
+    setError(null);
+    setConfirmingDelete(null);
+    setEditing(null);
   };
 
   const renderEditor = (
@@ -371,9 +407,11 @@ export function RunConfigPicker({
         approvalCapabilityFor={approvalCapabilityFor}
         confirmingDelete={id !== null && confirmingDelete === id}
         onCancel={() => {
-          setError(null);
-          setConfirmingDelete(null);
-          setEditing(null);
+          if (id === null && holdsNewText?.() === true) {
+            setEscaped(true);
+          } else {
+            dropEditor();
+          }
         }}
         onCommit={commit}
         onDeletePress={() => setConfirmingDelete(id)}
@@ -386,6 +424,13 @@ export function RunConfigPicker({
           }
         }}
       />
+      {id === null && escaped ? (
+        <DialogLeaveQuestion
+          loss="lost"
+          onKeep={() => setEscaped(false)}
+          onLeave={dropEditor}
+        />
+      ) : null}
     </li>
   );
 
@@ -519,6 +564,7 @@ export function RunConfigPicker({
       // fallback keeps the prop optional for the inline arm without making
       // `Dialog`'s own contract optional.
       onClose={onClose ?? (() => {})}
+      holdsText={holdsNewText}
       title={
         editing
           ? editing.id === null
@@ -800,6 +846,7 @@ export function RunConfigEditor({
   onDeleteConfirm: () => void;
 }): React.JSX.Element {
   const draft = useDraftRest(draftStore);
+  const [pickingAgent, setPickingAgent] = React.useState(false);
   const promptText = React.useMemo<LiveValue<string>>(() => {
     const field = liveField(draftStore, 'prompt');
     return {
@@ -877,7 +924,7 @@ export function RunConfigEditor({
       // Done saves what was typed while the window stays open: the words leave with the editor.
       {...holdsWords(true)}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !pickingAgent) {
           // Abandons this edit. Left to bubble, a dialog's own Escape would
           // close the dialog underneath and lose the draft the same way.
           event.preventDefault();
@@ -908,6 +955,7 @@ export function RunConfigEditor({
             agentsApi={agentsApi}
             cliDetections={cliDetections}
             aria-label="Who this setup starts"
+            onOpenChange={setPickingAgent}
             onChange={(target) =>
               // Leaving a CLI drops its choices rather than keeping them
               // invisibly: their rows disappear, and a value the user can

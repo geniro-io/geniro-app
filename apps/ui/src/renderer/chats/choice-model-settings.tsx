@@ -84,6 +84,11 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   own,
   onAgentChange,
   location = null,
+  agentKinds,
+  accountPicked = true,
+  onAccountPicked,
+  accountHints,
+  divided = true,
 }: {
   value: T;
   onChange: (next: T) => void;
@@ -122,6 +127,16 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onAgentChange?: (agent: CliKind) => void;
   /** Where the agent works (`RunDto.location`): that machine says what its CLI offers, and has accounts of its own. */
   location?: string | null;
+  /** The agents `onAgentChange` offers; absent offers every one. */
+  agentKinds?: readonly CliKind[];
+  /** False while a surface that never assumes one still waits for an account. */
+  accountPicked?: boolean;
+  /** Told of every pick of an account, the one shown already included. */
+  onAccountPicked?: () => void;
+  /** See `ModelSettingsSelect`. */
+  accountHints?: Readonly<Record<string, string>>;
+  /** A hairline between the two rows of the `row` look. */
+  divided?: boolean;
 }): React.JSX.Element {
   const { agent: agentKind, model, configDir } = value;
   const agentsApi = agentsApiAt(givenApi, location);
@@ -176,6 +191,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     );
     if (chosen) {
       patch({ configDir: chosen });
+      onAccountPicked?.();
     }
   };
 
@@ -194,6 +210,9 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       {...(look === undefined ? {} : { look })}
       settingsUnder={settingsUnder}
       {...(onAgentChange === undefined ? {} : { onAgentChange })}
+      {...(agentKinds === undefined ? {} : { agentKinds })}
+      accountPicked={accountPicked}
+      {...(accountHints === undefined ? {} : { accountHints })}
       agentKind={agentKind}
       models={
         namedModelOnly
@@ -242,7 +261,12 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
         agentKind,
       )}
       {...(location === null
-        ? { onConfigDirChange: (next) => patch({ configDir: next }) }
+        ? {
+            onConfigDirChange: (next) => {
+              patch({ configDir: next });
+              onAccountPicked?.();
+            },
+          }
         : {})}
       onBrowseConfigDir={onBrowseConfigDir ?? (() => void pickConfigDir())}
       showProfile={showProfile}
@@ -259,7 +283,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   );
   const account =
     look === 'row' ? (
-      <div className="border-t border-border empty:hidden">
+      <div className={divided ? 'border-t border-border empty:hidden' : ''}>
         {control('account')}
       </div>
     ) : null;

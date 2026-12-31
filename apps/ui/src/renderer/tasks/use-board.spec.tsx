@@ -424,7 +424,7 @@ describe('useBoard', () => {
     const { apis } = stubApis({ moveTaskStatus });
     const board = await mount(apis);
 
-    let pending: Promise<void> | null = null;
+    let pending: Promise<boolean> | null = null;
     await act(async () => {
       pending = board.current.moveTask('t1', 'in_progress');
     });
@@ -799,7 +799,7 @@ describe('useBoard', () => {
         reorderTasks: vi.fn().mockResolvedValue([task({ status: 'done' })]),
       });
       const board = await mount(apis);
-      const move = (taskId: string): Promise<void> =>
+      const move = (taskId: string): Promise<boolean> =>
         act(() => board.current[write](taskId, 'done', null));
 
       await move('t1');
@@ -928,7 +928,7 @@ describe('useBoard', () => {
     );
     const board = await mount(apis, client);
 
-    let pending: Promise<void> | null = null;
+    let pending: Promise<boolean> | null = null;
     await act(async () => {
       pending = board.current.placeTask('t2', 'todo', 't1');
     });

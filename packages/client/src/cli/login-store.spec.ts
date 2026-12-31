@@ -1,4 +1,10 @@
-import { mkdtempSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -24,5 +30,20 @@ describe('fileStore', () => {
     await store.remove();
     await store.remove();
     expect(await store.read()).toBeNull();
+  });
+
+  it('keeps the key it has when the new one cannot be written', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'login-'));
+    const store = fileStore(join(folder, 'credentials.json'));
+    const login = { at: { ssh: 'me@box', port: 47617 }, key: 'k' };
+    await store.write(login);
+    const unwritable = { ...login, key: 1n } as unknown as typeof login;
+    await expect(store.write(unwritable)).rejects.toThrow();
+    chmodSync(folder, 0o500);
+    await expect(store.write({ ...login, key: 'new' })).rejects.toThrow();
+    chmodSync(folder, 0o700);
+
+    expect(await store.read()).toEqual(login);
+    expect(readdirSync(folder)).toEqual(['credentials.json']);
   });
 });

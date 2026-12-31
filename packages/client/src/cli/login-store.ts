@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -48,8 +49,17 @@ export function fileStore(path: string): LoginStore {
     },
     write: async (login) => {
       await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      await rm(path, { force: true });
-      await writeFile(path, JSON.stringify(login), { mode: 0o600, flag: 'wx' });
+      const made = `${path}.${randomUUID()}`;
+      try {
+        await writeFile(made, JSON.stringify(login), {
+          mode: 0o600,
+          flag: 'wx',
+        });
+        await rename(made, path);
+      } catch (error) {
+        await rm(made, { force: true });
+        throw error;
+      }
     },
     remove: () => rm(path, { force: true }),
   };

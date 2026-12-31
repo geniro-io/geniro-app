@@ -72,6 +72,11 @@ export interface AnswerWithImages {
   userWords?: string;
 }
 
+export interface TakenAnswer {
+  /** Settles once the agent has the answer; rejects where the machine of the chat did not take it. */
+  handedOver: Promise<void>;
+}
+
 export interface CardVerdict {
   allow: boolean;
   answer?: string;
@@ -96,8 +101,11 @@ export class AnswerImagesService
   implements OnModuleInit, BeforeApplicationShutdown
 {
   private readonly logger = new Logger(AnswerImagesService.name);
-  /** Digest of each accepted answer, by run and request. */
-  private readonly accepted = new Map<string, string>();
+  /** Each accepted answer and what becomes of it, by run and request; one that was not taken after all is forgotten. */
+  private readonly accepted = new Map<
+    string,
+    TakenAnswer & { digest: string }
+  >();
   private readonly sends = new Set<Promise<void>>();
   /** Emits once the daemon begins to stop, to a later subscriber too. */
   private readonly quitting = new ReplaySubject<void>(1);
@@ -156,11 +164,12 @@ export class AnswerImagesService
     requestId: string,
     { text, images, unsentText, userWords }: AnswerWithImages,
     via: VerdictVia,
-  ): void {
+  ): TakenAnswer {
     const key = `${runId}::${requestId}`;
     const digest = digestOf([text, images]);
-    if (this.accepted.get(key) === digest) {
-      return;
+    const earlier = this.accepted.get(key);
+    if (earlier?.digest === digest) {
+      return earlier;
     }
     const asked = this.cardBehind(runId, requestId);
     if (asked === null) {
@@ -176,16 +185,17 @@ export class AnswerImagesService
       via,
       userWords,
     );
-    if (asked.handedOver === undefined) {
+    const { handedOver } = asked;
+    if (handedOver === undefined) {
       this.outbox.takePictures(asked.runId, asked.requestId);
       throw questionClosed();
     }
-    this.remember(key, digest);
+    this.remember(key, digest, handedOver);
     // To a chat of another machine they went with the answer.
     if (images.length === 0 || this.acts.isElsewhere(asked.runId)) {
-      return;
+      return { handedOver };
     }
-    const send = this.send(asked, images, asked.handedOver)
+    const send = this.send(asked, images, handedOver)
       .catch((err: unknown) =>
         this.logger.error(
           `run ${asked.runId} could not send an answer's pictures: ${messageOf(err)}`,
@@ -193,6 +203,7 @@ export class AnswerImagesService
       )
       .finally(() => this.sends.delete(send));
     this.sends.add(send);
+    return { handedOver };
   }
 
   /** Accept the verdict or throw; the same one sent again is accepted once, a different one never replaces it. */
@@ -204,7 +215,7 @@ export class AnswerImagesService
   ): void {
     const key = `${runId}::${requestId}`;
     const digest = digestOf({ allow, answer, optionId });
-    if (this.accepted.get(key) === digest) {
+    if (this.accepted.get(key)?.digest === digest) {
       return;
     }
     if (this.approvals.waitsForMac(runId, requestId, allow, via)) {
@@ -221,7 +232,7 @@ export class AnswerImagesService
     if (asked.handedOver === undefined) {
       throw requestClosed();
     }
-    this.remember(key, digest);
+    this.remember(key, digest, asked.handedOver);
   }
 
   /** The open request a card answers: the card itself, or the thread's own behind the manager's relay. */
@@ -244,8 +255,17 @@ export class AnswerImagesService
     );
   }
 
-  private remember(key: string, digest: string): void {
-    this.accepted.set(key, digest);
+  private remember(
+    key: string,
+    digest: string,
+    handedOver: Promise<void>,
+  ): void {
+    this.accepted.set(key, { digest, handedOver });
+    handedOver.catch(() => {
+      if (this.accepted.get(key)?.handedOver === handedOver) {
+        this.accepted.delete(key);
+      }
+    });
     const [oldest] = this.accepted.keys();
     if (this.accepted.size > ANSWERS_REMEMBERED && oldest !== undefined) {
       this.accepted.delete(oldest);

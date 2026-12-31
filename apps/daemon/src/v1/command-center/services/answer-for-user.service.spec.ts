@@ -7,9 +7,15 @@ import {
   HOST_THREAD_QUESTION_CARD,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
-import type { AnswerImagesService } from '../../teams/services/answer-images.service';
+import { CopiedCards } from '../../machine-chats/services/copied-cards.service';
+import type { ChatAsk } from '../../machines/machines.types';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import { AnswerForUserService } from './answer-for-user.service';
 
@@ -69,6 +75,7 @@ describe('AnswerForUserService', () => {
         ) {
           throw new ConflictException('QUESTION_CLOSED', 'closed');
         }
+        return approvals.acceptedOf(runId, requestId)!;
       },
     };
     service = new AnswerForUserService(
@@ -346,6 +353,84 @@ describe('AnswerForUserService', () => {
           'ASK_FIRST',
         );
       },
+    );
+  });
+
+  it('answers the question of a chat on a server that did not take the same answer before, and says it is delivered only then', async () => {
+    const runs = new MachineRuns();
+    vi.spyOn(runs, 'has').mockReturnValue(true);
+    const acts = new MachineActs(runs);
+    const there = vi.fn(async (_runId: string, _ask: ChatAsk) => ({
+      taken: true,
+    }));
+    acts.use({ ask: there, act: vi.fn(), file: vi.fn() });
+    const outbox = new AnswerOutbox(
+      db.em,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const cards = new CopiedCards(
+      db.em,
+      new ItemDao(db.em),
+      approvals,
+      outbox,
+      acts,
+      new AgentEventBus(),
+    );
+    const manager = new AnswerForUserService(
+      db.em,
+      new ItemDao(db.em),
+      approvals,
+      new AnswerImagesService(
+        db.em,
+        {} as never,
+        approvals,
+        {} as never,
+        {} as never,
+        new AgentEventBus(),
+        {} as never,
+        {} as never,
+        outbox,
+        acts,
+      ),
+      {
+        read: () => ({ mediaType: 'image/png', bytes: Buffer.from('pic') }),
+      } as unknown as AttachmentStoreService,
+    );
+    await db.seedItem(THREAD.runId, seq++, at(1), 'approval_request', {
+      id: 'card-1',
+      toolName: 'ask_user_question',
+      questions: [BACKOFF],
+    });
+    await userSays('take exponential', 5, {
+      images: [{ id: 'pic-1', mediaType: 'image/png' }],
+    });
+    const give = () =>
+      manager.answer(MANAGER, THREAD, [THREAD.runId], {
+        thread: 't1',
+        request: 'card-1',
+        answers: [{ question: 1, choose: ['Exponential (Recommended)'] }],
+        user_words: 'take exponential',
+      });
+
+    await cards.refresh(THREAD.runId, true);
+    there.mockRejectedValueOnce(new Error('Dev server does not answer'));
+    await expect(give()).resolves.toMatchObject({ status: 'refused' });
+    await cards.refresh(THREAD.runId, true);
+
+    await expect(give()).resolves.toMatchObject({
+      status: 'answered',
+      delivered: true,
+    });
+    expect(there).toHaveBeenCalledTimes(2);
+    expect(there).toHaveBeenLastCalledWith(
+      THREAD.runId,
+      expect.objectContaining({
+        request: 'card-1',
+        images: [{ mediaType: 'image/png', data: 'cGlj' }],
+        userWords: 'take exponential',
+      }),
     );
   });
 

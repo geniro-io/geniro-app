@@ -220,8 +220,9 @@ export class AnswerForUserService {
     const images = used.some(({ rowId }) => rowId === words.rowId)
       ? []
       : this.imagesOf(chatRunId, words.images);
+    let handedOver: Promise<void>;
     try {
-      this.answers.answer(
+      ({ handedOver } = this.answers.answer(
         thread.runId,
         entry.requestId,
         {
@@ -233,7 +234,7 @@ export class AnswerForUserService {
           userWords,
         },
         'manager',
-      );
+      ));
     } catch (error) {
       if (error instanceof ConflictException) {
         return refused(
@@ -243,10 +244,15 @@ export class AnswerForUserService {
       }
       throw error;
     }
-    this.used.set(chatRunId, [
-      ...used.slice(-WORDS_LOOKBACK),
-      { rowId: words.rowId, ...at, request: entry.requestId },
-    ]);
+    const spent = { rowId: words.rowId, ...at, request: entry.requestId };
+    this.used.set(chatRunId, [...used.slice(-WORDS_LOOKBACK), spent]);
+    // The words answered nothing, so they and their pictures may be sent again.
+    handedOver.catch(() =>
+      this.used.set(
+        chatRunId,
+        (this.used.get(chatRunId) ?? []).filter((one) => one !== spent),
+      ),
+    );
     try {
       return {
         status: 'answered',
@@ -256,7 +262,7 @@ export class AnswerForUserService {
         answer,
         delivered: await firstValueFrom(
           race(
-            from(entry.handedOver ?? Promise.resolve()).pipe(map(() => true)),
+            from(handedOver).pipe(map(() => true)),
             timer(HAND_OVER_WAIT_MS).pipe(map(() => false)),
           ),
         ),

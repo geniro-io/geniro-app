@@ -192,6 +192,29 @@ describe('AnswerImagesService', () => {
     expect(h.sendTeam).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['answer', (h: ReturnType<typeof harness>) => h.answer('CSV', [])],
+    [
+      'verdict',
+      (h: ReturnType<typeof harness>) =>
+        h.service.verdict('run-1', 'q-1', { allow: true }, 'desktop'),
+    ],
+  ])(
+    'sends the same %s again to the card put up once more after the server of its chat did not take it',
+    async (_what, give) => {
+      const h = harness();
+      h.ask().respond.mockReturnValue(Promise.reject(new Error('silent')));
+      give(h);
+      await drain();
+      const again = h.ask();
+
+      give(h);
+      give(h);
+
+      expect(again.respond).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('shows a worded answer that was not sent once, in its own words', async () => {
     const h = harness();
     h.ask();

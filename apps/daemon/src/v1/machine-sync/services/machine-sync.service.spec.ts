@@ -126,7 +126,7 @@ const syncOf = (parts: WordsPart[]): MachineSync =>
     } as unknown as MachineClient,
     { ownId: async () => HOME } as unknown as ProfileIdentityService,
     new ProjectDao(mac.em),
-    parts as SyncedPart<unknown, unknown>[],
+    parts,
   );
 
 beforeEach(async () => {

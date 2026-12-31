@@ -90,7 +90,8 @@ export class HomeStores implements OnModuleDestroy {
         [...this.stores.values()].some(({ accountRules }) => {
           const chosen = accountRules?.githubAccounts;
           return (
-            chosen == null ||
+            chosen === undefined ||
+            chosen === null ||
             chosen.default !== null ||
             Object.keys(chosen.projects).length > 0
           );
@@ -211,7 +212,7 @@ export class HomeStores implements OnModuleDestroy {
       return undefined;
     }
     const chosen = this.rulesOf(runId)?.githubAccounts;
-    if (chosen == null) {
+    if (chosen === undefined || chosen === null) {
       throw new ConflictException(
         'CODE_ACCOUNT_UNREADABLE',
         'This server has not heard from your Mac which GitHub account this chat uses, so nothing was started. Open Geniro on the Mac, then send again.',

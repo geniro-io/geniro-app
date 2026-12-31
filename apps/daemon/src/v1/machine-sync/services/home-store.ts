@@ -7,7 +7,6 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-
 import { z } from 'zod';
 
 import mikroOrmConfig from '../../../db/mikro-orm.config';

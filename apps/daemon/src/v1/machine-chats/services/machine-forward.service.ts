@@ -151,8 +151,10 @@ export class MachineForwardService implements OnModuleInit {
     if (beginsWork(request)) {
       await this.sync.hold(link);
     }
+
+    let takeBack = (): void => undefined;
     try {
-      await this.permits.before(request);
+      takeBack = await this.permits.before(request);
       const said = await this.client.json(link, {
         ...asked(request),
         body: await this.travelling(link, runId, request.body),
@@ -161,6 +163,7 @@ export class MachineForwardService implements OnModuleInit {
       return await this.withOwnFields(runId, said);
     } catch (error) {
       if (error instanceof MachineRefusal) {
+        takeBack();
         throw isGone(error) ? await this.gone(runId, link.name) : asHttp(error);
       }
       throw error;

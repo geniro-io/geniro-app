@@ -36,13 +36,6 @@ const verdictSchema = z.object({
   allow: z.literal(true),
   optionId: z.string().optional(),
 });
-const answerSchema = z.object({
-  ask: z.object({
-    kind: z.literal('programAnswer'),
-    question: z.string(),
-    allow: z.literal(true),
-  }),
-});
 const approvalSchema = z.object({ approval: z.string() });
 const startedCallSchema = z.object({ calleeNodeId: z.string() });
 
@@ -100,8 +93,8 @@ export class ChatPermits {
     return state?.unattended.includes(memberId) === true;
   }
 
-  /** What holds from the press itself: a site is opened the moment its answer reaches the machine. */
-  async before(press: Press): Promise<void> {
+  /** What holds from the press itself: a site is opened the moment its answer reaches the machine. Answers how to take that back. */
+  async before(press: Press): Promise<() => void> {
     const mode = modeIn(press);
     if (mode !== null && !mode.isUnattended) {
       await this.copies.setUnattended(press.runId, mode.memberId, false);
@@ -110,13 +103,11 @@ export class ChatPermits {
     const host =
       answer === null ? null : await this.hostOf(press.runId, answer.card);
     if (answer === null || host === null) {
-      return;
+      return () => undefined;
     }
-    if (answer.forAll) {
-      this.hosts.approveAll(press.runId);
-    } else {
-      this.hosts.approve(press.runId, host);
-    }
+    return answer.forAll
+      ? this.hosts.approveAll(press.runId)
+      : this.hosts.approve(press.runId, host);
   }
 
   /** What holds once the machine took it. */
@@ -208,20 +199,17 @@ function modeIn({
       };
 }
 
+/** By the user's own verdict alone: a program may answer no card that opens a site. */
 function allowedIn({
   path,
   body,
 }: Press): { card: string; forAll: boolean } | null {
   const asked = VERDICT.exec(path)?.[1];
   const verdict = verdictSchema.safeParse(body);
-  if (asked !== undefined && verdict.success) {
-    return {
-      card: decodeURIComponent(asked),
-      forAll: verdict.data.optionId === BROWSER_SESSION_OPTION,
-    };
-  }
-  const answer = answerSchema.safeParse(body);
-  return answer.success
-    ? { card: answer.data.ask.question, forAll: false }
+  return asked !== undefined && verdict.success
+    ? {
+        card: decodeURIComponent(asked),
+        forAll: verdict.data.optionId === BROWSER_SESSION_OPTION,
+      }
     : null;
 }

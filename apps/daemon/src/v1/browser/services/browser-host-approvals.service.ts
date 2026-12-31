@@ -20,12 +20,25 @@ export class BrowserHostApprovals {
     return this.byRun.get(runId)?.all ?? false;
   }
 
-  approve(runId: string, host: string): void {
-    this.entry(runId).hosts.add(host.toLowerCase());
+  /** Answers how to take back what this call alone added. */
+  approve(runId: string, host: string): () => void {
+    const { hosts } = this.entry(runId);
+    const name = host.toLowerCase();
+    if (hosts.has(name)) {
+      return () => undefined;
+    }
+    hosts.add(name);
+    return () => hosts.delete(name);
   }
 
-  approveAll(runId: string): void {
-    this.entry(runId).all = true;
+  /** Answers how to take back what this call alone added. */
+  approveAll(runId: string): () => void {
+    const entry = this.entry(runId);
+    const was = entry.all;
+    entry.all = true;
+    return () => {
+      entry.all = was;
+    };
   }
 
   /** The host an operation leads to that the user is still to be asked about; `every` when its agent needs no asking. */

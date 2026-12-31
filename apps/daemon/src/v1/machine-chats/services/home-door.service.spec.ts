@@ -191,6 +191,36 @@ describe('a site in the browser of this Mac', () => {
     ).toMatchObject({ ok: false });
   });
 
+  it('stays shut for the answer of a program, which only the machine could refuse', async () => {
+    await press(`/v1/machine-exchange/chats/${RUN}/ask`, {
+      ask: { kind: 'programAnswer', question: 'card-1', allow: true },
+    });
+    expect(await browse(OPEN)).toMatchObject({
+      code: 'BROWSER_HOST_UNAPPROVED',
+    });
+  });
+
+  it.each([{ allow: true }, { allow: true, optionId: 'session' }])(
+    'is shut again when the machine did not take %j, with what was open before left open',
+    async (body) => {
+      const refused = async () =>
+        (
+          await permits.before({
+            runId: RUN,
+            method: 'POST',
+            path: verdict,
+            body,
+          })
+        )();
+      await refused();
+      expect(await browse(OPEN)).toMatchObject({ ok: false });
+
+      await press(verdict, { allow: true });
+      await refused();
+      expect(await browse(OPEN)).toMatchObject({ ok: true });
+    },
+  );
+
   it('opens by the answer to a card of its own kind', async () => {
     card = { toolName: 'ask_user_question', input: { host: 'shop.test' } };
     await press(verdict, { allow: true });

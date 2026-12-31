@@ -48,6 +48,7 @@ import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { NO_TOTALS, totals } from '../__tests__/chat-totals';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
 import { InTheShell } from '../__tests__/in-the-shell';
 import { runtime } from '../__tests__/remote-runtime';
@@ -82,6 +83,7 @@ import {
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
+import { DOUBLE_TAP_MS } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { narrowViewportQuery } from '../components/use-narrow-viewport';
@@ -1660,6 +1662,8 @@ beforeEach(() => {
     trees: [],
     detached: [],
     monitors: [],
+    places: [],
+    commands: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
@@ -11313,7 +11317,7 @@ describe('Chats team runs', () => {
     const popup = await openCallPopup(container);
     expect(
       popup.querySelector('[data-slot="stalled-call-words"]')?.textContent,
-    ).toContain('while running pnpm test');
+    ).toContain('while running a tool');
     expect(popup.querySelector('[aria-label^="Stop"]')).toBeNull();
     await act(async () => {
       [...popup.querySelectorAll('button')]
@@ -11323,6 +11327,91 @@ describe('Chats team runs', () => {
     expect(teamApi.resumeStalledTeamCall.mock.calls).toEqual([
       [{ runId: 'w1', memberId: 'helper', callId: 'call-5' }],
     ]);
+  });
+
+  it('lists agents and calls in Details without the commands they left running, fell silent in or ran last', async () => {
+    const start: ChatItem = {
+      ...wfItem(5, 'call_started', 'orch'),
+      payload: { callId: 'call-5', calleeNodeId: 'helper', mode: 'async' },
+      inCall: '',
+    };
+    const silence: ChatItem = {
+      ...wfItem(7, 'system', 'orch'),
+      payload: {
+        callId: 'call-5',
+        callerNodeId: 'orch',
+        calleeNodeId: 'helper',
+        stalledCall: true,
+        silentSince: '2026-12-14T09:00:00.000Z',
+        doing: 'running `deploy --token=s3cr3t`',
+      },
+      inCall: '',
+    };
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-5', 'running', 5)],
+      shells: [
+        {
+          id: 'sh-1',
+          command: 'node dev.js --token=s3cr3t',
+          memberId: 'poet',
+          callId: null,
+          startedAt: Date.now() - 60_000,
+        },
+      ],
+    });
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: ['orch', 'helper', 'poet'].map((id) => ({
+          id,
+          name: id,
+          agent: 'claude',
+          approval: 'auto',
+        })),
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    api.listCallMessages.mockResolvedValue({
+      messages: [],
+      hasOlder: false,
+      latestTool: {
+        ...wfItem(6, 'tool_call', 'helper'),
+        payload: {
+          id: 't6',
+          name: 'Bash',
+          input: { command: 'deploy --token=s3cr3t' },
+        },
+        inCall: 'call-5',
+      },
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockResolvedValue([
+      wfItem(4, 'status', 'poet'),
+      start,
+      silence,
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    openAgentPage('w1');
+    await clickRun(container, 'Review team');
+    await drawCallees();
+    const details = container.querySelector('aside[aria-label="Details"]')!;
+
+    expect(
+      details.querySelector('[data-slot="latest-tool"]')?.textContent,
+    ).toContain('Command');
+    expect(details.textContent).toContain('no output, while running a tool');
+    expect(details.textContent).toContain('1 command running');
+    expect(details.innerHTML).not.toContain('s3cr3t');
+
+    await pickAgent(container, 'poet');
+    expect(
+      details.querySelector('[data-slot="agent-card"]')?.textContent,
+    ).toContain('1 command running');
+    expect(details.innerHTML).not.toContain('s3cr3t');
   });
 
   it('ends the popup’s conversation as a thread ends its own: the wait, what runs, then the words as they are written', async () => {
@@ -30775,7 +30864,158 @@ describe('Chats — running shells', () => {
     };
   }
 
+  /** The daemon's reading of the processes: the command of each call runs the program named. */
+  function commandsRun(programs: Record<string, string>): void {
+    const rows = Object.entries(programs).map(([callId, name], index) => ({
+      callId,
+      process: {
+        pid: 900 + index,
+        ppid: 1,
+        depth: 0,
+        link: 'root',
+        name,
+        cpuPercent: 0,
+        rssBytes: 1,
+        elapsedSeconds: 60,
+      },
+    }));
+    api.readRunProcesses.mockResolvedValue({
+      sampledAt: '2026-09-07T12:00:00.000Z',
+      trees: [],
+      detached: rows.map(({ process }) => process),
+      monitors: [],
+      places: [],
+      commands: rows.map(({ callId, process }) => ({
+        callId,
+        processes: [process],
+        ownPids: [process.pid],
+      })),
+      onArchive: 'ended',
+      processes: rows.length,
+      cpuPercent: 0,
+      rssBytes: rows.length,
+      unavailableReason: null,
+    });
+  }
+
+  it('names a running command and a monitor by their processes all through Details, their text nowhere', async () => {
+    commandsRun({ 'sh-1': 'vite.js' });
+    api.listChats.mockResolvedValue([run1]);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'build it'),
+      bashCall(1, 'TOKEN=s3cr3t node /opt/s3cr3t/vite.js --token=s3cr3t'),
+    ]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [
+        {
+          id: 'm1',
+          description: 'the dev server log',
+          command: 'tail -f /tmp/s3cr3t.log',
+          memberId: null,
+          callId: null,
+          startedAt: new Date().toISOString(),
+          endsAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+      ],
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('r1', true);
+    await clickRun(container, 'My chat');
+    const details = (): HTMLElement =>
+      container.querySelector('aside[aria-label="Details"]')!;
+
+    const [row] = await runningCommands(container);
+    expect(row!.textContent).toContain('vite.js');
+    expect(row!.textContent).toContain('pid 900');
+    expect(details().innerHTML).not.toContain('s3cr3t');
+
+    const popups = (): string =>
+      [...document.querySelectorAll('[role="dialog"]')]
+        .map((dialog) => dialog.outerHTML)
+        .join();
+    await clickEl(row!.querySelector('[data-slot="shell-kill"]')!);
+    expect(popups()).toContain('vite.js, pid 900');
+    expect(popups()).not.toContain('s3cr3t');
+    await clickEl(
+      [...document.querySelectorAll('[role="dialog"] button')].find(
+        (each) => each.textContent === 'Cancel',
+      )!,
+    );
+    await clickEl(row!.querySelector('[data-slot="shell-output"]')!);
+    expect(popups()).toContain('vite.js');
+    expect(popups()).toContain('pid 900');
+    expect(popups()).not.toContain('s3cr3t');
+
+    await clickEl(details().querySelector('button[aria-label="Back"]')!);
+    await clickEl(detailsRow(container, 'details-watching')!);
+    expect(details().textContent).toContain('the dev server log');
+    expect(details().innerHTML).not.toContain('s3cr3t');
+  });
+
+  it('opens Details beside a daemon of the version before an update, naming nothing it cannot trust', async () => {
+    api.listChats.mockResolvedValue([run1]);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'build it'),
+      bashCall(1, 'node vite.js --token=s3cr3t'),
+    ]);
+    const process = {
+      pid: 900,
+      ppid: 1,
+      depth: 0,
+      link: 'root',
+      name: 's3cr3t',
+      args: 'node vite.js --token=s3cr3t',
+      cpuPercent: 0,
+      rssBytes: 1,
+      elapsedSeconds: 60,
+    };
+    api.readRunProcesses.mockResolvedValue({
+      sampledAt: '2026-09-07T12:00:00.000Z',
+      trees: [],
+      detached: [process],
+      monitors: [],
+      processes: 1,
+      cpuPercent: 0,
+      rssBytes: 1,
+      unavailableReason: null,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('r1', true);
+    await clickRun(container, 'My chat');
+    const [row] = await runningCommands(container);
+    expect(row!.textContent).toContain('Process not known');
+    const details = container.querySelector('aside[aria-label="Details"]')!;
+    expect(details.textContent).toContain('unnamed program');
+    expect(details.textContent).toContain('pid 900');
+    expect(details.innerHTML).not.toContain('s3cr3t');
+  });
+
+  it('says on the agent’s own Details page that it runs a tool, where its agent app names the tool by the command', async () => {
+    api.listChats.mockResolvedValue([run1]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'start it')]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    openAgentPage('r1');
+    await clickRun(container, 'My chat');
+    const details = (): HTMLElement =>
+      container.querySelector('aside[aria-label="Details"]')!;
+
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: 'running',
+        activity: 'running `node dev.js --token=s3cr3t`',
+      });
+    });
+    expect(details().textContent).toContain('running a tool');
+    expect(details().innerHTML).not.toContain('s3cr3t');
+  });
+
   it('counts a command in flight in the header and lists it in the panel', async () => {
+    commandsRun({ 'sh-1': 'vite.js' });
     api.listChats.mockResolvedValue([run1]);
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'build it'),
@@ -30793,7 +31033,7 @@ describe('Chats — running shells', () => {
     );
     expect(
       (await runningCommands(container)).map((row) => row.textContent).join(),
-    ).toContain('pnpm build');
+    ).toContain('vite.js');
   });
 
   describe('the open output window', () => {
@@ -30830,6 +31070,8 @@ describe('Chats — running shells', () => {
       await act(async () => {
         stopIn(outputDialog())!.click();
       });
+      expect(api.killChatShell).not.toHaveBeenCalled();
+      await act(async () => confirmInDialog('Stop').click());
 
       expect(api.killChatShell).toHaveBeenCalledWith({
         runId: 'r1',
@@ -30838,6 +31080,65 @@ describe('Chats — running shells', () => {
       expect(outputDialog().textContent).toContain('cancelled');
       expect(outputDialog().textContent).not.toContain('running');
       expect(stopIn(outputDialog())).toBeUndefined();
+    });
+
+    it('asks before a Stop about the processes the command has now, not when the window was opened', async () => {
+      api.listChats.mockResolvedValue([run1]);
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'build it'),
+        bashCall(1, 'pnpm build --token=s3cr3t'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      setInspectorOpen('r1', true);
+      await clickRun(container, 'My chat');
+      await openOutput(container);
+
+      commandsRun({ 'sh-1': 'vite.js' });
+      await act(async () => {
+        stopIn(outputDialog())!.click();
+      });
+      const question = confirmInDialog('Stop').closest('[role="dialog"]')!;
+      expect(question.textContent).toContain('vite.js');
+      expect(question.textContent).toContain('pid 900');
+      expect(api.readRunProcesses).toHaveBeenLastCalledWith({
+        runId: 'r1',
+        fresh: 'true',
+      });
+
+      const reading = await api.readRunProcesses({ runId: 'r1' });
+      const joined = { ...reading.commands[0]!.processes[0]!, pid: 950 };
+      api.readRunProcesses.mockResolvedValue({
+        ...reading,
+        commands: [
+          {
+            callId: 'sh-1',
+            processes: [...reading.commands[0]!.processes, joined],
+            ownPids: [900],
+          },
+        ],
+      });
+      await act(async () => confirmInDialog('Stop').click());
+      expect(api.killChatShell).not.toHaveBeenCalled();
+      expect(question.textContent).toContain('pid 950');
+      expect(question.textContent).toContain(
+        'Another running command matches some of these too',
+      );
+      expect(document.body.innerHTML).toContain('nothing was stopped');
+
+      await act(async () => {
+        confirmInDialog('Stop').click();
+        await new Promise((resolve) => {
+          setTimeout(resolve, DOUBLE_TAP_MS);
+        });
+      });
+      expect(api.killChatShell).not.toHaveBeenCalled();
+      await act(async () => confirmInDialog('Stop').click());
+      expect(api.killChatShell).toHaveBeenCalledExactlyOnceWith({
+        runId: 'r1',
+        callId: 'sh-1',
+        listed: '900,950',
+      });
     });
   });
 
@@ -30903,6 +31204,7 @@ describe('Chats — running shells', () => {
   });
 
   it('lists a command running in the foreground though the page holds none of it', async () => {
+    commandsRun({ 'sh-9': 'vitest.mjs' });
     api.listChats.mockResolvedValue([run1]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'build it')]);
     api.readRunState.mockResolvedValue({
@@ -30920,7 +31222,7 @@ describe('Chats — running shells', () => {
     );
     expect(
       (await runningCommands(container)).map((row) => row.textContent).join(),
-    ).toContain('pnpm test');
+    ).toContain('vitest.mjs');
   });
 
   it('clears the row when the daemon reports a DETACHED command finished', async () => {
@@ -30990,7 +31292,6 @@ describe('Chats — running shells', () => {
     // whole test would otherwise be.
     const shelfRows = await runningCommands(chatContainer);
     expect(shelfRows).toHaveLength(1);
-    expect(shelfRows[0]!.textContent).toContain('pnpm build');
     expect(shelfRows[0]!.querySelector('[data-slot="shell-agent"]')).toBeNull();
 
     // …and the team, where the same popover holds two agents' commands.
@@ -31188,6 +31489,7 @@ describe('Chats — running shells', () => {
   it("lists a callee's detached command when its rows arrive filed under its call — never in the window", async () => {
     // A team run's page holds its own flow; a callee's rows come as the
     // card's anchors, stamped with the call (`inCall`).
+    commandsRun({ 'sh-bg': 'vite.js' });
     const c = continuedCalls();
     const inCall = (item: ChatItem): ChatItem => ({
       ...item,
@@ -31203,13 +31505,18 @@ describe('Chats — running shells', () => {
     });
 
     expect(
-      c.shelfRows(container).some((row) => row.text.includes('pnpm dev')),
+      c.shelfRows(container).some((row) => row.text.includes('vite.js')),
     ).toBe(true);
   });
 
   it('draws a CONTINUED conversation as ONE instance, naming its shells by the latest call and dropping an earlier call’s command', async () => {
     // A Manager that briefs its Engineer once and continues that thread twice
     // has ONE Engineer at work — reported as three.
+    commandsRun({
+      'sh-22': 'tsc.js',
+      'sh-bg': 'vite.js',
+      'sh-24': 'vitest.mjs',
+    });
     const c = continuedCalls();
     const container = await c.open([
       c.started('call-22'),
@@ -31231,15 +31538,15 @@ describe('Chats — running shells', () => {
 
     const rows = c.shelfRows(container);
     expect(rows).toHaveLength(2);
-    expect(rows.some((r) => r.text.includes('pnpm build'))).toBe(false);
-    expect(rows.find((r) => r.text.includes('pnpm dev'))?.agent).toBe(
+    expect(rows.some((r) => r.text.includes('tsc.js'))).toBe(false);
+    expect(rows.find((r) => r.text.includes('vite.js'))?.agent).toBe(
       'Engineer · call-24',
     );
     // Its conversation is still at work in call-24, so it is not LEFT running.
-    expect(rows.find((r) => r.text.includes('pnpm dev'))?.kind).toBe(
+    expect(rows.find((r) => r.text.includes('vite.js'))?.kind).toBe(
       'background',
     );
-    expect(rows.find((r) => r.text.includes('pnpm test'))?.agent).toBe(
+    expect(rows.find((r) => r.text.includes('vitest.mjs'))?.agent).toBe(
       'Engineer · call-24',
     );
 
@@ -31286,6 +31593,7 @@ describe('Chats — running shells', () => {
   });
 
   it('keeps a DETACHED command listed after the turn that started it ends', async () => {
+    commandsRun({ 'sh-1': 'vite.js' });
     // The case the panel exists for, and the one the liveness gate used to
     // swallow: the agent starts a dev server, says it is done, and the turn
     // settles — with the server still running and nothing on screen saying so.
@@ -31321,7 +31629,7 @@ describe('Chats — running shells', () => {
     );
     expect(
       (await runningCommands(container)).map((row) => row.textContent).join(),
-    ).toContain('pnpm dev');
+    ).toContain('vite.js');
   });
 
   it('drops a detached command the daemon cannot have kept running', async () => {

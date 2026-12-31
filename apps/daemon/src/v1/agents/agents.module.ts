@@ -344,6 +344,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         attribution: RunProcessAttribution,
         reaper: RunProcessReaper,
         monitors: MonitorRegistry,
+        shells: ChatShellsService,
       ) =>
         new RunProcessesService(
           em,
@@ -352,6 +353,7 @@ import { defaultSpawn } from './utils/spawn-cli';
           attribution,
           reaper,
           monitors,
+          shells,
         ),
       inject: [
         EntityManager,
@@ -360,6 +362,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         RunProcessAttribution,
         RunProcessReaper,
         MonitorRegistry,
+        ChatShellsService,
       ],
     },
     PullRequestCaptureService,

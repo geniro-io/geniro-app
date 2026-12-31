@@ -149,7 +149,7 @@ describe('archiveProcessesOf', () => {
       shells: [
         {
           id: 'toolu_02',
-          command: 'pnpm dev --port 5176',
+          command: 'TOKEN=s3cr3t pnpm dev --port 5176',
           memberId: 'handyman',
           callId: null,
           startedAt: 0,
@@ -170,7 +170,7 @@ describe('archiveProcessesOf', () => {
 
     expect(archiveProcessesOf(state, owners)).toEqual([
       { kind: 'subagent', name: 'Map the archive flow', owner: 'Tony Stark' },
-      { kind: 'command', name: 'pnpm dev --port 5176', owner: 'Groot' },
+      { kind: 'command', name: null, callId: 'toolu_02', owner: 'Groot' },
       { kind: 'monitor', name: 'CI on #681', owner: 'reviewer' },
     ]);
   });
@@ -202,7 +202,7 @@ describe('archiveProcessesOf', () => {
 
 describe('stillRunningLines — named background processes', () => {
   const processes: ArchiveProcess[] = [
-    { kind: 'command', name: 'pnpm dev --port 5176', owner: 'Groot' },
+    { kind: 'command', name: 'vite.js, port 5176, pid 502', owner: 'Groot' },
     { kind: 'monitor', name: 'CI on #681', owner: null },
   ];
 
@@ -210,7 +210,7 @@ describe('stillRunningLines — named background processes', () => {
     expect(
       stillRunningLines(SETTLED_TEAM_WITH_BACKGROUND, null, processes),
     ).toEqual([
-      'Command by Groot: pnpm dev --port 5176',
+      'Command by Groot: vite.js, port 5176, pid 502',
       'Monitor: CI on #681',
       '1 more monitor',
     ]);
@@ -735,7 +735,7 @@ describe('useArchiveThread — background processes', () => {
 
     expect(readRunState).toHaveBeenCalledWith({ runId: 'run-1' });
     expect(items()).toEqual([
-      'Command by Groot: sleep 600',
+      'Command by Groot: its process is not known',
       'Monitor by Tony Stark: Wait for the release file',
     ]);
   });
@@ -767,7 +767,7 @@ describe('useArchiveThread — background processes', () => {
 
     await act(async () => answer(STATE));
 
-    expect(items()[0]).toBe('Command by Groot: sleep 600');
+    expect(items()[0]).toBe('Command by Groot: its process is not known');
     expect(button('Stop & archive').disabled).toBe(false);
   });
 
@@ -799,7 +799,6 @@ describe('useArchiveThread — processes left running', () => {
     depth: 0,
     link: 'root',
     name: `server-${pid}.js`,
-    args: `node server-${pid}.js`,
     cpuPercent: 0,
     rssBytes: 1,
     elapsedSeconds: 60,
@@ -812,6 +811,7 @@ describe('useArchiveThread — processes left running', () => {
     monitors: [],
     onArchive: 'ended',
     places: [],
+    commands: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
@@ -824,6 +824,8 @@ describe('useArchiveThread — processes left running', () => {
   async function open(
     readRunProcesses: () => Promise<RunProcessesDto>,
     target: ArchiveTarget = SETTLED,
+    readRunState: () => Promise<unknown> = () =>
+      Promise.reject(new Error('gone')),
   ): Promise<Archive> {
     const archive = vi.fn<Archive>(() => Promise.resolve());
     act(() => {
@@ -838,7 +840,7 @@ describe('useArchiveThread — processes left running', () => {
           chatsApi={
             {
               readRunProcesses,
-              readRunState: () => Promise.reject(new Error('gone')),
+              readRunState,
             } as unknown as DaemonApis['chats']
           }
           archive={archive}
@@ -883,7 +885,7 @@ describe('useArchiveThread — processes left running', () => {
       fresh: 'true',
     });
     expect(items()).toEqual([
-      'Process: pnpm › vite.js in /Users/me/projects/shop, port 5180, pid 501',
+      'Process: vite.js in /Users/me/projects/shop/web, port 5180, pid 502',
     ]);
     expect(document.body.textContent).toContain(
       'Its processes end. You can bring the chat back from the archive, but what was running does not start again.',
@@ -904,8 +906,8 @@ describe('useArchiveThread — processes left running', () => {
               cwd: '/p',
               rootPid: 100,
               processes: [
-                proc(100, { name: 'claude', args: 'claude -p' }),
-                proc(101, { depth: 1, link: 'child', args: 'node mcp.js' }),
+                proc(100, { name: 'claude' }),
+                proc(101, { depth: 1, link: 'child' }),
                 proc(102, { depth: 1, link: 'group', name: 'vite.js' }),
               ],
               cpuPercent: 0,
@@ -919,6 +921,44 @@ describe('useArchiveThread — processes left running', () => {
     expect(items()).toEqual(['Process: vite.js, pid 102']);
   });
 
+  it('names a command by the process it runs in, once, and shows its text nowhere', async () => {
+    const shell = (id: string): Record<string, unknown> => ({
+      id,
+      command: `TOKEN=s3cr3t node ${id}.js --password hunter2`,
+      memberId: null,
+      callId: null,
+      startedAt: 0,
+    });
+    const dev = proc(500, { name: 'dev.js' });
+    const twin = proc(501, { name: 'twin.js' });
+    await open(
+      () =>
+        Promise.resolve(
+          reading({
+            detached: [dev, twin],
+            places: [{ pid: 500, folder: '/p/shop', ports: [5180] }],
+            commands: [
+              { callId: 'dev', processes: [dev], ownPids: [500] },
+              { callId: 'alike', processes: [twin], ownPids: [] },
+            ],
+          }),
+        ),
+      { ...SETTLED, work: { ...IDLE, commands: 2 } },
+      () =>
+        Promise.resolve({
+          ...emptyRunState(),
+          shells: [shell('dev'), shell('alike')],
+        }),
+    );
+
+    expect(items()).toEqual([
+      'Command: dev.js in /p/shop, port 5180, pid 500',
+      'Command: its process is not known',
+      'Process: twin.js, pid 501',
+    ]);
+    expect(document.body.innerHTML).not.toMatch(/s3cr3t|hunter2|--password/);
+  });
+
   it('names every process it ends, however many', async () => {
     await open(() => Promise.resolve(reading({ detached: servers(11) })));
 
@@ -927,45 +967,8 @@ describe('useArchiveThread — processes left running', () => {
     );
   });
 
-  it.each([
-    '--token=s3cr3t',
-    '--token s3cr3t',
-    '--password two s3cr3t words',
-    '--api-key s3cr3t',
-    '-H X-API-Key:s3cr3t',
-    '-ps3cr3t',
-    's3cr3t',
-    'https://a.test/?sig=s3cr3t',
-  ])('lets no argument reach the question: %s', async (secret) => {
-    await open(() =>
-      Promise.resolve(
-        reading({
-          detached: [
-            proc(500, { name: 'sync.js', args: `node sync.js ${secret}` }),
-            proc(501, { name: '?sig=s3cr3t', args: `bun ${secret}` }),
-          ],
-        }),
-      ),
-    );
-
-    expect(items()).toEqual([
-      'Process: sync.js, pid 500',
-      'Process: unnamed program, pid 501',
-    ]);
-    expect(document.body.innerHTML).not.toContain('s3cr3t');
-  });
-
   it('puts no press inside a list that may scroll, so keyboard focus stays on the buttons in sight', async () => {
-    await open(() =>
-      Promise.resolve(
-        reading({
-          detached: servers(11).map((server) => ({
-            ...server,
-            args: `/usr/local/bin/${server.args} --host 127.0.0.1`,
-          })),
-        }),
-      ),
-    );
+    await open(() => Promise.resolve(reading({ detached: servers(11) })));
 
     expect(
       [...document.body.querySelectorAll('[role="dialog"] button')].map(

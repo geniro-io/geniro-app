@@ -969,6 +969,13 @@ export class ShellKillQueryDto extends createZodDto(
       .describe(
         'the id of the tool call that started the command, as the CLI spelled it',
       ),
+    listed: z
+      .string()
+      .regex(/^\d+(,\d+)*$/)
+      .optional()
+      .describe(
+        'the pids the user was shown before the press, comma-separated: a Stop that would end any other, bar what they started, ends nothing',
+      ),
   }),
 ) {}
 
@@ -1147,7 +1154,7 @@ export class ReadRunProcessesQueryDto extends createZodDto(
       .stringbool()
       .optional()
       .describe(
-        'true reads the process table anew, with where each process runs; without it a reading a few seconds old may be served',
+        'true reads the process table anew; without it a reading a few seconds old may be served',
       ),
   }),
 ) {}

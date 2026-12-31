@@ -24688,6 +24688,31 @@ export type RunCallsWait = typeof RunCallsWait[keyof typeof RunCallsWait];
 /**
  * 
  * @export
+ * @interface RunCommandProcesses
+ */
+export interface RunCommandProcesses {
+    /**
+     * the tool call that started the command
+     * @type {string}
+     * @memberof RunCommandProcesses
+     */
+    callId: string;
+    /**
+     * every process a Stop of the command ends, depth-first; one listed under several commands is matched to each of them
+     * @type {Array<RunProcess>}
+     * @memberof RunCommandProcesses
+     */
+    processes: Array<RunProcess>;
+    /**
+     * of `processes`, those known to be this command’s and no other’s, by which it is named
+     * @type {Array<number>}
+     * @memberof RunCommandProcesses
+     */
+    ownPids: Array<number>;
+}
+/**
+ * 
+ * @export
  * @interface RunDelegateState
  */
 export interface RunDelegateState {
@@ -25852,12 +25877,6 @@ export interface RunMonitor {
      * @type {string}
      * @memberof RunMonitor
      */
-    command: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof RunMonitor
-     */
     startedAt: string;
     /**
      * when its timeout stops it, ISO-8601
@@ -25889,6 +25908,12 @@ export interface RunMonitor {
      * @memberof RunMonitor
      */
     rssBytes: number;
+    /**
+     * `description` again, never the command: a page left open since before an update still reads this field
+     * @type {string}
+     * @memberof RunMonitor
+     */
+    command?: string;
 }
 /**
  * 
@@ -26029,12 +26054,6 @@ export interface RunProcess {
      */
     name: string;
     /**
-     * 
-     * @type {string}
-     * @memberof RunProcess
-     */
-    args: string;
-    /**
      * the OS's own decayed CPU figure for this process, as `ps` reports it — percent of ONE core, so it can exceed 100
      * @type {number}
      * @memberof RunProcess
@@ -26052,6 +26071,12 @@ export interface RunProcess {
      * @memberof RunProcess
      */
     elapsedSeconds: number | null;
+    /**
+     * `name` again, never the command line: a page left open since before an update still reads this field
+     * @type {string}
+     * @memberof RunProcess
+     */
+    args?: string;
 }
 
 
@@ -26190,11 +26215,17 @@ export interface RunProcessesDto {
      */
     onArchive: RunProcessesDtoOnArchiveEnum;
     /**
-     * where each process listed runs, for a `fresh` reading alone; a process that could not be read is left out
+     * where each process listed runs; a process that could not be read is left out
      * @type {Array<RunProcessPlace>}
      * @memberof RunProcessesDto
      */
     places: Array<RunProcessPlace>;
+    /**
+     * 
+     * @type {Array<RunCommandProcesses>}
+     * @memberof RunProcessesDto
+     */
+    commands: Array<RunCommandProcesses> | null;
     /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}

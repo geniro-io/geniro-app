@@ -36,6 +36,11 @@ export function toolActivityLabel(
   return `running ${name}`;
 }
 
+/** A tool's name where it is an identifier; null for a title, which can be the command itself. */
+export function toolIdentifier(name: string | null): string | null {
+  return name !== null && /^[\w.:-]+$/.test(name) ? name : null;
+}
+
 function scriptDescription(input: unknown): string | null {
   const raw = asRecord(input)?.description;
   if (typeof raw !== 'string') {

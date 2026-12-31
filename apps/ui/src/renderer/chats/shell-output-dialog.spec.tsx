@@ -56,6 +56,22 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('ShellOutputDialog', () => {
+  it.each([null, undefined])(
+    'offers no copy of a command it only names by its process (%s)',
+    async (byProcess) => {
+      const body = await render(
+        <ShellOutputDialog
+          shell={shell({ byProcess })}
+          onClose={() => undefined}
+          load={() => Promise.resolve(output('ready'))}
+        />,
+      );
+      expect(
+        body.querySelector('[aria-label="Copy the command"]') === null,
+      ).toBe(byProcess !== undefined);
+    },
+  );
+
   it('spins on Stop, keeping its label and its focus, while the command is being stopped', async () => {
     const pending = unsettled<string | null>();
     const onStop = vi.fn(() => pending.promise);

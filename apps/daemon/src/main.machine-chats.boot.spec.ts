@@ -244,6 +244,8 @@ beforeAllDaemon(async () => {
     'agents',
     'teams',
     'nightly',
+    'fire-lost',
+    'fire-lost-bare',
     'board',
     'lost',
     'lost-too',
@@ -1517,6 +1519,7 @@ describe('a chat of this Mac on the user’s server', () => {
       await stopDaemon(mac.child);
       mac = await boot('mac');
       await push();
+      rmSync(own);
 
       const again = await send();
       expect(again.status, JSON.stringify(again.body)).toBe(201);
@@ -1578,6 +1581,84 @@ describe('a chat of this Mac on the user’s server', () => {
       expect((await ask(mac, 'GET', `${path}/fires`)).body.fires).toMatchObject(
         [{ state: 'done' }],
       ),
+    );
+  });
+
+  describe.each([
+    ['a saved agent', true],
+    ['a bare agent app', false],
+  ])('a scheduled run of %s whose start was not answered', (_who, isSaved) => {
+    it(
+      'is known to its schedule once this Mac started again, and nothing starts beside it',
+      withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+        const folder = isSaved ? 'fire-lost' : 'fire-lost-bare';
+        const work = join(root, folder, 'done');
+        const schedule = await ask(mac, 'POST', '/v1/schedules', {
+          projectId: await projectAt(folder),
+          name: 'Nightly',
+          prompt: `WORK ${work}`,
+          target: {
+            ...(isSaved
+              ? { agentId: await agentNamed('Mary') }
+              : { agentKind: 'claude' }),
+            location: LOCATION,
+          },
+          repeat: {
+            kind: 'manual',
+            time: null,
+            date: null,
+            weekday: null,
+            everyHours: null,
+          },
+        });
+        expect(schedule.status, JSON.stringify(schedule.body)).toBe(201);
+        const path = `/v1/schedules/${schedule.body.id}`;
+        const fires = async () =>
+          (await ask(mac, 'GET', `${path}/fires`)).body.fires.filter(
+            ({ state }: { state: string }) => state !== 'skipped',
+          );
+        const runNow = () => ask(mac, 'POST', `${path}/run-now`);
+        const busy = { status: 409, body: { code: 'SCHEDULE_RUN_ACTIVE' } };
+        await runNow();
+        const [due] = (await ask(mac, 'POST', '/v1/schedules/due')).body.fires;
+
+        gateway.loseStart(true);
+        const fired = await ask(
+          mac,
+          'POST',
+          `/v1/schedules/fires/${due.fireId}/runs`,
+          { branch: null, folder: due.folder, elsewhere: due.elsewhere },
+        );
+        expect(fired, JSON.stringify(fired.body)).toMatchObject({
+          status: 201,
+          body: { state: 'started', runId: null },
+        });
+        expect(await runNow()).toMatchObject(busy);
+        await stopDaemon(mac.child);
+        mac = await boot('mac');
+        expect(await runNow()).toMatchObject(busy);
+
+        gateway.mend();
+        await push();
+        await vi.waitFor(async () => {
+          expect(
+            (await ask(mac, 'POST', '/v1/schedules/due')).body.fires,
+          ).toEqual([]);
+          expect(await fires()).toMatchObject([
+            { state: 'started', runId: expect.any(String) },
+          ]);
+        });
+        const [{ runId }] = await fires();
+        expect(await runNow()).toMatchObject(busy);
+        writeFileSync(work, '');
+        await vi.waitFor(async () =>
+          expect(await fires()).toMatchObject([{ state: 'done', runId }]),
+        );
+        expect(
+          readFileSync(join(root, 'prompts.log'), 'utf8').split(work),
+        ).toHaveLength(2);
+      }),
+      Infinity,
     );
   });
 

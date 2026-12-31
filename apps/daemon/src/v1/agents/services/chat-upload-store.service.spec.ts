@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -44,6 +50,12 @@ describe('ChatUploadStoreService', () => {
     expect(await store.storeCopy(own, 'send-1')).toMatchObject({
       path: first.path,
     });
+    rmSync(own);
+    expect(
+      await new ChatUploadStoreService({ root }).storeCopy(own, 'send-1'),
+    ).toEqual(first);
+    await expect(store.storeCopy(own, 'send-3')).rejects.toThrow('not there');
+    writeFileSync(own, 'made anew');
     expect(readFileSync(first.path, 'utf8')).toBe('as sent');
     expect((await store.storeCopy(own, 'send-2')).path).not.toBe(first.path);
     expect(await store.removeReferenced([`See ${first.path}`])).toBe(1);

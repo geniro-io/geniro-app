@@ -77,6 +77,21 @@ export class ChatUploadStoreService {
     if (bytes.byteLength > CHAT_UPLOAD_MAX_BYTES) {
       throw tooLarge();
     }
+    const { dir, safeName } = this.placeOf(name, once);
+    await mkdir(dir, { recursive: true });
+    const path = join(dir, safeName);
+    if (once === undefined || !existsSync(path)) {
+      const part = join(dir, `.${randomUUID()}`);
+      await writeFile(part, bytes);
+      await rename(part, path);
+    }
+    return { path, name: safeName, bytes: bytes.byteLength };
+  }
+
+  private placeOf(
+    name: string,
+    once: string | undefined,
+  ): { dir: string; safeName: string } {
     // Control characters out (a NUL makes the write throw), separators out by
     // taking the basename, then cut to the 255 BYTES a file name may hold.
     const safeName = fitFileName(
@@ -89,26 +104,31 @@ export class ChatUploadStoreService {
         `${name} is not a usable file name`,
       );
     }
-    const dir = join(
-      this.root,
-      once === undefined ? randomUUID() : idOf(`${once}\n${safeName}`),
-    );
-    await mkdir(dir, { recursive: true });
-    const path = join(dir, safeName);
-    if (once === undefined || !existsSync(path)) {
-      const part = join(dir, `.${randomUUID()}`);
-      await writeFile(part, bytes);
-      await rename(part, path);
-    }
-    return { path, name: safeName, bytes: bytes.byteLength };
+    return {
+      dir: join(
+        this.root,
+        once === undefined ? randomUUID() : idOf(`${once}\n${safeName}`),
+      ),
+      safeName,
+    };
   }
 
   /**
    * The same for a file of this Mac attached to a draft that then went to an
    * agent on another computer: its bytes as they are now, by the path the draft
-   * kept.
+   * kept. Given again for the same `once`, the copy stands in for a file that
+   * is gone or changed since.
    */
   async storeCopy(path: string, once?: string): Promise<ChatUploadWire> {
+    const alongWith = once === undefined ? undefined : `${once}\n${path}`;
+    if (alongWith !== undefined) {
+      const { dir, safeName } = this.placeOf(basename(path), alongWith);
+      const kept = join(dir, safeName);
+      const copy = await stat(kept).catch(() => null);
+      if (copy !== null) {
+        return { path: kept, name: safeName, bytes: copy.size };
+      }
+    }
     const found = isAbsolute(path) ? await stat(path).catch(() => null) : null;
     if (found === null || !found.isFile()) {
       throw new BadRequestException(
@@ -122,7 +142,7 @@ export class ChatUploadStoreService {
     return this.store(
       basename(path),
       await readFile(path, 'base64'),
-      once === undefined ? undefined : `${once}\n${path}`,
+      alongWith,
     );
   }
 

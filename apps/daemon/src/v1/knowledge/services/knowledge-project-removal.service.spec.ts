@@ -82,15 +82,15 @@ describe('KnowledgeProjectRemovalService', () => {
       knowledgeDeleted: 0,
       knowledgeRenamed: [{ from: 'same', to: 'same-2' }],
     });
-    const { documents } = await db.service.list({ place: 'global' });
+    const { documents } = await db.service.list({ place: ['global'] });
     expect(documents.map((row) => row.handle).sort()).toEqual([
       'other',
       'same',
       'same-2',
     ]);
-    expect((await db.service.list({ place: 'project:p1' })).documents).toEqual(
-      [],
-    );
+    expect(
+      (await db.service.list({ place: ['project:p1'] })).documents,
+    ).toEqual([]);
     expect(seen).toEqual(['bulk']);
   });
 
@@ -108,7 +108,7 @@ describe('KnowledgeProjectRemovalService', () => {
     });
     expect(await db.service.get(gone.id)).toBeNull();
     expect((await db.service.revisions(gone.id)).revisions).toEqual([]);
-    const { documents } = await db.service.list({ place: 'global' });
+    const { documents } = await db.service.list({ place: ['global'] });
     expect(documents.map((row) => row.handle)).toEqual(['keep']);
     expect(seen).toEqual(['deleted']);
   });

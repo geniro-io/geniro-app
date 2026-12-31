@@ -86,7 +86,10 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
     place,
     since,
   }: z.infer<typeof InterruptedImportSchema>): Promise<string[]> {
-    const documents = await this.documentsIn({ place, status: 'waiting' });
+    const documents = await this.documentsIn({
+      place: [place],
+      status: 'waiting',
+    });
     return documents.flatMap(({ id, status, createdAt, source }) =>
       status === 'proposed' && source.actor === 'import' && createdAt >= since
         ? [id]
@@ -401,7 +404,7 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
     const documents: LibraryExportOptions['documents'] = [];
     for (const { key, place, name } of places) {
       documents.push(
-        ...(await this.documentsIn({ place: key })).map((document) => ({
+        ...(await this.documentsIn({ place: [key] })).map((document) => ({
           id: document.id,
           title: document.title,
           bodyBytes: document.bodyBytes,

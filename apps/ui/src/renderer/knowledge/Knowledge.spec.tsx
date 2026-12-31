@@ -23,6 +23,7 @@ import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import type * as remoteSessionModule from '../remote/remote-session';
 import type * as knowledgeDocHeadModule from './knowledge-doc-head';
+import { ALL_DOCUMENTS } from './use-knowledge';
 
 vi.stubEnv('TZ', 'UTC');
 
@@ -163,19 +164,30 @@ const knowledgePage = (
       <Knowledge
         handle={handle}
         client={client}
-        place={null}
-        onPlaceChange={() => undefined}
         request={null}
         onRequestHandled={() => undefined}
         onDocumentShown={() => undefined}
         draft={{ current: null }}
-        listPlace={{ current: { status: 'active', search: '', top: 0 } }}
+        listPlace={{
+          current: { narrowing: ALL_DOCUMENTS, search: '', top: 0 },
+        }}
         {...props}
       />
       <NoticeHost />
     </NoticeHostProvider>
   </InTheShell>
 );
+
+/** The shell's memory of the list, narrowed to these places. */
+const inPlaces = (
+  ...places: string[]
+): React.ComponentProps<typeof Knowledge>['listPlace'] => ({
+  current: {
+    narrowing: { ...ALL_DOCUMENTS, places },
+    search: '',
+    top: 0,
+  },
+});
 
 const noticed = (el: HTMLElement): string | undefined =>
   el.querySelector('[data-slot="action-notice-title"]')?.textContent;
@@ -262,21 +274,47 @@ const refusedWith = (code: string, message: string, status = 409): Error =>
     `daemon POST /v1/knowledge/d1 failed (${status}): ${JSON.stringify({ code, message })}`,
   );
 
-/** Picks a row of the list's filter by its words. */
-async function filterBy(el: HTMLElement, label: string): Promise<void> {
-  await act(async () => {
-    button(el, 'Filter documents').click();
-  });
-  await act(async () => {
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((item) => item.textContent?.startsWith(label))
-      ?.click();
-  });
+/** The rows of the panel open over the list: the filter's or the display's. */
+const panelRows = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>(
+    '[role="dialog"] [role^="menuitem"], [role="dialog"] [role="option"]',
+  ),
+];
+
+async function pressPanelRow(label: string): Promise<void> {
+  const row = panelRows().find((item) => item.textContent?.startsWith(label));
+  if (row === undefined) {
+    throw new Error(`no panel row ${label}`);
+  }
+  await act(async () => row.click());
   await settle();
 }
 
-const narrowed = (el: HTMLElement): string | null | undefined =>
-  el.querySelector('[data-slot="knowledge-list"] [role="status"]')?.textContent;
+const filterButton = (el: HTMLElement): HTMLButtonElement =>
+  el.querySelector<HTMLButtonElement>('[data-slot="filter-button"]')!;
+
+/** Picks a row of the list's filter by its words, page after page. */
+async function filterBy(el: HTMLElement, ...labels: string[]): Promise<void> {
+  await act(async () => filterButton(el).click());
+  for (const label of labels) {
+    await pressPanelRow(label);
+  }
+  await act(async () => filterButton(el).click());
+}
+
+/** What the list is narrowed to, a line a condition. */
+const narrowed = (el: HTMLElement): string[] =>
+  [...el.querySelectorAll('[data-slot="filter-chip"]')].map((chip) =>
+    [...chip.children]
+      .map((part) => part.textContent)
+      .join(' ')
+      .trim(),
+  );
+
+const groupsOf = (el: HTMLElement): (string | null)[] =>
+  [...el.querySelectorAll('[data-slot="knowledge-group"]')].map((group) =>
+    group.getAttribute('aria-label'),
+  );
 
 const pane = (el: HTMLElement): HTMLElement =>
   el.querySelector<HTMLElement>('[data-slot="knowledge-pane"]')!;
@@ -408,40 +446,120 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('Knowledge — the list', () => {
-  it('keeps the active list when the read of the new documents waiting fails', async () => {
-    knowledgeApi.listKnowledge.mockImplementation(
-      async ({ status }: { status?: string }) => {
-        if (status === 'waiting') {
-          throw new Error('daemon GET /v1/knowledge failed (500): boom');
-        }
-        return page();
-      },
-    );
-    const el = await mount();
+  describe('what waits for review, read beside the rest', () => {
+    const waitingHead = (id: string, over = {}) =>
+      aKnowledgeHead({ id, title: `Doc ${id}`, pending: 1, ...over });
+    const NEW = { status: 'proposed' as const };
+    const queueOf = (el: HTMLElement): string[] =>
+      [
+        ...el.querySelectorAll<HTMLElement>(
+          '[aria-label="To review"] [data-slot="knowledge-row"]',
+        ),
+      ].map((row) => row.title);
+    /** Answers the active read, and the waiting one by its cursor. */
+    const store = (
+      active: ReturnType<typeof aKnowledgeHead>[],
+      waiting: (cursor?: string) => ReturnType<typeof page>,
+    ): void => {
+      knowledgeApi.listKnowledge.mockImplementation(
+        async ({ status, cursor }: { status?: string; cursor?: string }) =>
+          status === 'waiting' ? waiting(cursor) : page(active),
+      );
+    };
 
-    expect(el.textContent).toContain('Release checklist');
+    it('lists every page of it once, new ones and changes, each a step of the arrows', async () => {
+      const changed1 = waitingHead('changed-1');
+      const changed2 = waitingHead('changed-2');
+      const plain = aKnowledgeHead({ id: 'plain', title: 'Doc plain' });
+      store([changed1, changed2, plain], (cursor) =>
+        cursor === undefined
+          ? page([changed1, waitingHead('new-1', NEW)], 'c2')
+          : page([changed2, waitingHead('new-2', NEW)]),
+      );
+      const el = await mount();
+
+      expect(queueOf(el)).toEqual([
+        'Doc changed-1',
+        'Doc new-1',
+        'Doc changed-2',
+        'Doc new-2',
+      ]);
+      expect(rows(el).map((row) => row.title)).toEqual([
+        ...queueOf(el),
+        'Doc plain',
+      ]);
+      await openRow(el, 3);
+      expect(pagerPlace(el)).toBe('4 / 4');
+    });
+
+    it('says it could not be read, never that there is nothing, and lists it once Try again reads it', async () => {
+      let failing = true;
+      store([], () => {
+        if (failing) {
+          throw new Error('boom');
+        }
+        return page([waitingHead('new-1', NEW)]);
+      });
+      const el = await mount();
+      expect(el.textContent).toContain(
+        'Could not read what waits for review, so this list may miss some of it.',
+      );
+      expect(el.textContent).not.toContain('No documents yet');
+
+      failing = false;
+      await press(el, 'Try again');
+      expect(el.textContent).not.toContain('Could not read');
+      expect(queueOf(el)).toEqual(['Doc new-1']);
+    });
+
+    it('keeps the last whole list when a later page of it cannot be read', async () => {
+      const changed1 = waitingHead('changed-1');
+      let failing = false;
+      store([changed1], (cursor) => {
+        if (cursor !== undefined && failing) {
+          throw new Error('boom');
+        }
+        return cursor === undefined
+          ? page([changed1], 'c2')
+          : page([waitingHead('new-1', NEW)]);
+      });
+      const el = await mount();
+      const whole = queueOf(el);
+      expect(whole).toEqual(['Doc changed-1', 'Doc new-1']);
+
+      failing = true;
+      await act(async () => {
+        changed.forEach((listener) => listener({ documentId: 'other' }));
+      });
+      await settle();
+
+      expect(queueOf(el)).toEqual(whole);
+      expect(el.textContent).toContain(
+        'Could not read the documents again. This is the list from a moment ago.',
+      );
+    });
   });
 
   it('says who the list is narrowed to and asks the daemon for it', async () => {
-    const el = await mount({ place: 'project:p1' });
+    const el = await mount({ listPlace: inPlaces('project:p1') });
 
-    expect(narrowed(el)).toBe('Only Atlas');
+    expect(narrowed(el)).toEqual(['Who can read it Atlas']);
     expect(knowledgeApi.listKnowledge).toHaveBeenCalledWith(
-      expect.objectContaining({ place: 'project:p1', status: 'active' }),
+      expect.objectContaining({ place: ['project:p1'], status: 'active' }),
     );
   });
 
   it('reads the teams again on coming back into view, so one failed read leaves no team without its name', async () => {
     teamsApi.listTeams.mockRejectedValueOnce(new Error('unreachable'));
-    const el = await mount({ place: 'team:delivery' });
-    expect(narrowed(el)).not.toContain('Delivery');
+    const el = await mount({ listPlace: inPlaces('team:delivery') });
+    expect(narrowed(el)).not.toContain('Who can read it Delivery');
 
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
     await settle();
 
-    expect(narrowed(el)).toBe('Only Delivery');
+    expect(narrowed(el)).toEqual(['Who can read it Delivery']);
   });
 
   it('says the store is empty on the page, and keeps the search and filter with one New document button', async () => {
@@ -454,7 +572,7 @@ describe('Knowledge — the list', () => {
     expect(
       el.querySelector('input[aria-label="Search documents"]'),
     ).not.toBeNull();
-    expect(button(el, 'Filter documents')).toBeDefined();
+    expect(filterButton(el)).not.toBeNull();
     expect(
       [...el.querySelectorAll('button')].filter(
         (item) => item.textContent?.trim() === 'New document',
@@ -478,14 +596,53 @@ describe('Knowledge — the list', () => {
     expect(el.textContent).toContain('boom');
     failing = false;
 
-    await press(el, 'Retry');
+    await press(el, 'Try again');
 
     expect(el.textContent).not.toContain('boom');
     expect(el.textContent).toContain('Release checklist');
   });
 
+  it('says that the list is an old one, how old and why, when it could not be read again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const el = await mount();
+      vi.setSystemTime(Date.now() + 4 * 60_000);
+      knowledgeApi.listKnowledge.mockRejectedValue(new Error('no answer'));
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        now: Date.now(),
+      });
+      await act(async () => {
+        changed.forEach((listener) => listener({ documentId: 'other' }));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const said = () => el.querySelector('[role="alert"]')?.textContent;
+
+      expect(rows(el)).toHaveLength(1);
+      // Over the scroller, so a list left scrolled says it too.
+      expect(
+        el.querySelector('[data-slot="knowledge-scroll"] [role="alert"]'),
+      ).toBeNull();
+      expect(said()).toContain(
+        'Could not read the documents again. This is the list from 4m ago.',
+      );
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(said()).toContain('This is the list from 5m ago.');
+      vi.useRealTimers();
+
+      await press(el, 'Details');
+      expect(el.textContent).toContain('no answer');
+
+      listHolds(page());
+      await press(el, 'Try again');
+      expect(said()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('gives a search result’s place a line of its own', async () => {
-    const el = await mount({ place: null });
+    const el = await mount();
     await type(
       el.querySelector<HTMLInputElement>('[aria-label="Search documents"]')!,
       'rel',
@@ -567,22 +724,22 @@ describe('Knowledge — the list', () => {
     expect(el.textContent).toContain('Fresh page');
   });
 
-  it('loads the next page by its cursor', async () => {
+  it('reads every page of the list, so what a group counts is all it holds', async () => {
     knowledgeApi.listKnowledge.mockImplementation(
       async ({ status, cursor }: { status?: string; cursor?: string }) =>
         status === 'active' && cursor === undefined
           ? page([aKnowledgeHead()], 'c2')
-          : page([], null),
+          : page(cursor === 'c2' ? [aKnowledgeHead({ id: 'd2' })] : [], null),
     );
     const el = await mount();
-    await press(el, 'Load more');
 
-    expect(knowledgeApi.listKnowledge).toHaveBeenLastCalledWith(
-      expect.objectContaining({ cursor: 'c2' }),
+    expect(rows(el)).toHaveLength(2);
+    expect(el.querySelector('[data-slot="group-bar"]')?.textContent).toBe(
+      'Atlas2',
     );
   });
 
-  it('reads the list again, the pages loaded since included, when a phone goes back to it', async () => {
+  it('reads the list again, every page of it, when a phone goes back to it', async () => {
     stubWidth('phone');
     let titles = ['First', 'Second', 'Third'];
     knowledgeApi.listKnowledge.mockImplementation(
@@ -598,7 +755,6 @@ describe('Knowledge — the list', () => {
       },
     );
     const el = await mount();
-    await press(el, 'Load more');
     await openRow(el);
     titles = ['First', 'Second', 'Third, renamed'];
     await press(pane(el), 'Back');
@@ -613,54 +769,47 @@ describe('Knowledge — the list', () => {
   it('keeps what waits on top, opens nothing by itself, and leaves it out of its place below', async () => {
     listHolds(
       page([
-        aKnowledgeHead({ id: 'a', title: 'Rollback', pending: 1 }),
+        aKnowledgeHead({
+          id: 'a',
+          title: 'Rollback',
+          pending: 1,
+          proposal: {
+            source: {
+              actor: 'agent',
+              runId: null,
+              agentKind: 'claude',
+              model: null,
+            },
+            createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+          },
+        }),
         aKnowledgeHead({ id: 'b', title: 'Branches' }),
         aKnowledgeHead({ id: 'c', title: 'New rule', status: 'proposed' }),
       ]),
     );
     const onDocumentShown = vi.fn();
     const el = await mount({ onDocumentShown });
-    const card = el.querySelector<HTMLElement>(
-      '[data-slot="knowledge-to-review"]',
-    )!;
+    const group = (name: string): HTMLElement =>
+      el.querySelector<HTMLElement>(
+        `[data-slot="knowledge-group"][aria-label="${name}"]`,
+      )!;
 
-    expect(card.querySelector('[data-slot="count-badge"]')?.textContent).toBe(
-      '2',
-    );
+    expect(groupsOf(el)).toEqual(['To review', 'Atlas']);
     expect(
-      [...card.querySelectorAll('li')].map((row) => row.textContent),
-    ).toEqual(['RollbackChange · Atlas', 'New ruleNew document · Atlas']);
-    expect(rows(el).map((row) => row.title)).toEqual(['Branches']);
+      [...group('To review').querySelectorAll('li')].map(
+        (row) => row.textContent,
+      ),
+    ).toEqual([
+      'RollbackChange by claude · Atlas2h ago',
+      'New ruleNew document · Atlas',
+    ]);
+    expect(
+      group('Atlas').querySelector('[data-slot="group-bar"]')?.textContent,
+    ).toBe('Atlas1');
+    expect(rows(group('Atlas')).map((row) => row.title)).toEqual(['Branches']);
     expect(onDocumentShown).toHaveBeenCalledExactlyOnceWith(null);
     expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
   });
-
-  it.each([
-    { width: 'desktop', drawn: 5 },
-    { width: 'phone', drawn: 3 },
-  ] as const)(
-    'draws $drawn waiting documents in the card on a $width, the rest in their places, and Show all lists only what waits',
-    async ({ width, drawn }) => {
-      stubWidth(width);
-      const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
-      listHolds(
-        page(ids.map((id) => aKnowledgeHead({ id, title: id, pending: 1 }))),
-      );
-      const el = await mount();
-      const card = (): HTMLElement | null =>
-        el.querySelector('[data-slot="knowledge-to-review"]');
-
-      expect(card()?.querySelectorAll('[data-knowledge-id]')).toHaveLength(
-        drawn,
-      );
-      expect(rows(el).map((row) => row.title)).toEqual(ids.slice(drawn));
-      await press(card()!, 'Show all 6');
-
-      expect(card()).toBeNull();
-      expect(rows(el)).toHaveLength(6);
-      expect(narrowed(el)).toBe('To review');
-    },
-  );
 
   it.each(['desktop', 'phone'] as const)(
     'says on a row when agents last read its document, on a %s',
@@ -672,8 +821,9 @@ describe('Knowledge — the list', () => {
             id: 'read',
             title: 'Read one',
             lastReadAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+            listed: false,
           }),
-          aKnowledgeHead({ id: 'never', title: 'Unread one' }),
+          aKnowledgeHead({ id: 'never', title: 'Unread one', listed: false }),
         ]),
       );
       const el = await mount();
@@ -684,7 +834,7 @@ describe('Knowledge — the list', () => {
             row.querySelector('[data-slot="knowledge-row-read"]')
               ?.textContent ?? null,
         ),
-      ).toEqual([width === 'phone' ? null : 'Read 3d ago', null]);
+      ).toEqual(['Read 3d ago', 'Never read']);
     },
   );
 
@@ -729,15 +879,27 @@ describe('Knowledge — documents by place', () => {
     localStorage.clear();
     knowledgeApi.knowledgeCounts.mockResolvedValue({
       places: [
-        { place: 'global', active: 1, waiting: 0, documents: 1 },
-        { place: 'project:p1', active: 1, waiting: 0, documents: 3 },
-        { place: 'team:delivery', active: 60, waiting: 0, documents: 60 },
+        { place: 'global', active: 1, waiting: 0, proposed: 1, documents: 2 },
+        {
+          place: 'project:p1',
+          active: 1,
+          waiting: 0,
+          proposed: 0,
+          documents: 3,
+        },
+        {
+          place: 'team:delivery',
+          active: 60,
+          waiting: 0,
+          proposed: 0,
+          documents: 60,
+        },
       ],
       active: 62,
       waiting: 0,
     });
     knowledgeApi.listKnowledge.mockImplementation(
-      async ({ status, place }: { status?: string; place?: string }) =>
+      async ({ status, place }: { status?: string; place?: string[] }) =>
         page(
           status !== 'active'
             ? []
@@ -746,12 +908,14 @@ describe('Knowledge — documents by place', () => {
                 inTeam('t2', 'Delivery — PR watch'),
                 aKnowledgeHead({ id: 'p', title: 'Atlas: stand' }),
                 inTeam('t1', 'Delivery — Board card'),
-              ].filter((row) => place === undefined || row.place === place),
+              ].filter(
+                (row) => place === undefined || place.includes(row.place),
+              ),
         ),
     );
   });
 
-  it('lists every place under its name, the store’s own count on a folded one, each title without the place in it', async () => {
+  it('lists every place under its name with its count, each title without the place in it', async () => {
     const el = await mount();
 
     expect(
@@ -764,35 +928,81 @@ describe('Knowledge — documents by place', () => {
     await act(async () => {
       group(el, 'Delivery').querySelector('button')!.click();
     });
-    expect(
-      group(el, 'Delivery').querySelector('[data-slot="knowledge-group-count"]')
-        ?.textContent,
-    ).toBe('60');
+    expect(titles(group(el, 'Delivery'))).toEqual([]);
+    expect(group(el, 'Delivery').textContent).toContain('Delivery2');
   });
 
-  it('counts the picked place in the filter, and Show all leaves it', async () => {
-    const onPlaceChange = vi.fn();
-    const el = await mount({ place: 'global', onPlaceChange });
-    const list = el.querySelector<HTMLElement>('[data-slot="knowledge-list"]')!;
+  it('counts each place in the filter, narrows to several, and Clear leaves them all', async () => {
+    const el = await mount();
+    await filterBy(el, 'Who can read it', 'Delivery', 'Global');
 
-    expect(narrowed(el)).toBe('Only Global');
-    await act(async () => button(el, 'Filter documents').click());
-    expect(
-      [...document.querySelectorAll('[role="option"]')].map(
-        (item) => item.textContent,
-      ),
-    ).toEqual([
-      'All documents1',
+    expect(narrowed(el)).toEqual(['Who can read it Delivery, Global']);
+    expect(groupsOf(el)).toEqual(['Delivery', 'Global']);
+    await act(async () => filterButton(el).click());
+    expect(panelRows().map((item) => item.textContent)).toEqual([
+      'All documents63',
       'To review',
-      'Archived',
-      'Anyone',
-      'Atlas',
-      'Delivery',
-      'Global',
+      'Archived2',
+      'Who can read it2',
+      'Last readAny time',
     ]);
-    await act(async () => button(el, 'Filter documents').click());
-    await press(list, 'Show all');
-    expect(onPlaceChange).toHaveBeenCalledWith(null);
+    await pressPanelRow('Who can read it');
+    expect(panelRows().map((item) => item.textContent)).toEqual([
+      'Atlas1',
+      'Delivery60',
+      'Global2',
+    ]);
+    await act(async () => filterButton(el).click());
+    await press(el.querySelector('[data-slot="filter-strip"]')!, 'Clear');
+    expect(narrowed(el)).toEqual([]);
+    expect(groupsOf(el)).toEqual(['Atlas', 'Delivery', 'Global']);
+  });
+
+  it('asks the daemon for each condition of the filter, and takes one away by its chip', async () => {
+    const el = await mount();
+    await filterBy(el, 'Archived', 'Last read', 'Not in 30 days');
+
+    expect(narrowed(el)).toEqual(['Show Archived', 'Last read Not in 30 days']);
+    expect(knowledgeApi.listKnowledge).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'archived', read: 'not_30_days' }),
+    );
+    await press(el, 'Remove Show: Archived');
+
+    expect(narrowed(el)).toEqual(['Last read Not in 30 days']);
+    expect(knowledgeApi.listKnowledge).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'active', read: 'not_30_days' }),
+    );
+  });
+
+  it('groups and orders the list as Display says, the same on the next visit', async () => {
+    const daysAgo = (days: number): string =>
+      new Date(Date.now() - days * 86_400_000).toISOString();
+    listHolds(
+      page([
+        aKnowledgeHead({ id: 'a', title: 'A', lastReadAt: daysAgo(3) }),
+        aKnowledgeHead({ id: 'b', title: 'B', lastReadAt: null }),
+        aKnowledgeHead({ id: 'c', title: 'C', lastReadAt: daysAgo(1) }),
+      ]),
+    );
+    const shown = (el: HTMLElement): unknown => [
+      groupsOf(el),
+      rows(el).map((row) => row.title),
+    ];
+    const el = await mount();
+    expect(shown(el)).toEqual([['Atlas'], ['A', 'B', 'C']]);
+
+    await press(el, 'Display');
+    await pressPanelRow('Grouping');
+    await pressPanelRow('Last read');
+    await pressPanelRow('Ordering');
+    await pressPanelRow('Last read');
+
+    const read = [
+      ['In the last 7 days', 'Never read'],
+      ['C', 'A', 'B'],
+    ];
+    expect(shown(el)).toEqual(read);
+    expect(shown(await mount())).toEqual(read);
   });
 
   it('keeps a folded place folded on the next visit, and unfolds it for a document a link opens', async () => {
@@ -938,7 +1148,7 @@ describe('Knowledge — the open document', () => {
     expect(() => button(pane(el), 'Edit')).toThrow();
     expect(button(pane(el), 'Restore')).toBeDefined();
     expect(
-      pane(el).querySelector('[data-slot="knowledge-facts"]')?.textContent,
+      pane(el).querySelector('[data-slot="knowledge-summary"]')?.textContent,
     ).toContain('Nobody while it is archived');
     expect(pane(el).querySelector('[role="switch"]')).toBeNull();
     await press(pane(el), 'Restore');
@@ -1507,7 +1717,7 @@ describe('Knowledge — a lost connection', () => {
     knowledgeApi.readKnowledgeRevision.mockRejectedValue(lost());
     const el = await mount();
     await openRow(el);
-    await chooseMore(el, 'Versions');
+    await press(pane(el), 'Version 2');
     expect(banner(el)).toContain('Could not reach the daemon');
 
     knowledgeApi.readKnowledgeRevision.mockResolvedValue(applied(2));
@@ -1700,6 +1910,30 @@ describe('Knowledge — review on the document', () => {
     expect(pane(el).textContent).not.toContain('Current text');
   });
 
+  it.each([
+    ['global', 'Every agent, in every chat'],
+    ['project:p1', 'Agents working in Atlas'],
+  ])(
+    'says on a phone who will read a new document of %s, opened by a link',
+    async (place, readers) => {
+      stubWidth('phone');
+      const proposal = aKnowledgeRevision({ baseRev: 0, diff: '' });
+      knowledgeApi.readKnowledge.mockResolvedValue(
+        aKnowledgeDocument({ status: 'proposed', rev: 0, pending: 1, place }),
+      );
+      knowledgeApi.listKnowledgeRevisions.mockResolvedValue({
+        revisions: [proposal],
+      });
+      knowledgeApi.readKnowledgeRevision.mockResolvedValue(proposal);
+      const el = await mount({ request: { documentId: 'd1' } });
+
+      expect(button(pane(el), 'Approve')).toBeDefined();
+      expect(
+        pane(el).querySelector('[data-slot="knowledge-readers"]')?.textContent,
+      ).toBe(`Who will read it${readers}`);
+    },
+  );
+
   it('asks before approving, then approves and shows the document with its notice', async () => {
     proposeChange();
     knowledgeApi.approveKnowledgeRevision.mockResolvedValue({
@@ -1811,8 +2045,8 @@ describe('Knowledge — review on the document', () => {
     const bar = pane(el).querySelector('[data-slot="knowledge-review"]')!;
 
     expect(bar.textContent).toContain('This proposal is out of date');
-    expect(button(bar, 'Copy proposed text')).toBeDefined();
-    expect(button(bar, 'Reject')).toBeDefined();
+    expect(button(pane(el), 'Copy proposed text')).toBeDefined();
+    expect(button(pane(el), 'Reject')).toBeDefined();
     expect(() => button(pane(el), 'Approve')).toThrow();
   });
 
@@ -1827,9 +2061,7 @@ describe('Knowledge — review on the document', () => {
       const el = await mount({ request: { documentId: 'd1' } });
       const actions = (): Element =>
         pane(el).querySelector(
-          width === 'phone'
-            ? '[data-slot="knowledge-review-dock"]'
-            : '[data-slot="knowledge-review"]',
+          width === 'phone' ? '[data-slot="knowledge-review-dock"]' : 'header',
         )!;
 
       expect(pane(el).textContent).toContain(
@@ -1920,7 +2152,7 @@ describe('Knowledge — the versions', () => {
     );
     const el = await mount();
     await openRow(el);
-    await chooseMore(el, 'Versions');
+    await press(pane(el), 'Version 2');
     await act(async () => {
       [...pane(el).querySelectorAll<HTMLElement>('li button')][1]!.click();
     });
@@ -1943,7 +2175,7 @@ describe('Knowledge — the versions', () => {
     );
     const el = await mount();
     await openRow(el);
-    await chooseMore(el, 'Versions');
+    await press(pane(el), 'Version 2');
     await act(async () => {
       [...pane(el).querySelectorAll<HTMLElement>('li button')][1]!.click();
     });
@@ -1991,33 +2223,10 @@ describe('Knowledge — the list read again', () => {
     expect(el.textContent).toContain('Nothing archived');
     knowledgeApi.listKnowledge.mockReturnValue(new Promise(() => {}));
 
-    await press(el, 'Show all');
+    await press(el, 'Clear');
 
     expect(el.textContent).not.toContain('No documents yet');
     expect(el.querySelector('[data-slot="knowledge-skeleton"]')).not.toBeNull();
-  });
-
-  it('keeps every page loaded when a document is written somewhere', async () => {
-    knowledgeApi.listKnowledge.mockImplementation(
-      async ({ status, cursor }: { status: string; cursor?: string }) =>
-        status === 'waiting'
-          ? page([])
-          : cursor === undefined
-            ? page([aKnowledgeHead()], 'more')
-            : page([aKnowledgeHead({ id: 'd2', handle: 'second' })]),
-    );
-    const el = await mount();
-    await press(el, 'Load more');
-    expect(rows(el)).toHaveLength(2);
-
-    await act(async () =>
-      changed.forEach((listener) =>
-        listener({ documentId: 'd7', change: 'created', place: 'global' }),
-      ),
-    );
-    await settle();
-
-    expect(rows(el)).toHaveLength(2);
   });
 });
 
@@ -2140,7 +2349,7 @@ describe('Knowledge — editing in the pane', () => {
     knowledgeApi.createKnowledge.mockResolvedValue(
       aKnowledgeDocument({ id: 'd9', title: 'Release steps' }),
     );
-    const el = await mount({ place: 'global' });
+    const el = await mount({ listPlace: inPlaces('global') });
     await press(el, 'New document');
     await type(
       pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
@@ -2396,7 +2605,7 @@ describe('Knowledge — leaving with typed text', () => {
         aKnowledgeDocument({ id: 'new1' }),
       );
       const draft = { current: null };
-      let el = await mount({ draft, place: 'project:p1' });
+      let el = await mount({ draft, listPlace: inPlaces('project:p1') });
       await press(el, 'New document');
       await type(
         pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
@@ -2500,7 +2709,7 @@ describe('Knowledge — a new document', () => {
     knowledgeApi.createKnowledge.mockResolvedValue(
       aKnowledgeDocument({ id: 'new1', handle: 'my-guide' }),
     );
-    const el = await mount({ place: 'project:p1' });
+    const el = await mount({ listPlace: inPlaces('project:p1') });
     await press(el, 'New document');
     const form = pane(el);
 
@@ -2544,7 +2753,7 @@ describe('Knowledge — a new document', () => {
       knowledgeApi.createKnowledge.mockResolvedValue(
         aKnowledgeDocument({ id: 'new1' }),
       );
-      const el = await mount({ place: 'project:p1' });
+      const el = await mount({ listPlace: inPlaces('project:p1') });
       await press(el, 'New document');
       const form = pane(el);
       const place = form.querySelector('[aria-label="Who can read it"]')!;
@@ -2818,9 +3027,11 @@ describe('Knowledge — moving a document from its form', () => {
     const el = await mount();
     await openRow(el);
     await press(pane(el), 'Edit');
+    const resting = box(el);
     await pickPlace(pane(el), 'Global');
 
     const checking = box(el);
+    expect(resting).toEqual({ ...checking, slot: 'knowledge-move-resting' });
     expect(checking).toMatchObject({
       slot: 'knowledge-move-checking',
       lines: LINES,
@@ -3243,7 +3454,7 @@ describe('Knowledge — a document in the list’s place', () => {
   const fromCard = async (el: HTMLElement, id: string): Promise<void> => {
     await act(async () => {
       el.querySelector<HTMLElement>(
-        `[data-slot="knowledge-to-review"] [data-knowledge-id="${id}"]`,
+        `[data-slot="knowledge-group"][aria-label="To review"] [data-knowledge-id="${id}"]`,
       )!.click();
     });
     await settle();
@@ -3309,7 +3520,7 @@ describe('Knowledge — a document in the list’s place', () => {
       headOf('x'),
     ]);
     const el = await mount();
-    await openRow(el);
+    await openRow(el, 1);
 
     expect([headTitle(el), pagerPlace(el)]).toEqual(['Doc x', '1 / 3']);
     expect(button(pane(el), 'Previous document').disabled).toBe(true);
@@ -3341,14 +3552,6 @@ describe('Knowledge — a document in the list’s place', () => {
     expect(pane(el).querySelector('[role="alert"]')).toBeNull();
     await press(pane(el), 'Previous document');
     expect(headTitle(el)).toBe('Doc a');
-  });
-
-  it('says the list goes on past what was read', async () => {
-    holds([headOf('a'), headOf('b')], 'more');
-    const el = await mount();
-    await openRow(el);
-
-    expect(pagerPlace(el)).toBe('1 / 2+');
   });
 
   it('gives a document a link opened its place in the list, and none to one the list does not hold', async () => {
@@ -3413,7 +3616,7 @@ describe('Knowledge — a document in the list’s place', () => {
   it('stands where it was left once another page of the section was on show', async () => {
     holds([headOf('a'), headOf('b')]);
     const listPlace = {
-      current: { status: 'active' as const, search: '', top: 0 },
+      current: { narrowing: ALL_DOCUMENTS, search: '', top: 0 },
     };
     const scroller = (el: HTMLElement): HTMLElement =>
       el.querySelector<HTMLElement>('[data-slot="knowledge-scroll"]')!;
@@ -3461,7 +3664,7 @@ describe('Knowledge — a document in the list’s place', () => {
       async () => press(pane(el), 'Release checklist'),
       escape,
     ]) {
-      await chooseMore(el, 'Versions');
+      await press(pane(el), 'Version 7');
       expect(headTitle(el)).toBe('Versions');
       expect(pagerPlace(el)).toBeNull();
 
@@ -3531,19 +3734,16 @@ describe('Knowledge — narrower windows', () => {
     expect(el.querySelector('[data-slot="knowledge-list"]')).not.toBeNull();
   });
 
-  it('says a title too long for a phone’s head once, whole over the text', async () => {
+  it('says a title too long for a phone’s head whole over the text', async () => {
     stubWidth('phone');
-    const title = 'How the delivery team rolls a release back when it fails';
-    const long = `${title} at night`;
-    knowledgeApi.readKnowledge.mockResolvedValue(
-      aKnowledgeDocument({ title: long }),
-    );
+    const title =
+      'How the delivery team rolls a release back when it fails at night';
+    knowledgeApi.readKnowledge.mockResolvedValue(aKnowledgeDocument({ title }));
     const el = await mount({ request: { documentId: 'd1' } });
 
-    expect(pane(el).textContent?.split(title)).toHaveLength(2);
     expect(
-      pane(el).querySelector('[data-slot="knowledge-doc-head"]')?.textContent,
-    ).toContain('Document');
+      pane(el).querySelector('[data-slot="knowledge-title"]')?.textContent,
+    ).toBe(title);
   });
 
   it('offers the text of an ordinary proposal to copy on a phone', async () => {

@@ -51,11 +51,13 @@ function mac(dir: string, real?: KnowledgeService) {
         found === undefined ? null : { ...found, handle: found.id },
       );
     },
-    list: (query: { place: string; limit: number; cursor?: string }) => {
+    list: (query: { place: string[]; limit: number; cursor?: string }) => {
       if (listsLeft-- <= 0) {
         return Promise.reject(new Error('stopped'));
       }
-      const found = documents.filter((entry) => entry.place === query.place);
+      const found = documents.filter((entry) =>
+        query.place.includes(entry.place),
+      );
       const from = Number(query.cursor ?? 0);
       const to = from + query.limit;
       return Promise.resolve({
@@ -658,7 +660,7 @@ describe('LibraryExchangeService', () => {
 
       await mine.exchange.importFrom({ path: file, use: [] });
       const [proposal] = (
-        await service.list({ place: 'team:docs-desk', status: 'waiting' })
+        await service.list({ place: ['team:docs-desk'], status: 'waiting' })
       ).documents;
       const [revision] = (await service.revisions(proposal!.id)).revisions;
       await service.approve(revision!.id);
@@ -694,7 +696,7 @@ describe('LibraryExchangeService', () => {
 
       expect(
         (
-          await service.list({ place: 'team:docs-desk', status: 'waiting' })
+          await service.list({ place: ['team:docs-desk'], status: 'waiting' })
         ).documents
           .map(({ handle }) => handle)
           .sort(),

@@ -22,6 +22,14 @@ export const KNOWLEDGE_LIST_STATUSES = [
 ] as const;
 export type KnowledgeListStatus = (typeof KNOWLEDGE_LIST_STATUSES)[number];
 
+/** When agents last read a document; one nobody read counts as not read in 30 days. */
+export const KNOWLEDGE_READ_FILTERS = [
+  'last_7_days',
+  'not_30_days',
+  'never',
+] as const;
+export type KnowledgeReadFilter = (typeof KNOWLEDGE_READ_FILTERS)[number];
+
 export const KNOWLEDGE_REVISION_STATUSES = [
   'applied',
   'pending',
@@ -173,6 +181,10 @@ export const KnowledgeHeadSchema = z
     /** Revisions waiting on the user's review. */
     pending: z.number().int(),
     source: KnowledgeSourceSchema,
+    /** Who wrote the newest of the `pending` revisions, and when. */
+    proposal: z
+      .object({ source: KnowledgeSourceSchema, createdAt: z.string() })
+      .nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
     lastReadAt: z.string().nullable(),
@@ -194,8 +206,17 @@ export type KnowledgeDocumentDto = z.infer<typeof KnowledgeDocumentSchema>;
  * Absent `place` lists every place; absent `status` lists `active`.
  */
 export const KnowledgeListQuerySchema = z.object({
-  place: KnowledgePlaceKeySchema.optional(),
+  /** Filed in any of these. */
+  place: z
+    .preprocess(
+      (value) => (typeof value === 'string' ? [value] : value),
+      z.array(KnowledgePlaceKeySchema).min(1).max(200).optional(),
+    )
+    .optional(),
   status: z.enum(KNOWLEDGE_LIST_STATUSES).optional(),
+  /** `true`: only what new chats start with. */
+  listed: z.enum(['true']).optional(),
+  read: z.enum(KNOWLEDGE_READ_FILTERS).optional(),
   q: z.string().trim().min(1).max(KNOWLEDGE_QUERY_MAX_CHARS).optional(),
   /** Exactly this handle, in whichever places hold it. */
   handle: z
@@ -476,6 +497,8 @@ export const KnowledgeCountsSchema = z.object({
       place: z.string(),
       active: z.number().int(),
       waiting: z.number().int(),
+      /** New documents an agent proposed, part of `waiting`. */
+      proposed: z.number().int(),
       /** Every document filed there, whatever its status. */
       documents: z.number().int(),
     }),
@@ -845,6 +868,10 @@ export interface KnowledgeTextDatabase {
     rev: number | null;
     status: KnowledgeRevisionStatus;
     place_key: string | null;
+    source_actor: KnowledgeActorKind;
+    source_run_id: string | null;
+    source_agent_kind: AgentKind | null;
+    source_model: string | null;
     created_at: number;
   };
   knowledge_fts: {

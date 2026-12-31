@@ -11,8 +11,7 @@ const meta: Meta<typeof KnowledgeReview> = {
     nameOf: () => 'Global',
     threadTitle: 'Refund flow fix',
     current: '# Release checklist',
-    onApprove: async () => {},
-    onReject: async () => {},
+    answers: { onApprove: async () => {}, onReject: async () => {} },
     onOpenDocument: () => {},
   },
 };
@@ -21,6 +20,8 @@ export default meta;
 type Story = StoryObj<typeof KnowledgeReview>;
 
 export const Change: Story = {};
+
+export const OnItsDocument: Story = { args: { answers: undefined } };
 
 export const NewDocument: Story = {
   args: { revision: aKnowledgeRevision({ baseRev: 0, diff: '' }) },

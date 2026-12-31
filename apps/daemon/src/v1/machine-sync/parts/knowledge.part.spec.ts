@@ -104,7 +104,7 @@ describe('the knowledge of a Mac on a server', () => {
       source: { actor: 'agent', runId },
       approvedAt: null,
     });
-    const { documents } = await mac.knowledge.list({ place: PLACE });
+    const { documents } = await mac.knowledge.list({ place: [PLACE] });
     expect(documents.map(({ handle }) => handle).toSorted()).toEqual([
       'release',
       'rollback',
@@ -358,7 +358,7 @@ describe('the knowledge of a Mac on a server', () => {
       ...MACHINE,
       projects: [],
     });
-    const { documents } = await mac.knowledge.list({ place: PLACE });
+    const { documents } = await mac.knowledge.list({ place: [PLACE] });
     expect(documents.map(({ handle }) => handle)).toContain('rollback');
     expect((await server.knowledgePart.read(home)).rows).toEqual([]);
   });
@@ -378,9 +378,9 @@ describe('the knowledge of a Mac on a server', () => {
     expect(answer.stayed.join(' ')).toContain('2 documents');
     await step();
     expect(await mac.knowledge.get(release.id)).toMatchObject({ rev: 1 });
-    expect((await mac.knowledge.list({ place: PLACE })).documents).toHaveLength(
-      1,
-    );
+    expect(
+      (await mac.knowledge.list({ place: [PLACE] })).documents,
+    ).toHaveLength(1);
     await expect(server.knowledgePart.unreturned(home)).resolves.toEqual([
       '2 documents',
     ]);

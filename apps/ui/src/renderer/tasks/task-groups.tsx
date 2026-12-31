@@ -34,7 +34,7 @@ export interface GroupActions {
   ) => void;
 }
 
-interface GroupsProps extends GroupActions {
+export interface GroupsProps extends GroupActions {
   groups: readonly DrawnGroup[];
   facts: CardFacts;
   display: BoardDisplay;
@@ -79,7 +79,7 @@ export function drawnGroups(
 }
 
 /** What stands over a group: its glyph and its name. */
-function groupLook({ by, id }: TaskGroup): {
+export function groupLook({ by, id }: TaskGroup): {
   label: string;
   icon: React.ReactNode;
 } {
@@ -139,7 +139,7 @@ function groupLook({ by, id }: TaskGroup): {
 }
 
 /** What a new task starts with when it is added in this group; null where none is added by hand. */
-function startOf({
+export function startOf({
   by,
   id,
 }: TaskGroup): Parameters<NonNullable<GroupActions['onAddTask']>>[0] | null {
@@ -195,7 +195,8 @@ function useCardDrag(
         event.dataTransfer.dropEffect = 'move';
         const before = manual
           ? slotBefore(
-              event,
+              event.currentTarget,
+              event.clientY,
               tasks.map((task) => task.id),
             )
           : null;
@@ -223,19 +224,19 @@ function useCardDrag(
   };
 }
 
-function slotBefore(
-  event: React.DragEvent<HTMLElement>,
+/** The card a drop at this height goes ahead of; null past the last one. */
+export function slotBefore(
+  group: HTMLElement,
+  clientY: number,
   ids: readonly string[],
 ): string | null {
-  for (const card of event.currentTarget.querySelectorAll<HTMLElement>(
-    '[data-task-id]',
-  )) {
+  for (const card of group.querySelectorAll<HTMLElement>('[data-task-id]')) {
     const id = card.dataset.taskId;
     const rect = card.getBoundingClientRect();
     if (
       id !== undefined &&
       ids.includes(id) &&
-      event.clientY < rect.top + rect.height / 2
+      clientY < rect.top + rect.height / 2
     ) {
       return id;
     }
@@ -243,7 +244,7 @@ function slotBefore(
   return null;
 }
 
-function DropLine(): React.JSX.Element {
+export function DropLine(): React.JSX.Element {
   return (
     <span
       data-slot="task-drop-line"
@@ -278,7 +279,7 @@ const FOLDED_AT_FIRST: Readonly<Record<string, boolean>> = {
   [TaskStatus.Canceled]: true,
 };
 
-function groupWords(label: string, count: number): string {
+export function groupWords(label: string, count: number): string {
   return `${label}, ${count} ${count === 1 ? 'task' : 'tasks'}`;
 }
 
@@ -373,7 +374,7 @@ export function TaskList({
   );
 }
 
-/** The view as columns, one a status; a Mac's alone. */
+/** The view as columns, one a status; a phone draws its own (`PhoneColumns`). */
 export function TaskColumns({
   groups,
   facts,

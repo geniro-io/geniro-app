@@ -43,6 +43,7 @@ import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { type CameFrom, CameFromContext } from '../components/came-from';
 import { NavMenu } from '../components/nav-menu';
 import { SectionNavContext } from '../components/section-nav';
+import { HOLD_MS } from '../components/use-long-press';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type * as daemonApiModule from '../daemon-api';
 import { DaemonClient } from '../daemon-client';
@@ -2833,6 +2834,200 @@ describe('on a phone', () => {
 
     await press(cardNode(el));
     expect(cardPage(el)!.dataset['slot']).toBe('side-sheet');
+  });
+
+  const closeDisplay = (): Promise<void> =>
+    afterPopstate(() => {
+      document.body
+        .querySelector<HTMLElement>('[data-slot="bottom-sheet-done"]')!
+        .click();
+    });
+  const openBoard = async (el: HTMLElement): Promise<void> => {
+    await openDisplay(el);
+    await pressButton('Board');
+    await closeDisplay();
+  };
+  const drawsColumns = (el: HTMLElement): boolean =>
+    el.querySelector('[data-slot="phone-columns"]') !== null;
+
+  it('draws the board in columns once Display says so, for the project it was picked in alone', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({ p1: [card()], p2: [card({ id: 'far', projectId: 'p2' })] });
+    const el = await board({ chosen: 'p1' });
+    expect(drawsColumns(el)).toBe(false);
+
+    await openBoard(el);
+    expect(drawsColumns(el)).toBe(true);
+    await chooseProject(el, 'Other');
+    expect(drawsColumns(el)).toBe(false);
+
+    expect(drawsColumns(await board({ chosen: 'p1' }))).toBe(true);
+    expect(drawsColumns(await board({ chosen: 'p2' }))).toBe(false);
+  });
+
+  it('says of dragging only what a phone does: nothing over a list, whose rows stay put', async () => {
+    const el = await board();
+    await openDisplay(el);
+    await pickRow('Grouping');
+    await pickRow('Type');
+    expect(document.body.textContent).not.toMatch(/dragg/i);
+
+    await pressButton('Board');
+    await pickRow('Ordering');
+    await pickRow('Priority');
+    expect(document.body.textContent).toContain('Dragging changes the status');
+    await closeDisplay();
+  });
+
+  it('changes a status from the icon of its card, and Undo puts the card back where it stood', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ id: 't1' }),
+      card({ id: 't2' }),
+    ]);
+    const el = await board();
+    await openBoard(el);
+
+    await press(
+      groupNamed(el, 'To do').querySelector<HTMLElement>(
+        '[aria-label^="Status of"]',
+      )!,
+    );
+    await pickRow('Done');
+    expect(groupNamed(el, 'Done').contains(cardNode(el))).toBe(true);
+    mocks.reorderTasks.mockClear();
+
+    await pressButton('Undo');
+    expect(groupNamed(el, 'To do').contains(cardNode(el))).toBe(true);
+    expect(mocks.reorderTasks).toHaveBeenCalledWith({
+      reorderTasksDto: { status: 'todo', ids: ['t1', 't2'] },
+    });
+  });
+
+  it('gives an undone task its turn in the queue back while the list is by priority, also once an agent took the one after it', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    const rows = (second: TaskStatus, first: TaskStatus): TaskDto[] => [
+      card({ id: 't1', status: first }),
+      card({ id: 't2', status: second }),
+      card({ id: 't3', priority: TaskPriority.Urgent }),
+      card({ id: 'far', projectId: 'p2' }),
+    ];
+    mocks.reconcileTasks.mockResolvedValue(
+      rows(TaskStatus.Todo, TaskStatus.Todo),
+    );
+    const client = new DaemonClient(handle, {});
+    const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
+    vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
+      listeners.push(listener);
+      return () => undefined;
+    });
+    const el = await board({ client });
+    await openBoard(el);
+
+    await press(
+      cardNode(el).parentElement!.querySelector<HTMLElement>(
+        '[aria-label^="Status of"]',
+      )!,
+    );
+    await pickRow('Done');
+    mocks.reconcileTasks.mockResolvedValue(
+      rows(TaskStatus.InProgress, TaskStatus.Done),
+    );
+    await act(async () => {
+      for (const announce of listeners) {
+        announce({
+          taskId: 't2',
+          projectId: project.id,
+          status: TaskStatus.InProgress,
+        });
+      }
+    });
+    await pressButton('Undo');
+
+    expect(mocks.reorderTasks.mock.calls).toEqual([
+      [{ reorderTasksDto: { status: 'todo', ids: ['t1', 't3'] } }],
+    ]);
+  });
+
+  it('says that a finger changed the order of a column, and Undo gives the old order back', async () => {
+    mocks.reconcileTasks.mockResolvedValue(
+      ['t1', 't2', 't3'].map((id) => card({ id })),
+    );
+    const el = await board();
+    await openBoard(el);
+    const column = groupNamed(el, 'To do');
+    const order = (): (string | undefined)[] =>
+      [...column.querySelectorAll<HTMLElement>('[data-task-id]')].map(
+        (node) => node.dataset.taskId,
+      );
+    const rects = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const at = order().indexOf(this.dataset.taskId);
+        return at === -1
+          ? new DOMRect(
+              this.dataset.column === undefined || this === column ? 0 : 400,
+              0,
+              390,
+              600,
+            )
+          : new DOMRect(0, at * 100, 390, 100);
+      });
+    const touch = (type: string, ...at: (readonly [number, number])[]): void =>
+      act(() => {
+        cardNode(el).dispatchEvent(
+          Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+            touches: at.map(([clientX, clientY]) => ({ clientX, clientY })),
+          }),
+        );
+      });
+    vi.useFakeTimers();
+    try {
+      touch('touchstart', [150, 50]);
+      act(() => {
+        vi.advanceTimersByTime(HOLD_MS);
+      });
+      touch('touchmove', [150, 220]);
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(async () => {
+      touch('touchend');
+    });
+    rects.mockRestore();
+    expect(order()).toEqual(['t2', 't1', 't3']);
+    expect(el.textContent).toContain('has a new place');
+
+    await pressButton('Undo');
+    expect(order()).toEqual(['t1', 't2', 't3']);
+    expect(mocks.reorderTasks.mock.calls).toEqual([
+      [{ reorderTasksDto: { status: 'todo', ids: ['t2', 't1', 't3'] } }],
+      [{ reorderTasksDto: { status: 'todo', ids: ['t1', 't2', 't3'] } }],
+    ]);
+    expect(mocks.moveTaskStatus).not.toHaveBeenCalled();
+  });
+
+  it('says why a refused change of status did not happen, and never that it did', async () => {
+    mocks.moveTaskStatus.mockRejectedValueOnce(new Error('daemon away'));
+    const el = await board();
+    await openBoard(el);
+
+    await press(el.querySelector<HTMLElement>('[aria-label^="Status of"]')!);
+    await pickRow('Done');
+
+    expect(el.textContent).toContain('daemon away');
+    expect(buttonNamed('Undo')).toBeUndefined();
+  });
+
+  it('returns from a task to the columns with one Back', async () => {
+    const el = await board();
+    await openBoard(el);
+    await press(cardNode(el));
+    expect(cardPage(el)).not.toBeNull();
+
+    await afterPopstate(() => history.back());
+
+    expect(cardPage(el)).toBeNull();
+    expect(drawsColumns(el)).toBe(true);
   });
 
   it('closes the page of a task that is gone on the platform’s Back', async () => {

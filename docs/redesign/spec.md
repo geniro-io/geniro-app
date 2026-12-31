@@ -460,7 +460,7 @@ The owner asked for a board close to Linear and picked its layout (option C) out
 - **A task is a page on a Mac** (replaces `tk-panel` and `tk-panel-place`): text and result on the left, properties on the right, arrows to its neighbours. The popup stays.
 - **A type for every task, epics, and Canceled** are new. An epic has a page of its own: its plan to approve, its conditions, its tasks by step.
 - **A row says one thing**: the Inbox's own word, a dot for a finished thread nobody opened, the working clock, a lock or Can't start. The card's description lines, age, branch, stage line and proven goals moved to the task's page.
-- **Phone**: statuses are groups of one list instead of the chip strip (replaces `tk-phone`), and the line under the header is gone.
+- **Phone**: statuses are groups of one list instead of the chip strip (replaces `tk-phone`), and the line under the header is gone. (Since 2026-12-31 the list is one of two views, below.)
 - Labels and Label instructions became one Types and labels dialog, under Display. The runner's chip left the header for the project's page.
 
 Still the reference: a task full screen on a phone with its Task and Result tabs, the New task composer, the Autopilot popover's content and states, Run task (redrawn on 2026-12-30, below), and the theme's colours and sizes.
@@ -504,6 +504,18 @@ The user asked for this window to look better and picked, out of two drawn, one 
 - The task's key stands in the window's header beside "Run task", and the field has no label above it.
 - Warnings stand inside the box, over that line. The box has one height, known as the window opens (taller for a task that works in the project folder), so nothing that arrives moves Run.
 - The full path and the branch are in the tooltip of the place; the advice for a main branch is behind a "?".
+
+### Follow-up 2026-12-31 — a phone has the board too (user decision)
+
+The owner asked for the columns on a phone ("If I want to see by columns, I must be able to"), and picked, out of two drawn, columns side by side as on the Mac; the other showed one column under a strip of statuses. It replaces "a phone has one list" of 2026-12-26 and `tk-phone`.
+
+- **Switching:** the button beside the filter says the view, **List** or **Board**, and opens Display, where the two stand first. The list is what a phone opens with; the choice is kept on the device for each project and for All projects apart.
+- **Columns:** 300px each, so 390 and 360 show one and the edge of the next. A swipe goes from one to another and stops at a column; each scrolls by itself under its own head, whose **+** adds a task there. Columns are statuses whatever the list is grouped by, and that grouping is kept for the list.
+- **The column on screen stays** when a change made elsewhere adds or removes one beside it. A board opens at the column last seen in the project, else at the first one with tasks in the order of the list.
+- **Card:** the Mac's, in a phone's sizes: the status stands in the corner as a press of its own, the day it was created ends the line of its labels. An initiative has no such press, its status being its plan's.
+- **Moving a task:** hold a card and carry it, or press its status. A held card turns the board at the window's side; in the manual order it takes the place it is dropped at, as on the Mac. It is drawn over the whole page, and let go outside the board it goes back. A notice says where the task went and offers **Undo**, also after a change of order inside one column (user decision: a finger keeps that change, as on the Mac), which restores its place in the project's queue in any order.
+- **Gestures:** a finger that moves at once scrolls or swipes, one that rests first carries, and a touch that starts at the window's edge is the system's Back.
+- **Back:** neither the view nor the column is a step back; a task leads back to the same column and place.
 
 ## Step 8 — Projects (decided 2026-11-29)
 

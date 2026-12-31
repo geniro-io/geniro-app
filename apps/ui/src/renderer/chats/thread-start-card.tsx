@@ -295,7 +295,14 @@ export function ThreadStartCard({
   const settled = useTurnOver(closed);
   const start = readThreadStart(pair);
   const task = useLiveTask(start.taskId);
-  const live = useLiveThreadStart(start.startId, pair.call.runId);
+  const waitsToStart =
+    task.kind === 'found' &&
+    task.task.runId === null &&
+    (task.task.startRequest?.approvedAt ?? null) !== null;
+  const live = useLiveThreadStart(
+    start.startId ?? (waitsToStart ? start.taskId : null),
+    pair.call.runId,
+  );
   const [briefOpen, setBriefOpen] = useThreadFlag(
     `thread-start-brief:${pair.call.id}`,
     false,

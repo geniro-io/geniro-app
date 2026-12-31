@@ -506,6 +506,34 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
     ).toBe('dev does not answer. It starts once the server is back.');
   });
 
+  it('says the same of an approved start that filed a card', async () => {
+    const { reader: starts, read } = fakeThreadReader(() =>
+      Promise.resolve(start('approved', { waiting: 'dev does not answer' })),
+    );
+    const { reader } = fakeReader(() =>
+      Promise.resolve(
+        card({
+          startRequest: {
+            requestedAt: '2026-11-18T10:00:00.000Z',
+            approvedAt: '2026-11-18T10:00:05.000Z',
+          },
+        }),
+      ),
+    );
+    await render(
+      <ThreadStartReaderContext.Provider value={starts}>
+        <ThreadStartCard pair={pair(FILED)} />
+      </ThreadStartReaderContext.Provider>,
+      reader,
+    );
+
+    expect(read).toHaveBeenCalled();
+    expect(stateText()).toBe('Starting…');
+    expect(
+      container.querySelector('[data-slot="thread-start-note"]')?.textContent,
+    ).toBe('dev does not answer. It starts once the server is back.');
+  });
+
   it('holds a longer brief to three lines with a Show more that unfolds it, remembered in the thread', async () => {
     const heights = (element: HTMLElement): boolean =>
       element.dataset.slot === 'thread-start-brief' &&

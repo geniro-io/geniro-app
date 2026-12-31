@@ -26,6 +26,7 @@ import {
 import { SlackCompanyDao } from '../dao/slack-company.dao';
 import { SlackCompanyBot } from '../entity/slack-company-bot.entity';
 import type { SlackCompanyTask, SlackCompanyView } from '../slack.types';
+import { SlackApiError } from './slack-api.client';
 
 freshWorld();
 
@@ -572,6 +573,27 @@ describe('a company app that did not let go of the bot yet', () => {
     },
   );
 
+  it('says what Slack refused, not that no app may be added', async () => {
+    const built = await heldBack('restricted_action');
+    expect((await task(built))?.problem).toBe(
+      'Slack refused to end that. Geniro tries again by itself',
+    );
+    slack.refusals.set('apps.manifest.delete', 'restricted_action');
+    await built.company.deleteLeft((await task(built))!.botId!);
+    await until(built, 'failed');
+    expect((await task(built))?.problem).toContain(
+      'Slack refused to delete the bot',
+    );
+    slack.refusals.clear();
+    built.company.onApplicationBootstrap();
+    await vi.waitFor(() => expect(keysLeft()).toEqual(NONE));
+    slack.refusals.set('apps.connectManager', 'restricted_action');
+    await built.company.deleteLeft((await view(built)).left[0]!.id);
+    await press(built);
+    await until(built, 'failed');
+    expect((await task(built))?.problem).toContain('let Geniro change the bot');
+  });
+
   it('leaves the user free to go another way when Slack deletes nothing either', async () => {
     const built = await heldBack();
     slack.refusals.set('apps.manifest.delete', 'internal_error');
@@ -638,6 +660,93 @@ describe('a company app that did not let go of the bot yet', () => {
     await until(again, null);
     expect((await view(again)).bot?.control).toBe('given');
     expect((await again.status.read()).owner?.userId).toBe(OWNER);
+  });
+
+  it.each([
+    [
+      'Geniro is stopped right after Slack did it',
+      async (built: Daemon) => {
+        const taken = diesAfter(built.api, 'takeControl');
+        return () => taken.reached();
+      },
+    ],
+    [
+      'Slack does it and its answer is lost',
+      async (built: Daemon) => {
+        const { takeControl } = built.api;
+        vi.spyOn(built.api, 'takeControl').mockImplementationOnce(
+          async (...asked) => {
+            await takeControl.apply(built.api, asked);
+            throw new SlackApiError('unreachable', true);
+          },
+        );
+        return () => until(built, 'failed');
+      },
+    ],
+  ])(
+    'opens no bot given back to the company app over a restart when %s, only once it let go',
+    async (_how, interrupt) => {
+      const built = await joined();
+      await accessEnds(built);
+      slack.refusals.set('apps.disconnectManager', 'ratelimited');
+      const interrupted = await interrupt(built);
+      await built.company.join(COMPANY_CLIENT_ID, NAME);
+      await press(built);
+      await interrupted();
+      expect(slack.company.made[0]!.controlled).toBe(true);
+      built.close();
+
+      const { connections } = slack;
+      const again = daemon();
+      again.connection.onApplicationBootstrap();
+      again.company.onApplicationBootstrap();
+      await vi.waitFor(async () => {
+        expect(await again.connection.status()).toMatchObject({
+          state: 'offline',
+          problem: expect.stringContaining('still controls this bot'),
+        });
+      });
+      await quiet();
+      expect(slack.connections).toBe(connections);
+
+      slack.refusals.clear();
+      again.company.onApplicationBootstrap();
+      await connected(again);
+      expect(slack.company.made[0]!.controlled).toBe(false);
+    },
+  );
+
+  it.each(['no_permission', 'ratelimited'])(
+    'is not blamed for a bot Slack did not give back to it: %s',
+    async (refusal) => {
+      const built = await joined();
+      await built.company.disconnect();
+      await quiet();
+      vi.spyOn(built.api, 'takeControl').mockRejectedValue(
+        new SlackApiError(refusal, refusal === 'ratelimited', 100_000),
+      );
+      await built.company.deleteLeft((await view(built)).left[0]!.id);
+      await press(built);
+      await until(built, 'failed');
+      expect((await view(built)).left).toEqual([
+        expect.objectContaining({ control: 'given' }),
+      ]);
+    },
+  );
+
+  it('is asked for the bot again before a deletion when it does not control it after all', async () => {
+    const built = await joined();
+    await built.company.disconnect();
+    await quiet();
+    const [bot] = await bots();
+    await orm.em
+      .fork()
+      .nativeUpdate(SlackCompanyBot, { id: bot!.id }, { controlled: true });
+    await built.company.deleteLeft(bot!.id);
+    await press(built);
+    await until(built, null);
+    expect(slack.company.made[0]!.deleted).toBe(true);
+    expect(await bots()).toEqual([]);
   });
 
   it('opens a standing connection again once it let go, where the bot could not be installed again', async () => {
@@ -1033,6 +1142,39 @@ describe('a key Slack did not take back', () => {
     await again.company.seenTo((await view(again)).owed[0]!.id);
     expect((await view(again)).owed).toEqual([]);
   });
+
+  it.each([
+    ['at the next launch', 0],
+    ['on its thirtieth day', 31 * DAY_MS],
+  ])(
+    'is given back as it is %s, never traded for a new one first',
+    async (_when, age) => {
+      slack.company.lifetime = 1;
+      slack.refusals.set('auth.revoke', 'internal_error');
+      const built = await joined();
+      built.close();
+      await aged(age);
+      const again = daemon();
+      const renewed = vi.spyOn(again.api, 'renewKey');
+      const asked = slack.asked.get('auth.revoke')!;
+      again.company.onApplicationBootstrap();
+      await vi.waitFor(() =>
+        expect(slack.asked.get('auth.revoke')).toBe(asked + 2),
+      );
+      await quiet();
+      await again.company.release();
+      await vi.waitFor(async () =>
+        expect((await task(again))?.phase).not.toBe('working'),
+      );
+      expect(renewed).not.toHaveBeenCalled();
+      if (age === 0) {
+        slack.refusals.clear();
+        await again.company.release();
+        await vi.waitFor(() => expect(keysLeft()).toEqual(NONE));
+        expect(renewed).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it('makes nothing with a key past its 30 days, though the admin approved by then', async () => {
     const built = await waiting();

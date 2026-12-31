@@ -59,6 +59,8 @@ export class SlackApiError extends Error {
     readonly retryAfterMs: number | null = null,
     /** Slack's page where the user can do by hand what was refused. */
     readonly page: string | null = null,
+    /** What was asked for. */
+    readonly method: string | null = null,
   ) {
     super(
       WORDS[code] ??
@@ -439,6 +441,7 @@ export class SlackApiClient {
         PASSING.has(error),
         null,
         page !== null && this.isSlackPage(page) ? page : null,
+        method,
       );
     }
     return {

@@ -75,6 +75,13 @@ const NO_COMPANY_APPS =
 const NOT_FOUND =
   'Slack does not find this bot, which may mean that somebody deleted it there';
 
+/** Words for whatever was asked for. */
+const ANY_WORDS: Readonly<Record<string, string>> = {
+  ratelimited: 'Slack asked to wait a minute',
+  app_not_found: NOT_FOUND,
+  invalid_app_id: NOT_FOUND,
+};
+
 const WORDS: Readonly<Record<string, string>> = {
   ...APP_REFUSALS,
   service_limits_exceeded:
@@ -85,9 +92,15 @@ const WORDS: Readonly<Record<string, string>> = {
   invalid_manifest: 'Slack did not take this name. Choose another one',
   app_approval_request_eligible:
     'An admin of this Slack has to approve the bot, and Slack did not send them the request',
-  ratelimited: 'Slack asked to wait a minute',
-  app_not_found: NOT_FOUND,
-  invalid_app_id: NOT_FOUND,
+};
+
+/** What to say of any refusal of these, whose words would otherwise be about making a bot. */
+const REFUSED: Readonly<Record<string, string>> = {
+  'apps.manifest.delete':
+    'Slack refused to delete the bot. Try again, or ask a Slack admin to remove it',
+  'apps.connectManager':
+    'Slack refused to let Geniro change the bot. Try again, or ask a Slack admin',
+  'apps.disconnectManager': 'Slack refused to end that',
 };
 
 const REQUEST_PENDING = 'app_approval_request_pending';
@@ -107,6 +120,17 @@ const NO_SUCH_APP: ReadonlySet<string> = new Set([
   'app_not_found',
   'invalid_app_id',
   'invalid_app',
+]);
+/** Refusals after which Slack may have done a part of what was asked, or was never heard. */
+function mayBeDone(error: SlackApiError): boolean {
+  return (
+    (error.passing && !NOTHING_DONE.has(error.code)) ||
+    error.code === 'unknown_error'
+  );
+}
+const NOTHING_DONE: ReadonlySet<string> = new Set([
+  'ratelimited',
+  'rate_limited',
 ]);
 /** Slack's own word that the company app controls the bot no more. `app_not_found` is none: Slack says it of an app that is only out of reach too. */
 const NOT_CONTROLLED: ReadonlySet<string> = new Set([
@@ -591,7 +615,12 @@ export class SlackCompanyService
                 giveUp(attempt.bot);
                 await this.dao.saveBot(attempt.bot);
               }
-              return attempt.bot === null ? null : this.heldKey(attempt.bot);
+              if (attempt.bot === null) {
+                return null;
+              }
+              return purpose === 'release' && onlyGivesBack(attempt.bot)
+                ? this.keptKey(attempt.bot)
+                : this.heldKey(attempt.bot);
             });
       if (attempt.bot === null && purpose !== 'join') {
         throw botGone();
@@ -602,6 +631,14 @@ export class SlackCompanyService
     }
     if (held !== null) {
       this.work(attempt, held, null);
+      return;
+    }
+    if (
+      purpose === 'release' &&
+      attempt.bot !== null &&
+      onlyGivesBack(attempt.bot)
+    ) {
+      this.end(attempt);
       return;
     }
     const verifier = randomBytes(32).toString('base64url');
@@ -861,31 +898,39 @@ export class SlackCompanyService
     await this.dao.saveBot(bot);
   }
 
-  /** Put the bot under the company app again; false when Slack knows no such app any more. */
+  /**
+   * Put the bot under the company app again; false when Slack knows no such app
+   * any more. That it may be controlled is written down before Slack is asked, so
+   * neither a stop nor a lost answer leaves a controlled bot that reads as free.
+   */
   private async regain(
     bot: SlackCompanyBot,
     key: SlackCompanyKey,
     signal?: AbortSignal,
   ): Promise<boolean> {
+    const before = bot.controlled;
+    bot.controlled = true;
+    await this.dao.saveBot(bot);
     try {
       await patiently(
         () => this.api.takeControl(key.access, bot.appId!),
         signal,
       );
+      return true;
     } catch (error) {
-      if (error instanceof SlackApiError && NO_SUCH_APP.has(error.code)) {
+      const known = error instanceof SlackApiError ? error : null;
+      if (known?.code === 'app_already_managed') {
+        return true;
+      }
+      if (known === null || !mayBeDone(known)) {
+        bot.controlled = before;
+        await this.dao.saveBot(bot);
+      }
+      if (known !== null && NO_SUCH_APP.has(known.code) && !before) {
         return false;
       }
-      if (
-        !(error instanceof SlackApiError) ||
-        error.code !== 'app_already_managed'
-      ) {
-        throw error;
-      }
+      throw error;
     }
-    bot.controlled = true;
-    await this.dao.saveBot(bot);
-    return true;
   }
 
   private async free(
@@ -914,19 +959,37 @@ export class SlackCompanyService
     bot: SlackCompanyBot,
     key: SlackCompanyKey,
   ): Promise<void> {
-    const { appId } = bot;
-    if (appId !== null && (bot.controlled || (await this.regain(bot, key)))) {
-      try {
-        await patiently(() => this.api.deleteApp(key.access, appId));
-      } catch (error) {
-        if (!(error instanceof SlackApiError) || !NO_SUCH_APP.has(error.code)) {
-          throw error;
-        }
+    if (
+      bot.appId !== null &&
+      (bot.controlled || (await this.regain(bot, key))) &&
+      !(await this.deleted(bot.appId, key))
+    ) {
+      bot.controlled = false;
+      if (
+        (await this.regain(bot, key)) &&
+        !(await this.deleted(bot.appId, key))
+      ) {
+        throw new Error('Slack did not let the bot be deleted');
       }
     }
     giveUp(bot);
     Object.assign(bot, { appId: null, controlled: false, installed: false });
     await this.dao.saveBot(bot);
+  }
+
+  /** Whether the app is gone; false where the company app does not control it after all. */
+  private async deleted(appId: string, key: SlackCompanyKey): Promise<boolean> {
+    try {
+      await patiently(() => this.api.deleteApp(key.access, appId));
+    } catch (error) {
+      if (error instanceof SlackApiError && NOT_CONTROLLED.has(error.code)) {
+        return false;
+      }
+      if (!(error instanceof SlackApiError) || !NO_SUCH_APP.has(error.code)) {
+        throw error;
+      }
+    }
+    return true;
   }
 
   /** The row says that there is a key before the Keychain holds it, so none is ever forgotten there. */
@@ -959,8 +1022,8 @@ export class SlackCompanyService
     );
   }
 
-  /** The key kept for the bot, renewed where it ran out; null once there is none that works. */
-  private async heldKey(bot: SlackCompanyBot): Promise<SlackCompanyKey | null> {
+  /** The key as it is kept, good for giving it back; null once there is none. */
+  private async keptKey(bot: SlackCompanyBot): Promise<SlackCompanyKey | null> {
     if (bot.keySince === null) {
       return null;
     }
@@ -969,6 +1032,14 @@ export class SlackCompanyService
       await (bot.keyDone
         ? this.forgetKey(bot)
         : this.doneWithKey(bot, 'unknown'));
+    }
+    return key;
+  }
+
+  /** The key to do something with, renewed where it ran out: only for a bot something is still to be done with, since a renewed one is a new permission to be given back. */
+  private async heldKey(bot: SlackCompanyBot): Promise<SlackCompanyKey | null> {
+    const key = await this.keptKey(bot);
+    if (key === null) {
       return null;
     }
     if (
@@ -1169,7 +1240,7 @@ export class SlackCompanyService
     giveUp(bot);
     let key: SlackCompanyKey | null;
     try {
-      key = await this.heldKey(bot);
+      key = await (onlyGivesBack(bot) ? this.keptKey(bot) : this.heldKey(bot));
     } catch (error) {
       if (!old) {
         throw error;
@@ -1285,6 +1356,15 @@ function isHeldBack({
   return awaitsRelease && controlled && !asked;
 }
 
+/** Nothing is left to be done with the bot in Slack: a key of it is only to be given back. */
+function onlyGivesBack({
+  appId,
+  installed,
+  controlled,
+}: SlackCompanyBot): boolean {
+  return appId === null || (installed && !controlled);
+}
+
 function newAttempt(
   purpose: Attempt['purpose'],
   bot: SlackCompanyBot | null,
@@ -1367,7 +1447,12 @@ function isKeyGone(error: unknown): boolean {
 
 function wordsOf(error: unknown): string {
   if (error instanceof SlackApiError) {
-    return WORDS[error.code] ?? error.message;
+    const { code, method, passing, message } = error;
+    const refused =
+      method === null || passing || TOKEN_GONE.has(code)
+        ? undefined
+        : REFUSED[method];
+    return ANY_WORDS[code] ?? refused ?? WORDS[code] ?? message;
   }
   return error instanceof Error ? error.message : String(error);
 }

@@ -161,7 +161,7 @@ export class SlackConnectionService
    * everything set up stays. `signedIn` is the person Slack itself named at a
    * sign-in on this Mac: nobody else set the app up, so they own it without a code.
    * Every way to connect ends here, and none does while Slack's own tool is signed
-   * in: not before the tokens are used, and not before anything is kept.
+   * in; its sign-in begins only between two changes ({@link whileNoneStands}).
    * `admit` is asked right before the first thing is kept, with the bot connected
    * then, and throws where these tokens may not take its place.
    */
@@ -177,13 +177,14 @@ export class SlackConnectionService
     checkShape(tokens);
     registerTokens(tokens);
     await this.changes.run(SOURCE, async () => {
-      await this.refuseHeld(tokens);
+      this.refuseWhileToolSignedIn();
+      await this.refuseControlled(tokens);
       const app = await this.checked(tokens);
       const credentials = { ...tokens, app };
       const standing = await this.own();
       if (standing === null) {
         await this.refuseShared(tokens.appToken);
-        await this.refuseHeld(tokens, app);
+        await this.refuseControlled(tokens, app);
         admit?.(null);
         await this.connectFirst(credentials);
       } else if (standing.teamId !== app.teamId) {
@@ -196,7 +197,7 @@ export class SlackConnectionService
         if (another) {
           await this.refuseShared(tokens.appToken);
         }
-        await this.refuseHeld(tokens, app);
+        await this.refuseControlled(tokens, app);
         admit?.(standing.botUserId);
         await this.secrets.write(standing.id, credentials);
         try {
@@ -217,10 +218,17 @@ export class SlackConnectionService
     return this.status();
   }
 
-  /** What must not be connected now, by whatever way it comes. */
-  private async refuseHeld(tokens: SlackTokens, app?: SlackApp): Promise<void> {
-    await this.refuseControlled(tokens, app);
-    this.refuseWhileToolSignedIn();
+  /**
+   * Begin something no connection may be made beside, between two changes and only
+   * while nothing is connected: a change asked for later finds it begun. Null where
+   * something is connected.
+   */
+  whileNoneStands<T>(
+    begin: () => Promise<T>,
+  ): Promise<{ begun: Promise<T> } | null> {
+    return this.changes.run(SOURCE, async () =>
+      (await this.own()) === null ? { begun: begin() } : null,
+    );
   }
 
   refuseWhileToolSignedIn(): void {

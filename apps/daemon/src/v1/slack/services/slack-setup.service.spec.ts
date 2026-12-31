@@ -15,9 +15,11 @@ import {
   type Daemon,
   daemon,
   freshWorld,
+  held,
   keychain,
   OTHER_TOKENS,
   OWNER,
+  quiet,
   slack,
   TOKENS,
   tool,
@@ -256,27 +258,30 @@ describe('the setup through Slack’s command-line tool', () => {
     await connected(built);
   });
 
-  it('keeps no pasted tokens when the tool was signed in while they were checked', async () => {
-    tool.goes('unrevoked');
-    const built = await commanded();
-    const { identity } = SlackApiClient.prototype;
-    const asked = vi
-      .spyOn(SlackApiClient.prototype, 'identity')
-      .mockImplementationOnce(async function (this: SlackApiClient, token) {
-        built.setup.submit(CODE);
-        await until(built, 'unrevoked');
-        return identity.call(this, token);
-      });
-    try {
-      await expect(built.connection.connect(OTHER_TOKENS)).rejects.toThrow(
-        'still be signed in',
-      );
-    } finally {
-      asked.mockRestore();
-    }
-    expect(keychain.items.size).toBe(0);
-    expect((await built.connection.status()).state).toBe('none');
-  });
+  it.each([
+    ['checked', (built: Daemon) => held(built.api, 'identity', true)],
+    [
+      'written to the Keychain',
+      (built: Daemon) => held(built.secrets, 'write', true),
+    ],
+  ])(
+    'does not sign the tool in beside pasted tokens that are being %s, nor after they connected',
+    async (_when, hold) => {
+      const built = await commanded();
+      const keeping = hold(built);
+      const pasted = built.connection.connect(OTHER_TOKENS);
+      await keeping.reached();
+      built.setup.submit(CODE);
+      await quiet();
+      expect(tool.calls()).toEqual(['login --no-prompt']);
+      keeping.release();
+      await pasted;
+      await failedWith('connected in another way', built);
+      await connected(built);
+      expect(tool.calls().join()).not.toContain('--ticket');
+      expect((await built.connection.status()).botName).toBe('geniro2');
+    },
+  );
 
   it('leaves alone an app the user connected by hand before the tool was signed in', async () => {
     const built = await commanded();

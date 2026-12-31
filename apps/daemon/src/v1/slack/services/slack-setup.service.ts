@@ -289,7 +289,16 @@ export class SlackSetupService
     code: string,
   ): Promise<MadeApp | { appId: string | null }> {
     const { signal } = attempt.stop;
-    const login = await this.cli.login(ticket, code, signal);
+    const signingIn = await this.connection.whileNoneStands(() =>
+      this.cli.login(ticket, code, signal),
+    );
+    if (signingIn === null) {
+      throw new SlackCliError(
+        null,
+        'Slack was connected in another way meanwhile',
+      );
+    }
+    const login = await signingIn.begun;
     try {
       const made = await this.cli.deploy(
         login.teamId,

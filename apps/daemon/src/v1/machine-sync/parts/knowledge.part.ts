@@ -1,3 +1,4 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
@@ -163,7 +164,11 @@ export class KnowledgePart extends SyncedPart<There, Given> {
         await em.nativeDelete(KnowledgeRevision, {
           id: { $in: given.proposals },
         });
-        await documents.take(given.rows, given.gone, em);
+        await documents.take(
+          given.rows,
+          await withoutProposals(given.gone, em),
+          em,
+        );
         if (given.settings !== null) {
           const { mark, knowledge, projects } = given.settings;
           await store.setProjects(projects, em);
@@ -202,6 +207,12 @@ export class KnowledgePart extends SyncedPart<There, Given> {
     );
     const shared = await this.returns.sharedWith(places);
     const { rows, gone } = answerRows(there.rows, shared, returned);
+    // A document takes its proposals along, and these have no other place yet.
+    const waitedFor = new Set(
+      there.proposals
+        .filter(({ id }) => proposed.refused.has(id))
+        .map(({ documentId }) => documentId),
+    );
     const settings = {
       knowledge: this.knowledge.settings,
       projects: machine.projects.map(({ id, name }) => ({ id, name })),
@@ -218,7 +229,7 @@ export class KnowledgePart extends SyncedPart<There, Given> {
       ...(at === 0
         ? {
             settings: there.settings === mark ? null : { mark, ...settings },
-            gone,
+            gone: gone.filter(({ id }) => !waitedFor.has(id)),
             proposals: [...proposed.taken],
           }
         : {}),
@@ -238,8 +249,30 @@ export class KnowledgePart extends SyncedPart<There, Given> {
 
   onChanged(listener: () => void): () => void {
     const listening = this.events.allChanges().subscribe(listener);
-    return () => listening.unsubscribe();
+    const stop = this.knowledge.onConfigured(listener);
+    return () => {
+      listening.unsubscribe();
+      stop();
+    };
   }
+}
+
+/** Those of the documents to go to which no agent proposed anything since the Mac looked. */
+async function withoutProposals(
+  gone: Given['gone'],
+  em: EntityManager,
+): Promise<Given['gone']> {
+  const ids = gone.map(({ id }) => id);
+  const [filed, proposals] = await Promise.all([
+    em.find(KnowledgeDocument, { id: { $in: ids }, status: 'proposed' }),
+    em.find(KnowledgeRevision, {
+      documentId: { $in: ids },
+      status: 'pending',
+    }),
+  ]);
+  const own = new Set(filed.map(({ id }) => id));
+  const waiting = new Set(proposals.map(({ documentId }) => documentId));
+  return gone.filter(({ id }) => own.has(id) || !waiting.has(id));
 }
 
 /** This Mac's own place with those of the projects and the teams. */

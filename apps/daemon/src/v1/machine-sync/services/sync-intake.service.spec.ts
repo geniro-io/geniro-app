@@ -108,6 +108,25 @@ describe('what Macs share with a machine', () => {
     expect(server.stores.known()).toEqual([]);
   });
 
+  it('takes nothing more from a Mac that was taken out while it was giving', async () => {
+    const home = randomUUID();
+    const there = await intake.read(home, mac.mcpPart.id, 'key');
+    const { gives } = await mac.mcpPart.answer(
+      mac.mcpPart.thereSchema.parse(there),
+      MACHINE,
+    );
+    const gone = intake.erase('key');
+    await expect(intake.take(home, mac.mcpPart.id, gives[0])).rejects.toThrow(
+      'was taken out here',
+    );
+    await gone;
+    expect(await macsThere([home])).toEqual([]);
+    expect(server.stores.known()).toEqual([]);
+
+    await share(home, 'key-after-coming-back');
+    expect(await macsThere([home])).toEqual([home]);
+  });
+
   it('goes by the access its Mac came by last', async () => {
     const home = randomUUID();
     await share(home, 'first-key');

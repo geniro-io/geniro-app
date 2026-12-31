@@ -6,6 +6,7 @@ import { Memory } from '../../memory/entity/memory.entity';
 import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
 import { markedMemory } from '../../memory/utils/memory-travel';
 import { Run } from '../../runs/entity/run.entity';
+import { handlesOf } from '../services/home-store';
 import {
   agentOf,
   chatThere,
@@ -378,6 +379,120 @@ describe('the memory of a Mac on a server', () => {
     await step();
     expect((await onMac()).map(({ title }) => title)).toEqual(['Port']);
     await expect(server.memoryPart.unreturned(home)).resolves.toEqual([]);
+  });
+
+  it('leaves the ratings there too while memory is off here, and counts each once it is on', async () => {
+    const day = await note('Release day', PROJECT);
+    await step();
+    const runId = await chatThere(server, home);
+    await server.em
+      .fork()
+      .nativeUpdate(
+        Run,
+        { id: runId },
+        { memoryIndex: `- ${day.handle} [project] Release day` },
+      );
+    await there(runId).feedback(
+      agentOf(runId),
+      'agent',
+      day.handle,
+      'helped',
+      'it was right',
+      HERE,
+    );
+    mac.memory.setConfig({ ...DEFAULT_MEMORY_CONFIG, enabled: false });
+    const { stayed } = await mac.memoryPart.answer(
+      await server.memoryPart.read(home),
+      MACHINE,
+    );
+    await step();
+
+    expect(stayed.join(' ')).toContain('1 note rating');
+    expect((await mac.memory.list({})).tracks).toMatchObject([{ helped: 0 }]);
+    await expect(server.memoryPart.unreturned(home)).resolves.toEqual([
+      '1 note rating',
+    ]);
+
+    mac.memory.setConfig(DEFAULT_MEMORY_CONFIG);
+    await step();
+    await step();
+    expect((await mac.memory.list({})).tracks).toMatchObject([
+      { memoryId: day.id, helped: 1 },
+    ]);
+  });
+
+  it('tells its servers at once that memory was turned off here', () => {
+    let looks = 0;
+    const stop = mac.memoryPart.onChanged(() => {
+      looks += 1;
+    });
+    mac.memory.setConfig({ ...DEFAULT_MEMORY_CONFIG, enabled: false });
+    stop();
+    mac.memory.setConfig(DEFAULT_MEMORY_CONFIG);
+    expect(looks).toBe(1);
+  });
+
+  it.each(['deleted for good', 'forgotten'])(
+    'asks the user about a text changed there after it was %s here',
+    async (gone) => {
+      const day = await note('Release day', PROJECT);
+      await step();
+      const runId = await chatThere(server, home);
+      await save(runId, {
+        handle: day.handle,
+        rev: day.rev,
+        title: 'Release day',
+        body: 'Tuesday.',
+      });
+      await mac.memory.setStatus(USER, day.id, 'forgotten');
+      if (gone === 'deleted for good') {
+        await mac.em.fork().nativeDelete(Memory, { id: day.id });
+      }
+      await step();
+
+      expect(await onMac()).toMatchObject([
+        { body: 'Tuesday.', status: 'pending' },
+      ]);
+    },
+  );
+
+  it('gives a number once, though the note that had it is gone', async () => {
+    await step();
+    const runId = await chatThere(server, home);
+    const first = await save(runId, {});
+    await step();
+    await mac.memory.setStatus(USER, first.id, 'forgotten');
+    await step();
+
+    const second = await save(runId, { title: 'Next' });
+    await inStep(mac.memoryPart, server.memoryPart, home, {
+      ...MACHINE,
+      projects: [],
+    });
+    await step();
+    const third = await save(runId, { title: 'Last' });
+    await step();
+
+    expect(
+      new Set([first, second, third].map(({ handle }) => handle)).size,
+    ).toBe(3);
+    const now = await onMac();
+    for (const { id, handle } of [second, third]) {
+      expect(now.find((row) => row.id === id)).toMatchObject({ handle });
+    }
+  });
+
+  it('puts no number aside for a server a second time once a note here has one of them', async () => {
+    await step();
+    const runId = await chatThere(server, home);
+    const { handle } = await save(runId, {});
+    await step();
+    await server.stores.erase(home);
+    await step();
+
+    const { free } = await handlesOf((await server.stores.open(home)).fork());
+    expect(free.length).toBeGreaterThan(0);
+    expect(free).not.toContain(handle);
   });
 
   it('gets what was saved in a project whose last chat was archived before it was looked at', async () => {

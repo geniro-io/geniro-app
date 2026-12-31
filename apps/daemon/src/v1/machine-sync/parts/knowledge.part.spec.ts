@@ -285,6 +285,70 @@ describe('the knowledge of a Mac on a server', () => {
     expect((await server.knowledgePart.read(home)).proposals).toEqual([]);
   });
 
+  it('leaves a proposal there while agents may not write here, though its project has no chat there any more', async () => {
+    mac.knowledge.setConfig({ enabled: true, agentWrites: 'review' });
+    const release = await guide('release');
+    await step();
+    const runId = await chatThere(server, home);
+    await change(runId, 'release', 'Then rest.');
+    mac.knowledge.setConfig({ enabled: true, agentWrites: 'off' });
+    const alone = { ...MACHINE, projects: [] };
+    const { give } = await look(
+      mac.knowledgePart,
+      server.knowledgePart,
+      home,
+      alone,
+    );
+    await give();
+
+    await expect(server.knowledgePart.unreturned(home)).resolves.toEqual([
+      '1 document',
+    ]);
+
+    mac.knowledge.setConfig({ enabled: true, agentWrites: 'review' });
+    await inStep(mac.knowledgePart, server.knowledgePart, home, alone);
+    expect(await mac.knowledge.get(release.id)).toMatchObject({ pending: 1 });
+    const said = await server.knowledgePart.read(home);
+    expect([said.rows, said.proposals]).toEqual([[], []]);
+  });
+
+  it('takes no document away there to which an agent proposed something since the look', async () => {
+    mac.knowledge.setConfig({ enabled: true, agentWrites: 'review' });
+    const release = await guide('release');
+    await step();
+    const runId = await chatThere(server, home);
+    const alone = { ...MACHINE, projects: [] };
+    const { give } = await look(
+      mac.knowledgePart,
+      server.knowledgePart,
+      home,
+      alone,
+    );
+    await change(runId, 'release', 'Then rest.');
+    await give();
+    await inStep(mac.knowledgePart, server.knowledgePart, home, alone);
+
+    expect(await mac.knowledge.get(release.id)).toMatchObject({ pending: 1 });
+    expect((await server.knowledgePart.read(home)).rows).toEqual([]);
+  });
+
+  it('asks the user about a document changed there after it was deleted here', async () => {
+    const release = await guide('release');
+    await step();
+    const runId = await chatThere(server, home);
+    await change(runId, 'release', 'Then rest.');
+    const documents = [{ id: release.id }];
+    await mac.knowledge.manage({ action: 'archive', documents });
+    await mac.knowledge.manage({ action: 'delete', documents });
+    await step();
+
+    expect(await mac.knowledge.get(release.id)).toMatchObject({
+      status: 'proposed',
+    });
+    const [proposal] = (await mac.knowledge.revisions(release.id)).revisions;
+    expect(proposal?.reason).toContain('after it was deleted on this Mac');
+  });
+
   it('gets what was filed in a project whose last chat was archived before it was looked at', async () => {
     await guide('release');
     await step();

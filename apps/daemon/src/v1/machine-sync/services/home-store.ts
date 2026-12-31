@@ -76,24 +76,41 @@ export const HomeAccountRulesSchema = z.object({
 });
 export type HomeAccountRules = z.infer<typeof HomeAccountRulesSchema>;
 
+/** The highest of that Mac's handles given to an entry here, though the entry may be gone. */
+export const HANDLES_THROUGH = 'memory-handles-through';
+
+/** What is left of the handles that Mac put aside for this machine, and how far they were given out: each is given once. */
+export async function handlesOf(
+  em: EntityManager,
+): Promise<{ through: number; free: number[] }> {
+  const [blocks, rows, fact] = await Promise.all([
+    em.find(MemoryHandleBlock, {}, { orderBy: { first: 'asc' } }),
+    em.find(Memory, {}, { fields: ['handle'], filters: false }),
+    em.findOne(GivenFact, { name: HANDLES_THROUGH }, { refresh: true }),
+  ]);
+  const own = rows
+    .map(({ handle }) => handle)
+    .filter((handle) =>
+      blocks.some(({ first, last }) => handle >= first && handle <= last),
+    );
+  const through = own.reduce(
+    (highest, handle) => Math.max(highest, handle),
+    Number(fact?.value ?? 0),
+  );
+  return {
+    through,
+    free: blocks.flatMap(({ first, last }) =>
+      Array.from({ length: last - first + 1 }, (_, at) => first + at).filter(
+        (handle) => handle > through,
+      ),
+    ),
+  };
+}
+
 /** Gives entries the handles their Mac put aside for this machine, and no others. */
 class HomeMemoryDao extends MemoryDao {
   override async newHandles(em: EntityManager): Promise<() => number> {
-    const blocks = await em.find(
-      MemoryHandleBlock,
-      {},
-      { orderBy: { first: 'asc' } },
-    );
-    const used = new Set(
-      (await em.find(Memory, {}, { fields: ['handle'], filters: false })).map(
-        ({ handle }) => handle,
-      ),
-    );
-    const free = blocks.flatMap(({ first, last }) =>
-      Array.from({ length: last - first + 1 }, (_, at) => first + at).filter(
-        (handle) => !used.has(handle),
-      ),
-    );
+    const { free } = await handlesOf(em);
     return () => {
       const handle = free.shift();
       if (handle === undefined) {

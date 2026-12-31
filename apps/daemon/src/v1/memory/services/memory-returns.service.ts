@@ -108,11 +108,17 @@ export class MemoryReturns {
         {},
         { orderBy: { last: 'desc' } },
       );
-      const waiting = blocks.find(
+      for (const { first, last } of blocks.filter(
         (block) => block.geniroId === geniroId && block.first > upTo,
-      );
-      if (waiting !== undefined) {
-        return { first: waiting.first, last: waiting.last };
+      )) {
+        const taken = await em.count(
+          Memory,
+          { handle: { $gte: first, $lte: last } },
+          { filters: false },
+        );
+        if (taken === 0) {
+          return { first, last };
+        }
       }
       const highest = Math.max(
         await this.memories.highestHandle(blocks, em),
@@ -156,7 +162,7 @@ export class MemoryReturns {
     const mine = await this.memories.getById(row.id, em);
     if (mine === null) {
       if (row.status !== 'forgotten') {
-        await this.add(row, base === null ? row.id : null, em);
+        await this.add(row, base === null ? row.id : null, base !== null, em);
       }
       return base === null;
     }
@@ -187,9 +193,11 @@ export class MemoryReturns {
     return this.memory.settings.agentWrites === 'pending';
   }
 
+  /** `asked`: the user has this entry gone, so they decide about it whatever agents may do. */
   private async add(
     row: TravellingMemory,
     id: string | null,
+    asked: boolean,
     em: EntityManager,
   ): Promise<Memory> {
     const entry = new Memory();
@@ -201,7 +209,7 @@ export class MemoryReturns {
       : await this.memories.nextHandle(em);
     entry.projectId = row.projectId;
     entry.teamSlug = row.teamSlug;
-    entry.status = this.reviewed ? 'pending' : 'active';
+    entry.status = asked || this.reviewed ? 'pending' : 'active';
     entry.rev = id === null ? 1 : row.rev;
     entry.lastUsedAt = null;
     write(entry, row);
@@ -257,7 +265,7 @@ export class MemoryReturns {
     if (there !== undefined) {
       return;
     }
-    const other = await this.add(row, null, em);
+    const other = await this.add(row, null, mine.status === 'forgotten', em);
     if (row.sourceAgentKind === null || mine.status === 'forgotten') {
       return;
     }

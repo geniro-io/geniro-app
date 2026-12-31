@@ -37,7 +37,12 @@ import {
   type TravellingMemory,
   TravellingMemorySchema,
 } from '../../memory/utils/memory-travel';
-import { type HomeStore, MEMORY_SETTINGS } from '../services/home-store';
+import {
+  HANDLES_THROUGH,
+  handlesOf,
+  type HomeStore,
+  MEMORY_SETTINGS,
+} from '../services/home-store';
 import { HomeStores } from '../services/home-stores.service';
 import { SettledReturns } from '../services/settled-returns.service';
 
@@ -118,14 +123,6 @@ export class MemoryPart extends SyncedPart<There, Given> {
       const rows = await em.find(Memory, {}, { filters: false });
       const through = await store.fact(USED_THROUGH);
       const blocks = await em.find(MemoryHandleBlock, {});
-      const used = new Set(rows.map(({ handle }) => handle));
-      const put = blocks.reduce(
-        (sum, { first, last }) => sum + last - first + 1,
-        0,
-      );
-      const own = [...used].filter((handle) =>
-        blocks.some(({ first, last }) => handle >= first && handle <= last),
-      );
       return {
         rows: await entries.look(
           new Map(rows.map((row) => [row.id, markedMemory(row)])),
@@ -149,7 +146,7 @@ export class MemoryPart extends SyncedPart<There, Given> {
             ? [{ id, at: lastUsedAt.toISOString() }]
             : [],
         ),
-        handlesLeft: put - own.length,
+        handlesLeft: (await handlesOf(em)).free.length,
         handlesUpTo: Math.max(0, ...blocks.map(({ last }) => last)),
         settings: await store.fact(SETTINGS_MARK),
       };
@@ -172,6 +169,8 @@ export class MemoryPart extends SyncedPart<There, Given> {
         if (given.handles !== null) {
           await this.takeHandles(given.handles, em);
         }
+        const { through } = await handlesOf(em);
+        await store.setFact(HANDLES_THROUGH, String(through), em);
         await entries.take(given.rows, given.gone, em);
         for (const { id, at } of given.marks) {
           await em.nativeDelete(MemoryMark, { id, updatedAt: new Date(at) });
@@ -197,12 +196,14 @@ export class MemoryPart extends SyncedPart<There, Given> {
       projectIds: new Set(machine.projects.map(({ id }) => id)),
       teamSlugs: new Set(machine.teams),
     };
+    const { enabled } = this.memory.settings;
+    const [marks, used] = enabled ? [there.marks, there.used] : [[], []];
     const returned = await this.settled.settle(
       { geniroId: machine.geniroId, kind: this.id },
       there.rows.filter(isChanged),
       (rows) =>
         this.returns.take(
-          { rows, marks: there.marks, used: there.used },
+          { rows, marks, used },
           {
             projectIds: new Set(machine.known.projectIds),
             teamSlugs: new Set(machine.known.teams),
@@ -233,9 +234,9 @@ export class MemoryPart extends SyncedPart<There, Given> {
           ? await this.returns.putAside(machine.geniroId, there.handlesUpTo)
           : null,
       gone,
-      marks: there.marks.map(({ id, at }) => ({ id, at })),
+      marks: marks.map(({ id, at }) => ({ id, at })),
       usedThrough:
-        there.used
+        used
           .map(({ at }) => at)
           .toSorted()
           .at(-1) ?? null,
@@ -247,18 +248,25 @@ export class MemoryPart extends SyncedPart<There, Given> {
     return {
       gives: lots.filter((given) => markOf(given) !== markOf(nothing)),
       holds: shared.size === 0 ? null : counted(shared.size, 'note'),
-      stayed: waiting(
-        returned.refused.size,
-        'note',
-        machine.name,
-        this.memory.settings.enabled,
-      ),
+      stayed: [
+        ...waiting(returned.refused.size, 'note', machine.name, enabled),
+        ...waiting(
+          there.marks.length - marks.length,
+          'note rating',
+          machine.name,
+          enabled,
+        ),
+      ],
     };
   }
 
   onChanged(listener: () => void): () => void {
     const listening = this.events.allChanges().subscribe(listener);
-    return () => listening.unsubscribe();
+    const stop = this.memory.onConfigured(listener);
+    return () => {
+      listening.unsubscribe();
+      stop();
+    };
   }
 
   private async takeHandles(

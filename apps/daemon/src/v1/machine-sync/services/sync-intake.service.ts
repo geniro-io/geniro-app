@@ -48,7 +48,16 @@ export class SyncIntake {
         `${issue?.path.join('.')}: ${issue?.message}`,
       );
     }
-    return this.inTurn(home, () => part.take(home, checked.data));
+    return this.inTurn(home, () => {
+      // Sent before its Mac was taken out: it would stand here with nobody left to take it away.
+      if (this.homes.isShut(home)) {
+        throw new ConflictException(
+          'MAC_NOT_LET_IN',
+          'This Mac was taken out here. What it sent was not kept.',
+        );
+      }
+      return part.take(home, checked.data);
+    });
   }
 
   /**

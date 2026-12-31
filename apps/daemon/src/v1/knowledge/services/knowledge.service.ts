@@ -334,9 +334,22 @@ export class KnowledgeService implements OnModuleInit {
     return refuseInvalid(text)?.reason ?? null;
   }
 
+  private readonly configuredListeners = new Set<() => void>();
+
+  /** Told each time the user's knowledge settings arrive; the returned function stops it. */
+  onConfigured(listener: () => void): () => void {
+    this.configuredListeners.add(listener);
+    return () => {
+      this.configuredListeners.delete(listener);
+    };
+  }
+
   setConfig(config: KnowledgeConfig): KnowledgeConfig {
     this.config = { ...config };
     this.configured = true;
+    for (const listener of this.configuredListeners) {
+      listener();
+    }
     return this.config;
   }
 

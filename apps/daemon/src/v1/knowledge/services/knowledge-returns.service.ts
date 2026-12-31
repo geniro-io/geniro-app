@@ -155,7 +155,14 @@ export class KnowledgeReturns {
     const mine = await this.documents.getById(row.id, em);
     if (mine === null) {
       if (row.status !== 'archived') {
-        await this.create(row, em);
+        await this.create(
+          row,
+          // With a base it was here once: the user deleted it, and only the user brings it back.
+          base === null
+            ? null
+            : `Changed by a chat on ${where} after it was deleted on this Mac.`,
+          em,
+        );
       }
       return row.status === 'archived' ? 'beside' : 'taken';
     }
@@ -191,8 +198,14 @@ export class KnowledgeReturns {
     return stands && mine.status !== 'proposed' ? 'taken' : 'beside';
   }
 
-  private async create(row: TravellingDocument, em: Entities): Promise<void> {
+  /** `asked`: why the user is asked first, whatever agents may do. */
+  private async create(
+    row: TravellingDocument,
+    asked: string | null,
+    em: Entities,
+  ): Promise<void> {
     const direct =
+      asked === null &&
       this.knowledge.settings.agentWrites === 'direct' &&
       row.status === 'active';
     const actor = authorOf(row);
@@ -215,7 +228,7 @@ export class KnowledgeReturns {
         { ...made, rev: 0 },
         row,
         actor,
-        row.reason,
+        asked ?? row.reason,
         direct ? 'applied' : 'pending',
         direct ? made.rev : null,
       ),

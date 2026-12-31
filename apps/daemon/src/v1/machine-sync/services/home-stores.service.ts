@@ -138,6 +138,11 @@ export class HomeStores implements OnModuleDestroy {
     await store.knowledge.inOrder(() => Promise.resolve());
   }
 
+  /** Whether what that Mac gave is being taken away, or is gone. */
+  isShut(geniroId: string): boolean {
+    return this.shut.has(geniroId);
+  }
+
   /** The Mac is let in again. */
   admit(geniroId: string): Promise<HomeStore> {
     this.shut.delete(geniroId);

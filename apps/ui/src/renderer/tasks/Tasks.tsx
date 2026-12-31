@@ -82,10 +82,13 @@ import {
 } from '../projects/project-meaning';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { useTeamLibrary } from '../teams/use-team-library';
-import { AutopilotControl, StoppedAutopilots } from './autopilot-control';
+import {
+  AutopilotControl,
+  autopilotStuck,
+  StoppedAutopilots,
+} from './autopilot-control';
 import { blockedDetails, blockedSentence } from './blocked-words';
 import {
-  type BoardDisplay,
   groupedBy,
   groupingOf,
   ordered,
@@ -111,6 +114,12 @@ import { LinkedStrip } from './linked-strip';
 import { NewProjectDialog } from './new-project-dialog';
 import { NewTaskDialog, useProjectGoneUnderDialog } from './new-task-dialog';
 import { openEpicsOf } from './open-epics';
+import {
+  type ColumnsPlace,
+  PhoneColumns,
+  PhoneColumnsSkeleton,
+  readColumnsPlace,
+} from './phone-columns';
 import type { ProjectFact } from './project-fact';
 import { RunTaskDialog } from './run-task-dialog';
 import { TakeTasksDialog } from './take-tasks-dialog';
@@ -574,11 +583,8 @@ export function Tasks({
       display.ordering,
     );
   }, [inView, filter, waitsForUser, pickedId, display.ordering]);
-  const drawn = useMemo(
-    (): BoardDisplay => (phone ? { ...display, layout: 'list' } : display),
-    [phone, display],
-  );
-  const by = groupingOf(drawn);
+  const by = groupingOf(display);
+  const phoneBoard = phone && display.layout === 'board';
   const groups = useMemo(() => groupedBy(shown, by), [shown, by]);
   const handOrdered = display.ordering === 'manual' && by === 'status';
 
@@ -622,10 +628,14 @@ export function Tasks({
   }, [tasksWait, epicsWait, reportWaits]);
 
   const pageRef = useRef<HTMLDivElement | null>(null);
-  const focusRow = useRowFocus(pageRef, board.tasks);
+  const focusRow = useRowFocus(pageRef, board.tasks, phoneBoard);
   /** Only a list in its manual order gives a card a place; in any other a move changes the status alone. */
   const placeTask = useLatestCallback(
-    (taskId: string, status: string, before: string | null): Promise<void> =>
+    (
+      taskId: string,
+      status: string,
+      before: string | null,
+    ): Promise<boolean> =>
       pickedId !== null && handOrdered
         ? board.placeTask(taskId, status, before)
         : board.moveTask(taskId, status),
@@ -679,6 +689,54 @@ export function Tasks({
     },
     [board.tasks, shown, handOrdered, placeKeyboardTask],
   );
+
+  const notice = useNotice();
+  /** A finger's move says where the task went and offers the way back. */
+  const placeTouchedTask = useLatestCallback(
+    (taskId: string, status: string, before: string | null): void => {
+      const task = board.tasks.find((row) => row.id === taskId);
+      if (task === undefined) {
+        return;
+      }
+      const from = task.status;
+      const column = board.tasks
+        .filter(
+          (row) => row.projectId === task.projectId && row.status === from,
+        )
+        .map((row) => row.id);
+      const next = column[column.indexOf(taskId) + 1] ?? null;
+      void placeTask(taskId, status, before).then((moved) => {
+        if (!moved || status === from) {
+          return;
+        }
+        const meta = taskStatusMeta(status);
+        const name = taskIdentifier(taskKeyOf(task), task.number);
+        notice.show({
+          id: `task-moved:${taskId}`,
+          icon: <meta.icon className={meta.className} />,
+          title: `${name ?? 'The task'} moved to ${meta.label}`,
+          action: {
+            label: 'Undo',
+            onAction: () => {
+              void placeTask(taskId, from, next);
+            },
+          },
+        });
+      });
+    },
+    [board.tasks, placeTask, taskKeyOf, notice],
+  );
+  /** Where each project's columns were left, while the page stands. */
+  const columnPlaces = useRef(new Map<string | null, ColumnsPlace>());
+  const columnsPlaceOf = (projectId: string | null): ColumnsPlace => {
+    const kept = columnPlaces.current.get(projectId);
+    if (kept !== undefined) {
+      return kept;
+    }
+    const read = readColumnsPlace(projectId);
+    columnPlaces.current.set(projectId, read);
+    return read;
+  };
 
   const [cliDetections, setCliDetections] = useState<CliDetection[] | null>(
     null,
@@ -822,7 +880,6 @@ export function Tasks({
   };
 
   const planEpic = usePlanEpic();
-  const notice = useNotice();
   const trackers = { servers: mcpServers, projects: mcpProjects };
   const listedTrackers = trackersIn(
     trackers,
@@ -1044,9 +1101,9 @@ export function Tasks({
   );
   const displayButton = (
     <DisplayButton
-      display={drawn}
+      display={display}
       onDisplay={setDisplay}
-      listOnly={phone}
+      phone={phone}
       allProjects={picked === null}
       popup={prefersPopup}
       onPopup={setPrefersPopup}
@@ -1055,10 +1112,13 @@ export function Tasks({
   );
   const canTake = !showsEpics && listedTrackers.length > 0;
   const queue = picked === null ? null : (board.queues.get(picked.id) ?? null);
+  /** A phone names the layout in the same row, which leaves no room for "Autopilot stopped". */
+  const shortAutopilot =
+    canTake || (phone && (picked === null || autopilotStuck(picked)));
   const autopilot =
     picked === null ? (
       <StoppedAutopilots
-        short={canTake}
+        short={shortAutopilot}
         projects={projects}
         colors={colors}
         onPick={(projectId) => {
@@ -1069,7 +1129,7 @@ export function Tasks({
     ) : (
       <AutopilotControl
         key={`autopilot:${picked.id}`}
-        short={canTake}
+        short={shortAutopilot}
         project={picked}
         defaultOpen={autopilotOf === picked.id}
         queue={queue}
@@ -1223,7 +1283,7 @@ export function Tasks({
   );
   const groupActions = {
     facts,
-    display: drawn,
+    display,
     onOpenTask: openTask,
     onAddTask: (from: { status?: string; type?: TaskType }) => openNew(from),
     onPlaceTask: (taskId: string, status: string, before: string | null) => {
@@ -1233,7 +1293,7 @@ export function Tasks({
     onShowMoreClosed: () => setClosedShown((count) => count + CLOSED_BATCH),
   };
   const onScreen =
-    drawn.layout === 'board'
+    display.layout === 'board'
       ? drawnGroups(columnsOf(viewId, shown), {
           foldable: false,
           folds,
@@ -1248,7 +1308,11 @@ export function Tasks({
         onRetry={board.refreshTasks}
       />
     ) : firstRead ? (
-      <TaskListSkeleton />
+      phoneBoard && !showsEpics ? (
+        <PhoneColumnsSkeleton />
+      ) : (
+        <TaskListSkeleton />
+      )
     ) : showsEpics ? (
       <EpicsList
         epics={listedEpics}
@@ -1266,7 +1330,7 @@ export function Tasks({
     ) : listedCards.length === 0 ? (
       nothing
     ) : shown.length === 0 &&
-      (drawn.layout === 'list' ||
+      (display.layout === 'list' ||
         inView.length === 0 ||
         isFiltering(filter)) ? (
       <EmptyState
@@ -1281,7 +1345,16 @@ export function Tasks({
             ? 'Tasks you put off wait here.'
             : 'No task fits this view now.'}
       </EmptyState>
-    ) : drawn.layout === 'board' ? (
+    ) : phoneBoard ? (
+      <PhoneColumns
+        key={pickedId}
+        {...groupActions}
+        onPlaceTask={placeTouchedTask}
+        groups={onScreen}
+        projectId={pickedId}
+        place={columnsPlaceOf(pickedId)}
+      />
+    ) : display.layout === 'board' ? (
       <TaskColumns {...groupActions} groups={onScreen} />
     ) : (
       <TaskList
@@ -1538,6 +1611,8 @@ export function Tasks({
                 'min-h-0 flex-1 overflow-auto',
                 FLOATING_STATUS_SCROLLER,
                 CREATE_PILL_ROOM,
+                // A phone's columns scroll by themselves and end with that room.
+                'has-[>[data-slot=phone-columns]]:overflow-hidden has-[>[data-slot=phone-columns]]:pb-0',
               )}>
               <DataState
                 what="projects"
@@ -1847,6 +1922,8 @@ function moveBetweenRows(event: React.KeyboardEvent<HTMLElement>): void {
 function useRowFocus(
   pageRef: React.RefObject<HTMLElement | null>,
   tasks: readonly TaskDto[],
+  /** The list stays where it was scrolled to. */
+  still: boolean,
 ): (taskId: string) => void {
   const wanted = useRef<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -1870,8 +1947,8 @@ function useRowFocus(
       .find(
         (row) => row.dataset.taskId === id && row.closest('[hidden]') === null,
       )
-      ?.focus();
-  }, [pageRef, tasks, nonce]);
+      ?.focus({ preventScroll: still });
+  }, [pageRef, tasks, nonce, still]);
   return useLatestCallback((taskId: string): void => {
     wanted.current = taskId;
     setNonce((current) => current + 1);

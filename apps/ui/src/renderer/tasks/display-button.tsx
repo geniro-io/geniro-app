@@ -39,8 +39,8 @@ import {
 export interface DisplayButtonProps {
   display: BoardDisplay;
   onDisplay: (next: Partial<BoardDisplay>) => void;
-  /** A phone has the list alone. */
-  listOnly: boolean;
+  /** A phone says the layout on the button, opens a task as a page alone and drags none in the list. */
+  phone: boolean;
   /** Every project is listed: no order by hand. */
   allProjects?: boolean;
   /** A task opens in a popup instead of as a page. */
@@ -49,10 +49,18 @@ export interface DisplayButtonProps {
   onOpenInstructions: () => void;
 }
 
+const LAYOUTS: Readonly<
+  Record<BoardLayout, { label: string; icon: React.ReactNode }>
+> = {
+  list: { label: 'List', icon: <Rows3 aria-hidden /> },
+  board: { label: 'Board', icon: <SquareKanban aria-hidden /> },
+};
+
 /** How the tasks are drawn: a list or a board, their groups, their order and what a row says. */
 export function DisplayButton(props: DisplayButtonProps): React.JSX.Element {
   return (
-    <DisplayPanelButton>
+    <DisplayPanelButton
+      {...(props.phone ? { showing: LAYOUTS[props.display.layout] } : {})}>
       {(close) => <DisplayPanel {...props} onClose={close} />}
     </DisplayPanelButton>
   );
@@ -61,7 +69,7 @@ export function DisplayButton(props: DisplayButtonProps): React.JSX.Element {
 function DisplayPanel({
   display,
   onDisplay,
-  listOnly,
+  phone,
   allProjects = false,
   popup,
   onPopup,
@@ -72,7 +80,7 @@ function DisplayPanel({
   const { page, open, back, rootRef } = usePanelPages<
     'grouping' | 'ordering'
   >();
-  const board = display.layout === 'board' && !listOnly;
+  const board = display.layout === 'board';
 
   if (page !== null) {
     return page === 'grouping' ? (
@@ -100,27 +108,21 @@ function DisplayPanel({
     );
   }
   const standard = allProjects ? DEFAULT_ALL_DISPLAY : DEFAULT_DISPLAY;
-  const note = moveNote(display, board, allProjects);
+  const note = phone && !board ? null : moveNote(display, board, allProjects);
   return (
     <div ref={rootRef}>
-      {listOnly ? null : (
-        <div className="px-[8px] pt-[8px] pb-[4px]">
-          <SegmentedControl<BoardLayout>
-            ariaLabel="Show as"
-            className="w-full bg-accent/60 [&_button]:flex-1"
-            value={display.layout}
-            onSelect={(layout) => onDisplay({ layout })}
-            options={[
-              { id: 'list', label: 'List', icon: <Rows3 aria-hidden /> },
-              {
-                id: 'board',
-                label: 'Board',
-                icon: <SquareKanban aria-hidden />,
-              },
-            ]}
-          />
-        </div>
-      )}
+      <div className="px-[8px] pt-[8px] pb-[4px]">
+        <SegmentedControl<BoardLayout>
+          ariaLabel="Show as"
+          className="w-full bg-accent/60 max-sm:ring-1 max-sm:ring-border max-sm:ring-inset [&_button]:flex-1"
+          value={display.layout}
+          onSelect={(layout) => onDisplay({ layout })}
+          options={(['list', 'board'] as const).map((id) => ({
+            id,
+            ...LAYOUTS[id],
+          }))}
+        />
+      </div>
       <PanelRows label="Display">
         <PanelGroup>
           {board ? null : (
@@ -148,12 +150,12 @@ function DisplayPanel({
           )}
         </PanelGroup>
         <PanelProperties
-          names={propertiesOf(listOnly)}
+          names={propertiesOf(phone && !board)}
           hidden={display.hidden}
           onHidden={(hidden) => onDisplay({ hidden })}
         />
         <PanelGroup>
-          {listOnly ? null : (
+          {phone ? null : (
             <PanelControlRow
               icon={<PictureInPicture2 />}
               label="Open in a popup"
@@ -193,9 +195,9 @@ function DisplayPanel({
 
 /** A phone's row has no room for the initiative. */
 function propertiesOf(
-  listOnly: boolean,
+  phoneRow: boolean,
 ): Readonly<Partial<Record<CardProperty, string>>> {
-  if (!listOnly) {
+  if (!phoneRow) {
     return PROPERTIES;
   }
   const { epic: _, ...rest } = PROPERTIES;

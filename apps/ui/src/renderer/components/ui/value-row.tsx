@@ -76,7 +76,11 @@ export function ValueRowBody({
       <span className="flex min-w-0 items-center gap-[12px]">
         <ValueRowLine {...content} />
       </span>
-      <span className="text-[12px] leading-[18px] break-words text-muted-foreground max-sm:text-[13px]">
+      <span
+        className={cn(
+          'text-[12px] leading-[18px] break-words text-muted-foreground max-sm:text-[13px]',
+          content.icon !== undefined && 'pl-[28px]',
+        )}>
         {under}
       </span>
     </span>

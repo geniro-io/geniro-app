@@ -286,6 +286,90 @@ return JSON.stringify([card, told, page]);`;
     'the card is on the board of the server',
   );
 
+  step('a project on the server takes its task and its schedule there');
+  const moved = await mac.ask('PATCH', `/v1/projects/${shelf.body.id}`, {
+    location: place.location,
+  });
+  assert.equal(moved.body.location, place.location, JSON.stringify(moved.body));
+  const cardOf = async (location) =>
+    (
+      await mac.ask('POST', '/v1/tasks', {
+        projectId: shelf.body.id,
+        type: 'task',
+        title: 'Saw the planks',
+        description: `@@ Bash ${JSON.stringify({ command: 'echo sawn > planks.txt' })}\n@@ say Sawn.`,
+        status: 'todo',
+        agentKind: 'claude',
+        ...(location === undefined ? {} : { location }),
+      })
+    ).body;
+  const press = ({ id: taskId }) =>
+    mac.page(
+      `window.geniro.startTaskRun(${JSON.stringify({ taskId, from: 'todo', confirmed: true })})`,
+    );
+  const taskOf = async (taskId) =>
+    (await mac.ask('GET', `/v1/tasks/${taskId}`)).body;
+  const card = await cardOf();
+  assert.deepEqual(press(card), { ok: true });
+  const { runId: cardRun } = await taskOf(card.id);
+  const working = await settled(cardRun);
+  assert.equal(working.location, place.location);
+  assert.equal(await there(`cat '${working.cwd}/planks.txt'`), 'sawn');
+  await until(
+    'its branch on the card',
+    async () => (await taskOf(card.id)).branch === `geniro/chat-${cardRun}`,
+  );
+  const schedule = await mac.ask('POST', '/v1/schedules', {
+    projectId: shelf.body.id,
+    name: 'Dust the shelf',
+    prompt: '@@ say Dusted.',
+    target: { agentKind: 'claude' },
+    repeat: {
+      kind: 'manual',
+      time: null,
+      date: null,
+      weekday: null,
+      everyHours: null,
+    },
+  });
+  assert.equal(schedule.status, 201, JSON.stringify(schedule.body));
+  await mac.ask('POST', `/v1/schedules/${schedule.body.id}/run-now`);
+  mac.page('window.geniro.nudgeSchedules().then(() => true)');
+  const fire = await until('its run', async () => {
+    const { fires } = (
+      await mac.ask('GET', `/v1/schedules/${schedule.body.id}/fires`)
+    ).body;
+    return fires[0]?.runId && fires[0];
+  });
+  assert.equal((await settled(fire.runId)).location, place.location);
+
+  step('a task that says This Mac stays here');
+  const here = await cardOf('mac');
+  press(here);
+  const stays = await until(
+    'its chat',
+    async () => (await taskOf(here.id)).runId,
+  );
+  assert.equal((await rowOf(stays)).location, null);
+
+  step('once its task is done, the folder there goes and the work stays');
+  assert.equal(
+    (
+      await mac.ask('PATCH', `/v1/tasks/${card.id}/status`, {
+        from: (await taskOf(card.id)).status,
+        to: 'done',
+      })
+    ).status,
+    200,
+  );
+  await until('the folder to go', async () => !(await exists(working.cwd)));
+  assert.equal(
+    await there(
+      `git -C ~/Geniro/shelf show 'geniro/chat-${cardRun}:planks.txt'`,
+    ),
+    'sawn',
+  );
+
   step('a chat begun in the window of the server is in the list here too');
   const onServer = askerOf(there);
   const own = await onServer({

@@ -533,7 +533,7 @@ function AddPages({
       />
     ));
   const aboutRun = (field: DraftField): boolean =>
-    field.id === 'place' || field.id === 'permissions';
+    ['runs-on', 'place', 'permissions'].includes(field.id);
   return (
     <div ref={root}>
       <PanelRows label="Add to this task">

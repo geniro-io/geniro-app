@@ -607,10 +607,12 @@ describe('a project’s board', () => {
 
   it('keeps the cards and says why when a later read of the board fails', async () => {
     const client = new DaemonClient(handle, {});
-    const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
+    const listeners = new Set<Parameters<DaemonClient['onTaskChanged']>[0]>();
     vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
-      listeners.push(listener);
-      return () => undefined;
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     });
     const el = await board({ client });
 
@@ -2359,10 +2361,14 @@ describe('a new task', () => {
   it('is filed into no other project by itself once the one it was written for is deleted', async () => {
     mocks.listProjects.mockResolvedValue([project, other]);
     const client = new DaemonClient(handle, {});
-    const announced: Parameters<DaemonClient['onProjectsChanged']>[0][] = [];
+    const announced = new Set<
+      Parameters<DaemonClient['onProjectsChanged']>[0]
+    >();
     vi.spyOn(client, 'onProjectsChanged').mockImplementation((listener) => {
-      announced.push(listener);
-      return () => undefined;
+      announced.add(listener);
+      return () => {
+        announced.delete(listener);
+      };
     });
     const el = await board({ client });
     await pressButton('New task', el);
@@ -2915,10 +2921,12 @@ describe('on a phone', () => {
       rows(TaskStatus.Todo, TaskStatus.Todo),
     );
     const client = new DaemonClient(handle, {});
-    const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
+    const listeners = new Set<Parameters<DaemonClient['onTaskChanged']>[0]>();
     vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
-      listeners.push(listener);
-      return () => undefined;
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     });
     const el = await board({ client });
     await openBoard(el);

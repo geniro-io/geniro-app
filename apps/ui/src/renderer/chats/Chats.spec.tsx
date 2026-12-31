@@ -39458,7 +39458,7 @@ describe('Chats — the Needs your decision strip', () => {
           '[data-slot="decision-strip"] button',
         ),
       ]
-        .find((button) => button.textContent === 'Hide')!
+        .find((button) => button.textContent === 'Got it')!
         .click();
     });
 
@@ -39523,7 +39523,7 @@ describe('Chats — the Needs your decision strip', () => {
           '[data-slot="decision-strip"] button',
         ),
       ]
-        .find((button) => button.textContent === 'Hide')!
+        .find((button) => button.textContent === 'Got it')!
         .click();
     });
     expectNothingAsked(container);
@@ -39690,7 +39690,7 @@ describe('Chats — the Needs your decision strip', () => {
           '[data-slot="decision-strip"] button',
         ),
       ]
-        .find((button) => button.textContent === 'Hide')!
+        .find((button) => button.textContent === 'Got it')!
         .click();
     });
     await settle();
@@ -39715,7 +39715,7 @@ describe('Chats — the Needs your decision strip', () => {
           '[data-slot="decision-strip"] button',
         ),
       ]
-        .find((button) => button.textContent === 'Hide')!
+        .find((button) => button.textContent === 'Got it')!
         .click();
     });
 

@@ -646,7 +646,7 @@ export function Chats({
     knownImageOf,
   } = loaders;
   const { cardBacked, surfaceHost } = requestCards;
-  const { openQueued, resolveCallReading, callChannel, notSent } = threadOpen;
+  const { resolveCallReading, callChannel, notSent } = threadOpen;
   const { runCommitMembers, runAgentsView } = vocabulary;
   const { memberSettingsOffer } = teamSnapshot;
   const { activeRunSettledAt } = threadActivity;

@@ -25,11 +25,12 @@ import {
   REPLACE_WITH_OVERLAY_PROPOSAL,
   RUN_CHANGE_PROPOSAL,
   RUN_START_PROPOSAL,
+  runStartOf,
   STAGES_PROPOSAL,
 } from './__fixtures__/member-team-proposals';
 import { ApprovalCard } from './approval-card';
+import { ExpiryCauseContext } from './expired-note';
 import { PROPOSE_TEAM, RUN_TEAM } from './geniro-tool';
-import { QueuedMessagesContext } from './queued-messages-context';
 import { dropVerdictNotes } from './verdict-note';
 
 (
@@ -1008,35 +1009,71 @@ describe('run_team cards', () => {
   ): React.ReactElement =>
     card({ toolName: RUN_TEAM, input: RUN_CHANGE_PROPOSAL, ...props });
 
-  it('draws the start card: the plan, this chat as manager, and each agent with its task', () => {
+  const startAgents = (el: HTMLElement): HTMLElement[] => [
+    ...el.querySelectorAll<HTMLElement>('[data-slot="start-agent"]'),
+  ];
+
+  it('asks once for the whole group: who, what for, what each runs on and on whose account', () => {
     const el = render(startCard());
 
     expect(proposalCard(el)?.getAttribute('data-mode')).toBe('run-start');
-    expect(el.textContent).toContain('Agent proposes running a team here');
-    expect(
-      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
-    ).toBe('2 agents beside this chat');
-    const plan = el.querySelector('[data-slot="run-team-plan"]')!;
-    expect(plan.querySelectorAll('li')).toHaveLength(3);
-    expect(plan.textContent).toContain('This chat merges the two results');
-    expect(memberRow(el, 'agent').textContent).toContain('This chat');
-    expect(runOf(memberRow(el, 'agent'))).toContain('claude · default');
-    expect(memberRow(el, 'agent').textContent).toContain(
-      'Coordinates the team',
+    expect(el.textContent).toContain('Start 2 agents?');
+    const [coder, reviewer] = startAgents(el);
+    expect(coder!.textContent).toContain('Change the parser and the card');
+    expect(coder!.textContent).toContain('Default account');
+    expect(reviewer!.textContent).toContain('default model');
+    expect(reviewer!.textContent).toContain('Manifest lab account');
+    expect(el.textContent).toContain('Reviewer uses your Manifest lab account');
+    expect(coder!.textContent).not.toContain(
+      'so a proposal reads whether the user asked',
     );
-    expect(memberRow(el, 'coder').textContent).toContain(
-      'Task Change the parser and the card',
-    );
-    expect(runOf(memberRow(el, 'coder'))).toContain('claude · sonnet');
-    expect(runOf(memberRow(el, 'reviewer'))).toContain(
-      'codex · default · Profile Manifest lab',
-    );
-    expect(memberRow(el, 'coder').textContent).not.toContain('Profile');
-    expect(memberRow(el, 'reviewer').textContent).toContain(
-      'Runs without asking',
+    click(coder!.querySelector('button')!);
+    expect(coder!.textContent).toContain(
+      'so a proposal reads whether the user asked',
     );
     expect(buttonNamed(el, 'Start')?.disabled).toBe(false);
     expect(buttonNamed(el, 'Decline')).toBeDefined();
+  });
+
+  it('says why it suggests a split, and takes Not now for an answer', () => {
+    const onRespond = vi.fn();
+    const el = render(
+      startCard({ input: runStartOf({ asked: false, count: 2 }), onRespond }),
+    );
+
+    expect(el.textContent).toContain('Split this between 2 agents?');
+    expect(el.textContent).toContain('they touch different files');
+    expect(buttonNamed(el, 'Decline')).toBeUndefined();
+    click(buttonNamed(el, 'Not now')!);
+    expect(onRespond).toHaveBeenLastCalledWith(false);
+  });
+
+  it('says that Start takes the chat out of plan mode, and lists twelve agents on request', () => {
+    const el = render(
+      startCard({
+        input: runStartOf({ asked: true, count: 12, leavesPlan: true }),
+      }),
+    );
+
+    expect(el.textContent).toContain('This chat leaves plan mode.');
+    expect(startAgents(el)).toHaveLength(4);
+    click(buttonNamed(el, 'Show 8 more')!);
+    expect(startAgents(el)).toHaveLength(12);
+  });
+
+  it('folds a suggestion the user typed on past to one line, with no answer in their name', () => {
+    const el = render(
+      <ExpiryCauseContext value="moved-on">
+        {startCard({
+          input: runStartOf({ asked: false, count: 2 }),
+          expired: true,
+        })}
+      </ExpiryCauseContext>,
+    );
+
+    expect(el.textContent).toContain('You went on without it');
+    expect(el.textContent).not.toContain('You said not now');
+    expect(startAgents(el)).toEqual([]);
   });
 
   it('sends Start, and Decline with its note', () => {
@@ -1054,28 +1091,13 @@ describe('run_team cards', () => {
     expect(declined).toHaveBeenLastCalledWith(false, 'Not this week');
   });
 
-  it('holds Start while this chat queues messages, and says why', () => {
-    const onRespond = vi.fn();
-    const el = render(
-      <QueuedMessagesContext.Provider value={2}>
-        {startCard({ onRespond })}
-      </QueuedMessagesContext.Provider>,
-    );
-
-    expect(buttonNamed(el, 'Start')?.disabled).toBe(true);
-    expect(el.textContent).toContain('Send or clear the queued messages first');
-    expect(buttonNamed(el, 'Decline')?.disabled).toBe(false);
-    click(buttonNamed(el, 'Start')!);
-    expect(onRespond).not.toHaveBeenCalled();
-  });
-
   it('says what became of a start', () => {
     const el = render(
       startCard({ verdict: true, outcome: { kind: 'started' } }),
     );
     openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('yes');
-    expect(verdictOf(el).textContent).toContain('Team started');
+    expect(verdictOf(el).textContent).toContain('You started 2 agents');
 
     rerender(
       startCard({

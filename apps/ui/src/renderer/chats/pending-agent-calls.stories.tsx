@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { fn } from 'storybook/test';
 
 import { PendingAgentCalls } from './pending-agent-calls';
 
@@ -7,13 +8,25 @@ const meta = {
   component: PendingAgentCalls,
   args: {
     items: [],
+    onDontStart: fn(() => Promise.resolve()),
     calls: [
       {
-        callId: 'c1',
+        callId: 'call-1',
+        launchId: 'launch-1',
         agentId: 'grace',
         name: 'Grace',
         title: 'Review the postcode change',
         waitsFor: null,
+        hold: null,
+      },
+      {
+        callId: 'call-2',
+        launchId: 'launch-2',
+        agentId: null,
+        name: 'tax-rules',
+        title: 'Check the postcode rules for Germany and Japan',
+        waitsFor: '1 background command is still running',
+        hold: { kind: 'commands', count: 1 },
       },
     ],
   },
@@ -27,19 +40,4 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const StartsWhenTheTurnEnds: Story = {};
-
-export const Waiting: Story = {
-  args: {
-    calls: [
-      {
-        callId: 'c2',
-        agentId: 'rosa',
-        name: 'Rosa',
-        title: 'Check the postcode rules for Germany and Japan',
-        waitsFor:
-          '1 monitor is still running — stop it with stop_monitor; another card is waiting for the user — let them answer it first',
-      },
-    ],
-  },
-};
+export const StartsAfterTheReply: Story = {};

@@ -92,6 +92,7 @@ const run1: ChatRun = {
   workerName: null,
   joinedAgents: [],
   pendingAgentCalls: [],
+  agentRows: [],
   chatTeamSize: null,
   departedMembers: [],
   teamHash: null,

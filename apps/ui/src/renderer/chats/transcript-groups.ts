@@ -470,6 +470,8 @@ export interface CallBlockEntry {
     waitsFor: readonly NamedWait[];
   };
   lastOutputAt?: string;
+  /** How the LATEST call ended in one line, as the daemon words it for the chat list too. */
+  resultLine?: string;
   /**
    * The callee was woken inside this open call — by its monitors or the calls
    * it waited for — and has said nothing since, so its words from before the

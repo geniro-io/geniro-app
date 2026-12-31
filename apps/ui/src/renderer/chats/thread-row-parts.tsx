@@ -73,8 +73,8 @@ export function runLabel(
 }
 
 /**
- * What KIND of thread it is, in one word or two: the team's size for a chat
- * that became a team, the name of the team or saved agent running it (`graph`
+ * What KIND of thread it is, in one word or two: how many agents a chat
+ * leads, the name of the team or saved agent running it (`graph`
  * once an unnamed team is gone), else the CLI's short name, or `agent` when
  * none was recorded.
  */
@@ -86,9 +86,7 @@ export function threadAgentLabel(
   chatTeamSize: number | null,
 ): string {
   if (chatTeamSize !== null) {
-    return (
-      'team · ' + (chatTeamSize === 1 ? '1 agent' : chatTeamSize + ' agents')
-    );
+    return chatTeamSize === 1 ? '1 agent' : `${chatTeamSize} agents`;
   }
   if (teamName !== null) {
     return teamName;

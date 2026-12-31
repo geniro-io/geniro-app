@@ -32,8 +32,7 @@ function parsed(input: unknown): ParsedLibraryProposal {
   expect(proposal).not.toBeNull();
   if (
     proposal === null ||
-    (proposal.mode !== 'create' && proposal.mode !== 'replace') ||
-    proposal.mode === 'calls-pause'
+    (proposal.mode !== 'create' && proposal.mode !== 'replace')
   ) {
     throw new Error('expected a library proposal');
   }
@@ -940,17 +939,42 @@ describe('run_team cards', () => {
     if (proposal === null || proposal.mode !== 'run-start') {
       throw new Error('expected a start card');
     }
-    expect(proposal.mode !== 'create' && proposal.mode !== 'replace').toBe(
-      true,
-    );
     expect(proposal.plan).toHaveLength(3);
     expect(proposal.lead.memberId).toBe('agent');
     expect(proposal.lead.model).toBeNull();
-    expect(proposal.members.map(({ task }) => task)).toEqual([
-      'Change the parser and the card',
-      'Read the diff and run the specs',
+    expect(proposal.asked).toBe(true);
+    expect(
+      proposal.members.map(({ title, otherAccount }) => [title, otherAccount]),
+    ).toEqual([
+      ['Change the parser and the card', false],
+      ['Read the diff and run the specs', true],
     ]);
     expect(proposal.members[1]?.member.approval).toBe('auto');
+  });
+
+  it('reads a start card raised before titles and suggestions existed as one the user asked for', () => {
+    const {
+      asked: _asked,
+      leavesPlan: _leavesPlan,
+      members,
+      ...rest
+    } = RUN_START_PROPOSAL as {
+      members: { member: unknown; task: string }[];
+    } & Record<string, unknown>;
+
+    expect(
+      readTeamProposal({
+        ...rest,
+        members: members.map(({ member, task }) => ({ member, task })),
+      }),
+    ).toMatchObject({
+      asked: true,
+      leavesPlan: false,
+      members: [
+        { title: null, otherAccount: false },
+        { title: null, otherAccount: false },
+      ],
+    });
   });
 
   it('reads the profile an agent runs on, none on a card raised before profiles, and refuses one that is no name', () => {

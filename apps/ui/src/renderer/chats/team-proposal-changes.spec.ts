@@ -23,8 +23,7 @@ function library(input: unknown): ParsedLibraryProposal {
   const proposal = readTeamProposal(input);
   if (
     proposal === null ||
-    (proposal.mode !== 'create' && proposal.mode !== 'replace') ||
-    proposal.mode === 'calls-pause'
+    (proposal.mode !== 'create' && proposal.mode !== 'replace')
   ) {
     throw new Error('expected a library proposal');
   }

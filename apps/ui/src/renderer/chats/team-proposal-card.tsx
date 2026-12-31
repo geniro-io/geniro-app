@@ -8,10 +8,7 @@ import { ErrorText } from '../components/error-text';
 import { AvatarStack } from '../components/member-avatar';
 import { MemberDisclosureRow } from '../components/member-row';
 import { SettingsList } from '../components/settings-panel';
-import {
-  TranscriptCard,
-  TranscriptCardFooter,
-} from '../components/transcript-card';
+import { TranscriptCard } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Label } from '../components/ui/label';
@@ -81,7 +78,7 @@ import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import { useThreadFlag } from './thread-ui-memory';
 import { useOneShotVerdict } from './use-one-shot-verdict';
 import { useProposedPictures } from './use-proposed-pictures';
-import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
+import { CardVerdict } from './verdict-footer';
 import { VerdictForm } from './verdict-form';
 import { useVerdictNote } from './verdict-note';
 

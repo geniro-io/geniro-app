@@ -443,6 +443,12 @@ export function ThreadTranscript({
             <PendingAgentCalls
               calls={activeRun.pendingAgentCalls ?? []}
               items={items}
+              onDontStart={(launchId) =>
+                apis.agentLibrary.dropAgentStart({
+                  runId: activeRun.id,
+                  launchId,
+                })
+              }
             />
           ) : null}
           <div ref={transcriptEndRef} />

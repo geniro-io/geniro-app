@@ -67,6 +67,8 @@ export class SlackCliError extends Error {
  */
 @Injectable()
 export class SlackCliService {
+  private signingIn = false;
+
   constructor(
     @Inject(SLACK_CLI_SOURCE) private readonly source: SlackCliSource,
     @Inject(SLACK_CLI_FOLDER) private readonly folder: string,
@@ -106,9 +108,14 @@ export class SlackCliService {
     challenge: string,
     signal: AbortSignal,
   ): Promise<SlackCliLogin> {
-    await this.did(['login', '--ticket', ticket, '--challenge', challenge], {
-      signal,
-    });
+    this.signingIn = true;
+    try {
+      await this.did(['login', '--ticket', ticket, '--challenge', challenge], {
+        signal,
+      });
+    } finally {
+      this.signingIn = false;
+    }
     const { stdout, stderr } = await this.did(['auth', 'list'], { signal });
     const listed = `${stdout}\n${stderr}`;
     const teamId = /Team ID: ([A-Z0-9]+)/.exec(listed)?.[1];
@@ -181,6 +188,11 @@ export class SlackCliService {
   signedIn(): boolean {
     const file = join(this.session, 'config', 'credentials.json');
     return existsSync(file) && readFileSync(file, 'utf8').includes('"token"');
+  }
+
+  /** Whether the tool is signed in, or is being signed in now: no app is connected meanwhile, whoever brings its tokens. */
+  holdsSignIn(): boolean {
+    return this.signingIn || this.signedIn();
   }
 
   /** Nothing of the tool stays on this Mac, its sign-in included. */

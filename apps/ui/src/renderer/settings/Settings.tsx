@@ -122,7 +122,6 @@ import { MEMORY_SETTINGS } from './catalog/memory';
 import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
 import { USAGE_SETTINGS } from './catalog/usage';
 import { ChangelogPage } from './changelog';
-import { CodeAccountsSettings } from './code-accounts';
 import {
   type ConfigProfileEdit,
   ConfigProfileList,
@@ -441,6 +440,8 @@ export function Settings({
   active = true,
   section = 'general',
   onSectionChange,
+  opensAt = null,
+  onOpenedAt,
   onAddMcpByHand,
   sectionOpen = false,
   onSectionOpenChange,
@@ -490,6 +491,9 @@ export function Settings({
    */
   section?: SettingsSection;
   onSectionChange?: (next: SettingsSection) => void;
+  /** The setting of that pane another screen opened Settings for: scrolled to and tinted once, as a search result is. */
+  opensAt?: CatalogEntry | null;
+  onOpenedAt?: () => void;
   /** Opens Add server on the Connections page for a CLI server the move window could not copy. */
   onAddMcpByHand?: (server: McpDiscoveredServer) => void;
   /**
@@ -575,7 +579,8 @@ export function Settings({
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [bannerSlot, setBannerSlot] = useState<HTMLElement | null>(null);
-  const [found, setFound] = useState<CatalogEntry | null>(null);
+  const [found, setFound] = useState<CatalogEntry | null>(opensAt);
+  useEffect(() => onOpenedAt?.(), [onOpenedAt]);
   /** The page Memory opens inside itself. */
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const lessonsShown = section === 'memory' && lessonsOpen;
@@ -2409,12 +2414,6 @@ export function Settings({
                         />
                       </SettingsGroup>
                     </SettingsGroups>
-                  ) : section === 'code-accounts' ? (
-                    <CodeAccountsSettings
-                      api={apis?.codeAccounts ?? null}
-                      projects={apis?.projects ?? null}
-                      active={active}
-                    />
                   ) : section === 'fast-actions' ? (
                     <FastActionsPane
                       actions={fastActions}
@@ -2433,7 +2432,11 @@ export function Settings({
                   ) : section === 'sharing' ? (
                     <Sharing api={apis?.shares ?? null} />
                   ) : section === 'integrations' ? (
-                    <IntegrationsSettings apis={apis} client={client} />
+                    <IntegrationsSettings
+                      apis={apis}
+                      client={client}
+                      active={active}
+                    />
                   ) : section === 'storage' ? (
                     <Storage
                       api={apis?.storage ?? null}

@@ -347,9 +347,9 @@ describe('a bot through the company’s app', () => {
 
   it('is not made while Slack’s own tool may be signed in', async () => {
     const built = daemon();
-    vi.spyOn(built.setup, 'holdsSignIn').mockReturnValue(true);
+    vi.spyOn(built.cli, 'holdsSignIn').mockReturnValue(true);
     await expect(built.company.join(COMPANY_CLIENT_ID, NAME)).rejects.toThrow(
-      'not finished yet',
+      'still be signed in',
     );
     expect(await view(built)).toMatchObject({ task: null, bot: null });
   });
@@ -370,10 +370,8 @@ describe('a bot through the company’s app', () => {
     async (_how, before, again) => {
       const built = await before();
       slack.refusals.clear();
-      const signedIn = vi
-        .spyOn(built.setup, 'holdsSignIn')
-        .mockReturnValue(true);
-      await expect(again(built)).rejects.toThrow('not finished yet');
+      const signedIn = vi.spyOn(built.cli, 'holdsSignIn').mockReturnValue(true);
+      await expect(again(built)).rejects.toThrow('still be signed in');
       expect(slack.openConnections()).toBe(0);
       signedIn.mockReturnValue(false);
       await again(built);
@@ -390,7 +388,7 @@ describe('a bot through the company’s app', () => {
     await built.company.join(COMPANY_CLIENT_ID, NAME);
     await press(built);
     await identity.reached();
-    const signedIn = vi.spyOn(built.setup, 'holdsSignIn').mockReturnValue(true);
+    const signedIn = vi.spyOn(built.cli, 'holdsSignIn').mockReturnValue(true);
     identity.release();
     await until(built, 'failed');
     expect((await built.connection.status()).state).toBe('none');

@@ -166,6 +166,13 @@ describe('parseRoute', () => {
     });
   });
 
+  it('opens Integrations from a link to the GitHub and GitLab section it was', () => {
+    expect(parseRoute('#/settings/code-accounts')).toEqual({
+      view: 'settings',
+      section: 'integrations',
+    });
+  });
+
   it('opens Knowledge and search from a link to the Search section it was', () => {
     expect(parseRoute('#/settings/search')).toEqual({
       view: 'settings',

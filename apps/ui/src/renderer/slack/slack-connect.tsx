@@ -14,7 +14,7 @@ import {
   type SlackColleaguesApi,
 } from './slack-colleagues';
 import { LeftBotRows, type SlackCompanyRowsApi } from './slack-company-rows';
-import { SLACK_STATE } from './slack-connection';
+import { SLACK_STATE, SlackMark } from './slack-connection';
 import { joinOf, SlackJoin, type SlackJoinApi } from './slack-join';
 import { SlackOneCommand, type SlackSetupApi } from './slack-one-command';
 import { SlackOwnApp } from './slack-own-app';
@@ -86,6 +86,7 @@ export function SlackConnect({
   return (
     <SettingsGroup
       title={INTEGRATIONS_SETTINGS.slack.label}
+      titleDot={<SlackMark />}
       settingId={INTEGRATIONS_SETTINGS.slack.id}
       note={<StatusDot {...SLACK_STATE[status.state]} />}>
       {company.left.length + company.owed.length === 0 ? null : (

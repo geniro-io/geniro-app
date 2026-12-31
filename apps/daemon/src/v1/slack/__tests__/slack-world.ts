@@ -336,26 +336,24 @@ export function daemon(profileId = PROFILE) {
   const connections = new SlackConnectionDao(em);
   const secrets = new SlackSecretsService(keychain.run);
   const api = new SlackApiClient(baseUrl);
+  const cli = new SlackCliService(
+    { program: tool.program },
+    tool.folder,
+    new ProcessRegistry(),
+  );
   const connection = new SlackConnectionService(
     connections,
     new SlackCompanyDao(em),
     secrets,
     api,
+    cli,
     profileOwning(profileId),
     senders,
     chats,
     ports,
     events,
   );
-  const setup = new SlackSetupService(
-    new SlackCliService(
-      { program: tool.program },
-      tool.folder,
-      new ProcessRegistry(),
-    ),
-    connection,
-    events,
-  );
+  const setup = new SlackSetupService(cli, connection, events);
   const company = new SlackCompanyService(
     new SlackCompanyDao(em),
     secrets,
@@ -376,6 +374,7 @@ export function daemon(profileId = PROFILE) {
     triggers,
     chats,
     connection,
+    cli,
     setup,
     senders,
     owners,

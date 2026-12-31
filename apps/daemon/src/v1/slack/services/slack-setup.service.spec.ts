@@ -23,6 +23,7 @@ import {
   tool,
 } from '../__tests__/slack-world';
 import type { SlackSetupPhase } from '../slack.types';
+import { SlackApiClient } from './slack-api.client';
 import { SlackCliService } from './slack-cli.service';
 import { SIGN_OUT_EVERY_MS, SIGN_OUT_FOR_MS } from './slack-setup.service';
 
@@ -228,15 +229,70 @@ describe('the setup through Slack’s command-line tool', () => {
     expect((await built.connection.status()).state).toBe('none');
   });
 
-  it('leaves alone an app the user connected by hand meanwhile', async () => {
+  it('takes no pasted tokens until Slack says that the tool is signed out, given up or not, and takes them after', async () => {
     tool.goes('unrevoked');
     const built = await commanded();
     built.setup.submit(CODE);
     await until(built, 'unrevoked');
-    await built.connection.connect(OTHER_TOKENS);
+    for (const tokens of [TOKENS, OTHER_TOKENS]) {
+      await expect(built.connection.connect(tokens)).rejects.toMatchObject({
+        code: 'SLACK_TOOL_SIGNED_IN',
+        message: expect.stringContaining('Try again under Make a new app'),
+      });
+    }
+    built.setup.cancel();
+    await expect(built.connection.connect(TOKENS)).rejects.toThrow(
+      'still be signed in',
+    );
+    expect(slack.asked.get('auth.test')).toBeUndefined();
+    expect(slack.asked.get('apps.connections.open')).toBeUndefined();
+    expect(keychain.items.size).toBe(0);
+    expect((await built.connection.status()).state).toBe('none');
+
     tool.goes('');
     built.setup.retrySignOut();
-    await failedWith('connected in another way', built);
+    await gone();
+    await built.connection.connect(TOKENS);
+    await connected(built);
+  });
+
+  it('keeps no pasted tokens when the tool was signed in while they were checked', async () => {
+    tool.goes('unrevoked');
+    const built = await commanded();
+    const { identity } = SlackApiClient.prototype;
+    const asked = vi
+      .spyOn(SlackApiClient.prototype, 'identity')
+      .mockImplementationOnce(async function (this: SlackApiClient, token) {
+        built.setup.submit(CODE);
+        await until(built, 'unrevoked');
+        return identity.call(this, token);
+      });
+    try {
+      await expect(built.connection.connect(OTHER_TOKENS)).rejects.toThrow(
+        'still be signed in',
+      );
+    } finally {
+      asked.mockRestore();
+    }
+    expect(keychain.items.size).toBe(0);
+    expect((await built.connection.status()).state).toBe('none');
+  });
+
+  it('leaves alone an app the user connected by hand before the tool was signed in', async () => {
+    const built = await commanded();
+    const { login } = SlackCliService.prototype;
+    const signingIn = vi
+      .spyOn(SlackCliService.prototype, 'login')
+      .mockImplementationOnce(async function (this: SlackCliService, ...args) {
+        await built.connection.connect(OTHER_TOKENS);
+        return login.apply(this, args);
+      });
+    try {
+      built.setup.submit(CODE);
+      await failedWith('connected in another way', built);
+    } finally {
+      signingIn.mockRestore();
+    }
     expect((await built.connection.status()).botName).toBe('geniro2');
   });
 
@@ -276,6 +332,8 @@ describe('the setup through Slack’s command-line tool', () => {
     expect(built.setup.current()?.appUrl).toBe('https://api.slack.com/apps/A1');
     expect((await built.connection.status()).state).toBe('none');
     await gone();
+    await built.connection.connect(TOKENS);
+    await connected(built);
   });
 
   it('asks for a code where the sign-in names an organisation and not the workspace', async () => {
@@ -307,6 +365,9 @@ describe('the setup through Slack’s command-line tool', () => {
     );
     tool.goes('unrevoked');
     const built = daemon();
+    await expect(built.connection.connect(TOKENS)).rejects.toThrow(
+      'still be signed in',
+    );
     built.setup.onApplicationBootstrap();
     await until(built, 'unrevoked');
     tool.goes('');

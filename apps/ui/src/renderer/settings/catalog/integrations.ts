@@ -1,6 +1,16 @@
 import { defineSettings } from '../settings-catalog';
 
 export const INTEGRATIONS_SETTINGS = defineSettings('integrations', {
+  github: {
+    label: 'GitHub accounts',
+    words:
+      'github and gitlab gh git sign in sign out login account default push pull requests repository',
+  },
+  gitlab: {
+    label: 'GitLab servers',
+    words:
+      'github and gitlab glab git sign in sign out login self-hosted access token merge requests repository',
+  },
   slack: {
     label: 'Slack',
     words:

@@ -68,8 +68,6 @@ const UNFINISHED_MS = 15 * 60_000;
 /** Slack lets an app change hands about once a minute. */
 const PATIENCE_MS = 90_000;
 
-const TOOL_SIGNED_IN =
-  'Another app of yours is not finished yet. See Make a new app';
 const NOT_TAKEN_BACK = 'Slack did not take your permissions back yet';
 const NO_COMPANY_APPS =
   'This Slack does not let a company app make bots. Make a new app of your own instead';
@@ -300,7 +298,7 @@ export class SlackCompanyService
         `A bot’s name is 1 to ${SLACK_APP_NAME_LENGTH} characters long`,
       );
     }
-    this.refuseBesideTool();
+    this.connection.refuseWhileToolSignedIn();
     const status = await this.connection.settled();
     const bots = await this.bots();
     const own = connectedOf(bots, status);
@@ -332,15 +330,9 @@ export class SlackCompanyService
     });
   }
 
-  private refuseBesideTool(): void {
-    if (this.setup.holdsSignIn()) {
-      throw new ConflictException('SLACK_SETUP_RUNS', TOOL_SIGNED_IN);
-    }
-  }
-
   /** Whether the admin answered; an approved bot is connected. */
   async check(): Promise<void> {
-    this.refuseBesideTool();
+    this.connection.refuseWhileToolSignedIn();
     const bot = (await this.bots()).find(({ asked }) => asked);
     if (bot === undefined) {
       throw new ConflictException(
@@ -357,7 +349,7 @@ export class SlackCompanyService
     const bots = await this.bots();
     const heldBack = bots.find(isHeldBack);
     if (heldBack !== undefined) {
-      this.refuseBesideTool();
+      this.connection.refuseWhileToolSignedIn();
       this.setup.cancel();
       await this.begin('join', heldBack, heldBack);
       return;
@@ -712,6 +704,7 @@ export class SlackCompanyService
     key: SlackCompanyKey,
   ): Promise<void> {
     const { signal } = attempt.stop;
+    this.connection.refuseWhileToolSignedIn();
     this.admit(bot, (await this.connection.settled()).botUserId);
     signal.throwIfAborted();
     const heldBack = isHeldBack(bot);
@@ -793,11 +786,8 @@ export class SlackCompanyService
     await this.dao.saveBot(bot);
   }
 
-  /** Throws where the bot may not be connected: beside a sign-in of Slack's own tool, or over somebody else's bot. */
+  /** Throws where the bot would take the place of somebody else's. */
   private admit(bot: SlackCompanyBot, standing: string | null): void {
-    if (this.setup.holdsSignIn()) {
-      throw new Error(TOOL_SIGNED_IN);
-    }
     if (standing !== null && !isNamed(bot, standing)) {
       throw new Error('Slack was connected in another way meanwhile');
     }

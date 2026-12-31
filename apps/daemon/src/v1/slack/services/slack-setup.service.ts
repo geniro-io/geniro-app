@@ -104,12 +104,6 @@ export class SlackSetupService
     return this.attempt?.setup ?? null;
   }
 
-  /** Whether the tool may still be signed in: no way connects a bot before Slack said that it is not. */
-  holdsSignIn(): boolean {
-    const phase = this.attempt?.setup.phase;
-    return phase === 'finishing' || phase === 'unrevoked';
-  }
-
   /** Fetch the tool and ask it for a command; what stands already goes on. */
   async start(): Promise<void> {
     if ((await this.connection.status()).state !== 'none') {

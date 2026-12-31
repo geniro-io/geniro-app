@@ -40,6 +40,7 @@ import {
 } from '../utils/slack-envelope';
 import { SlackPort } from './slack.port';
 import { SlackApiClient, SlackApiError, TOKEN_GONE } from './slack-api.client';
+import { SlackCliService } from './slack-cli.service';
 import { registerTokens, SlackSecretsService } from './slack-secrets.service';
 import { SlackSocket } from './slack-socket';
 
@@ -82,6 +83,7 @@ export class SlackConnectionService
     private readonly companies: SlackCompanyDao,
     private readonly secrets: SlackSecretsService,
     private readonly api: SlackApiClient,
+    private readonly cli: SlackCliService,
     private readonly profiles: ProfileIdentityService,
     private readonly senders: TriggerSendersService,
     private readonly chats: TriggerChatsService,
@@ -158,6 +160,8 @@ export class SlackConnectionService
    * Check both tokens with Slack, keep them and connect; for the same workspace
    * everything set up stays. `signedIn` is the person Slack itself named at a
    * sign-in on this Mac: nobody else set the app up, so they own it without a code.
+   * Every way to connect ends here, and none does while Slack's own tool is signed
+   * in: not before the tokens are used, and not before anything is kept.
    * `admit` is asked right before the first thing is kept, with the bot connected
    * then, and throws where these tokens may not take its place.
    */
@@ -173,13 +177,13 @@ export class SlackConnectionService
     checkShape(tokens);
     registerTokens(tokens);
     await this.changes.run(SOURCE, async () => {
-      await this.refuseControlled(tokens);
+      await this.refuseHeld(tokens);
       const app = await this.checked(tokens);
-      await this.refuseControlled(tokens, app);
       const credentials = { ...tokens, app };
       const standing = await this.own();
       if (standing === null) {
         await this.refuseShared(tokens.appToken);
+        await this.refuseHeld(tokens, app);
         admit?.(null);
         await this.connectFirst(credentials);
       } else if (standing.teamId !== app.teamId) {
@@ -192,6 +196,7 @@ export class SlackConnectionService
         if (another) {
           await this.refuseShared(tokens.appToken);
         }
+        await this.refuseHeld(tokens, app);
         admit?.(standing.botUserId);
         await this.secrets.write(standing.id, credentials);
         try {
@@ -210,6 +215,21 @@ export class SlackConnectionService
       }
     });
     return this.status();
+  }
+
+  /** What must not be connected now, by whatever way it comes. */
+  private async refuseHeld(tokens: SlackTokens, app?: SlackApp): Promise<void> {
+    await this.refuseControlled(tokens, app);
+    this.refuseWhileToolSignedIn();
+  }
+
+  refuseWhileToolSignedIn(): void {
+    if (this.cli.holdsSignIn()) {
+      throw new ConflictException(
+        'SLACK_TOOL_SIGNED_IN',
+        'Slack’s tool may still be signed in, so no app can be connected yet. Press Try again under Make a new app, or come back in 15 minutes at most',
+      );
+    }
   }
 
   /** Whoever runs a company's app could read what is said to a bot it controls, so such a bot is never connected. */

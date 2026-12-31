@@ -141,13 +141,17 @@ async function scenario([{ there }]) {
   };
   const [{ owner, repo, number, url }] = first.pullRequests;
   const ref = { owner, repo, number, url };
-  const { headSha, base, method } = await press('readPullRequestMerge', ref);
+  const { headSha, base, account, method } = await press(
+    'readPullRequestMerge',
+    ref,
+  );
   assert.deepEqual(
     await press('mergePullRequest', {
       ref,
       runId: first.runId,
       headSha,
       base,
+      account,
       choice: { method },
       skipReview: false,
     }),

@@ -842,18 +842,7 @@ export class EpicsService
     held: Pick<EpicPlan | EpicCheck, 'runId' | 'flagSeq'>,
   ): Promise<void> {
     if (held.runId !== null && held.flagSeq !== null) {
-      const { runId, flagSeq } = held;
-      if (!this.acts.isElsewhere(runId)) {
-        await this.notify.clear(runId, flagSeq, 'resolved');
-        return;
-      }
-      await this.acts
-        .ask(runId, { kind: 'lowerFlag', seq: flagSeq })
-        .catch((error: unknown) => {
-          this.logger.warn(
-            `the flag of ${runId} still stands where it runs: ${String(error)}`,
-          );
-        });
+      await this.notify.clear(held.runId, held.flagSeq, 'resolved');
     }
   }
 

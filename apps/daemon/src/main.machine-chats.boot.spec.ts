@@ -244,6 +244,9 @@ beforeAllDaemon(async () => {
     'board',
     'lost',
     'lost-too',
+    'removed',
+    'finished',
+    'asked',
     'unattended',
     'copies',
     'shared',
@@ -654,22 +657,31 @@ describe('a chat of this Mac on the user’s server', () => {
   /** A window of this Mac, and what it hears of each ending with the rows the copy held then. */
   const endingsOf = async (runId: string) => {
     const { host, port, token } = mac.info;
-    const heard: { status: unknown; rows: unknown }[] = [];
+    const heard: { status: unknown; rows: unknown; summary: unknown }[] = [];
     const window = io(`http://${host}:${port}`, {
       path: '/ws',
       transports: ['websocket'],
       auth: { token },
     });
-    window.on('run_status', (event: { runId: string; status: unknown }) => {
-      if (event.runId !== runId || event.status === null) {
-        return;
-      }
-      heard.push({ status: event.status, rows: itemsOf('mac', runId) });
-    });
+    window.on(
+      'run_status',
+      (event: { runId: string; status: unknown; summary?: unknown }) => {
+        if (event.runId !== runId || event.status === null) {
+          return;
+        }
+        heard.push({
+          status: event.status,
+          rows: itemsOf('mac', runId),
+          summary: event.summary,
+        });
+      },
+    );
     await vi.waitFor(() => expect(window.connected).toBe(true));
     return {
       statuses: () => heard.map(({ status }) => status),
       rowsAt: (end: string) => heard.find(({ status }) => status === end)?.rows,
+      summaryAt: (end: string) =>
+        heard.find(({ status }) => status === end)?.summary,
       close: () => window.disconnect(),
     };
   };
@@ -796,6 +808,37 @@ describe('a chat of this Mac on the user’s server', () => {
       await vi.waitFor(() => expect(window.statuses()).toContain('completed'));
       expect(window.rowsAt('completed')).toEqual(itemsOf('server', runId));
     } finally {
+      window.close();
+    }
+  });
+
+  it('tells of an ending before the files of the chat are here, with what the agent said though it was missed', async () => {
+    const release = join(root, 'release-files');
+    const runId = await start(`WORK ${release}`);
+    await same(runId);
+    gateway.cut();
+    await push('no-answer');
+    const made = join(root, 'server', 'artifacts', runId);
+    mkdirSync(made, { recursive: true });
+    writeFileSync(join(made, 'page.html'), '<p>Done</p>');
+    writeFileSync(release, '');
+    await vi.waitFor(async () =>
+      expect((await row(server, runId)).status).toBe('completed'),
+    );
+    const window = await endingsOf(runId);
+    const file = gateway.holdFile(runId);
+    try {
+      gateway.mend();
+      await push();
+      await file.asked;
+      await vi.waitFor(() => expect(window.statuses()).toContain('completed'));
+      expect(window.summaryAt('completed')).toBe(`Finished ${release}`);
+      const copied = join(root, 'mac', 'artifacts', runId, 'page.html');
+      expect(existsSync(copied)).toBe(false);
+      file.release();
+      await vi.waitFor(() => expect(existsSync(copied)).toBe(true));
+    } finally {
+      file.release();
       window.close();
     }
   });
@@ -977,6 +1020,52 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(found).toMatchObject({ id: runId, location: LOCATION });
     expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
   });
+
+  it(
+    'counts the tool calls of a chat there once in the figures of this Mac, after it started again too, and tells an open Stats',
+    withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+      const bashCalls = async (): Promise<number> => {
+        const { body } = await ask(mac, 'GET', '/v1/stats/tool-usage');
+        return (body.rows as { subject: string; calls: number }[])
+          .filter(({ subject }) => subject === 'Bash')
+          .reduce((sum, { calls }) => sum + calls, 0);
+      };
+      const before = await bashCalls();
+      const { host, port, token } = mac.info;
+      const told: unknown[] = [];
+      const window = io(`http://${host}:${port}`, {
+        path: '/ws',
+        transports: ['websocket'],
+        auth: { token },
+      });
+      window.on('usage_recorded', (event: { runId: string }) => {
+        told.push(event.runId);
+      });
+      let runId: string;
+      try {
+        await vi.waitFor(() => expect(window.connected).toBe(true));
+        runId = await start('OPEN https://github.com/acme/shelf/pull/9');
+        await settled(runId);
+        await same(runId);
+        await vi.waitFor(() => expect(told).toContain(runId));
+        await vi.waitFor(async () =>
+          expect(await bashCalls()).toBe(before + 1),
+        );
+      } finally {
+        window.disconnect();
+      }
+
+      await stopDaemon(mac.child);
+      mac = await boot('mac');
+      await push();
+      await ask(server, 'PATCH', `/v1/chats/${runId}`, { title: 'Counted' });
+      await vi.waitFor(async () =>
+        expect((await row(mac, runId)).title).toBe('Counted'),
+      );
+      expect(await bashCalls()).toBe(before + 1);
+    }),
+    Infinity,
+  );
 
   it('has the lines of a chat counted on the server that holds its folder, once in the figures of this Mac', async () => {
     const runId = randomUUID();
@@ -1737,7 +1826,10 @@ describe('a chat of this Mac on the user’s server', () => {
     );
     await settled(runId);
     await same(runId);
-    expect(rowsOf('mac', 'thread_messages', runId)).toEqual([]);
+    // Kept as sent and nothing more: no turn of this Mac is owed it.
+    expect(rowsOf('mac', 'thread_messages', runId)).toMatchObject([
+      { status: 'delivered', woke_at: null, wakes: 0, delivery_id: null },
+    ]);
   });
 
   it('lowers the flag of a chat there once the manager of this Mac passed the answer on', async () => {
@@ -1772,6 +1864,170 @@ describe('a chat of this Mac on the user’s server', () => {
     await vi.waitFor(async () =>
       expect(await row(mac, runId)).toMatchObject({ flag: null }),
     );
+  });
+
+  it('lowers the flag the user put away with Got it on the server too, once it answers', async () => {
+    const runId = await start(
+      `TOOL notify_user ${JSON.stringify({ message: 'Plug it in' })}`,
+    );
+    await settled(runId);
+    await vi.waitFor(async () =>
+      expect(await row(mac, runId)).toMatchObject({
+        flag: { message: 'Plug it in' },
+      }),
+    );
+    await push('no-answer');
+    const gotIt = await ask(
+      mac,
+      'POST',
+      `/v1/command-center/done/${runId}/dismiss`,
+      {},
+    );
+    expect(gotIt.status, JSON.stringify(gotIt.body)).toBe(201);
+    await vi.waitFor(async () =>
+      expect((await row(mac, runId)).flag ?? null).toBeNull(),
+    );
+    expect((await row(server, runId)).flag).toBeTruthy();
+
+    await push();
+    await vi.waitFor(async () =>
+      expect((await row(server, runId)).flag ?? null).toBeNull(),
+    );
+    expect((await row(mac, runId)).flag ?? null).toBeNull();
+  });
+
+  const toolCall = (runId: string, name: string, args: object) =>
+    ask(
+      mac,
+      'POST',
+      `/v1/mcp/${runId}/agent`,
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      },
+      { accept: 'application/json, text/event-stream' },
+    );
+  /** The agent of a chat there writes to a thread of this Mac. */
+  const replyFrom = async (runId: string, to: string, message: string) => {
+    await say(
+      runId,
+      `TOOL message_thread ${JSON.stringify({ thread: to, message })}`,
+    );
+    await settled(runId);
+    await same(runId);
+  };
+
+  it('lets a chat there answer the chat of a project that asked it, and quotes what it was asked', async () => {
+    const projectId = await projectAt('asked');
+    const asker = await ask(mac, 'POST', `/v1/projects/${projectId}/chats`, {
+      agentKind: 'claude',
+    });
+    expect(asker.status, JSON.stringify(asker.body)).toBe(201);
+    const runId = randomUUID();
+    const started = await ask(mac, 'POST', '/v1/chats', {
+      runId,
+      agentKind: 'claude',
+      cwd: join(root, 'shelf'),
+      projectId,
+      location: LOCATION,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    await say(runId, 'Hello');
+    await settled(runId);
+    const asked = await toolCall(asker.body.id, 'tell_threads', {
+      to: [runId],
+      message: 'How far are you?',
+    });
+    expect(JSON.stringify(asked.body)).not.toContain('refused');
+    await settled(runId);
+    await same(runId);
+
+    await replyFrom(runId, asker.body.id, 'Half way');
+    await vi.waitFor(() =>
+      expect(
+        rowsOf<{ text: string }>('mac', 'thread_messages', asker.body.id),
+      ).toMatchObject([{ text: 'Half way' }]),
+    );
+    await vi.waitFor(() =>
+      expect(JSON.stringify(itemsOf('mac', asker.body.id))).toContain(
+        'How far are you?',
+      ),
+    );
+  });
+
+  it('shows the manager that it awaits the reply of a chat there, and quotes what it asked', async () => {
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
+    });
+    const managerIdle = () =>
+      vi.waitFor(() =>
+        expect(
+          rowsOf<{ status: string }>('mac', 'runs', manager.body.id)[0]!.status,
+        ).toBe('failed'),
+      );
+    // It has had a turn, so a reply can wake it; its CLI here fails at once.
+    await say(manager.body.id, 'Morning');
+    await managerIdle();
+    const runId = await start('Hello');
+    await settled(runId);
+    const awaiting = async () => {
+      const { body } = await ask(mac, 'GET', '/v1/command-center/board');
+      return (
+        body.cards as {
+          run: { id: string };
+          contact: { awaitingReply: boolean };
+        }[]
+      ).find((card) => card.run.id === runId)?.contact.awaitingReply;
+    };
+    await toolCall(manager.body.id, 'tell_threads', {
+      to: [runId],
+      message: 'Status?',
+      expect_reply: true,
+    });
+    await vi.waitFor(async () => expect(await awaiting()).toBe(true));
+    await settled(runId);
+
+    await replyFrom(runId, manager.body.id, 'Soon');
+    await managerIdle();
+    expect((await say(manager.body.id, 'What did it say?')).status).toBe(201);
+    await vi.waitFor(() =>
+      expect(
+        itemsOf('mac', manager.body.id).map(({ payload }) => payload),
+      ).toContainEqual(
+        expect.stringContaining('"inReplyTo":{"text":"Status?"'),
+      ),
+    );
+  });
+
+  it('tells the manager of a finish it never saw start: a chat there done before and done again', async () => {
+    const finish = (summary: string) =>
+      `TOOL record_outcome ${JSON.stringify({ outcome: 'success', summary, needs_you: '' })}`;
+    const runId = await start(finish('Swept'));
+    await settled(runId);
+    await same(runId);
+    // Opened after the chat was done, which puts it on the manager's roster.
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
+    });
+    const toldDone = () =>
+      itemsOf('mac', manager.body.id).filter(({ payload }) =>
+        payload.includes(`"threadDone":[{"runId":"${runId}"`),
+      ).length;
+    await vi.waitFor(() => expect(toldDone()).toBe(1));
+
+    await push('no-answer');
+    const again = await ask(server, 'POST', `/v1/chats/${runId}/messages`, {
+      text: finish('Swept again'),
+      clientMessageId: randomUUID(),
+    });
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    await vi.waitFor(async () =>
+      expect((await row(server, runId)).status).toBe('completed'),
+    );
+    await push();
+    await vi.waitFor(() => expect(toldDone()).toBe(2));
   });
 
   it(
@@ -2817,6 +3073,143 @@ describe('a chat of this Mac on the user’s server', () => {
 
     const whole = await start();
     expect(JSON.stringify(itemsOf('mac', whole))).not.toContain('had come');
+  });
+
+  it(
+    'offers to continue the team run its server crashed in, and continues it there',
+    withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+      const team = await ask(mac, 'POST', '/v1/teams/of-agents', {
+        definition: {
+          name: 'Crashed',
+          members: [{ id: 'lead', uses: await agentNamed('Kurt') }],
+          lead: 'lead',
+          instructionBlocks: [],
+        },
+      });
+      expect(team.status, JSON.stringify(team.body)).toBe(201);
+      const runId = randomUUID();
+      const started = await ask(
+        mac,
+        'POST',
+        `/v1/teams/${team.body.slug}/runs`,
+        {
+          runId,
+          cwd: join(root, 'shelf'),
+          prompt: `WORK ${join(root, 'never-crashed')}`,
+          location: LOCATION,
+        },
+      );
+      expect(started.status, JSON.stringify(started.body)).toBe(201);
+      await same(runId);
+      const gone = new Promise((resolve) => {
+        server.child.once('exit', resolve);
+      });
+      server.child.kill('SIGKILL');
+      await gone;
+      server = await boot('server');
+
+      const held = async () =>
+        (await ask(mac, 'GET', '/v1/interrupted-runs')).body.runs as {
+          runId: string;
+        }[];
+      await vi.waitFor(async () =>
+        expect((await held()).map((run) => run.runId)).toContain(runId),
+      );
+      const answered = await ask(mac, 'POST', '/v1/interrupted-runs/answer', {
+        continueRunIds: [runId],
+        declineRunIds: [],
+      });
+      expect(answered.body, JSON.stringify(answered.body)).toEqual({
+        continued: [runId],
+        declined: [],
+      });
+      expect((await held()).map((run) => run.runId)).not.toContain(runId);
+      expect((await settled(runId)).status).toBe('completed');
+    }),
+    Infinity,
+  );
+
+  it('ends a finished card’s work on the server, lets its folder go, and cuts it anew before the chat works again', async () => {
+    const card = await ask(mac, 'POST', '/v1/tasks', {
+      projectId: await projectAt('finished'),
+      title: 'Wax the boards',
+      description: 'All of them',
+      agentId: await agentNamed('Nina', { location: LOCATION }),
+      status: 'todo',
+    });
+    const started = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+      from: 'todo',
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const { runId } = started.body as { runId: string };
+    await settled(runId);
+    await same(runId);
+    const released = () =>
+      gateway.calls.filter(
+        ({ channel, args }) =>
+          channel === 'geniro:releaseMachineChat' && args[0] === runId,
+      );
+    const over = async () =>
+      (
+        await ask(server, 'POST', '/v1/machine-exchange/chats/finished', {
+          runIds: [runId],
+        })
+      ).body.archived as string[];
+    expect(await over()).toEqual([]);
+
+    const moved = await ask(mac, 'PATCH', `/v1/tasks/${card.body.id}/status`, {
+      from: 'in_progress',
+      to: 'done',
+    });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    await vi.waitFor(async () => {
+      expect(released()).toHaveLength(1);
+      expect(await over()).toEqual([runId]);
+    });
+
+    const placed = door.asked.length;
+    const sent = await ask(mac, 'POST', `/v1/teams/runs/${runId}/messages`, {
+      text: 'One more coat',
+      clientMessageId: randomUUID(),
+    });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    expect(door.asked.slice(placed)).toMatchObject([
+      { path: '/place', body: { runId, again: { work: 'b'.repeat(40) } } },
+    ]);
+    await vi.waitFor(async () => expect(await over()).toEqual([]));
+  });
+
+  it('stops the chat of a server the user removed and puts its card back, and not one of a silent server', async () => {
+    const card = await ask(mac, 'POST', '/v1/tasks', {
+      projectId: await projectAt('removed'),
+      title: 'Paint the fence',
+      description: 'White',
+      agentId: await agentNamed('Ivy', { location: LOCATION }),
+      status: 'todo',
+    });
+    const started = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+      from: 'todo',
+      prompt: `WORK ${join(root, 'never-removed')}`,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const { runId } = started.body as { runId: string };
+    await same(runId);
+    const status = async (): Promise<unknown> =>
+      (await ask(mac, 'GET', `/v1/tasks/${card.body.id}`)).body.status;
+
+    await push('no-answer');
+    expect((await row(mac, runId)).status).toBe('running');
+    expect(await status()).toBe('in_progress');
+
+    await setLinks([]);
+    await vi.waitFor(async () => {
+      expect((await row(mac, runId)).status).toBe('cancelled');
+      expect(await status()).toBe('todo');
+    });
+    expect(itemsOf('mac', runId).length).toBeGreaterThan(0);
+
+    await push();
+    await ask(server, 'POST', `/v1/chats/${runId}/cancel`);
   });
 
   it('gives a card and a schedule a copy of their own, and a card that works in the checkout the folder as it stands', async () => {

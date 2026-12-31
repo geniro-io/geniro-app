@@ -98,7 +98,17 @@ export class MachineCodeService {
     };
   }
 
-  /** The folder of a chat that is back from the archive. */
+  /** A chat whose finished card was ended there works again: its folder is cut anew if it went. */
+  async resume(link: OpenLink, runId: string): Promise<void> {
+    const ended = (await this.copies.stateOf(runId))?.ended ?? null;
+    if (ended === 'folder') {
+      await this.placeAgain(link, runId);
+    } else if (ended !== null) {
+      await this.copies.setEnded(runId, null);
+    }
+  }
+
+  /** The folder of a chat that is back from the archive, or whose finished card works again. */
   async placeAgain(link: OpenLink, runId: string): Promise<void> {
     const source = await this.copies.sourceOf(runId);
     if (source !== null) {
@@ -111,6 +121,7 @@ export class MachineCodeService {
         again: source.place,
       });
     }
+    await this.copies.setEnded(runId, null);
   }
 
   /** The chat is over there: its folder goes, unless it holds work that would be lost. That machine looks again by itself. */
@@ -128,6 +139,7 @@ export class MachineCodeService {
   async bring(runId: string): Promise<BroughtCode> {
     const source = await this.sourceOf(runId);
     const link = await this.copies.linkOf(runId);
+    await this.resume(link, runId);
     const said = await this.ask(link, '/bring', {
       machineId: link.id,
       runId,

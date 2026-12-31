@@ -277,3 +277,102 @@ it('passes a sign-in change of a server to this Mac’s windows, and learns noth
   expect(signIns.signedOut()).toEqual(heldBefore);
   sockets.stop();
 });
+
+it('reads a server’s alerts anew when it says they changed, and lets them go when the line drops', () => {
+  const links = new MachineLinks();
+  const alerts = { look: vi.fn(), drop: vi.fn() };
+  const sockets = new MachineSocketsService(
+    links,
+    {
+      json: async () => ({ format: MACHINE_EXCHANGE_FORMAT, agents: [] }),
+      credentials: () => ({}),
+    } as unknown as MachineClient,
+    new MachineRuns(),
+    {} as AgentEventBus,
+    { setHeard: vi.fn() } as unknown as MachineCopiesService,
+    {} as MachineSync,
+    {} as HomeDoor,
+    {} as ProfileIdentityService,
+    { stop: () => undefined } as MachineOwnChats,
+    {} as AccountSignIns,
+    alerts as never,
+  );
+  links.onChanged(() => sockets.sync());
+  links.set({
+    machines: [
+      {
+        id: 'dev',
+        name: 'Dev server',
+        geniroId: 'g',
+        state: 'ready',
+        silentSince: null,
+        port: 48_200,
+        session: 'a-session-token-of-its-own',
+      },
+    ],
+  });
+
+  hears.get('resource_alerts_changed')!();
+  expect(alerts.look).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'dev' }),
+  );
+
+  hears.get('disconnect')!();
+  expect(alerts.drop).toHaveBeenCalledWith('dev');
+  sockets.stop();
+});
+
+it('copies the page of a question card at once, and other rows shortly', () => {
+  const links = new MachineLinks();
+  const runs = new MachineRuns();
+  runs.add('there', 'dev');
+  const copies = {
+    catchUp: vi.fn(async () => undefined),
+    catchUpSoon: vi.fn(),
+    setHeard: vi.fn(),
+  };
+  const sockets = new MachineSocketsService(
+    links,
+    {
+      json: async () => ({ format: MACHINE_EXCHANGE_FORMAT, agents: [] }),
+      credentials: () => ({}),
+    } as unknown as MachineClient,
+    runs,
+    new AgentEventBus(undefined, runs),
+    copies as unknown as MachineCopiesService,
+    {} as MachineSync,
+    {} as HomeDoor,
+    {} as ProfileIdentityService,
+    { stop: () => undefined } as MachineOwnChats,
+    {} as AccountSignIns,
+  );
+  links.onChanged(() => sockets.sync());
+  links.set({
+    machines: [
+      {
+        id: 'dev',
+        name: 'Dev server',
+        geniroId: 'g',
+        state: 'ready',
+        silentSince: null,
+        port: 48_200,
+        session: 'a-session-token-of-its-own',
+      },
+    ],
+  });
+
+  hears.get('item')!({ runId: 'there', kind: 'message' });
+  expect(copies.catchUp).not.toHaveBeenCalled();
+  expect(copies.catchUpSoon).toHaveBeenCalledWith('there');
+
+  hears.get('item')!({ runId: 'there', kind: 'approval_request' });
+  expect(copies.catchUp).toHaveBeenCalledTimes(1);
+
+  hears.get('run_status')!({
+    runId: 'there',
+    status: null,
+    awaiting: 'question',
+  });
+  expect(copies.catchUp).toHaveBeenCalledTimes(2);
+  sockets.stop();
+});

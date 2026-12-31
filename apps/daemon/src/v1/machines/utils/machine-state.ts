@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
+import { DAEMON_STOP_CAUSES } from '../../../utils/stop-cause';
 import type { RunWire } from '../../agents/chat.types';
-import { BroughtCodeSchema, type RunMachine } from '../machines.types';
+import {
+  BroughtCodeSchema,
+  type MachineLink,
+  type RunMachine,
+} from '../machines.types';
 
 /** Where a chat's code came from. */
 const codeSourceSchema = z.object({
@@ -32,6 +37,15 @@ const MachineStateSchema = z.object({
   brought: BroughtCodeSchema.nullable().default(null),
   /** Members the user of this Mac let work without a question. Never taken from what the machine says. */
   unattended: z.array(z.string()).default([]),
+  /** The flag the user put away here, by its row: the machine is told until it has lowered it. */
+  loweredFlag: z.number().int().nullable().default(null),
+  /** What was ended there for a finished card: its processes, or its folder with them. */
+  ended: z.enum(['processes', 'folder']).nullable().default(null),
+  /** Why the machine holds it for the user's choice to continue it. */
+  held: z
+    .enum([...DAEMON_STOP_CAUSES, 'unknown'])
+    .nullable()
+    .default(null),
   /** A digest of each table besides the rows, as last copied. */
   tables: z.record(z.string(), z.string()).default({}),
 });
@@ -86,6 +100,25 @@ export function branchThere(stored: string | null): string | null {
   return readMachineState(stored)?.source?.branch ?? null;
 }
 
+/** Since when the machine of a chat has not answered; null while it does. TWIN: `silentSinceOf` in the renderer's `machine-places.ts`. */
+export function machineSilentSince(
+  machine: RunMachine,
+  links: readonly MachineLink[],
+): string | null {
+  const link = links.find(({ id }) => id === machine.id);
+  if (
+    machine.gone ||
+    link === undefined ||
+    link.state === 'ready' ||
+    link.state === 'connecting'
+  ) {
+    return null;
+  }
+  return link.silentSince !== null && link.silentSince > machine.heardAt
+    ? link.silentSince
+    : machine.heardAt;
+}
+
 export function machineOf(state: MachineState): RunMachine {
   return {
     id: state.machine.id,
@@ -94,6 +127,7 @@ export function machineOf(state: MachineState): RunMachine {
     gone: state.gone,
     folder: state.source?.folder ?? null,
     brought: state.brought,
+    ...(state.held === null ? {} : { held: true }),
   };
 }
 
@@ -145,17 +179,20 @@ export function overMachine<Wire extends object>(
   return { ...own, ...said, ...kept };
 }
 
+/** What a machine said of a chat without what holds only while it stands there. */
+export function withoutLive(wire: MachineState['wire']): MachineState['wire'] {
+  return Object.fromEntries(
+    Object.entries(wire).filter(([field]) => !LIVE_FIELDS.includes(field)),
+  );
+}
+
 /** The row of a copied chat as its machine last said it; this Mac's own word on what is live in one deleted there. */
 export function machineWire<Wire extends object>(
   own: Wire,
   state: MachineState,
 ): Wire {
-  const said = state.gone
-    ? Object.fromEntries(
-        Object.entries(state.wire).filter(
-          ([field]) => !LIVE_FIELDS.includes(field),
-        ),
-      )
-    : state.wire;
-  return overMachine({ ...own, machine: machineOf(state) }, said);
+  return overMachine(
+    { ...own, machine: machineOf(state) },
+    state.gone ? withoutLive(state.wire) : state.wire,
+  );
 }

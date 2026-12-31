@@ -899,6 +899,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     PromptCacheKeepAliveService,
     // For the notifications gateway, which broadcasts each alert-list change.
     ResourceAlertEventBus,
+    // For `v1/machine-chats`, which adds the alerts of the user's servers.
+    ResourceWatchService,
     // For the teams module's team analysis ("Analyze & improve"), which
     // checks the library before starting one here.
     ThreadAnalysisService,

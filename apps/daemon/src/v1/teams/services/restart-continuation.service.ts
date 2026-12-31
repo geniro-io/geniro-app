@@ -18,6 +18,7 @@ import { isInertRunRefusal } from '../../agents/utils/inert-run-refusal';
 import { stoppedMonitorsText } from '../../agents/utils/monitor-text';
 import { runBusy } from '../../agents/utils/run-busy';
 import {
+  heldCauseOf,
   readRestartContinuation,
   restartContinuationColumn,
   restartContinuationPrompt,
@@ -29,6 +30,9 @@ import {
 } from '../../agents/utils/session-keys';
 import { stoppedCommandsText } from '../../agents/utils/session-replacement-notes';
 import type { UntakenMessage } from '../../agents/utils/untaken-message';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { readMachineState } from '../../machines/utils/machine-state';
 import type { Run } from '../../runs/entity/run.entity';
 import type { AnswerHeldRuns, HeldRun, HeldRunsAnswered } from '../teams.types';
 import {
@@ -71,9 +75,18 @@ export class RestartContinuationService implements OnModuleInit {
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
+    @Optional() private readonly acts?: MachineActs,
+    @Optional() private readonly links?: MachineLinks,
   ) {}
 
   onModuleInit(): void {
+    this.acts?.answers('held', async (runId, { proceed }) => {
+      const { continued, declined } = await this.answerHeld({
+        continueRunIds: proceed ? [runId] : [],
+        declineRunIds: proceed ? [] : [runId],
+      });
+      return { answered: continued.length + declined.length > 0 };
+    });
     this.teams.setHeldContinuation(
       (runId, message) => this.continueWithMessage(runId, message),
       async (runId) =>
@@ -124,16 +137,29 @@ export class RestartContinuationService implements OnModuleInit {
 
   /** Every team run a crash cut off that waits for the user's choice. */
   async listHeld(): Promise<HeldRun[]> {
-    const runs = await this.ownRunsWithContinuation(this.em.fork());
-    return runs.flatMap((run) => {
-      const record = readRestartContinuation(run.restartContinuation ?? null);
-      return isChatRun(run.teamId) ||
-        record === null ||
-        !record.held ||
+    const em = this.em.fork();
+    const own = (await this.ownRunsWithContinuation(em)).flatMap((run) => {
+      const cause = heldCauseOf(run);
+      return cause === null ? [] : [{ runId: run.id, title: run.title, cause }];
+    });
+    return [...own, ...(await this.heldThere(em))];
+  }
+
+  /** The same of the chats that run on a machine which answers now. */
+  private async heldThere(em: EntityManager): Promise<HeldRun[]> {
+    const { links } = this;
+    if (links === undefined) {
+      return [];
+    }
+    return (await this.runDao.listCopies(em)).flatMap((run) => {
+      const state = readMachineState(run.remoteState ?? null);
+      return state === null ||
+        state.held === null ||
+        state.gone ||
         run.archivedAt !== null ||
-        run.status === 'cancelled'
+        links.open(state.machine.id) === null
         ? []
-        : [{ runId: run.id, title: run.title, cause: record.cause }];
+        : [{ runId: run.id, title: run.title, cause: state.held }];
     });
   }
 
@@ -151,10 +177,18 @@ export class RestartContinuationService implements OnModuleInit {
       held.delete(runId),
     );
     for (const runId of continued) {
+      if (this.acts?.isElsewhere(runId)) {
+        await this.acts.ask(runId, { kind: 'held', proceed: true });
+        continue;
+      }
       await this.pullRequestNews?.personActed(runId);
       await this.continueRun(runId, true);
     }
     for (const runId of declined) {
+      if (this.acts?.isElsewhere(runId)) {
+        await this.acts.ask(runId, { kind: 'held', proceed: false });
+        continue;
+      }
       await this.decline(runId);
     }
     return { continued, declined };

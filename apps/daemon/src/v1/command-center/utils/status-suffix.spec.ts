@@ -51,6 +51,22 @@ describe('composeStatusSuffix', () => {
     );
   });
 
+  it('says how long a server has not answered instead of saying its thread works', () => {
+    expect(
+      composeStatusSuffix(
+        [
+          line({ silentSince: NOW - 5 * MINUTE }),
+          line({ handle: 't2', column: 'done', silentSince: NOW - MINUTE }),
+        ],
+        NOW,
+      )!.split('\n'),
+    ).toEqual([
+      '[command center] Thread status now:',
+      '- t1 · no answer since 5m ago · last activity 3m ago',
+      '- t2 · done · last activity 3m ago',
+    ]);
+  });
+
   it('gives the age of the last activity in minutes, then hours, then days', () => {
     expect(lastActivityPhrase(0)).toMatch(/last activity 0m ago$/);
     expect(lastActivityPhrase(59 * MINUTE)).toMatch(/last activity 59m ago$/);

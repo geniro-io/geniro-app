@@ -72,25 +72,38 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
     this.bus.all().subscribe((event) => {
       void this.observe(event);
     });
+    this.bus.allCopiedRows().subscribe(({ runId, items }) => {
+      for (const item of items) {
+        void this.observe({ runId, item }, true);
+      }
+    });
     this.bus.allDeleted().subscribe((runId) => {
       this.forget(runId);
     });
   }
 
-  /** Handle one row; a write runs behind the run's earlier ones and never throws. */
-  observe({ runId, item }: RunItemEvent): Promise<void> {
+  /**
+   * Handle one row; a write runs behind the run's earlier ones and never throws.
+   * The journals of a copied row were written where the chat runs and come with
+   * the copy: only the counters are this Geniro's to add.
+   */
+  observe({ runId, item }: RunItemEvent, copied = false): Promise<void> {
     switch (item.kind) {
       case 'tool_call':
         this.rememberCall(runId, item);
         return Promise.resolve();
       case 'tool_result':
-        return this.queue(runId, () => this.recordToolCall(runId, item));
+        return this.queue(runId, () =>
+          this.recordToolCall(runId, item, copied),
+        );
       case 'stage_change':
-        return this.queue(runId, () => this.recordStage(runId, item));
+        return this.queue(runId, () => this.recordStage(runId, item, copied));
       case 'call_result':
-        return this.queue(runId, () => this.recordCall(runId, item));
+        return this.queue(runId, () => this.recordCall(runId, item, copied));
       case 'thread_outcome':
-        return this.queue(runId, () => this.recordThreadOutcome(runId, item));
+        return this.queue(runId, () =>
+          this.recordThreadOutcome(runId, item, copied),
+        );
       default:
         return Promise.resolve();
     }
@@ -141,7 +154,11 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
     );
   }
 
-  private async recordToolCall(runId: string, item: ItemWire): Promise<void> {
+  private async recordToolCall(
+    runId: string,
+    item: ItemWire,
+    copied: boolean,
+  ): Promise<void> {
     const payload = asRecord(item.payload);
     const id = asString(payload?.id);
     if (id === null) {
@@ -174,7 +191,7 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
     const ok = payload?.isError !== true;
     const durationMs =
       call === null || !(at >= call.at) ? null : Math.round(at - call.at);
-    if (parent === null) {
+    if (parent === null && !copied) {
       await this.ledger.insertToolCall(
         {
           runId,
@@ -250,7 +267,11 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
         };
   }
 
-  private async recordStage(runId: string, item: ItemWire): Promise<void> {
+  private async recordStage(
+    runId: string,
+    item: ItemWire,
+    copied: boolean,
+  ): Promise<void> {
     const parsed = StageChangePayloadSchema.safeParse(item.payload);
     if (
       !parsed.success ||
@@ -267,6 +288,9 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
     }
     const occurredAt = new Date(item.createdAt);
     await this.countCapability(runId, item, run, 'stage_move', true, em);
+    if (copied) {
+      return;
+    }
     const enteredAt =
       change.action === 'complete'
         ? ((await this.ledger.lastStageMoveAt(runId, item.seq, em)) ??
@@ -292,7 +316,11 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
     );
   }
 
-  private async recordCall(runId: string, item: ItemWire): Promise<void> {
+  private async recordCall(
+    runId: string,
+    item: ItemWire,
+    copied: boolean,
+  ): Promise<void> {
     const payload = asRecord(item.payload);
     const callId = asString(payload?.callId);
     const caller = asString(payload?.callerNodeId);
@@ -313,6 +341,9 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
       payload?.status === 'ok',
       em,
     );
+    if (copied) {
+      return;
+    }
     const rows = await this.itemDao.rowsOfCall(
       runId,
       callId,
@@ -350,6 +381,7 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
   private async recordThreadOutcome(
     runId: string,
     item: ItemWire,
+    copied: boolean,
   ): Promise<void> {
     const parsed = ThreadOutcomePayloadSchema.safeParse(item.payload);
     if (!parsed.success) {
@@ -360,8 +392,19 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
     if (run === null) {
       return;
     }
-    const recorded = await this.ledger.threadOutcomes({ runIds: [runId] }, em);
-    if (recorded.length === 0) {
+    // The copy's journal holds this outcome already, so its own rows say which came first.
+    const isFirst = copied
+      ? (
+          await this.itemDao.rowsOfKinds(
+            runId,
+            ['thread_outcome'],
+            undefined,
+            em,
+          )
+        ).every((row) => row.seq >= item.seq)
+      : (await this.ledger.threadOutcomes({ runIds: [runId] }, em)).length ===
+        0;
+    if (isFirst) {
       await this.countCapability(
         runId,
         item,
@@ -370,6 +413,9 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
         parsed.data.kind !== 'failed' && parsed.data.kind !== 'abandoned',
         em,
       );
+    }
+    if (copied) {
+      return;
     }
     await this.ledger.upsertThreadOutcome(
       {

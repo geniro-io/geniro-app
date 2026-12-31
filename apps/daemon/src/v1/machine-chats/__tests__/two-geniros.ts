@@ -173,7 +173,7 @@ export class Gateway {
           },
           (answer) => {
             let released = Promise.resolve();
-            if (this.held !== null && path.endsWith(this.held.path)) {
+            if (this.held !== null && path.includes(this.held.path)) {
               if (this.held.after > 0) {
                 this.held.after -= 1;
               } else {
@@ -289,12 +289,23 @@ export class Gateway {
     asked: Promise<void>;
     release: () => void;
   } {
+    return this.hold(of === '' ? '/copy' : `/${of}/copy`, after);
+  }
+
+  /** Keeps back the next file of that chat this Mac fetches. */
+  holdFile(runId: string): { asked: Promise<void>; release: () => void } {
+    return this.hold(`/${runId}/file?`, 0);
+  }
+
+  private hold(
+    path: string,
+    after: number,
+  ): { asked: Promise<void>; release: () => void } {
     let release = (): void => undefined;
     const released = new Promise<void>((resolve) => {
       release = resolve;
     });
     const asked = new Promise<void>((resolve) => {
-      const path = of === '' ? '/copy' : `/${of}/copy`;
       this.held = { path, after, asked: resolve, released };
     });
     return { asked, release };

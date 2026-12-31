@@ -6064,9 +6064,24 @@ export const ResourceAlertSchema = z
       .describe(
         'whether the command was one this thread may stop when the alert was raised',
       ),
+    machine: z
+      .string()
+      .optional()
+      .describe('the server it is of, by name; absent for this Mac'),
   })
   .meta({ id: 'ResourceAlert' });
 export type ResourceAlert = z.infer<typeof ResourceAlertSchema>;
+
+/** The alerts of the user's other machines, which this Geniro lists beside its own. */
+export interface AlertsElsewhere {
+  list(): ResourceAlert[];
+  /** Null where the alert is none of theirs. */
+  stop(
+    alertId: string,
+    guest: boolean,
+  ): Promise<StoppedResourceAlertCommand> | null;
+  dismiss(alertId: string, guest: boolean): boolean;
+}
 
 export const ResourceAlertsWireSchema = z.object({
   alerts: z.array(ResourceAlertSchema).describe('oldest first'),
@@ -9053,6 +9068,12 @@ export interface ThreadContact {
 }
 
 /** One message between threads, as it was written — both ends, never the text. */
+export interface CopiedRows {
+  runId: string;
+  items: ItemWire[];
+  tables: string[];
+}
+
 export interface ThreadMessageSent {
   messageId: string;
   fromRunId: string;

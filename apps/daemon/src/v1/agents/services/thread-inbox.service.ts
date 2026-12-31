@@ -86,6 +86,35 @@ export class ThreadInboxService {
     private readonly notices: RunNoticeWriter,
   ) {}
 
+  /**
+   * The mailbox of a thread on another machine is there; what was sent to it is
+   * kept here too, so its reply is awaited, quoted and let into a project's
+   * chat as for a thread of this Geniro. It never waits here, so no turn takes it.
+   */
+  async sendElsewhere<Answer>(
+    draft: ThreadMessageDraft,
+    send: () => Promise<Answer>,
+  ): Promise<Answer> {
+    const em = this.em.fork();
+    // Written first: the reply may come before the send is answered.
+    const row = await this.messages.create(
+      {
+        ...(await this.rowOf(draft, em, false)),
+        status: 'delivered',
+        deliveredAt: new Date(),
+      },
+      em,
+    );
+    try {
+      const answer = await send();
+      this.announceSent(row);
+      return answer;
+    } catch (error) {
+      await this.messages.hardDeleteById(row.id, em);
+      throw error;
+    }
+  }
+
   /** Refuses with a code the sender reads, or writes the row. */
   accept(draft: ThreadMessageDraft): Promise<ThreadMessage> {
     return this.accepting.run(draft.toRunId, () => this.acceptNow(draft));
@@ -159,34 +188,46 @@ export class ThreadInboxService {
         `that thread already has ${THREAD_INBOX_MAX_WAITING} messages waiting`,
       );
     }
-    const sender = await this.runDao.getById(fromRunId, em);
     const row = await this.messages.create(
-      {
-        fromRunId,
-        fromTitle: sender?.commandCenter
-          ? MANAGER_TITLE
-          : redactSecrets(sender?.title ?? draft.fromTitle ?? UNTITLED_THREAD),
-        // A chat of another Geniro's asks that one for its threads, this sender among them.
-        fromElsewhere: sender === null && target.home === null,
-        forUser: draft.forUser === true,
-        fromMember: draft.fromMember,
-        fromSessionKey: hostWakeSessionKey(draft.from),
-        toRunId: draft.toRunId,
-        text,
-        wake: true,
-        replyCreditUntil: draft.replyCreditUntil ?? null,
-      },
+      await this.rowOf(draft, em, target.home === null),
       em,
     );
     this.bus.publishThreadMessagesChanged(draft.toRunId);
+    this.announceSent(row);
+    return row;
+  }
+
+  private async rowOf(
+    draft: ThreadMessageDraft,
+    em: EntityManager,
+    isTargetHere: boolean,
+  ): Promise<Partial<ThreadMessage>> {
+    const sender = await this.runDao.getById(draft.from.runId, em);
+    return {
+      // A chat of another Geniro's asks that one for its threads, this sender among them.
+      fromElsewhere: isTargetHere && sender === null,
+      fromRunId: draft.from.runId,
+      fromTitle: sender?.commandCenter
+        ? MANAGER_TITLE
+        : redactSecrets(sender?.title ?? draft.fromTitle ?? UNTITLED_THREAD),
+      forUser: draft.forUser === true,
+      fromMember: draft.fromMember,
+      fromSessionKey: hostWakeSessionKey(draft.from),
+      toRunId: draft.toRunId,
+      text: redactSecrets(draft.text),
+      wake: true,
+      replyCreditUntil: draft.replyCreditUntil ?? null,
+    };
+  }
+
+  private announceSent(row: ThreadMessage): void {
     this.bus.publishThreadMessageSent({
       messageId: row.id,
-      fromRunId,
-      toRunId: draft.toRunId,
+      fromRunId: row.fromRunId,
+      toRunId: row.toRunId,
       at: row.createdAt,
       expectsReply: row.replyCreditUntil !== null,
     });
-    return row;
   }
 
   /** Whether a message answers a project's own chat, which takes nothing but replies to what it sent. */

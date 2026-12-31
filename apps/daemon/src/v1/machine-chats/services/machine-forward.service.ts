@@ -14,6 +14,7 @@ import { ChatService } from '../../agents/services/chat.service';
 import { MachineSync } from '../../machine-sync/services/machine-sync.service';
 import type { ChatAsk } from '../../machines/machines.types';
 import {
+  type ChatAnswers,
   type HeldFile,
   type MachineAct,
   MachineActs,
@@ -48,6 +49,8 @@ export interface ChatRequest {
   body: unknown;
   /** A device paired with this Mac asked, not its owner's window. */
   guest: boolean;
+  /** Nothing of the chat's folder is needed for it. */
+  needsNoFolder?: boolean;
   /** The part of a file that is wanted. */
   range?: string;
 }
@@ -185,6 +188,13 @@ export class MachineForwardService implements OnModuleInit {
 
     let takeBack = (): void => undefined;
     try {
+      if (
+        beginsWork(request) &&
+        request.method === 'POST' &&
+        request.needsNoFolder !== true
+      ) {
+        await this.code.resume(link, runId);
+      }
       takeBack = await this.permits.before(request);
       const said = await this.client.json(link, {
         ...asked(request),
@@ -241,16 +251,29 @@ export class MachineForwardService implements OnModuleInit {
       path: `/v1/machine-exchange/chats/${runId}/ask`,
       body: { id: randomUUID(), ask: await this.travelling(link, runId, ask) },
       guest: false,
+      needsNoFolder: [
+        'finishWork',
+        'raiseFlag',
+        'lowerFlag',
+        'lessonRow',
+        'archiveIdle',
+      ].includes(ask.kind),
     };
+    let said: unknown;
     try {
-      return saidOf(await this.act(request));
+      said = saidOf(await this.act(request));
     } catch (error) {
       if (!(error instanceof MachineAnswerLost)) {
         throw error;
       }
       // Under the id it went out with, the machine answers with what it already did.
-      return saidOf(await this.act(request));
+      said = saidOf(await this.act(request));
     }
+    // The list it is answered from is read from the copy at once.
+    if (ask.kind === 'held') {
+      await this.copies.catchUp(runId, true);
+    }
+    return said;
   }
 
   /** What the machine lets go of its disk for this chat, in a folder of its own here. */
@@ -307,6 +330,22 @@ export class MachineForwardService implements OnModuleInit {
       case 'archived':
         await this.code.release(await this.linkOf(runId), runId);
         await this.copies.catchUp(runId, true);
+        return;
+      case 'finished': {
+        const { done } = (await this.ask(runId, {
+          kind: 'finishWork',
+        })) as ChatAnswers['finishWork'];
+        if (!done) {
+          return;
+        }
+        if (!act.keepFolder) {
+          await this.code.release(await this.linkOf(runId), runId);
+        }
+        await this.copies.setEnded(
+          runId,
+          act.keepFolder ? 'processes' : 'folder',
+        );
+      }
     }
   }
 

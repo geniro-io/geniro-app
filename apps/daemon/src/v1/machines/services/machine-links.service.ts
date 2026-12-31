@@ -37,8 +37,10 @@ export class MachineLinks {
         registerSecret(session, 'machine session');
       }
     }
+    const first = !this.told;
     this.told = true;
-    if (JSON.stringify(this.links) !== JSON.stringify(machines)) {
+    // The first word is news even when it names no machine: one may have been removed.
+    if (first || JSON.stringify(this.links) !== JSON.stringify(machines)) {
       this.links = machines;
       this.announce();
     }

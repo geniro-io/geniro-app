@@ -134,6 +134,15 @@ A path the agent names in its text is a path of the server's. A press on it open
 
 **Chats begun in the server's own window** stand in the list of your Mac as well, up to 200 of the last ones that are not archived, with the machine as their place and no project. They go on from either side. They keep the server's own memory, board and MCP servers. One whose copy you took off the list with **Remove from this Mac only** does not come back by itself; it stays in the server's own window.
 
+**A chat there behaves like one on your Mac.**
+
+- A team run that a crash or a hard stop on the server cut off is listed on your Mac in the same [window](features/updates.md#after-a-crash) as the Mac's own, to continue or not.
+- **Got it** puts a decision away on the server too. When the server does not answer, that happens once it answers again.
+- A message between it and another chat reads as one between two chats of the Mac, with **Awaiting reply** and the message an answer replies to. The manager is told when it finishes, also when it started and finished with no connection, and, while the server says nothing, how long it has not answered.
+- Its tool calls count in **Usage**.
+- When the server runs short of memory or disk, or a chat there takes too much, your Mac [warns you](features/stats-cost-and-cpu-ram.md) and names the server.
+- Once its card is finished, what the chat left running on the server is stopped and its worktree there is removed, with unfinished work committed to the branch first. Writing in the chat, or **Bring to this Mac**, brings the worktree back. A chat you attached a card to keeps its worktree.
+
 The chat runs with the server's agent logins, and with the memory, knowledge, rules and MCP servers of your Mac. Archiving it on the Mac archives it on the server and takes its copy of the repository away, with unfinished work committed to the branch first. When a settings file that came from the Mac was changed on the server, the copy stays there, since no commit may hold the file: take the chat out of the archive to work with it, or find the copy in the server's own window under **Settings → Storage**.
 
 Close the window, the app or the Mac whenever you like. The agents go on, and the window shows everything they did when you come back.
@@ -152,7 +161,7 @@ So does the board of the server: autopilot takes its next card, schedules run in
 
 **⋯ → Remove…** takes the machine off the list and takes the Mac's key back. The server's copy of this Mac's memory, knowledge, MCP servers and keys goes with it, and so do the rules and skills it laid there, unless they were changed on the server. What chats there wrote is fetched first; what your Mac could not get is named, stays on the server under `homes` in Geniro's folder there, and comes once you add the server again. The sign-ins the server was given are erased only when no other Mac uses it: agents there that worked with them then stop. With two Macs the server works by the sign-ins of the one that gave them first; the other's window says so, and its own go there once those stop working or that Mac is removed. The chats stay.
 
-Erasing is not the same as ending. The ChatGPT sign-in is the server's own, so Geniro also asks OpenAI to end it; when OpenAI does not confirm, a line under the list says so, with where to end it, until you press **Done**. The sign-ins to Claude and GitHub are the ones your Mac keeps using, so Geniro does not end them. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read.
+Erasing is not the same as ending. The ChatGPT sign-in is the server's own, so Geniro also asks OpenAI to end it; when OpenAI does not confirm, a line under the list says so, with where to end it, until you press **Done**. The sign-ins to Claude and GitHub are the ones your Mac keeps using, so Geniro does not end them. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read; one that was still working there reads as stopped, and its card goes back as after **Stop**.
 
 ## A phone
 

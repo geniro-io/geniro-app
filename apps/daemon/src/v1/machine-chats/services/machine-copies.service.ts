@@ -3,22 +3,29 @@ import { mkdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '@packages/common';
 
 import {
   type RunStatusEvent,
   type RunWire,
   RunWireSchema,
+  type UserFlag,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import { NotifyBroker } from '../../agents/services/notify.broker';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
+import { itemToWire } from '../../agents/utils/item-wire';
+import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
+import { heldCauseOf } from '../../agents/utils/run-restart-continuation';
 import {
   type BroughtCode,
   MACHINE_EXCHANGE_FORMAT,
 } from '../../machines/machines.types';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import {
   MachineClient,
   MachineRefusal,
@@ -33,6 +40,7 @@ import {
   type CodeSource,
   type MachineState,
   readMachineState,
+  withoutLive,
 } from '../../machines/utils/machine-state';
 import { isTerminalRunStatus, type RunStatus } from '../../runs/runs.types';
 import { MachineCopyDao, type RawRow } from '../dao/machine-copy.dao';
@@ -85,7 +93,7 @@ interface Following {
 
 /** This Mac's copies of the chats that run on the user's other machines. */
 @Injectable()
-export class MachineCopiesService {
+export class MachineCopiesService implements OnModuleInit {
   private readonly logger = new Logger(MachineCopiesService.name);
   private readonly following = new Map<string, Following>();
   private readonly heard = new Set<string>();
@@ -100,7 +108,20 @@ export class MachineCopiesService {
     private readonly client: MachineClient,
     private readonly runs: MachineRuns,
     private readonly cards: CopiedCards,
+    private readonly flags: NotifyBroker,
+    private readonly acts: MachineActs,
+    private readonly answers: ThreadAnswerService,
   ) {}
+
+  onModuleInit(): void {
+    this.flags.onLowered(({ runId, seq }) => {
+      if (this.runs.has(runId)) {
+        void this.putFlagAway(runId, seq).catch((error: unknown) => {
+          this.logger.warn(`the flag of ${runId} still stands there: ${error}`);
+        });
+      }
+    });
+  }
 
   /** Every copy is known before the first request or event asks about one. */
   async load(): Promise<void> {
@@ -114,6 +135,30 @@ export class MachineCopiesService {
   /** All a chat has there now, for a copy that begins. */
   whole(link: OpenLink, runId: string): Promise<CopyPage> {
     return this.ask(link, runId, { afterSeq: -1, messages: '', tables: {} });
+  }
+
+  /** What this Mac counts of a chat, it counts as its rows arrive, each once. */
+  private async tellCopied(
+    runId: string,
+    afterSeq: number,
+    { items, tables }: CopyPage,
+  ): Promise<void> {
+    const rows =
+      items.length === 0
+        ? []
+        : await this.items.getAll(
+            { runId, seq: { $gt: afterSeq } },
+            { orderBy: { seq: 'asc' } },
+            this.rows.fork(),
+          );
+    const changed = tables?.map(({ name }) => name) ?? [];
+    if (rows.length > 0 || changed.length > 0) {
+      this.bus.publishCopiedRows({
+        runId,
+        items: rows.map(itemToWire),
+        tables: changed,
+      });
+    }
   }
 
   /** Files a chat of a machine this Mac has no copy of yet. */
@@ -148,6 +193,7 @@ export class MachineCopiesService {
       this.runs.remove(runId);
       throw error;
     }
+    await this.tellCopied(runId, -1, page);
     if (!page.more) {
       await this.cards.refresh(runId, isAwaited(page));
     }
@@ -261,6 +307,28 @@ export class MachineCopiesService {
     await this.rewriteState(runId, (state) => ({ ...state, brought }));
   }
 
+  /** The user put a chat's flag away here: it goes from the copy, and its machine is told once it answers. */
+  private async putFlagAway(runId: string, seq: number): Promise<void> {
+    await this.rewriteState(runId, (state) => ({
+      ...state,
+      loweredFlag: seq,
+      wire: { ...state.wire, flag: null },
+    }));
+    await this.tellFlagAway(runId, seq);
+  }
+
+  private async tellFlagAway(runId: string, seq: number): Promise<void> {
+    if (this.links.open(this.runs.machineOf(runId) ?? '') !== null) {
+      await this.acts.ask(runId, { kind: 'lowerFlag', seq });
+    }
+  }
+
+  async setEnded(runId: string, ended: MachineState['ended']): Promise<void> {
+    await this.rewriteState(runId, (state) =>
+      state.ended === ended ? null : { ...state, ended },
+    );
+  }
+
   /** A page the agent has just shown is asked for before the next round of copying brings it. */
   async bringFiles(runId: string): Promise<void> {
     if (this.links.open(this.runs.machineOf(runId) ?? '') !== null) {
@@ -277,6 +345,21 @@ export class MachineCopiesService {
         () => false,
       ))
     );
+  }
+
+  /** The user took a machine out of Geniro: its chats are stopped here and their copies kept. */
+  async closeRemoved(): Promise<void> {
+    for (const { id, machineId } of await this.rows.machineRuns()) {
+      if (this.links.isRemoved(machineId)) {
+        await this.stopHere(id, (state) => {
+          const wire = withoutLive(state.wire);
+          return state.held === null &&
+            Object.keys(wire).length === Object.keys(state.wire).length
+            ? null
+            : { ...state, wire, held: null };
+        });
+      }
+    }
   }
 
   /** Forgets the copy's bookkeeping; its rows go the way any chat's do. */
@@ -308,31 +391,67 @@ export class MachineCopiesService {
       if (link === null) {
         return;
       }
-      unfetched = await this.bringUp(link, runId, following);
+      const files = await this.bringUp(link, runId, following);
+      // After the last round, since an earlier page may lack rows; before the files, which may take minutes.
+      if (!following.again) {
+        await this.tellUntold(runId, following);
+      }
+      unfetched = await this.copyFiles(link, runId, files).then(
+        () => undefined,
+        (error: unknown) =>
+          error instanceof Error ? error : new Error(String(error)),
+      );
     } while (following.again);
-    // After the last round: a page asked before the ending was heard may lack its rows.
-    if (following.untold !== null && this.following.get(runId) === following) {
-      this.bus.publishRunStatus(following.untold);
-      following.untold = null;
-    }
     if (unfetched !== undefined) {
       throw unfetched;
     }
   }
 
-  /** Answers the failure of a file: the rows are whole without it, so it holds no ending back. */
+  private async tellUntold(runId: string, following: Following): Promise<void> {
+    const event = following.untold;
+    if (event === null || this.following.get(runId) !== following) {
+      return;
+    }
+    following.untold = null;
+    this.bus.publishRunStatus(
+      event.summary === undefined
+        ? { ...event, ...(await this.endingOf(runId, event.status)) }
+        : event,
+    );
+  }
+
+  /** What a chat of this Geniro says as it settles, read off the copied rows: its machine's word on it was missed. */
+  private async endingOf(
+    runId: string,
+    status: RunStatus | null,
+  ): Promise<Partial<RunStatusEvent>> {
+    if (status === 'completed') {
+      const { text, quiet, answered } = await this.answers.endingOf(runId);
+      return { summary: text, housekeeping: quiet, answered };
+    }
+    if (status !== 'failed') {
+      return {};
+    }
+    const [failure] = await this.items.ownFlowRows([
+      { runId, kind: 'error', newest: 1 },
+    ]);
+    const message = asRecord(parseJsonColumn(failure?.payload ?? ''))?.message;
+    return { summary: typeof message === 'string' ? message : null };
+  }
+
+  /** Answers the files the machine names for the chat, which its rows do not wait for. */
   private async bringUp(
     link: OpenLink,
     runId: string,
     following: Following,
-  ): Promise<Error | undefined> {
+  ): Promise<readonly CopyFile[]> {
     let asked: number[] | undefined;
-    let unfetched: Error | undefined;
+    let files: readonly CopyFile[] = [];
     for (;;) {
       const own = await this.rows.runRow(runId);
       if (own === undefined) {
         this.forget(runId);
-        return;
+        return files;
       }
       const state = stateOf(own);
       const afterSeq = await this.items.maxSeq(runId, this.rows.fork());
@@ -353,17 +472,22 @@ export class MachineCopiesService {
         });
       } catch (error) {
         if (error instanceof MachineRefusal && error.status === 404) {
-          await this.markGone(runId, following);
-          return;
+          await this.stopHere(runId, (state) =>
+            state.gone ? null : { ...state, gone: true },
+          );
+          return files;
         }
         throw error;
       }
       if (!(await this.write(link, runId, page))) {
         this.forget(runId);
-        return;
+        return files;
       }
+      await this.tellCopied(runId, afterSeq, page);
       const cardsChanged =
         !page.more && (await this.cards.refresh(runId, isAwaited(page)));
+      const heldChanged =
+        !page.more && (state?.held ?? null) !== heldThere(page.run);
       if (!page.more && following.untoldAfter !== null) {
         const told = following.untoldAfter;
         following.untoldAfter = null;
@@ -391,16 +515,11 @@ export class MachineCopiesService {
       if (page.tables !== null) {
         following.tablesAt = Date.now();
       }
-      if (page.files !== null) {
-        unfetched = await this.copyFiles(link, runId, page.files).then(
-          () => undefined,
-          (error: unknown) =>
-            error instanceof Error ? error : new Error(String(error)),
-        );
-      }
+      files = page.files ?? files;
       if (
         !page.more &&
         (cardsChanged ||
+          heldChanged ||
           JSON.stringify(state?.wire) !== JSON.stringify(page.wire))
       ) {
         await this.announce(runId);
@@ -410,7 +529,7 @@ export class MachineCopiesService {
         continue;
       }
       if (!page.more && (asked === undefined || asked.length === 0)) {
-        return unfetched;
+        return files;
       }
     }
   }
@@ -442,6 +561,7 @@ export class MachineCopiesService {
     first?: { own: RawRow; source: CodeSource | null; unattended: string[] },
   ): Promise<boolean> {
     const wire = RunWireSchema.safeParse(page.wire);
+    let putAway: number | null = null;
     const written = await this.rows.fork().transactional(async (em) => {
       // Read inside: the user may have pinned, regrouped or deleted it since the page was asked for.
       const here = await this.rows.runRow(runId, em);
@@ -466,18 +586,33 @@ export class MachineCopiesService {
         await this.rows.replaceSideTable(runId, name, rows, em);
         tables[name] = digest;
       }
+      const said: MachineState['wire'] = wire.success
+        ? wire.data
+        : (before?.wire ?? page.wire);
+      // Still standing there: the machine has not heard the user put it away.
+      const isPutAway =
+        (before?.loweredFlag ?? null) !== null &&
+        (said.flag as Partial<UserFlag> | null | undefined)?.seq ===
+          before?.loweredFlag;
+      if (isPutAway) {
+        putAway = before?.loweredFlag ?? null;
+      }
       const state: MachineState = {
         machine: { id: link.id, name: link.name, geniroId: link.geniroId },
-        wire: wire.success ? wire.data : (before?.wire ?? page.wire),
+        wire: isPutAway ? { ...said, flag: null } : said,
         heardAt: new Date().toISOString(),
         gone: false,
         source: first?.source ?? before?.source ?? null,
         brought: before?.brought ?? null,
         unattended: first?.unattended ?? before?.unattended ?? [],
+        held: heldThere(page.run),
+        ended: before?.ended ?? null,
+        loweredFlag: before?.loweredFlag ?? null,
         tables,
       };
       const row = {
         ...copiedRow(page.run, now),
+        ...(isPutAway ? { user_flag: null } : {}),
         id: runId,
         remote_state: JSON.stringify(state),
       };
@@ -487,19 +622,25 @@ export class MachineCopiesService {
       return true;
     });
     this.seqs.forget(runId);
+    if (putAway !== null) {
+      void this.tellFlagAway(runId, putAway).catch((error: unknown) => {
+        this.logger.warn(`the flag of ${runId} still stands there: ${error}`);
+      });
+    }
     return written;
   }
 
-  /** The chat was deleted there, which stopped its agent. What was copied stays readable. */
-  private async markGone(runId: string, following: Following): Promise<void> {
+  /** The chat will not be heard of from there again. What was copied stays readable. */
+  private async stopHere(
+    runId: string,
+    change: (state: MachineState) => MachineState | null,
+  ): Promise<void> {
     await this.cards.refresh(runId, false);
-    const before = await this.rewriteState(
-      runId,
-      (state) => (state.gone ? null : { ...state, gone: true }),
-      (own): RawRow => (isOver(own) ? {} : { status: 'cancelled' }),
+    const before = await this.rewriteState(runId, change, (own): RawRow =>
+      isOver(own) ? {} : { status: 'cancelled' },
     );
     if (before !== null && !isOver(before)) {
-      following.untold = null;
+      this.followingOf(runId).untold = null;
       this.bus.publishRunStatus({ runId, status: 'cancelled' });
     }
   }
@@ -606,6 +747,15 @@ function stateOf(row: RawRow): MachineState | null {
   return typeof row.remote_state === 'string'
     ? readMachineState(row.remote_state)
     : null;
+}
+
+function heldThere(run: RawRow) {
+  return heldCauseOf({
+    teamId: run.team_id as string | null,
+    archivedAt: run.archived_at,
+    status: run.status as string,
+    restartContinuation: run.restart_continuation as string | null,
+  });
 }
 
 function isAwaited({ wire }: { wire: object }): boolean {

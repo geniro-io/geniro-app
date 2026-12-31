@@ -15,6 +15,8 @@ import {
   MANAGER_TITLE,
   UNTITLED_THREAD,
 } from '../../agents/utils/thread-message-text';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { machineSilentSince } from '../../machines/utils/machine-state';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TeamMember } from '../../teams/teams.types';
@@ -89,6 +91,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     private readonly board: CommandCenterService,
     private readonly events: CommandCenterEventBus,
     private readonly library: TeamOverlayService,
+    private readonly links: MachineLinks,
   ) {}
 
   onModuleInit(): void {
@@ -380,6 +383,9 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
         }
         const pullRequest = card.run.pullRequests.find((pr) => pr.opened);
         const last = card.run.lastActivityAt;
+        const since = card.run.machine
+          ? machineSilentSince(card.run.machine, this.links.all())
+          : null;
         return [
           {
             handle: entry.handle,
@@ -387,6 +393,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
             pullRequest: pullRequest?.number ?? null,
             lastActivityAt: last === null ? null : Date.parse(last),
             awaitingReply: card.contact.awaitingReply,
+            silentSince: since === null ? null : Date.parse(since),
           },
         ];
       }),

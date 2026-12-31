@@ -91,6 +91,7 @@ interface RunFields {
   goals?: { id: string; status: string }[];
   lastActivityAt?: string | null;
   attentionAt?: string | null;
+  machine?: { id: string };
 }
 
 function runOf(fields: RunFields): RunWire {
@@ -1136,6 +1137,36 @@ describe('CommandCenterNotifyService', () => {
       });
       await service.review(THREAD);
     }
+
+    it.each([
+      ['on a server, which may start and finish unheard', { id: 'dev' }, 2],
+      ['on this Mac, which is heard working in between', undefined, 1],
+    ])(
+      'tells of a later finish of a watched thread that was done already: a thread %s',
+      async (_where, machine, rows) => {
+        await watched(THREAD);
+        const done = async (attentionAt: string): Promise<void> => {
+          setThread({
+            id: THREAD,
+            outcome: goalsDone,
+            goals: achieved,
+            attentionAt,
+            machine,
+          });
+          await service.review(THREAD);
+        };
+        setThread({ id: THREAD, status: 'running' });
+        await service.review(THREAD);
+        await done('2026-12-04T10:00:00.000Z');
+        await roster.setWatch(MANAGER, [THREAD], true);
+        publish.mockClear();
+
+        await done('2026-12-04T11:00:00.000Z');
+
+        expect(await managerRows()).toHaveLength(rows);
+        expect(publish).toHaveBeenCalledTimes(rows - 1);
+      },
+    );
 
     it('writes a new Done row when the thread works again and finishes with the same goals', async () => {
       await roster.join(MANAGER, [THREAD], 'auto', new Date());

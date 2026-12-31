@@ -373,9 +373,9 @@ describe('EpicsService (in-memory sqlite)', () => {
         expect.objectContaining({ kind: 'raiseFlag', action: 'approve' }),
       ],
       [PLANNER, { kind: 'message', text: 'Fewer tasks', byPerson: true }],
-      [PLANNER, { kind: 'lowerFlag', seq: 7 }],
     ]);
-    expect([flags, lowered, said]).toEqual([[], [], []]);
+    expect([flags, said]).toEqual([[], []]);
+    expect(lowered).toHaveLength(1);
   });
 
   it('keeps an approval possible once the planning thread is deleted', async () => {

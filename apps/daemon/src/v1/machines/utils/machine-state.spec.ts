@@ -17,6 +17,9 @@ const state = (isGone: boolean): MachineState => ({
   source: null,
   brought: null,
   unattended: [],
+  loweredFlag: null,
+  ended: null,
+  held: null,
   tables: {},
 });
 const own = {

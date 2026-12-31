@@ -324,7 +324,7 @@ export class ThreadDeliveryService implements OnModuleInit {
   ): Promise<ThreadMessageAnswer> {
     const sender = await this.runDao.getById(fromRunId, this.em.fork());
     const isTeam = (sender?.teamId ?? null) !== null;
-    return this.acts.ask(toRunId, {
+    const ask: ChatAskOf<'threadMessage'> = {
       kind: 'threadMessage',
       text,
       sender: {
@@ -343,7 +343,25 @@ export class ThreadDeliveryService implements OnModuleInit {
         forUser: sender !== null && speaksForUser(sender),
       },
       replyCreditUntil,
-    });
+    };
+    const send = () => this.acts.ask(toRunId, ask);
+    if (!this.acts.isElsewhere(toRunId)) {
+      return send();
+    }
+    const { member, title: fromTitle, forUser, ...from } = ask.sender;
+    return this.inbox.sendElsewhere(
+      {
+        from,
+        fromMember: member,
+        fromTitle,
+        forUser,
+        toRunId,
+        text,
+        replyCreditUntil:
+          replyCreditUntil === null ? null : new Date(replyCreditUntil),
+      },
+      send,
+    );
   }
 
   /** Into the mailbox of a thread this Geniro runs, and on its way from there. */

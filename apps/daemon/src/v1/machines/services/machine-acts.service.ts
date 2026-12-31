@@ -29,6 +29,9 @@ export interface ChatAnswers {
   /** Null where it could not be written. */
   raiseFlag: { seq: number | null };
   wake: { taken: boolean };
+  held: { answered: boolean };
+  /** False while it works, which leaves it and its folder alone. */
+  finishWork: { done: boolean };
   /** Refused where the card takes no answer any more. */
   answerCard: { taken: true };
 }
@@ -44,7 +47,9 @@ export type MachineAct =
   /** It is archived there already: only its folder and the copy are left to do. */
   | { kind: 'archived' }
   | { kind: 'unarchive' }
-  | { kind: 'delete' };
+  | { kind: 'delete' }
+  /** Its card is finished. The folder stays of a chat the card was only attached to. */
+  | { kind: 'finished'; keepFolder: boolean };
 
 /** A file as this Geniro can open it, until `release`. */
 export interface HeldFile {

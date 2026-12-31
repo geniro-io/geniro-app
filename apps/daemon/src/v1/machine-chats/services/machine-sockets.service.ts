@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { io, type Socket } from 'socket.io-client';
 
 import type {
@@ -10,6 +10,7 @@ import type {
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { ANSWERABILITY_KINDS } from '../../agents/utils/unanswerable';
 import { MachineSync } from '../../machine-sync/services/machine-sync.service';
 import {
   type HomeReply,
@@ -27,6 +28,7 @@ import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { type AgentKind, isTerminalRunStatus } from '../../runs/runs.types';
 import { MachineFactsSchema } from '../machine-chats.types';
 import { HomeDoor } from './home-door.service';
+import { MachineAlertsService } from './machine-alerts.service';
 import { MachineCopiesService } from './machine-copies.service';
 import { MachineOwnChats } from './machine-own-chats.service';
 
@@ -63,6 +65,8 @@ export class MachineSocketsService {
     private readonly profile: ProfileIdentityService,
     private readonly own: MachineOwnChats,
     private readonly signIns: AccountSignIns,
+    /** Absent in the positional specs. */
+    @Optional() private readonly alerts?: MachineAlertsService,
   ) {}
 
   /** Opens and drops connections to match the machines there are and the chats on them. */
@@ -190,6 +194,7 @@ export class MachineSocketsService {
     });
     socket.on('connect', () => {
       void this.meet(link);
+      void this.alerts?.look(link);
       void this.profile
         .ownId()
         .then((home) => socket.emit('home_here', { home }));
@@ -206,7 +211,11 @@ export class MachineSocketsService {
         return this.own.look(link);
       });
     });
+    socket.on('resource_alerts_changed', () => {
+      void this.alerts?.look(link);
+    });
     socket.on('disconnect', () => {
+      this.alerts?.drop(link.id);
       connections += 1;
       this.copies.setHeard(link.id, false);
       this.quiet(live);
@@ -216,7 +225,12 @@ export class MachineSocketsService {
     socket.on('item', (item: ItemWire) => {
       if (ofCopy(item.runId)) {
         this.bus.publish({ runId: item.runId, item });
-        this.copies.catchUpSoon(item.runId);
+        // A card waits for the user: its page is copied at once, the rest shortly.
+        if ((ANSWERABILITY_KINDS as readonly string[]).includes(item.kind)) {
+          void this.copies.catchUp(item.runId);
+        } else {
+          this.copies.catchUpSoon(item.runId);
+        }
       }
     });
     socket.on('agent_delta', (delta: RunDeltaEvent) => {
@@ -288,7 +302,7 @@ export class MachineSocketsService {
       void this.copies.tellEnding(event);
       return;
     }
-    if (event.status !== null) {
+    if (event.status !== null || event.awaiting !== undefined) {
       void this.copies.catchUp(event.runId);
     } else {
       this.copies.catchUpSoon(event.runId);

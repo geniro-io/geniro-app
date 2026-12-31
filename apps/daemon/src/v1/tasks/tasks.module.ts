@@ -126,6 +126,7 @@ import { UnlinksThereService } from './services/unlinks-there.service';
     TaskEventBus,
     TasksService,
     TaskRunsService,
+    TaskSettleService,
     TaskWorkplaceService,
   ],
 })

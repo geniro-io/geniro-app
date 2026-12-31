@@ -247,6 +247,8 @@ export class CommandCenterNotifyService
 {
   private readonly logger = new Logger(CommandCenterNotifyService.name);
   private readonly columns = new Map<string, CommandCenterColumn>();
+  /** When each thread had last finished, as last read. */
+  private readonly ends = new Map<string, string | null>();
   private readonly relays = new Map<string, Relay>();
   private readonly chain = new KeyedChain();
   private subscription: Subscription | null = null;
@@ -489,6 +491,9 @@ export class CommandCenterNotifyService
     const column = boardColumnOf(run, task?.status ?? null);
     const previous = this.columns.get(runId);
     this.columns.set(runId, column);
+    const previousEnd = this.ends.get(runId);
+    const end = run.attentionAt ?? null;
+    this.ends.set(runId, end);
     if (run.status === 'failed') {
       await this.announceFailure(
         managerRunId,
@@ -499,7 +504,12 @@ export class CommandCenterNotifyService
       );
       return;
     }
-    if (column !== 'done' || previous === 'done') {
+    // A chat of a server may start and finish unheard: done before, and done after.
+    const isUnheard =
+      (run.machine ?? null) !== null &&
+      previousEnd !== undefined &&
+      previousEnd !== end;
+    if (column !== 'done' || (previous === 'done' && !isUnheard)) {
       return;
     }
     let told = false;
@@ -513,6 +523,7 @@ export class CommandCenterNotifyService
           this.columns.delete(runId);
         } else {
           this.columns.set(runId, previous);
+          this.ends.set(runId, previousEnd ?? null);
         }
       }
       throw error;

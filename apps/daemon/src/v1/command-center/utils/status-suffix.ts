@@ -12,6 +12,8 @@ export interface StatusLine {
   /** Epoch ms of its last activity, or null. */
   lastActivityAt: number | null;
   awaitingReply: boolean;
+  /** Epoch ms of the last answer of the machine it runs on, while that is silent. */
+  silentSince?: number | null;
 }
 
 const COLUMN_WORDS: Record<CommandCenterColumn, string> = {
@@ -59,7 +61,10 @@ export function composeStatusSuffix(
       capped(
         [
           line.handle,
-          COLUMN_WORDS[line.column],
+          // Nothing says a thread works while its machine does not answer.
+          line.column === 'working' && (line.silentSince ?? null) !== null
+            ? `no answer since ${ago(now - line.silentSince!)}`
+            : COLUMN_WORDS[line.column],
           line.pullRequest === null ? null : `PR #${line.pullRequest}`,
           line.lastActivityAt === null
             ? 'no activity yet'

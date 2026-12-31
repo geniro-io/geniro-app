@@ -1,7 +1,7 @@
 import { closeSync, createReadStream, type ReadStream } from 'node:fs';
 import { join } from 'node:path';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -12,6 +12,7 @@ import {
 import { environment } from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import {
@@ -24,7 +25,12 @@ import { HomeStores } from '../../machine-sync/services/home-stores.service';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { RunHomes } from '../../machines/services/run-homes.registry';
-import type { AgentKind } from '../../runs/runs.types';
+import {
+  type AgentKind,
+  isTerminalRunStatus,
+  type RunStatus,
+} from '../../runs/runs.types';
+import { TaskSettleService } from '../../tasks/services/task-settle.service';
 import { TASK_UPLOAD_MAX_BYTES } from '../../tasks/tasks.types';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { MachineCopyDao, type RawRow } from '../dao/machine-copy.dao';
@@ -58,8 +64,10 @@ const WORKED_FILES: ArtifactFileKind = {
  * to start one here and to keep its copy of it.
  */
 @Injectable()
-export class MachineExchangeService {
+export class MachineExchangeService implements OnModuleInit {
   private readonly said = new Map<string, Promise<unknown>>();
+  /** Chats whose card is finished where they were started, until they work again. */
+  private readonly over = new Set<string>();
 
   constructor(
     private readonly rows: MachineCopyDao,
@@ -71,7 +79,24 @@ export class MachineExchangeService {
     private readonly acts: MachineActs,
     private readonly homes: RunHomes,
     private readonly stores: HomeStores,
+    private readonly settle: TaskSettleService,
+    private readonly bus: AgentEventBus,
   ) {}
+
+  onModuleInit(): void {
+    this.acts.answers('finishWork', async (runId) => {
+      const done = await this.settle.endProcesses(runId);
+      if (done) {
+        this.over.add(runId);
+      }
+      return { done };
+    });
+    this.bus.allStatuses().subscribe(({ runId, status }) => {
+      if (status === 'running') {
+        this.over.delete(runId);
+      }
+    });
+  }
 
   facts(): MachineFacts {
     return {
@@ -236,7 +261,10 @@ export class MachineExchangeService {
       const run = await this.rows.runRow(runId);
       if (run === undefined) {
         answer.unknown.push(runId);
-      } else if (run.archived_at !== null) {
+      } else if (
+        run.archived_at !== null ||
+        (this.over.has(runId) && isTerminalRunStatus(run.status as RunStatus))
+      ) {
         answer.archived.push(runId);
       }
     }

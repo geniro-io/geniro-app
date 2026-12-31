@@ -32,11 +32,24 @@ let root: Root;
 let latest: HeldRunsController | null;
 
 type StatusListener = (event: { runId: string }) => void;
+type ChangedListener = (
+  runs: { id: string; machine?: { held?: boolean } }[],
+) => void;
 
 function fakeClient() {
   const listeners = new Set<StatusListener>();
+  const changed = new Set<ChangedListener>();
   return {
     ...stubReconnects(),
+    onRunsChanged: (listener: ChangedListener) => {
+      changed.add(listener);
+      return () => changed.delete(listener);
+    },
+    rowsChanged: (...runs: Parameters<ChangedListener>[0]) => {
+      for (const listener of changed) {
+        listener(runs);
+      }
+    },
     onRunStatus: (listener: StatusListener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -228,6 +241,26 @@ describe('useHeldRuns', () => {
 
     launch = '2026-12-18T11:00:00.000Z';
     await reconnect();
+    expect(latest?.open).toBe(true);
+  });
+
+  it('opens again for a chat of a server cut off after the list was put away, and reads nothing for a row of this Mac', async () => {
+    let held = [RUN];
+    const { apis, teams } = fakeDaemon(() => Promise.resolve({ runs: held }));
+    const client = fakeClient();
+    await act(async () => {
+      root.render(<Probe apis={apis} client={client} />);
+    });
+    act(() => latest?.dismiss());
+
+    await act(async () => client.rowsChanged({ id: OTHER_RUN.runId }));
+    expect(teams.listHeldRuns).toHaveBeenCalledTimes(1);
+
+    held = [RUN, OTHER_RUN];
+    await act(async () =>
+      client.rowsChanged({ id: OTHER_RUN.runId, machine: { held: true } }),
+    );
+    expect(latest?.runs).toEqual([RUN, OTHER_RUN]);
     expect(latest?.open).toBe(true);
   });
 

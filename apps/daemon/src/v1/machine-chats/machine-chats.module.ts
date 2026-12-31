@@ -27,6 +27,7 @@ import { CopiedCards } from './services/copied-cards.service';
 import { HomeCardsKeeper } from './services/home-cards-keeper.service';
 import { HomeDoor } from './services/home-door.service';
 import { HomeShares } from './services/home-shares.service';
+import { MachineAlertsService } from './services/machine-alerts.service';
 import { MachineChatsInterceptor } from './services/machine-chats.interceptor';
 import { MachineCodeService } from './services/machine-code.service';
 import { MachineCopiesService } from './services/machine-copies.service';
@@ -65,6 +66,7 @@ import { TravellingFiles } from './services/travelling-files.service';
     HomeShares,
     HomeDoor,
     MachineOwnChats,
+    MachineAlertsService,
     MachineSocketsService,
     MachineCodeService,
     TravellingFiles,
@@ -93,6 +95,7 @@ export class MachineChatsModule
 
   onApplicationBootstrap(): void {
     this.stopListening = this.links.onChanged(() => {
+      void this.copies.closeRemoved();
       this.sockets.sync();
       void this.starts.findUnheard();
     });

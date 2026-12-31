@@ -15,6 +15,7 @@ import type { RunWire } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { RunAgentCopy } from '../../agents/utils/run-agent-copy';
+import type { MachineLinks } from '../../machines/services/machine-links.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TeamMember } from '../../teams/teams.types';
@@ -115,11 +116,63 @@ describe('CommandCenterChatService', () => {
       board as unknown as CommandCenterService,
       events as unknown as CommandCenterEventBus,
       { agentAlone } as unknown as TeamOverlayService,
+      {
+        all: () => [
+          {
+            id: 'dev',
+            state: 'no-answer',
+            silentSince: '2026-12-31T10:00:00.000Z',
+          },
+        ],
+      } as unknown as MachineLinks,
     );
   });
 
   afterEach(async () => {
     await db.orm.close(true);
+  });
+
+  it('tells the manager a silent server has not answered, not that its thread works', async () => {
+    let suffix: ((runId: string) => Promise<string | null>) | undefined;
+    Object.assign(chats, {
+      useCommandCenter: (source: {
+        statusSuffix: (runId: string) => Promise<string | null>;
+      }) => {
+        suffix = source.statusSuffix;
+      },
+    });
+    const run = {
+      id: 'thread-1',
+      title: 'Billing cache',
+      status: 'running',
+    } as unknown as RunWire;
+    board.activeThreads.mockResolvedValue({
+      managerRunId: MANAGER,
+      runs: [run],
+    });
+    Object.assign(board, {
+      cardsOf: async () => [
+        {
+          run: {
+            id: 'thread-1',
+            machine: {
+              id: 'dev',
+              gone: false,
+              heardAt: '2026-12-31T09:00:00.000Z',
+            },
+            pullRequests: [],
+            lastActivityAt: null,
+          },
+          column: 'working',
+          contact: { awaitingReply: false },
+        },
+      ],
+    });
+    await roster.join(MANAGER, ['thread-1'], 'auto', new Date());
+    service.onModuleInit();
+
+    expect(await suffix!(MANAGER)).toContain('· no answer since ');
+    expect(await suffix!(MANAGER)).not.toContain('working');
   });
 
   describe('open', () => {

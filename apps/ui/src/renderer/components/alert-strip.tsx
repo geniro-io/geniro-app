@@ -574,7 +574,9 @@ function AlertActions({
           Stop command
         </Button>
       ) : null}
-      {alert.kind === 'low-disk' && openStorage !== undefined ? (
+      {alert.kind === 'low-disk' &&
+      alert.machine === undefined &&
+      openStorage !== undefined ? (
         <Button
           type="button"
           variant="secondary"

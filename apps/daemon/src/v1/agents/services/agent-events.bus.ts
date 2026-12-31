@@ -3,6 +3,7 @@ import { filter, map, type Observable, Subject } from 'rxjs';
 
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type {
+  CopiedRows,
   PullRequestsCapturedEvent,
   ReplyCreditSpent,
   ReviewCommentsChange,
@@ -69,6 +70,7 @@ export class AgentEventBus {
   private readonly threadMessageChanges = new Subject<ThreadMessagesChange>();
   private readonly reviewCommentChanges = new Subject<ReviewCommentsChange>();
   private readonly threadMessagesSent = new Subject<ThreadMessageSent>();
+  private readonly copiedRows = new Subject<CopiedRows>();
   private readonly replyCreditsSpent = new Subject<ReplyCreditSpent>();
   private readonly suggestedRepliesClosed = new Subject<SuggestedReplyClosed>();
   private readonly sideSpends = new Subject<SideSpend>();
@@ -282,6 +284,15 @@ export class AgentEventBus {
     hearing: Hearing = {},
   ): Observable<ReviewCommentsChange> {
     return this.heard(this.reviewCommentChanges, hearing);
+  }
+
+  /** Rows of a chat of another machine were written here, and tables beside them put in place. */
+  publishCopiedRows(copied: CopiedRows): void {
+    this.copiedRows.next(copied);
+  }
+
+  allCopiedRows(): Observable<CopiedRows> {
+    return this.copiedRows.asObservable();
   }
 
   /** A message between threads was written. Names both ends, never the text. */

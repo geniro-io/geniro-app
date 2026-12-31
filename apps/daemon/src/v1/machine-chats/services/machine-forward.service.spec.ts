@@ -15,7 +15,7 @@ async function verdict(answer: () => Promise<unknown>): Promise<boolean> {
     { machineOf: () => 'dev' } as never,
     { catchUpSoon: vi.fn() } as never,
     { runWiresOf: async () => [] } as never,
-    {} as never,
+    { resume: vi.fn() } as never,
     {} as never,
     {} as never,
     { before: async () => takeBack, after: vi.fn() } as never,

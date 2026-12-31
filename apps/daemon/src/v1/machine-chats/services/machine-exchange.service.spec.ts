@@ -25,6 +25,8 @@ function refusedStart(kept: boolean): Promise<unknown> {
     none,
     { add: () => undefined } as never,
     { open: () => Promise.resolve() } as never,
+    none,
+    none,
   );
   return exchange.start({
     format: MACHINE_EXCHANGE_FORMAT,

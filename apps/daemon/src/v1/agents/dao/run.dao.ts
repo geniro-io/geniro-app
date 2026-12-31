@@ -4,6 +4,7 @@ import { BaseDao } from '@packages/mikroorm';
 import { sql } from 'kysely';
 
 import { readOffThread } from '../../../db/off-thread-read';
+import { MACHINE_LOCATION_PREFIX } from '../../machines/machines.types';
 import { Run } from '../../runs/entity/run.entity';
 import type { TaskRunPlace } from '../../runs/runs.types';
 import { baseTeamSnapshotOf } from '../../teams/utils/team-snapshot';
@@ -2003,6 +2004,19 @@ export class RunDao extends BaseDao<Run> {
         ? { profileId: null }
         : { profileId: null, id: { $in: [...only] } },
       { profileId },
+    );
+  }
+
+  /** The chats kept here as a copy of another machine's. */
+  async listCopies(
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'title' | 'archivedAt' | 'remoteState'>[]> {
+    return this.getRepo(txEm).find(
+      { location: { $like: `${MACHINE_LOCATION_PREFIX}%` } },
+      {
+        fields: ['id', 'title', 'archivedAt', 'remoteState'],
+        disableIdentityMap: true,
+      },
     );
   }
 

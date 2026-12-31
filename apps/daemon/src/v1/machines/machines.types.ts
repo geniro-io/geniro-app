@@ -82,6 +82,9 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
       })
       .describe('What reflecting on the chat came to, as its row holds it'),
   }),
+  z.object({ kind: z.literal('held'), proceed: z.boolean() }),
+  /** Its card is finished: what it left running ends, and its folder may go. */
+  z.object({ kind: z.literal('finishWork') }),
   z.object({
     kind: z.literal('answerCard'),
     request: z.string().min(1).max(500),
@@ -376,6 +379,10 @@ export const RunMachineSchema = z
       .nullable()
       .describe('The folder of this Mac it was started in'),
     brought: BroughtCodeSchema.nullable(),
+    held: z
+      .boolean()
+      .optional()
+      .describe('A stop there cut it off, and it waits for the user’s choice'),
   })
   .meta({ id: 'RunMachine' });
 export type RunMachine = z.infer<typeof RunMachineSchema>;

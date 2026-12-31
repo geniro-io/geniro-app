@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { KeptReportDao } from './dao/kept-report.dao';
+import { MachineStartDao } from './dao/machine-start.dao';
 import { HomeAsks } from './services/home-asks.service';
 import { HomeCards } from './services/home-cards.service';
 import { KeptReports } from './services/kept-reports.service';
@@ -22,6 +23,7 @@ import { RunHomes } from './services/run-homes.registry';
     HomeCards,
     KeptReportDao,
     KeptReports,
+    MachineStartDao,
   ],
   exports: [
     MachineLinks,
@@ -32,6 +34,7 @@ import { RunHomes } from './services/run-homes.registry';
     HomeAsks,
     HomeCards,
     KeptReports,
+    MachineStartDao,
   ],
 })
 export class MachinesModule {}

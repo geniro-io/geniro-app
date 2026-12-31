@@ -415,6 +415,18 @@ export class SchedulesService implements OnModuleInit {
     return pauses;
   }
 
+  /** A run began: what was missed before it is made up for. */
+  async recordStart(id: string): Promise<void> {
+    const em = this.em.fork();
+    const row = await this.dao.load(id, em);
+    if (row !== null) {
+      row.missedDueAt = null;
+      row.missedCount = 0;
+      row.missedNotifiedAt = null;
+      await em.flush();
+    }
+  }
+
   /** A run that worked clears the streak. */
   async recordSuccess(id: string): Promise<void> {
     const em = this.em.fork();

@@ -50,11 +50,13 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
   const startProjectRun = vi.fn(async (_input: unknown) => ({
     runId: `started-run-${(started += 1)}`,
   }));
+  const openFound = vi.fn(async (_run: Run, _prompt: string) => undefined);
   const worksElsewhere = vi.fn(
     async (..._asked: Parameters<TaskRunsService['worksElsewhere']>) => false,
   );
   const taskRuns = {
     startProjectRun,
+    openFound,
     worksElsewhere,
   } as unknown as TaskRunsService;
   const adapters = {
@@ -97,6 +99,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     runs,
     taskRuns,
     events,
+    db.machineStartDao,
   );
   const settle = new ScheduleSettleService(
     db.em,
@@ -122,6 +125,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     worksElsewhere,
     bus,
     startProjectRun,
+    openFound,
     schedules,
     runs,
     fires,

@@ -16,6 +16,8 @@ import {
   MachineSync,
   type StartingPlace,
 } from '../../machine-sync/services/machine-sync.service';
+import { MachineStartDao } from '../../machines/dao/machine-start.dao';
+import type { MachineStartRecord } from '../../machines/entity/machine-start.entity';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import {
   asHttp,
@@ -45,8 +47,6 @@ import {
   isUnattendedApproval,
   membersThatNeverAsk,
 } from '../../teams/utils/unattended';
-import { MachineStartDao } from '../dao/machine-start.dao';
-import type { MachineStartRecord } from '../entity/machine-start.entity';
 import { CopyPageSchema, type MachineStart } from '../machine-chats.types';
 import { MachineCodeService, type PlacedChat } from './machine-code.service';
 import {
@@ -206,6 +206,7 @@ export class MachineStartsService implements OnModuleInit {
     location,
     configDir: _configDir,
     freshCopy = false,
+    schedule,
     ...input
   }: PlacedChatInput): Promise<RunWire | null> {
     const machineId = placeOf(location);
@@ -227,7 +228,7 @@ export class MachineStartsService implements OnModuleInit {
       worker: input.agentKind,
       folder: input.cwd,
       freshCopy,
-      mac: await this.macColumns(input, placement, {}),
+      mac: await this.macColumns({ ...input, schedule }, placement, {}),
       place: { projectId: placement.projectId, teamSlug: null },
       ask: (placed) => ({
         format: MACHINE_EXCHANGE_FORMAT,
@@ -298,6 +299,7 @@ export class MachineStartsService implements OnModuleInit {
     {
       membersInAuto,
       freshCopy = false,
+      schedule,
       ...input
     }: Omit<PlacedTeamRunInput, 'location'>,
     machineId: string,
@@ -335,7 +337,7 @@ export class MachineStartsService implements OnModuleInit {
       worker: slug,
       folder: input.cwd,
       freshCopy,
-      mac: await this.macColumns(input, placement, {
+      mac: await this.macColumns({ ...input, schedule }, placement, {
         teamId: librarySlugOf(slug),
         teamChild: child,
       }),
@@ -585,6 +587,7 @@ export class MachineStartsService implements OnModuleInit {
       taskIdentifier?: string | null;
       workplace?: string | null;
       groupId?: string | null;
+      schedule?: PlacedChatInput['schedule'];
     },
     placement: Placement,
     team: { teamId?: string | null; teamChild?: string | null },
@@ -595,6 +598,8 @@ export class MachineStartsService implements OnModuleInit {
       task_id: input.taskId ?? null,
       task_identifier: input.taskIdentifier ?? null,
       workplace: input.workplace ?? null,
+      schedule_id: input.schedule?.scheduleId ?? null,
+      schedule_fire_id: input.schedule?.fireId ?? null,
       group_id:
         input.groupId === undefined
           ? await this.groups.groupForNewRun({

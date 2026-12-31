@@ -20,7 +20,6 @@ import { MachineExchangeController } from './controllers/machine-exchange.contro
 import { MachinesController } from './controllers/machines.controller';
 import { HomeCardDao } from './dao/home-card.dao';
 import { MachineCopyDao } from './dao/machine-copy.dao';
-import { MachineStartDao } from './dao/machine-start.dao';
 import { RemovedCopyDao } from './dao/removed-copy.dao';
 import { ChatPermits } from './services/chat-permits.service';
 import { CopiedCards } from './services/copied-cards.service';
@@ -55,7 +54,6 @@ import { TravellingFiles } from './services/travelling-files.service';
     DesktopOnlyGuard,
     MainOnlyGuard,
     MachineCopyDao,
-    MachineStartDao,
     HomeCardDao,
     RemovedCopyDao,
     MachineExchangeService,

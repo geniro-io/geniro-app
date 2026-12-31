@@ -36,7 +36,10 @@ import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
 import type { ChatAskOf } from '../../machines/machines.types';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { isMachineRun } from '../../machines/utils/machine-location';
-import { MACHINE_PLACE_REFUSALS } from '../../machines/utils/machine-refusals';
+import {
+  isMachineSilence,
+  MACHINE_PLACE_REFUSALS,
+} from '../../machines/utils/machine-refusals';
 import { branchThere } from '../../machines/utils/machine-state';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -128,6 +131,7 @@ interface NewRunSpec {
   cwd: string;
   /** See `PlacedTeamRunInput`. */
   openingNote?: string;
+  schedule?: { scheduleId: string; fireId: string };
   freshCopy?: boolean;
   title: string;
   prompt: string;
@@ -680,6 +684,7 @@ export class TaskRunsService implements OnModuleInit {
       location,
       cwd,
       openingNote: elsewhere ? input.schedule?.firstRow : undefined,
+      schedule: elsewhere ? input.schedule : undefined,
       freshCopy: input.schedule !== undefined,
       title: input.title,
       prompt: input.prompt,
@@ -713,12 +718,34 @@ export class TaskRunsService implements OnModuleInit {
           storedText: input.storedPrompt,
         });
       } catch (error) {
-        await this.discardRun(run.id, target.kind);
+        // Its message may be at work there: the fire finds that out by `openFound`.
+        if (input.schedule === undefined || !isMachineSilence(error)) {
+          await this.discardRun(run.id, target.kind);
+        }
         throw error;
       }
     }
     this.announceStart(run.id, input.startedBy);
     return { runId: run.id };
+  }
+
+  /**
+   * Opens a scheduled chat of another machine that was found after its start
+   * was not heard to the end: one of a bare agent app has its first message
+   * still to be said, or said once more under the same name.
+   */
+  async openFound(run: Run, prompt: string): Promise<void> {
+    if (run.teamId === null) {
+      try {
+        await this.openWith(run.id, prompt, run.location, 'schedule');
+      } catch (error) {
+        if (!isMachineSilence(error)) {
+          await this.discardRun(run.id, 'agent');
+        }
+        throw error;
+      }
+    }
+    this.announceStart(run.id, 'schedule');
   }
 
   /** A new chat's first message, said where the chat runs; the run's id names it, so a repeated start says it once. */
@@ -829,6 +856,12 @@ export class TaskRunsService implements OnModuleInit {
       location: spec.location,
       freshCopy: spec.freshCopy,
       openingNote: spec.openingNote,
+      ...(spec.schedule && {
+        schedule: {
+          scheduleId: spec.schedule.scheduleId,
+          fireId: spec.schedule.fireId,
+        },
+      }),
     };
     if (target.kind === 'team') {
       return this.started(spec.startedBy, () =>

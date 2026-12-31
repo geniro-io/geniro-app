@@ -1,10 +1,11 @@
 ---
 description: Scheduled tasks — fires and their states, claiming, missed and busy rules, the pause, keep-5, fire worktrees and their oracle
 paths:
-  - "apps/daemon/src/v1/schedules/**"
-  - "apps/ui/src/main/schedule-conductor.ts"
-  - "apps/ui/src/renderer/scheduled/**"
+  - 'apps/daemon/src/v1/schedules/**'
+  - 'apps/ui/src/main/schedule-conductor.ts'
+  - 'apps/ui/src/renderer/scheduled/**'
 ---
+
 # Scheduled tasks
 
 - A schedule belongs to a project and goes with it. Each due time gets one fire row, kept as history: `claimed` → `started` | `failed` | `missed`; `started` → `done` | `failed`; `skipped` and `missed` are written final.
@@ -15,6 +16,7 @@ paths:
 - **Pause**: 3 failures in a row disable the schedule. A start that failed counts as one, a worktree that could not be cut included. A run ended by a usage limit or an interruption neither counts nor resets the streak; a cancel moves nothing.
 - **Cut off by a stop**: the boot closes interrupted runs before `ScheduleSettleService` listens, so `settleEndedFires` settles their fires (`utils/interrupted-runs.ts`); a run the daemon continues is still `running` and settles on its own ending.
 - **A finished one-off** given a new time still ahead is switched on again; one paused before it ever ran stays paused.
+- **On a server** a `started` fire without a run is one whose server did not say whether it began (`askedRunId`): it is busy, holds its worktree, and is linked, or let go, by what the server says of that id.
 - **Keep 5**: older chats of the schedule are archived only when settled, idle, seen and not pinned. Never archive a running chat.
 - **On a stand** no schedule comes due, and `claimDue` hands out only fires claimed in this launch, never one a copied database holds.
 - The starter `schedule` takes none of the autopilot's gates: the run's approval is the schedule's own. A saved agent that asks is refused at the start (`NEEDS_PERSON`), Run now included.

@@ -35,6 +35,11 @@ export class ScheduleSettleService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    this.fires.onRunFound(async (run) => {
+      if (isTerminalRunStatus(run.status)) {
+        await this.settle(run.id, run.status);
+      }
+    });
     this.bus.allStatuses({ copies: true }).subscribe((event) => {
       if (
         event.status === null ||
@@ -94,7 +99,9 @@ export class ScheduleSettleService implements OnModuleInit {
     // stopped between the two leaves the fire unlinked, and a fire with no run
     // would read as finished to the worktree oracle under a live chat.
     if (fire.runId === null) {
-      await this.fireDao.linkRun(fire.id, runId);
+      await (fire.askedRunId === null
+        ? this.fireDao.linkRun(fire.id, runId)
+        : this.fires.link(fire, runId));
     }
     if (fire.state !== 'started') {
       return;

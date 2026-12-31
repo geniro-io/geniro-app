@@ -9,6 +9,7 @@ import type * as environments from '../../../environments';
 import type { SavedAgent } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import { MachineAnswerLost } from '../../machines/services/machine-client.service';
 import { unreachable } from '../../machines/services/machine-links.service';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
 import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
@@ -861,6 +862,107 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       await expect(slow).resolves.toMatchObject({
         state: 'started',
         runId: 'slow-run',
+      });
+    });
+
+    describe('whose server took the start and never said so', () => {
+      const lost = async () => {
+        const { schedule, fire } = await claimed({
+          nextFireAt: at(9, 0, 16),
+        });
+        let runId = '';
+        h.startProjectRun.mockImplementationOnce(async (input) => {
+          ({ runId } = input as { runId: string });
+          await db.machineStartDao.save({
+            id: runId,
+            machineId: 'dev',
+            taskId: null,
+            worker: 'agent:ada',
+            mac: '{}',
+            source: '{}',
+            unattended: null,
+          });
+          throw new MachineAnswerLost('Dev server');
+        });
+        await expect(
+          h.fires.start(fire.id, { ...START, branch: null, elsewhere: true }),
+        ).resolves.toMatchObject({ state: 'started', runId: null });
+        return { schedule, fire, runId };
+      };
+      const found = async (
+        runId: string,
+        fireId: string,
+        scheduleId: string,
+        status: 'running' | 'completed',
+      ) => {
+        await db.seedRun(runId, {
+          status,
+          scheduleId,
+          scheduleFireId: fireId,
+        });
+        await db.machineStartDao.forget(runId);
+      };
+
+      it('is no skipped run: it holds the schedule, also for a daemon started anew, until its chat is found', async () => {
+        const { schedule, fire, runId } = await lost();
+        h = buildSchedules(db);
+
+        await h.fires.settleAsked();
+        await expect(h.fires.runNow(schedule.id)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_RUN_ACTIVE',
+        });
+        vi.setSystemTime(at(9, 1, 16));
+        expect((await h.fires.claimDue()).fires).toEqual([]);
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'started',
+          runId: null,
+        });
+
+        await found(runId, fire.id, schedule.id, 'running');
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'started',
+          runId,
+          reason: null,
+        });
+        expect(h.openFound).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ id: runId }),
+          'tidy the repo',
+        );
+        await expect(h.fires.runNow(schedule.id)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_RUN_ACTIVE',
+        });
+      });
+
+      it('is done when its chat is found over', async () => {
+        const { schedule, fire, runId } = await lost();
+        h.settle.onModuleInit();
+        await found(runId, fire.id, schedule.id, 'completed');
+
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'done',
+          runId,
+          reason: null,
+          detail: null,
+        });
+      });
+
+      it('is skipped once the server says it made no chat', async () => {
+        const { schedule, fire, runId } = await lost();
+        await db.machineStartDao.forget(runId);
+
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'skipped',
+          reason: expect.stringContaining('Dev server stopped answering'),
+        });
+        await expect(h.fires.runNow(schedule.id)).resolves.toMatchObject({
+          state: 'claimed',
+        });
       });
     });
 

@@ -34,6 +34,13 @@ export class ScheduleFire extends TimestampsEntity {
   @Property({ type: 'string', nullable: true, index: true })
   runId: string | null = null;
 
+  /**
+   * The id its chat was asked under on another machine, written before the ask
+   * leaves; {@link runId} is null until that chat is known to be there.
+   */
+  @Property({ type: 'string', nullable: true })
+  askedRunId: string | null = null;
+
   @Property({ type: 'string', nullable: true })
   branch: string | null = null;
 

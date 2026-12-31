@@ -91,6 +91,7 @@ export class ScheduleRunsService implements OnModuleInit {
   ): Promise<boolean> {
     return (
       this.isStarting(scheduleId) ||
+      (await this.fireDao.askedOf(scheduleId, em)) !== null ||
       (await this.previousRun(scheduleId, em)).hold !== null
     );
   }
@@ -187,7 +188,8 @@ export class ScheduleRunsService implements OnModuleInit {
     const { last, hold } = await this.previousRun(scheduleId, em);
     const starting =
       this.starting.has(scheduleId) ||
-      (await this.fireDao.claimedOf(scheduleId, em)) !== null;
+      (await this.fireDao.claimedOf(scheduleId, em)) !== null ||
+      (await this.fireDao.askedOf(scheduleId, em)) !== null;
     return {
       runId: last?.runId ?? null,
       busy: starting ? 'starting' : hold,

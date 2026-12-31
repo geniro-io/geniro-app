@@ -159,7 +159,24 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     );
   }
 
-  /** Started fires whose run never got linked, older than `before`: the daemon stopped mid-start. */
+  /** Started fires whose chat was asked of another machine and is not known to be there, or not to be. */
+  listAsked(em: EntityManager): Promise<ScheduleFire[]> {
+    return this.getRepo(em).find(
+      { state: 'started', runId: null, askedRunId: { $ne: null } },
+      { orderBy: { createdAt: 'asc' }, disableIdentityMap: true },
+    );
+  }
+
+  askedOf(scheduleId: string, em: EntityManager): Promise<ScheduleFire | null> {
+    return this.getRepo(em).findOne({
+      scheduleId,
+      state: 'started',
+      runId: null,
+      askedRunId: { $ne: null },
+    });
+  }
+
+  /** Started fires of this Mac whose run never got linked, older than `before`: the daemon stopped mid-start. */
   listStartedWithoutRun(
     before: Date,
     em: EntityManager,
@@ -167,6 +184,7 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     return this.getRepo(em).find({
       state: 'started',
       runId: null,
+      askedRunId: null,
       updatedAt: { $lt: before },
     });
   }
@@ -176,7 +194,10 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     id: string,
     from: ScheduleFireState,
     fields: Partial<
-      Pick<ScheduleFire, 'state' | 'reason' | 'detail' | 'runId' | 'branch'>
+      Pick<
+        ScheduleFire,
+        'state' | 'reason' | 'detail' | 'runId' | 'askedRunId' | 'branch'
+      >
     >,
   ): Promise<boolean> {
     return (

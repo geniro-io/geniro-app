@@ -221,6 +221,7 @@ import { RunProcessSweep } from './services/run-process-sweep.service';
 import { RunProcessesService } from './services/run-processes.service';
 import { RunScripts } from './services/run-scripts.registry';
 import { RunStateService } from './services/run-state.service';
+import { UsersWordsService } from './services/users-words.service';
 import { RunTeardownService } from './services/run-teardown.service';
 import { RunWriteQueue } from './services/run-write.queue';
 import {
@@ -312,6 +313,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ChatShellsService,
     ChatHistoryService,
     RunStateService,
+    UsersWordsService,
     ChatService,
     ChatSearchService,
     RunNamedPathsService,
@@ -983,6 +985,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // outside a turn, and the team module, which adds its own sources.
     RunLiveWork,
     RunStateService,
+    UsersWordsService,
     // What a team member's button tools and the team press route reuse:
     // the publish (over `ChatActionsService`, the rows' one writer) and the
     // press beside it.

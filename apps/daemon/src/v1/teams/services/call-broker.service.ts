@@ -1629,6 +1629,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
        * continued conversation's.
        */
       folder?: string;
+      /** The accepted start this call carries out, stamped on its `call_started` row. */
+      launchId?: string;
     },
     /**
      * Trips when the HTTP request this sync call is answering has gone away —
@@ -1928,6 +1930,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       member?: number;
       folder?: string;
       origin?: RowOrigin;
+      launchId?: string;
       /**
        * Refuse a continuation whose cache has lapsed over a large window. Only
        * a caller's own `call_agent` asks for it: geniro continuing a
@@ -2175,6 +2178,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         ...(selected.plan !== null ? { member: selected.plan.member } : {}),
         ...(folder !== null ? { folder } : {}),
         ...(args.again !== undefined ? { retryOf: args.again.callId } : {}),
+        ...(args.launchId === undefined ? {} : { launchId: args.launchId }),
         ...originFields(args.origin),
       } satisfies CallStartedPayload);
     } else {

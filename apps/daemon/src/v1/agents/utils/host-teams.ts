@@ -9,6 +9,10 @@ import {
 } from '../chat.types';
 import { isHostToolCall } from './host-tool';
 
+/** When an agent may suggest other agents unasked, in the preamble and in `run_team`'s own text alike. */
+export const SUGGEST_AGENTS_RULE =
+  "In a chat that is not a saved team's, you may suggest splitting the work without being asked, once, before you start editing, and only when all of this holds: the request has at least two parts that can go on at the same time, with no shared files and neither waiting for the other; each part is a real piece of work — several files, or a long check — not one edit, one search or one question; and you have looked at the code enough to name each part. Do not suggest it for a question, a review of one change, a fix in one place, or work that goes step by step, nor when the user said to do it yourself. When unsure, do the work yourself.";
+
 /**
  * Whether a permission request names geniro's own `propose_team` or
  * `run_team`.

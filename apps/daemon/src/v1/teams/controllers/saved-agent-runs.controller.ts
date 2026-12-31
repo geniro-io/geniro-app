@@ -4,6 +4,7 @@ import { ZodResponse } from 'nestjs-zod';
 
 import type { RunWire } from '../../agents/chat.types';
 import { RunDto } from '../../agents/dto/chat.dto';
+import { typedAtOf } from '../../agents/utils/typed-words';
 import {
   JoinRunAgentDto,
   RunAgentsChangedDto,
@@ -29,7 +30,10 @@ export class SavedAgentRunsController {
     @Param('id') id: string,
     @Body() dto: StartSavedAgentRunDto,
   ): Promise<RunWire> {
-    return this.executor.startAgentRun(id, dto);
+    return this.executor.startAgentRun(id, {
+      ...dto,
+      typedAt: typedAtOf(undefined),
+    });
   }
 
   /** Add a saved agent to one chat; the team it was started from stays as it is. */
@@ -41,6 +45,18 @@ export class SavedAgentRunsController {
     @Body() dto: JoinRunAgentDto,
   ): Promise<{ changed: boolean }> {
     await this.calls.addByUser(runId, dto.agentId);
+    return { changed: true };
+  }
+
+  /** Take back an agent the chat was about to start. */
+  @Delete('chats/:runId/agent-starts/:launchId')
+  @ApiOperation({ operationId: 'dropAgentStart' })
+  @ZodResponse({ status: 200, type: RunAgentsChangedDto })
+  async dropStart(
+    @Param('runId') runId: string,
+    @Param('launchId') launchId: string,
+  ): Promise<{ changed: boolean }> {
+    await this.calls.dontStart(runId, launchId);
     return { changed: true };
   }
 

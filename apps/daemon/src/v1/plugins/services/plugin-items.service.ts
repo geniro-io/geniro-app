@@ -12,13 +12,10 @@ import type {
 } from '../../agents/chat.types';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
+import { namesNumber, wordsWithin } from '../../agents/utils/users-words';
 import { AnswerForUserService } from '../../command-center/services/answer-for-user.service';
 import { CommandCenterService } from '../../command-center/services/command-center.service';
 import { CommandCenterStartsService } from '../../command-center/services/command-center-starts.service';
-import {
-  namesNumber,
-  wordsWithin,
-} from '../../command-center/utils/users-words';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { PluginMessageView } from '../plugins.types';
 import type { StoredMessageItem } from '../utils/plugin-message-content';

@@ -1,0 +1,297 @@
+import { EntityManager } from '@mikro-orm/sqlite';
+import { Injectable } from '@nestjs/common';
+
+import type { CardQuestion } from '../adapters/adapter.types';
+import {
+  AttachmentWireSchema,
+  HOST_THREAD_QUESTION_CARD,
+  type WireRow,
+} from '../chat.types';
+import { ItemDao } from '../dao/item.dao';
+import { storedCardQuestions } from '../utils/card-questions';
+import { asArray, asRecord, parseJsonColumn } from '../utils/json-util';
+import { newestTyped, typedAt } from '../utils/typed-words';
+import { isBareAssent, wordsWithin } from '../utils/users-words';
+
+/** How many of the chat's newest rows of each kind are read for the user's words. */
+const WORDS_LOOKBACK = 100;
+/** How many of the user's newest messages are searched for one they typed. */
+const MESSAGES_LOOKBACK = 20;
+
+/** Something the user said to the asking chat in its open turn. */
+export interface UsersWords {
+  /** The row said in, and how far back it was written. */
+  rowId: string;
+  text: string;
+  saidAt: number;
+  images: string[];
+  /** The chat's own question it answers, when it is an answer to one. */
+  card: { text: string; askedAt: number } | null;
+}
+
+/** A stretch of the user's own words, by the row it stands in and where. */
+export interface QuotedWords {
+  rowId: string;
+  from: number;
+  to: number;
+}
+
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function cardText(questions: readonly CardQuestion[]): string {
+  return questions
+    .flatMap(({ header, question, options }) => [
+      header ?? '',
+      question,
+      ...options.flatMap(({ label, description }) => [
+        label,
+        description ?? '',
+      ]),
+    ])
+    .join('\n');
+}
+
+/** When the user wrote a message: the press, for one that waited on a phone or in the queue. */
+function pressedAt(row: WireRow, payload: Record<string, unknown>): number {
+  const pressed = Date.parse(textOf(asRecord(payload.pressTrace)?.pressedAt));
+  const stored = row.createdAt.getTime();
+  return Number.isNaN(pressed) ? stored : Math.min(pressed, stored);
+}
+
+/** Whether this row ends a turn of the conversation the user talks to. */
+function endsLeadTurn(row: WireRow, lead: string | null): boolean {
+  return (
+    (row.inCall ?? '') === '' &&
+    (row.memberId === null || row.memberId === lead) &&
+    asRecord(parseJsonColumn(row.payload))?.insideTurn !== true
+  );
+}
+
+/**
+ * What the user said to a chat, read off its own rows: an agent only points at
+ * the words, and whether a person wrote them is decided here.
+ */
+@Injectable()
+export class UsersWordsService {
+  constructor(
+    private readonly em: EntityManager,
+    private readonly itemDao: ItemDao,
+  ) {}
+
+  /** What the user said to this chat in its open turn, newest first: messages, and answers to its own questions. */
+  async saidInOpenTurn(chatRunId: string): Promise<UsersWords[]> {
+    const em = this.em.fork();
+    const since = await this.itemDao.openTurnStartedAt(chatRunId, em);
+    if (since === null) {
+      return [];
+    }
+    const rows = await this.itemDao.newestRowsOfKinds(
+      chatRunId,
+      ['message', 'approval_request', 'approval_verdict'],
+      WORDS_LOOKBACK,
+      em,
+    );
+    const asked = new Map<string, WireRow>();
+    const carried = new Set<string>();
+    for (const row of rows) {
+      const payload = asRecord(parseJsonColumn(row.payload));
+      if (row.kind === 'approval_request') {
+        asked.set(textOf(payload?.id), row);
+      }
+      if (row.role === 'user' && row.createdAt >= since) {
+        for (const id of asArray(payload?.cardIds)) {
+          carried.add(textOf(id));
+        }
+      }
+    }
+    return rows
+      .flatMap((row): UsersWords[] => {
+        const payload = asRecord(parseJsonColumn(row.payload));
+        const inTurn = row.createdAt >= since;
+        if (payload === null) {
+          return [];
+        }
+        if (row.kind === 'message') {
+          return row.role === 'user' &&
+            inTurn &&
+            asArray(payload.cardIds).length === 0
+            ? [
+                {
+                  rowId: row.id,
+                  text: textOf(payload.text),
+                  saidAt: pressedAt(row, payload),
+                  images: asArray(payload.images).flatMap((image) => {
+                    const read = AttachmentWireSchema.safeParse(image);
+                    return read.success ? [read.data.id] : [];
+                  }),
+                  card: null,
+                },
+              ]
+            : [];
+        }
+        const id = textOf(payload.id);
+        const request = asRecord(parseJsonColumn(asked.get(id)?.payload ?? ''));
+        const questions = storedCardQuestions(request?.questions);
+        return row.kind === 'approval_verdict' &&
+          payload.allow === true &&
+          payload.via === undefined &&
+          typeof payload.answer === 'string' &&
+          request !== null &&
+          request.toolName !== HOST_THREAD_QUESTION_CARD &&
+          questions.length > 0 &&
+          (inTurn || carried.has(id))
+          ? [
+              {
+                rowId: row.id,
+                text: payload.answer,
+                saidAt: row.createdAt.getTime(),
+                images: [],
+                card: {
+                  text: cardText(questions),
+                  askedAt: asked.get(id)!.createdAt.getTime(),
+                },
+              },
+            ]
+          : [];
+      })
+      .reverse();
+  }
+
+  /** When and where a person last typed a message to this chat; null when none of its newest was typed. */
+  async lastTyped(
+    chatRunId: string,
+  ): Promise<{ seq: number; typedAt: number } | null> {
+    return newestTyped(
+      await this.itemDao.newestUserMessages(
+        chatRunId,
+        MESSAGES_LOOKBACK,
+        this.em.fork(),
+      ),
+    );
+  }
+
+  /**
+   * Where the user asked for something in `quote`: in what a person typed in
+   * this chat's open turn, or in the turn whose question their answer opened it
+   * with. Words already `spent`, a bare yes, and words the agent itself wrote
+   * on the card they answered prove nothing.
+   */
+  async asked(
+    chatRunId: string,
+    lead: string | null,
+    quote: string,
+    spent: readonly QuotedWords[],
+  ): Promise<QuotedWords | null> {
+    if (isBareAssent(quote)) {
+      return null;
+    }
+    for (const { rowId, text, card } of await this.typedForRequest(
+      chatRunId,
+      lead,
+    )) {
+      const at = wordsWithin(text, quote);
+      if (
+        at !== null &&
+        (card === null || wordsWithin(card, quote) === null) &&
+        !spent.some(
+          (used) => used.rowId === rowId && used.from < at.to && at.from < used.to,
+        )
+      ) {
+        return { rowId, ...at };
+      }
+    }
+    return null;
+  }
+
+  private async typedForRequest(
+    chatRunId: string,
+    lead: string | null,
+  ): Promise<{ rowId: string; text: string; card: string | null }[]> {
+    const em = this.em.fork();
+    const messages = [
+      ...(await this.itemDao.newestUserMessages(
+        chatRunId,
+        MESSAGES_LOOKBACK,
+        em,
+      )),
+    ].reverse();
+    const oldest = messages[0];
+    if (oldest === undefined) {
+      return [];
+    }
+    const rows = await this.itemDao.rowsOfKindsBetween(
+      chatRunId,
+      [
+        'turn_complete',
+        'turn_cancelled',
+        'error',
+        'approval_request',
+        'approval_verdict',
+      ],
+      oldest.seq - 1,
+      Number.MAX_SAFE_INTEGER,
+      em,
+    );
+    const ends = rows
+      .filter(
+        ({ kind }) => kind !== 'approval_request' && kind !== 'approval_verdict',
+      )
+      .filter((row) => endsLeadTurn(row, lead))
+      .map(({ seq }) => seq);
+    const requests = new Map(
+      rows
+        .filter(({ kind }) => kind === 'approval_request')
+        .map((row) => {
+          const payload = asRecord(parseJsonColumn(row.payload));
+          return [
+            textOf(payload?.id),
+            {
+              seq: row.seq,
+              questions: storedCardQuestions(payload?.questions),
+            },
+          ] as const;
+        }),
+    );
+    let from = ends.at(-1) ?? 0;
+    for (;;) {
+      const opener = messages.find(({ seq }) => seq > from);
+      const answered = asArray(
+        asRecord(parseJsonColumn(opener?.payload ?? ''))?.cardIds,
+      )
+        .map((id) => requests.get(textOf(id)))
+        .find((request) => (request?.questions.length ?? 0) > 0);
+      if (answered === undefined || answered.seq > from) {
+        break;
+      }
+      from = ends.findLast((seq) => seq < answered.seq) ?? 0;
+    }
+    const typed = messages
+      .filter(({ seq }) => seq > from)
+      .flatMap(({ id, payload }) => {
+        const read = parseJsonColumn(payload);
+        return typedAt(read) === null
+          ? []
+          : [{ rowId: id, text: textOf(asRecord(read)?.text), card: null }];
+      });
+    const answers = rows.flatMap((row) => {
+      const payload = asRecord(parseJsonColumn(row.payload));
+      const request = requests.get(textOf(payload?.id));
+      return row.kind === 'approval_verdict' &&
+        row.seq > from &&
+        payload?.allow === true &&
+        payload.via === undefined &&
+        (request?.questions.length ?? 0) > 0
+        ? [
+            {
+              rowId: row.id,
+              text: textOf(payload.answer),
+              card: cardText(request!.questions),
+            },
+          ]
+        : [];
+    });
+    return [...typed, ...answers];
+  }
+}

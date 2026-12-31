@@ -167,6 +167,7 @@ import { ThreadAnalysisService } from '../services/thread-analysis.service';
 import { ThreadOverviewService } from '../services/thread-overview.service';
 import { historyConversationOf } from '../utils/history-conversation';
 import { runListPageOf } from '../utils/run-list-page';
+import { typedAtOf } from '../utils/typed-words';
 
 /**
  * Loopback chat REST surface (token-gated by the global LoopbackTokenGuard).
@@ -809,6 +810,7 @@ export class ChatController {
       waitForAnswer: dto.waitForAnswer,
       pressTrace: dto.pressTrace,
       byPerson: true,
+      typedAt: typedAtOf(dto.pressTrace),
     });
   }
 

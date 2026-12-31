@@ -55,6 +55,7 @@ import type { ShareService } from '../../shares/services/share.service';
 import type { TeamHistoryService } from '../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../system-analysis/services/system-analysis-history.service';
 import type { AgentCallsService } from '../../teams/services/agent-calls.service';
+import type { AgentStartsService } from '../../teams/services/agent-starts.service';
 import type { CallBroker } from '../../teams/services/call-broker.service';
 import type { ChatTeamService } from '../../teams/services/chat-team.service';
 import type { StageService } from '../../teams/services/stage.service';
@@ -172,6 +173,7 @@ export const MCP_TOOLS = Symbol('MCP_TOOLS');
 export interface McpToolDeps {
   calls: CallBroker;
   agentCalls: AgentCallsService;
+  agentStarts: AgentStartsService;
   questions: UserQuestionBroker;
   charts: ChartBroker;
   metrics: MetricsBroker;
@@ -372,7 +374,12 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       deps.analysis,
       deps.teamProposals,
     ),
-    new RunTeamTool(deps.teamGate, deps.teamProposals, deps.chatTeams),
+    new RunTeamTool(
+      deps.teamGate,
+      deps.teamProposals,
+      deps.chatTeams,
+      deps.agentStarts,
+    ),
     new ListSchedulesTool(deps.teamGate, deps.scheduleProposals),
     new ProposeScheduleTool(deps.teamGate, deps.scheduleProposals),
     new ReadAnalyzedThreadTool(

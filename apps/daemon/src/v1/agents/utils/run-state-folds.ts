@@ -16,6 +16,7 @@ import {
   parseJsonColumn,
   payloadString,
 } from './json-util';
+import { callResultLine } from './result-line';
 import { SubagentRecoveryRefSchema } from './subagent-recovery-ref';
 
 /** An app quit or a daemon stop cut the call off: a stop, not the callee failing. */
@@ -91,6 +92,8 @@ export function foldRunCalls(
       startedAt: row.createdAt,
       endedAt: null,
       status: 'running',
+      launchId: callField(row.payload, 'launchId'),
+      line: null,
       queued: queuedCallIds.has(callId) && !startedCallIds.has(callId),
       activity: null,
       member: memberOf(row.payload),
@@ -113,6 +116,7 @@ export function foldRunCalls(
     }
     call.endedAt = row.createdAt;
     call.status = callEndStatus(row.payload);
+    call.line = callResultLine(row.payload, call.status);
     call.queued = false;
     call.member = memberOf(row.payload) ?? call.member;
   }

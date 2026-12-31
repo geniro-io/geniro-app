@@ -34,6 +34,7 @@ import { readDisplayedPullRequests } from './pull-request-capture';
 import { bumpsThread } from './run-bump';
 import { readRunGoals, readThreadOutcome, threadOutcomeOf } from './run-goals';
 import { readRunOutcomes } from './run-outcomes';
+import { wireAgentRows } from './run-agent-rows';
 import { runProjectRefOf } from './run-project-ref';
 import { readRunResetWakes } from './run-reset-wakes';
 import { workplaceOf } from './run-workplace';
@@ -291,11 +292,14 @@ export function runToWire(
     })),
     pendingAgentCalls: readPendingCalls(run.pendingAgentCalls).map((call) => ({
       callId: call.callId,
+      launchId: call.launchId,
       agentId: call.agentId,
       name: call.name,
       title: call.title,
       waitsFor: call.waitsFor ?? null,
+      hold: call.hold ?? null,
     })),
+    agentRows: wireAgentRows(run.agentRows),
     chatTeamSize: chatTeamSizeOf(run),
     departedMembers: readTeamDepartures(run.teamDeparted).map(
       (left) => left.memberId,

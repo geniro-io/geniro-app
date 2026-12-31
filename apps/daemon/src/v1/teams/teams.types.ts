@@ -1399,16 +1399,37 @@ export const RunTeamChangeSchema = z.discriminatedUnion('op', [
 export type RunTeamChange = z.infer<typeof RunTeamChangeSchema>;
 
 /**
- * A `run_team` start card: this chat becomes the team's lead (member
- * `agent`) and the members below join it. Started only by the user's press.
+ * A `run_team` start card: the chat leads the agents below, each with its own
+ * task. The user's press starts them.
  */
 const RunStartProposalSchema = TeamProposalBaseSchema.extend({
   mode: z.literal('run-start'),
+  /** The user asked for it; false for a split the agent suggests by itself. */
+  asked: z.boolean().default(true),
+  /** The user's own words that asked, spent once they press Start. */
+  words: z
+    .object({
+      rowId: z.string(),
+      from: z.number().int(),
+      to: z.number().int(),
+    })
+    .nullable()
+    .default(null),
+  /** Start takes the chat out of plan mode. */
+  leavesPlan: z.boolean().default(false),
   plan: z.array(z.string()),
   /** The lead's row: this chat's own agent. */
   lead: RunTeamCardMemberSchema,
   members: z.array(
-    z.object({ member: RunTeamCardMemberSchema, task: z.string() }),
+    z.object({
+      member: RunTeamCardMemberSchema,
+      task: z.string(),
+      title: z.string().nullable().default(null),
+      /** The saved agent it is; null for one described in the chat, whose settings `team` holds. */
+      agentId: z.string().nullable().default(null),
+      /** It runs on an account the chat named itself, not one it would take by default. */
+      otherAccount: z.boolean().default(false),
+    }),
   ),
 });
 
@@ -1465,13 +1486,14 @@ export const MAX_CHAT_TEAM_MEMBERS = 12;
 /** At most this many lines in a `run_team` plan. */
 export const MAX_RUN_TEAM_PLAN_LINES = 12;
 
-/** One agent `run_team` asks for, as the model sends it. */
+/** One agent `run_team` describes, as the model sends it. */
 export interface RunTeamMemberRequest {
   id: string;
   name: string;
-  role: string;
+  role?: string;
   task: string;
-  instructions: string;
+  title: string;
+  instructions?: string;
   agent: AgentKind;
   model?: string;
   effort?: string;
@@ -1479,17 +1501,34 @@ export interface RunTeamMemberRequest {
   configDir?: string;
 }
 
-/** `run_team`'s start form: this chat becomes a team with these agents. */
+/** A saved agent `run_team` starts, by its handle or name. */
+export interface RunTeamSavedRequest {
+  uses: string;
+  task: string;
+  title: string;
+}
+
+export type RunTeamAgentRequest = RunTeamMemberRequest | RunTeamSavedRequest;
+
+/** `run_team`'s start form: the agents an ordinary chat hands parts of its work to. */
 export interface RunTeamStartRequest {
   summary: string;
   reason: string;
+  /** The user's own words that ask for it, as the agent quotes them; null when it suggests by itself. */
+  userWords: string | null;
   plan: string[];
-  team: { name: string; members: RunTeamMemberRequest[] };
+  members: RunTeamAgentRequest[];
 }
+
+/** What `run_team`'s start form answers. */
+export type AgentStartOutcome =
+  | { status: 'starting'; agents: { launch: string; name: string }[] }
+  | { status: 'asked'; suggested: boolean }
+  | Extract<ProposalOutcome, { status: 'refused' }>;
 
 /** One change `run_team`'s change form makes to a running team. */
 export type RunTeamEdit =
-  | { op: 'add'; member: RunTeamMemberRequest }
+  | { op: 'add'; member: RunTeamAgentRequest }
   | { op: 'remove'; memberId: string }
   | {
       op: 'update';

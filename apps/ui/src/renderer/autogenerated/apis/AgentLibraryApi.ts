@@ -41,6 +41,11 @@ export interface AgentLibraryApiDeleteSavedAgentRequest {
     id: string;
 }
 
+export interface AgentLibraryApiDropAgentStartRequest {
+    runId: string;
+    launchId: string;
+}
+
 export interface AgentLibraryApiGetSavedAgentRequest {
     id: string;
 }
@@ -254,6 +259,59 @@ export class AgentLibraryApi extends runtime.BaseAPI {
      */
     async dismissLibraryMigrationReport(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LibraryMigrationReportDto> {
         const response = await this.dismissLibraryMigrationReportRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async dropAgentStartRaw(requestParameters: AgentLibraryApiDropAgentStartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunAgentsChangedDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling dropAgentStart().'
+            );
+        }
+
+        if (requestParameters['launchId'] == null) {
+            throw new runtime.RequiredError(
+                'launchId',
+                'Required parameter "launchId" was null or undefined when calling dropAgentStart().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/agent-starts/{launchId}`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"launchId"}}`, encodeURIComponent(String(requestParameters['launchId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async dropAgentStart(requestParameters: AgentLibraryApiDropAgentStartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunAgentsChangedDto> {
+        const response = await this.dropAgentStartRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

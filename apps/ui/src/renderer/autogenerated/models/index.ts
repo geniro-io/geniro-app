@@ -2139,6 +2139,40 @@ export type AgentSkillDtoSourceEnum = typeof AgentSkillDtoSourceEnum[keyof typeo
 /**
  * 
  * @export
+ * @interface AgentStartHold
+ */
+export interface AgentStartHold {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentStartHold
+     */
+    kind: AgentStartHoldKindEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof AgentStartHold
+     */
+    count: number | null;
+}
+
+
+/**
+ * @export
+ */
+export const AgentStartHoldKindEnum = {
+    Turn: 'turn',
+    Commands: 'commands',
+    Monitors: 'monitors',
+    SubAgents: 'sub-agents',
+    Card: 'card',
+    Restart: 'restart'
+} as const;
+export type AgentStartHoldKindEnum = typeof AgentStartHoldKindEnum[keyof typeof AgentStartHoldKindEnum];
+
+/**
+ * 
+ * @export
  * @interface AgentSubagentCapability
  */
 export interface AgentSubagentCapability {
@@ -6171,17 +6205,23 @@ export interface CommandCenterCardRun {
      */
     workerName: string | null;
     /**
-     * Saved agents that joined this run while it ran, by the chat calling them or by the user
+     * Agents that joined this run while it ran, by the chat starting them or by the user; agentId is null for one described in the chat, which no library holds
      * @type {Array<RunDtoJoinedAgentsInner>}
      * @memberof CommandCenterCardRun
      */
     joinedAgents: Array<RunDtoJoinedAgentsInner>;
     /**
-     * Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way
+     * Calls accepted in this chat that have not begun; waitsFor and hold name what was last found in the way
      * @type {Array<RunDtoPendingAgentCallsInner>}
      * @memberof CommandCenterCardRun
      */
     pendingAgentCalls: Array<RunDtoPendingAgentCallsInner>;
+    /**
+     * The agents this ordinary chat started since the user last wrote, and those still at work, in start order; empty for a saved team's run and a system chat
+     * @type {Array<RunAgentRow>}
+     * @memberof CommandCenterCardRun
+     */
+    agentRows: Array<RunAgentRow>;
     /**
      * 
      * @type {number}
@@ -24937,6 +24977,140 @@ export interface RevokeSharesDto {
 /**
  * 
  * @export
+ * @interface RunAgentRow
+ */
+export interface RunAgentRow {
+    /**
+     * the start that opened the conversation, or its first call: the same before and after the agent begins
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    launchId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    callId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    memberId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    status: RunAgentRowStatusEnum;
+    /**
+     * 
+     * @type {RunAgentRowActivity}
+     * @memberof RunAgentRow
+     */
+    activity: RunAgentRowActivity | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    awaiting: RunAgentRowAwaitingEnum | null;
+    /**
+     * 
+     * @type {AgentStartHold}
+     * @memberof RunAgentRow
+     */
+    hold: AgentStartHold | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    line: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunAgentRow
+     */
+    startedAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const RunAgentRowStatusEnum = {
+    Pending: 'pending',
+    Running: 'running',
+    Completed: 'completed',
+    Failed: 'failed',
+    Cancelled: 'cancelled'
+} as const;
+export type RunAgentRowStatusEnum = typeof RunAgentRowStatusEnum[keyof typeof RunAgentRowStatusEnum];
+
+/**
+ * @export
+ */
+export const RunAgentRowAwaitingEnum = {
+    Answer: 'answer',
+    Approval: 'approval'
+} as const;
+export type RunAgentRowAwaitingEnum = typeof RunAgentRowAwaitingEnum[keyof typeof RunAgentRowAwaitingEnum];
+
+/**
+ * 
+ * @export
+ * @interface RunAgentRowActivity
+ */
+export interface RunAgentRowActivity {
+    /**
+     * queued: no turn has started; working: a turn runs; waiting: nothing of it runs until what waitsFor names arrives; stalled: its turn is open and has produced nothing for too long
+     * @type {string}
+     * @memberof RunAgentRowActivity
+     */
+    state: RunAgentRowActivityStateEnum;
+    /**
+     * 
+     * @type {Array<CallWait>}
+     * @memberof RunAgentRowActivity
+     */
+    waitsFor: Array<CallWait>;
+}
+
+
+/**
+ * @export
+ */
+export const RunAgentRowActivityStateEnum = {
+    Queued: 'queued',
+    Working: 'working',
+    Waiting: 'waiting',
+    Stalled: 'stalled'
+} as const;
+export type RunAgentRowActivityStateEnum = typeof RunAgentRowActivityStateEnum[keyof typeof RunAgentRowActivityStateEnum];
+
+/**
+ * 
+ * @export
  * @interface RunAgentsChangedDto
  */
 export interface RunAgentsChangedDto {
@@ -25112,6 +25286,18 @@ export interface RunCallState {
      * @memberof RunCallState
      */
     status: RunWorkStatus;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunCallState
+     */
+    launchId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunCallState
+     */
+    line: string | null;
     /**
      * still waiting for room under the run’s active-turn cap: out, and no turn of its own has started
      * @type {boolean}
@@ -25453,17 +25639,23 @@ export interface RunDto {
      */
     workerName: string | null;
     /**
-     * Saved agents that joined this run while it ran, by the chat calling them or by the user
+     * Agents that joined this run while it ran, by the chat starting them or by the user; agentId is null for one described in the chat, which no library holds
      * @type {Array<RunDtoJoinedAgentsInner>}
      * @memberof RunDto
      */
     joinedAgents: Array<RunDtoJoinedAgentsInner>;
     /**
-     * Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way
+     * Calls accepted in this chat that have not begun; waitsFor and hold name what was last found in the way
      * @type {Array<RunDtoPendingAgentCallsInner>}
      * @memberof RunDto
      */
     pendingAgentCalls: Array<RunDtoPendingAgentCallsInner>;
+    /**
+     * The agents this ordinary chat started since the user last wrote, and those still at work, in start order; empty for a saved team's run and a system chat
+     * @type {Array<RunAgentRow>}
+     * @memberof RunDto
+     */
+    agentRows: Array<RunAgentRow>;
     /**
      * 
      * @type {number}
@@ -25861,7 +26053,7 @@ export interface RunDtoJoinedAgentsInner {
      * @type {string}
      * @memberof RunDtoJoinedAgentsInner
      */
-    agentId: string;
+    agentId: string | null;
     /**
      * 
      * @type {boolean}
@@ -25903,7 +26095,13 @@ export interface RunDtoPendingAgentCallsInner {
      * @type {string}
      * @memberof RunDtoPendingAgentCallsInner
      */
-    agentId: string;
+    launchId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoPendingAgentCallsInner
+     */
+    agentId: string | null;
     /**
      * 
      * @type {string}
@@ -25922,6 +26120,12 @@ export interface RunDtoPendingAgentCallsInner {
      * @memberof RunDtoPendingAgentCallsInner
      */
     waitsFor: string | null;
+    /**
+     * 
+     * @type {AgentStartHold}
+     * @memberof RunDtoPendingAgentCallsInner
+     */
+    hold: AgentStartHold | null;
 }
 /**
  * 
@@ -37788,17 +37992,23 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     workerName: string | null;
     /**
-     * Saved agents that joined this run while it ran, by the chat calling them or by the user
+     * Agents that joined this run while it ran, by the chat starting them or by the user; agentId is null for one described in the chat, which no library holds
      * @type {Array<RunDtoJoinedAgentsInner>}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     joinedAgents: Array<RunDtoJoinedAgentsInner>;
     /**
-     * Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way
+     * Calls accepted in this chat that have not begun; waitsFor and hold name what was last found in the way
      * @type {Array<RunDtoPendingAgentCallsInner>}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     pendingAgentCalls: Array<RunDtoPendingAgentCallsInner>;
+    /**
+     * The agents this ordinary chat started since the user last wrote, and those still at work, in start order; empty for a saved team's run and a system chat
+     * @type {Array<RunAgentRow>}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    agentRows: Array<RunAgentRow>;
     /**
      * 
      * @type {number}

@@ -245,6 +245,43 @@ describe('TeamMemoryPanel', () => {
     );
   });
 
+  it('asks again on the Back after Keep editing, taking no history entry for its question', async () => {
+    history.replaceState(null, '');
+    history.pushState(null, '');
+    const { apis } = fakeApis();
+    await act(async () => {
+      root.render(
+        <DialogTakesBackContext.Provider value>
+          <Harness apis={apis} client={null} />
+        </DialogTakesBackContext.Provider>,
+      );
+    });
+    await settle();
+    await press(button(container, 'New note'));
+    const field = (): HTMLTextAreaElement | null =>
+      document.querySelector<HTMLTextAreaElement>(
+        '[data-slot="memory-form"] textarea',
+      );
+    await fill(field()!, 'Two reviewers per change');
+    const asked = (): boolean =>
+      document.body.textContent.includes('Your edits to this note are lost.');
+    const pushState = vi.spyOn(history, 'pushState');
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await settle();
+    expect(asked()).toBe(true);
+    expect(pushState).not.toHaveBeenCalled();
+
+    await press(confirmInDialog('Cancel'));
+    await settle();
+    await afterPopstate(() => history.back(), 'the second platform back');
+    await settle();
+
+    expect(asked()).toBe(true);
+    expect(field()?.value).toBe('Two reviewers per change');
+    pushState.mockRestore();
+  });
+
   it('offers a second press with the named handles after a near-duplicate refusal', async () => {
     const { apis, memories } = fakeApis();
     memories.createMemory.mockRejectedValueOnce(

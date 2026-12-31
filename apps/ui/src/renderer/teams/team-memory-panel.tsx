@@ -15,7 +15,7 @@ import { SearchField } from '../components/search-panel';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
-import { Dialog } from '../components/ui/dialog';
+import { Dialog, DialogTakesBackContext } from '../components/ui/dialog';
 import { ValueRows } from '../components/ui/value-row';
 import {
   awaitsApproval,
@@ -84,7 +84,11 @@ export function TeamMemoryPanel({
     <Dialog
       open={current !== null}
       onClose={close}
-      asksOnClose
+      draft={{
+        unsaved: editor.unsaved,
+        asking: editor.leaving,
+        drop: editor.discard,
+      }}
       title={current?.kind === 'edit' ? 'Edit note' : 'New note'}
       className="w-[560px] max-w-[calc(100vw-32px)]">
       {current === null ? null : (
@@ -227,7 +231,10 @@ export function TeamMemoryPanel({
           ) : null}
         </SettingsGroup>
         {dialog(editing)}
-        <MemoryLeaveQuestion editor={editor} />
+        {/* A Back raises it with no press behind it, so it takes no entry of its own. */}
+        <DialogTakesBackContext.Provider value={false}>
+          <MemoryLeaveQuestion editor={editor} />
+        </DialogTakesBackContext.Provider>
       </SettingsGroups>
     </div>
   );

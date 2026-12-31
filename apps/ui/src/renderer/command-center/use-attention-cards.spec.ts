@@ -130,6 +130,34 @@ describe('attentionSourcesAnswered', () => {
   });
 });
 
+describe('how long a decision has waited', () => {
+  it('counts from when a working thread asked, so the longest wait comes first however lately it did something', () => {
+    const askedFirst = boardCard('asked-first', {
+      column: 'working',
+      status: 'running',
+      finishKey: 'fk-1',
+      lastActivityAt: '2026-11-27T12:00:00.000Z',
+      flag: { message: 'Pick one.', seq: 4, at: '2026-11-27T05:00:00.000Z' },
+    });
+    const askedLater = boardCard('asked-later', {
+      column: 'working',
+      status: 'running',
+      finishKey: 'fk-2',
+      lastActivityAt: '2026-11-27T11:00:00.000Z',
+      flag: { message: 'Try it.', seq: 9, at: '2026-11-27T10:00:00.000Z' },
+    });
+
+    const cards = attentionCardsOf(
+      sources({ boardCards: [askedLater, askedFirst] }),
+    );
+
+    expect(cards.map(({ key, at }) => [key, at])).toEqual([
+      ['finished:asked-first', '2026-11-27T05:00:00.000Z'],
+      ['finished:asked-later', '2026-11-27T10:00:00.000Z'],
+    ]);
+  });
+});
+
 describe('a reply that did not go out', () => {
   const failed = new Map([['t1', 'The thread was stopped.']]);
   const stopped = boardCard('t1', { status: 'cancelled' });

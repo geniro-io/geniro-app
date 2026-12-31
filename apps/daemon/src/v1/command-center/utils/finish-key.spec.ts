@@ -166,11 +166,17 @@ describe('laterTurnAfterOutcome', () => {
     ).toBeNull();
   });
 
-  it('closes the outcome by the reply first, else by the later turn', () => {
+  it('closes the outcome by the reply first, then the answer, else by the later turn', () => {
     const reply: ThreadReply = { seq: 90, at: end.at, text: 'ok' };
+    const answer = { seq: 85, at: end.at };
 
-    expect(outcomeClosedBy({ reply, laterTurn: end })).toBe(reply);
-    expect(outcomeClosedBy({ reply: null, laterTurn: end })).toBe(end);
+    expect(outcomeClosedBy({ reply, answer, laterTurn: end })).toBe(reply);
+    expect(outcomeClosedBy({ reply: null, answer, laterTurn: end })).toBe(
+      answer,
+    );
+    expect(outcomeClosedBy({ reply: null, answer: null, laterTurn: end })).toBe(
+      end,
+    );
     expect(outcomeClosedBy(null)).toBeNull();
   });
 });

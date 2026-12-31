@@ -4,13 +4,14 @@ import type { StillWorking } from '../command-center/card-view';
 import { StillSentence } from '../command-center/still-working';
 import { AttentionBar } from '../components/attention-bar';
 import { ClampedText } from '../components/clamped-text';
+import { ACKNOWLEDGE_TITLE } from '../components/thread-card-actions';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 
 /**
  * What a finished thread left for the user to decide, above the composer:
- * the outcome's own words, read where the thread is, and Dismiss, which sets
- * it aside on every surface as the Inbox's Dismiss does. A reply below answers
+ * the outcome's own words, read where the thread is, and Got it, which sets
+ * it aside on every surface as the Inbox card's does. A reply below answers
  * it the same way.
  */
 export function DecisionStrip({
@@ -53,9 +54,9 @@ export function DecisionStrip({
             type="button"
             variant="ghost"
             size="sm"
-            title="Set it aside here, in the Chats list and in Needs you"
+            title={ACKNOWLEDGE_TITLE}
             onClick={onDismiss}>
-            Hide
+            Got it
           </Button>
         )}
       </div>

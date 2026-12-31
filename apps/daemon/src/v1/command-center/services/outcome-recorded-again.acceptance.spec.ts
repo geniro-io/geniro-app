@@ -143,4 +143,26 @@ describe('an outcome recorded again after the user answered', () => {
       'Decide whether to merge.',
     );
   });
+
+  it('asks no more once the user answers a question in the same turn, until it is recorded again', async () => {
+    const card = { id: 'card', questions: [{ question: 'Merge it?' }] };
+    await db.seedRun('thread');
+    await userSays('do it');
+    await broker.recordThread('thread', 'agent', 'agent', DECIDE);
+    await db.seedItem('thread', ++seq, new Date(), 'approval_request', card);
+
+    expect((await cardOfThread())?.outcomeOutdated).toBe(false);
+
+    await db.seedItem('thread', ++seq, new Date(), 'approval_verdict', {
+      id: 'card',
+      allow: true,
+      answer: 'Yes',
+    });
+
+    expect((await cardOfThread())?.outcomeOutdated).toBe(true);
+
+    await broker.recordThread('thread', 'agent', 'agent', DECIDE);
+
+    expect((await cardOfThread())?.outcomeOutdated).toBe(false);
+  });
 });

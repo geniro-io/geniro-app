@@ -244,16 +244,19 @@ export class ActionStopService {
     );
     const candidates = await this.reaper.stopCandidates(runId);
     const its = this.recordedFor(runId, shell.toolCallId, candidates);
-    const theirs = new Set(
-      others.flatMap(({ callId }) => [
-        ...this.recordedFor(runId, callId, candidates),
-      ]),
+    const theirs = others.map(({ callId }) =>
+      this.recordedFor(runId, callId, candidates),
     );
+    // One whose processes are known apart claims no more by its text.
+    const rivals = others.filter((_other, index) => {
+      const pids = [...(theirs[index] ?? [])];
+      return pids.length === 0 || pids.some((pid) => its.has(pid));
+    });
     const { own, alike } = readCommands(
       candidates.filter(({ pid }) =>
-        its.size > 0 ? its.has(pid) : !theirs.has(pid),
+        its.size > 0 ? its.has(pid) : !theirs.some((pids) => pids.has(pid)),
       ),
-      [command, ...others.map((other) => other.command)],
+      [command, ...rivals.map((other) => other.command)],
     ).of(0);
     if (own.length + alike.length === 0) {
       return {

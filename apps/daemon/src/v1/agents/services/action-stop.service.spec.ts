@@ -295,6 +295,39 @@ describe('ActionStopService.resolve', () => {
     });
   });
 
+  it.each([
+    ['apart', { 'call-1': [12], 'call-2': [14] }, true],
+    ['both for both', { 'call-1': [12, 14], 'call-2': [12, 14] }, false],
+  ])(
+    'tells two commands written the same by what their session recorded: %s',
+    async (_how, recorded, isTold) => {
+      const { service } = setup({
+        rows: [...table(), row(14, 10, SERVER, 14)],
+        shells: [shellOpen('call-1', 'bg1'), shellOpen('call-2', 'bg2')],
+        calls: [
+          { id: 'call-1', command: SERVER },
+          { id: 'call-2', command: SERVER },
+        ],
+        recorded,
+      });
+
+      expect(await service.resolve(RUN, null, { shell: 'bg1' })).toEqual(
+        isTold
+          ? {
+              shellId: 'bg1',
+              targets: [
+                {
+                  pid: 12,
+                  startedAt: at(12),
+                  command: `/bin/bash -c ${SERVER}`,
+                },
+              ],
+            }
+          : { reason: expect.stringContaining('reads the same as another') },
+      );
+    },
+  );
+
   it('never takes another open shell’s process through one line of a script whose own process is gone', async () => {
     const { service } = setup({
       shells: [shellOpen('call-1', 'bg1'), shellOpen('call-2', 'bg2')],

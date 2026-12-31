@@ -24,6 +24,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
 import { Select } from '../components/ui/select';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
@@ -187,7 +188,7 @@ function madeNotice({ card, rewritten }: MadeCard, name: string): string {
     card.title.length > TITLE_IN_NOTICE
       ? `${card.title.slice(0, TITLE_IN_NOTICE).trimEnd()}…`
       : card.title;
-  return `${name} “${title}” was already created from this window${rewritten ? ' and has been edited since' : ''}.`;
+  return `${name} “${title}” was already created${rewritten ? ' and has been edited since' : ''}.`;
 }
 
 /**
@@ -483,10 +484,15 @@ export function NewTaskDialog({
     );
   const choiceButtons =
     made === null ? null : (
-      <span className="flex shrink-0 items-center gap-[8px]">
+      <span
+        className={cn(
+          'flex items-center gap-[8px]',
+          phone ? 'min-w-0 flex-1 *:flex-1' : 'shrink-0',
+        )}>
         {made.card.projectId === context.project.projectId ? (
           <Button
             variant="secondary"
+            size={phone ? 'touch' : 'default'}
             disabled={!ready || dictating || creating === 'new'}
             busy={creating === 'update'}
             onClick={() => void submit(made.plan, 'update')}>
@@ -494,11 +500,12 @@ export function NewTaskDialog({
           </Button>
         ) : null}
         <Button
+          size={phone ? 'touch' : 'default'}
           disabled={!ready || dictating || creating === 'update'}
           busy={creating === 'new'}
           title={dictating ? DICTATING_TITLE : undefined}
           onClick={() => void submit(made.plan, 'new')}>
-          Create a new {noun}
+          {phone ? 'Create new' : `Create a new ${noun}`}
         </Button>
       </span>
     );

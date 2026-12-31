@@ -525,16 +525,16 @@ describe('MemberConnections', () => {
     await press(page.row('github'), 'github');
     await press(page.row('github'), 'Not the same as Geniro’s');
 
-    expect(
-      page.setCopy.mock.calls.map(([{ server, copy }, on]) => [
-        server.id,
-        copy.profile,
-        on,
-      ]),
-    ).toEqual([
-      ['global/github', OWN, null],
-      ['global/github', BACKUP, null],
-    ]);
+    expect(page.setCopy).toHaveBeenCalledTimes(2);
+    for (const profile of [OWN, BACKUP]) {
+      expect(page.setCopy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          server: tied,
+          copy: expect.objectContaining({ profile }),
+        }),
+        null,
+      );
+    }
   });
 
   it('switches a copy of a Geniro server for this agent alone, whichever accounts have one', async () => {

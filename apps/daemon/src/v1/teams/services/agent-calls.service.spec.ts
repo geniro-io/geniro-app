@@ -82,6 +82,8 @@ describe('AgentCallsService', () => {
   const chatTeams = { grantRemark: vi.fn() };
   const rows = { refresh: vi.fn(), ended: vi.fn() };
   let grants: ChatGrants;
+  /** Why the lead's CLI asks nothing for a tool of Geniro's called by itself. */
+  let ungated: string | null;
 
   beforeAll(async () => {
     orm = await openDatabase(':memory:', true);
@@ -95,6 +97,7 @@ describe('AgentCallsService', () => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.resetAllMocks();
+    ungated = null;
     await orm.schema.clear();
     dir = mkdtempSync(join(tmpdir(), 'geniro-agent-calls-'));
     claims = new Set();
@@ -210,7 +213,7 @@ describe('AgentCallsService', () => {
       { get: async () => ({ uses: {} }) } as never,
       {
         for: () => ({
-          getConfig: () => ({ hostToolCallUngatedReason: null }),
+          getConfig: () => ({ hostToolCallUngatedReason: ungated }),
         }),
       } as never,
       { ownId: async () => PROFILE } as never,
@@ -880,6 +883,30 @@ describe('AgentCallsService', () => {
       await expect(service.dontStart('c1', first!.launchId)).rejects.toThrow(
         ConflictException,
       );
+    });
+
+    it('lets a chat whose app asks nothing by itself call again the agents Start was pressed on, and no other', async () => {
+      ungated = 'calls run unasked in ask';
+      await agents('scout', 'judge');
+      await addRun('c1', { approval: 'ask' });
+      const again = (name: string) =>
+        service.call('c1', SINGLE_AGENT_NODE, ask(name));
+      expect(await again('scout')).toMatchObject({
+        error: expect.stringMatching(/^ASK_FIRST/),
+      });
+
+      await service.acceptStarts(
+        'c1',
+        [saved('scout'), described('tester')],
+        {},
+      );
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+
+      expect(await again('scout')).toMatchObject({ status: 'pending' });
+      expect(await again('tester')).toMatchObject({ status: 'pending' });
+      expect(await again('judge')).toMatchObject({
+        error: expect.stringMatching(/^ASK_FIRST/),
+      });
     });
 
     it('starts nothing that still waited when the user pressed Stop', async () => {

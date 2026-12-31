@@ -31896,6 +31896,52 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       },
     );
 
+    it('keeps on every message of a saved agent’s chat when a person typed it', async () => {
+      const { library, service: overlays } = await overlaysFor({});
+      const { id } = await library.agents.create({
+        agent: { name: 'Grace', agent: 'claude', approval: 'auto' },
+      });
+      const { service, claude, itemDao } = setup(4872, { overlays, library });
+      const typedAt = '2026-12-31T10:00:00.000Z';
+      const types = (runId: string, text: string) =>
+        service.sendMessage(
+          runId,
+          text,
+          [],
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          undefined,
+          true,
+          undefined,
+          typedAt,
+        );
+
+      const run = await service.startAgentRun(id, {
+        cwd: dir,
+        prompt: 'open',
+        typedAt,
+      });
+      await drain();
+      await types(run.id, 'join');
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      await types(run.id, 'next');
+      await drain();
+
+      const said = itemDao.items
+        .filter(({ kind, role }) => kind === 'message' && role === 'user')
+        .map(({ payload }) => JSON.parse(payload) as Record<string, unknown>);
+      expect(said.map(({ text, typedAt: at }) => [text, at])).toEqual([
+        ['open', typedAt],
+        ['join', typedAt],
+        ['next', typedAt],
+      ]);
+    });
+
     it('keeps in the chat what the saved agent has off as a second agent joins it', async () => {
       const { library, service: overlays } = await overlaysFor({});
       const agent = {

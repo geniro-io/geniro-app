@@ -10422,6 +10422,23 @@ describe('ChatService', () => {
       );
     });
 
+    it('starts none of the agents that still waited, and draws none under the chat, once it is archived', async () => {
+      const { service, runDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await runDao.updateWithoutActivity(run.id, {
+        pendingAgentCalls: '[{"launchId":"l-1"}]',
+        agentRows: '[{"id":"l-1"}]',
+      });
+
+      await service.archive(run.id);
+      await service.unarchive(run.id);
+
+      expect(await runDao.getById(run.id)).toMatchObject({
+        pendingAgentCalls: null,
+        agentRows: null,
+      });
+    });
+
     it('shelves a TEAM run too — the archive is not a chat feature', async () => {
       // REPORTED against a completed `Dev Team Manifest` row, whose only row
       // action was Delete: shelving is a property of the run ROW, and the
@@ -12325,6 +12342,24 @@ describe('ChatService', () => {
       clientMessageId: 'phone-3',
     });
     expect(plain.payload).not.toHaveProperty('pressTrace');
+    claude.finish();
+    await drain();
+  });
+
+  it('keeps on the user row of a new turn and of a delivered follow-up when a person typed it, and nothing on a message nobody typed', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const typedAt = '2026-12-12T17:07:20.000Z';
+
+    const opening = await service.sendMessage(run.id, 'first', [], { typedAt });
+    const followUp = await service.sendMessage(run.id, 'second', [], {
+      typedAt,
+    });
+    const unattended = await service.sendMessage(run.id, 'third');
+
+    expect(opening.payload).toMatchObject({ typedAt });
+    expect(followUp.payload).toMatchObject({ typedAt });
+    expect(unattended.payload).not.toHaveProperty('typedAt');
     claude.finish();
     await drain();
   });
@@ -18915,6 +18950,33 @@ describe('ChatService — approval modes (parity M1)', () => {
 
     mcpGrants.liftDecline(run.id);
     await callsGrace('c-2');
+    expect(approvals.listByRun(run.id)).toHaveLength(1);
+  });
+
+  it('calls again without a card the agents the user pressed Start on, and asks about any other', async () => {
+    const mcpGrants = new ChatGrants();
+    const { service, claude, approvals } = setup({ mcpGrants });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(run.id, 'hi');
+    const callsAgent = async (agent: string) => {
+      claude.emit({
+        type: 'approval_request',
+        id: agent,
+        toolName: 'mcp__geniro__call_agent',
+        input: { agent, message: 'Look again' },
+      });
+      await drain();
+    };
+
+    mcpGrants.grantAgents(run.id, ['Tests']);
+    await callsAgent('tests');
+    expect(approvals.listByRun(run.id)).toEqual([]);
+
+    await callsAgent('grace');
     expect(approvals.listByRun(run.id)).toHaveLength(1);
   });
 

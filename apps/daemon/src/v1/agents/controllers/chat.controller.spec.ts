@@ -536,6 +536,7 @@ describe('POST /v1/chats/:runId/messages', () => {
         clientMessageId: 'cm-1',
         pressTrace,
         resends: ['d-1'],
+        typedAt: '2026-12-12T10:00:00.000Z',
       }),
     );
   });

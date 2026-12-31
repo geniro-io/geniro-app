@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 
 const SERVER = join(import.meta.dirname, '..', 'server');
@@ -242,7 +242,17 @@ exec "$next/install.sh"`,
     /** The version put back reads other data than it did. */
     comeBackAsAnother: () => writeFileSync(join(dir, 'comes-back-else'), ''),
     /** Something of the owner's own in the folder of the program. */
-    put: (name) => writeFileSync(join(target, name), ''),
+    put: (name) => {
+      mkdirSync(dirname(join(target, name)), { recursive: true });
+      writeFileSync(join(target, name), '');
+    },
+    /** Something of the owner's own inside the package that runs. */
+    putInside: (name) => {
+      const path = join(readlinkSync(join(target, 'current')), name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, '');
+      return path;
+    },
     holds: (name) => existsSync(join(target, name)),
     /** The service says nothing when it is asked to make way. */
     mute: () => writeFileSync(join(dir, 'mute'), ''),
@@ -451,14 +461,25 @@ describe('installing Geniro on a server', () => {
   it('clears away nothing in its folder but its own packages', () => {
     const box = machine();
     box.install('1.0.0', 'healthy');
-    for (const name of ['data', '2026-backup.tar']) {
+    const theirs = ['data', '2026-backup.tar', '2019-04/VERSION'];
+    for (const name of theirs) {
       box.put(name);
     }
     box.install('2.0.0', 'healthy');
 
-    assert.equal(box.kept(), 2);
-    assert.ok(box.holds('data') && box.holds('2026-backup.tar'));
+    assert.equal(box.kept(), 3);
+    assert.ok(theirs.every((name) => box.holds(name)));
     assert.equal(box.holds('service.before'), false);
+  });
+
+  it('keeps a package of its own that something was put into since it was installed', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    const profile = box.putInside('claude/.credentials.json');
+    box.install('2.0.0', 'healthy');
+
+    assert.ok(existsSync(profile));
+    assert.equal(box.kept(), 2);
   });
 
   it('loads the profile of the sandbox when it is run again after the kernel refused it', () => {

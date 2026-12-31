@@ -110,6 +110,10 @@ fi
 as_root cp -R "$here" "$next"
 as_root chown -R root:root "$next"
 as_root chmod -R a+rX "$next"
+# Marks the package as ours; whatever is newer than the mark was put there since.
+# Twice: making the mark changes the folder, which may then be the newer of the two.
+as_root touch "$next/.package"
+as_root touch "$next/.package"
 
 as_user mkdir -p "$config"
 if ! as_user test -e "$config/server.env"; then
@@ -266,7 +270,8 @@ fi
 
 as_root rm -f "$target/service.before"
 for old in "$target"/[0-9]*-[0-9]*; do
-  if [ "$old" != "$next" ] && [ -e "$old/VERSION" ]; then
+  if [ "$old" != "$next" ] && [ -e "$old/.package" ] &&
+    added=$(as_root find "$old" -newer "$old/.package" -print -quit) && [ -z "$added" ]; then
     as_root rm -rf "$old"
   fi
 done

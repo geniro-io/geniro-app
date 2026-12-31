@@ -447,6 +447,20 @@ describe('Settings → Integrations', () => {
     );
   });
 
+  it('offers to delete the bot again once a question left with that unticked is asked anew', async () => {
+    slack.slackStatus.mockResolvedValue(throughCompany());
+    await mount();
+    const box = (): HTMLButtonElement =>
+      document.body.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
+    await press('Disconnect');
+    await act(async () => box().click());
+    expect(box().ariaChecked).toBe('false');
+    await press('Cancel');
+    await press('Disconnect');
+    expect(box().ariaChecked).toBe('true');
+    await press('Cancel');
+  });
+
   it('comes back to Disconnect from a Connect again that failed, on a page opened later too', async () => {
     const lost = { state: SlackState.Failed, accessEnded: true };
     const failed = slackStatus({

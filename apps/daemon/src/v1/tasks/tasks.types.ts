@@ -894,6 +894,8 @@ export type TaskViewWire = z.infer<typeof TaskViewWireSchema>;
 
 export interface StartTaskRun {
   branch?: string;
+  /** The folder the caller read and made this start from: refused once the card, or else its project, names another. */
+  folder?: string;
   /** Started with no worktree, in the card's folder as it is checked out. */
   checkout?: boolean;
   /** The user was shown who works there and what is uncommitted, and started anyway. */

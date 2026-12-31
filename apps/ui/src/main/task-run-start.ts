@@ -181,13 +181,13 @@ export async function runSnapshotOf(
 
 /**
  * Post the run that starts the card in its prepared worktree. The daemon finds
- * that worktree itself from the card and the branch; the body never names a
- * folder. Throws the daemon's refusal as a {@link DaemonRefusal}.
+ * that worktree itself from the card and the branch. Throws the daemon's
+ * refusal as a {@link DaemonRefusal}.
  */
 export async function startRunOn(
   deps: RunStartDeps,
   handle: DaemonHandle,
-  task: Pick<RunTask, 'taskId' | 'status'>,
+  task: Pick<RunTask, 'taskId' | 'status' | 'folder'>,
   worktree: Worktree,
   starter: RunStarter,
   prompt = '',
@@ -196,7 +196,7 @@ export async function startRunOn(
     deps,
     handle,
     task,
-    { stampDir: worktree.path, branch: worktree.branch },
+    placeIn(worktree, task.folder),
     starter,
     prompt,
   );
@@ -210,8 +210,19 @@ export async function startRunOn(
 export interface RunPlace {
   stampDir: string;
   branch: string | null;
+  /** The folder this start was made from, which the daemon refuses once the card has another. */
+  folder?: string;
   /** Set for a start in the folder's current checkout, which the daemon refuses while it is not free unless a person `confirmed` it. */
   checkout?: { confirmed: boolean };
+}
+
+/** A worktree the card already had is its own work's place, whatever folder its project has now, so it names none. */
+function placeIn(worktree: Worktree, folder: string): RunPlace {
+  return {
+    stampDir: worktree.path,
+    branch: worktree.branch,
+    ...(worktree.reused ? {} : { folder }),
+  };
 }
 
 /**
@@ -243,8 +254,8 @@ export function changedFilesLine(count: number | null): string {
 }
 
 /**
- * Post the run that starts the card in `place`. The body never names a folder:
- * the daemon finds the worktree from the card and the branch. Throws the
+ * Post the run that starts the card in `place`. The body never says where to
+ * run: the daemon finds the worktree from the card and the branch. Throws the
  * daemon's refusal as a {@link DaemonRefusal}.
  */
 export async function startRunIn(
@@ -265,6 +276,7 @@ export async function startRunIn(
     `/v1/tasks/${encodeURIComponent(task.taskId)}/runs`,
     {
       ...(place.branch === null ? {} : { branch: place.branch }),
+      ...(place.folder === undefined ? {} : { folder: place.folder }),
       ...(place.checkout === undefined
         ? {}
         : {
@@ -325,11 +337,12 @@ export async function startCardPress(
   }
   const place: RunPlace =
     worktree !== null
-      ? { stampDir: worktree.path, branch: worktree.branch }
+      ? placeIn(worktree, task.folder)
       : task.checkout
         ? {
             stampDir: task.folder,
             branch: null,
+            folder: task.folder,
             checkout: { confirmed: press.confirmed === true },
           }
         : { stampDir: task.worktreePath ?? task.folder, branch: null };

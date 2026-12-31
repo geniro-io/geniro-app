@@ -1004,12 +1004,16 @@ export function Tasks({
     return <LoadingState>Connecting to the daemon…</LoadingState>;
   }
 
+  /** The open Run dialog says the failure itself; the banners under it wait until it closes. */
+  const errorInRunDialog =
+    runTaskId !== null && board.errorTaskId === runTaskId;
   const errorOnCard =
     openTaskRow !== null && board.errorTaskId === openTaskRow.id;
   const firstRead = board.loading && board.tasks.length === 0;
   const showsEpics = page === 'initiatives';
   const listFailure =
     board.error !== null &&
+    !errorInRunDialog &&
     (board.errorProjectId === null ||
       pickedId === null ||
       board.errorProjectId === pickedId)
@@ -1429,7 +1433,10 @@ export function Tasks({
           }}
           starting={board.startingTaskIds.has(openTaskRow.id)}
           banner={
-            errorOnCard && board.error !== null && !board.errorIsConflict ? (
+            errorOnCard &&
+            !errorInRunDialog &&
+            board.error !== null &&
+            !board.errorIsConflict ? (
               <ErrorBanner
                 message={board.error}
                 detail={board.errorDetail}
@@ -1562,7 +1569,7 @@ export function Tasks({
                 {failure !== null && !errorOnCard ? (
                   <ErrorBanner
                     message={failure}
-                    detail={board.error === null ? null : board.errorDetail}
+                    detail={listFailure === null ? null : board.errorDetail}
                     onDismiss={() => {
                       board.dismissError();
                       views.dismissError();
@@ -1635,11 +1642,7 @@ export function Tasks({
         chatRun={runChat}
         starting={runTaskId !== null && board.startingTaskIds.has(runTaskId)}
         onClose={() => setRunTaskId(null)}
-        refusal={
-          runTaskId !== null && board.errorTaskId === runTaskId
-            ? board.error
-            : null
-        }
+        refusal={errorInRunDialog ? board.error : null}
         onRun={async (prompt, confirmed) => {
           const taskId = runTaskId;
           if (taskId === null) {

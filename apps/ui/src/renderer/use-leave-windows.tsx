@@ -1,27 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ConfirmDialog } from './components/confirm-dialog';
+import { LeaveQuestion, type Loss, lossOf } from './components/leave-question';
 import {
   closeOverlays,
   overlaysTypedWords,
   watchOverlays,
+  withdrawBackQuestions,
 } from './components/overlay-closers';
 import { DialogTakesBackContext } from './components/ui/dialog';
 import { focusOnNothing } from './components/ui/return-focus';
-
-const QUESTIONS = {
-  lost: 'What you typed in the open window is not saved yet and will be lost.',
-  'partly-kept':
-    'Some of what you typed is not saved yet and will be lost. The rest is kept.',
-} as const;
-
-type Loss = keyof typeof QUESTIONS;
-
-/** What leaving now would lose; null where every typed word stays. */
-function lossOnLeave(): Loss | null {
-  const words = overlaysTypedWords();
-  return words === 'kept' ? null : words;
-}
 
 /**
  * Leaving the open windows and pages for another place of the app: each closes
@@ -70,7 +57,7 @@ export function useLeaveWindows<T>({
       return;
     }
     return watchOverlays(() => {
-      const loss = lossOnLeave();
+      const loss = lossOf(overlaysTypedWords());
       if (loss === null) {
         setPending(null);
       } else if (loss !== pending.loss) {
@@ -84,10 +71,11 @@ export function useLeaveWindows<T>({
   };
   return {
     leaveFor: (to) => {
-      const loss = lossOnLeave();
+      const loss = lossOf(overlaysTypedWords());
       if (loss === null) {
         leave(to);
       } else {
+        withdrawBackQuestions();
         setPending({ to, loss });
       }
     },
@@ -98,24 +86,19 @@ export function useLeaveWindows<T>({
     // the window under it, losing what it asks about.
     question: (
       <DialogTakesBackContext.Provider value>
-        <ConfirmDialog
-          open={pending !== null}
-          title="Leave without saving?"
-          confirmLabel="Leave"
-          busyLabel="Leaving…"
-          cancelLabel="Keep editing"
-          onCancel={() => {
+        <LeaveQuestion
+          loss={pending?.loss ?? null}
+          onKeep={() => {
             focusWindowOnKeep.current = true;
             setPending(null);
           }}
-          onConfirm={() => {
+          onLeave={() => {
             setPending(null);
             if (pending !== null) {
               leave(pending.to);
             }
-          }}>
-          {QUESTIONS[pending?.loss ?? 'lost']}
-        </ConfirmDialog>
+          }}
+        />
       </DialogTakesBackContext.Provider>
     ),
   };

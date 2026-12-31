@@ -315,7 +315,7 @@ export class CommandCenterStartsService
       if (project === undefined) {
         continue;
       }
-      const folder = task.folder ?? project.folder;
+      const folder = await this.workplaces.folderOf(task, project);
       cards.push({
         kind: 'card',
         taskId: task.id,

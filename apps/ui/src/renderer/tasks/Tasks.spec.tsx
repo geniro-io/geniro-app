@@ -2612,13 +2612,21 @@ describe('running a card', () => {
     );
   });
 
-  it('shows a refusal on the card it was pressed on, and on the board once that card closes, never on another card', async () => {
+  it('says a refusal once: in the open dialog, then on the card it was pressed on, then on the board, never on another card', async () => {
     mocks.reconcileTasks.mockResolvedValue([card(), card({ id: 't2' })]);
     refusedRuns();
     const el = await board();
     await press(cardNode(el));
     await runTask(el);
-    expect(alertsIn(el)).toEqual(['the folder is gone']);
+    const dialog = document.querySelector<HTMLElement>(
+      '[data-slot="run-task"]',
+    )!;
+    expect(alertsIn(dialog)).toEqual(['the folder is gone']);
+    expect(alertsIn(document.body)).toHaveLength(1);
+
+    await pressButton('Cancel', dialog);
+    expect(alertsIn(document.body)).toEqual(['the folder is gone']);
+    expect(alertsIn(el)).toHaveLength(1);
 
     await backToList(el);
     expect(alertsIn(el)).toEqual(['the folder is gone']);

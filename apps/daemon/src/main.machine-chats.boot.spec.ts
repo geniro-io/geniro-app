@@ -1373,8 +1373,14 @@ describe('a chat of this Mac on the user’s server', () => {
         startedBy,
       });
       expect(started.status, JSON.stringify(started.body)).toBe(201);
-      await settled(started.body.runId);
-      return started.body.runId as string;
+      const { runId } = started.body as { runId: string };
+      // The copy still shows the turn before until it hears of this one.
+      await vi.waitFor(async () =>
+        expect((await row(server, runId)).status).toBe('completed'),
+      );
+      await same(runId);
+      await settled(runId);
+      return runId;
     };
     const attended = (runId: string) =>
       rowsOf<{ attended: number }>('server', 'runs', runId)[0]!.attended;

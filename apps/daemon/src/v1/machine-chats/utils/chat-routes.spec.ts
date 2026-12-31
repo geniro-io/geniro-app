@@ -75,6 +75,8 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
     'list create claimDue finishedWorktrees failed read update remove fireHistory runNow dismissMissed notified',
   SharesController:
     'setConfig check startSignIn signInStatus cancelSignIn revokeAll link revoke',
+  SlackController:
+    'status connect startSetup finishSetup retrySignOut cancelSetup disconnect issueCode channels',
   SpeechController: 'setConfig status prepare partial transcribe',
   StatsController:
     'readToolUsage readToolUsageSubject readScriptTurns setToolUsageConfig readUsage readTeamStats readTeamFigures readTeamImprovements readTeamResults readTeamVersions readTeamVersionReach restoreTeamVersion',
@@ -85,6 +87,8 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   EpicsController: 'dueChecks read approve decline',
   LabelInstructionsController: 'list create update remove',
   TaskQueueController: 'read',
+  TriggersController:
+    'list create due finishedWorktrees start failed update remove',
   TaskViewsController: 'list create rename remove',
   TasksController:
     'list reconcile reorder listAwaitingMerge read moveStatus reportPullRequestMerged reportPrepareFailure workplace remove addAttachment attachFile uploadFile detachFile readImage readFile',

@@ -5,6 +5,10 @@ import { isRemoteRuntime } from './remote-session';
 export const ON_YOUR_MAC =
   serverName() === null ? 'On your Mac' : 'Needs a Mac';
 
+/** Where a setting only a Mac has is set up, inside a sentence. */
+export const IN_GENIRO_ON_YOUR_MAC =
+  serverName() === null ? 'in Geniro on your Mac' : 'in Geniro on a Mac';
+
 export const BROWSER_ON_YOUR_MAC =
   serverName() === null
     ? 'The browser runs on your Mac'

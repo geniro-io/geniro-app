@@ -11,6 +11,7 @@ import { SearchField } from '../components/search-panel';
 import { SideColumnToggle } from '../components/side-column';
 import { cn } from '../components/ui/utils';
 import { joinNames } from '../onboarding/tour-content';
+import { IN_GENIRO_ON_YOUR_MAC } from '../remote/on-your-mac';
 import { MacOnlySections } from './mac-only-sections';
 import type { CatalogEntry } from './settings-catalog';
 import {
@@ -227,7 +228,7 @@ function SearchResults({
         data-slot="settings-search-empty"
         className="px-[16px] pt-[12px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
         {onTheMac.length > 0
-          ? `You set this up in Geniro on your Mac, in Settings → ${joinNames(onTheMac)}.`
+          ? `You set this up ${IN_GENIRO_ON_YOUR_MAC}, in Settings → ${joinNames(onTheMac)}.`
           : 'No setting matches.'}
       </p>
     );

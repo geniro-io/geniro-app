@@ -40968,7 +40968,7 @@ describe('Chats — a chat on a server of the user’s own', () => {
   });
 
   it.each([
-    ['a server chat', () => there, ['Stop pnpm dev']],
+    ['a server chat', () => there, ['Stop Process not known']],
     [
       'a chat of this Mac',
       () => ({ ...run1, status: 'completed' as const }),

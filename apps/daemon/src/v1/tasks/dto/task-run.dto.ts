@@ -38,6 +38,13 @@ export const startTaskRunSchema = z.object({
     .describe(
       "The branch the card's worktree has checked out; absent when the run works in the card's folder itself, or continues an attached thread",
     ),
+  folder: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'The folder that worktree was cut from, or whose checkout the run works in: refused once the card, or else its project, names another. Absent when the card goes on in the worktree it already had',
+    ),
   checkout: z
     .boolean()
     .optional()

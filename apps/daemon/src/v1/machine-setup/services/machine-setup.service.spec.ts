@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -928,9 +929,11 @@ describe('MachineSetup', () => {
     },
   );
 
-  describe('pressed on a paired device', () => {
-    const press = (kind: 'sign-in' | 'cancel') =>
-      setup.press('one', { row: 'claude', kind }, 'device');
+  describe('begun in a chat there', () => {
+    const { Claude, Grok } = AgentKind;
+    const begin = (runId = 'run-1') =>
+      setup.signInForChat('one', Claude, runId);
+    const begun = () => rows('one').claude!.signIn!.inChat!;
 
     beforeEach(async () => {
       connect('one');
@@ -940,7 +943,7 @@ describe('MachineSetup', () => {
     it('signs in by a page any device can open and the code it shows, with no browser of this Mac', async () => {
       const server = servers.get('one')!;
       server.signIn.status = 'needs_code';
-      press('sign-in');
+      begin();
       await vi.waitFor(() =>
         expect(rows('one').claude).toMatchObject({
           asksCode: true,
@@ -950,35 +953,97 @@ describe('MachineSetup', () => {
         }),
       );
 
-      await setup.giveCode('one', { row: 'claude', code: 'c0de' });
+      await setup.giveCodeForChat('one', Claude, begun(), 'c0de');
 
       await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
       expect(server.signIn.code).toBe('c0de');
       expect(browser).not.toHaveBeenCalled();
+      expect(begun()).toBeNull();
     });
 
     it('says the code to type on the page, and stands as before once stopped', async () => {
       const server = servers.get('one')!;
       server.signIn.says = 'Type this code on the page: AB12-CD34';
       const before = rows('one').claude;
-      press('sign-in');
+      begin();
       await vi.waitFor(() =>
         expect(rows('one').claude!.note).toBe(
           'Type this code on the page: AB12-CD34',
         ),
       );
-      press('cancel');
+      setup.cancelForChat('one', Claude, begun());
       await vi.waitFor(() => expect(rows('one').claude).toEqual(before));
       expect(server.cancelled).toBe(true);
     });
 
     it('is led to no page but the vendor’s', async () => {
       servers.get('one')!.signIn.url = 'https://other.test/own';
-      press('sign-in');
+      begin();
       await vi.waitFor(() =>
         expect(rows('one').claude!.note).toContain('not of this sign-in'),
       );
       expect(rows('one').claude!.page).toBeNull();
+    });
+
+    it.each([
+      ['another chat', () => begin('run-2')],
+      ['the Mac', () => setup.press('one', { row: 'claude', kind: 'sign-in' })],
+      [
+        'the same chat, before this one',
+        async () => {
+          begin();
+          await vi.waitFor(() => expect(begun()).not.toBeNull());
+          const { id } = begun();
+          setup.cancelForChat('one', Claude, begun());
+          await vi.waitFor(() => expect(begun()).toBeNull());
+          begin();
+          return id;
+        },
+      ],
+    ])(
+      'neither ends nor gives a code to the one begun by %s',
+      async (_who, start) => {
+        const server = servers.get('one')!;
+        server.signIn.status = 'needs_code';
+        const earlier = await start();
+        await vi.waitFor(() => expect(rows('one').claude!.asksCode).toBe(true));
+        server.cancelled = false;
+        const mine = {
+          id: earlier ?? begun()?.id ?? randomUUID(),
+          runId: 'run-1',
+        };
+
+        expect(() => begin()).toThrow('under way');
+        expect(() => setup.cancelForChat('one', Claude, mine)).toThrow(
+          'not begun in this chat',
+        );
+        await expect(
+          setup.giveCodeForChat('one', Claude, mine, 'c0de'),
+        ).rejects.toThrow('not begun in this chat');
+        expect(rows('one').claude!.asksCode).toBe(true);
+        expect(server).toMatchObject({
+          cancelled: false,
+          signIn: { code: null },
+        });
+
+        setup.press('one', { row: 'claude', kind: 'cancel' });
+        await vi.waitFor(() => expect(server.cancelled).toBe(true));
+      },
+    );
+
+    it('has no step of the setup gone over again', async () => {
+      const server = servers.get('one')!;
+      server.installed = [];
+      server.installs.length = 0;
+      sync.again.mockClear();
+      begin();
+      await vi.waitFor(() => expect(begun()).not.toBeNull());
+      setup.cancelForChat('one', Claude, begun());
+      setup.signInForChat('one', Grok, 'run-1');
+      await settled('one');
+
+      expect(server.installs).toEqual([]);
+      expect(sync.again).not.toHaveBeenCalled();
     });
   });
 

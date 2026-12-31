@@ -14,8 +14,10 @@ import { MachineSyncModule } from '../machine-sync/machine-sync.module';
 import { MachinesModule } from '../machines/machines.module';
 import { vendorProgram } from '../machines/utils/stand-vendors';
 import { ghRunner, GithubMachineLogin } from './adapters/github-login';
+import { ChatSignInsController } from './controllers/chat-sign-ins.controller';
 import { MachineIntakeController } from './controllers/machine-intake.controller';
 import { MachineSetupController } from './controllers/machine-setup.controller';
+import { ChatSignIns } from './services/chat-sign-ins.service';
 import { MachineClock } from './services/machine-clock.service';
 import { GITHUB_LOGIN, MachineLogins } from './services/machine-logins.service';
 import {
@@ -39,7 +41,11 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
     AuthModule,
     CodeAccountsModule,
   ],
-  controllers: [MachineSetupController, MachineIntakeController],
+  controllers: [
+    MachineSetupController,
+    ChatSignInsController,
+    MachineIntakeController,
+  ],
   providers: [
     DesktopOnlyGuard,
     MainOnlyGuard,
@@ -48,6 +54,7 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
     UnendedSignIns,
     SeenSignIns,
     MachineSetup,
+    ChatSignIns,
     {
       provide: GITHUB_LOGIN,
       inject: [ProcessRegistry, GithubAccountService],

@@ -323,6 +323,61 @@ afterEach(async () => {
 });
 
 describe('a chat of this Mac on the user’s server', () => {
+  it('lets a paired phone sign in the agent of a chat there, and nothing else of that server’s setup', async () => {
+    const phone = { 'x-geniro-via': 'remote' };
+    const setup = async () =>
+      (await ask(mac, 'GET', '/v1/machine-setup', undefined, phone)).body
+        .machines[0] as {
+        machineId: string;
+        rows: { id: string; signIn: { inChat: unknown } | null }[];
+      };
+    const machine = await vi.waitFor(async () => {
+      const read = await setup();
+      expect(read.rows.map(({ id }) => id)).toContain('claude');
+      return read;
+    });
+    const isRefused = async (path: string, body: object, code: string) =>
+      expect(
+        (await ask(mac, 'POST', path, body, phone)).body?.code,
+        JSON.stringify(body),
+      ).toBe(code);
+    const presses = `/v1/machine-setup/${machine.machineId}`;
+    for (const { id: row } of machine.rows) {
+      for (const kind of ['grant', 'sign-in', 'retry', 'cancel', 'leave']) {
+        await isRefused(`${presses}/press`, { row, kind }, 'DESKTOP_ONLY');
+      }
+    }
+    await isRefused(
+      `${presses}/code`,
+      { row: 'claude', code: 'c0de' },
+      'DESKTOP_ONLY',
+    );
+
+    const chat = `/v1/chats/${await start()}/sign-ins`;
+    const here = await ask(mac, 'POST', '/v1/chats', {
+      agentKind: 'claude',
+      cwd: join(root, 'shelf'),
+    });
+    const signIn = { agent: 'claude' };
+    const another = { ...signIn, id: randomUUID() };
+    for (const [path, body, code] of [
+      [chat, { agent: 'grok' }, 'CHAT_SIGN_IN_UNKNOWN'],
+      [`/v1/chats/${here.body.id}/sign-ins`, signIn, 'CHAT_SIGN_IN_UNKNOWN'],
+      [`/v1/chats/${randomUUID()}/sign-ins`, signIn, 'CHAT_SIGN_IN_UNKNOWN'],
+      [`${chat}/cancel`, another, 'SIGN_IN_NOT_OF_CHAT'],
+      [`${chat}/code`, { ...another, code: 'c0de' }, 'SIGN_IN_NOT_OF_CHAT'],
+    ] as const) {
+      await isRefused(path, body, code);
+    }
+
+    expect((await ask(mac, 'POST', chat, signIn, phone)).status).toBe(204);
+    await vi.waitFor(async () =>
+      expect(
+        (await setup()).rows.find(({ id }) => id === 'claude')!.signIn!.inChat,
+      ).toBeNull(),
+    );
+  });
+
   it('has the pull requests of a chat followed on the server, where its agent is woken, and a merge on this Mac told there', async () => {
     const url = 'https://github.com/acme/shelf/pull/7';
     const runId = await start(`OPEN ${url}`);

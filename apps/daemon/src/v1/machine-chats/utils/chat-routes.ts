@@ -78,6 +78,7 @@ const MARKS: Marks = {
     ],
   ],
   MachinesController: [['here', 'placeOf bring undoBring']],
+  ChatSignInsController: [['here', 'begin giveCode cancel']],
   MachineExchangeController: [
     ['here', 'own start copy ask finished file workedFile'],
   ],

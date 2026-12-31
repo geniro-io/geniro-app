@@ -49,6 +49,15 @@ export const SignInPageSchema = z
   .meta({ id: 'SignInPage' });
 export type SignInPage = z.infer<typeof SignInPageSchema>;
 
+export const ChatSignInSchema = z
+  .object({
+    id: z.uuid(),
+    runId: z.string(),
+  })
+  .describe('A sign-in begun in a chat, which ends it or gives it its code')
+  .meta({ id: 'ChatSignIn' });
+export type ChatSignIn = z.infer<typeof ChatSignInSchema>;
+
 export const SetupSignInSchema = z
   .object({
     agent: AgentKindSchema.nullable().describe('Null for the host of the code'),
@@ -68,6 +77,9 @@ export const SetupSignInSchema = z
       .describe(
         'When the wait for the browser is given up, or the sign-in ends',
       ),
+    inChat: ChatSignInSchema.nullable().describe(
+      'The one under way, when it was begun in a chat',
+    ),
     page: SignInPageSchema.nullable(),
     brings: z
       .string()
@@ -144,6 +156,17 @@ export const SetupCodeSchema = z.object({
   code: z.string().trim().min(1).max(4_000),
 });
 export type SetupCode = z.infer<typeof SetupCodeSchema>;
+
+export const BeginChatSignInSchema = z.object({ agent: AgentKindSchema });
+export type BeginChatSignIn = z.infer<typeof BeginChatSignInSchema>;
+export const CancelChatSignInSchema = BeginChatSignInSchema.extend({
+  id: ChatSignInSchema.shape.id,
+});
+export type CancelChatSignIn = z.infer<typeof CancelChatSignInSchema>;
+export const ChatSignInCodeSchema = CancelChatSignInSchema.extend({
+  code: SetupCodeSchema.shape.code,
+});
+export type ChatSignInCode = z.infer<typeof ChatSignInCodeSchema>;
 export type SetupPress = z.infer<typeof SetupPressSchema>;
 
 /** What a machine says of the sign-ins there. TWIN of itself: both ends run this code. */

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   Inject,
   Injectable,
@@ -41,6 +43,7 @@ import {
 } from '../../machines/utils/stand-vendors';
 import type { AgentKind } from '../../runs/runs.types';
 import {
+  type ChatSignIn,
   type LoginsThere,
   LoginsThereSchema,
   type MachineSetups,
@@ -96,9 +99,6 @@ const RENEW: SetupAction = { kind: 'grant', label: 'Renew' };
 
 type RowLook = Partial<SetupRow> & Pick<SetupRow, 'state'>;
 type SignInLook = Partial<SetupSignIn> & Pick<SetupSignIn, 'standing'>;
-
-/** Whose browser signs in: this Mac's, or that of a device paired with it, which no page of this Mac's loopback reaches. */
-export type SignInFrom = 'mac' | 'device';
 
 /** The user pressed Cancel. */
 class GivenUpError extends Error {}
@@ -201,17 +201,10 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     };
   }
 
-  press(
-    machineId: string,
-    { row, kind }: SetupPress,
-    from: SignInFrom = 'mac',
-  ): void {
+  press(machineId: string, { row, kind }: SetupPress): void {
     const link = this.links.open(machineId);
     if (link === null && kind !== 'cancel' && kind !== 'leave') {
-      throw new ConflictException(
-        'MACHINE_SILENT',
-        'This server does not answer now. Try again when it does.',
-      );
+      throw machineSilent();
     }
     if (this.sync.linesOf(machineId).some(({ id }) => id === row)) {
       void this.sync.again(machineId);
@@ -220,13 +213,10 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     const setup = this.setups.get(machineId);
     const shown = setup?.rows.get(row);
     if (setup === undefined || shown === undefined) {
-      throw new NotFoundException(
-        'SETUP_ROW_UNKNOWN',
-        'This machine has no such step now.',
-      );
+      throw rowUnknown();
     }
     if (kind === 'cancel') {
-      setup.waits.get(row)?.abort(new GivenUpError('You stopped the sign-in.'));
+      giveUp(setup, row);
       return;
     }
     if (kind === 'leave') {
@@ -257,7 +247,75 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     void (kind === 'grant'
       ? this.signInHere(link, setup, known)
-      : this.signInThere(link, setup, known, from));
+      : this.signInThere(link, setup, known));
+  }
+
+  /**
+   * Signs an agent in on that machine alone, for a chat there. The browser is
+   * that of whoever pressed in the chat, on any device of the user's, so no
+   * page of this Mac's loopback is in it.
+   */
+  signInForChat(machineId: string, agent: AgentKind, runId: string): void {
+    const link = this.links.open(machineId);
+    if (link === null) {
+      throw machineSilent();
+    }
+    const setup = this.setups.get(machineId);
+    const known = this.loginOf(agent);
+    if (setup === undefined || !setup.rows.has(idOf(known))) {
+      throw rowUnknown();
+    }
+    if (setup.waits.has(idOf(known))) {
+      throw new ConflictException(
+        'SIGN_IN_UNDER_WAY',
+        'A sign-in of this agent is under way there already.',
+      );
+    }
+    setup.stuck.delete(idOf(known));
+    void this.signInThere(link, setup, known, { id: randomUUID(), runId });
+  }
+
+  cancelForChat(machineId: string, agent: AgentKind, begun: ChatSignIn): void {
+    giveUp(this.begunInChat(machineId, agent, begun), this.rowIdOf(agent));
+  }
+
+  async giveCodeForChat(
+    machineId: string,
+    agent: AgentKind,
+    begun: ChatSignIn,
+    code: string,
+  ): Promise<void> {
+    this.begunInChat(machineId, agent, begun);
+    await this.giveCode(machineId, { row: this.rowIdOf(agent), code });
+  }
+
+  /** A chat ends, or gives a code to, the very sign-in it began and no other. */
+  private begunInChat(
+    machineId: string,
+    agent: AgentKind,
+    { id, runId }: ChatSignIn,
+  ): Setup {
+    const setup = this.setups.get(machineId);
+    const begun = setup?.rows.get(this.rowIdOf(agent))?.signIn?.inChat;
+    if (setup === undefined || begun?.id !== id || begun.runId !== runId) {
+      throw new ConflictException(
+        'SIGN_IN_NOT_OF_CHAT',
+        'This sign-in is over, or was not begun in this chat.',
+      );
+    }
+    return setup;
+  }
+
+  private loginOf(agent: AgentKind): KnownLogin {
+    const known = this.logins.all().find((login) => login.agent === agent);
+    if (known === undefined) {
+      throw rowUnknown();
+    }
+    return known;
+  }
+
+  private rowIdOf(agent: AgentKind): string {
+    return idOf(this.loginOf(agent));
   }
 
   /** The user goes without this sign-in: it asks nothing more of them. */
@@ -844,12 +902,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** A sign-in the CLI over there makes for itself, through the browser of who pressed. */
+  /** A sign-in the CLI over there makes for itself, through the browser of who pressed: this Mac's, or a chat's. */
   private async signInThere(
     link: OpenLink,
     setup: Setup,
     known: KnownLogin,
-    from: SignInFrom,
+    inChat: ChatSignIn | null = null,
   ): Promise<void> {
     const { agent } = known;
     const id = idOf(known);
@@ -860,7 +918,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     const begun = this.rowOf(
       known,
       { state: 'working', note: 'Opening the sign-in page' },
-      { standing: 'opening' },
+      { standing: 'opening', inChat },
     );
     const askCode = (
       giveCode: ((code: string) => Promise<void>) | null,
@@ -881,7 +939,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       }
     };
     try {
-      const done = await (from === 'mac'
+      const done = await (inChat === null
         ? this.waiting(setup, begun, (ask) =>
             this.throughBrowser(link, agent, ask, askCode),
           )
@@ -889,7 +947,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
             setup,
             begun,
             (ask) => this.throughDevice(link, agent, ask, askCode),
-            // The page is opened on the device, by its own press.
+            // The page is opened from the chat, by a press there.
             () => Promise.resolve(),
           ));
       if (done) {
@@ -1236,6 +1294,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         everyServer: login?.everyServer ?? false,
         from: null,
         until: null,
+        inChat: null,
         page:
           agent === null
             ? null
@@ -1302,6 +1361,24 @@ function rowOfLine({
     stays: stayed,
     actions: state === 'failed' ? [RETRY] : [],
   };
+}
+
+function machineSilent(): ConflictException {
+  return new ConflictException(
+    'MACHINE_SILENT',
+    'This server does not answer now. Try again when it does.',
+  );
+}
+
+function rowUnknown(): NotFoundException {
+  return new NotFoundException(
+    'SETUP_ROW_UNKNOWN',
+    'This machine has no such step now.',
+  );
+}
+
+function giveUp({ waits }: Setup, row: string): void {
+  waits.get(row)?.abort(new GivenUpError('You stopped the sign-in.'));
 }
 
 function idOf(known: KnownLogin): string {

@@ -371,6 +371,9 @@ const machineSetupApi = vi.hoisted(() => ({
     Promise.resolve({ machines: [], vendors: [] }),
   ),
   pressMachineSetup: vi.fn(() => Promise.resolve()),
+  beginChatSignIn: vi.fn(() => Promise.resolve()),
+  cancelChatSignIn: vi.fn(() => Promise.resolve()),
+  giveChatSignInCode: vi.fn(() => Promise.resolve()),
   giveMachineSetupCode: vi.fn(() => Promise.resolve()),
 }));
 const commandCenterApi = vi.hoisted(() => ({
@@ -41291,7 +41294,9 @@ describe('Chats — a chat on a server of the user’s own', () => {
         { kind: 'grant', label: 'Sign in' },
         { kind: 'sign-in', label: 'Sign in on this server' },
       ],
+      signIn: { inChat: null as object | null },
     };
+    const begun = { id: 'attempt-1', runId: there.id };
     let row = asks;
     machineSetupApi.readMachineSetups.mockImplementation(
       () =>
@@ -41331,19 +41336,30 @@ describe('Chats — a chat on a server of the user’s own', () => {
       'Signing in here is for Dev server only.',
     );
     await clickEl(step().querySelector('button')!);
-    expect(machineSetupApi.pressMachineSetup).toHaveBeenCalledExactlyOnceWith({
-      machineId: 'dev',
-      setupPressDto: { row: 'claude', kind: 'sign-in' },
+    expect(machineSetupApi.beginChatSignIn).toHaveBeenCalledExactlyOnceWith({
+      runId: there.id,
+      beginChatSignInDto: { agent: 'claude' },
     });
 
-    await stands({
-      state: 'working',
-      note: 'Waiting for your browser',
-      page: 'http://127.0.0.1:1455/start/0',
-      actions: [{ kind: 'cancel', label: 'Cancel' }],
-    });
-    expect(buttons()).toEqual(['Cancel']);
-    expect(step().textContent).toContain('Finish it there');
+    for (const [inChat, said] of [
+      [null, 'It is open in the browser of the Mac. Finish it there.'],
+      [
+        { ...begun, runId: 'another' },
+        'It was begun in another chat. Finish it there.',
+      ],
+    ] as const) {
+      await stands({
+        state: 'working',
+        note: 'Waiting for your browser',
+        page: 'https://claude.ai/oauth/authorize?code=true',
+        asksCode: true,
+        actions: [{ kind: 'cancel', label: 'Cancel' }],
+        signIn: { inChat },
+      });
+      expect(buttons()).toEqual([]);
+      expect(step().querySelector('form')).toBeNull();
+      expect(step().textContent).toContain(said);
+    }
 
     await stands({
       state: 'working',
@@ -41351,6 +41367,7 @@ describe('Chats — a chat on a server of the user’s own', () => {
       page: 'https://claude.ai/oauth/authorize?code=true',
       asksCode: true,
       actions: [{ kind: 'cancel', label: 'Cancel' }],
+      signIn: { inChat: begun },
     });
     await clickEl(step().querySelector('button[title^="Open the sign-in"]')!);
     expect(open).toHaveBeenCalledWith(
@@ -41366,10 +41383,33 @@ describe('Chats — a chat on a server of the user’s own', () => {
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => step().querySelector('form')!.requestSubmit());
-    expect(machineSetupApi.giveMachineSetupCode).toHaveBeenCalledWith({
-      machineId: 'dev',
-      setupCodeDto: { row: 'claude', code: 'ABC-123' },
+    expect(machineSetupApi.giveChatSignInCode).toHaveBeenCalledWith({
+      runId: there.id,
+      chatSignInCodeDto: {
+        agent: 'claude',
+        id: 'attempt-1',
+        code: 'ABC-123',
+      },
     });
+    await clickEl(
+      step().querySelector('button[aria-label="Cancel: Claude Code"]')!,
+    );
+    expect(machineSetupApi.cancelChatSignIn).toHaveBeenCalledWith({
+      runId: there.id,
+      cancelChatSignInDto: { agent: 'claude', id: 'attempt-1' },
+    });
+
+    await stands({
+      state: 'failed',
+      note: 'The CLI is not on this server.',
+      actions: [{ kind: 'retry', label: 'Try again' }],
+    });
+    expect(buttons()).toEqual([]);
+    expect(step().textContent).toContain(
+      'The CLI is not on this server. Set it up on the Mac, in Settings → Machines.',
+    );
+    expect(machineSetupApi.pressMachineSetup).not.toHaveBeenCalled();
+    expect(machineSetupApi.giveMachineSetupCode).not.toHaveBeenCalled();
 
     await stands({ state: 'done', note: null, actions: [] });
     expect(
@@ -41397,6 +41437,7 @@ describe('Chats — a chat on a server of the user’s own', () => {
                   page: 'https://claude.ai/oauth/authorize?code=true',
                   asksCode: true,
                   actions: [{ kind: 'cancel', label: 'Cancel' }],
+                  signIn: { inChat: { id: 'attempt-1', runId: there.id } },
                 },
               ],
             },

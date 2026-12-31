@@ -416,11 +416,11 @@ export function useThreadSignIns({
             configDir: activeRun?.configDir,
           },
           wfNodes.agents,
-        ).map(({ agent }) => agent as string);
+        ).map(({ agent }) => agent);
   /** Said before any turn, as for an account of this Mac: the server's sign-ins that wait for the user. */
   const waiting = setupRows.filter(
     ({ id, state, page, asksCode }) =>
-      chatAgents.includes(id) &&
+      chatAgents.some((agent) => agent === id) &&
       (state === 'needs-you' ||
         state === 'failed' ||
         page !== null ||
@@ -429,16 +429,41 @@ export function useThreadSignIns({
   const signInSteps = [
     ...new Set([...(signInStep ? [signInStep] : []), ...waiting]),
   ];
+  /** A paired device's sign-in is this chat's own; the Mac presses any step of the machine. */
+  const inThisChat = (row: string) => {
+    const agent = chatAgents.find((one) => one === row);
+    const begun = setupRows.find(({ id }) => id === row)?.signIn?.inChat;
+    return !isRemoteRuntime() || !activeRun || agent === undefined
+      ? null
+      : {
+          runId: activeRun.id,
+          agent,
+          begunId: begun?.runId === activeRun.id ? begun.id : null,
+        };
+  };
   const pressSetup = useLatestCallback(
     async (row: string, kind: SetupAction['kind']): Promise<void> => {
       if (machineId === null) {
         return;
       }
+      const ours = inThisChat(row);
       try {
-        await apis.machineSetup.pressMachineSetup({
-          machineId,
-          setupPressDto: { row, kind },
-        });
+        if (ours === null) {
+          await apis.machineSetup.pressMachineSetup({
+            machineId,
+            setupPressDto: { row, kind },
+          });
+        } else if (ours.begunId === null) {
+          await apis.machineSetup.beginChatSignIn({
+            runId: ours.runId,
+            beginChatSignInDto: { agent: ours.agent },
+          });
+        } else if (kind === 'cancel') {
+          await apis.machineSetup.cancelChatSignIn({
+            runId: ours.runId,
+            cancelChatSignInDto: { agent: ours.agent, id: ours.begunId },
+          });
+        }
       } catch (error) {
         setError(describeDaemonError(error));
       }
@@ -450,11 +475,19 @@ export function useThreadSignIns({
       if (machineId === null) {
         return;
       }
+      const ours = inThisChat(row);
       try {
-        await apis.machineSetup.giveMachineSetupCode({
-          machineId,
-          setupCodeDto: { row, code },
-        });
+        if (ours === null) {
+          await apis.machineSetup.giveMachineSetupCode({
+            machineId,
+            setupCodeDto: { row, code },
+          });
+        } else if (ours.begunId !== null) {
+          await apis.machineSetup.giveChatSignInCode({
+            runId: ours.runId,
+            chatSignInCodeDto: { agent: ours.agent, id: ours.begunId, code },
+          });
+        }
       } catch (error) {
         setError(describeDaemonError(error));
       }
@@ -629,8 +662,8 @@ export function useThreadSignIns({
               <Step
                 key={step.id}
                 row={
-                  isRemoteRuntime() && machine !== null
-                    ? signInFromDevice(step, machine.name)
+                  isRemoteRuntime() && machine !== null && activeRun !== null
+                    ? signInFromDevice(step, machine.name, activeRun.id)
                     : step
                 }
                 onlyCode={isRemoteRuntime()}

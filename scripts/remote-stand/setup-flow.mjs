@@ -232,8 +232,7 @@ async function scenario(servers) {
   if (values.keep) {
     console.log(`the Mac stand: ${launchId}, its vendors: ${folder}`);
   }
-  /** One turn of an agent there, and what it answered. */
-  const turn = async (machine, agentKind, text) => {
+  const chatOn = async (machine, agentKind) => {
     const runId = randomUUID();
     const made = await app.ask('POST', '/v1/chats', {
       runId,
@@ -243,18 +242,22 @@ async function scenario(servers) {
       location: `machine:${machine}`,
     });
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    const said = await app.ask('POST', `/v1/chats/${made.body.id}/messages`, {
+    return made.body.id;
+  };
+  /** One turn of an agent there, and what it answered. */
+  const turn = async (machine, agentKind, text) => {
+    const runId = await chatOn(machine, agentKind);
+    const said = await app.ask('POST', `/v1/chats/${runId}/messages`, {
       text,
       clientMessageId: randomUUID(),
     });
     assert.equal(said.status, 201, JSON.stringify(said.body));
     const ended = await until('the turn to end', async () => {
-      const [row] = (await app.ask('GET', `/v1/chats?runId=${made.body.id}`))
-        .body;
+      const [row] = (await app.ask('GET', `/v1/chats?runId=${runId}`)).body;
       return ['completed', 'failed'].includes(row?.status) && row;
     });
     const items = JSON.stringify(
-      (await app.ask('GET', `/v1/chats/${made.body.id}/items`)).body.items,
+      (await app.ask('GET', `/v1/chats/${runId}/items`)).body.items,
     );
     assert.equal(ended.status, 'completed', items.slice(-1500));
     return items;
@@ -472,18 +475,25 @@ true`,
   await second.there('touch ~/cursor-agent-approved');
   await app.stands(two, { 'cursor-agent': 'done' });
 
-  step('a paired phone signs an agent in, with no page opened on this Mac');
+  step(
+    'a paired phone signs in the agent of a chat there, with no page opened on this Mac',
+  );
   const opened = mac.pages().length;
   const phone = { 'x-geniro-via': 'remote' };
-  const press = (kind) =>
-    app.ask(
-      'POST',
-      `/v1/machine-setup/${two}/press`,
-      { row: 'grok', kind },
-      phone,
+  const setup = `/v1/machine-setup/${two}/press`;
+  for (const [row, kind] of [
+    ['grok', 'sign-in'],
+    ['agents', 'retry'],
+  ]) {
+    assert.equal(
+      (await app.ask('POST', setup, { row, kind }, phone)).status,
+      403,
     );
-  assert.equal((await press('grant')).status, 403);
-  assert.equal((await press('sign-in')).status, 204);
+  }
+  const signIns = `/v1/chats/${await chatOn(two, 'grok')}/sign-ins`;
+  const begin = (agent) => app.ask('POST', signIns, { agent }, phone);
+  assert.equal((await begin('claude')).status, 404);
+  assert.equal((await begin('grok')).status, 204);
   await until('the page for the phone', async () =>
     /\/grok\?/.test((await app.rows(two)).grok.page ?? ''),
   );

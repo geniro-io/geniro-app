@@ -4738,6 +4738,21 @@ export interface BackgroundStandIn {
 /**
  * 
  * @export
+ * @interface BeginChatSignInDto
+ */
+export interface BeginChatSignInDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof BeginChatSignInDto
+     */
+    agent: AgentKind;
+}
+
+
+/**
+ * 
+ * @export
  * @interface BlockedTask
  */
 export interface BlockedTask {
@@ -5247,6 +5262,27 @@ export const CallWaitKindEnum = {
     UsageLimit: 'usage-limit'
 } as const;
 export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface CancelChatSignInDto
+ */
+export interface CancelChatSignInDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof CancelChatSignInDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof CancelChatSignInDto
+     */
+    id: string;
+}
+
 
 /**
  * 
@@ -6261,6 +6297,52 @@ export const ChatSearchThreadTeamOriginEnum = {
     Agent: 'agent'
 } as const;
 export type ChatSearchThreadTeamOriginEnum = typeof ChatSearchThreadTeamOriginEnum[keyof typeof ChatSearchThreadTeamOriginEnum];
+
+/**
+ * A sign-in begun in a chat, which ends it or gives it its code
+ * @export
+ * @interface ChatSignIn
+ */
+export interface ChatSignIn {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSignIn
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSignIn
+     */
+    runId: string;
+}
+/**
+ * 
+ * @export
+ * @interface ChatSignInCodeDto
+ */
+export interface ChatSignInCodeDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ChatSignInCodeDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSignInCodeDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSignInCodeDto
+     */
+    code: string;
+}
+
 
 /**
  * 
@@ -32785,6 +32867,12 @@ export interface SetupSignIn {
      * @memberof SetupSignIn
      */
     until: string | null;
+    /**
+     * 
+     * @type {ChatSignIn}
+     * @memberof SetupSignIn
+     */
+    inChat: ChatSignIn | null;
     /**
      * 
      * @type {SignInPage}

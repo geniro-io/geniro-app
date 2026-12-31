@@ -15,6 +15,9 @@
 
 import * as runtime from '../runtime';
 import type {
+  BeginChatSignInDto,
+  CancelChatSignInDto,
+  ChatSignInCodeDto,
   GivenLoginDto,
   LoginsForgottenDto,
   LoginsThereDto,
@@ -27,12 +30,27 @@ import type {
   UnendedSignInsDto,
 } from '../models/index';
 
+export interface MachineSetupApiBeginChatSignInRequest {
+    runId: string;
+    beginChatSignInDto: BeginChatSignInDto;
+}
+
+export interface MachineSetupApiCancelChatSignInRequest {
+    runId: string;
+    cancelChatSignInDto: CancelChatSignInDto;
+}
+
 export interface MachineSetupApiDismissUnendedSignInRequest {
     id: string;
 }
 
 export interface MachineSetupApiEraseSharedPartsRequest {
     access?: string;
+}
+
+export interface MachineSetupApiGiveChatSignInCodeRequest {
+    runId: string;
+    chatSignInCodeDto: ChatSignInCodeDto;
 }
 
 export interface MachineSetupApiGiveMachineClockRequest {
@@ -74,6 +92,114 @@ export interface MachineSetupApiRenewMachineLoginRequest {
  * 
  */
 export class MachineSetupApi extends runtime.BaseAPI {
+
+    /**
+     * 
+     */
+    async beginChatSignInRaw(requestParameters: MachineSetupApiBeginChatSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling beginChatSignIn().'
+            );
+        }
+
+        if (requestParameters['beginChatSignInDto'] == null) {
+            throw new runtime.RequiredError(
+                'beginChatSignInDto',
+                'Required parameter "beginChatSignInDto" was null or undefined when calling beginChatSignIn().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/sign-ins`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['beginChatSignInDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async beginChatSignIn(requestParameters: MachineSetupApiBeginChatSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.beginChatSignInRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
+    async cancelChatSignInRaw(requestParameters: MachineSetupApiCancelChatSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling cancelChatSignIn().'
+            );
+        }
+
+        if (requestParameters['cancelChatSignInDto'] == null) {
+            throw new runtime.RequiredError(
+                'cancelChatSignInDto',
+                'Required parameter "cancelChatSignInDto" was null or undefined when calling cancelChatSignIn().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/sign-ins/cancel`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['cancelChatSignInDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async cancelChatSignIn(requestParameters: MachineSetupApiCancelChatSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.cancelChatSignInRaw(requestParameters, initOverrides);
+    }
 
     /**
      * 
@@ -195,6 +321,60 @@ export class MachineSetupApi extends runtime.BaseAPI {
     async forgetMachineLogins(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LoginsForgottenDto> {
         const response = await this.forgetMachineLoginsRaw(initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async giveChatSignInCodeRaw(requestParameters: MachineSetupApiGiveChatSignInCodeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling giveChatSignInCode().'
+            );
+        }
+
+        if (requestParameters['chatSignInCodeDto'] == null) {
+            throw new runtime.RequiredError(
+                'chatSignInCodeDto',
+                'Required parameter "chatSignInCodeDto" was null or undefined when calling giveChatSignInCode().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/sign-ins/code`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['chatSignInCodeDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async giveChatSignInCode(requestParameters: MachineSetupApiGiveChatSignInCodeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.giveChatSignInCodeRaw(requestParameters, initOverrides);
     }
 
     /**

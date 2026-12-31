@@ -53,7 +53,7 @@ Both end with a line:
 
 ## 3. It sets itself up
 
-Once the server is in the list, your Mac gets it ready. The window **Set up <name>** shows how far it is and lists the sign-ins. The setup goes on when you close it. **⋯ → Setup and sign-ins…** opens it again. On a paired phone **Sign-ins** shows the same without the buttons. In a chat on the server the phone has them: the sign-in its agent needs stands above the message box, opens the vendor's page on the phone, takes the code it shows, and is for that server only.
+Once the server is in the list, your Mac gets it ready. The window **Set up <name>** shows how far it is and lists the sign-ins. The setup goes on when you close it. **⋯ → Setup and sign-ins…** opens it again. On a paired phone **Sign-ins** shows the same without the buttons. In a chat on the server the phone has them: the sign-in its agent needs stands above the message box, opens the vendor's page on the phone, takes the code it shows, and is for that server only. A sign-in begun on the Mac or in another chat is finished or cancelled where it was begun, and everything else of the setup stays on the Mac.
 
 **What Geniro does by itself:**
 

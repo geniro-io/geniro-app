@@ -1,32 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { describe, expect, it } from 'vitest';
 
-import {
-  REMOTE_VIA_HEADER,
-  REMOTE_VIA_VALUE,
-} from '../../../auth/remote-marker';
-import type { MachineSetup } from '../services/machine-setup.service';
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { MachineSetupController } from './machine-setup.controller';
 
 describe('MachineSetupController', () => {
-  const press = vi.fn();
-  const controller = new MachineSetupController({
-    press,
-  } as unknown as MachineSetup);
-  const phone = { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE };
-
-  it('signs in for a paired device through that device, and has nothing opened on the Mac for it', () => {
-    const signIn = { row: 'claude', kind: 'sign-in' as const };
-    controller.press('one', signIn, phone);
-    expect(press).toHaveBeenLastCalledWith('one', signIn, 'device');
-    controller.press('one', signIn, {});
-    expect(press).toHaveBeenLastCalledWith('one', signIn, 'mac');
-
-    press.mockClear();
-    for (const kind of ['grant', 'leave'] as const) {
-      expect(() =>
-        controller.press('one', { row: 'claude', kind }, phone),
-      ).toThrow('from a paired device');
+  it('leaves every press and code of a setup to the Mac', () => {
+    const { press, giveCode } = MachineSetupController.prototype;
+    for (const route of [press, giveCode]) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, route)).toEqual([
+        DesktopOnlyGuard,
+      ]);
     }
-    expect(press).not.toHaveBeenCalled();
   });
 });

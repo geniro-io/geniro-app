@@ -12040,6 +12040,12 @@ export const RunWireSchema = z.object({
   machine: RunMachineSchema.nullable().describe(
     'The machine the chat runs on, whose own row this is; null for this Mac',
   ),
+  fromMac: z
+    .literal(true)
+    .optional()
+    .describe(
+      'A Mac of the user’s started it here, and approves what its cards change there',
+    ),
   workplace: TaskRunPlaceSchema.nullable().describe(
     "Whether this run works in a git worktree of its card's own, in its folder's current checkout or in a folder in no git repository, as recorded when it was put there; null for a run no card started",
   ),

@@ -338,6 +338,7 @@ export function runToWire(
     taskIdentifier: run.taskIdentifier,
     location: run.location,
     machine: null,
+    ...(run.home ? { fromMac: true as const } : {}),
     workplace: workplaceOf(run),
     scheduleId: run.scheduleId,
     ...startedWithField(run.startedBy),

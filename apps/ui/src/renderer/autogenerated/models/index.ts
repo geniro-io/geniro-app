@@ -3420,7 +3420,7 @@ export interface AskedOfChatDto {
  * 
  * @export
  */
-export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8;
+export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf10 | AskedOfChatDtoAskOneOf11 | AskedOfChatDtoAskOneOf12 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8 | AskedOfChatDtoAskOneOf9;
 /**
  * 
  * @export
@@ -3496,6 +3496,178 @@ export const AskedOfChatDtoAskOneOf1KindEnum = {
     ProgramSend: 'programSend'
 } as const;
 export type AskedOfChatDtoAskOneOf1KindEnum = typeof AskedOfChatDtoAskOneOf1KindEnum[keyof typeof AskedOfChatDtoAskOneOf1KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf10
+ */
+export interface AskedOfChatDtoAskOneOf10 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf10
+     */
+    kind: AskedOfChatDtoAskOneOf10KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf10Row}
+     * @memberof AskedOfChatDtoAskOneOf10
+     */
+    row: AskedOfChatDtoAskOneOf10Row;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf10KindEnum = {
+    LessonRow: 'lessonRow'
+} as const;
+export type AskedOfChatDtoAskOneOf10KindEnum = typeof AskedOfChatDtoAskOneOf10KindEnum[keyof typeof AskedOfChatDtoAskOneOf10KindEnum];
+
+/**
+ * What reflecting on the chat came to, as its row holds it
+ * @export
+ * @interface AskedOfChatDtoAskOneOf10Row
+ */
+export interface AskedOfChatDtoAskOneOf10Row {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf10Row
+     */
+    kind: AskedOfChatDtoAskOneOf10RowKindEnum;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf10Row
+     */
+    payload: { [key: string]: any; };
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf10RowKindEnum = {
+    Lessons: 'lessons',
+    LessonOutcome: 'lesson_outcome'
+} as const;
+export type AskedOfChatDtoAskOneOf10RowKindEnum = typeof AskedOfChatDtoAskOneOf10RowKindEnum[keyof typeof AskedOfChatDtoAskOneOf10RowKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf11
+ */
+export interface AskedOfChatDtoAskOneOf11 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    kind: AskedOfChatDtoAskOneOf11KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    request: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    allow: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    answer?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    optionId?: string;
+    /**
+     * 
+     * @type {Array<AskedOfChatDtoAskOneOf11ImagesInner>}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    images?: Array<AskedOfChatDtoAskOneOf11ImagesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    unsentAnswer?: string;
+    /**
+     * What the user said to the manager that passes this on
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    userWords?: string;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf11KindEnum = {
+    AnswerCard: 'answerCard'
+} as const;
+export type AskedOfChatDtoAskOneOf11KindEnum = typeof AskedOfChatDtoAskOneOf11KindEnum[keyof typeof AskedOfChatDtoAskOneOf11KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf11ImagesInner
+ */
+export interface AskedOfChatDtoAskOneOf11ImagesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11ImagesInner
+     */
+    mediaType: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11ImagesInner
+     */
+    data: string;
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf12
+ */
+export interface AskedOfChatDtoAskOneOf12 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf12
+     */
+    kind: AskedOfChatDtoAskOneOf12KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf12
+     */
+    text: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf12KindEnum = {
+    TaskInstructions: 'taskInstructions'
+} as const;
+export type AskedOfChatDtoAskOneOf12KindEnum = typeof AskedOfChatDtoAskOneOf12KindEnum[keyof typeof AskedOfChatDtoAskOneOf12KindEnum];
 
 /**
  * 
@@ -3734,46 +3906,10 @@ export interface AskedOfChatDtoAskOneOf7 {
     kind: AskedOfChatDtoAskOneOf7KindEnum;
     /**
      * 
-     * @type {string}
+     * @type {number}
      * @memberof AskedOfChatDtoAskOneOf7
      */
-    request: string;
-    /**
-     * 
-     * @type {boolean}
-     * @memberof AskedOfChatDtoAskOneOf7
-     */
-    allow: boolean;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf7
-     */
-    answer?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf7
-     */
-    optionId?: string;
-    /**
-     * 
-     * @type {Array<AskedOfChatDtoAskOneOf7ImagesInner>}
-     * @memberof AskedOfChatDtoAskOneOf7
-     */
-    images?: Array<AskedOfChatDtoAskOneOf7ImagesInner>;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf7
-     */
-    unsentAnswer?: string;
-    /**
-     * What the user said to the manager that passes this on
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf7
-     */
-    userWords?: string;
+    seq: number;
 }
 
 
@@ -3781,29 +3917,10 @@ export interface AskedOfChatDtoAskOneOf7 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf7KindEnum = {
-    AnswerCard: 'answerCard'
+    LowerFlag: 'lowerFlag'
 } as const;
 export type AskedOfChatDtoAskOneOf7KindEnum = typeof AskedOfChatDtoAskOneOf7KindEnum[keyof typeof AskedOfChatDtoAskOneOf7KindEnum];
 
-/**
- * 
- * @export
- * @interface AskedOfChatDtoAskOneOf7ImagesInner
- */
-export interface AskedOfChatDtoAskOneOf7ImagesInner {
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf7ImagesInner
-     */
-    mediaType: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf7ImagesInner
-     */
-    data: string;
-}
 /**
  * 
  * @export
@@ -3821,7 +3938,13 @@ export interface AskedOfChatDtoAskOneOf8 {
      * @type {string}
      * @memberof AskedOfChatDtoAskOneOf8
      */
-    text: string | null;
+    message: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf8
+     */
+    action: AskedOfChatDtoAskOneOf8ActionEnum;
 }
 
 
@@ -3829,10 +3952,85 @@ export interface AskedOfChatDtoAskOneOf8 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf8KindEnum = {
-    TaskInstructions: 'taskInstructions'
+    RaiseFlag: 'raiseFlag'
 } as const;
 export type AskedOfChatDtoAskOneOf8KindEnum = typeof AskedOfChatDtoAskOneOf8KindEnum[keyof typeof AskedOfChatDtoAskOneOf8KindEnum];
 
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf8ActionEnum = {
+    Approve: 'approve',
+    Check: 'check'
+} as const;
+export type AskedOfChatDtoAskOneOf8ActionEnum = typeof AskedOfChatDtoAskOneOf8ActionEnum[keyof typeof AskedOfChatDtoAskOneOf8ActionEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf9
+ */
+export interface AskedOfChatDtoAskOneOf9 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf9
+     */
+    kind: AskedOfChatDtoAskOneOf9KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf9Wake}
+     * @memberof AskedOfChatDtoAskOneOf9
+     */
+    wake: AskedOfChatDtoAskOneOf9Wake;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf9KindEnum = {
+    Wake: 'wake'
+} as const;
+export type AskedOfChatDtoAskOneOf9KindEnum = typeof AskedOfChatDtoAskOneOf9KindEnum[keyof typeof AskedOfChatDtoAskOneOf9KindEnum];
+
+/**
+ * A `HostWake`: what Geniro did for its agent there
+ * @export
+ * @interface AskedOfChatDtoAskOneOf9Wake
+ */
+export interface AskedOfChatDtoAskOneOf9Wake {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf9Wake
+     */
+    key: string;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf9Wake
+     */
+    owner: { [key: string]: any; };
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf9Wake
+     */
+    prompt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf9Wake
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf9Wake
+     */
+    row: { [key: string]: any; };
+}
 /**
  * 
  * @export
@@ -6850,6 +7048,12 @@ export interface CommandCenterCardRun {
      */
     machine: RunMachine | null;
     /**
+     * A Mac of the user’s started it here, and approves what its cards change there
+     * @type {boolean}
+     * @memberof CommandCenterCardRun
+     */
+    fromMac?: CommandCenterCardRunFromMacEnum;
+    /**
      * 
      * @type {TaskRunPlace}
      * @memberof CommandCenterCardRun
@@ -7091,6 +7295,14 @@ export const CommandCenterCardRunTeamOriginEnum = {
     Agent: 'agent'
 } as const;
 export type CommandCenterCardRunTeamOriginEnum = typeof CommandCenterCardRunTeamOriginEnum[keyof typeof CommandCenterCardRunTeamOriginEnum];
+
+/**
+ * @export
+ */
+export const CommandCenterCardRunFromMacEnum = {
+    True: true
+} as const;
+export type CommandCenterCardRunFromMacEnum = typeof CommandCenterCardRunFromMacEnum[keyof typeof CommandCenterCardRunFromMacEnum];
 
 /**
  * @export
@@ -27337,6 +27549,12 @@ export interface RunDto {
      */
     machine: RunMachine | null;
     /**
+     * A Mac of the user’s started it here, and approves what its cards change there
+     * @type {boolean}
+     * @memberof RunDto
+     */
+    fromMac?: RunDtoFromMacEnum;
+    /**
      * 
      * @type {TaskRunPlace}
      * @memberof RunDto
@@ -27578,6 +27796,14 @@ export const RunDtoTeamOriginEnum = {
     Agent: 'agent'
 } as const;
 export type RunDtoTeamOriginEnum = typeof RunDtoTeamOriginEnum[keyof typeof RunDtoTeamOriginEnum];
+
+/**
+ * @export
+ */
+export const RunDtoFromMacEnum = {
+    True: true
+} as const;
+export type RunDtoFromMacEnum = typeof RunDtoFromMacEnum[keyof typeof RunDtoFromMacEnum];
 
 /**
  * @export
@@ -40020,6 +40246,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     machine: RunMachine | null;
     /**
+     * A Mac of the user’s started it here, and approves what its cards change there
+     * @type {boolean}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    fromMac?: ThreadOverviewDtoAnalysisAnalysisFromMacEnum;
+    /**
      * 
      * @type {TaskRunPlace}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
@@ -40261,6 +40493,14 @@ export const ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum = {
     Agent: 'agent'
 } as const;
 export type ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum = typeof ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum[keyof typeof ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum];
+
+/**
+ * @export
+ */
+export const ThreadOverviewDtoAnalysisAnalysisFromMacEnum = {
+    True: true
+} as const;
+export type ThreadOverviewDtoAnalysisAnalysisFromMacEnum = typeof ThreadOverviewDtoAnalysisAnalysisFromMacEnum[keyof typeof ThreadOverviewDtoAnalysisAnalysisFromMacEnum];
 
 /**
  * @export

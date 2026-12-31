@@ -575,6 +575,18 @@ export function isProposedChange(toolName: string): boolean {
   return GENIRO_TOOLS[toolName] === 'patch';
 }
 
+const CHANGES_ITS_GENIRO: ReadonlySet<string> = new Set([
+  PROPOSE_TEAM,
+  PROPOSE_SCHEDULE,
+  SAVE_PROJECT_INSTRUCTIONS,
+  SAVE_PLUGIN,
+]);
+
+/** Whether a card changes what the Geniro of its chat keeps, which alone approves it. TWIN: the daemon's `HOME_CARD_TOOLS` in `chat.types.ts`. */
+export function changesItsGeniro(toolName: string): boolean {
+  return CHANGES_ITS_GENIRO.has(toolName) || isResourceChangeTool(toolName);
+}
+
 /** Whether an approval row is one of the resource tools: a card the user presses, drawn by `ResourceChangeBody`. */
 export function isResourceChangeTool(toolName: string): boolean {
   return GENIRO_TOOLS[toolName] === 'resource';

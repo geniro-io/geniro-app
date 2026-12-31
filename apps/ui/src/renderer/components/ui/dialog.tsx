@@ -17,6 +17,7 @@ import { MiddleCutText } from '../middle-cut-text';
 import {
   registerBackQuestion,
   registerOverlayCloser,
+  type TypedWords,
   typedWordsIn,
   wordsHolderOf,
 } from '../overlay-closers';
@@ -206,8 +207,8 @@ export function swallowFollowingTap(near: DOMRect): () => void {
  * backdrop pop that entry rather than close beside it, so every way out runs
  * `onClose` exactly once; a `draft` whose `onClose` may ask keeps the entry.
  * Where a platform Back would lose typed words it asks first, unless `draft` or
- * `asksOnClose` leaves that to `onClose`. A viewer's ✕ is 44px and sits inside
- * the safe area.
+ * `asksOnClose` leaves that to `onClose`; with `holdsText` the ✕, Escape and
+ * the backdrop ask too. A viewer's ✕ is 44px and sits inside the safe area.
  *
  * In the desktop window it also keeps clear of the macOS window buttons
  * (`window-controls.ts`): a card stays below the title bar's band, and a
@@ -232,6 +233,7 @@ export function Dialog({
   phoneSheet = false,
   draft,
   asksOnClose = false,
+  holdsText,
   label,
 }: {
   open: boolean;
@@ -312,6 +314,13 @@ export function Dialog({
   };
   /** `onClose` itself asks before it drops typed words, so a platform Back adds no question. */
   asksOnClose?: boolean;
+  /**
+   * Whether the window holds typed text that closing would lose. Given, the ✕,
+   * Escape and a press outside ask before they drop it, and a Back and the tab
+   * bar go by it rather than by what was ever typed there. The window's own
+   * Cancel does not ask.
+   */
+  holdsText?: () => boolean;
 }): React.JSX.Element | null {
   const cardRef = React.useRef<HTMLDivElement | null>(null);
   const titleId = React.useId();
@@ -332,11 +341,17 @@ export function Dialog({
   const draftRef = React.useRef(draft);
   draftRef.current = draft;
   const typedRef = React.useRef(new Set<Element>());
-  const [backAsked, setBackAsked] = React.useState<Loss | null>(null);
+  const [leaveAsked, setLeaveAsked] = React.useState<Loss | null>(null);
+  const typedNow = useLatestCallback((): TypedWords => {
+    if (holdsText === undefined) {
+      return typedWordsIn(typedRef.current);
+    }
+    return holdsText() ? 'lost' : null;
+  }, []);
   // A Back while a question of the window's is up is Keep editing.
   const keepsOnBack = useLatestCallback((): boolean | (() => void) => {
-    if (backAsked !== null) {
-      setBackAsked(null);
+    if (leaveAsked !== null) {
+      setLeaveAsked(null);
       return true;
     }
     if (asksOnClose || closeHeld) {
@@ -350,8 +365,8 @@ export function Dialog({
       }
       return held.mayAsk() && (() => onCloseRef.current());
     }
-    const loss = lossOf(typedWordsIn(typedRef.current));
-    setBackAsked(loss);
+    const loss = lossOf(typedNow());
+    setLeaveAsked(loss);
     return loss !== null;
   }, []);
   const close = usePhoneBackEntry(
@@ -369,6 +384,8 @@ export function Dialog({
   const dismiss = useLatestCallback((): void => {
     if (draftRef.current?.mayAsk() === true) {
       onCloseRef.current();
+    } else if (holdsText?.() === true) {
+      setLeaveAsked('lost');
     } else {
       close();
     }
@@ -376,15 +393,15 @@ export function Dialog({
   React.useEffect(() => {
     if (!open) {
       setLeaving(false);
-      setBackAsked(null);
+      setLeaveAsked(null);
     }
   }, [open]);
   React.useEffect(() => {
-    if (backAsked === null) {
+    if (leaveAsked === null) {
       return;
     }
-    return registerBackQuestion(() => setBackAsked(null));
-  }, [backAsked]);
+    return registerBackQuestion(() => setLeaveAsked(null));
+  }, [leaveAsked]);
   const tabBarShown = useBottomTabBarShown();
   const heldTabBar = useHeldTabBar();
   const limitedByTabBar = dismissible && tabBarShown && !coversTabBar;
@@ -427,12 +444,12 @@ export function Dialog({
       () => {
         const held = draftRef.current;
         if (held === undefined) {
-          return typedWordsIn(typedRef.current);
+          return typedNow();
         }
         return held.unsaved() ? 'lost' : null;
       },
     );
-  }, [open, dismissible]);
+  }, [open, dismissible, typedNow]);
 
   React.useEffect(() => {
     if (!open) {
@@ -750,14 +767,14 @@ export function Dialog({
   return (
     <>
       {dialog}
-      {backAsked === null ? null : (
-        // A Back raised it with no press behind it, so it takes no entry of its own.
+      {leaveAsked === null ? null : (
+        // A Back raises it with no press behind it, so it takes no entry of its own.
         <DialogTakesBackContext.Provider value={false}>
           <LeaveQuestion
-            loss={backAsked}
-            onKeep={() => setBackAsked(null)}
+            loss={leaveAsked}
+            onKeep={() => setLeaveAsked(null)}
             onLeave={() => {
-              setBackAsked(null);
+              setLeaveAsked(null);
               close();
             }}
           />

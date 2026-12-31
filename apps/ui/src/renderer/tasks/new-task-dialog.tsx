@@ -500,6 +500,9 @@ export function NewTaskDialog({
       open={open}
       onClose={onClose}
       closeHeld={creating}
+      holdsText={() =>
+        title.get().trim() !== '' || description.get().trim() !== ''
+      }
       fullScreen={phone}
       title={
         phone ? (

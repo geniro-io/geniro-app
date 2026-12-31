@@ -46,9 +46,8 @@ export function NewAgentDialog({
   onClose: () => void;
   onCreated: (agent: SavedAgentWire) => void;
 }): React.JSX.Element {
-  const [name, setName] = useState(
-    basedOn === null ? '' : `${shortName(basedOn)} 2`,
-  );
+  const offeredName = basedOn === null ? '' : `${shortName(basedOn)} 2`;
+  const [name, setName] = useState(offeredName);
   const [job, setJob] = useState('');
   const [projectId, setProjectId] = useState(
     basedOn?.projectId ?? startsIn ?? EVERY_PROJECT,
@@ -109,6 +108,9 @@ export function NewAgentDialog({
       open
       onClose={onClose}
       closeHeld={busy}
+      holdsText={() =>
+        (name.trim() !== '' && name.trim() !== offeredName) || job.trim() !== ''
+      }
       title={
         basedOn === null
           ? 'New agent'

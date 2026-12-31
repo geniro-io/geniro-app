@@ -1335,11 +1335,7 @@ function controlOf(bot: SlackCompanyBot): SlackCompanyControl {
 
 /** The steps of a join that were passed and are still to be done. */
 function undoneOf(bot: SlackCompanyBot | null): number[] {
-  return bot === null
-    ? []
-    : bot.keySince === null
-      ? []
-      : [3];
+  return bot === null ? [] : bot.keySince === null ? [] : [3];
 }
 
 function labelOf({ botName, name }: SlackCompanyBot): string {

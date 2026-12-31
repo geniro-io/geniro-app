@@ -4065,6 +4065,19 @@ export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKind
 /**
  * 
  * @export
+ * @interface CancelSlackCompanyTaskDto
+ */
+export interface CancelSlackCompanyTaskDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CancelSlackCompanyTaskDto
+     */
+    botId: string | null;
+}
+/**
+ * 
+ * @export
  * @interface CancelledDto
  */
 export interface CancelledDto {
@@ -12148,6 +12161,25 @@ export interface JoinRunAgentDto {
      * @memberof JoinRunAgentDto
      */
     agentId: string;
+}
+/**
+ * 
+ * @export
+ * @interface JoinSlackCompanyDto
+ */
+export interface JoinSlackCompanyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof JoinSlackCompanyDto
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof JoinSlackCompanyDto
+     */
+    name: string;
 }
 /**
  * 
@@ -30539,6 +30571,279 @@ export interface SlackCodeDto {
 /**
  * 
  * @export
+ * @interface SlackCompany
+ */
+export interface SlackCompany {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    createAppUrl: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    clientId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    suggestedName: string;
+    /**
+     * 
+     * @type {SlackCompanyBot}
+     * @memberof SlackCompany
+     */
+    bot: SlackCompanyBot | null;
+    /**
+     * Bots that stand in Slack and that Geniro uses no more
+     * @type {Array<SlackLeftBot>}
+     * @memberof SlackCompany
+     */
+    left: Array<SlackLeftBot>;
+    /**
+     * Permissions given for a bot that Slack did not take back, beside those `bot.control` tells of
+     * @type {Array<SlackOwedPermissions>}
+     * @memberof SlackCompany
+     */
+    owed: Array<SlackOwedPermissions>;
+    /**
+     * 
+     * @type {SlackCompanyTask}
+     * @memberof SlackCompany
+     */
+    task: SlackCompanyTask | null;
+    /**
+     * 
+     * @type {SlackCompanyTask}
+     * @memberof SlackCompany
+     */
+    waiting: SlackCompanyTask | null;
+}
+/**
+ * 
+ * @export
+ * @interface SlackCompanyAppDto
+ */
+export interface SlackCompanyAppDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyAppDto
+     */
+    clientId: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackCompanyBot
+ */
+export interface SlackCompanyBot {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    name: string;
+    /**
+     * Whether the company app gave the bot up: `given`, `held` while Geniro tries again by itself, `stuck` once only a new sign-in helps, `returning` when it gave it up and Slack has not taken the permissions back
+     * @type {SlackCompanyControl}
+     * @memberof SlackCompanyBot
+     */
+    control: SlackCompanyControl;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyControl = {
+    Given: 'given',
+    Held: 'held',
+    Stuck: 'stuck',
+    Returning: 'returning'
+} as const;
+export type SlackCompanyControl = typeof SlackCompanyControl[keyof typeof SlackCompanyControl];
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyPhase = {
+    Allow: 'allow',
+    Working: 'working',
+    Approval: 'approval',
+    Control: 'control',
+    Failed: 'failed'
+} as const;
+export type SlackCompanyPhase = typeof SlackCompanyPhase[keyof typeof SlackCompanyPhase];
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyPurpose = {
+    Join: 'join',
+    Delete: 'delete',
+    Release: 'release'
+} as const;
+export type SlackCompanyPurpose = typeof SlackCompanyPurpose[keyof typeof SlackCompanyPurpose];
+
+/**
+ * 
+ * @export
+ * @interface SlackCompanyTask
+ */
+export interface SlackCompanyTask {
+    /**
+     * 
+     * @type {SlackCompanyPurpose}
+     * @memberof SlackCompanyTask
+     */
+    purpose: SlackCompanyPurpose;
+    /**
+     * `allow` waits for the press in the browser, `approval` for an admin of the workspace, `control` for Slack to confirm that the company app let go of the bot, which is not connected before that
+     * @type {SlackCompanyPhase}
+     * @memberof SlackCompanyTask
+     */
+    phase: SlackCompanyPhase;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    botId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    authorizeUrl: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof SlackCompanyTask
+     */
+    step: number | null;
+    /**
+     * Steps that were passed and that Geniro still tries again
+     * @type {Array<number>}
+     * @memberof SlackCompanyTask
+     */
+    undone: Array<number>;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    problem: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    installUrl: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SlackLeftBot
+ */
+export interface SlackLeftBot {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    name: string;
+    /**
+     * 
+     * @type {SlackCompanyControl}
+     * @memberof SlackLeftBot
+     */
+    control: SlackCompanyControl;
+    /**
+     * Slack ended its tokens, so it may be gone already
+     * @type {boolean}
+     * @memberof SlackLeftBot
+     */
+    accessEnded: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SlackOwedPermissions
+ */
+export interface SlackOwedPermissions {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackOwedPermissions
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackOwedPermissions
+     */
+    name: string;
+    /**
+     * Geniro tries no more, and Slack never said that they ended
+     * @type {boolean}
+     * @memberof SlackOwedPermissions
+     */
+    unconfirmed: boolean;
+}
+/**
+ * 
+ * @export
  * @interface SlackSetup
  */
 export interface SlackSetup {
@@ -30623,6 +30928,12 @@ export interface SlackStatusDto {
      */
     problem: string | null;
     /**
+     * It failed because Slack itself ended the tokens
+     * @type {boolean}
+     * @memberof SlackStatusDto
+     */
+    accessEnded: boolean;
+    /**
      * 
      * @type {boolean}
      * @memberof SlackStatusDto
@@ -30670,6 +30981,12 @@ export interface SlackStatusDto {
      * @memberof SlackStatusDto
      */
     setup: SlackSetup | null;
+    /**
+     * 
+     * @type {SlackCompany}
+     * @memberof SlackStatusDto
+     */
+    company: SlackCompany;
 }
 
 

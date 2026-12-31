@@ -22,6 +22,11 @@ export const INTEGRATIONS_SETTINGS = defineSettings('integrations', {
     words: 'owner who may start agents code',
     desktopOnly: true,
   },
+  slackColleagues: {
+    label: 'Slack for your colleagues',
+    words: 'company app line join admin workspace everyone team bot client id',
+    desktopOnly: true,
+  },
   slackTeams: {
     label: 'Teams started from Slack',
     words: 'trigger channel direct message mention start a team',

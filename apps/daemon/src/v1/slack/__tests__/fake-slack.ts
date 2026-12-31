@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import WebSocket, { WebSocketServer } from 'ws';
 
 import { SLACK_BOT_SCOPES } from '../utils/slack-app';
+import { FakeSlackCompany } from './fake-slack-company';
 
 export const APP_TOKEN = 'xapp-1-A1-0000000000-fakefakefake';
 export const BOT_TOKEN = 'xoxb-0000000000-fakefakefake';
@@ -31,6 +32,12 @@ const APPS: readonly App[] = [
     botToken: OTHER_BOT_TOKEN,
     name: 'geniro2',
     botUser: 'UBOT2',
+  },
+  {
+    appToken: 'xapp-1-A3-0000000000-thirdthird',
+    botToken: 'xoxb-0000000003-thirdthird',
+    name: 'geniro3',
+    botUser: 'UBOT3',
   },
 ];
 
@@ -91,9 +98,17 @@ export class FakeSlack {
   teamId = TEAM;
   channels = [{ id: 'C1', name: 'dev', is_private: false }];
   connections = 0;
+  /** The company app of this workspace, and the bots it made. */
+  readonly company = new FakeSlackCompany(APPS, (method) =>
+    this.refusals.get(method),
+  );
   private clock = 0;
   private readonly appOf = new WeakMap<WebSocket, App>();
   private readonly http = createServer((request, response) => {
+    if (request.url!.startsWith('/oauth/')) {
+      this.company.page(request, response);
+      return;
+    }
     void this.answer(request).then(({ status, headers, body }) => {
       const method = methodOf(request);
       const mishap = this.mishaps.get(method);
@@ -370,6 +385,10 @@ export class FakeSlack {
     const method = methodOf(request);
     this.asked.set(method, (this.asked.get(method) ?? 0) + 1);
     const token = request.headers.authorization?.replace('Bearer ', '');
+    const company = this.company.answer(method, token, fields);
+    if (company !== null) {
+      return { status: 200, body: company };
+    }
     const app = APPS.find(({ appToken, botToken }) =>
       method === 'apps.connections.open'
         ? appToken === token
@@ -379,9 +398,11 @@ export class FakeSlack {
       this.refusals.get(method) ??
       (app === undefined
         ? 'invalid_auth'
-        : this.tokensEnded()
-          ? 'token_revoked'
-          : undefined);
+        : this.company.isGone(APPS.indexOf(app))
+          ? 'account_inactive'
+          : this.tokensEnded()
+            ? 'token_revoked'
+            : undefined);
     if (refusal !== undefined || app === undefined) {
       return { status: 200, body: { ok: false, error: refusal } };
     }
@@ -394,7 +415,7 @@ export class FakeSlack {
             ok: true,
             team: 'Acme',
             team_id: this.teamId,
-            user: app.name,
+            user: this.company.handleOf(APPS.indexOf(app)) ?? app.name,
             user_id: app.botUser,
           },
         };

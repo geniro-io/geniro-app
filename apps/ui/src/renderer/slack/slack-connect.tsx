@@ -12,14 +12,30 @@ import { tabId, tabPanelId, TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
 import { INTEGRATIONS_SETTINGS } from '../settings/catalog/integrations';
 import { SlackByHand } from './slack-by-hand';
+import {
+  colleaguesFoot,
+  SlackColleagues,
+  type SlackColleaguesApi,
+} from './slack-colleagues';
+import {
+  LeftBotRows,
+  leftBots,
+  type SlackCompanyRowsApi,
+} from './slack-company-rows';
 import { SLACK_STATE, SlackMark } from './slack-connection';
+import { joinOf, SlackJoin, type SlackJoinApi } from './slack-join';
 import { SlackOneCommand, type SlackSetupApi } from './slack-one-command';
 import { SlackOwnApp } from './slack-own-app';
 
-export type SlackConnectApi = SlackSetupApi & Pick<SlackApi, 'connectSlack'>;
+export type SlackConnectApi = SlackSetupApi &
+  SlackJoinApi &
+  SlackColleaguesApi &
+  SlackCompanyRowsApi &
+  Pick<SlackApi, 'connectSlack'>;
 
 const WAYS = [
   { id: 'new', label: 'Make a new app' },
+  { id: 'company', label: 'Join my company' },
   { id: 'own', label: 'Use an app I have' },
 ] as const;
 type Way = (typeof WAYS)[number]['id'];
@@ -35,18 +51,25 @@ export function SlackConnect({
   status: SlackStatusDto;
   onStatus: (status: SlackStatusDto) => void;
 }): React.JSX.Element {
-  const [way, setWay] = useState<Way>('new');
+  const { company } = status;
+  const [way, setWay] = useState<Way>(
+    joinOf(status) !== null || company.left.length > 0 ? 'company' : 'new',
+  );
   const [byHand, setByHand] = useState(false);
+  const [colleagues, setColleagues] = useState(false);
+  /** The company app just set up here, which the status may not name yet. */
+  const [ownClientId, setOwnClientId] = useState<string | null>(null);
   const cameBack = useRef(false);
-  const byHandButton = useRef<HTMLButtonElement>(null);
+  /** What opened the screen that Back leaves. */
+  const opener = useRef<HTMLButtonElement>(null);
   const ledHere = useRef(false);
   const signOutButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (cameBack.current && !byHand) {
+    if (cameBack.current && !byHand && !colleagues) {
       cameBack.current = false;
-      byHandButton.current?.focus({ preventScroll: true });
+      opener.current?.focus({ preventScroll: true });
     }
-  }, [byHand]);
+  }, [byHand, colleagues]);
   useEffect(() => {
     if (ledHere.current && way === 'new') {
       ledHere.current = false;
@@ -59,12 +82,35 @@ export function SlackConnect({
     setByHand(false);
   };
 
+  if (colleagues) {
+    return (
+      <SlackColleagues
+        api={api}
+        status={status}
+        onStatus={onStatus}
+        onBack={() => {
+          cameBack.current = true;
+          setColleagues(false);
+        }}
+        onJoin={(clientId) => {
+          setOwnClientId(clientId);
+          show('company');
+          setColleagues(false);
+        }}
+      />
+    );
+  }
   return (
     <SettingsGroup
       title={INTEGRATIONS_SETTINGS.slack.label}
       titleDot={<SlackMark />}
       settingId={INTEGRATIONS_SETTINGS.slack.id}
       note={<StatusDot {...SLACK_STATE[status.state]} />}>
+      {leftBots(status).length + company.owed.length === 0 ? null : (
+        <SettingsPanel>
+          <LeftBotRows api={api} status={status} onStatus={onStatus} />
+        </SettingsPanel>
+      )}
       <TabStrip
         label="How to connect Slack"
         idPrefix={TABS_ID}
@@ -79,7 +125,19 @@ export function SlackConnect({
           id={tabPanelId(TABS_ID, way)}
           aria-labelledby={tabId(TABS_ID, way)}
           className="p-[16px]">
-          {way === 'own' ? (
+          {way === 'company' ? (
+            <SlackJoin
+              api={api}
+              status={status}
+              clientId={ownClientId ?? company.clientId}
+              onStatus={onStatus}
+              foot={colleaguesFoot({
+                clientId: company.clientId,
+                onSetUp: () => setColleagues(true),
+                openRef: opener,
+              })}
+            />
+          ) : way === 'own' ? (
             <SlackOwnApp
               api={api}
               onConnected={onStatus}
@@ -110,7 +168,7 @@ export function SlackConnect({
               signOutRef={signOutButton}
               byHand={
                 <Button
-                  ref={byHandButton}
+                  ref={opener}
                   type="button"
                   variant="ghost"
                   size="sm"

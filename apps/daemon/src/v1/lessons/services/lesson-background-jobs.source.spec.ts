@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { RunDao } from '../../agents/dao/run.dao';
-import { BackgroundJobsRegistry } from '../../background-jobs/services/background-jobs.registry';
+import { backgroundServices } from '../../background-jobs/__tests__/background-services';
 import type { MemoryService } from '../../memory/services/memory.service';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
 import type { LessonProposalDao } from '../dao/lesson-proposal.dao';
@@ -29,6 +29,8 @@ function segment(
     checkRunId: null,
     failReason: null,
     leaseUntil: null,
+    waitsFor: null,
+    runsOn: null,
     ...extra,
   } as LessonSegment;
 }
@@ -51,11 +53,13 @@ function build(options: {
   const segments = {
     listByStatus: vi.fn(() => Promise.resolve(options.active ?? [])),
     page: vi.fn(() => Promise.resolve(options.finished ?? [])),
+    listChangedSince: vi.fn(() => Promise.resolve([])),
   };
   const proposals = {
     ofSegments: vi.fn(() => Promise.resolve(options.proposals ?? [])),
   };
   const runDao = {
+    accountsOf: vi.fn(() => Promise.resolve(new Map())),
     titlesOf: vi.fn((ids: string[]) =>
       Promise.resolve(new Map(ids.map((id) => [id, `Title of ${id}`]))),
     ),
@@ -79,7 +83,7 @@ function build(options: {
       Promise.resolve(new Set(options.pending ?? [])),
     ),
   };
-  const registry = new BackgroundJobsRegistry();
+  const { registry } = backgroundServices();
   const events = new LessonsEventBus();
   const usage = new UsageEventBus();
   const source = new LessonBackgroundJobSource(
@@ -121,30 +125,6 @@ describe('LessonBackgroundJobSource', () => {
       expect.objectContaining({ id: 'lessons:a', status: 'queued' }),
     ]);
     expect(list.running).toBe(2);
-  });
-
-  it('says why a queued stretch waits to be tried again, and does not count it as running until it may start', async () => {
-    const limited = (id: string, leaseUntil: Date): LessonSegment =>
-      segment(id, 'queued', {
-        failReason: "You've hit your weekly limit",
-        leaseUntil,
-      });
-    const h = build({
-      active: [
-        limited('a', new Date(Date.now() + 3_600_000)),
-        limited('b', new Date(Date.now() - 1_000)),
-      ],
-    });
-
-    const { active, running } = await h.registry.list({ limit: 5 });
-
-    expect(
-      Object.fromEntries(active.map(({ id, error }) => [id, error])),
-    ).toEqual({
-      'lessons:a': "You've hit your weekly limit",
-      'lessons:b': null,
-    });
-    expect(running).toBe(1);
   });
 
   it('counts what a finished run filed: saved, waiting for review, dropped and rejected', async () => {

@@ -15,12 +15,24 @@
 
 import * as runtime from '../runtime';
 import type {
+  BackgroundAllowancesDto,
+  BackgroundAllowancesQueryDto,
   BackgroundJobListDto,
+  BackgroundJobsRunDto,
+  RunBackgroundJobsDto,
 } from '../models/index';
 
 export interface BackgroundJobsApiListBackgroundJobsRequest {
     limit?: number;
     before?: string;
+}
+
+export interface BackgroundJobsApiReadBackgroundAllowancesRequest {
+    backgroundAllowancesQueryDto: BackgroundAllowancesQueryDto;
+}
+
+export interface BackgroundJobsApiRunBackgroundJobsRequest {
+    runBackgroundJobsDto: RunBackgroundJobsDto;
 }
 
 /**
@@ -70,6 +82,100 @@ export class BackgroundJobsApi extends runtime.BaseAPI {
      */
     async listBackgroundJobs(requestParameters: BackgroundJobsApiListBackgroundJobsRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BackgroundJobListDto> {
         const response = await this.listBackgroundJobsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readBackgroundAllowancesRaw(requestParameters: BackgroundJobsApiReadBackgroundAllowancesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<BackgroundAllowancesDto>> {
+        if (requestParameters['backgroundAllowancesQueryDto'] == null) {
+            throw new runtime.RequiredError(
+                'backgroundAllowancesQueryDto',
+                'Required parameter "backgroundAllowancesQueryDto" was null or undefined when calling readBackgroundAllowances().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/background-jobs/allowances`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['backgroundAllowancesQueryDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readBackgroundAllowances(requestParameters: BackgroundJobsApiReadBackgroundAllowancesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BackgroundAllowancesDto> {
+        const response = await this.readBackgroundAllowancesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async runBackgroundJobsRaw(requestParameters: BackgroundJobsApiRunBackgroundJobsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<BackgroundJobsRunDto>> {
+        if (requestParameters['runBackgroundJobsDto'] == null) {
+            throw new runtime.RequiredError(
+                'runBackgroundJobsDto',
+                'Required parameter "runBackgroundJobsDto" was null or undefined when calling runBackgroundJobs().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/background-jobs/run`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['runBackgroundJobsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async runBackgroundJobs(requestParameters: BackgroundJobsApiRunBackgroundJobsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BackgroundJobsRunDto> {
+        const response = await this.runBackgroundJobsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

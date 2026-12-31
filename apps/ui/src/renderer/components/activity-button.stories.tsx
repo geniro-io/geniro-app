@@ -5,9 +5,11 @@ import { slotsScenario } from '../__fixtures__/agent-slots';
 import { APP_PROCESSES } from '../__fixtures__/app-processes';
 import {
   BACKGROUND_JOBS,
+  heldJobs,
   JOBS_NOW,
   NO_BACKGROUND_JOBS,
 } from '../__fixtures__/background-jobs';
+import { IDLE_CLI_LOGIN } from '../__fixtures__/cli-login';
 import { inboxStoreOf } from '../__fixtures__/inbox-store';
 import { ActivityButton, type ActivityPage } from './activity-button';
 
@@ -93,6 +95,19 @@ export const Idle: Story = {
       retry: () => undefined,
     },
     slots: slotsScenario('free').slots,
+  },
+};
+
+export const AtAnAccountsLimit: Story = {
+  args: {
+    jobs: { data: heldJobs(3), error: null, retry: () => undefined },
+    background: {
+      jobsApi: null,
+      agentsApi: null,
+      capabilities: null,
+      capabilitiesLoading: false,
+      login: IDLE_CLI_LOGIN,
+    },
   },
 };
 

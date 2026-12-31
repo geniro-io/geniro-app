@@ -6270,14 +6270,19 @@ describe('ClaudeAdapter.askPlain', () => {
       { is_error: true, result: 'Not logged in · Please run /login' },
     ],
   ])(
-    'tells a cause that passes from one it does not: %s',
+    'tells a cause that passes from one it does not, a limit in its own words: %s',
     async (failure, row) => {
       const { groupSpawnFn } = fakeListing(
         `${JSON.stringify({ type: 'result', ...row })}\nsome diagnostics`,
       );
       await expect(
         new ClaudeAdapter({ groupSpawnFn }).askPlain(ask),
-      ).resolves.toEqual({ text: null, usage: null, failure });
+      ).resolves.toEqual({
+        text: null,
+        usage: null,
+        failure,
+        ...(failure === 'limited' ? { said: row.result } : {}),
+      });
     },
   );
 

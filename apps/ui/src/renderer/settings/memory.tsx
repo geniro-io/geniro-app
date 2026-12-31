@@ -85,6 +85,7 @@ import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { readPagesTo } from '../read-pages';
 import { macDialogRow } from '../remote/on-your-mac';
 import { isRemoteRuntime } from '../remote/remote-session';
+import type { BackgroundWork } from './background-holds-panel';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { LearnRow, LessonsPage, useLessonsSettings } from './lessons-settings';
 import { MemoryAutoForgetRow } from './memory-auto-forget';
@@ -97,6 +98,7 @@ import {
 import { PageBanner } from './page-banner';
 import { MEMORY_AGENT_WRITES } from './setting-choices';
 import { AGENT_WRITES_PICTURES } from './setting-pictures';
+import { heldChatsWords } from './settings-attention';
 import { settingIds, settingRow } from './settings-catalog';
 import { type CheckClient, useMemoryCheck } from './use-memory-check';
 import {
@@ -323,6 +325,7 @@ export function Memory({
   lessonsClient = null,
   knowledgeApi = null,
   cliDetections = null,
+  background = null,
 }: {
   api: MemoriesClient | null;
   client: MemoryChangeClient | null;
@@ -331,6 +334,8 @@ export function Memory({
   lessonsClient?: LessonsChangeClient | null;
   /** A waiting lesson's target picker lists the project's documents. */
   knowledgeApi?: DaemonApis['knowledge'] | null;
+  /** What background work waits for an account, as the shell reads it. */
+  background?: BackgroundWork | null;
   /** Which CLIs this machine can run, for the lessons pickers; null until probed. */
   cliDetections?: readonly CliDetection[] | null;
   /** The team library, whose agents' profiles the import reads too. */
@@ -1200,7 +1205,11 @@ export function Memory({
               onSelect={(agentWrites) => saveSettings({ agentWrites })}
             />
           </SettingsPanelRow>
-          <LearnRow lessons={lessons} onOpen={() => onOpenLessons?.()} />
+          <LearnRow
+            lessons={lessons}
+            waiting={heldChatsWords(background?.list ?? null)}
+            onOpen={() => onOpenLessons?.()}
+          />
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.nativeMemoryOff)}
             htmlFor="settings-memory-native-off">
@@ -1359,6 +1368,7 @@ export function Memory({
         knowledgeApi={knowledgeApi}
         client={lessonsClient}
         remote={remote}
+        background={background}
       />
     );
   }

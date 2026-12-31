@@ -2273,9 +2273,11 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
       readPlanLimits,
       planWindowCovers: ({ label }) => label !== 'of another model',
     });
-    expect(service.knownPlanUse(AgentKind.Claude, null, 'haiku')).toBeNull();
+    expect(service.knownPlanWindow(AgentKind.Claude, null, 'haiku')).toBeNull();
     await service.read('run-1');
-    expect(service.knownPlanUse(AgentKind.Claude, null, 'haiku')).toBe(40);
+    expect(
+      service.knownPlanWindow(AgentKind.Claude, null, 'haiku')?.percent,
+    ).toBe(40);
     expect(readPlanLimits).toHaveBeenCalledTimes(1);
   });
 

@@ -841,6 +841,11 @@ export interface Settings {
    */
   lastMemoryTriage: MemoryTriageConfig | null;
   /**
+   * The model and account last picked for background requests their own account
+   * could not run, so the next pick opens on them; null until one has been made.
+   */
+  lastBackgroundChoice: MemoryTriageConfig | null;
+  /**
    * The command center manager's agent and model settings, so the empty state
    * opens on the last choice; null until one has been made.
    */
@@ -1325,6 +1330,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastAnalysisConfig: null,
   lastChangeChatApproval: null,
   lastMemoryTriage: null,
+  lastBackgroundChoice: null,
   lastManagerConfig: null,
   lastModelParameters: {},
   cliPaths: {},

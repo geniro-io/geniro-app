@@ -170,7 +170,7 @@ function SectionList({
                         {value}
                       </span>
                     ) : null}
-                    {count > 0 && note === undefined ? (
+                    {count > 0 ? (
                       <span
                         data-slot="section-count"
                         title={countTitles[key]}

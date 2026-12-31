@@ -82,6 +82,11 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   settingsUnder = false,
   own,
   onAgentChange,
+  agentKinds,
+  accountPicked = true,
+  onAccountPicked,
+  accountHints,
+  divided = true,
 }: {
   value: T;
   onChange: (next: T) => void;
@@ -118,6 +123,16 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   own?: { model?: { below: React.ReactNode } | null; account?: boolean };
   /** Offers the CLI itself in the same menu, for a surface with no `TargetSelect` beside it. */
   onAgentChange?: (agent: CliKind) => void;
+  /** The agents `onAgentChange` offers; absent offers every one. */
+  agentKinds?: readonly CliKind[];
+  /** False while a surface that never assumes one still waits for an account. */
+  accountPicked?: boolean;
+  /** Told of every pick of an account, the one shown already included. */
+  onAccountPicked?: () => void;
+  /** See `ModelSettingsSelect`. */
+  accountHints?: Readonly<Record<string, string>>;
+  /** A hairline between the two rows of the `row` look. */
+  divided?: boolean;
 }): React.JSX.Element {
   const { agent: agentKind, model, configDir } = value;
   const runModel = model ?? inherited?.model ?? null;
@@ -171,6 +186,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     );
     if (chosen) {
       patch({ configDir: chosen });
+      onAccountPicked?.();
     }
   };
 
@@ -189,6 +205,9 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       {...(look === undefined ? {} : { look })}
       settingsUnder={settingsUnder}
       {...(onAgentChange === undefined ? {} : { onAgentChange })}
+      {...(agentKinds === undefined ? {} : { agentKinds })}
+      accountPicked={accountPicked}
+      {...(accountHints === undefined ? {} : { accountHints })}
       agentKind={agentKind}
       models={
         namedModelOnly
@@ -236,7 +255,10 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       configDirUnavailableReason={configDirCapability.unavailableReasonFor(
         agentKind,
       )}
-      onConfigDirChange={(next) => patch({ configDir: next })}
+      onConfigDirChange={(next) => {
+        patch({ configDir: next });
+        onAccountPicked?.();
+      }}
       onBrowseConfigDir={onBrowseConfigDir ?? (() => void pickConfigDir())}
       showProfile={showProfile}
       loading={models.loading}
@@ -252,7 +274,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   );
   const account =
     look === 'row' ? (
-      <div className="border-t border-border empty:hidden">
+      <div className={divided ? 'border-t border-border empty:hidden' : ''}>
         {control('account')}
       </div>
     ) : null;

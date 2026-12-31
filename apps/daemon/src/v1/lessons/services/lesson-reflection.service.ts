@@ -13,12 +13,13 @@ import { HOST_LESSONS_TOOL } from '../../agents/chat.types';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
-import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
+import { ConfigDirPinService } from '../../agents/services/config-dir-pin.service';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import { runSnapshotOf } from '../../agents/utils/run-snapshots';
+import { BackgroundAccountsService } from '../../background-jobs/services/background-accounts.service';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Run } from '../../runs/entity/run.entity';
@@ -27,7 +28,6 @@ import { LessonProposalDao } from '../dao/lesson-proposal.dao';
 import { LessonSegmentDao } from '../dao/lesson-segment.dao';
 import type { LessonSegment } from '../entity/lesson-segment.entity';
 import {
-  LESSON_LIMIT_WAITS_MS,
   LESSON_REJECTED_BRIEF_MAX,
   LESSON_ROW_KINDS,
   LESSON_SEEN_ENTRIES_BRIEF_MAX,
@@ -38,7 +38,6 @@ import {
   type ReflectLessons,
   type ThreadLessonsState,
 } from '../lessons.types';
-import { failureCauseOf } from '../utils/failure-cause';
 import { placesOfRun } from '../utils/lesson-places';
 import {
   lessonsReflectionBrief,
@@ -47,6 +46,7 @@ import {
 import { readLessonSignals } from '../utils/read-lesson-signals';
 import { isReflectable } from '../utils/reflectable';
 import { runFailureOf } from '../utils/run-failure';
+import { pickedFor, refusedWaitOf, waitFields } from '../utils/segment-wait';
 import { LessonsConfigService } from './lessons-config.service';
 import { LessonsEventBus } from './lessons-events.bus';
 
@@ -67,7 +67,8 @@ export interface LessonsReflectStarted {
  * runner, "Reflect now" and a delete's extraction all end the same stretch.
  * A reflection that ends without filing is a failed attempt: its stretch goes
  * back to the queue, and after `LESSON_SEGMENT_MAX_ATTEMPTS` is left `failed`
- * with the reason, for the Settings readout.
+ * with the reason, for the Settings readout. One its account's limit or
+ * lapsed sign-in stopped is no attempt: it waits for the account.
  */
 const ENDED_WITHOUT_FILING = 'the reflection ended without filing lessons';
 
@@ -96,7 +97,8 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
     private readonly proposals: LessonProposalDao,
     private readonly config: LessonsConfigService,
     private readonly events: LessonsEventBus,
-    private readonly adapters: AgentAdapterRegistry,
+    private readonly accounts: BackgroundAccountsService,
+    private readonly pins: ConfigDirPinService,
   ) {}
 
   onModuleInit(): void {
@@ -245,6 +247,7 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
       status: 'reflecting' as const,
       leaseUntil: new Date(Date.now() + LESSON_SEGMENT_LEASE_MS),
       failReason: null,
+      waitsFor: null,
     };
     let segment: LessonSegment;
     if (waiting === null) {
@@ -267,12 +270,17 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
       );
       segment = Object.assign(waiting, stretch, { attempts });
     }
-    const choice = this.config.reflectionChoice(source, input);
+    const { choice, cwd } = this.config.reflectionPlace(
+      source,
+      this.folderFor(source, project?.folder ?? null),
+      pickedFor(waiting, 'read'),
+      input,
+    );
     let runId: string;
     try {
       const run = await this.chats.createChat({
         agentKind: choice.agentKind,
-        cwd: this.folderFor(source, project?.folder ?? null),
+        cwd,
         projectId: place.projectId,
         approval: LESSONS_REFLECTION_APPROVAL,
         model: choice.model ?? undefined,
@@ -376,12 +384,25 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.nudged.delete(runId);
-    const { cause } = failureCauseOf(
-      this.adapters,
-      run?.agentKind ?? null,
-      reason,
+    const wait =
+      run === null
+        ? null
+        : refusedWaitOf(this.accounts, this.pins, run, reason);
+    if (wait === null) {
+      await this.failAttempt(segment, reason, em);
+      return;
+    }
+    await this.segments.updateById(
+      segment.id,
+      {
+        status: 'queued',
+        failReason: reason,
+        attempts: Math.max(segment.attempts - 1, 0),
+        ...waitFields(wait),
+      },
+      em,
     );
-    await this.failAttempt(segment, reason, em, cause === 'limit');
+    this.events.publishChanged(segment.runId);
   }
 
   /** Back to the queue for another attempt, or `failed` with the reason once the attempts are spent. */
@@ -389,20 +410,15 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
     segment: LessonSegment,
     reason: string,
     em: EntityManager,
-    limited = false,
   ): Promise<void> {
     const spent = segment.attempts >= LESSON_SEGMENT_MAX_ATTEMPTS;
-    const wait = limited ? LESSON_LIMIT_WAITS_MS[segment.attempts - 1] : null;
     await this.segments
       .updateById(
         segment.id,
         {
           status: spent ? 'failed' : 'queued',
           failReason: reason,
-          leaseUntil:
-            spent || wait === null || wait === undefined
-              ? null
-              : new Date(Date.now() + wait),
+          leaseUntil: null,
         },
         em,
       )

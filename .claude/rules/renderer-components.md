@@ -43,6 +43,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 **Input**
 
 - Dropdown: `select`, never a native `<select>`; specs open `[data-menu-trigger]` and read `[role="option"]`. Time and date: `ui/time-field.tsx`, `ui/date-field.tsx`, never native inputs, whose popups ignore the tokens.
+- A setting that may name one model for its work: `ModelChoiceRows` (`settings/model-choice-rows.tsx`), one select of a fixed width and, below it, the model and its account as rows, so a changed choice moves nothing above. What an account's limit or lapsed sign-in stops: `background-holds` with `background-choice`, in Activity and on the Learn from finished chats page alike.
 - An agent's run settings: `TargetSelect`, `ChoiceModelSettings`, `ApprovalModeSelect`, never separate pickers. An axis the storage lacks is left out; a value from a level above passes `inherited`.
 - Mutually exclusive options that are the screen's subject: `segmented-control`; ones that each open a panel of their own below: `TabStrip`, with its `tabpanel`; a filter with counts: `quick-filters`, never on the chat list, which has one button; answer options: `option-list`, never `chip`.
 - Search box: `SearchField`. Prompt text: `expandable-textarea`. Code: `ui/code-editor.tsx` over `CodeBlock`'s highlighter.

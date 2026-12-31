@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef, useState } from 'react';
 
 import { CLI_KINDS, type CliKind } from '../../../shared/contracts';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { reportRendererIssue } from '../../debug/report-ui-errors';
 import { RemoteChannelDeniedError } from '../../remote/install-remote-bridge';
 import { currentRunSettings } from '../../run-settings';
 import { clearFailureFrom, type StripFailure } from '../../strip-failure';
@@ -101,6 +102,8 @@ export function useComposerFolder({
       const picks = folderPicksRef.current;
       picks.started += 1;
       picks.open += 1;
+      picks.refused = null;
+      const pick = picks.started;
       const written = (): void => {
         picks.open -= 1;
         if (picks.open === 0) {
@@ -109,6 +112,14 @@ export function useComposerFolder({
       };
       void window.geniro
         .updateSettings({ projectFolder: chosen, recentFolders: next })
+        .catch((err: unknown) => {
+          reportRendererIssue("could not keep the new chat's folder", {
+            error: String(err),
+          });
+          if (picks.started === pick) {
+            picks.refused = {};
+          }
+        })
         .finally(written);
     },
     [recentFolders, setError, readFolderSettings],

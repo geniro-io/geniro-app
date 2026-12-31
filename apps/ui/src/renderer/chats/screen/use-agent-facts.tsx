@@ -256,7 +256,12 @@ export function useAgentFacts({
     }
   }, [sessionPickerOpen, sessionQuery]);
 
-  const folderPicksRef = useRef({ started: 0, open: 0 });
+  const folderPicksRef = useRef<{
+    started: number;
+    open: number;
+    /** The newest pick was not let into the settings: what they hold in its place, once read. */
+    refused: { stored?: string | null } | null;
+  }>({ started: 0, open: 0, refused: null });
   const runConfigEditsRef = useRef({ started: 0, open: 0 });
 
   /** Take a folder picked elsewhere: a message refused in the old one stays with it. */
@@ -284,7 +289,15 @@ export function useAgentFacts({
         if (picks.started !== startedAt || picks.open > 0) {
           return;
         }
-        followFolder(s.projectFolder);
+        const { refused } = picks;
+        if (refused !== null && refused.stored === undefined) {
+          refused.stored = s.projectFolder;
+        }
+        // The folder picked here stays until the settings name another one.
+        if (refused === null || refused.stored !== s.projectFolder) {
+          picks.refused = null;
+          followFolder(s.projectFolder);
+        }
         setRecentFolders(s.recentFolders ?? []);
         if (s.projectFolder) {
           setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));

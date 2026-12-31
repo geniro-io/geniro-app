@@ -15554,6 +15554,32 @@ describe('Chats composer memory & suggestions', () => {
     expect(wherePill(container).textContent).toContain('other');
   });
 
+  it('keeps a folder picked here that the settings refuse, and still follows a later one', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: '/old', recentFolders: ['/old', '/proj'] });
+    window.geniro.updateSettings = vi
+      .fn()
+      .mockRejectedValue(new Error('Geniro does not work in that folder'));
+    api.createChat.mockReturnValue(new Promise(() => {}));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await pickRecent(container, '/proj');
+    await settingsChanged();
+    expect(wherePill(container).textContent).toContain('proj');
+    await act(async () => {
+      typeIntoComposer(container, 'go');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+    expect(api.createChat).toHaveBeenCalledWith({
+      createChatDto: expect.objectContaining({ cwd: '/proj' }),
+    });
+
+    stubSettings({ projectFolder: '/other', recentFolders: ['/other'] });
+    await settingsChanged();
+    expect(wherePill(container).textContent).toContain('other');
+  });
+
   it('says in the debug log when the folder cannot be read, and leaves the folder alone', async () => {
     const settingsChanged = holdSettingsChanged();
     stubSettings({ projectFolder: '/proj', recentFolders: ['/proj'] });

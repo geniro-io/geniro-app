@@ -3524,10 +3524,12 @@ describe('a chat of this Mac on the user’s server', () => {
     const brought = await ask(mac, 'POST', `/v1/machines/chats/${runId}/bring`);
 
     expect(brought.body).toMatchObject({ ...BROUGHT, undone: false });
-    expect(door.asked.at(-1)).toMatchObject({
+    // Main takes these keys and no other (`bringBody` of its code door).
+    expect(door.asked.at(-1)).toEqual({
       path: '/bring',
       body: {
         machineId: MACHINE_ID,
+        runId,
         folder: join(root, 'shelf'),
         checkout: CHECKOUT,
         place: { head: 'a'.repeat(40), work: 'b'.repeat(40), more: 1 },

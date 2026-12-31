@@ -137,13 +137,15 @@ export class MachineCodeService {
 
   /** The agent's work, onto a branch here and into the folder the chat was started in. */
   async bring(runId: string): Promise<BroughtCode> {
-    const source = await this.sourceOf(runId);
+    const { folder, checkout, place } = await this.sourceOf(runId);
     const link = await this.copies.linkOf(runId);
     await this.resume(link, runId);
     const said = await this.ask(link, '/bring', {
       machineId: link.id,
       runId,
-      ...source,
+      folder,
+      checkout,
+      place,
     });
     return this.remember(runId, said, false);
   }

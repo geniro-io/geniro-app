@@ -323,10 +323,8 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
 
   /** Asks for the list of models: it costs nothing, and an account that may not is refused there. */
   private async requireAllowed(accessToken: string): Promise<void> {
-    const answer = await this.fetch(`${this.api}/models`, {
+    const answer = await this.request(`${this.api}/models`, {
       headers: { authorization: `Bearer ${accessToken}` },
-      redirect: 'error',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     await answer.body?.cancel();
     if (answer.status === 401 || answer.status === 403) {
@@ -342,10 +340,7 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
   }
 
   private async json(url: string): Promise<unknown> {
-    const answer = await this.fetch(url, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    const answer = await this.request(url);
     if (!answer.ok) {
       throw new Error(`OpenAI answered ${answer.status}`);
     }
@@ -364,12 +359,28 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
   }
 
   private post(url: string, form: Record<string, string>): Promise<Response> {
-    return this.fetch(url, {
+    return this.request(url, {
       method: 'POST',
       body: new URLSearchParams(form),
-      redirect: 'error',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
+  }
+
+  private async request(
+    url: string,
+    init: RequestInit = {},
+  ): Promise<Response> {
+    try {
+      return await this.fetch(url, {
+        ...init,
+        redirect: 'error',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new Error(
+        'OpenAI did not answer. Check the internet connection and try again.',
+        { cause: error },
+      );
+    }
   }
 }
 

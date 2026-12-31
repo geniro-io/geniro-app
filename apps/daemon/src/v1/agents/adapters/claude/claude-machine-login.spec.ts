@@ -39,7 +39,7 @@ describe('ClaudeMachineLogin', () => {
     signal: new AbortController().signal,
     renew,
     open: async () => undefined,
-    show: () => undefined,
+    waits: () => undefined,
   });
 
   it('reads the token off a screen the CLI repaints only where it changed', async () => {
@@ -71,8 +71,51 @@ describe('ClaudeMachineLogin', () => {
     const mac = login(run);
     await mac.grant(MACHINE, ask());
     run.mockImplementation(printing('Sign-in cancelled'));
-    await expect(mac.grant(MACHINE, ask(true))).rejects.toThrow('not finished');
+    await expect(mac.grant(MACHINE, ask(true))).rejects.toThrow(
+      'before it was finished',
+    );
     expect(await mac.offer()).toMatchObject({ kind: 'ready' });
+  });
+
+  it.each([
+    [
+      'refused to start',
+      'claude: this account needs a subscription\r\n',
+      'It said: “claude: this account needs a subscription” Start it again',
+    ],
+    ['drew nothing', '', 'did not say why. Start it again'],
+    [
+      'drew only its sign-in page',
+      'Use the url below to sign in\r\nhttps://claude.ai/oauth/authorize?state=s3cret\r\nPaste code here if prompted\r\n>',
+      'did not say why. Start it again',
+    ],
+    [
+      'printed something as long as a token',
+      `Your token: ${'x'.repeat(60)}\r\n`,
+      'did not say why. Start it again',
+    ],
+  ])(
+    'says what happened and what to do when Claude %s and ended',
+    async (_how, drawn, told) => {
+      await expect(
+        login(printing(drawn)).grant(MACHINE, ask()),
+      ).rejects.toThrow(told);
+    },
+  );
+
+  it('ends the wait as soon as Claude says the browser sign-in failed', async () => {
+    const waits = vi.fn();
+    const mac = login(async ({ signal, onOutput }) => {
+      onOutput('\u001b[2JOAuth error: No authorization');
+      onOutput(' code received\r\n\r\n Press Enter to retry');
+      await new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason as Error));
+      });
+    });
+    await expect(mac.grant(MACHINE, { ...ask(), waits })).rejects.toThrow(
+      'Claude could not finish the sign-in: No authorization code received. Start it again.',
+    );
+    expect(waits).toHaveBeenCalledOnce();
   });
 
   it('gives out no token a server was refused with', async () => {

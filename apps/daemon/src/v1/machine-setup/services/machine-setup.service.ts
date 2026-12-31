@@ -811,7 +811,10 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         session = await speak('GET', `login/${id}`);
       }
       if (session.status !== 'succeeded') {
-        throw new Error(session.message ?? 'The sign-in was not finished.');
+        throw new Error(
+          session.message ??
+            `${this.nameOf(agent)} ended the sign-in on the server and did not say why. Try again.`,
+        );
       }
       verdict.resolve();
     } catch (error) {
@@ -834,7 +837,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   ): Promise<void> {
     const wait = new AbortController();
     setup.waits.set(row, wait);
-    const show = (page: string): void => {
+    const show = (page: string | null): void => {
       const shown = setup.rows.get(row);
       if (shown !== undefined) {
         this.show(setup, {
@@ -856,7 +859,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
           show(url);
           await this.openPage(url);
         },
-        show,
+        waits: () => show(null),
       });
     } finally {
       setup.waits.delete(row);

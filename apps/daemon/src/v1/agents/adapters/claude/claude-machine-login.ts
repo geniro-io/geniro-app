@@ -112,20 +112,32 @@ export class ClaudeMachineLogin extends MachineLogin<ClaudeGrant> {
     return stored.data;
   }
 
-  private async newToken({ signal }: SignInAsk): Promise<ClaudeGrant> {
+  private async newToken(ask: SignInAsk): Promise<ClaudeGrant> {
     const screen = new SetupTokenScreen();
+    const failed = new AbortController();
+    ask.waits();
     try {
       let drawn = Promise.resolve();
       await this.runSetupToken({
-        signal,
+        signal: AbortSignal.any([ask.signal, failed.signal]),
         onOutput: (chunk) => {
-          drawn = drawn.then(() => screen.write(chunk));
+          drawn = drawn.then(async () => {
+            await screen.write(chunk);
+            const problem = screen.problem();
+            if (problem !== null) {
+              failed.abort(
+                new Error(
+                  `Claude could not finish the sign-in: ${problem}. Start it again.`,
+                ),
+              );
+            }
+          });
         },
       });
       await drawn;
       const token = screen.token();
       if (token === null) {
-        throw new Error('The sign-in to Claude was not finished.');
+        throw new Error(endedEarly(screen.lastWords()));
       }
       registerSecret(token, 'Claude token');
       return {
@@ -136,4 +148,12 @@ export class ClaudeMachineLogin extends MachineLogin<ClaudeGrant> {
       screen.dispose();
     }
   }
+}
+
+function endedEarly(words: string | null): string {
+  return [
+    'Claude ended the sign-in before it was finished',
+    words === null ? ' and did not say why.' : `. It said: “${words}”`,
+    ' Start it again, or check Claude in Settings → Agent apps.',
+  ].join('');
 }

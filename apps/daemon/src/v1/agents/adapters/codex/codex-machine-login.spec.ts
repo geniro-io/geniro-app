@@ -37,7 +37,7 @@ describe('CodexMachineLogin', () => {
       opened.push(url);
       await openAi.browser(url);
     },
-    show: () => undefined,
+    waits: () => undefined,
   });
   const machine = (id: string) => ({ id, geniroId: `geniro-${id}` });
 
@@ -88,6 +88,16 @@ describe('CodexMachineLogin', () => {
     await expect(mac.grant(machine('two'), ask())).rejects.toThrow(
       'Another ChatGPT account',
     );
+  });
+
+  it('says that OpenAI is out of reach, not that nobody signed in', async () => {
+    openAi.fetch = async () => {
+      throw new DOMException('timed out', 'TimeoutError');
+    };
+    await expect(
+      loginIn(folder(), false).grant(machine('one'), ask()),
+    ).rejects.toThrow('OpenAI did not answer. Check the internet connection');
+    expect(opened).toEqual([]);
   });
 
   it('says so, and offers no second try, when OpenAI does not allow the account', async () => {

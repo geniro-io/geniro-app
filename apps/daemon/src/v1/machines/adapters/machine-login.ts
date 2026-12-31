@@ -21,8 +21,8 @@ export interface SignInAsk {
   readonly renew: boolean;
   /** Opens a page in the browser of this Mac. */
   open(url: string): Promise<void>;
-  /** The page a program opened by itself, for the browser that did not come up. */
-  show(url: string): void;
+  /** A program opens the page by itself: the user is told to look there, and can give it up. */
+  waits(): void;
 }
 
 export type LoginOffer =

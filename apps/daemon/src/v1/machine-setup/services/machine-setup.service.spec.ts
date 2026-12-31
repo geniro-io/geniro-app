@@ -53,6 +53,8 @@ class SharedLogin extends MachineLogin<{ word: string }> {
   word: string | null = null;
   asked = 0;
   fails: string | null = null;
+  /** The CLI opens the page by itself. */
+  opensItself = false;
   readonly discarded: string[] = [];
 
   constructor() {
@@ -71,6 +73,14 @@ class SharedLogin extends MachineLogin<{ word: string }> {
   async grant(_machine: MachineRef, ask: SignInAsk): Promise<{ word: string }> {
     if (this.fails !== null) {
       throw new Error(this.fails);
+    }
+    if (this.opensItself) {
+      ask.waits();
+      await new Promise((_, reject) => {
+        ask.signal.addEventListener('abort', () =>
+          reject(ask.signal.reason as Error),
+        );
+      });
     }
     if (this.word === null) {
       await ask.open('https://vendor.test/sign-in');
@@ -120,6 +130,7 @@ class Server {
     code: null as string | null,
     /** What the CLI makes of the browser's answer. */
     ends: 'succeeded',
+    says: 'The code was refused.' as string | null,
   };
   cancelled = false;
 
@@ -226,7 +237,7 @@ class Server {
       id: 's1',
       agent: AgentKind.Claude,
       status: this.signIn.status,
-      message: this.signIn.status === 'failed' ? 'The code was refused.' : null,
+      message: this.signIn.status === 'failed' ? this.signIn.says : null,
       url: this.signIn.url,
       returnsTo: { host: 'localhost', port: 45_917, path: '/callback' },
     };
@@ -675,6 +686,38 @@ describe('MachineSetup', () => {
       expect(rows('one').claude!.note).toBe('The code was refused.'),
     );
     await vi.waitFor(() => expect(said).toContain('Not signed in'));
+  });
+
+  it('names the CLI and the way on when it ends a sign-in without a word', async () => {
+    const { signIn } = servers.get('one')!;
+    connect('one');
+    await settled('one');
+    signIn.status = 'failed';
+    signIn.says = null;
+    setup.press('one', { row: 'claude', kind: 'sign-in' });
+    await vi.waitFor(() =>
+      expect(rows('one').claude!.note).toBe(
+        'claude ended the sign-in on the server and did not say why. Try again.',
+      ),
+    );
+  });
+
+  it('can be told to stop while a CLI waits for a page it opened itself', async () => {
+    login.opensItself = true;
+    connect('one');
+    await settled('one');
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() =>
+      expect(rows('one').claude).toMatchObject({
+        note: 'Waiting for your browser',
+        page: null,
+        actions: [{ kind: 'cancel' }],
+      }),
+    );
+    setup.press('one', { row: 'claude', kind: 'cancel' });
+    await vi.waitFor(() =>
+      expect(rows('one').claude!.note).toBe('You stopped the sign-in.'),
+    );
   });
 
   it('stops waiting for the browser when the user gives up', async () => {

@@ -201,7 +201,8 @@ export class LessonAutoRunner
 
   /**
    * What the last launch left running cannot finish: each is taken back now.
-   * What waits says again which accounts are spent.
+   * What waits says again which accounts are spent; what an older version left
+   * waiting never named its account, and one try at no attempt's cost does.
    */
   private async recover(): Promise<void> {
     const em = this.em.fork();
@@ -213,6 +214,13 @@ export class LessonAutoRunner
       const wait = waitOf(segment);
       if (wait !== null) {
         this.accounts.note(wait.hold, wait.model);
+      }
+      if (
+        segment.status === 'queued' &&
+        segment.waitsFor === null &&
+        segment.leaseUntil !== null
+      ) {
+        await this.segments.updateById(segment.id, { leaseUntil: null }, em);
       }
       if (segment.status === 'queued' || isCheckPending(segment)) {
         continue;

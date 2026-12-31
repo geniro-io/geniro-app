@@ -641,6 +641,30 @@ describe('suggested replies (in-memory sqlite)', () => {
     },
   );
 
+  it('tells the background list when the settings start or end the pause it names', async () => {
+    planUse = 100;
+    background.accounts.note(
+      {
+        account: { agentKind: AgentKind.Claude, configDir: '/p/work' },
+        cause: 'limit',
+        window: 'weekly',
+        usedPercent: 100,
+        resetsAt: RESETS,
+      },
+      'haiku',
+    );
+    let told = 0;
+    background.registry.allChanges().subscribe(() => (told += 1));
+    const holds = async () =>
+      (await background.registry.list({ limit: 5 })).holds.length;
+
+    config.set({ ...HAIKU, writer: 'thread' });
+    expect({ told, holds: await holds() }).toEqual({ told: 1, holds: 0 });
+
+    config.set(HAIKU);
+    expect({ told, holds: await holds() }).toEqual({ told: 2, holds: 1 });
+  });
+
   it('says which limit holds the one model of every chat, by the CLI’s own words too, and asks on the account put in its place', async () => {
     reply = async () => ({
       text: null,

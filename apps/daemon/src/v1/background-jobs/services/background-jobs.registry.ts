@@ -62,8 +62,12 @@ export class BackgroundJobsRegistry implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Suggested replies have no job to list, only an account that holds them. */
-  useSuggestedReplies(holdOf: () => BackgroundHold | null): void {
+  useSuggestedReplies(
+    holdOf: () => BackgroundHold | null,
+    onChanged: (listener: () => void) => void,
+  ): void {
     this.suggestedRepliesHold = holdOf;
+    onChanged(() => this.changed.next({ kind: 'accounts' }));
   }
 
   register(source: BackgroundJobSource): void {
@@ -178,8 +182,11 @@ export class BackgroundJobsRegistry implements OnModuleInit, OnModuleDestroy {
     const waiting = active.filter(
       ({ wait }) => wait !== null && accountIdOf(wait.account) === id,
     );
+    const itself = (entry: BackgroundAccount): boolean =>
+      accountIdOf(entry) === id;
     if (
-      accountIdOf(choice) === id &&
+      itself(choice) &&
+      (known === null || !itself(known.choice)) &&
       (hold?.cause === 'signed_out' ||
         (waiting.length > 0 &&
           waiting.every(({ model }) => model === choice.model)))

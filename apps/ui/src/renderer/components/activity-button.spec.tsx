@@ -717,6 +717,32 @@ describe('what an account stops', () => {
     });
   });
 
+  it.each([
+    { last: 'another account', configDir: '/p/other', kept: true },
+    { last: 'the account turned off', configDir: LAST.configDir, kept: false },
+  ])(
+    'offers the account no more once the press only turns the stand-in off, the last choice being $last',
+    async ({ configDir, kept }) => {
+      const { runBackgroundJobs, updateSettings } = await openHeld(
+        { ...NO_BACKGROUND_JOBS, standIns: [STAND_IN] },
+        { lastBackgroundChoice: { ...LAST, configDir } },
+      );
+      await pressed(query('[data-slot="value-row"][data-pick]'));
+      await pressed(query('[role="switch"]'));
+      await pressed(button('Save'));
+
+      expect(runBackgroundJobs).toHaveBeenCalledWith({
+        runBackgroundJobsDto: expect.objectContaining({
+          jobIds: [],
+          later: { account: STAND_IN.account, on: false },
+        }),
+      });
+      expect(updateSettings.mock.calls).toEqual(
+        kept ? [] : [[{ lastBackgroundChoice: null }]],
+      );
+    },
+  );
+
   it('keeps the choice and says why when the run was refused', async () => {
     const { runBackgroundJobs } = await openHeld(heldJobs(1), {
       lastBackgroundChoice: LAST,

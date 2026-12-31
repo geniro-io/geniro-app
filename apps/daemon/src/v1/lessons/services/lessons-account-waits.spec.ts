@@ -546,6 +546,33 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
     await expect(segmentOf(job)).resolves.toMatchObject({ status: 'empty' });
   });
 
+  it('names the account of requests an older version left waiting, at no attempt’s cost', async () => {
+    const jobs = [await archive('Integrate slack'), await archive('Next chat')];
+    for (const job of jobs) {
+      await new LessonSegmentDao(orm.em.fork()).updateById(
+        job.slice('lessons:'.length),
+        {
+          attempts: 2,
+          failReason: LIMIT,
+          leaseUntil: new Date(Date.now() + 5 * 60 * 60_000),
+        },
+      );
+    }
+    daemon.runner.onModuleInit();
+    daemon.runner.onApplicationBootstrap();
+    await vi
+      .waitFor(async () =>
+        expect((await list()).holds).toMatchObject([
+          {
+            hold: { account: DEFAULT, resetsAt: RESET },
+            jobIds: [jobs[1], jobs[0]],
+          },
+        ]),
+      )
+      .finally(() => daemon.runner.onModuleDestroy());
+    await expect(segmentOf(jobs[0]!)).resolves.toMatchObject({ attempts: 2 });
+  });
+
   it.each([
     { model: 'sonnet', standIns: 0 },
     { model: 'haiku', standIns: 1 },
@@ -560,6 +587,11 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
         later: { account: DEFAULT, on: true },
       });
       await settle();
+      await daemon.registry.run({
+        jobIds: [],
+        choice: { ...SPARE, configDir: null, model },
+        later: { account: DEFAULT, on: true },
+      });
 
       expect(started.at(-1)).toMatchObject({ configDir: null, model });
       const waiting = await list();

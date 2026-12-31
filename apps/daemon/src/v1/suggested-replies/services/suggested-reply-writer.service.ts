@@ -91,7 +91,10 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     this.vocabulary.onChanged(() => this.review());
     this.accounts.onChanged(() => this.review());
     this.standIns.onChanged(() => this.review());
-    this.jobs.useSuggestedReplies(() => this.hold());
+    this.jobs.useSuggestedReplies(
+      () => this.hold(),
+      (listener) => this.onStatusChanged(listener),
+    );
   }
 
   /** The account the chosen model runs on now: its own, or the one put in its place. */

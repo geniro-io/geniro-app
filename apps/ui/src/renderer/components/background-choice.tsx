@@ -316,9 +316,21 @@ export function BackgroundChoice({
               : null,
         },
       });
-      void window.geniro
-        .updateSettings({ lastBackgroundChoice: draft.choice })
-        .catch(() => undefined);
+      const last = settings?.lastBackgroundChoice ?? null;
+      const picked = ticked.length > 0 || draft.later;
+      const withdrawn =
+        last !== null &&
+        sameAccount(standIn?.choice ?? null, {
+          agentKind: last.agent,
+          configDir: last.configDir,
+        });
+      if (picked || withdrawn) {
+        void window.geniro
+          .updateSettings({
+            lastBackgroundChoice: picked ? draft.choice : null,
+          })
+          .catch(() => undefined);
+      }
       onDone();
     } catch (err: unknown) {
       setError(describeDaemonError(err));

@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { FakeChild, fakeSpawn } from '../__tests__/fake-child';
 import type { AgentEvent } from '../adapters/adapter.types';
-import { commandTargets } from './process-descendants';
+import { readCommands } from './process-descendants';
 import type { PlainProcess } from './run-process-scan';
 import { runCliSession } from './spawn-cli';
 
 vi.mock('./process-descendants', async (importOriginal) => {
   const actual =
-    await importOriginal<Record<'commandTargets', typeof commandTargets>>();
-  return { ...actual, commandTargets: vi.fn(actual.commandTargets) };
+    await importOriginal<Record<'readCommands', typeof readCommands>>();
+  return { ...actual, readCommands: vi.fn(actual.readCommands) };
 });
 
 const COMMANDS = 60;
@@ -67,7 +67,7 @@ async function readTurn(
     },
   });
   session.startTurn({ onEvent: () => {} });
-  vi.mocked(commandTargets).mockClear();
+  vi.mocked(readCommands).mockClear();
   for (let i = 0; i < COMMANDS; i += 1) {
     const lines = [{ id: `t${i}`, cmd: commandOf(i) }, { id: `t${i}` }];
     for (const line of i === COMMANDS - 1 ? lines.slice(0, 1) : lines) {
@@ -78,7 +78,11 @@ async function readTurn(
   await new Promise((resolve) => {
     setTimeout(resolve, 0);
   });
-  const searches = vi.mocked(commandTargets).mock.calls.length / reads;
+  const searches =
+    vi
+      .mocked(readCommands)
+      .mock.calls.reduce((sum, [, commands]) => sum + commands.length, 0) /
+    reads;
   child.emit('close', null, 'SIGKILL');
   return { searches, groups: session.endedRunning?.groups };
 }

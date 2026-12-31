@@ -105,6 +105,10 @@ export const MachineStartSchema = z.object({
     .and(
       z.object({
         slug: z.string().min(1).max(200),
+        typedAt: z.iso
+          .datetime()
+          .optional()
+          .describe('When a person typed its prompt; left out for any other'),
         name: z.string().min(1),
         agentId: z.string().nullable(),
         commitIdentity: z

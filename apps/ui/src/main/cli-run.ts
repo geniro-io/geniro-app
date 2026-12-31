@@ -5,9 +5,6 @@ import type { CliResult } from './pull-requests';
 /** How long what a program started may outlive it before the rest of its group is killed. */
 export const GROUP_GRACE_MS = 2_000;
 
-/** So many empty answers in a row end a sweep: the rest would only wait on the same Keychain or network. */
-export const EMPTY_ANSWERS_TO_STOP = 2;
-
 /** Signals every process of the group that `child`, started `detached`, leads. */
 export function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   try {

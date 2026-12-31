@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { createLiveValue } from '../../components/live-value';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { useWrittenRef } from '../../components/use-written-ref';
+import { UPLOAD_TIMEOUT_MS } from '../../daemon-api';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { lostPicturesNotice } from '../composer-draft-store';
 import { composerMemoryOf } from '../composer-memory';
@@ -14,11 +15,7 @@ import {
   type StagedAttachment,
   useAttachments,
 } from '../use-attachments';
-import {
-  appendPaths,
-  CHAT_UPLOAD_TIMEOUT_MS,
-  useFileAttach,
-} from '../use-file-attach';
+import { appendPaths, useFileAttach } from '../use-file-attach';
 import type { ChatsLater } from './chats-later';
 import type { ChatsScreen } from './chats-screen';
 import { NEW_CHAT_DRAFT } from './chats-shared';
@@ -164,7 +161,7 @@ export function useComposerDrafts({
               data: await readAsBase64(file),
             },
           },
-          { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
+          { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
         )
       ).path,
     [],
@@ -175,7 +172,7 @@ export function useComposerDrafts({
       (
         await chatApi.copyChatFile(
           { copyChatFileDto: { path, once: sendId } },
-          { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
+          { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
         )
       ).path,
     [],

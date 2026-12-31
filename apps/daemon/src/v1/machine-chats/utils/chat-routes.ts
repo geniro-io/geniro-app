@@ -61,7 +61,7 @@ const MARKS: Marks = {
     ['here', 'listRuns reopenChat run'],
   ],
   SavedAgentRunsController: [
-    ['act', 'leave'],
+    ['act', 'leave dropStart'],
     ['here', 'start join'],
   ],
   KnowledgeController: [

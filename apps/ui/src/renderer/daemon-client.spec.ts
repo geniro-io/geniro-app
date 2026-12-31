@@ -1162,6 +1162,42 @@ describe('parseRunStatus — the run_status twin', () => {
     });
   });
 
+  describe('the agents under a chat', () => {
+    const row = {
+      id: 'l-1',
+      launchId: 'l-1',
+      callId: null,
+      memberId: null,
+      name: 'tax-rules',
+      title: 'Make EU promo codes apply after VAT',
+      status: 'pending',
+      activity: null,
+      awaiting: null,
+      hold: { kind: 'commands', count: 1 },
+      line: null,
+      startedAt: null,
+    };
+    const read = (agentRows: unknown) =>
+      parseRunStatus({ runId: 'r1', status: null, agentRows })?.agentRows;
+
+    it('carries the rows, and an empty list that clears them', () => {
+      expect(read([row])).toEqual([row]);
+      expect(read([])).toEqual([]);
+    });
+
+    it('leaves the rows as they were when one of them cannot be read', () => {
+      for (const broken of [
+        { ...row, status: 'sleeping' },
+        { ...row, hold: { kind: 'lunch', count: 1 } },
+        { ...row, activity: { state: 'working', waitsFor: [{ kind: 'x' }] } },
+        { ...row, name: 7 },
+      ]) {
+        expect(read([row, broken])).toBeUndefined();
+      }
+      expect(read('rows')).toBeUndefined();
+    });
+  });
+
   describe('stages', () => {
     const progress = {
       rev: 2,

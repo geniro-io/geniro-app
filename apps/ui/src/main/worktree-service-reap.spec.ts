@@ -108,6 +108,7 @@ describe('reapFinishedWorktrees', () => {
     async () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
       writeFileSync(join(made.path, 'half-done.txt'), 'the only copy\n');
+      mkdirSync(join(repo, '.git', 'hooks'));
       const hook = join(repo, '.git', 'hooks', 'pre-commit');
       writeFileSync(hook, '#!/bin/sh\nexit 1\n');
       chmodSync(hook, 0o755);

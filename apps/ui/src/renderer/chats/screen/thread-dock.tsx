@@ -24,7 +24,7 @@ import {
   StopGlyph,
 } from '../send-button';
 import { SkillMenu } from '../skill-menu';
-import { isTeamThread } from '../thread-row-parts';
+import { isSavedTeamThread } from '../thread-row-parts';
 import { WhoChip } from '../who-chip';
 import type { ChatsScreen } from './chats-screen';
 import { SENDING_LABEL } from './chats-shared';
@@ -255,7 +255,8 @@ export function ThreadDock({
                     : followUpPlaceholder({
                         archived: false,
                         working: streaming && !activeRunHeld,
-                        team: activeRun !== null && isTeamThread(activeRun),
+                        team:
+                          activeRun !== null && isSavedTeamThread(activeRun),
                         narrow: narrowViewport,
                       }),
               onKeyDown: (event) => {

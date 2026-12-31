@@ -25,6 +25,7 @@ import { TeamsController } from './controllers/teams.controller';
 import { ThreadMessageDeliveryController } from './controllers/thread-message-delivery.controller';
 import { TeamChangeLogDao } from './dao/team-change-log.dao';
 import { AgentCallsService } from './services/agent-calls.service';
+import { AgentStartsService } from './services/agent-starts.service';
 import { AnalysisJudgeService } from './services/analysis-judge.service';
 import { AnswerImagesService } from './services/answer-images.service';
 import { AvatarStoreService } from './services/avatar-store.service';
@@ -46,6 +47,7 @@ import { ProjectChatService } from './services/project-chat.service';
 import { ProjectInstructionSizesService } from './services/project-instruction-sizes.service';
 import { RestartContinuationService } from './services/restart-continuation.service';
 import { RuleMoveCheckService } from './services/rule-move-check.service';
+import { RunAgentRowsService } from './services/run-agent-rows.service';
 import { RunMemberSettingsService } from './services/run-member-settings.service';
 import { RunMessagesService } from './services/run-messages.service';
 import { RunTeamService } from './services/run-team.service';
@@ -180,6 +182,8 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     ChatTeamService,
     CallableAgents,
     AgentCallsService,
+    AgentStartsService,
+    RunAgentRowsService,
     TeamHealthService,
     CliProfilesService,
   ],
@@ -202,6 +206,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
   exports: [
     AgentLibraryModule,
     AgentCallsService,
+    AgentStartsService,
     AnswerImagesService,
     TeamLibraryEventBus,
     RestartContinuationService,

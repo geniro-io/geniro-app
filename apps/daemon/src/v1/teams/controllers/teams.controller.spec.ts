@@ -260,6 +260,8 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       true,
       ['d-1'],
       true,
+      undefined,
+      '2026-12-12T10:00:00.000Z',
     );
   });
 

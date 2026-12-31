@@ -1407,6 +1407,13 @@ describe('a chat of this Mac on the user’s server', () => {
     );
     expect(status, JSON.stringify(body)).toBe(201);
     await settled(body.id);
+    expect(
+      itemsOf('server', body.id).map(
+        ({ payload }) => JSON.parse(payload) as { text?: string },
+      ),
+    ).toContainEqual(
+      expect.objectContaining({ text: 'Hello', typedAt: expect.any(String) }),
+    );
 
     const added = await ask(mac, 'POST', `/v1/teams/runs/${body.id}/agents`, {
       agentId: helper,

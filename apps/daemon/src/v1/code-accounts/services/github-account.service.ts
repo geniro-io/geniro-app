@@ -14,6 +14,8 @@ import {
   type CodeAccount,
   codeAccountEnv,
   codeAccountFiles,
+  GH_HOSTS_FILE,
+  NO_ACCOUNT_FOLDER,
 } from '../../agents/utils/code-account-env';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectsService } from '../../projects/services/projects.service';
@@ -25,17 +27,16 @@ import {
 import { CodeToolsService } from './code-tools.service';
 
 const FOLDER_NAME = 'code-accounts';
-/** `gh`'s settings with no account in them. Its name is no GitHub name, so no account's folder is it. */
-const NO_ACCOUNT_FOLDER = '.none';
 const ACCESS_FRESH_MS = 5 * 60_000;
 /** An answer GitHub did not give is asked for again sooner. */
 const UNREAD_FRESH_MS = 30_000;
 const NO_ACCESS = /HTTP 40[34]/u;
-/** What `gh` says of an account it holds no token for; any other failure leaves that untold. */
+/** What `gh` says at once of an account it holds no token for; any other failure leaves that untold. */
 const NO_TOKEN = /no oauth token found/iu;
 const PRIVATE_FILE = 0o600;
 const PRIVATE_PROGRAM = 0o700;
-
+/** `gh` takes the stand-in token out of an account's settings when GitHub refuses to renew its login. */
+const KEPT_FROM_GH = 0o400;
 const ChoiceSchema = z.object({
   github: z.object({ default: GithubLoginSchema.nullable() }),
 });
@@ -175,12 +176,12 @@ export class GithubAccountService implements OnModuleInit {
     ) {
       return null;
     }
-    const problem = await this.problemOf(login, gh);
     const folder = join(this.folder, 'github', login);
+    const { problem, ...found } = await this.standingOf(login, gh);
     try {
       await this.write(
         folder,
-        codeAccountFiles({ login, folder }, { gh, usable: problem === null }),
+        codeAccountFiles({ login, folder }, { gh, ...found }),
       );
     } catch (err) {
       throw unusable(
@@ -274,26 +275,55 @@ export class GithubAccountService implements OnModuleInit {
     return code === 0 ? stdout.trim() || null : null;
   }
 
-  private async problemOf(
+  /** Why the account cannot be used now, and whether its folder offers its login. */
+  private async standingOf(
     login: string,
     gh: string | null,
-  ): Promise<string | null> {
+  ): Promise<{
+    problem: string | null;
+    usable: boolean;
+    keychainWaitMs: number;
+  }> {
+    const abilities = gh === null ? null : await this.tools.ghAbilities();
+    const keychainWaitMs = abilities?.keychainWaitMs ?? 0;
+    const unusable = (problem: string) => ({
+      problem,
+      usable: false,
+      keychainWaitMs,
+    });
     const uses = `This thread uses the GitHub account ${login}`;
     if (gh === null) {
-      return `${uses}, and gh is not installed. Its GitHub commands fail until you install it in Settings → Integrations.`;
+      return unusable(
+        `${uses}, and gh is not installed. Its GitHub commands fail until you install it in Settings → Integrations.`,
+      );
     }
-    if ((await this.tools.ghKnowsAccounts()) !== true) {
-      return `${uses}, and gh on this ${HOST_NOUN} is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → Integrations.`;
+    if (abilities?.knowsAccounts !== true) {
+      return unusable(
+        `${uses}, and gh on this ${HOST_NOUN} is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → Integrations.`,
+      );
     }
-    if (await this.holdsToken(login, await this.noAccountFolder())) {
-      return null;
+    const held = await this.holdsToken(login, await this.noAccountFolder());
+    if (held === true) {
+      return { problem: null, usable: true, keychainWaitMs };
+    }
+    if (held === null) {
+      return {
+        problem: `${uses}, and gh didn’t say whether it is signed in. Its GitHub commands may fail until it does.`,
+        // An older one would go on to the active account's.
+        usable: abilities.keepsToAccount,
+        keychainWaitMs,
+      };
     }
     if (environment.windowless) {
-      return `${uses}, and gh on this server works as another account or as none. Its GitHub commands fail until you run gh auth login on the server as ${login}.`;
+      return unusable(
+        `${uses}, and gh on this server works as another account or as none. Its GitHub commands fail until you run gh auth login on the server as ${login}.`,
+      );
     }
-    return (await this.holdsToken(login))
-      ? `${uses}, and gh keeps its login in a file, not in the Keychain, where one project alone can’t use it. Its GitHub commands fail until you sign in again in Settings → Integrations.`
-      : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → Integrations.`;
+    return unusable(
+      (await this.holdsToken(login))
+        ? `${uses}, and gh keeps its login in a file, not in the Keychain, where one project alone can’t use it. Its GitHub commands fail until you sign in again in Settings → Integrations.`
+        : `${uses}, and it is signed out. Its GitHub commands fail until you sign in again in Settings → Integrations.`,
+    );
   }
 
   /**
@@ -307,6 +337,7 @@ export class GithubAccountService implements OnModuleInit {
     login: string,
     settings?: string,
   ): Promise<boolean | null> {
+    const askedAt = Date.now();
     const { code, stderr } = await this.tools.readLogin(
       ['auth', 'token', '--hostname', GITHUB_HOST, '--user', login],
       {
@@ -314,7 +345,13 @@ export class GithubAccountService implements OnModuleInit {
         ...(settings === undefined ? {} : { env: { GH_CONFIG_DIR: settings } }),
       },
     );
-    return code === 0 ? true : NO_TOKEN.test(stderr) ? false : null;
+    if (code === 0) {
+      return true;
+    }
+    const took = Date.now() - askedAt;
+    return NO_TOKEN.test(stderr) && (await this.tools.ghStillWaited(took))
+      ? false
+      : null;
   }
 
   private async noAccountFolder(): Promise<string> {
@@ -346,6 +383,9 @@ export class GithubAccountService implements OnModuleInit {
               : PRIVATE_FILE,
           },
         });
+      }
+      if (name === GH_HOSTS_FILE) {
+        await chmod(path, KEPT_FROM_GH);
       }
     }
   }

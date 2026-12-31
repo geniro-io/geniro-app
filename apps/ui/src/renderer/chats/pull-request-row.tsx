@@ -534,6 +534,7 @@ export function PullRequestListRow({
       : null;
   const whyBelow = why !== null && why !== unreadWord(result);
   const name = pullRequestLabel(ref, showRepo);
+  const number = pullRequestLabel(ref);
   const identity = withAccess(
     pullRequest === null
       ? pullRequestKey(ref)
@@ -581,10 +582,15 @@ export function PullRequestListRow({
       <span
         data-slot="pull-request-list-detail"
         className={cn(
-          'flex shrink-0 items-center gap-2 tabular-nums',
+          'flex max-w-[calc(100%-40px)] min-w-0 items-center gap-2 tabular-nums',
           pullRequest === null ? 'text-foreground' : 'text-muted-foreground',
         )}>
-        {name}
+        <span className="flex min-w-0">
+          <span className="truncate">
+            {name.slice(0, name.length - number.length)}
+          </span>
+          <span className="shrink-0">{number}</span>
+        </span>
         {outcome === null ? null : (
           <AcceptanceLabel acceptance={outcome.acceptance} />
         )}
@@ -602,7 +608,7 @@ export function PullRequestListRow({
               whyBelow
                 ? 'order-last basis-full'
                 : cn(
-                    'min-w-0 flex-1 truncate',
+                    'min-w-16 flex-1 truncate',
                     !underLine && 'max-sm:order-last max-sm:basis-full',
                   ),
             )}>
@@ -613,7 +619,7 @@ export function PullRequestListRow({
         <span
           data-slot="pull-request-list-title"
           className={cn(
-            'min-w-0 flex-1 truncate text-foreground',
+            'min-w-16 flex-1 truncate text-foreground',
             !underLine && 'max-sm:order-last max-sm:basis-full',
           )}>
           {pullRequest.title}

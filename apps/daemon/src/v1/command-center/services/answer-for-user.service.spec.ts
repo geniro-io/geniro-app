@@ -11,6 +11,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
+import { UsersWordsService } from '../../agents/services/users-words.service';
 import { CopiedCards } from '../../machine-chats/services/copied-cards.service';
 import type { ChatAsk } from '../../machines/machines.types';
 import { MachineActs } from '../../machines/services/machine-acts.service';
@@ -86,6 +87,7 @@ describe('AnswerForUserService', () => {
       {
         read: () => ({ mediaType: 'image/png', bytes: Buffer.from('pic') }),
       } as unknown as AttachmentStoreService,
+      new UsersWordsService(db.em, new ItemDao(db.em)),
     );
   });
 
@@ -397,6 +399,7 @@ describe('AnswerForUserService', () => {
       {
         read: () => ({ mediaType: 'image/png', bytes: Buffer.from('pic') }),
       } as unknown as AttachmentStoreService,
+      new UsersWordsService(db.em, new ItemDao(db.em)),
     );
     await db.seedItem(THREAD.runId, seq++, at(1), 'approval_request', {
       id: 'card-1',

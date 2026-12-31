@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import {
@@ -14,6 +16,7 @@ import {
 } from '../../agent-library/agent-library.types';
 import { namesOf } from '../../agent-library/utils/library-scope';
 import {
+  type AgentStartHold,
   type HostRowWire,
   type RowOrigin,
   SINGLE_AGENT_NODE,
@@ -22,9 +25,12 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { ChatService } from '../../agents/services/chat.service';
+import { ChatGrants } from '../../agents/services/chat-grants';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
+import { UsersWordsService } from '../../agents/services/users-words.service';
 import {
+  agentNamesHere,
   type PendingAgentCall,
   readCallsPause,
   readJoinedAgents,
@@ -32,6 +38,11 @@ import {
   readTeamDepartures,
   type RunJoinedAgent,
 } from '../../agents/utils/chat-team';
+import {
+  asRecord,
+  parseJsonColumn,
+  payloadString,
+} from '../../agents/utils/json-util';
 import { isChatRun, type TeamRun } from '../../agents/utils/run-kind';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { withoutOwnAccount } from '../../machines/utils/travelling-agent';
@@ -43,6 +54,7 @@ import {
   type CallsPauseProposal,
   type Team,
   type TeamMember,
+  TeamMemberSchema,
 } from '../teams.types';
 import { heldTo } from '../utils/approval-order';
 import { callerConversationOf, callerNodeOf } from '../utils/caller-key';
@@ -55,7 +67,8 @@ import {
 } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
 import { CallableAgents } from './callable-agents.service';
-import { chatLeadOf } from './chat-team.service';
+import { chatLeadOf, ChatTeamService } from './chat-team.service';
+import { RunAgentRowsService } from './run-agent-rows.service';
 import { RunTeamService } from './run-team.service';
 import { TeamExecutorService } from './team-executor.service';
 import { TeamHealthService } from './team-health.service';
@@ -67,6 +80,12 @@ const ROLE_MAX_CHARS = 400;
 
 /** How soon an accepted call that something held back is looked at again, when no turn's end does it first. */
 const HELD_CALL_RETRY_MS = 15_000;
+
+/** The same for a call that met a pass opening or closing, which is over in a moment. */
+const BUSY_PASS_RETRY_MS = 1_000;
+
+/** Refusals of the call runtime that pass by themselves. */
+const PASSING = /^(?:RUN_BUSY|RUN_NOT_ACTIVE|RUN_CANCELLED)\b/;
 
 export interface AgentCallRequest {
   agent: string;
@@ -93,6 +112,39 @@ export interface ListedAgent {
 type Refusal = { status: 'error'; error: string };
 type Joining = { member: TeamMember; joined: RunJoinedAgent };
 
+/** An agent to start with its task: a saved one, or one described in the chat. */
+export interface StartOrder {
+  agentId: string | null;
+  described?: TeamMember;
+  name: string;
+  title: string;
+  task: string;
+}
+
+/** What an accepted group of starts writes and tells beside the calls themselves. */
+export interface StartGroup {
+  /** Told to the lead once the group starts. */
+  leadNote?: string;
+  /** `leadNote` is the user's note on Start, which allows one change without a card. */
+  remark?: boolean;
+  /** The user's own words that started it without a card. */
+  words?: string;
+  /** Written in the same statement as the calls. */
+  patch?: Pick<Partial<Run>, 'pendingTeamProposal' | 'agentStarts'>;
+}
+
+interface FailedStart {
+  call: PendingAgentCall;
+  reason: string;
+}
+
+interface StartRoster {
+  team: Team;
+  joining: RunJoinedAgent[];
+  ready: { call: PendingAgentCall; member: TeamMember }[];
+  failed: FailedStart[];
+}
+
 /**
  * A chat calling saved agents. A chat that is a run of agents already takes a
  * new one into its run and calls it inside the same turn; a plain chat has its
@@ -106,8 +158,11 @@ export class AgentCallsService implements OnModuleInit {
   private readonly joining = new Map<string, Promise<unknown>>();
   /** The calls a chat made since `from`, those whose row is not written yet included. */
   private readonly taken = new Map<string, { from: number; calls: number }>();
-  private readonly starting = new Set<string>();
+  /** Chats whose waiting calls are being started; true once more came meanwhile. */
+  private readonly starting = new Map<string, boolean>();
   private readonly retries = new Map<string, NodeJS.Timeout>();
+  /** The starts given to a pass and still waiting on the run, by `launchId`; true once the pass took them. */
+  private readonly handed = new Map<string, boolean>();
 
   constructor(
     private readonly em: EntityManager,
@@ -125,6 +180,10 @@ export class AgentCallsService implements OnModuleInit {
     private readonly adapters: AgentAdapterRegistry,
     private readonly profiles: ProfileIdentityService,
     private readonly acts: MachineActs,
+    private readonly chatTeams: ChatTeamService,
+    private readonly rows: RunAgentRowsService,
+    private readonly words: UsersWordsService,
+    private readonly grants: ChatGrants,
   ) {}
 
   onModuleInit(): void {
@@ -132,6 +191,15 @@ export class AgentCallsService implements OnModuleInit {
       await this.addGiven(runId, SavedAgentWireSchema.parse(agent));
       return { added: true };
     });
+    const dropped = (runId: string): void => {
+      void this.dropWaiting(runId).catch((error: unknown) => {
+        this.logger.error(
+          `run ${runId} was stopped, but its waiting agents were not taken off: ${messageOf(error)}`,
+        );
+      });
+    };
+    this.chats.onStopped(dropped);
+    this.executor.onStopped(dropped);
   }
 
   /** Whether this turn holds the call tools though its run has nobody to call yet. */
@@ -210,6 +278,12 @@ export class AgentCallsService implements OnModuleInit {
       return refuse(
         'PLAN_MODE',
         'a chat in plan mode calls no agents: one it calls has no such mode and could change files. Say in the plan which agent you would call',
+      );
+    }
+    if (await this.declinesNew(run, request)) {
+      return refuse(
+        'DECLINED_HERE',
+        'the user answered "Not now" to splitting this work, so no agent new to this chat is called until they next write — do the work yourself',
       );
     }
     if (await this.mustAskThroughScript(run, request)) {
@@ -314,6 +388,31 @@ export class AgentCallsService implements OnModuleInit {
     return startsLater(named);
   }
 
+  /** A saved agent as this chat would start it, or why it cannot. */
+  async savedFor(
+    run: Run,
+    lead: TeamMember,
+    named: string,
+  ): Promise<{ agentId: string; member: TeamMember; here: boolean } | Refusal> {
+    const found = await this.resolve(run, named);
+    if ('status' in found) {
+      return found;
+    }
+    const { team, members, gone } = await this.membersHere(run);
+    if (gone.has(found.id)) {
+      return refuse(
+        'DECLINED',
+        `the user took ${found.agent.name} out of this chat — only they can bring it back`,
+      );
+    }
+    const here = team?.members.find(({ id }) => id === members.get(found.id));
+    return {
+      agentId: found.id,
+      member: here ?? this.memberOf(run, lead, found, found.id),
+      here: here !== undefined,
+    };
+  }
+
   /** The user puts a saved agent into a running conversation. */
   async addByUser(runId: string, agentId: string): Promise<void> {
     const run = await this.runTaking(runId);
@@ -391,12 +490,57 @@ export class AgentCallsService implements OnModuleInit {
     }
   }
 
+  /** Whether the user's "Not now" still keeps out the agent this call names, one the chat does not have yet. */
+  private async declinesNew(
+    run: Run,
+    request: AgentCallRequest,
+  ): Promise<boolean> {
+    if (!isChatRun(run)) {
+      return false;
+    }
+    if (this.grants.takeUnasked(run.id, request.agent)) {
+      return true;
+    }
+    return (
+      run.agentSuggestionsDeclinedAt !== null &&
+      !agentNamesHere(run).has(request.agent.trim().toLowerCase()) &&
+      (await this.declineStands(run))
+    );
+  }
+
+  /** Whether the user typed nothing here since they answered "Not now". */
+  async declineStands(
+    run: Pick<Run, 'id' | 'agentSuggestionsDeclinedAt'>,
+  ): Promise<boolean> {
+    const declinedAt = run.agentSuggestionsDeclinedAt;
+    if (declinedAt === null) {
+      return false;
+    }
+    const typed = await this.words.lastTyped(run.id);
+    return typed === null || typed.typedAt <= declinedAt.getTime();
+  }
+
+  /** Who is in the chat changed: a call of someone new is judged against who is there now. */
+  private async noteWhoIsHere(runId: string): Promise<void> {
+    if (!this.grants.declinesNewAgents(runId)) {
+      return;
+    }
+    const run = await this.runDao.getById(runId, this.em.fork());
+    if (run !== null) {
+      this.grants.declineNewAgents(runId, agentNamesHere(run));
+    }
+  }
+
   /** A CLI that puts no card before a tool of geniro's would call an agent unasked in a chat that asks. */
   private async mustAskThroughScript(
     run: Run,
     request: AgentCallRequest,
   ): Promise<boolean> {
-    if (!isChatRun(run) || request.origin?.scriptCallId !== undefined) {
+    if (
+      !isChatRun(run) ||
+      request.origin?.scriptCallId !== undefined ||
+      this.grants.allowsAgent(run.id, request.agent)
+    ) {
       return false;
     }
     const named =
@@ -637,6 +781,7 @@ export class AgentCallsService implements OnModuleInit {
       if (changed.status === 'refused') {
         return refuse('AGENT_CANNOT_RUN', changed.reason);
       }
+      await this.noteWhoIsHere(runId);
       await this.executor.writeRunNote(runId, {
         severity: 'info',
         message:
@@ -711,6 +856,7 @@ export class AgentCallsService implements OnModuleInit {
       const pending = readPendingCalls(now.pendingAgentCalls);
       const call: PendingAgentCall = {
         callId: nextCallId(pending),
+        launchId: randomUUID(),
         agentId: found.id,
         name: found.agent.name,
         title: request.title,
@@ -730,21 +876,117 @@ export class AgentCallsService implements OnModuleInit {
   private async keepPending(
     runId: string,
     calls: readonly PendingAgentCall[],
+    patch: StartGroup['patch'] = {},
   ): Promise<void> {
     await this.runDao.updateWithoutActivity(
       runId,
-      { pendingAgentCalls: calls.length === 0 ? null : JSON.stringify(calls) },
+      {
+        pendingAgentCalls: calls.length === 0 ? null : JSON.stringify(calls),
+        ...patch,
+      },
       this.em.fork(),
     );
+    await this.rows.refresh(runId);
     await this.chats.announceRun(runId);
   }
 
-  /** Make the chat the lead of the agents it called, and place its calls. */
-  private async start(runId: string): Promise<void> {
-    if (this.starting.has(runId)) {
+  /** Calls the user asked for or pressed Start on, kept in one write before any of them begins. */
+  async acceptStarts(
+    runId: string,
+    orders: readonly StartOrder[],
+    { patch, ...told }: StartGroup,
+  ): Promise<PendingAgentCall[]> {
+    const accepted = await this.inTurn(runId, async () => {
+      const run = await this.runTaking(runId);
+      const pending = readPendingCalls(run.pendingAgentCalls);
+      const calls: PendingAgentCall[] = [];
+      for (const { task, described, ...order } of orders) {
+        calls.push({
+          ...order,
+          ...(described === undefined ? {} : { described }),
+          callId: nextCallId([...pending, ...calls]),
+          launchId: randomUUID(),
+          message: task,
+          mode: 'async',
+          ...(calls.length === 0 ? told : {}),
+        });
+      }
+      await this.keepPending(runId, [...pending, ...calls], patch);
+      this.grants.grantAgents(
+        runId,
+        calls.flatMap(({ agentId, described, name }) => [
+          name,
+          agentId ?? String(described?.id ?? name),
+        ]),
+      );
+      return calls;
+    });
+    void this.start(runId);
+    return accepted;
+  }
+
+  /** The user takes back one accepted start before it begins. */
+  async dontStart(runId: string, launchId: string): Promise<void> {
+    await this.inTurn(runId, async () => {
+      const run = await this.runTaking(runId);
+      const pending = readPendingCalls(run.pendingAgentCalls);
+      const dropped = pending.find((call) => call.launchId === launchId);
+      if (dropped === undefined || this.beingMade(runId, dropped)) {
+        throw new ConflictException(
+          'AGENT_ALREADY_STARTED',
+          'this agent has already begun, or was taken back before',
+        );
+      }
+      const left = pending.filter((call) => call !== dropped);
+      await this.rows.ended(runId, dropped, 'cancelled', null);
+      await this.leave(run, left, [
+        dropped.leadNote,
+        `The user chose not to start ${dropped.name}.`,
+      ]);
+    });
+  }
+
+  /** Keep only these calls waiting, and have the lead told why: now when nothing else will, else as they start. */
+  private async leave(
+    run: Run,
+    left: readonly PendingAgentCall[],
+    told: readonly (string | undefined)[],
+  ): Promise<void> {
+    const [first, ...rest] = left;
+    const words = [first?.leadNote, ...told]
+      .filter((part) => part !== undefined)
+      .join(' ');
+    if (first !== undefined) {
+      await this.keepPending(run.id, [{ ...first, leadNote: words }, ...rest]);
       return;
     }
-    this.starting.add(runId);
+    await this.keepPending(run.id, []);
+    await this.tellChat(run, words);
+  }
+
+  /** The user stopped the chat: what has not begun does not begin. */
+  private dropWaiting(runId: string): Promise<void> {
+    return this.inTurn(runId, async () => {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      const pending = readPendingCalls(run?.pendingAgentCalls ?? null);
+      clearTimeout(this.retries.get(runId));
+      this.retries.delete(runId);
+      for (const call of pending) {
+        await this.rows.ended(runId, call, 'cancelled', null);
+      }
+      if (pending.length > 0) {
+        await this.keepPending(runId, []);
+      }
+    });
+  }
+
+  /** Begin what waits, unless something is in its way. */
+  private async start(runId: string): Promise<void> {
+    if (this.starting.has(runId)) {
+      this.starting.set(runId, true);
+      return;
+    }
+    this.starting.set(runId, false);
     clearTimeout(this.retries.get(runId));
     this.retries.delete(runId);
     try {
@@ -753,156 +995,445 @@ export class AgentCallsService implements OnModuleInit {
       this.logger.error(
         `run ${runId} could not start the agents it called: ${messageOf(error)}`,
       );
-      await this.holdBack(runId, messageOf(error));
+      await this.holdBack(runId, messageOf(error), null).catch(() => undefined);
     } finally {
+      const more = this.starting.get(runId) === true;
       this.starting.delete(runId);
+      if (more) {
+        void this.start(runId);
+      }
     }
   }
 
   private async startNow(runId: string): Promise<void> {
     const run = await this.runDao.getById(runId, this.em.fork());
-    const waiting = readPendingCalls(run?.pendingAgentCalls ?? null);
-    if (run === null || run.archivedAt !== null || waiting.length === 0) {
+    if (run === null || run.archivedAt !== null) {
       return;
     }
-    const pending = await this.stillThere(run, waiting);
-    if (pending.length === 0) {
+    const kept = readPendingCalls(run.pendingAgentCalls);
+    const unmade = await this.notMade(run, kept);
+    if (unmade.length < kept.length) {
+      await this.keepPending(runId, unmade);
+    }
+    const waiting = unmade.filter((call) => !this.beingMade(runId, call));
+    if (waiting.length < unmade.length) {
+      this.lookAgain(runId, HELD_CALL_RETRY_MS);
+    }
+    if (waiting.length === 0) {
       return;
     }
-    if (run.teamId === null) {
-      if (run.status === 'cancelled') {
-        await this.keepPending(runId, []);
-        return;
-      }
-      // Held from the check to the flip, so no message starts a chat turn between them.
-      if (!this.chats.claimTurn(runId)) {
-        await this.holdBack(runId, 'a turn of this chat is still running');
-        return;
-      }
-      try {
-        const causes = await this.chats.promotionBlockers(runId, null, false);
-        if (causes.length > 0) {
-          await this.holdBack(runId, causes.join('; '));
-          return;
-        }
-        if (!(await this.promote(run, pending))) {
-          await this.holdBack(runId, 'the chat could not take the agents in');
-          return;
-        }
-      } finally {
-        this.chats.releaseTurn(runId);
-      }
+    // Asked before the chat's turn is held: they may be on another machine.
+    const saved = waiting.some(({ agentId }) => agentId !== null)
+      ? await this.callable.left(run)
+      : [];
+    const roster =
+      run.teamId === null
+        ? await this.becomeLead(run, waiting, saved)
+        : await this.takeIn(run as TeamRun, waiting, saved);
+    if (roster === null) {
+      return;
     }
-    const fresh = await this.runDao.getById(runId, this.em.fork());
-    const memberIds = new Map(
-      readJoinedAgents(fresh?.teamJoined ?? null).map((agent) => [
-        agent.agentId,
-        agent.memberId,
-      ]),
-    );
-    await this.executor.openCallPass(
-      runId,
-      {
-        severity: 'info',
-        message:
-          pending.length === 1
-            ? `${pending[0]!.name} starts`
-            : `${pending.map((call) => call.name).join(', ')} start`,
-        agentCalls: { phase: 'started', calls: pending.map(shownCall) },
+    const { ready, failed } = roster;
+    if (failed.length > 0) {
+      await this.failStarts(runId, failed);
+    }
+    if (ready.length === 0) {
+      return;
+    }
+    await this.noteWhoIsHere(runId);
+    const words = waiting.find((call) => call.words !== undefined)?.words;
+    const notice = {
+      severity: 'info',
+      message: startedWords(ready.map(({ call }) => call.name)),
+      agentCalls: {
+        phase: 'started',
+        calls: ready.map(({ call, member }) => ({
+          callId: call.callId,
+          launchId: call.launchId,
+          memberId: member.id,
+          agent: member.agent,
+          name: call.name,
+          title: call.title,
+        })),
+        ...(words === undefined ? {} : { words }),
       },
-      () => void this.place(runId, pending, memberIds),
-    );
+    };
+    const lead = triggerMemberId(roster.team) ?? SINGLE_AGENT_NODE;
+    if (this.executor.isInPass(runId)) {
+      await this.executor.writeRunNote(runId, notice);
+      await this.settle(runId, lead, await this.launch(runId, lead, ready));
+      return;
+    }
+    const hand = (taken: boolean): void =>
+      ready.forEach(({ call }) => this.handed.set(call.launchId, taken));
+    const letGo = (): void =>
+      ready.forEach(({ call }) => this.handed.delete(call.launchId));
+    hand(false);
+    try {
+      await this.executor.openCallPass(runId, notice, () => {
+        hand(true);
+        void this.launch(runId, lead, ready)
+          .then((made) =>
+            this.inTurn(runId, () => this.settle(runId, lead, made)),
+          )
+          .catch((error: unknown) => {
+            this.logger.error(
+              `run ${runId} could not settle the agents it started: ${messageOf(error)}`,
+            );
+          })
+          .finally(letGo);
+      });
+    } catch (error) {
+      letGo();
+      throw error;
+    }
     // A pass that dies before it takes the calls leaves them waiting.
-    clearTimeout(this.retries.get(runId));
-    this.retries.set(
-      runId,
-      setTimeout(() => void this.start(runId), HELD_CALL_RETRY_MS).unref(),
+    this.lookAgain(runId, HELD_CALL_RETRY_MS);
+  }
+
+  /** Whether a pass is making this call now, though it still waits on the run; one whose pass died without it is free again. */
+  private beingMade(
+    runId: string,
+    { launchId }: Pick<PendingAgentCall, 'launchId'>,
+  ): boolean {
+    const taken = this.handed.get(launchId);
+    return (
+      taken === true || (taken === false && this.executor.isOpeningPass(runId))
     );
   }
 
-  /** Hand the calls to the pass; they stop waiting on the run only once it has them. */
-  private async place(
+  /** Make a plain chat the lead of the agents it starts; null when something holds them back. */
+  private async becomeLead(
+    run: Run,
+    waiting: readonly PendingAgentCall[],
+    saved: readonly SavedAgentWire[],
+  ): Promise<StartRoster | null> {
+    // Held from the check to the flip, so no message starts a chat turn between them.
+    if (!this.chats.claimTurn(run.id)) {
+      await this.holdBack(run.id, 'a turn of this chat is still running', {
+        kind: 'turn',
+        count: null,
+      });
+      return null;
+    }
+    try {
+      const blockers = await this.chats.promotionBlockers(run.id);
+      if (blockers.length > 0) {
+        await this.holdBack(
+          run.id,
+          blockers.map(({ words }) => words).join('; '),
+          blockers.find(({ hold }) => hold !== null)?.hold ?? null,
+        );
+        return null;
+      }
+      const lead = chatLeadOf(run);
+      const roster = await this.rosterOf(
+        run,
+        {
+          name: lead.name,
+          members: [lead],
+          triggers: [{ kind: 'first-message', member: SINGLE_AGENT_NODE }],
+          instructionBlocks: [],
+        },
+        lead,
+        waiting,
+        saved,
+      );
+      if (roster.ready.length === 0) {
+        return roster;
+      }
+      const team = {
+        ...roster.team,
+        name: namesOf(roster.team.members.slice(1)),
+      };
+      if (!(await this.executor.promoteChat(run.id, team, roster.joining))) {
+        await this.holdBack(
+          run.id,
+          'the chat could not take the agents in',
+          null,
+        );
+        return null;
+      }
+      this.chats.releaseForTeam(run.id);
+      return { ...roster, team };
+    } finally {
+      this.chats.releaseTurn(run.id);
+    }
+  }
+
+  /** Bring the agents into a chat that leads others already; null when its team moved meanwhile. */
+  private async takeIn(
+    run: TeamRun,
+    waiting: readonly PendingAgentCall[],
+    saved: readonly SavedAgentWire[],
+  ): Promise<StartRoster | null> {
+    const team = await this.runTeams.teamOf(run, this.em.fork());
+    const leader = triggerMemberOf(team);
+    if (leader === null) {
+      return null;
+    }
+    const roster = await this.rosterOf(
+      run,
+      team,
+      await this.executor.ownRunner(run.id, leader),
+      waiting,
+      saved,
+    );
+    if (roster.joining.length === 0) {
+      return roster;
+    }
+    const changed = await this.executor.changeRunTeam(
+      run.id,
+      roster.team,
+      runTeamHashOf(run.teamSnapshot),
+      [],
+      roster.joining,
+    );
+    if (changed.status === 'refused') {
+      await this.holdBack(run.id, changed.reason, null, BUSY_PASS_RETRY_MS);
+      return null;
+    }
+    return roster;
+  }
+
+  /** Who each waiting call starts, held to what the lead runs as now; one that can never run is told apart. */
+  private async rosterOf(
+    run: Run,
+    from: Team,
+    lead: TeamMember,
+    waiting: readonly PendingAgentCall[],
+    saved: readonly SavedAgentWire[],
+  ): Promise<StartRoster> {
+    const { members: here } = await this.membersHere(run);
+    const known = new Map(here);
+    const roster: StartRoster = {
+      team: from,
+      joining: [],
+      ready: [],
+      failed: [],
+    };
+    for (const call of waiting) {
+      const present =
+        call.agentId === null
+          ? undefined
+          : roster.team.members.find(
+              ({ id }) => id === known.get(call.agentId!),
+            );
+      if (present !== undefined) {
+        roster.ready.push({ call, member: present });
+        continue;
+      }
+      const built = await this.memberFor(run, roster.team, lead, call, saved);
+      if ('reason' in built) {
+        roster.failed.push({ call, reason: built.reason });
+        continue;
+      }
+      const { member, joined } = built;
+      roster.team = {
+        ...roster.team,
+        members: [
+          ...roster.team.members.filter(({ id }) => id !== member.id),
+          member,
+        ],
+      };
+      roster.joining.push(joined);
+      roster.ready.push({ call, member });
+      if (call.agentId !== null) {
+        known.set(call.agentId, member.id);
+      }
+    }
+    return roster;
+  }
+
+  private async memberFor(
+    run: Run,
+    team: Team,
+    lead: TeamMember,
+    call: PendingAgentCall,
+    saved: readonly SavedAgentWire[],
+  ): Promise<Joining | { reason: string }> {
+    const taken = team.members.map(({ id }) => id);
+    let joining: Joining;
+    if (call.agentId === null) {
+      const described = TeamMemberSchema.safeParse(call.described);
+      if (!described.success) {
+        return { reason: 'what it was described as cannot be read' };
+      }
+      const member = heldTo(
+        { ...described.data, id: freeMemberId(described.data.id, taken) },
+        lead.approval,
+      );
+      joining = {
+        member,
+        joined: {
+          memberId: member.id,
+          agentId: null,
+          callable: false,
+          joinedAt: new Date().toISOString(),
+          by: 'agent',
+        },
+      };
+    } else {
+      const entry = saved.find(({ id }) => id === call.agentId);
+      if (entry === undefined) {
+        return { reason: 'it was deleted before it could start' };
+      }
+      const before = readJoinedAgents(run.teamJoined).find(
+        ({ agentId }) => agentId === entry.id,
+      )?.memberId;
+      const memberId = before ?? freeMemberId(entry.id, taken);
+      joining = {
+        member: this.memberOf(run, lead, entry, memberId),
+        joined: joinedOf(entry, memberId, 'agent'),
+      };
+    }
+    const alone = { ...team, members: [joining.member] };
+    const missing = await this.health.missingClis(alone);
+    if (missing.length > 0) {
+      return {
+        reason: `${missing.join(', ')} is not installed on this ${HOST_NOUN}`,
+      };
+    }
+    try {
+      await this.executor.assertRunnable({
+        ...team,
+        members: [
+          ...team.members.filter(({ id }) => id !== joining.member.id),
+          joining.member,
+        ],
+      });
+    } catch (error) {
+      return { reason: messageOf(error) };
+    }
+    return joining;
+  }
+
+  /** Hand the calls to the pass; made at once, so a pass with nothing else to do does not end first. */
+  private launch(
     runId: string,
-    pending: readonly PendingAgentCall[],
-    memberIds: ReadonlyMap<string, string>,
-  ): Promise<void> {
-    await Promise.all(
-      pending.map(async (call) => {
-        try {
-          const answer = await this.broker.callAgent(runId, SINGLE_AGENT_NODE, {
-            agent: memberIds.get(call.agentId) ?? call.agentId,
+    lead: string,
+    ready: StartRoster['ready'],
+  ): Promise<{ call: PendingAgentCall; error: string | null }[]> {
+    return Promise.all(
+      ready.map(({ call, member }) =>
+        this.broker
+          .callAgent(runId, lead, {
+            agent: member.id,
             message: call.message,
             title: call.title,
             mode: call.mode,
+            launchId: call.launchId,
             ...(call.folder === undefined ? {} : { folder: call.folder }),
             ...(call.member === undefined ? {} : { member: call.member }),
-          });
-          if (answer.status === 'error') {
-            await this.tellLead(
-              runId,
-              `${call.name} could not be called: ${answer.error ?? 'no reason given'}`,
-            );
-          }
-        } catch (error) {
-          this.logger.error(
-            `run ${runId} could not call ${call.name}: ${messageOf(error)}`,
-          );
-        }
-      }),
+          })
+          .then((answer) => ({
+            call,
+            error:
+              answer.status === 'error'
+                ? (answer.error ?? 'no reason given')
+                : null,
+          }))
+          .catch((error: unknown) => ({ call, error: messageOf(error) })),
+      ),
     );
-    clearTimeout(this.retries.get(runId));
-    this.retries.delete(runId);
-    await this.keepPending(runId, []);
   }
 
-  /**
-   * The waiting calls that can still be made: not one whose agent was deleted
-   * meanwhile, which the chat is told, nor one a pass took right before a stop.
-   */
-  private async stillThere(
+  /** What the pass took waits no longer; what met a pass on its way in or out is tried again; the rest cannot start. */
+  private async settle(
+    runId: string,
+    lead: string,
+    made: readonly { call: PendingAgentCall; error: string | null }[],
+  ): Promise<void> {
+    clearTimeout(this.retries.get(runId));
+    this.retries.delete(runId);
+    const over = new Set(
+      made
+        .filter(({ error }) => error === null || !PASSING.test(error))
+        .map(({ call }) => call.launchId),
+    );
+    const run = await this.runDao.getById(runId, this.em.fork());
+    const kept = readPendingCalls(run?.pendingAgentCalls ?? null);
+    // A note may have been put on a call since it was taken up.
+    const settled = made.map(({ call, error }) => ({
+      call: kept.find(({ launchId }) => launchId === call.launchId) ?? call,
+      error,
+    }));
+    const left = kept.filter(({ launchId }) => !over.has(launchId));
+    await this.keepPending(runId, left);
+    const refused = settled.flatMap(({ call, error }) =>
+      error === null || PASSING.test(error)
+        ? []
+        : [{ call, reason: error.replace(/^[A-Z_]+: /, '') }],
+    );
+    if (refused.length > 0) {
+      await this.failStarts(runId, refused);
+    }
+    for (const { call, error } of settled) {
+      if (error === null && call.leadNote !== undefined) {
+        this.tellLeadNote(runId, lead, call.leadNote, call.remark === true);
+      }
+    }
+    if (left.length > 0) {
+      this.lookAgain(runId, BUSY_PASS_RETRY_MS);
+    }
+  }
+
+  private tellLeadNote(
+    runId: string,
+    lead: string,
+    note: string,
+    remark: boolean,
+  ): void {
+    this.executor.wakeConversation(
+      runId,
+      lead,
+      `(${note}${remark ? ' If it asks to add an agent or change one, call run_team with that ONE change first: it applies without a card.' : ''})`,
+      { severity: 'info', message: note, woke: true },
+      () => undefined,
+      'host',
+      () => {
+        if (remark) {
+          void this.itemDao
+            .maxSeq(runId, this.em.fork())
+            .then((seq) => this.chatTeams.grantRemark(runId, seq));
+        }
+      },
+    );
+  }
+
+  /** These will never start: each says so in the chat and its list, and the lead is told once. */
+  private async failStarts(
+    runId: string,
+    failed: readonly FailedStart[],
+  ): Promise<void> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    if (run === null) {
+      return;
+    }
+    const gone = new Set(failed.map(({ call }) => call.launchId));
+    for (const { call, reason } of failed) {
+      await this.rows.ended(runId, call, 'failed', reason);
+    }
+    await this.leave(
+      run,
+      readPendingCalls(run.pendingAgentCalls).filter(
+        ({ launchId }) => !gone.has(launchId),
+      ),
+      failed.flatMap(({ call, reason }) => [
+        call.leadNote,
+        `${call.name} could not start: ${reason.replace(/\.$/, '')}.`,
+      ]),
+    );
+  }
+
+  /** The waiting calls no pass made yet: one a stop caught between its row and the write that lets it go is not made twice. */
+  private async notMade(
     run: Run,
     waiting: readonly PendingAgentCall[],
   ): Promise<PendingAgentCall[]> {
-    const agents = await this.callable.left(run);
-    const known = new Set(agents.map(({ id }) => id));
-    const gone = waiting.filter(({ agentId }) => !known.has(agentId));
-    const taken = await this.takenCalls(run);
-    const left = waiting.filter((call) => {
-      const at = taken.findIndex(
-        (made) => made.agentId === call.agentId && made.title === call.title,
-      );
-      if (at !== -1) {
-        taken.splice(at, 1);
-        return false;
-      }
-      return known.has(call.agentId);
-    });
-    if (left.length < waiting.length) {
-      await this.keepPending(run.id, left);
+    if (run.teamId === null || waiting.length === 0) {
+      return [...waiting];
     }
-    if (gone.length > 0) {
-      await this.tellChat(
-        run,
-        `${gone.map(({ name }) => name).join(', ')} ${gone.length === 1 ? 'was' : 'were'} deleted before the call could start.`,
-        left.length === 0,
-      );
-    }
-    return left;
-  }
-
-  /** What the passes of a chat its agent leads were already given: each stands for one waiting call. */
-  private async takenCalls(
-    run: Run,
-  ): Promise<{ agentId: string; title: string }[]> {
-    if (run.teamId === null) {
-      return [];
-    }
-    const agentIds = new Map(
-      readJoinedAgents(run.teamJoined).map(({ memberId, agentId }) => [
-        memberId,
-        agentId,
-      ]),
-    );
     const rows = await this.itemDao.rowsOfKindsBetween(
       run.id,
       ['call_started'],
@@ -910,88 +1441,22 @@ export class AgentCallsService implements OnModuleInit {
       Number.MAX_SAFE_INTEGER,
       this.em.fork(),
     );
-    return rows.map(({ payload }) => {
-      const { calleeNodeId, title } = JSON.parse(payload) as {
-        calleeNodeId?: unknown;
-        title?: unknown;
-      };
-      return {
-        agentId: agentIds.get(String(calleeNodeId)) ?? String(calleeNodeId),
-        title: String(title),
-      };
-    });
-  }
-
-  private async tellChat(
-    run: Run,
-    text: string,
-    wakes: boolean,
-  ): Promise<void> {
-    if (run.teamId !== null) {
-      await this.tellLead(run.id, text);
-      return;
-    }
-    const row: HostRowWire = { severity: 'info', message: text, woke: true };
-    const woke =
-      wakes &&
-      (await this.chats
-        .sendMessage(
-          run.id,
-          `(${text} Go on without it, or tell the user.)`,
-          [],
-          { hostRow: row },
-        )
-        .then(() => true)
-        .catch((error: unknown) => {
-          this.logger.warn(
-            `run ${run.id} was not woken about a deleted agent: ${messageOf(error)}`,
-          );
-          return false;
-        }));
-    if (!woke) {
-      await this.executor.writeRunNote(run.id, {
-        severity: 'error',
-        message: text,
-      });
-    }
-  }
-
-  private async promote(
-    run: Run,
-    pending: readonly PendingAgentCall[],
-  ): Promise<boolean> {
-    const lead = chatLeadOf(run);
-    const agents = await this.callable.left(run);
-    const members: TeamMember[] = [lead];
-    const joined: RunJoinedAgent[] = [];
-    for (const agentId of new Set(pending.map((call) => call.agentId))) {
-      const entry = agents.find(({ id }) => id === agentId);
-      if (entry === undefined) {
-        return false;
-      }
-      const memberId = freeMemberId(
-        agentId,
-        members.map(({ id }) => id),
-      );
-      members.push(this.memberOf(run, lead, entry, memberId));
-      joined.push(joinedOf(entry, memberId, 'agent'));
-    }
-    const team: Team = {
-      name: namesOf(members.slice(1)),
-      members,
-      triggers: [{ kind: 'first-message', member: SINGLE_AGENT_NODE }],
-      instructionBlocks: [],
-    };
-    await this.executor.assertRunnable(team);
-    if (!(await this.executor.promoteChat(run.id, team, joined))) {
-      return false;
-    }
-    this.chats.releaseForTeam(run.id);
-    return true;
+    const made = new Set(
+      rows.map(
+        ({ payload }) =>
+          (JSON.parse(payload) as { launchId?: unknown }).launchId,
+      ),
+    );
+    return waiting.filter(({ launchId }) => !made.has(launchId));
   }
 
   /** Something is in the way: say what, once, and look again when the next turn ends or in a while. */
-  private async holdBack(runId: string, cause: string): Promise<void> {
+  private async holdBack(
+    runId: string,
+    cause: string,
+    hold: AgentStartHold | null,
+    after = HELD_CALL_RETRY_MS,
+  ): Promise<void> {
     const run = await this.runDao.getById(runId, this.em.fork());
     const pending = readPendingCalls(run?.pendingAgentCalls ?? null);
     if (run === null || pending.length === 0) {
@@ -1000,28 +1465,67 @@ export class AgentCallsService implements OnModuleInit {
     if (pending.some((call) => call.waitsFor !== cause)) {
       await this.keepPending(
         runId,
-        pending.map((call) => ({ ...call, waitsFor: cause })),
+        pending.map(({ hold: _was, ...call }) => ({
+          ...call,
+          waitsFor: cause,
+          ...(hold === null ? {} : { hold }),
+        })),
       );
     }
-    this.chats.atNextTurnEnd(runId, () => this.start(runId));
+    if (run.teamId === null) {
+      this.chats.atNextTurnEnd(runId, () => this.start(runId));
+    }
+    this.lookAgain(runId, after);
+  }
+
+  private lookAgain(runId: string, after: number): void {
     clearTimeout(this.retries.get(runId));
     this.retries.set(
       runId,
-      setTimeout(() => void this.start(runId), HELD_CALL_RETRY_MS).unref(),
+      setTimeout(() => void this.start(runId), after).unref(),
     );
   }
 
-  private async tellLead(runId: string, text: string): Promise<void> {
-    const row = { severity: 'error', message: text };
-    const woke = this.executor.wakeConversation(
-      runId,
-      SINGLE_AGENT_NODE,
-      `(${text} Go on without it, or tell the user.)`,
-      row as Parameters<TeamExecutorService['wakeConversation']>[3],
-    );
-    if (woke === 'refused') {
-      await this.executor.writeRunNote(runId, row);
+  /** Tell the chat's agent, starting its turn when none runs. */
+  private async tellChat(run: Run, text: string): Promise<void> {
+    const said = `(${text} Go on without it, or tell the user.)`;
+    if (run.teamId !== null) {
+      const team = await this.runTeams.teamOf(run as TeamRun, this.em.fork());
+      const row: HostRowWire = {
+        severity: 'info',
+        message: text,
+        woke: true,
+      };
+      const woke = this.executor.wakeConversation(
+        run.id,
+        triggerMemberId(team) ?? SINGLE_AGENT_NODE,
+        said,
+        row,
+        () => undefined,
+        'host',
+      );
+      if (woke !== 'woken') {
+        await this.executor.writeRunNote(run.id, {
+          severity: 'error',
+          message: text,
+        });
+      }
+      return;
     }
+    const row: HostRowWire = { severity: 'info', message: text, woke: true };
+    this.chats.whenTurnEnds(run.id, async () => {
+      try {
+        await this.chats.sendMessage(run.id, said, [], { hostRow: row });
+      } catch (error) {
+        this.logger.warn(
+          `run ${run.id} was not woken about an agent that did not start: ${messageOf(error)}`,
+        );
+        await this.executor.writeRunNote(run.id, {
+          severity: 'error',
+          message: text,
+        });
+      }
+    });
   }
 
   /**
@@ -1051,22 +1555,13 @@ export class AgentCallsService implements OnModuleInit {
     });
   }
 
-  /** The refusal of a call past what one message of the user's allows, raising the card that asks; null under it. */
-  private async pauseOf(run: Run, caller: string): Promise<Refusal | null> {
-    if (!isChatRun(run)) {
-      return null;
-    }
+  /** How many calls the chat made since the user last wrote or let it go on, those accepted and not begun included. */
+  async callsMade(run: Run): Promise<{ calls: number; stopped: boolean }> {
     const em = this.em.fork();
     const spoke = await this.itemDao.latestUserMessage(run.id, em);
     const held = readCallsPause(run.callsPause);
     const spokeAt = spoke?.seq ?? 0;
     const pause = held !== null && held.from > spokeAt ? held : null;
-    if (pause?.stopped === true) {
-      return refuse(
-        'CALLS_SPENT',
-        'the user chose to finish without more calls — finish with what you have',
-      );
-    }
     const from = pause?.from ?? spokeAt;
     const rows = await this.itemDao.rowsOfKindsBetween(
       run.id,
@@ -1087,7 +1582,22 @@ export class AgentCallsService implements OnModuleInit {
       ),
     };
     this.taken.set(run.id, taken);
-    if (taken.calls < CALLS_PER_MESSAGE) {
+    return { calls: taken.calls, stopped: pause?.stopped === true };
+  }
+
+  /** The refusal of a call past what one message of the user's allows, raising the card that asks; null under it. */
+  private async pauseOf(run: Run, caller: string): Promise<Refusal | null> {
+    if (!isChatRun(run)) {
+      return null;
+    }
+    const { calls, stopped } = await this.callsMade(run);
+    if (stopped) {
+      return refuse(
+        'CALLS_SPENT',
+        'the user chose to finish without more calls — finish with what you have',
+      );
+    }
+    if (calls < CALLS_PER_MESSAGE) {
       return null;
     }
     if (withoutPerson(run)) {
@@ -1096,19 +1606,30 @@ export class AgentCallsService implements OnModuleInit {
         `${CALLS_PER_MESSAGE} calls were made and nobody is here to allow more — finish with what you have`,
       );
     }
-    const outcome = await this.proposals.proposeRunTeam(run.id, async () => ({
-      ok: true,
-      proposal: await this.pauseCard(run, taken.calls),
-    }));
-    if (outcome.status === 'refused') {
-      return refuse('CALLS_PAUSED', outcome.message);
+    const standing = standingCardMode(run);
+    if (standing === 'run-start') {
+      return refuse(
+        'CALLS_PAUSED',
+        `${CALLS_PER_MESSAGE} calls were made since the user last wrote, and another card waits for them. End your turn: you are started again with their answer`,
+      );
     }
+    const refusal = await this.raisePause(run, calls);
     return refuse(
       'CALLS_PAUSED',
-      callerConversationOf(caller) === null
-        ? `${CALLS_PER_MESSAGE} calls were made since the user last wrote, so a card asks them whether to go on. End your turn: you are started again with their answer`
-        : `${CALLS_PER_MESSAGE} calls were made since the user last wrote, so a card asks them whether to go on. Answer your caller with what you have`,
+      refusal ??
+        (callerConversationOf(caller) === null
+          ? `${CALLS_PER_MESSAGE} calls were made since the user last wrote, so a card asks them whether to go on. End your turn: you are started again with their answer`
+          : `${CALLS_PER_MESSAGE} calls were made since the user last wrote, so a card asks them whether to go on. Answer your caller with what you have`),
     );
+  }
+
+  /** Ask the user whether the chat may go on calling; why the card could not be shown, or null. */
+  async raisePause(run: Run, calls: number): Promise<string | null> {
+    const outcome = await this.proposals.proposeRunTeam(run.id, async () => ({
+      ok: true,
+      proposal: await this.pauseCard(run, calls),
+    }));
+    return outcome.status === 'refused' ? outcome.message : null;
   }
 
   private async pauseCard(
@@ -1149,7 +1670,7 @@ function joinedOf(
   };
 }
 
-function freeMemberId(id: string, taken: readonly string[]): string {
+export function freeMemberId(id: string, taken: readonly string[]): string {
   let free = id;
   for (let at = 2; taken.includes(free); at += 1) {
     free = `${id}-${at}`;
@@ -1158,7 +1679,7 @@ function freeMemberId(id: string, taken: readonly string[]): string {
 }
 
 /** Whether nobody is there to answer a card or allow more calls: the autopilot or a schedule had the last word, not a person. */
-function withoutPerson(run: Run): boolean {
+export function withoutPerson(run: Run): boolean {
   return !(
     run.attended ??
     (run.startedUnattended !== true && run.scheduleId === null)
@@ -1174,12 +1695,20 @@ function nextCallId(pending: readonly PendingAgentCall[]): string {
   return `call-${highest + 1}`;
 }
 
-function shownCall(call: PendingAgentCall): {
-  callId: string;
-  name: string;
-  title: string;
-} {
-  return { callId: call.callId, name: call.name, title: call.title };
+function startedWords(names: readonly string[]): string {
+  return names.length > 3
+    ? `Started ${names.length} agents.`
+    : `Started ${new Intl.ListFormat('en', { type: 'conjunction' }).format(names)}.`;
+}
+
+/** Which `run_team` card stands in this chat, or null. */
+export function standingCardMode(
+  run: Pick<Run, 'pendingTeamProposal'>,
+): string | null {
+  return payloadString(
+    asRecord(parseJsonColumn(run.pendingTeamProposal ?? 'null'))?.proposal,
+    'mode',
+  );
 }
 
 function startsLater(

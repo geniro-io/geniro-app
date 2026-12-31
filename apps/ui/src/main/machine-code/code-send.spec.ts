@@ -52,6 +52,7 @@ vi.mock('./code-store', async (importOriginal) => {
 import { accounts, NO_ACCOUNT } from '../__tests__/fake-code-accounts';
 import { guardProfileFolders, hideDataFolder } from '../key-files';
 import { placeChat } from '../machine-chats/chat-place';
+import { UNFINISHED_COPY } from '../worktree-lfs';
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
 import { takeChatCode } from './chat-code';
 import type * as CodeStoreModule from './code-store';
@@ -125,6 +126,38 @@ describe(
       ]);
       expect(two.standing()).toEqual(before);
       expect(git(two.mac, 'count-objects', '-v')).toBe(objects);
+    });
+
+    it('is all there though its folder was cut short in the making before', async () => {
+      two.clone();
+      await two.send({ runId: OTHER_RUN });
+      two.write('a.txt', 'changed');
+      const project = two.projects[0]!.folder;
+      const path = join(two.data, 'worktrees', `chat-${RUN}`);
+      git(
+        project,
+        'worktree',
+        'add',
+        '-q',
+        '--no-checkout',
+        '--lock',
+        '--reason',
+        UNFINISHED_COPY,
+        '-b',
+        `geniro/chat-${RUN}`,
+        path,
+        git(two.mac, 'rev-parse', 'HEAD'),
+      );
+      writeFileSync(join(path, 'half'), '');
+
+      const placed = await two.send();
+
+      expect(placed.branch).toBe(`geniro/chat-${RUN}`);
+      expect(read(placed.cwd, 'a.txt')).toBe('changed');
+      expect(git(placed.cwd, 'status', '--porcelain')).toBe(' M a.txt');
+      expect(git(project, 'worktree', 'list', '--porcelain')).not.toContain(
+        'locked',
+      );
     });
 
     it('comes from where the server can clone it, and only what is missing there from here', async () => {
@@ -280,7 +313,7 @@ describe(
       two.mayTake = true;
       const exclude = join(project, '.git', 'info', 'exclude');
       rmSync(exclude, { force: true });
-      mkdirSync(exclude);
+      mkdirSync(exclude, { recursive: true });
 
       await expect(
         two.send({ folder: thin, runId: OTHER_RUN }),

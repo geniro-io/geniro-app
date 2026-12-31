@@ -85,7 +85,6 @@ import {
   type ArtifactUrlBuilder,
   ArtifactUrlContext,
 } from './published-artifact';
-import { QueuedMessagesContext } from './queued-messages-context';
 import {
   type RecommendationsApplier,
   RecommendationsApplyContext,
@@ -252,7 +251,6 @@ export function ChatProviders({
   memberSettings = null,
   callContext,
   approvalRequestBody = null,
-  queuedMessages = 0,
   callChannel,
   artifactUrl,
   artifactSharing = null,
@@ -322,8 +320,6 @@ export function ChatProviders({
   callContext: CalleeContextResolver | null;
   /** How a member's block draws its own question — see `ApprovalRequestBodyContext`. */
   approvalRequestBody?: ((item: ItemDto) => React.ReactNode) | null;
-  /** Messages the open chat's composer queue holds; a team card's Start waits on them. */
-  queuedMessages?: number;
   /** The direct line to a running call's callee — see `CallMessageBox`. */
   callChannel: CallMessageChannel | null;
   /**
@@ -487,64 +483,59 @@ export function ChatProviders({
                                                                 value={
                                                                   threadStartReader
                                                                 }>
-                                                                <QueuedMessagesContext.Provider
+                                                                <RecommendationsKeepContext.Provider
                                                                   value={
-                                                                    queuedMessages
+                                                                    keepRecommendations
                                                                   }>
-                                                                  <RecommendationsKeepContext.Provider
+                                                                  <RecommendationsMeasureContext.Provider
                                                                     value={
-                                                                      keepRecommendations
+                                                                      measureRecommendations
                                                                     }>
-                                                                    <RecommendationsMeasureContext.Provider
+                                                                    <FolderTrustContext.Provider
                                                                       value={
-                                                                        measureRecommendations
+                                                                        folderTrust
                                                                       }>
-                                                                      <FolderTrustContext.Provider
+                                                                      <LocalFileReaderContext.Provider
                                                                         value={
-                                                                          folderTrust
+                                                                          readFile
                                                                         }>
-                                                                        <LocalFileReaderContext.Provider
+                                                                        <RunningMonitorsContext.Provider
                                                                           value={
-                                                                            readFile
+                                                                            runningMonitors
                                                                           }>
-                                                                          <RunningMonitorsContext.Provider
+                                                                          <MemberSettingsContext.Provider
                                                                             value={
-                                                                              runningMonitors
+                                                                              memberSettings
                                                                             }>
-                                                                            <MemberSettingsContext.Provider
+                                                                            <RunCommitMembersContext.Provider
                                                                               value={
-                                                                                memberSettings
+                                                                                runCommitMembers
                                                                               }>
-                                                                              <RunCommitMembersContext.Provider
+                                                                              <NamesAroundContext
                                                                                 value={
-                                                                                  runCommitMembers
+                                                                                  namesAround
                                                                                 }>
-                                                                                <NamesAroundContext
+                                                                                <RunAgentsContext.Provider
                                                                                   value={
-                                                                                    namesAround
+                                                                                    runAgents
                                                                                   }>
-                                                                                  <RunAgentsContext.Provider
+                                                                                  <FolderHostContext.Provider
                                                                                     value={
-                                                                                      runAgents
+                                                                                      folderHost
                                                                                     }>
-                                                                                    <FolderHostContext.Provider
-                                                                                      value={
-                                                                                        folderHost
-                                                                                      }>
-                                                                                      {
-                                                                                        children
-                                                                                      }
-                                                                                    </FolderHostContext.Provider>
-                                                                                  </RunAgentsContext.Provider>
-                                                                                </NamesAroundContext>
-                                                                              </RunCommitMembersContext.Provider>
-                                                                            </MemberSettingsContext.Provider>
-                                                                          </RunningMonitorsContext.Provider>
-                                                                        </LocalFileReaderContext.Provider>
-                                                                      </FolderTrustContext.Provider>
-                                                                    </RecommendationsMeasureContext.Provider>
-                                                                  </RecommendationsKeepContext.Provider>
-                                                                </QueuedMessagesContext.Provider>
+                                                                                    {
+                                                                                      children
+                                                                                    }
+                                                                                  </FolderHostContext.Provider>
+                                                                                </RunAgentsContext.Provider>
+                                                                              </NamesAroundContext>
+                                                                            </RunCommitMembersContext.Provider>
+                                                                          </MemberSettingsContext.Provider>
+                                                                        </RunningMonitorsContext.Provider>
+                                                                      </LocalFileReaderContext.Provider>
+                                                                    </FolderTrustContext.Provider>
+                                                                  </RecommendationsMeasureContext.Provider>
+                                                                </RecommendationsKeepContext.Provider>
                                                               </ThreadStartReaderContext.Provider>
                                                             </SurfaceHostContext.Provider>
                                                           </ThreadContextReaderContext.Provider>

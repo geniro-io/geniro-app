@@ -663,6 +663,7 @@ describe('readChangesSince', () => {
       run(['add', '-f', 'dist/kept.js']);
       run(['commit', '-q', '-m', 'keep one build file']);
       const sha = run(['rev-parse', 'HEAD']);
+      mkdirSync(join(dir, '.git', 'info'));
       writeFileSync(join(dir, '.git', 'info', 'exclude'), 'scratch.txt\n');
       writeFileSync(join(elsewhere, 'ignore'), '*.swp\n');
       run(['config', 'core.excludesFile', join(elsewhere, 'ignore')]);
@@ -1102,6 +1103,7 @@ describe('the read-only config', () => {
     const sha = initRepo();
     const markerDir = mkdtempSync(join(tmpdir(), 'geniro-hook-marker-'));
     const marker = join(markerDir, 'ran');
+    mkdirSync(join(dir, '.git', 'hooks'));
     const hook = join(dir, '.git', 'hooks', 'post-index-change');
     writeFileSync(hook, `#!/bin/sh\necho ran >> '${marker}'\n`);
     chmodSync(hook, 0o755);

@@ -71,6 +71,7 @@ import { StatsModule } from '../stats/stats.module';
 import { SystemAnalysisHistoryService } from '../system-analysis/services/system-analysis-history.service';
 import { SystemAnalysisModule } from '../system-analysis/system-analysis.module';
 import { AgentCallsService } from '../teams/services/agent-calls.service';
+import { AgentStartsService } from '../teams/services/agent-starts.service';
 import { CallBroker } from '../teams/services/call-broker.service';
 import { ChatTeamService } from '../teams/services/chat-team.service';
 import { StageService } from '../teams/services/stage.service';
@@ -132,6 +133,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
       useFactory: (
         calls: CallBroker,
         agentCalls: AgentCallsService,
+        agentStarts: AgentStartsService,
         questions: UserQuestionBroker,
         charts: ChartBroker,
         metrics: MetricsBroker,
@@ -205,6 +207,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         createMcpTools({
           calls,
           agentCalls,
+          agentStarts,
           questions,
           charts,
           metrics,
@@ -280,6 +283,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
       inject: [
         CallBroker,
         AgentCallsService,
+        AgentStartsService,
         UserQuestionBroker,
         ChartBroker,
         MetricsBroker,

@@ -6,9 +6,11 @@ import {
   WaitingSectionLabel,
 } from '../../command-center/user-items-section';
 import { CREATE_PILL_ROOM } from '../../components/create-pill';
+import { useListRest } from '../../components/list-rest';
 import { LoadFailed, LoadingState } from '../../components/load-state';
 import { ShowAllButton } from '../../components/show-all';
 import { cn } from '../../components/ui/utils';
+import { useLatestCallback } from '../../components/use-latest-callback';
 import { GroupHeader } from '../group-header';
 import { OlderMessagesControl } from '../older-messages-control';
 import { runGroupSummary } from '../run-group';
@@ -89,6 +91,8 @@ export function ChatListSections({
     showAllChats,
   } = chatSections;
   const { handleToggleSectionAll } = commands;
+  const scroller = useLatestCallback(() => listRef.current, []);
+  const listRest = useListRest(scroller);
   return (
     <ul
       ref={listRef}
@@ -151,6 +155,7 @@ export function ChatListSections({
               const rows = drawn.map((run) =>
                 chatRow(
                   run,
+                  listRest,
                   run.pinnedPosition === null || narrowed ? undefined : pinned,
                 ),
               );
@@ -348,7 +353,7 @@ export function ChatListSections({
                 count={newReplies.length}
               />
               <ul className="m-0 flex list-none flex-col gap-[2px] p-0">
-                {newReplies.map((run) => chatRow(run))}
+                {newReplies.map((run) => chatRow(run, listRest))}
               </ul>
             </li>
           )}

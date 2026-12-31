@@ -8,18 +8,15 @@ import {
   SINGLE_AGENT_NODE,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
-import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
-import { ChatService } from '../../agents/services/chat.service';
 import { isAnalysisRun } from '../../agents/utils/analysed-runs';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { isCommandCenterChat } from '../../agents/utils/host-command-center';
 import { readModelParameters } from '../../agents/utils/model-parameters';
 import { isProjectChat } from '../../agents/utils/project-chat';
-import { isChatTeamRun } from '../../agents/utils/run-kind';
+import { isChatRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import {
-  type ApprovalMode,
   CALLS_PER_MESSAGE,
   MAX_CHAT_TEAM_MEMBERS,
   type RunChangeProposal,
@@ -30,7 +27,6 @@ import {
   type RunTeamEdit,
   type RunTeamMemberRequest,
   type RunTeamProposal,
-  type RunTeamStartRequest,
   type Team,
   type TeamMember,
 } from '../teams.types';
@@ -38,7 +34,7 @@ import { memberApprovalOf } from '../utils/approval-order';
 import { withCliSettings } from '../utils/run-member-settings';
 import { checkTeam } from '../utils/team-check';
 import { diffTeams } from '../utils/team-diff';
-import { triggerMemberId } from '../utils/team-roster';
+import { triggerMemberId, triggerMemberOf } from '../utils/team-roster';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { agentsThatRunAuto } from '../utils/unattended';
 import { CliProfilesService } from './cli-profiles.service';
@@ -53,12 +49,10 @@ const CHAT_LEAD_ROLE =
   'Leads the team: the chat the user talks to. It plans the work, hands each agent its task and brings the results together.';
 
 /**
- * `run_team`: a chat's agent proposes a team on the fly, and the same chat
- * becomes that team when the user presses Start (a chat team, `teamId`
- * `chat:<runId>`); the lead of any running team changes it for that run only.
- * The card is `TeamProposalService`'s (one standing per run, rehydrated at
- * boot); this service decides what it shows and carries out its verdict. A
- * chat team is never written to the library (user decision).
+ * `run_team`'s change form: the lead of any running team changes it for that
+ * run only. The card is `TeamProposalService`'s (one standing per run,
+ * rehydrated at boot); this service decides what it shows and carries out its
+ * verdict. What starts agents is `AgentStartsService`'s.
  */
 @Injectable()
 export class ChatTeamService {
@@ -73,95 +67,27 @@ export class ChatTeamService {
    */
   private readonly remarkGrants = new Map<string, number>();
 
+  private startAnswered: (answer: StartCardAnswer) => Promise<void> = () =>
+    Promise.reject(new Error('nothing starts agents yet'));
+
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
-    private readonly chats: ChatService,
     private readonly executor: TeamExecutorService,
     private readonly runTeams: RunTeamService,
     private readonly health: TeamHealthService,
     private readonly profiles: CliProfilesService,
-    private readonly nodeStates: NodeStateDao,
   ) {}
 
-  /** Which form of `run_team` a run takes, or why it takes none. */
-  async formOf(
-    runId: string,
-  ): Promise<{ form: 'start' | 'change' } | { form: null; reason: string }> {
-    const run = await this.runDao.getById(runId, this.em.fork());
-    if (run === null) {
-      return { form: null, reason: 'the run is gone' };
-    }
-    if (run.teamId !== null) {
-      return { form: 'change' };
-    }
-    return startableChatReason(run) === null
-      ? { form: 'start' }
-      : { form: null, reason: startableChatReason(run) as string };
+  /** Who carries out a start card's press, installed by `AgentStartsService`, which this service may not depend on. */
+  useStartAnswers(answered: (answer: StartCardAnswer) => Promise<void>): void {
+    this.startAnswered = answered;
   }
 
-  /** Check a start form and build its card, or say why no card can be shown. */
-  async prepareStart(
-    runId: string,
-    request: RunTeamStartRequest,
-  ): Promise<PreparedProposal> {
-    const run = await this.runDao.getById(runId, this.em.fork());
-    if (run === null) {
-      return refused('RUN_GONE', 'the chat is gone');
-    }
-    const notChat = startableChatReason(run);
-    if (notChat !== null) {
-      return refused('NOT_STARTABLE_HERE', notChat);
-    }
-    if (request.team.members.length > MAX_CHAT_TEAM_MEMBERS) {
-      return refused(
-        'TOO_MANY_MEMBERS',
-        `a team takes at most ${MAX_CHAT_TEAM_MEMBERS} agents beside this chat; this one names ${request.team.members.length}`,
-      );
-    }
-    const approval = memberApprovalOf(run.approval);
-    const lead = chatLeadOf(run);
-    const members: TeamMember[] = [];
-    for (const asked of request.team.members) {
-      const member = await this.memberOf(asked, approval, run);
-      if ('code' in member) {
-        return member;
-      }
-      members.push(member);
-    }
-    const team: Team = {
-      name: request.team.name,
-      members: [lead, ...members],
-      triggers: [{ kind: 'first-message', member: SINGLE_AGENT_NODE }],
-      instructionBlocks: [],
-    };
-    const unfit = await this.teamRefusal(team);
-    if (unfit !== null) {
-      return unfit;
-    }
-    const blockers = await this.chats.promotionBlockers(runId, null, false);
-    if (blockers.length > 0) {
-      return refused('NOT_STARTABLE_NOW', blockers.join('; '));
-    }
-    const tasks = new Map(
-      request.team.members.map((member) => [member.id, member.task]),
-    );
-    const proposal: RunStartProposal = {
-      mode: 'run-start',
-      team,
-      slug: '',
-      summary: request.summary,
-      reason: request.reason,
-      autoAgents: agentsThatRunAuto(team),
-      plan: request.plan,
-      lead: this.cardMemberOf(lead),
-      members: members.map((member) => ({
-        member: this.cardMemberOf(member),
-        task: tasks.get(member.id) ?? '',
-      })),
-    };
-    return { ok: true, proposal };
+  /** The lead's turn that opened at `openedAt` carries the note typed on Start: it may make one change without a card. */
+  grantRemark(runId: string, openedAt: number): void {
+    this.remarkGrants.set(runId, openedAt);
   }
 
   /** Check a change form against the run's team as it stands and build its card. */
@@ -196,9 +122,12 @@ export class ChatTeamService {
       readTeamDepartures(run.teamDeparted).map((left) => left.memberId),
     );
     const lead = triggerMemberId(current);
-    const approval =
-      current.members.find((member) => member.id === lead)?.approval ??
-      memberApprovalOf(null);
+    const leader = triggerMemberOf(current);
+    const runner =
+      leader &&
+      (isChatRun(run)
+        ? await this.executor.ownRunner(runId, leader)
+        : { ...leader, configDir: undefined });
     const members = current.members.map((member) => ({ ...member }));
     const changes: RunTeamChange[] = [];
     const removed: string[] = [];
@@ -213,13 +142,19 @@ export class ChatTeamService {
           ? { ...asked, memberId: lead }
           : asked;
       if (edit.op === 'add') {
-        if (known(edit.member.id) !== undefined) {
+        if ('id' in edit.member && known(edit.member.id) !== undefined) {
           return refused(
             'MEMBER_EXISTS',
             `the team already has (or had) an agent with id '${edit.member.id}'`,
           );
         }
-        const member = await this.memberOf(edit.member, approval, run);
+        if ('uses' in edit.member) {
+          return refused(
+            'SAVED_AGENT',
+            'a saved agent joins this team when you call it: use call_agent',
+          );
+        }
+        const member = await this.describedMember(edit.member, runner);
         if ('code' in member) {
           return member;
         }
@@ -347,7 +282,7 @@ export class ChatTeamService {
   }
 
   /** Why a team cannot run as built, or null: its shape, its models, its CLIs. */
-  private async teamRefusal(
+  async teamRefusal(
     team: Team,
   ): Promise<{ ok: false; code: string; message: string } | null> {
     const checked = checkTeam(team);
@@ -450,15 +385,14 @@ export class ChatTeamService {
       this.em.fork(),
     );
     return !rows.some(
-      (row) => row.memberId === SINGLE_AGENT_NODE && (row.inCall ?? '') === '',
+      (row) => row.memberId !== null && (row.inCall ?? '') === '',
     );
   }
 
   /**
-   * The user pressed a `run_team` card. A start becomes the team once no turn
-   * of the chat runs; a change is written to the run's team at once. Either
-   * way the verdict row carries what happened, and the agent hears it as its
-   * next message (a start's as the team's first turn).
+   * The user pressed a `run_team` card. A start is `AgentStartsService`'s; a
+   * change is written to the run's team at once, its verdict row carries what
+   * happened, and the agent hears it as its next message.
    */
   async carryOutVerdict(
     runId: string,
@@ -494,19 +428,15 @@ export class ChatTeamService {
       return;
     }
     if (proposal.mode === 'run-start') {
-      if (!allow) {
-        await cards.deliverOwnedCardVerdict(
-          runId,
-          requestId,
-          false,
-          `(Declined — no team was started.${noted})`,
-          answer,
-        );
-        return;
-      }
-      this.chats.whenTurnEnds(runId, () =>
-        this.start(runId, requestId, proposal, note, answer, cards),
-      );
+      await this.startAnswered({
+        runId,
+        requestId,
+        proposal,
+        allow,
+        note,
+        answer,
+        cards,
+      });
       return;
     }
     if (!allow) {
@@ -569,15 +499,11 @@ export class ChatTeamService {
   }
 
   /** A member as it would run, or why the profile it names cannot be used. */
-  private async memberOf(
+  async describedMember(
     request: RunTeamMemberRequest,
-    approval: ApprovalMode,
-    run: Run,
+    lead: TeamMember | null,
   ): Promise<TeamMember | Refusal> {
-    let configDir =
-      request.agent === run.agentKind
-        ? (run.configDir ?? undefined)
-        : undefined;
+    let configDir = request.agent === lead?.agent ? lead.configDir : undefined;
     if (request.configDir !== undefined) {
       const found = await this.profiles.find(request.agent, request.configDir);
       if (!found.ok) {
@@ -588,17 +514,19 @@ export class ChatTeamService {
     return {
       id: request.id,
       name: request.name,
-      role: request.role,
-      instructions: request.instructions,
+      ...(request.role === undefined ? {} : { role: request.role }),
+      ...(request.instructions === undefined
+        ? {}
+        : { instructions: request.instructions }),
       agent: request.agent,
       ...(request.model === undefined ? {} : { model: request.model }),
       ...(request.effort === undefined ? {} : { effort: request.effort }),
       ...(configDir === undefined ? {} : { configDir }),
-      approval,
+      approval: lead?.approval ?? memberApprovalOf(null),
     };
   }
 
-  private cardMemberOf(member: TeamMember): RunTeamCardMember {
+  cardMemberOf(member: TeamMember): RunTeamCardMember {
     return {
       memberId: member.id,
       name: member.name,
@@ -609,88 +537,24 @@ export class ChatTeamService {
       approval: member.approval,
     };
   }
-
-  /** Promote the chat, once no turn of it runs. */
-  private async start(
-    runId: string,
-    requestId: string,
-    proposal: RunStartProposal,
-    note: string,
-    answer: string | undefined,
-    cards: OwnedCardHost,
-  ): Promise<void> {
-    const causes = await this.chats.promotionBlockers(runId, requestId, true);
-    const unfit =
-      causes.length > 0 ? null : await this.teamRefusal(proposal.team);
-    if (unfit !== null) {
-      causes.push(unfit.message);
-    }
-    const noted = note === '' ? '' : ` The user's note: ${note}`;
-    if (causes.length > 0) {
-      await cards.deliverOwnedCardVerdict(
-        runId,
-        requestId,
-        true,
-        `(Not started — ${causes.join('; ')}. Close what is named, then propose the team again with run_team.${noted})`,
-        answer,
-        { kind: 'not-started', causes },
-      );
-      return;
-    }
-    const flipped = await this.executor
-      .promoteChat(runId, proposal.team)
-      .catch((error: unknown) => {
-        this.logger.error(
-          `run ${runId} could not become a team: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        return false;
-      });
-    if (!flipped) {
-      const cause = 'the chat could not become a team';
-      await cards.deliverOwnedCardVerdict(
-        runId,
-        requestId,
-        true,
-        `(Not started — ${cause}. Propose the team again with run_team.${noted})`,
-        answer,
-        { kind: 'not-started', causes: [cause] },
-      );
-      return;
-    }
-    await this.chats.recordOwnedCardVerdict(runId, requestId, true, {
-      ...(answer === undefined ? {} : { answer }),
-      outcome: { kind: 'started' },
-    });
-    this.chats.releaseForTeam(runId);
-    const opened = await this.executor.openChatTeamPass(
-      runId,
-      startPrompt(proposal, note),
-      `This chat is now a team: ${proposal.members
-        .map((entry) => entry.member.name)
-        .join(', ')} joined it.`,
-    );
-    if (opened !== null && note !== '') {
-      this.remarkGrants.set(runId, opened);
-    }
-  }
 }
 
-/** Why this run's agent may not start a team from it, or null when it may. */
-function startableChatReason(run: Run): string | null {
-  if (run.teamId !== null) {
-    return 'this chat already runs a team';
+/** Why this run's agent may not start other agents from it, or null in an ordinary chat. */
+export function startableChatReason(run: Run): string | null {
+  if (!isChatRun(run)) {
+    return "a saved team's run starts no agents of its own";
   }
   if (isAnalysisRun(run)) {
-    return 'an analysis cannot become a team';
+    return 'an analysis starts no agents';
   }
   if (run.editsTeamSlug !== null) {
-    return "a team's builder chat cannot become a team";
+    return "a team's builder chat starts no agents";
   }
   if (isProjectChat(run)) {
-    return "a project's own chat cannot become a team";
+    return "a project's own chat starts no agents";
   }
   if (isCommandCenterChat(run)) {
-    return 'the command center cannot become a team';
+    return 'the command center starts no agents this way';
   }
   return null;
 }
@@ -720,7 +584,9 @@ export function chatLeadOf(run: Run): TeamMember {
 /** Whether an edit picks the CLI or account an agent runs on, which only a card may decide. */
 function namesProfile(edit: RunTeamEdit): boolean {
   return (
-    (edit.op === 'add' && edit.member.configDir !== undefined) ||
+    (edit.op === 'add' &&
+      'configDir' in edit.member &&
+      edit.member.configDir !== undefined) ||
     (edit.op === 'update' &&
       (edit.configDir !== undefined || edit.agent !== undefined))
   );
@@ -729,36 +595,20 @@ function namesProfile(edit: RunTeamEdit): boolean {
 /** The id a lead names itself by in a change: it is told no id of its own. */
 const RUN_TEAM_SELF_ID = 'self';
 
+export interface StartCardAnswer {
+  runId: string;
+  requestId: string;
+  proposal: RunStartProposal;
+  allow: boolean;
+  note: string;
+  answer: string | undefined;
+  cards: OwnedCardHost;
+}
+
 type Refusal = { ok: false; code: string; message: string };
 
 function refused(code: string, message: string): Refusal {
   return { ok: false, code, message };
-}
-
-/** The lead's first team turn: the plan, the agents and their tasks, the note. */
-function startPrompt(proposal: RunStartProposal, note: string): string {
-  const plan = proposal.plan.map((line, at) => `${at + 1}. ${line}`);
-  const agents = proposal.members.map(
-    ({ member, task }) =>
-      `- ${member.name} (id ${member.memberId}, ${member.agent}${member.model === null ? '' : ` · ${member.model}`}${member.profile === null ? '' : ` · profile ${member.profile}`}): ${member.role} Task: ${task}`,
-  );
-  return [
-    '(The user pressed Start: this chat is now a team, and you lead it. Hand each agent its task with call_agent, then bring the results together.',
-    '',
-    'The plan:',
-    ...plan,
-    '',
-    'The agents who joined:',
-    ...agents,
-    ...(note === ''
-      ? []
-      : [
-          '',
-          `The user's note: ${note}`,
-          'Apply it first. If it asks to add an agent or change one, call run_team with that ONE change before any other tool: it applies without a card. Anything else — removing an agent, or more than one change — goes on a card as usual.',
-        ]),
-    ')',
-  ].join('\n');
 }
 
 function changeLines(changes: readonly RunTeamChange[]): string[] {

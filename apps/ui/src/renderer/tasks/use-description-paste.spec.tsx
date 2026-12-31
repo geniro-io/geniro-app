@@ -3,14 +3,23 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { stubPhoneCamera } from '../__fixtures__/phone-camera';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { runtime } from '../__tests__/remote-runtime';
+import { PHONE_ATTACHMENT_BYTES } from '../chats/use-attachments';
 import type { DaemonApis } from '../daemon-api';
 import {
   resolveStagedImage,
   useDescriptionPaste,
   useStagedDescriptionPaste,
 } from './use-description-paste';
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -22,7 +31,9 @@ let pasteField: HTMLTextAreaElement | null = null;
 afterEach(() => {
   pasteField?.remove();
   pasteField = null;
+  runtime.remote = false;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const openRoot = mountRoots();
@@ -37,6 +48,12 @@ function clipboard(file: File | null): DataTransfer {
 
 const png = (name = 'shot.png'): File =>
   new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+
+/** A screenshot too heavy to send from a phone as it is. */
+const heavyPng = (): File =>
+  new File([new Uint8Array(PHONE_ATTACHMENT_BYTES + 1)], 'shot.png', {
+    type: 'image/png',
+  });
 
 interface Harness {
   paste: (data: DataTransfer) => { defaultPrevented: boolean };
@@ -175,6 +192,27 @@ describe('useDescriptionPaste', () => {
     // never resolves), so the dispatched call is the condition to wait on.
     await settle(() => addTaskAttachment.mock.calls.length > 0);
     expect(addTaskAttachment).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a phone’s heavy screenshot shrunk', async () => {
+    runtime.remote = true;
+    stubPhoneCamera(3);
+    const addTaskAttachment = vi.fn(() => new Promise(() => {}));
+    const harness = mount({
+      addTaskAttachment,
+    } as unknown as DaemonApis['tasks']);
+
+    harness.paste(clipboard(heavyPng()));
+    await settle(() => addTaskAttachment.mock.calls.length > 0);
+
+    expect(addTaskAttachment).toHaveBeenCalledWith({
+      taskId: 't1',
+      addTaskAttachmentDto: {
+        mediaType: 'image/jpeg',
+        data: btoa('\0\0\0'),
+        name: 'shot.png',
+      },
+    });
   });
 
   it('writes a markdown reference to the PATH the daemon answered with', async () => {
@@ -389,11 +427,27 @@ describe('useStagedDescriptionPaste', () => {
     const [staged] = harness.state().staged;
     expect(staged).toMatchObject({
       ref: 'staged-image:1',
-      mediaType: 'image/png',
       name: 'shot.png',
     });
     // The three bytes of `png()`, base64.
-    await expect(staged!.data).resolves.toBe('AQID');
+    await expect(staged!.picture).resolves.toEqual({
+      mediaType: 'image/png',
+      data: 'AQID',
+    });
+  });
+
+  it('keeps a phone’s heavy screenshot shrunk for the create', async () => {
+    runtime.remote = true;
+    stubPhoneCamera(3);
+    stubExecCommand(true);
+    const harness = mountStaged();
+
+    harness.paste(clipboard(heavyPng()));
+
+    await expect(harness.state().staged[0]!.picture).resolves.toEqual({
+      mediaType: 'image/jpeg',
+      data: btoa('\0\0\0'),
+    });
   });
 
   it('stages nothing when the reference could not be written, and says so', () => {
@@ -418,7 +472,7 @@ describe('useStagedDescriptionPaste', () => {
     // jsdom is torn down, where jsdom's own base64 step throws `Expected an
     // Uint8Array`. Vitest reports that as an unhandled error and fails the run
     // with every test green — which is how CI failed twice on this file.
-    const dropped = harness.state().staged[0]!.data;
+    const dropped = harness.state().staged[0]!.picture;
     act(() => {
       harness.state().reset();
     });
@@ -432,7 +486,9 @@ describe('useStagedDescriptionPaste', () => {
       false,
       '![again.png](staged-image:2)',
     );
-    await expect(dropped).resolves.toBe('AQID');
-    await expect(harness.state().staged[0]!.data).resolves.toBe('AQID');
+    await expect(dropped).resolves.toMatchObject({ data: 'AQID' });
+    await expect(harness.state().staged[0]!.picture).resolves.toMatchObject({
+      data: 'AQID',
+    });
   });
 });

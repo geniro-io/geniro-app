@@ -9,6 +9,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonClient } from '../daemon-client';
 import { standingTail, standingWithoutCommand } from './agent-standing';
 import { CallConversationBody, CallConversationFooter } from './call-block';
@@ -463,13 +464,15 @@ export function CallConversationDialog({
         : { ...row, standing: standingWithoutCommand(row.standing) },
     [row],
   );
+  const narrow = useNarrowViewport();
   return (
     <Dialog
       open={row !== null}
       onClose={onClose}
       title={row?.callee ?? 'Agent'}
       flush
-      className="h-[min(48rem,100%)] max-w-3xl">
+      fullScreen={narrow}
+      className={narrow ? undefined : 'h-[min(48rem,100%)] max-w-3xl'}>
       {shown === null ? null : (
         <ConversationBody
           key={shown.conversationId}

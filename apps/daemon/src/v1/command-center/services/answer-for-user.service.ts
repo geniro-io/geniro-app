@@ -8,12 +8,9 @@ import {
   type AnswerQuestionAnswer,
   type AnswerQuestionInput,
   type AnswerQuestionRefusal,
-  AttachmentWireSchema,
   type CommandCenterRequest,
-  HOST_THREAD_QUESTION_CARD,
   MAX_ANSWER_LENGTH,
   type SendMessageImage,
-  type WireRow,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import {
@@ -22,44 +19,33 @@ import {
 } from '../../agents/services/approval-registry';
 import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import {
+  type UsersWords,
+  UsersWordsService,
+} from '../../agents/services/users-words.service';
+import {
   asksForSecret,
   combinedAnswer,
   storedCardQuestions,
 } from '../../agents/utils/card-questions';
-import {
-  asArray,
-  asRecord,
-  parseJsonColumn,
-} from '../../agents/utils/json-util';
-import { AnswerImagesService } from '../../teams/services/answer-images.service';
+import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
 import {
   comparable,
   isBareAssent,
   speaksOfIrreversible,
   wordsWithin,
-} from '../utils/users-words';
+} from '../../agents/utils/users-words';
+import { AnswerImagesService } from '../../teams/services/answer-images.service';
 
 /** How long a call waits for the thread's agent to take the answer before saying it has not yet. */
 const HAND_OVER_WAIT_MS = 30_000;
-/** How many of the chat's newest rows of each kind are read for the user's words. */
-const WORDS_LOOKBACK = 100;
+/** How many uses of a chat's words are remembered. */
+const USED_WORDS_KEPT = 100;
 const RECOMMENDED = /\(\s*(?:recommended|рекоменд[^)]*)\s*\)/i;
 
 export interface AnsweredThread {
   handle: string;
   runId: string;
   title: string;
-}
-
-/** Something the user said to the asking chat in its open turn. */
-interface UsersWords {
-  /** The row said in, and how far back it was written. */
-  rowId: string;
-  text: string;
-  saidAt: number;
-  images: string[];
-  /** The chat's own question it answers, when it is an answer to one. */
-  card: { text: string; askedAt: number } | null;
 }
 
 interface UsedWords {
@@ -82,23 +68,6 @@ function refused(
   return { status: 'refused', code, reason };
 }
 
-function textOf(value: unknown): string {
-  return typeof value === 'string' ? value : '';
-}
-
-function cardText(questions: readonly CardQuestion[]): string {
-  return questions
-    .flatMap(({ header, question, options }) => [
-      header ?? '',
-      question,
-      ...options.flatMap(({ label, description }) => [
-        label,
-        description ?? '',
-      ]),
-    ])
-    .join('\n');
-}
-
 /**
  * Answers a thread's question with what the user said to the manager. The
  * agent only points at the words: whether the user said them, after the
@@ -118,6 +87,7 @@ export class AnswerForUserService {
     private readonly approvals: ApprovalRegistry,
     private readonly answers: AnswerImagesService,
     private readonly attachments: AttachmentStoreService,
+    private readonly words: UsersWordsService,
   ) {}
 
   /** What each of these threads waits on the user for, oldest first. */
@@ -176,7 +146,7 @@ export class AnswerForUserService {
     if ('problem' in composed) {
       return refused('INVALID_ANSWER', composed.problem);
     }
-    const said = await this.usersWords(chatRunId);
+    const said = await this.words.saidInOpenTurn(chatRunId);
     const quoted = said.flatMap((words) => {
       const at = wordsWithin(words.text, input.user_words);
       return at !== null && words.saidAt > request.askedAt.getTime()
@@ -245,7 +215,7 @@ export class AnswerForUserService {
       throw error;
     }
     const spent = { rowId: words.rowId, ...at, request: entry.requestId };
-    this.used.set(chatRunId, [...used.slice(-WORDS_LOOKBACK), spent]);
+    this.used.set(chatRunId, [...used.slice(-USED_WORDS_KEPT), spent]);
     // The words answered nothing, so they and their pictures may be sent again.
     handedOver.catch(() =>
       this.used.set(
@@ -376,89 +346,12 @@ export class AnswerForUserService {
   async saidThisTurn(
     chatRunId: string,
   ): Promise<{ text: string; saidAt: number }[]> {
-    return (await this.usersWords(chatRunId)).map(({ text, saidAt, card }) => ({
-      text,
-      saidAt: card?.askedAt ?? saidAt,
-    }));
-  }
-
-  /** What the user said to this chat in its open turn, newest first: messages, and answers to its own questions. */
-  private async usersWords(chatRunId: string): Promise<UsersWords[]> {
-    const em = this.em.fork();
-    const since = await this.itemDao.openTurnStartedAt(chatRunId, em);
-    if (since === null) {
-      return [];
-    }
-    const rows = await this.itemDao.newestRowsOfKinds(
-      chatRunId,
-      ['message', 'approval_request', 'approval_verdict'],
-      WORDS_LOOKBACK,
-      em,
+    return (await this.words.saidInOpenTurn(chatRunId)).map(
+      ({ text, saidAt, card }) => ({
+        text,
+        saidAt: card?.askedAt ?? saidAt,
+      }),
     );
-    const asked = new Map<string, WireRow>();
-    const carried = new Set<string>();
-    for (const row of rows) {
-      const payload = asRecord(parseJsonColumn(row.payload));
-      if (row.kind === 'approval_request') {
-        asked.set(textOf(payload?.id), row);
-      }
-      if (row.role === 'user' && row.createdAt >= since) {
-        for (const id of asArray(payload?.cardIds)) {
-          carried.add(textOf(id));
-        }
-      }
-    }
-    return rows
-      .flatMap((row): UsersWords[] => {
-        const payload = asRecord(parseJsonColumn(row.payload));
-        const inTurn = row.createdAt >= since;
-        if (payload === null) {
-          return [];
-        }
-        if (row.kind === 'message') {
-          return row.role === 'user' &&
-            inTurn &&
-            asArray(payload.cardIds).length === 0
-            ? [
-                {
-                  rowId: row.id,
-                  text: textOf(payload.text),
-                  saidAt: pressedAt(row, payload),
-                  images: asArray(payload.images).flatMap((image) => {
-                    const read = AttachmentWireSchema.safeParse(image);
-                    return read.success ? [read.data.id] : [];
-                  }),
-                  card: null,
-                },
-              ]
-            : [];
-        }
-        const id = textOf(payload.id);
-        const request = asRecord(parseJsonColumn(asked.get(id)?.payload ?? ''));
-        const questions = storedCardQuestions(request?.questions);
-        return row.kind === 'approval_verdict' &&
-          payload.allow === true &&
-          payload.via === undefined &&
-          typeof payload.answer === 'string' &&
-          request !== null &&
-          request.toolName !== HOST_THREAD_QUESTION_CARD &&
-          questions.length > 0 &&
-          (inTurn || carried.has(id))
-          ? [
-              {
-                rowId: row.id,
-                text: payload.answer,
-                saidAt: row.createdAt.getTime(),
-                images: [],
-                card: {
-                  text: cardText(questions),
-                  askedAt: asked.get(id)!.createdAt.getTime(),
-                },
-              },
-            ]
-          : [];
-      })
-      .reverse();
   }
 
   private imagesOf(
@@ -477,13 +370,6 @@ export class AnswerForUserService {
       }
     });
   }
-}
-
-/** When the user wrote a message: the press, for one that waited on a phone or in the queue. */
-function pressedAt(row: WireRow, payload: Record<string, unknown>): number {
-  const pressed = Date.parse(textOf(asRecord(payload.pressTrace)?.pressedAt));
-  const stored = row.createdAt.getTime();
-  return Number.isNaN(pressed) ? stored : Math.min(pressed, stored);
 }
 
 function composeAnswer(

@@ -8,6 +8,10 @@ import {
   sendFailureOf,
 } from './chats/send-failure';
 import {
+  MAX_ATTACHMENTS,
+  PHONE_ATTACHMENT_BYTES,
+} from './chats/use-attachments';
+import {
   createDaemonApis,
   daemonAnswerLost,
   daemonErrorCode,
@@ -487,6 +491,144 @@ describe('describeDaemonError on a Mac-only action a paired phone pressed', () =
     });
 
     expect(describeDaemonError(err)).toBe('That can only be done on your Mac.');
+  });
+});
+
+describe('a request that carries a picture or a file over a slow link', () => {
+  const pictures = 'A'.repeat(1_050_000);
+
+  /** A link that takes a request's body at `bytesPerSecond` and then answers it; 0 takes none. */
+  function stubUplink(bytesPerSecond: number): void {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const clock = new AbortController();
+      setTimeout(
+        () => clock.abort(new DOMException('signal timed out', 'TimeoutError')),
+        ms,
+      );
+      return clock.signal;
+    });
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          init.signal!.addEventListener('abort', () =>
+            reject(init.signal!.reason),
+          );
+          const body = typeof init.body === 'string' ? init.body : '';
+          if (bytesPerSecond > 0) {
+            setTimeout(
+              () => resolve(Response.json({ id: 'i1' }, { status: 201 })),
+              (body.length / bytesPerSecond) * 1_000,
+            );
+          }
+        }),
+    );
+  }
+
+  type Apis = ReturnType<typeof createDaemonApis>;
+
+  const sendPictures = (apis: Apis, data = pictures): Promise<unknown> =>
+    apis.chats.sendChatMessage({
+      runId: 'r1',
+      sendMessageDto: {
+        text: 'look',
+        clientMessageId: 'm1',
+        images: [{ mediaType: 'image/png', data }],
+      },
+    });
+
+  /** How long `request` took to fail, and with what; null for an answer. */
+  async function failureOf(
+    request: (apis: Apis) => Promise<unknown>,
+  ): Promise<{ afterMs: number; error: unknown } | null> {
+    const startedAt = Date.now();
+    const outcome = request(createDaemonApis(handle)).then(
+      () => null,
+      (error: unknown) => ({ afterMs: Date.now() - startedAt, error }),
+    );
+    await vi.runAllTimersAsync();
+    return outcome;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each<[string, (apis: Apis) => Promise<unknown>]>([
+    ['a chat message', sendPictures],
+    [
+      'a team’s first message',
+      (apis) =>
+        apis.teams.startTeamRun({
+          slug: 'dev',
+          runTeamDto: {
+            runId: 'r1',
+            cwd: '/repo',
+            prompt: 'look',
+            images: [{ mediaType: 'image/png', data: pictures }],
+          },
+        }),
+    ],
+    [
+      'a file of a new task',
+      (apis) =>
+        apis.tasks.uploadTaskFile({
+          taskId: 't1',
+          uploadTaskFileDto: { name: 'trace.zip', data: pictures },
+        }),
+    ],
+  ])(
+    'waits for %s that needs longer than an ordinary request to go up',
+    async (_what, request) => {
+      stubUplink(28_000);
+
+      expect(await failureOf(request)).toBeNull();
+    },
+  );
+
+  it('still ends a send with pictures as unanswered when the link is dead, within five minutes at any size', async () => {
+    stubUplink(0);
+
+    const usual = await failureOf((apis) => sendPictures(apis));
+    const largest = await failureOf((apis) =>
+      sendPictures(apis, pictures.repeat(50)),
+    );
+
+    expect(daemonAnswerLost(usual?.error)).toBe(true);
+    expect(usual?.afterMs).toBeLessThan(2 * 60_000);
+    expect(daemonAnswerLost(largest?.error)).toBe(true);
+    expect(largest?.afterMs).toBe(5 * 60_000);
+  });
+
+  it('gets a message with the most pictures a phone sends through a 28 KB/s uplink', async () => {
+    stubUplink(28_000);
+    const picture = 'A'.repeat(Math.ceil(PHONE_ATTACHMENT_BYTES / 3) * 4);
+
+    const outcome = await failureOf((apis) =>
+      apis.chats.sendChatMessage({
+        runId: 'r1',
+        sendMessageDto: {
+          text: 'look',
+          clientMessageId: 'm1',
+          images: Array.from({ length: MAX_ATTACHMENTS }, () => ({
+            mediaType: 'image/jpeg' as const,
+            data: picture,
+          })),
+        },
+      }),
+    );
+
+    expect(outcome).toBeNull();
+  });
+
+  it('gives a read no longer than before', async () => {
+    stubUplink(0);
+
+    const read = await failureOf((apis) => apis.teams.listTeams());
+
+    expect(read?.afterMs).toBe(REQUEST_TIMEOUT_MS);
   });
 });
 

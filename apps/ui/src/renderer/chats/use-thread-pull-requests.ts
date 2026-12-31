@@ -266,6 +266,7 @@ export function useThreadPullRequests(
     return (
       answered === undefined ||
       answered.unread !== undefined ||
+      answered.access?.reason === 'signed-out' ||
       answered.pullRequest?.state === 'open'
     );
   });

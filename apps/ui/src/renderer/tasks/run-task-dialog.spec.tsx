@@ -1291,7 +1291,7 @@ describe('RunTaskDialog saying who runs the task and where', () => {
         teamOrigin: 'chat',
         chatTeamSize: 2,
       },
-      'T2team · 2 agents',
+      '2A2 agents',
     ],
   ])(
     'names %s for an attached task, not the project’s team',

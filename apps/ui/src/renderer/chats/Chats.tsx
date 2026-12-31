@@ -504,6 +504,7 @@ export function Chats({
     lifecycle,
     threadChanges,
     threadNotices,
+    callReveal,
   });
   const commands = useChatCommands({
     screen,
@@ -662,7 +663,7 @@ export function Chats({
     knownImageOf,
   } = loaders;
   const { cardBacked, surfaceHost } = requestCards;
-  const { openQueued, resolveCallReading, callChannel, notSent } = threadOpen;
+  const { resolveCallReading, callChannel, notSent } = threadOpen;
   const { runCommitMembers, runAgentsView } = vocabulary;
   const { memberSettingsOffer } = teamSnapshot;
   const { activeRunSettledAt } = threadActivity;
@@ -697,7 +698,6 @@ export function Chats({
               folderMachineId={machineIdOf(chatLocation)}
               runCommitMembers={runCommitMembers}
               jumpMark={mark}
-              queuedMessages={openQueued}
               signIn={
                 machine === null || !isRemoteRuntime() ? resolveSignIn : null
               }

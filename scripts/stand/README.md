@@ -77,6 +77,7 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 | `epics`                                                                          | the board of one project: every type, an epic in every phase you act on, a thread of every state, a stopped and an empty project |
 | `saved-agents`                                                                   | saved agents, teams made of them and four projects, each on a team of its own based on the shared one                            |
 | `linked-tasks`                                                                   | cards linked to issues of Linear: fresh, old, not found, a long key, done, in an epic; cards an agent filed; an empty project   |
+| `chat-agents`                                                                    | agents under chats in the list: every state of a row, one, four and twelve of them, three start cards                           |
 | `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |
 
 - `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review, one that writes to the manager (open the Manager, then Check now), and a card that waits with the tools of its agent step. Their commands really run; no schedule fires on a stand.

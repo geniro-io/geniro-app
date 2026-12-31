@@ -5368,6 +5368,8 @@ describe('withLiveText', () => {
         startedAt: '2026-11-15T12:00:00.000Z',
         endedAt: null,
         status: 'running',
+        launchId: null,
+        line: null,
         queued: false,
         member: null,
         activity: null,

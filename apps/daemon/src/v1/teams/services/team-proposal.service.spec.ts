@@ -259,6 +259,8 @@ describe('TeamProposalService', () => {
   let chats: ReturnType<typeof fakeChats>;
   /** The card ids the transcript already closes, per run. */
   let closedCards: Map<string, string[]>;
+  /** When each card's row was written, by the card's id. */
+  let raisedAt: Map<string, Date>;
   let cardRows: Map<string, Map<number, { kind: string; payload: string }>>;
   let applyRows: Map<string, string[]>;
   let markRows: Map<string, string[]>;
@@ -288,6 +290,7 @@ describe('TeamProposalService', () => {
     approvals = new ApprovalRegistry();
     chats = fakeChats(approvals);
     closedCards = new Map();
+    raisedAt = new Map();
     cardRows = new Map();
     applyRows = new Map();
     markRows = new Map();
@@ -369,11 +372,16 @@ describe('TeamProposalService', () => {
             Promise.resolve(
               (markRows.get(runId) ?? []).map((payload) => ({ payload })),
             ),
-          rowsByPayloadId: (runId: string, _kinds: unknown, ids: string[]) =>
+          rowsByPayloadId: (runId: string, kinds: string[], ids: string[]) =>
             Promise.resolve(
-              (closedCards.get(runId) ?? [])
-                .filter((id) => ids.includes(id))
-                .map((id) => ({ id })),
+              kinds.includes('approval_request')
+                ? ids.flatMap((id) => {
+                    const createdAt = raisedAt.get(id);
+                    return createdAt === undefined ? [] : [{ id, createdAt }];
+                  })
+                : (closedCards.get(runId) ?? [])
+                    .filter((id) => ids.includes(id))
+                    .map((id) => ({ id })),
             ),
         } as unknown as ItemDao,
         chats as unknown as ChatService,
@@ -459,6 +467,73 @@ describe('TeamProposalService', () => {
       expect(teamCards.deliverOwnedCardVerdict).toHaveBeenCalled(),
     );
     expect(chats.deliverOwnedCardVerdict).not.toHaveBeenCalled();
+  });
+
+  describe('a start card the user typed past', () => {
+    const RAISED = Date.parse('2026-12-31T10:00:00.000Z');
+
+    async function shows(asked: boolean): Promise<string> {
+      const proposal: RunTeamProposal = {
+        mode: 'run-start',
+        team: TEAM,
+        slug: '',
+        summary: 'Two agents',
+        reason: 'They touch different files',
+        autoAgents: [],
+        asked,
+        words: null,
+        leavesPlan: false,
+        plan: [],
+        lead: {
+          memberId: 'agent',
+          name: 'This chat',
+          role: '',
+          agent: 'claude',
+          model: null,
+          profile: null,
+          approval: 'ask',
+        },
+        members: [],
+      };
+      await service.proposeRunTeam('run-1', () =>
+        Promise.resolve({ ok: true, proposal }),
+      );
+      const card = standingCard('run-1');
+      raisedAt.set(card, new Date(RAISED));
+      return card;
+    }
+
+    it('closes the agent’s own suggestion with no answer', async () => {
+      const card = await shows(false);
+
+      await service.closePassedSuggestion('run-1', RAISED + 1);
+
+      expect(chats.retireOwnedCard).toHaveBeenCalledWith(
+        'run-1',
+        card,
+        HOST_RUN_TEAM_TOOL,
+        'moved-on',
+      );
+      expect(runs.column.get('run-1')).toBeNull();
+      expect(chats.deliverOwnedCardVerdict).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'a suggestion, by a message pressed before it came up',
+        false,
+        RAISED - 1,
+      ],
+      ['a start the user asked for', true, RAISED + 1],
+    ])('leaves standing %s', async (_name, asked, typedAt) => {
+      const card = await shows(asked);
+
+      await service.closePassedSuggestion('run-1', typedAt);
+
+      expect(chats.retireOwnedCard).not.toHaveBeenCalled();
+      expect(runs.column.get('run-1')).toContain(card);
+      expect(standingCard('run-1')).toBe(card);
+    });
   });
 
   it.each([

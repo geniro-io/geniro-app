@@ -686,6 +686,7 @@ const run1: ChatRun = {
   workerName: null,
   joinedAgents: [],
   pendingAgentCalls: [],
+  agentRows: [],
   chatTeamSize: null,
   departedMembers: [],
   teamHash: null,
@@ -9017,6 +9018,8 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
     startedAt: at(0),
     endedAt,
     status: endedAt === null ? 'running' : 'completed',
+    launchId: null,
+    line: null,
     queued: false,
     member: null,
     activity: null,
@@ -9124,6 +9127,77 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
       expect(memberBlockHeads(container)).toEqual([]);
     },
   );
+
+  it('opens an agent’s conversation from its row under the chat once it is read, and Escape returns to the row', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        ...teamRun,
+        agentRows: [
+          {
+            id: 'call-2',
+            launchId: null,
+            callId: 'call-2',
+            memberId: 'builder',
+            name: 'Builder',
+            title: 'Build it.',
+            status: 'running',
+            activity: null,
+            awaiting: null,
+            hold: null,
+            line: null,
+            startedAt: null,
+          },
+        ],
+      },
+    ]);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({ team });
+    let landed = (): void => undefined;
+    const readOnce = new Promise<void>((resolve) => {
+      landed = resolve;
+    });
+    api.readRunState.mockImplementation(async () => {
+      await readOnce;
+      return {
+        ...emptyRunState(),
+        throughSeq: 4,
+        calls: [stateCall('call-2', 3, null)],
+      };
+    });
+    api.listRunItems.mockImplementation((args: { runId: string }) =>
+      args.runId === 'w1' ? openedPage : [msg(1, 'user', 'hi')],
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await flushChats();
+    const agentRow = container.querySelector<HTMLButtonElement>(
+      '[data-agent-row="w1:call-2"]',
+    )!;
+
+    await act(async () => {
+      agentRow.focus();
+      agentRow.click();
+    });
+    await flushChats();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(async () => landed());
+    await flushChats();
+    await flushChats();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Builder',
+    );
+
+    await act(async () => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    await flushChats();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-agent-row="w1:call-2"]'),
+    );
+  });
 
   it('draws no agent at work in a run that waits for the user to continue it', async () => {
     const heldIds: ReadonlySet<string> = new Set(['w1']);
@@ -10026,6 +10100,7 @@ describe('Chats team runs', () => {
     workerName: null,
     joinedAgents: [],
     pendingAgentCalls: [],
+    agentRows: [],
     chatTeamSize: null,
     departedMembers: [],
     teamHash: null,
@@ -13653,6 +13728,7 @@ describe('Chats — handing a conversation to the user', () => {
       workerName: null,
       joinedAgents: [],
       pendingAgentCalls: [],
+      agentRows: [],
       chatTeamSize: null,
       departedMembers: [],
       teamHash: null,

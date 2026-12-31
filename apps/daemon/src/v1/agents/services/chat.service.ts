@@ -55,6 +55,7 @@ import {
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import {
+  type AgentStartHold,
   type AnalysedRun,
   type AnalysedTeam,
   type AnalysisTurn,
@@ -105,6 +106,7 @@ import {
   type McpTurnLoadout,
   type PressTrace,
   type ProjectChatSource,
+  type PromotionBlocker,
   type RecommendationApply,
   type RestartContinuationCommand,
   type ReviewPayload,
@@ -362,6 +364,7 @@ import {
   threadMessagesRow,
 } from '../utils/thread-message-text';
 import { toolActivityLabel } from '../utils/tool-activity-label';
+import { isGeniroWritten } from '../utils/typed-words';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -2544,58 +2547,67 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * What stops this chat from becoming a team right now, each in words the
-   * agent and the card can say; empty when nothing does. `exceptCard` is the
-   * card being answered, which the promotion itself retires. Only `atPress`
-   * does a running turn count: the agent asks from inside one.
+   * What stops this chat from becoming the lead of other agents right now,
+   * each in words the agent can say; empty when nothing does. The caller holds
+   * the chat's turn slot, so no turn counts here.
    */
-  async promotionBlockers(
-    runId: string,
-    exceptCard: string | null,
-    atPress: boolean,
-  ): Promise<string[]> {
+  async promotionBlockers(runId: string): Promise<PromotionBlocker[]> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
-      return ['the chat is gone'];
+      return [{ words: 'the chat is gone', hold: null }];
     }
-    const causes: string[] = [];
+    const causes: PromotionBlocker[] = [];
+    const held = (
+      kind: AgentStartHold['kind'],
+      count: number | null,
+      words: string,
+    ): void => {
+      causes.push({ words, hold: { kind, count } });
+    };
     if (run.teamId !== null) {
-      causes.push('this chat already runs a team');
+      causes.push({ words: 'this chat already leads agents', hold: null });
     }
     if (run.archivedAt !== null || this.archiving.has(runId)) {
-      causes.push('the chat is archived');
-    }
-    if (atPress && this.registry.has(runId)) {
-      causes.push('a turn of this chat is still running');
+      causes.push({ words: 'the chat is archived', hold: null });
     }
     const monitors = this.monitors?.stillRunning(runId).length ?? 0;
     if (monitors > 0) {
-      causes.push(
+      held(
+        'monitors',
+        monitors,
         `${monitors} monitor${monitors === 1 ? ' is' : 's are'} still running — stop ${monitors === 1 ? 'it' : 'them'} with stop_monitor`,
       );
     }
     const shells = this.backgroundWork.shellsOpen(runId);
     if (shells > 0) {
-      causes.push(
+      held(
+        'commands',
+        shells,
         `${shells} background command${shells === 1 ? ' is' : 's are'} still running — stop ${shells === 1 ? 'it' : 'them'} or wait for ${shells === 1 ? 'it' : 'them'} to finish`,
       );
     }
     const delegates = this.backgroundWork.subagentsOut(runId);
     if (delegates > 0) {
-      causes.push(
+      held(
+        'sub-agents',
+        delegates,
         `${delegates} background helper${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
       );
     }
-    const otherCards = this.approvals
-      .listByRun(runId)
-      .filter((entry) => entry.requestId !== exceptCard).length;
-    if (otherCards > 0 || run.pendingQuestion !== null) {
-      causes.push(
+    const cards = this.approvals.listByRun(runId).length;
+    if (cards > 0 || run.pendingQuestion !== null) {
+      held(
+        'card',
+        null,
         'another card is waiting for the user — let them answer it first',
       );
     }
     if (run.restartContinuation !== null) {
-      causes.push('work cut off by a restart is still being continued');
+      held(
+        'restart',
+        null,
+        'work cut off by a restart is still being continued',
+      );
     }
     return causes;
   }
@@ -2635,7 +2647,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ...(answersCard === undefined || reply.joined === true
           ? {}
           : { answersCard }),
-        ...(reply.answers.length === 0 ? {} : { cardIds: reply.answers }),
+        ...(reply.answers.length === 0
+          ? { byGeniro: true }
+          : { cardIds: reply.answers }),
       });
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
@@ -2670,6 +2684,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     requestId: string,
     toolName: string,
+    cause?: UnanswerableWire['cause'],
   ): Promise<void> {
     const em = this.em.fork();
     if (
@@ -2692,7 +2707,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       await this.seqs.reserve(runId),
       'unanswerable',
       null,
-      { id: requestId, toolName } satisfies UnanswerableWire,
+      {
+        id: requestId,
+        toolName,
+        ...(cause === undefined ? {} : { cause }),
+      } satisfies UnanswerableWire,
     );
     if (!this.registry.has(runId)) {
       this.announceAwaiting(runId);
@@ -5126,7 +5145,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // last WORKED in, so this must not re-date the row to the moment it was
       // filed away (see `RunDao.updateWithoutActivity`).
       await this.runWrites.run(runId, () =>
-        this.runDao.updateWithoutActivity(runId, { archivedAt }, em),
+        this.runDao.updateWithoutActivity(
+          runId,
+          { archivedAt, pendingAgentCalls: null, agentRows: null },
+          em,
+        ),
       );
       if (!isClaimed && run.teamId !== null && this.registry.has(runId)) {
         await this.stopForArchive(run);
@@ -7575,6 +7598,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         byPerson: true,
         ...(resend.hostRow === undefined ? {} : { hostRow: resend.hostRow }),
         storedText: resend.storedText,
+        byGeniro: failed?.asked.some(isGeniroWritten),
       });
       return { retried: true };
     }
@@ -7682,6 +7706,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       answersCard?: string;
       /** Every card this message answers, kept on the user's row: what a "not sent" answer left by a stop is known by ({@link untakenMessage}). */
       cardIds?: readonly string[];
+      /** Geniro's own words for what the user pressed: they prove nothing the user said. */
+      byGeniro?: boolean;
       /** {@link AgentTurnInput.messageId} of a message a host turn gives again; else the row this writes. */
       messageId?: string;
       /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
@@ -7792,6 +7818,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       review?: ReviewPayload;
       answersCard?: string;
       cardIds?: readonly string[];
+      byGeniro?: boolean;
       messageId?: string;
       trustedFolder?: string;
       retryOf?: number;
@@ -8284,6 +8311,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   text: options.storedText ?? text,
                   ...literalMark({ text, storedText: options.storedText }),
                   ...(attachments.length > 0 ? { images: attachments } : {}),
+                  ...(options.typedAt === undefined
+                    ? {}
+                    : { typedAt: options.typedAt }),
                   ...(options.apply === undefined
                     ? {}
                     : { apply: options.apply }),
@@ -8296,6 +8326,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.cardIds === undefined
                     ? {}
                     : { cardIds: options.cardIds }),
+                  ...(options.byGeniro === true ? { byGeniro: true } : {}),
                   ...withheldMark(options.storedText ?? text, options.withheld),
                   ...retryOf,
                   ...(options.resends === undefined
@@ -11261,6 +11292,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       withheld,
       resends,
       beforeHandOff,
+      typedAt,
     }: SendExtras & { withheld?: boolean } = {},
   ): Promise<ItemWire> {
     const busy = new ConflictException(
@@ -11340,6 +11372,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ...literalMark({ text, storedText }),
       ...(attachments.length > 0 ? { images: attachments } : {}),
       ...withheldMark(storedText ?? text, withheld),
+      ...(typedAt === undefined ? {} : { typedAt }),
       ...(resends === undefined ? {} : { resends }),
       deliveryId,
       readReported: true,

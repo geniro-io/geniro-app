@@ -10,6 +10,7 @@ import type { TeamBuilderBroker } from '../../agents/services/team-builder.broke
 import type { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
+import type { AgentStartsService } from '../../teams/services/agent-starts.service';
 import type { ChatTeamService } from '../../teams/services/chat-team.service';
 import type { TeamProposalService } from '../../teams/services/team-proposal.service';
 import type { McpCallContext } from '../mcp.types';
@@ -160,16 +161,17 @@ const CASES: Case[] = [
       },
     },
     build: () => {
-      const proposeRunTeam = vi.fn(async (..._args: unknown[]) => REFUSED);
+      const start = vi.fn(async (..._args: unknown[]) => REFUSED);
       const tool = new RunTeamTool(
         {
           canPropose: () => true,
           runTeamFormOf: () => 'start',
         } as unknown as TeamProposalBroker,
-        { proposeRunTeam } as unknown as TeamProposalService,
+        {} as TeamProposalService,
         {} as ChatTeamService,
+        { start } as unknown as AgentStartsService,
       );
-      return { tool, raise: proposeRunTeam };
+      return { tool, raise: start };
     },
   },
 ];

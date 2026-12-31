@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { Run } from '../../runs/entity/run.entity';
-import { SINGLE_AGENT_NODE } from '../chat.types';
+import { AgentStartHoldSchema, SINGLE_AGENT_NODE } from '../chat.types';
 import { isChatTeamRun } from './run-kind';
 
 /** One member removed from a run's team while it ran (`Run.teamDeparted`). */
@@ -26,10 +26,11 @@ export function readTeamDepartures(column: string | null): RunTeamDeparture[] {
   }
 }
 
-/** One saved agent that joined a run while it ran (`Run.teamJoined`). */
+/** One agent that joined a run while it ran (`Run.teamJoined`). */
 export const RunJoinedAgentSchema = z.object({
   memberId: z.string(),
-  agentId: z.string(),
+  /** Null for an agent described in the chat, which no library holds. */
+  agentId: z.string().nullable(),
   /** Whether an agent that was itself called may call it. */
   callable: z.boolean(),
   joinedAt: z.string(),
@@ -50,10 +51,15 @@ export function readJoinedAgents(column: string | null): RunJoinedAgent[] {
   }
 }
 
-/** A call a plain chat made and geniro accepted, waiting for the chat's turn to end (`Run.pendingAgentCalls`). */
+/** A call geniro accepted for a chat that has not begun (`Run.pendingAgentCalls`). */
 export const PendingAgentCallSchema = z.object({
   callId: z.string(),
-  agentId: z.string(),
+  /** Names this one start for good, on its `call_started` row too: `callId` is given again once nothing waits. */
+  launchId: z.string().optional(),
+  /** The saved agent called; null when `described` says who it is. */
+  agentId: z.string().nullable(),
+  /** An agent described in the chat: its whole team member, whose schema `v1/teams` owns. */
+  described: z.record(z.string(), z.unknown()).optional(),
   name: z.string(),
   title: z.string(),
   message: z.string(),
@@ -62,8 +68,17 @@ export const PendingAgentCallSchema = z.object({
   member: z.number().int().optional(),
   /** What the last end of a turn found in the way, as the chat was told. */
   waitsFor: z.string().optional(),
+  hold: AgentStartHoldSchema.optional(),
+  /** What the lead is told once this call begins: the user's note on Start, or what became of a call before it. */
+  leadNote: z.string().optional(),
+  /** `leadNote` holds the user's note, which allows one change without a card. */
+  remark: z.boolean().optional(),
+  /** The user's own words that started this group without a card; on its first call. */
+  words: z.string().optional(),
 });
-export type PendingAgentCall = z.infer<typeof PendingAgentCallSchema>;
+export type PendingAgentCall = z.infer<typeof PendingAgentCallSchema> & {
+  launchId: string;
+};
 
 /** `Run.pendingAgentCalls` as it stands; an unreadable column reads as none. */
 export function readPendingCalls(column: string | null): PendingAgentCall[] {
@@ -74,9 +89,43 @@ export function readPendingCalls(column: string | null): PendingAgentCall[] {
     const parsed = z
       .array(PendingAgentCallSchema)
       .safeParse(JSON.parse(column));
-    return parsed.success ? parsed.data : [];
+    return parsed.success
+      ? parsed.data.map((call) => ({
+          ...call,
+          launchId: call.launchId ?? `pending-${call.callId}`,
+        }))
+      : [];
   } catch {
     return [];
+  }
+}
+
+const AgentStartsSchema = z.object({
+  /** The seq of the user's message a suggestion was already made on. */
+  offeredOn: z.number().int().optional(),
+  /** The user's words already spent on a start, newest last. */
+  spent: z
+    .array(
+      z.object({
+        rowId: z.string(),
+        from: z.number().int(),
+        to: z.number().int(),
+      }),
+    )
+    .default([]),
+});
+export type AgentStarts = z.infer<typeof AgentStartsSchema>;
+
+/** `Run.agentStarts` as it stands; an unreadable column reads as none. */
+export function readAgentStarts(column: string | null): AgentStarts {
+  if (column === null) {
+    return { spent: [] };
+  }
+  try {
+    const parsed = AgentStartsSchema.safeParse(JSON.parse(column));
+    return parsed.success ? parsed.data : { spent: [] };
+  } catch {
+    return { spent: [] };
   }
 }
 
@@ -104,6 +153,36 @@ export function readCallsPause(column: string | null): CallsPause | null {
 const SnapshotMembersSchema = z.object({
   members: z.array(z.object({ id: z.string() })),
 });
+
+const SnapshotNamesSchema = z.object({
+  members: z.array(z.object({ id: z.string(), name: z.string() })),
+});
+
+/** Every name an agent already in this chat may be called by, lower-cased: its id, its name and its saved agent's id. */
+export function agentNamesHere(
+  run: Pick<Run, 'teamSnapshot' | 'teamDeparted' | 'teamJoined'>,
+): Set<string> {
+  const left = new Set(
+    readTeamDepartures(run.teamDeparted).map(({ memberId }) => memberId),
+  );
+  const names = readJoinedAgents(run.teamJoined).flatMap(
+    ({ memberId, agentId }) =>
+      left.has(memberId) || agentId === null ? [] : [agentId],
+  );
+  try {
+    const parsed = SnapshotNamesSchema.safeParse(
+      JSON.parse(run.teamSnapshot ?? 'null'),
+    );
+    for (const { id, name } of parsed.success ? parsed.data.members : []) {
+      if (!left.has(id)) {
+        names.push(id, name);
+      }
+    }
+  } catch {
+    // An unreadable copy names nobody.
+  }
+  return new Set(names.map((name) => name.trim().toLowerCase()));
+}
 
 /**
  * How many agents a chat team runs beside the chat's own (its lead), the ones

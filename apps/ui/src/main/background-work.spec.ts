@@ -131,6 +131,7 @@ describe('a Geniro no window listens for', () => {
     const path = await worktreeOf('done');
     writeFileSync(join(path, 'unsaved.txt'), 'work\n');
     const hooks = join(fixture.repo, '.git', 'hooks');
+    mkdirSync(hooks, { recursive: true });
     writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', {
       mode: 0o755,
     });

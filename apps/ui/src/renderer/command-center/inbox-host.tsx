@@ -44,10 +44,7 @@ import {
 } from '../chats/thread-title';
 import { isUnmarked, isUnread } from '../chats/unread';
 import { readAsBase64 } from '../chats/use-attachments';
-import {
-  CHAT_UPLOAD_TIMEOUT_MS,
-  FileUploadContext,
-} from '../chats/use-file-attach';
+import { FileUploadContext } from '../chats/use-file-attach';
 import { useManagerNotices } from '../chats/use-manager-notices';
 import { useSettingsNotices } from '../chats/use-settings-notices';
 import {
@@ -72,7 +69,11 @@ import {
 import { useKeptWhileSame } from '../components/use-kept-while-same';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { type DaemonApis, describeDaemonError } from '../daemon-api';
+import {
+  type DaemonApis,
+  describeDaemonError,
+  UPLOAD_TIMEOUT_MS,
+} from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import { useDockBadge } from '../notifications/use-dock-badge';
@@ -763,7 +764,7 @@ export function InboxHost({
               data: await readAsBase64(file),
             },
           },
-          { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
+          { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
         )
       ).path,
     [],

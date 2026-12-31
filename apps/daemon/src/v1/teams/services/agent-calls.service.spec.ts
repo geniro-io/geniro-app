@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { MikroORM } from '@mikro-orm/sqlite';
+import { ConflictException } from '@packages/common';
 import {
   afterAll,
   afterEach,
@@ -20,6 +21,8 @@ import { AgentLibraryStore } from '../../agent-library/services/agent-library-st
 import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { ChatGrants } from '../../agents/services/chat-grants';
+import { UsersWordsService } from '../../agents/services/users-words.service';
 import {
   readJoinedAgents,
   readPendingCalls,
@@ -34,7 +37,7 @@ import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../__tests__/team-builders';
 import { CALLS_PER_MESSAGE, type Team } from '../teams.types';
-import { AgentCallsService } from './agent-calls.service';
+import { AgentCallsService, type StartOrder } from './agent-calls.service';
 import { CallableAgents } from './callable-agents.service';
 
 const PROFILE = 'profile-1';
@@ -60,6 +63,8 @@ describe('AgentCallsService', () => {
     announceRun: vi.fn(),
     releaseForTeam: vi.fn(),
     sendMessage: vi.fn(),
+    whenTurnEnds: vi.fn(),
+    onStopped: vi.fn(),
   };
   const executor = {
     assertRunnable: vi.fn(),
@@ -69,6 +74,9 @@ describe('AgentCallsService', () => {
     writeRunNote: vi.fn(),
     wakeConversation: vi.fn(),
     ownRunner: vi.fn(),
+    isInPass: vi.fn(),
+    isOpeningPass: vi.fn(),
+    onStopped: vi.fn(),
   };
   const broker = {
     callAgent: vi.fn(),
@@ -76,6 +84,11 @@ describe('AgentCallsService', () => {
     listCallees: vi.fn(),
   };
   const proposals = { proposeRunTeam: vi.fn() };
+  const chatTeams = { grantRemark: vi.fn() };
+  const rows = { refresh: vi.fn(), ended: vi.fn() };
+  let grants: ChatGrants;
+  /** Why the lead's CLI asks nothing for a tool of Geniro's called by itself. */
+  let ungated: string | null;
 
   beforeAll(async () => {
     orm = await openDatabase(':memory:', true);
@@ -89,6 +102,7 @@ describe('AgentCallsService', () => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.resetAllMocks();
+    ungated = null;
     await orm.schema.clear();
     dir = mkdtempSync(join(tmpdir(), 'geniro-agent-calls-'));
     claims = new Set();
@@ -118,6 +132,12 @@ describe('AgentCallsService', () => {
       },
     );
     chats.sendMessage.mockResolvedValue(undefined);
+    chats.whenTurnEnds.mockImplementation(
+      (_id: string, action: () => unknown) => void action(),
+    );
+    executor.isInPass.mockReturnValue(false);
+    executor.isOpeningPass.mockReturnValue(false);
+    executor.assertRunnable.mockResolvedValue(undefined);
     executor.promoteChat.mockImplementation(
       async (id: string, team: Team, joined: RunJoinedAgent[]) => {
         teams.set(id, team);
@@ -127,6 +147,7 @@ describe('AgentCallsService', () => {
             teamId: chatTeamIdOf(id),
             teamOrigin: 'chat',
             teamJoined: JSON.stringify(joined),
+            teamSnapshot: JSON.stringify(team),
           },
           orm.em.fork(),
         );
@@ -182,6 +203,7 @@ describe('AgentCallsService', () => {
     proposals.proposeRunTeam.mockResolvedValue({ status: 'shown' });
 
     const acts = new MachineActs(new MachineRuns());
+    grants = new ChatGrants();
     service = new AgentCallsService(
       orm.em,
       runDao,
@@ -203,11 +225,15 @@ describe('AgentCallsService', () => {
       { get: async () => ({ uses: {} }) } as never,
       {
         for: () => ({
-          getConfig: () => ({ hostToolCallUngatedReason: null }),
+          getConfig: () => ({ hostToolCallUngatedReason: ungated }),
         }),
       } as never,
       { ownId: async () => PROFILE } as never,
       acts,
+      chatTeams as never,
+      rows as never,
+      new UsersWordsService(orm.em, itemDao),
+      grants,
     );
     service.onModuleInit();
   });
@@ -644,9 +670,22 @@ describe('AgentCallsService', () => {
       await endTurn('c1');
 
       expect(calledAgents()).toEqual(['scout']);
-      expect(executor.writeRunNote).toHaveBeenCalledWith(
+      expect(rows.ended).toHaveBeenCalledWith(
         'c1',
-        expect.objectContaining({ severity: 'error' }),
+        expect.objectContaining({ name: 'gone' }),
+        'failed',
+        'it was deleted before it could start',
+      );
+      await vi.waitFor(() =>
+        expect(executor.wakeConversation).toHaveBeenCalledWith(
+          'c1',
+          SINGLE_AGENT_NODE,
+          expect.stringContaining('gone could not start'),
+          expect.anything(),
+          expect.anything(),
+          'host',
+          expect.anything(),
+        ),
       );
     });
 
@@ -670,6 +709,7 @@ describe('AgentCallsService', () => {
           pendingAgentCalls: JSON.stringify(
             ['scout', 'judge'].map((id, at) => ({
               callId: `call-${at + 1}`,
+              launchId: `launch-${at + 1}`,
               agentId: id,
               name: id,
               title: titles[at],
@@ -682,6 +722,7 @@ describe('AgentCallsService', () => {
       );
       await row('t1', 'call_started', {
         calleeNodeId: 'scout',
+        launchId: 'launch-1',
         title: titles[0],
       });
     }
@@ -702,6 +743,394 @@ describe('AgentCallsService', () => {
 
       await vi.waitFor(async () => expect(await waiting('t1')).toEqual([]));
       expect(calledAgents()).toEqual(['judge']);
+    });
+  });
+
+  describe('a group of agents the user started', () => {
+    const saved = (id: string): StartOrder => ({
+      agentId: id,
+      name: id,
+      title: `Ask ${id}`,
+      task: `${id}, look`,
+    });
+    const described = (id: string): StartOrder => ({
+      agentId: null,
+      described: member(id, { agent: 'codex', approval: 'auto' }),
+      name: id,
+      title: `Ask ${id}`,
+      task: `${id}, look`,
+    });
+    const leadHears = () =>
+      executor.wakeConversation.mock.calls.map(
+        ([, , words]) => words as string,
+      );
+
+    it('starts a saved and a described agent together in a chat that had none, each once and with its own task', async () => {
+      await agents('scout');
+      await addRun('c1', { approval: 'ask' });
+
+      await service.acceptStarts('c1', [saved('scout'), described('tester')], {
+        words: 'have both look',
+      });
+
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+      expect(executor.promoteChat).toHaveBeenCalledTimes(1);
+      expect(
+        teams.get('c1')!.members.map(({ id, approval }) => [id, approval]),
+      ).toEqual([
+        [SINGLE_AGENT_NODE, 'ask'],
+        ['scout', 'ask'],
+        ['tester', 'ask'],
+      ]);
+      expect(executor.openCallPass).toHaveBeenCalledTimes(1);
+      expect(executor.openCallPass.mock.calls[0]![1]).toMatchObject({
+        agentCalls: {
+          words: 'have both look',
+          calls: [{ name: 'scout' }, { name: 'tester', agent: 'codex' }],
+        },
+      });
+      expect(
+        broker.callAgent.mock.calls.map(([, , request]) => request as unknown),
+      ).toMatchObject([
+        { agent: 'scout', message: 'scout, look', title: 'Ask scout' },
+        { agent: 'tester', message: 'tester, look', title: 'Ask tester' },
+      ]);
+      expect((await stored('c1')).agentKind).toBe('claude');
+    });
+
+    it('waits, naming a running command, and begins by itself when it ended', async () => {
+      await agents('scout');
+      await addRun('c1');
+      chats.promotionBlockers.mockResolvedValueOnce([
+        { words: '1 background command', hold: { kind: 'commands', count: 1 } },
+      ]);
+
+      await service.acceptStarts('c1', [saved('scout')], {});
+
+      await vi.waitFor(async () =>
+        expect((await waiting('c1'))[0]).toMatchObject({
+          hold: { kind: 'commands', count: 1 },
+        }),
+      );
+      expect(calledAgents()).toEqual([]);
+      await endTurn('c1');
+      expect(calledAgents()).toEqual(['scout']);
+    });
+
+    async function heldByCardFor(seconds: number): Promise<() => void> {
+      await agents('scout', 'judge');
+      await addRun('c1');
+      const atTurnEnd: (() => unknown)[] = [];
+      chats.atNextTurnEnd.mockImplementation(
+        (_id: string, action: () => unknown) => void atTurnEnd.push(action),
+      );
+      chats.promotionBlockers.mockResolvedValue([
+        { words: 'a card waits', hold: { kind: 'card', count: null } },
+      ]);
+      await service.acceptStarts('c1', [saved('scout'), saved('judge')], {});
+      await vi.waitFor(() => expect(atTurnEnd).toHaveLength(1));
+      for (let at = 15; at <= seconds; at += 15) {
+        await vi.advanceTimersByTimeAsync(15_000);
+        await vi.waitFor(() =>
+          expect(atTurnEnd.length).toBeGreaterThan(at / 15),
+        );
+      }
+      chats.promotionBlockers.mockResolvedValue([]);
+      return () => atTurnEnd.forEach((action) => void action());
+    }
+
+    const startedNotices = () => [
+      ...executor.openCallPass.mock.calls,
+      ...executor.writeRunNote.mock.calls,
+    ];
+
+    it('starts each agent once when a card stood long before its answer, however late the pass takes them', async () => {
+      const turnEnds = await heldByCardFor(45);
+      let passTakes: () => void = () => undefined;
+      executor.openCallPass.mockImplementation(
+        async (_id: string, _note: unknown, call: () => void) => {
+          executor.isInPass.mockReturnValue(true);
+          executor.isOpeningPass.mockReturnValue(true);
+          passTakes = call;
+        },
+      );
+
+      turnEnds();
+      await vi.waitFor(() =>
+        expect(executor.openCallPass).toHaveBeenCalledTimes(1),
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      passTakes();
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+
+      expect(calledAgents()).toEqual(['scout', 'judge']);
+      expect(startedNotices()).toHaveLength(1);
+    });
+
+    it('starts each agent once while its call is still being written', async () => {
+      const turnEnds = await heldByCardFor(45);
+      let written: () => void = () => undefined;
+      const writing = new Promise<void>((resolve) => {
+        written = resolve;
+      });
+      broker.callAgent.mockImplementation(async () => {
+        await writing;
+        return { status: 'pending', call_id: 'c' };
+      });
+
+      turnEnds();
+      await vi.waitFor(() => expect(calledAgents()).toHaveLength(2));
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(
+        service.dontStart('c1', (await waiting('c1'))[0]!.launchId),
+      ).rejects.toThrow(ConflictException);
+      written();
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+
+      expect(calledAgents()).toEqual(['scout', 'judge']);
+      expect(startedNotices()).toHaveLength(1);
+    });
+
+    it('joins a pass already going instead of opening another', async () => {
+      await agents('scout');
+      await addRun('t1', chatTeamRun('t1'), chatTeam);
+      executor.isInPass.mockReturnValue(true);
+
+      await service.acceptStarts('t1', [saved('scout')], {});
+
+      await vi.waitFor(async () => expect(await waiting('t1')).toEqual([]));
+      expect(calledAgents()).toEqual(['scout']);
+      expect(executor.openCallPass).not.toHaveBeenCalled();
+    });
+
+    it('starts the ones that can run and tells the lead once about the one that cannot', async () => {
+      await agents('scout');
+      await addRun('c1');
+      executor.assertRunnable.mockImplementation(async (team: Team) => {
+        if (team.members.some(({ id }) => id === 'tester')) {
+          throw new Error('codex has no such model');
+        }
+      });
+
+      await service.acceptStarts(
+        'c1',
+        [described('tester'), saved('scout')],
+        {},
+      );
+
+      await vi.waitFor(() => expect(leadHears()).toHaveLength(1));
+      expect(calledAgents()).toEqual(['scout']);
+      expect(leadHears()[0]).toContain(
+        'tester could not start: codex has no such model',
+      );
+      expect(rows.ended).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells the lead the note typed on Start, which allows one change without a card', async () => {
+      await agents('scout');
+      await addRun('c1');
+
+      await service.acceptStarts('c1', [saved('scout')], {
+        leadNote: 'The user pressed Start and wrote: be short',
+        remark: true,
+      });
+
+      await vi.waitFor(() => expect(leadHears()).toHaveLength(1));
+      expect(leadHears()[0]).toContain('be short');
+      const taken = executor.wakeConversation.mock.calls[0]![6] as () => void;
+      taken();
+      await vi.waitFor(() =>
+        expect(chatTeams.grantRemark).toHaveBeenCalledWith(
+          'c1',
+          expect.any(Number),
+        ),
+      );
+    });
+
+    it('takes back one that has not begun, and refuses once it has', async () => {
+      await agents('scout', 'judge');
+      await addRun('c1');
+      claims.add('c1');
+      const [first] = await service.acceptStarts(
+        'c1',
+        [saved('scout'), saved('judge')],
+        {},
+      );
+      await vi.waitFor(async () =>
+        expect((await waiting('c1'))[0]!.waitsFor).toBeTruthy(),
+      );
+
+      await service.dontStart('c1', first!.launchId);
+      claims.delete('c1');
+      await endTurn('c1');
+
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+      expect(calledAgents()).toEqual(['judge']);
+      expect(leadHears()[0]).toContain('chose not to start scout');
+      await expect(service.dontStart('c1', first!.launchId)).rejects.toThrow(
+        ConflictException,
+      );
+    });
+
+    it('lets a chat whose app asks nothing by itself call again the agents Start was pressed on, and no other', async () => {
+      ungated = 'calls run unasked in ask';
+      await agents('scout', 'judge');
+      await addRun('c1', { approval: 'ask' });
+      const again = (name: string) =>
+        service.call('c1', SINGLE_AGENT_NODE, ask(name));
+      expect(await again('scout')).toMatchObject({
+        error: expect.stringMatching(/^ASK_FIRST/),
+      });
+
+      await service.acceptStarts(
+        'c1',
+        [saved('scout'), described('tester')],
+        {},
+      );
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+
+      expect(await again('scout')).toMatchObject({ status: 'pending' });
+      expect(await again('tester')).toMatchObject({ status: 'pending' });
+      expect(await again('judge')).toMatchObject({
+        error: expect.stringMatching(/^ASK_FIRST/),
+      });
+    });
+
+    it('starts nothing that still waited when the user pressed Stop', async () => {
+      await agents('scout');
+      await addRun('c1');
+      claims.add('c1');
+      await service.acceptStarts('c1', [saved('scout')], {});
+      await vi.waitFor(async () =>
+        expect((await waiting('c1'))[0]!.waitsFor).toBeTruthy(),
+      );
+
+      (chats.onStopped.mock.calls[0]![0] as (id: string) => void)('c1');
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+      claims.delete('c1');
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(calledAgents()).toEqual([]);
+      expect(rows.ended).toHaveBeenCalledWith(
+        'c1',
+        expect.objectContaining({ name: 'scout' }),
+        'cancelled',
+        null,
+      );
+    });
+
+    it('lets the user take a described agent out of the chat', async () => {
+      await addRun('c1');
+      await service.acceptStarts('c1', [described('tester')], {});
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+
+      await service.removeByUser('c1', 'tester');
+
+      expect(departed.get('c1')).toEqual(['tester']);
+    });
+  });
+
+  describe('after the user said "Not now"', () => {
+    const DECLINED = {
+      status: 'error',
+      error: expect.stringMatching(/^DECLINED_HERE/) as string,
+    };
+    const declined = async (runId: string): Promise<Date> => {
+      const at = new Date();
+      await runDao.updateWithoutActivity(
+        runId,
+        { agentSuggestionsDeclinedAt: at },
+        orm.em.fork(),
+      );
+      return at;
+    };
+    const types = (runId: string, at: number) =>
+      row(
+        runId,
+        'message',
+        { text: 'go', typedAt: new Date(at).toISOString() },
+        'user',
+      );
+
+    it.each(['auto', 'acceptEdits', 'ask'] as const)(
+      'refuses an agent new to the chat in %s, and calls it again once the user typed a message',
+      async (approval) => {
+        await agents('scout');
+        await addRun('c1', { approval });
+        await types('c1', Date.now() - 60_000);
+        const at = await declined('c1');
+
+        expect(
+          await service.call('c1', SINGLE_AGENT_NODE, ask('scout')),
+        ).toMatchObject(DECLINED);
+        expect(await waiting('c1')).toEqual([]);
+
+        await types('c1', at.getTime() + 1);
+        expect(
+          await service.call('c1', SINGLE_AGENT_NODE, ask('scout')),
+        ).toMatchObject({ status: 'pending' });
+      },
+    );
+
+    it('takes no message nobody typed for the user’s: the manager’s or a card’s answer', async () => {
+      await agents('scout');
+      await addRun('c1');
+      await declined('c1');
+      await userSays('c1');
+
+      expect(
+        await service.call('c1', SINGLE_AGENT_NODE, ask('scout')),
+      ).toMatchObject(DECLINED);
+    });
+
+    it('still calls an agent the chat has, by any name of it, and refuses one new to it for a helper too', async () => {
+      await agents('scout');
+      agent('scout', { callable: true });
+      await addRun(
+        't1',
+        { ...chatTeamRun('t1'), teamSnapshot: JSON.stringify(chatTeam) },
+        chatTeam,
+      );
+      await declined('t1');
+
+      await service.call('t1', SINGLE_AGENT_NODE, ask('helper'));
+      expect(await service.call('t1', 'helper', ask('scout'))).toMatchObject(
+        DECLINED,
+      );
+
+      expect(calledAgents()).toEqual(['helper']);
+    });
+
+    it('refuses a call that came past its permission card because of it, though the user has written since', async () => {
+      await agents('scout');
+      await addRun('c1', { approval: 'ask' });
+      const at = await declined('c1');
+      grants.declineNewAgents('c1', new Set());
+      const passes = () =>
+        grants.allows('c1', 'mcp__geniro__call_agent', { agent: 'scout' });
+
+      expect(passes()).toBe(true);
+      grants.liftDecline('c1');
+      await types('c1', at.getTime() + 1);
+      expect(
+        await service.call('c1', SINGLE_AGENT_NODE, ask('scout')),
+      ).toMatchObject(DECLINED);
+
+      expect(passes()).toBe(false);
+      expect(
+        await service.call('c1', SINGLE_AGENT_NODE, ask('scout')),
+      ).toMatchObject({ status: 'pending' });
+    });
+
+    it('begins a call accepted before it', async () => {
+      await agents('scout');
+      await addRun('c1');
+      await service.call('c1', SINGLE_AGENT_NODE, ask('scout'));
+      await declined('c1');
+
+      await endTurn('c1');
+
+      expect(calledAgents()).toEqual(['scout']);
     });
   });
 });

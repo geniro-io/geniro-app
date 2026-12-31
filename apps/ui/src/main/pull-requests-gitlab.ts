@@ -7,7 +7,6 @@ import type {
   PullRequestLanding,
 } from '../shared/contracts';
 import type { PullRequestRef } from '../shared/pull-request-ref';
-import { EMPTY_ANSWERS_TO_STOP } from './cli-run';
 import { boundedDiff, countDiffLines } from './git-patch';
 import {
   collectCommits,
@@ -38,6 +37,7 @@ import {
   MERGE_REQUEST_STATES,
   startMergeCheck,
 } from './pull-request-gitlab-checks';
+import { askInTurn } from './pull-request-sweep';
 import type {
   ProviderAnswer,
   ProviderChanges,
@@ -478,9 +478,8 @@ export interface HostRow {
 
 /**
  * A host's merge requests, one per target in order: the row, or null with the
- * reason it is not there; none for those left unasked once `glab` fell silent.
- * `more` is asked for beside the usual fields, of one target only, since the
- * batch is sized without it.
+ * reason it is not there. `more` is asked for beside the usual fields, of one
+ * target only, since the batch is sized without it.
  */
 export async function readHost(
   host: string,
@@ -488,87 +487,92 @@ export async function readHost(
   { run }: Pick<ProviderContext, 'run'>,
   more: readonly FieldSet[] = [],
 ): Promise<HostRow[]> {
-  const rows: HostRow[] = [];
-  let empty = 0;
-  const add = (
-    answer: ProviderAnswer,
-    entry: Record<string, unknown> | null = null,
-  ): void => {
-    rows.push({ answer, entry });
-  };
-  for (
-    let at = 0;
-    at < targets.length && empty < EMPTY_ANSWERS_TO_STOP;
-    at += MERGE_REQUESTS_PER_QUERY
-  ) {
-    const chunk = targets.slice(at, at + MERGE_REQUESTS_PER_QUERY);
-    const ask = (extra: readonly FieldSet[]): Promise<string> =>
-      run([
-        'api',
-        '--hostname',
-        host,
-        'graphql',
-        '-f',
-        `query=${mergeRequestsQuery(chunk.length, extra)}`,
-        ...chunk.flatMap((target, index) => [
+  const rows = targets.map((): HostRow => ({
+    answer: { pullRequest: null },
+    entry: null,
+  }));
+  const places = [...targets.entries()];
+  const chunks = Array.from(
+    { length: Math.ceil(places.length / MERGE_REQUESTS_PER_QUERY) },
+    (_, at) =>
+      places.slice(
+        at * MERGE_REQUESTS_PER_QUERY,
+        (at + 1) * MERGE_REQUESTS_PER_QUERY,
+      ),
+  );
+  await askInTurn(
+    chunks,
+    async (chunk) => {
+      const ask = (extra: readonly FieldSet[]): Promise<string> =>
+        run([
+          'api',
+          '--hostname',
+          host,
+          'graphql',
           '-f',
-          `p${index}=${target.path}`,
-          '-f',
-          `i${index}=${target.number}`,
-        ]),
-      ]).then((result) => result.stdout);
-    let extra: readonly FieldSet[] = [...EXTRA_FIELDS, ...more];
-    let stdout = await ask(extra);
-    let answer = readAnswer(stdout);
-    while (answer === 'no-data' && extra.length > 0) {
-      extra = withoutRefused(stdout, extra);
-      stdout = await ask(extra);
-      answer = readAnswer(stdout);
-    }
-    empty = stdout === '' ? empty + 1 : 0;
-    const viewer =
-      typeof answer === 'string'
-        ? undefined
-        : objectOf(answer.data.currentUser)?.username;
-    for (const [index, target] of chunk.entries()) {
+          `query=${mergeRequestsQuery(chunk.length, extra)}`,
+          ...chunk.flatMap(([, target], index) => [
+            '-f',
+            `p${index}=${target.path}`,
+            '-f',
+            `i${index}=${target.number}`,
+          ]),
+        ]).then((result) => result.stdout);
+      let extra: readonly FieldSet[] = [...EXTRA_FIELDS, ...more];
+      let stdout = await ask(extra);
+      let answer = readAnswer(stdout);
+      while (answer === 'no-data' && extra.length > 0) {
+        extra = withoutRefused(stdout, extra);
+        stdout = await ask(extra);
+        answer = readAnswer(stdout);
+      }
       if (typeof answer === 'string') {
-        add({ pullRequest: null });
-        continue;
+        return stdout !== '';
       }
-      const alias = `m${index}`;
-      const project = objectOf(answer.data[alias]);
-      const entry = objectOf(project?.mergeRequest);
-      if (entry !== null) {
-        const row = readMergeRequestRow(entry, target.path);
-        add(
-          {
-            pullRequest:
-              row === null
-                ? null
-                : {
-                    ...row,
-                    landing: await landingFor(entry, viewer, host, target, run),
-                  },
-          },
-          entry,
-        );
-        continue;
+      const viewer = objectOf(answer.data.currentUser)?.username;
+      for (const [index, [place, target]] of chunk.entries()) {
+        const alias = `m${index}`;
+        const project = objectOf(answer.data[alias]);
+        const entry = objectOf(project?.mergeRequest);
+        if (entry !== null) {
+          const row = readMergeRequestRow(entry, target.path);
+          rows[place] = {
+            answer: {
+              pullRequest:
+                row === null
+                  ? null
+                  : {
+                      ...row,
+                      landing: await landingFor(
+                        entry,
+                        viewer,
+                        host,
+                        target,
+                        run,
+                      ),
+                    },
+            },
+            entry,
+          };
+          continue;
+        }
+        const missing: ProviderAnswer =
+          answer.errored === 'all' || answer.errored.has(alias)
+            ? { pullRequest: null, unread: 'failed' }
+            : project === null
+              ? { pullRequest: null, access: noAccess(host, target) }
+              : project.mergeRequest === null
+                ? { pullRequest: null, unread: 'not-found' }
+                : { pullRequest: null, unread: 'failed' };
+        rows[place] = { answer: missing, entry: null };
       }
-      if (answer.errored === 'all' || answer.errored.has(alias)) {
-        add({ pullRequest: null, unread: 'failed' });
-        continue;
-      }
-      if (project === null) {
-        add({ pullRequest: null, access: noAccess(host, target) });
-        continue;
-      }
-      add(
-        project.mergeRequest === null
-          ? { pullRequest: null, unread: 'not-found' }
-          : { pullRequest: null, unread: 'failed' },
-      );
-    }
-  }
+      return true;
+    },
+    (chunk, silent) =>
+      chunk.some(([, { path }]) =>
+        silent.some(([, other]) => other.path === path),
+      ),
+  );
   return rows;
 }
 

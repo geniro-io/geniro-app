@@ -2621,7 +2621,9 @@ export interface PullRequestRef {
 /**
  * Why a ref's state could not be read, and the command that would fix it — a
  * missing or signed-out `gh` or `glab`, a project the login cannot see, or a
- * `glab` too old to answer. `command` is null when no command helps.
+ * `glab` too old to answer. `command` is null when no command helps, and for a
+ * signed-out GitHub account: `gh auth login` in Terminal would make it the
+ * active one everywhere, so Geniro signs in to it itself.
  */
 export interface PullRequestAccess {
   reason: 'cli-missing' | 'signed-out' | 'no-access' | 'outdated-cli';
@@ -2629,6 +2631,8 @@ export interface PullRequestAccess {
   host: string;
   /** The project path, for a `no-access` reading. */
   path?: string;
+  /** The chosen GitHub account that is signed out; absent when none is chosen. */
+  account?: string;
   command: string[] | null;
 }
 

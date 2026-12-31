@@ -32,6 +32,7 @@ import { settingsFileMark } from './settings-file-mark';
 import { isTriggerStart } from './trigger-conductor';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
+import { addFullCopy, clearUnfinishedCopy } from './worktree-lfs';
 import { readWorktreeEntries } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -698,14 +699,16 @@ async function addWorktree(
   },
 ): Promise<void> {
   if (reuseBranch) {
-    await git(folder, ['worktree', 'add', path, branch]);
+    await addFullCopy(folder, path, [path, branch], log);
     return;
   }
   const base = await serverBaseOf(folder, log, owner);
-  await git(folder, [
-    ...['worktree', 'add', '-b', branch, path],
-    ...(base === null ? [] : [base]),
-  ]);
+  await addFullCopy(
+    folder,
+    path,
+    ['-b', branch, path, ...(base === null ? [] : [base])],
+    log,
+  );
 }
 
 /**
@@ -773,6 +776,7 @@ async function prepareTaskWorktree(
   const path = taskWorktreePath(input.taskId);
   mkdirSync(worktreesRoot(), { recursive: true });
   const existing = readRegistry().find((row) => row.path === path);
+  await clearUnfinishedCopy(input.folder, path);
 
   if (existsSync(path)) {
     const standing = await branchCheckedOutAt(input.folder, path);
@@ -918,6 +922,7 @@ export async function prepareFireWorktree(
   const path = fireWorktreePath(input.fireId);
   mkdirSync(worktreesRoot(), { recursive: true });
   const existing = readFireRegistry().find((row) => row.path === path);
+  await clearUnfinishedCopy(input.folder, path);
 
   if (existsSync(path)) {
     if (
@@ -999,8 +1004,12 @@ export async function prepareChatWorktree(
   options: PrepareWorktreeOptions = {},
 ): Promise<PreparedWorktree> {
   const path = chatWorktreePath(input.runId);
+  const log = options.log ?? logToConsole;
   return inWorktreeTurn(path, async () => {
     const branch = `geniro/chat-${input.runId}`;
+    const wasThere = existsSync(path);
+    await clearUnfinishedCopy(input.folder, path);
+    const wasUnfinished = wasThere && !existsSync(path);
     const standing = existsSync(path)
       ? await branchCheckedOutAt(input.folder, path)
       : null;
@@ -1020,28 +1029,32 @@ export async function prepareChatWorktree(
       );
     }
     mkdirSync(worktreesRoot(), { recursive: true });
-    if (await branchExists(input.folder, branch)) {
-      await releaseBranchFromMissingWorktree(input.folder, branch);
-      await git(input.folder, ['worktree', 'add', path, branch]);
-    } else {
-      await git(input.folder, [
-        'worktree',
-        'add',
-        '--no-track',
-        '-b',
-        branch,
+    const isNew = !(await branchExists(input.folder, branch));
+    if (isNew) {
+      await addFullCopy(
+        input.folder,
         path,
-        input.head,
-      ]);
-      if (input.work !== null) {
-        try {
-          await git(path, ['read-tree', '-m', '-u', input.head, input.work]);
-          await git(path, ['reset', '--quiet']);
-        } catch (error) {
-          await git(input.folder, ['worktree', 'remove', '--force', path]);
-          await git(input.folder, ['branch', '-D', branch]);
-          throw error;
-        }
+        ['--no-track', '-b', branch, path, input.head],
+        log,
+      );
+    } else {
+      await releaseBranchFromMissingWorktree(input.folder, branch);
+      await addFullCopy(input.folder, path, [path, branch], log);
+    }
+    // One cut short left its branch, and the changes were never laid on it.
+    const isBare =
+      isNew ||
+      (wasUnfinished &&
+        (await gitStdoutIn(path)(['rev-parse', 'HEAD']))?.trim() ===
+          input.head);
+    if (isBare && input.work !== null) {
+      try {
+        await git(path, ['read-tree', '-m', '-u', input.head, input.work]);
+        await git(path, ['reset', '--quiet']);
+      } catch (error) {
+        await git(input.folder, ['worktree', 'remove', '--force', path]);
+        await git(input.folder, ['branch', '-D', branch]);
+        throw error;
       }
     }
     remember({
@@ -1056,7 +1069,7 @@ export async function prepareChatWorktree(
     await copyWorktreeIncludeFiles({
       folder: input.folder,
       worktree: path,
-      log: options.log ?? logToConsole,
+      log,
     });
     return { path, branch, reused: false };
   });

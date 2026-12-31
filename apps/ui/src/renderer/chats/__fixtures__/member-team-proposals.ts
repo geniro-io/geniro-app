@@ -1,5 +1,4 @@
 import {
-  isRunProposal,
   type ParsedLibraryProposal,
   readTeamProposal,
 } from '../team-proposal-payload';
@@ -547,6 +546,9 @@ const CHAT_LEAD = {
 
 export const RUN_START_PROPOSAL: unknown = {
   'mode': 'run-start',
+  'asked': true,
+  'words': null,
+  'leavesPlan': false,
   'autoAgents': ['Reviewer'],
   'summary':
     'A coder writes the parser change; a reviewer checks it without asking.',
@@ -575,7 +577,11 @@ export const RUN_START_PROPOSAL: unknown = {
         'model': 'sonnet',
         'approval': 'ask',
       },
-      'task': 'Change the parser and the card',
+      'title': 'Change the parser and the card',
+      'task':
+        'Change the parser and the card so a proposal reads whether the user asked for it.',
+      'agentId': null,
+      'otherAccount': false,
     },
     {
       'member': {
@@ -587,10 +593,62 @@ export const RUN_START_PROPOSAL: unknown = {
         'profile': 'Manifest lab',
         'approval': 'auto',
       },
-      'task': 'Read the diff and run the specs',
+      'title': 'Read the diff and run the specs',
+      'task': 'Read the diff and run the specs of every file it touches.',
+      'agentId': null,
+      'otherAccount': true,
     },
   ],
 };
+
+const START_TASKS = [
+  ['tax-rules', 'Make EU promo codes apply after VAT'],
+  ['promo-tests', 'Cover promo codes in the checkout specs'],
+  ['copy-review', 'Review the words of the checkout page'],
+] as const;
+
+/** A start card for `count` agents, asked for by the user or suggested by the chat. */
+export function runStartOf({
+  asked,
+  count,
+  leavesPlan = false,
+}: {
+  asked: boolean;
+  count: number;
+  leavesPlan?: boolean;
+}): unknown {
+  const members = Array.from({ length: count }, (_, at) => {
+    const [name, title] = START_TASKS[at % START_TASKS.length]!;
+    const id = at < START_TASKS.length ? name : `${name}-${at + 1}`;
+    return {
+      member: {
+        memberId: id,
+        name:
+          at === 3
+            ? 'tax-rules-for-every-country-in-the-european-union-and-uk'
+            : id,
+        role: at === 0 ? 'Knows the VAT rules' : '',
+        agent: at % 2 === 0 ? 'codex' : 'claude',
+        model: at % 2 === 0 ? 'gpt-5.5' : null,
+        profile: at === 1 && count > 2 ? 'Work' : null,
+        approval: 'ask',
+      },
+      title,
+      task: `${title}. Read the current code first, change only what the task names, and run the specs you touched.`,
+      agentId: null,
+      otherAccount: at === 1 && count > 2,
+    };
+  });
+  return {
+    ...(RUN_START_PROPOSAL as object),
+    asked,
+    leavesPlan,
+    reason:
+      'Checkout and its tests can go on at the same time: they touch different files.',
+    plan: asked ? ['Split the files', 'Merge both results'] : [],
+    members,
+  };
+}
 
 const COACH_INSTRUCTIONS_BEFORE =
   'Keep the coder to the parser and the card; leave the store alone.';
@@ -999,8 +1057,7 @@ export function parsedLibraryOf(input: unknown): ParsedLibraryProposal {
   const proposal = readTeamProposal(input);
   if (
     proposal === null ||
-    isRunProposal(proposal) ||
-    proposal.mode === 'calls-pause'
+    (proposal.mode !== 'create' && proposal.mode !== 'replace')
   ) {
     throw new Error('expected a library proposal');
   }

@@ -4501,6 +4501,23 @@ describe('App — phone pages and the tab bar', () => {
     expect(location.hash).toBe('#/settings/fast-actions');
   });
 
+  it('opens Settings at the GitHub accounts from the link that names them', async () => {
+    const scrolled: (string | null)[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (): void {
+      scrolled.push(this.getAttribute('data-setting-id'));
+    };
+    try {
+      await followLink('#/settings/integrations/github');
+      await waitUntil(() => scrolled.length > 0);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+
+    expect(currentSection()).toBe('integrations');
+    expect(scrolled).toEqual(['integrations.github']);
+  });
+
   it('goes to the phone’s list of sections when a link names Settings alone', async () => {
     await pressTab('Settings');
     await waitForSettings();

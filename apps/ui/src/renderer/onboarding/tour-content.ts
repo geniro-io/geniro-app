@@ -91,12 +91,11 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
   {
     id: 'dynamic',
     icon: Sparkles,
-    title: 'Team on the fly',
-    oneLiner: 'Ask any chat for a team.',
+    title: 'Agents on the fly',
+    oneLiner: 'Any chat can call in other agents.',
     description:
-      'The chat proposes a team for the job; press Start and the same chat becomes that team. Nothing is saved to your library.',
-    example:
-      '“Have a team ship the billing fix” → a plan with three agents → Start.',
+      'Ask a chat to split a big job, or let it suggest that. One card shows who would do what; Start begins them all, and their results come back to the same chat. Nothing is saved to your library.',
+    example: '“Split the billing fix between three agents” → one card → Start.',
     where: [{ text: 'Any chat' }],
     animated: true,
   },

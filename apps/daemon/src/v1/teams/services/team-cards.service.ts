@@ -284,6 +284,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     runId: string,
     requestId: string,
     toolName: string,
+    cause?: UnanswerableWire['cause'],
   ): Promise<void> {
     if (
       this.approvals.abandon(runId, requestId) === null &&
@@ -294,6 +295,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     await this.persist(runId, null, 'unanswerable', {
       id: requestId,
       toolName,
+      ...(cause === undefined ? {} : { cause }),
     } satisfies UnanswerableWire);
     this.executor.announceAwaiting(runId);
   }

@@ -107,6 +107,7 @@ export class MacAndServer {
   clone(): void {
     git(this.root, 'init', '-q', '--bare', '-b', 'main', 'shelf.git');
     git(this.root, 'clone', '-q', 'shelf.git', this.mac);
+    mkdirSync(join(this.mac, '.git', 'info'), { recursive: true });
     git(this.mac, 'checkout', '-qB', 'main');
     this.write('a.txt', '1\n2\n3\n4\n5\n6\n7\n');
     this.write('gone.txt', 'gone');

@@ -135,7 +135,7 @@ export const HostByCode: Story = {
       githubRow({ standing: 'off', from: null }, { state: 'optional' }),
     ]),
     codeAccounts: {
-      listCodeAccounts: () => new Promise<never>(() => undefined),
+      listCodeAccounts: () => new Promise<never>(() => {}),
       startCodeSignIn: async () => CODE,
       readCodeSignIn: async () => CODE,
       cancelCodeSignIn: async () => ({ ...CODE, status: 'cancelled' }),

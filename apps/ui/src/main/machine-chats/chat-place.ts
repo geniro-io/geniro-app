@@ -24,6 +24,7 @@ import {
   withoutLogin,
 } from '../repository-source';
 import {
+  noteSettingsLaid,
   prepareChatWorktree,
   settleFinishedChatWorktree,
 } from '../worktree-service';
@@ -108,7 +109,7 @@ export async function placeChat(
       work: place.work,
       settingsFiles: files.map((file) => file.path),
     });
-    await layLocalFiles(realpathSync(path), files);
+    noteSettingsLaid(runId, await layLocalFiles(realpathSync(path), files));
     return { cwd: insideOf(path, place.folder), projectId: project.id };
   } finally {
     await forgetCode(runId);

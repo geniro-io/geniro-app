@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import { READ_CONFIG } from '../git-safe-config';
 import { neverSentOf } from '../key-files';
+import { settingsFileMark } from '../settings-file-mark';
 import {
   landsInWorktree,
   listWorktreeIncludePaths,
@@ -35,6 +36,32 @@ export function isLocalFile(path: string): boolean {
   return ENV_FILE.test(name) && !ENV_SAMPLE.test(name);
 }
 
+/** Those of `paths` that are such files and that no commit holds: being in the index says nothing of where they may go. */
+export async function uncommittedLocalFiles(
+  git: (args: string[]) => Promise<string>,
+  head: string | null,
+  paths: readonly string[],
+): Promise<string[]> {
+  const settings = paths.filter(isLocalFile);
+  if (settings.length === 0 || head === null) {
+    return settings;
+  }
+  const committed = new Set(
+    splitZ(
+      await git([
+        '--literal-pathspecs',
+        'ls-tree',
+        '-z',
+        '--name-only',
+        head,
+        '--',
+        ...settings,
+      ]),
+    ),
+  );
+  return settings.filter((path) => !committed.has(path));
+}
+
 /** Under these no program looks for settings of the user's. */
 const NOT_SETTINGS = ['.git', 'node_modules'];
 
@@ -52,7 +79,9 @@ export async function localFilesOf({
 }: CodeFolder): Promise<LocalFiles> {
   const isNeverSent = neverSentOf(root);
   const found = (
-    repository === null ? await envFilesUnder(root) : await unknownToGit(root)
+    repository === null
+      ? await envFilesUnder(root)
+      : await unknownToGit(root, repository.head)
   )
     .filter((path) => !isNeverSent(path))
     .toSorted();
@@ -74,7 +103,12 @@ export async function localFilesOf({
   return answer;
 }
 
-async function unknownToGit(root: string): Promise<string[]> {
+async function unknownToGit(
+  root: string,
+  head: string | null,
+): Promise<string[]> {
+  const ask = (args: string[]) =>
+    runGit(args, { cwd: root, config: READ_CONFIG });
   const list = (...more: string[]) =>
     runGit(
       [
@@ -91,13 +125,20 @@ async function unknownToGit(root: string): Promise<string[]> {
       { cwd: root, config: READ_CONFIG },
     ).then(splitZ);
   const includePath = join(root, WORKTREE_INCLUDE_FILE);
-  const [fresh, ignored, named] = await Promise.all([
+  const [staged, fresh, ignored, named] = await Promise.all([
+    ask(['ls-files', '-z', '--cached']).then((said) =>
+      uncommittedLocalFiles(ask, head, splitZ(said)),
+    ),
     list(),
     list('--ignored'),
     existsSync(includePath) ? listWorktreeIncludePaths(root, includePath) : [],
   ]);
   return [
-    ...new Set([...[...fresh, ...ignored].filter(isLocalFile), ...named]),
+    ...new Set([
+      ...staged,
+      ...[...fresh, ...ignored].filter(isLocalFile),
+      ...named,
+    ]),
   ];
 }
 
@@ -209,11 +250,12 @@ async function hideFromGit(
   }
 }
 
-/** Lays them into a chat's folder, never over a file and never through a link that leads out of it. */
+/** Lays them into a chat's folder, never over a file and never through a link that leads out of it. Answers the mark of each it laid. */
 export async function layLocalFiles(
   root: string,
   files: readonly LocalFile[],
-): Promise<void> {
+): Promise<Record<string, string>> {
+  const laid: Record<string, string> = {};
   await hideFromGit(
     root,
     files.map(({ path }) => path),
@@ -225,11 +267,10 @@ export async function layLocalFiles(
       continue;
     }
     await mkdir(folder, { recursive: true });
+    const bytes = Buffer.from(data, 'base64');
     try {
-      await writeFile(target, Buffer.from(data, 'base64'), {
-        flag: 'wx',
-        mode: 0o600,
-      });
+      await writeFile(target, bytes, { flag: 'wx', mode: 0o600 });
+      laid[path] = settingsFileMark(bytes);
       await chmod(target, mode);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
@@ -237,4 +278,5 @@ export async function layLocalFiles(
       }
     }
   }
+  return laid;
 }

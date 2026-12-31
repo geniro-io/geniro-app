@@ -6,7 +6,7 @@ import { READ_CONFIG, readSafeConfig } from '../git-safe-config';
 import { neverSentOf } from '../key-files';
 import { runGit, splitZ } from './code-git';
 import type { CodeFolder, CodeStore } from './code-store';
-import { isLocalFile } from './local-files';
+import { isLocalFile, uncommittedLocalFiles } from './local-files';
 
 /** More than this is a build nobody told git to ignore, not work. */
 export const MAX_UNCOMMITTED_BYTES = 500 * 1024 * 1024;
@@ -106,8 +106,10 @@ export async function snapshotOf(
   const isNeverSent = neverSentOf(folder.root);
   const isBeside = (path: string): boolean =>
     beside.has(path) || isNeverSent(path);
+  const head = folder.repository?.head ?? null;
   const local = [
     ...new Set([
+      ...(await uncommittedLocalFiles(git, head, pathsOf(staged))),
       ...untracked.filter((path) => isLocalFile(path) || isBeside(path)),
       ...pathsOf(staged).filter(isBeside),
     ]),
@@ -119,7 +121,6 @@ export async function snapshotOf(
       ...untracked.filter((path) => !path.endsWith('/')),
     ]),
   ].filter((path) => !stays.has(path));
-  const head = folder.repository?.head ?? null;
   const added =
     head === null
       ? []

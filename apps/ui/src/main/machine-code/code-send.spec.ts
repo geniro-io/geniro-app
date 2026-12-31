@@ -20,6 +20,13 @@ vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
 }));
 
+vi.mock('../code-account-env', async (importOriginal) =>
+  (await import('../__tests__/fake-code-accounts')).fakeCodeAccounts(
+    importOriginal,
+  ),
+);
+
+import { accounts, NO_ACCOUNT } from '../__tests__/fake-code-accounts';
 import { hideDataFolder } from '../key-files';
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
 import { codeFolderOf } from './code-store';
@@ -226,7 +233,12 @@ describe(
       two.publish(other);
       two.write('a.txt', 'half done');
 
-      const placed = await two.send({ freshCopy: true });
+      const asked = vi.fn(() => NO_ACCOUNT);
+      accounts.of = asked;
+      const placed = await two.send({ freshCopy: true, projectId: 'shop' });
+      expect(asked).toHaveBeenCalledWith(expect.any(String), {
+        projectId: 'shop',
+      });
 
       expect(git(placed.cwd, 'rev-parse', 'HEAD')).toBe(newest);
       expect(git(placed.cwd, 'status', '--porcelain')).toBe('');
@@ -263,6 +275,91 @@ describe(
         '',
       );
       expect(existsSync(join(two.data, 'machine-code', OTHER_RUN))).toBe(false);
+    });
+
+    it('leaves a settings file here that is only in the index, and takes one the project has in its history as it stands', async () => {
+      two.clone();
+      two.write('config/.env', 'KEY=shared');
+      two.commit('shared');
+      two.write('config/.env', 'KEY=changed');
+      two.write('.env', 'KEY=1');
+      two.write('config/.env.local', 'KEY=2');
+      two.write('code.ts', 'code');
+      git(two.mac, 'add', '-f', '.');
+      const before = two.standing();
+
+      const without = await two.send();
+      expect(without.left).toEqual(['.env', 'config/.env.local']);
+      expect(existsSync(join(without.cwd, '.env'))).toBe(false);
+      expect(read(without.cwd, 'code.ts')).toBe('code');
+      expect(read(without.cwd, 'config/.env')).toBe('KEY=changed');
+      expect(
+        git(without.cwd, 'log', '--all', '--format=%s', '--', '.env'),
+      ).toBe('');
+      expect(two.standing()).toEqual(before);
+
+      two.mayTake = true;
+      const placed = await two.send({ runId: OTHER_RUN });
+      expect(placed.left).toEqual([]);
+      expect(read(placed.cwd, '.env')).toBe('KEY=1');
+      expect(git(placed.cwd, 'log', '--all', '--format=%s', '--', '.env')).toBe(
+        '',
+      );
+    });
+
+    it('leaves one in the index of a repository with no commit yet', async () => {
+      const young = join(two.root, 'young');
+      two.write('.env', 'KEY=1', young);
+      two.write('code.ts', 'code', young);
+      git(young, 'init', '-q');
+      git(young, 'add', '-f', '.');
+
+      const placed = await two.send({ folder: young });
+
+      expect(placed.left).toEqual(['.env']);
+      expect(read(placed.cwd, 'code.ts')).toBe('code');
+      expect(existsSync(join(placed.cwd, '.env'))).toBe(false);
+    });
+
+    it('stands on the server until its settings files are as they came, and is put away then', async () => {
+      two.clone();
+      two.write('.env', 'KEY=1');
+      two.write('config/.env.local', 'KEY=2');
+      two.mayTake = true;
+      const { cwd } = await two.send();
+      writeFileSync(join(cwd, 'made.txt'), 'made');
+      writeFileSync(join(cwd, '.env'), 'KEY=made there');
+      two.archived = [RUN];
+
+      await two.release();
+      await two.release();
+      expect(read(cwd, '.env')).toBe('KEY=made there');
+      expect(read(cwd, 'made.txt')).toBe('made');
+
+      const again = await two.send();
+      expect(again.cwd).toBe(cwd);
+      expect(read(cwd, '.env')).toBe('KEY=made there');
+      await two.release();
+      expect(existsSync(cwd)).toBe(true);
+
+      writeFileSync(join(cwd, '.env'), 'KEY=1');
+      rmSync(join(cwd, 'config/.env.local'));
+      await two.release();
+      expect(existsSync(cwd)).toBe(false);
+    });
+
+    it('stands on the server while git calls it clean and a settings file was changed there', async () => {
+      two.clone();
+      two.write('.env', 'KEY=1');
+      two.mayTake = true;
+      const { cwd } = await two.send();
+      writeFileSync(join(cwd, '.env'), 'KEY=made there');
+      expect(git(cwd, 'status', '--porcelain')).toBe('');
+      two.archived = [RUN];
+
+      await two.release();
+
+      expect(read(cwd, '.env')).toBe('KEY=made there');
     });
 
     it('keeps the settings files it was let take out of every commit there', async () => {

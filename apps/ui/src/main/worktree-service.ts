@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -27,6 +28,7 @@ import {
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
+import { settingsFileMark } from './settings-file-mark';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
 import { readWorktreeEntries } from './worktree-list';
@@ -83,6 +85,8 @@ export interface ChatWorktreeRecord {
   createdAt: string;
   /** Files of settings and keys laid into it beside the code: no commit made here takes them, whatever git ignores by then. */
   settingsFiles?: string[];
+  /** By path, the {@link settingsFileMark} of each as it was laid. One without a mark is taken for changed. */
+  settingsMarks?: Record<string, string>;
 }
 
 export type WorktreeRecord =
@@ -1026,6 +1030,42 @@ export async function prepareChatWorktree(
   });
 }
 
+/** Notes how the settings files stood that were just laid into a chat's folder. */
+export function noteSettingsLaid(
+  runId: string,
+  marks: Readonly<Record<string, string>>,
+): void {
+  const record = chatRecordOf(runId);
+  if (record !== undefined && Object.keys(marks).length > 0) {
+    remember({
+      ...record,
+      settingsMarks: { ...record.settingsMarks, ...marks },
+    });
+  }
+}
+
+/** The settings files laid there that hold something else by now, or whose first text is not known: no commit takes them, and the computer they came from has not got it. */
+function changedSettings(record: WorktreeRecord): string[] {
+  if (!('owner' in record) || record.owner !== 'chat') {
+    return [];
+  }
+  return (record.settingsFiles ?? []).filter((path) => {
+    const full = join(record.path, path);
+    const stands = lstatSync(full, { throwIfNoEntry: false });
+    return (
+      stands !== undefined &&
+      !(
+        stands.isFile() &&
+        settingsFileMark(readFileSync(full)) === record.settingsMarks?.[path]
+      )
+    );
+  });
+}
+
+function changedSettingsWords(paths: readonly string[]): string {
+  return `it holds settings files changed there, which no commit keeps: ${paths.join(', ')}`;
+}
+
 /** What was laid into a chat's folder beside its code. */
 export function chatSettingsFiles(runId: string): readonly string[] {
   return chatRecordOf(runId)?.settingsFiles ?? [];
@@ -1439,6 +1479,10 @@ async function settleRecord(
     await removeWorktree(record);
     return { removed: true, committed: false, kept: null };
   }
+  const changed = changedSettings(record);
+  if (changed.length > 0) {
+    return keptBecause(changedSettingsWords(changed));
+  }
   const dirty = await isDirty(record.path);
   if (dirty === null) {
     // Unconfirmable — git cannot say what is in there, so neither committing
@@ -1614,6 +1658,13 @@ async function removeStandingWorktree(
     return {
       removed: false,
       reason: `${HOLDS_REPOSITORY} — move it out or delete it first`,
+    };
+  }
+  const changed = record === undefined ? [] : changedSettings(record);
+  if (changed.length > 0) {
+    return {
+      removed: false,
+      reason: `${changedSettingsWords(changed)} — move them out or delete them first`,
     };
   }
   const dirty = await isDirty(path);

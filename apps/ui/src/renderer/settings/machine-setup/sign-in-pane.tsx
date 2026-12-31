@@ -721,7 +721,7 @@ export function SignInPane({
           }}
           className={cn(
             // In a short window the state scrolls behind the presses.
-            'sticky bottom-0 z-10 mt-auto -mb-[14px] flex shrink-0 items-center justify-end gap-[8px] bg-background pb-[14px]',
+            'sticky bottom-0 z-10 mt-auto -mb-[14px] flex empty:hidden shrink-0 items-center justify-end gap-[8px] bg-background pb-[14px]',
             actionsClassName,
           )}>
           <Actions

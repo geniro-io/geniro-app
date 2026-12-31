@@ -287,7 +287,7 @@ export function ScheduleDetail({
               location={place.runsOn.location}
               className="size-[14px] shrink-0 text-muted-foreground"
             />
-            <span className="min-w-0 wrap-anywhere">
+            <span className="min-w-0 truncate" title={place.runsOn.name ?? ''}>
               {place.runsOn.name ?? 'This Mac'}
             </span>
           </EditedValue>

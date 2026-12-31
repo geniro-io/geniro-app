@@ -45,6 +45,7 @@ export function placeItems(
       return {
         value: valueOf(place.location),
         label: place.name,
+        wrap: true,
         icon: <Server />,
         checked: place.location === location,
         disabled: takesNoNewChats(place) && place.location !== location,

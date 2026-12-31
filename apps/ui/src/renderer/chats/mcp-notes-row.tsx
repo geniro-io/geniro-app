@@ -46,7 +46,7 @@ export function McpNotesRow({
             ))}
             {notes.kept.length === 0 ? null : (
               <span className="block">
-                The agent app’s own copy stays on for {notes.kept.join(', ')}.
+                The CLI’s own copy stays on for {notes.kept.join(', ')}.
               </span>
             )}
           </>
@@ -73,7 +73,7 @@ function PlaceLink({
             })
       }
       className={LINK_CLASS}>
-      Open {project === null ? 'Connections' : `${project.name}’s connections`}
+      Open {project === null ? 'MCP servers' : `${project.name}’s MCP servers`}
     </ChatLink>
   );
 }

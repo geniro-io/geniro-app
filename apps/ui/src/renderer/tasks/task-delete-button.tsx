@@ -57,7 +57,7 @@ export function TaskDeleteConfirm({
       {working
         ? inCheckout
           ? 'An agent is working this task. Deleting it stops the agent first. The project folder and every change in it stay, and so does the chat.'
-          : 'An agent is working this task. Deleting it stops the agent first, since the task’s separate copy goes with it. The chat stays.'
+          : 'An agent is working this task. Deleting it stops the agent first, since the task’s worktree goes with it. The chat stays.'
         : 'The task and the links to its files go. Its chat stays.'}
     </ConfirmDialog>
   );

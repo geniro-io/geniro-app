@@ -61,7 +61,7 @@ export function gatewayDropsLine(
 ): string | null {
   return drops.length === 0
     ? null
-    : `Claude needs its own copy of this connection for ${drops.map((drop) => GATEWAY_LOSS[drop]).join(' and ')}.`;
+    : `Claude needs its own copy of this server for ${drops.map((drop) => GATEWAY_LOSS[drop]).join(' and ')}.`;
 }
 
 /**

@@ -23,7 +23,7 @@ import { ThreadRunBindings } from './thread-run-bindings';
 
 /** What a question card says of a page that is no longer there. */
 export const PAGE_UNAVAILABLE_TEXT =
-  'This page is no longer available — its chat was deleted or the page was removed. The question can still be answered.';
+  'This artifact is no longer available — its chat was deleted or the artifact was removed. The question can still be answered.';
 
 /** The thread's pages by id; its value is null until its listing is read. */
 type Pages = RetriedRead<ReadonlyMap<string, PublishedArtifact>>;

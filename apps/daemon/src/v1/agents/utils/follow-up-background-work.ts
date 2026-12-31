@@ -10,7 +10,7 @@ export function subagentsWouldBeCancelled(count: number): ConflictException {
   return new ConflictException(
     'FOLLOW_UP_CANCELS_SUBAGENTS',
     count === 1
-      ? 'Sending this now cancels the helper still running, and whatever it has not finished is lost.'
-      : `Sending this now cancels the ${count} helpers still running, and whatever they have not finished is lost.`,
+      ? 'Sending this now cancels the sub-agent still running, and whatever it has not finished is lost.'
+      : `Sending this now cancels the ${count} sub-agents still running, and whatever they have not finished is lost.`,
   );
 }

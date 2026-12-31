@@ -209,7 +209,7 @@ function CliSelect({
     const cli = CLI_KINDS.find((kind) => kind === value);
     return cli === undefined
       ? undefined
-      : `Agent app · ${agentShortName(identities, cli)}`;
+      : `CLI · ${agentShortName(identities, cli)}`;
   }
   return (
     <Select
@@ -220,11 +220,11 @@ function CliSelect({
       {...(label === undefined ? {} : { triggerLabel: label })}
       aria-label={ariaLabel}
       searchPlaceholder={
-        teams.length === 0 ? 'Search agent apps…' : 'Search agent apps, teams…'
+        teams.length === 0 ? 'Search CLIs…' : 'Search CLIs, teams…'
       }
       groups={[
         {
-          label: 'Agent apps',
+          label: 'CLIs',
           items: CLI_KINDS.map((kind) => {
             const missing = isTargetRefused(cliDetections, kind, value);
             return {

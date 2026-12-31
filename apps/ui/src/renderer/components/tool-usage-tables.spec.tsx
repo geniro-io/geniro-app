@@ -76,7 +76,7 @@ describe('ToolUsageTables', () => {
     );
 
     expect(rows(el, 'Tools').map((row) => row[2])).toEqual(['3%', '0%', '<1%']);
-    expect(rows(el, 'Connections')[0]![2]).toBe('100%');
+    expect(rows(el, 'MCP servers')[0]![2]).toBe('100%');
   });
 
   it('shows a long name whole on a phone, where no hover text can', () => {
@@ -112,7 +112,7 @@ describe('ToolUsageTables', () => {
       '—',
       '1m',
     ]);
-    expect(rows(el, 'Connections')[0]![3]).toBe('2m');
+    expect(rows(el, 'MCP servers')[0]![3]).toBe('2m');
   });
 
   it('cuts a long list at twelve tools and counts the rest', () => {

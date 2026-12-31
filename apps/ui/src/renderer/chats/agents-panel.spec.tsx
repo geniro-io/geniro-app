@@ -729,7 +729,7 @@ describe('AgentCard', () => {
     );
     expect(buttons).toHaveLength(1);
     expect(buttons[0]!.getAttribute('aria-label')).toBe(
-      `Change ${agents[0]!.name}'s agent app, model or account for this chat`,
+      `Change ${agents[0]!.name}'s CLI, model or account for this chat`,
     );
 
     act(() => {
@@ -1300,7 +1300,7 @@ describe('AgentCard — the Sub-agents section', () => {
   /** The section's rows, in the order they are drawn. */
   function sectionRows(el: HTMLElement): HTMLElement[] {
     return [
-      ...el.querySelectorAll<HTMLElement>('ul[aria-label="Helpers"] > li'),
+      ...el.querySelectorAll<HTMLElement>('ul[aria-label="Sub-agents"] > li'),
     ];
   }
 
@@ -1657,7 +1657,7 @@ describe('AgentCard — MCP servers', () => {
       reviewer.querySelector<HTMLElement>('[data-slot="mcp-listing-notice"]')!
         .title,
     ).toBe('could not read MCP servers — cursor-agent did not answer');
-    expect(reviewer.textContent).not.toContain('No connections');
+    expect(reviewer.textContent).not.toContain('No MCP servers');
 
     // …and the claude agent in the SAME run still gets rows. Opened after,
     // because one list is open at a time.
@@ -1665,7 +1665,7 @@ describe('AgentCard — MCP servers', () => {
     expect(mcpPopup().textContent).toContain('sentry');
   });
 
-  it('says "No connections" when the CLI could be asked and had none', () => {
+  it('says "No MCP servers" when the CLI could be asked and had none', () => {
     const el = render(
       <AgentCards
         terminalReasons={TERMINALS}
@@ -1689,10 +1689,10 @@ describe('AgentCard — MCP servers', () => {
     );
     openMcpList(el);
 
-    expect(mcpPopup().textContent).toContain('No connections');
+    expect(mcpPopup().textContent).toContain('No MCP servers');
   });
 
-  it('does not claim "No connections" for an agent nothing has answered for', () => {
+  it('does not claim "No MCP servers" for an agent nothing has answered for', () => {
     // A run can carry no folder at all, so nothing is ever asked. Saying "No
     // servers" there is a claim about the user's configuration made without
     // looking — the same class of untruth `unavailableReason` exists to stop.
@@ -1708,7 +1708,7 @@ describe('AgentCard — MCP servers', () => {
 
     const orchestrator = mcpPopup();
     expect(orchestrator.textContent).toContain('Not checked');
-    expect(orchestrator.textContent).not.toContain('No connections');
+    expect(orchestrator.textContent).not.toContain('No MCP servers');
   });
 
   it('refreshes on demand, and blocks a second click while one is running', () => {
@@ -2260,7 +2260,7 @@ describe('AgentCard — sub-agent threads', () => {
   const figureOf = (agent: AgentDisplay): string | null =>
     helpersFigure(helperRowsOf([agent]), []);
   const helperRows = (el: HTMLElement): Element[] => [
-    ...el.querySelectorAll('ul[aria-label="Helpers"] > li'),
+    ...el.querySelectorAll('ul[aria-label="Sub-agents"] > li'),
   ];
 
   function renderWithSubagent(
@@ -2322,7 +2322,7 @@ describe('AgentCard — sub-agent threads', () => {
     expect(opened).toEqual(['task-1']);
   });
 
-  it('folds what is past the first ten, and never a helper still at work', () => {
+  it('folds what is past the first ten, and never a sub-agent still at work', () => {
     const helpers = (count: number, status: AgentThread['status']) =>
       Array.from({ length: count }, (_, index): AgentThread => ({
         ...subagent,
@@ -2945,7 +2945,11 @@ describe('AgentCard — the instances of a called agent', () => {
     )!;
     expect(
       [...counts.children].map((part) => part.getAttribute('aria-label')),
-    ).toEqual(['1 helper running', '1 command running', '0 of 2 tasks done']);
+    ).toEqual([
+      '1 sub-agent running',
+      '1 command running',
+      '0 of 2 tasks done',
+    ]);
   });
 
   it('folds the ONE instance at work until its chevron is pressed, and counts nothing on its open summary', () => {
@@ -3232,7 +3236,7 @@ describe('AgentCard — the instances of a called agent', () => {
     const section = block(el, 'call-0')!.querySelector(
       '[data-slot="agent-subagent-section"]',
     )!;
-    expect(section.textContent).toContain('Helpers1 finished');
+    expect(section.textContent).toContain('Sub-agents1 finished');
     expect(
       section
         .querySelector('button[aria-expanded]')
@@ -3660,7 +3664,7 @@ describe('RunPopups — the run readouts open in popups', () => {
   );
 });
 
-describe('AgentCard — the connections of an agent Geniro keeps', () => {
+describe('AgentCard — the MCP servers of an agent Geniro keeps', () => {
   it('says what is off for it, and opens its own window in place of its app’s settings', () => {
     const kept = {
       id: 'worker',
@@ -3682,7 +3686,7 @@ describe('AgentCard — the connections of an agent Geniro keeps', () => {
       />,
     );
     const row = el.querySelector('[data-slot="agent-connections"]')!;
-    expect(row.textContent).toBe('Connections1 off');
+    expect(row.textContent).toBe('MCP servers1 off');
     click(row);
 
     expect(document.getElementById('own-window')!.textContent).toBe('Worker');
@@ -3809,7 +3813,7 @@ describe('AgentCard — what an agent’s page says', () => {
     );
   });
 
-  it('counts the agent’s servers on its Connections row, which opens them', () => {
+  it('counts the agent’s servers on its MCP servers row, which opens them', () => {
     const listing: AgentMcpListing = {
       unavailableReason: null,
       pending: false,
@@ -3838,12 +3842,12 @@ describe('AgentCard — what an agent’s page says', () => {
       />,
     );
     const row = el.querySelector('[data-slot="agent-connections"]')!;
-    expect(row.textContent).toBe('Connections2 on · 1 off');
+    expect(row.textContent).toBe('MCP servers2 on · 1 off');
     click(row);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it('gives its Connections row no figure before the servers are read', () => {
+  it('gives its MCP servers row no figure before the servers are read', () => {
     const el = render(
       <AgentCards
         terminalReasons={TERMINALS}
@@ -3855,7 +3859,7 @@ describe('AgentCard — what an agent’s page says', () => {
     );
     expect(
       el.querySelector('[data-slot="agent-connections"]')?.textContent,
-    ).toBe('Connections');
+    ).toBe('MCP servers');
   });
 
   it('counts a Geniro server the CLI also has once', () => {
@@ -3899,7 +3903,7 @@ describe('AgentCard — what an agent’s page says', () => {
       />,
     );
     const row = el.querySelector('[data-slot="agent-connections"]')!;
-    expect(row.textContent).toBe('Connections2 on · 1 off');
+    expect(row.textContent).toBe('MCP servers2 on · 1 off');
     click(row);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });

@@ -117,7 +117,7 @@ describe('stillRunningLines', () => {
         { ...RUNNING_TEAM, work: { ...RUNNING_TEAM.work, subagents: 2 } },
         ['Tony Stark', 'Peter Parker'],
       ),
-    ).toEqual(['Working: Tony Stark, Peter Parker', '2 background helpers']);
+    ).toEqual(['Working: Tony Stark, Peter Parker', '2 background sub-agents']);
   });
 
   it('names the run itself while its members are unknown', () => {
@@ -208,7 +208,7 @@ describe('archiveProcessesOf', () => {
     };
 
     expect(archiveProcessesOf(state, null)).toEqual([
-      { kind: 'subagent', name: 'Helper abcdef', owner: null },
+      { kind: 'subagent', name: 'Sub-agent abcdef', owner: null },
     ]);
   });
 });
@@ -906,7 +906,7 @@ describe('useArchiveThread — processes left running', () => {
     expect(note()).toBeNull();
   });
 
-  it('names what only the process group of the agent app still holds, never its own servers', async () => {
+  it('names what only the process group of the CLI still holds, never its own servers', async () => {
     await open(() =>
       Promise.resolve(
         reading({

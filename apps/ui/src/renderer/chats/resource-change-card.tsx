@@ -171,7 +171,7 @@ const RESOURCE_NOUNS: Readonly<Record<ResourceCardResource, string>> = {
   team: 'team',
   plugin: 'plugin',
   settings: 'settings',
-  mcp_server: 'connection',
+  mcp_server: 'MCP server',
   knowledge: 'knowledge document',
   agent: 'agent',
 };
@@ -818,7 +818,7 @@ export function ResourceChangeBody({
                   <span>Account {member.profile}</span>
                 )}
                 {member.mcpServers.length === 0 ? null : (
-                  <span>Connections {member.mcpServers.join(', ')}</span>
+                  <span>MCP servers {member.mcpServers.join(', ')}</span>
                 )}
               </span>
             </li>

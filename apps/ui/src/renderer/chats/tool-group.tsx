@@ -521,7 +521,7 @@ function WorkLineHeader({
       )}>
       <FoldChevron open={open} className="size-3.5" />
       {helper ? (
-        <span className="shrink-0 text-muted-foreground/70">helper</span>
+        <span className="shrink-0 text-muted-foreground/70">sub-agent</span>
       ) : null}
       <span data-slot="work-line-summary" title={summary} className="truncate">
         {summary}

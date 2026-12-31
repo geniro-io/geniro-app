@@ -6,16 +6,16 @@
 
 ### Improved
 
-- **Details:** one list instead of five tabs — steps, changes, pull requests, pages, agents, goals, history, notes, running commands, time and cost, the project and each plugin — and most rows open in the same place, with Back
+- **Details:** one list instead of five tabs — steps, changes, pull requests, artifacts, agents, goals, history, notes, running commands, time and cost, the project and each plugin — and most rows open in the same place, with Back
 - **Details:** the chat remembers the page you had open, and what you typed on a plugin's page stays while Details is closed
-- **Mac:** Changes, a linked file and an agent's page open as pages with Back, with the title bar and the left column in sight; leaving one with something unsaved asks first
+- **Mac:** Changes, a linked file and an agent's artifact open as pages with Back, with the title bar and the left column in sight; leaving one with something unsaved asks first
 - **Terminal:** it opens under the chat, so Details keeps its height, and comes along with its tabs when you go to another page
 - **Time and cost:** each agent has its own name and the colour it has everywhere else in the chat
-- **Agents:** one agent's page holds what it runs on, its agent app and account, its connections, its terminal, its steps and its conversations; in the list each agent says its app and model and shows how full its context is, with Message a press away
+- **Agents:** one agent's page holds what it runs on, its CLI and account, its MCP servers, its terminal, its steps and its conversations; in the list each agent says its CLI and model and shows how full its context is, with Message a press away
 - **Details:** messages other chats sent and a running command's processes, with processor and memory, are here too, and a goal you started typing stays while you look at another page
 - **Phone:** ⋯ in a chat opens its Details, with what you can do to the chat at the foot; other ⋯ menus open as sheets from the bottom
 - **Phone:** in Time and cost a press on an agent's line picks the nearest reply, and arrows step to the ones beside it
-- Plainer names: History (Timeline), Highlights and All (Key steps and Everything), Helpers (Sub-agents), in Details, Running commands (Terminals)
+- Plainer names: History (Timeline), Highlights and All (Key steps and Everything) and, in Details, Running commands (Terminals)
 
 ### Fixed
 

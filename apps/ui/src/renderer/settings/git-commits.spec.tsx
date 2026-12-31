@@ -206,7 +206,7 @@ describe('Git & commits settings', () => {
 
     await press(modeButton('Off'));
     expect(container.textContent).toContain(
-      'Commits stay as the agent apps write them.',
+      'Commits stay as the CLIs write them.',
     );
     await press(modeButton('Author'));
     expect(container.textContent).toContain(

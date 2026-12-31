@@ -95,7 +95,7 @@ export function useTrackerCards({
       .filter((line) => line !== title);
     const action: NoticeInput['action'] =
       problem?.remedy === 'connections' && onOpenConnections !== undefined
-        ? { label: 'Open Connections', onAction: onOpenConnections }
+        ? { label: 'Open MCP servers', onAction: onOpenConnections }
         : problem?.remedy === 'retry'
           ? { label: 'Try again', onAction: again }
           : undefined;

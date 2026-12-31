@@ -35,8 +35,8 @@ import { managerStartRequest } from './manager-start-request';
 const NO_TEAMS: readonly TargetTeam[] = [];
 const NOTES = {
   agent:
-    'It brings its instructions, model, account and connections. The Manager’s own rules and permissions stay on top.',
-  cli: 'The agent app as it is: no name, role or instructions of its own.',
+    'It brings its instructions, model, account and MCP servers. The Manager’s own rules and permissions stay on top.',
+  cli: 'The CLI as it is: no name, role or instructions of its own.',
 };
 
 /**
@@ -152,7 +152,7 @@ export function ManagerStart({
       <p className="text-balance text-muted-foreground">
         The Manager writes to your chats for you, shows you when each one
         finishes, and starts new ones when you ask. Run it as one of your agents
-        or on an agent app.
+        or on a CLI.
       </p>
       <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1 text-left">
         {awaitsAgents ? (

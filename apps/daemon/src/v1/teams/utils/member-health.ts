@@ -220,7 +220,7 @@ function configurationProblemsOf(
           kind: MCP_PROBLEM_KIND[server.status],
           level: 'warning',
           server: server.name,
-          message: `Connection "${server.name}" ${MCP_PROBLEM_TEXT[server.status]} for ${who}.`,
+          message: `MCP server "${server.name}" ${MCP_PROBLEM_TEXT[server.status]} for ${who}.`,
         }),
       );
     }

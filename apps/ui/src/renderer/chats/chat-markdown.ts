@@ -259,7 +259,7 @@ const RENDERERS: Partial<Record<string, Renderer>> = {
     const id = payloadString(item.payload, 'artifactId');
     const version = payloadNumber(item.payload, 'version');
     const summary = payloadString(item.payload, 'summary');
-    const parts = [`**▤ published a page** — ${title}`];
+    const parts = [`**▤ published an artifact** — ${title}`];
     if (id !== null) {
       parts.push(version === null ? id : `${id} v${version}`);
     }
@@ -421,8 +421,8 @@ function ownerOf(item: ItemDto, who: Attribution): string {
     const name = who.delegates.get(delegate);
     parts.push(
       name === undefined
-        ? `helper ${subagentRef(delegate)}`
-        : `helper "${name}"`,
+        ? `sub-agent ${subagentRef(delegate)}`
+        : `sub-agent "${name}"`,
     );
   }
   return parts.join(' · ');

@@ -375,7 +375,7 @@ function PreviewArtifactCard({
     updatedText(artifact),
     answersSaved === null || answersSaved <= 0
       ? null
-      : `${answersSaved} ${answersSaved === 1 ? 'answer' : 'answers'} saved on the page`,
+      : `${answersSaved} ${answersSaved === 1 ? 'answer' : 'answers'} saved on the artifact`,
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
@@ -399,8 +399,8 @@ function PreviewArtifactCard({
         meta={
           <span className="max-sm:hidden">
             {shared
-              ? `page · v${artifact.version} · shared`
-              : `page · v${artifact.version}`}
+              ? `artifact · v${artifact.version} · shared`
+              : `artifact · v${artifact.version}`}
           </span>
         }
         aside={

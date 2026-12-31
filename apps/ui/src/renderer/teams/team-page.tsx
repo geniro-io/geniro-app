@@ -85,7 +85,7 @@ export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
   stats: 'Results',
   improvements: 'Improvements',
   calls: 'Calls between agents',
-  tools: 'Tools and connections',
+  tools: 'Tools and MCP servers',
   'stage-times': 'Stages',
   'first-read': 'What agents read first',
 };

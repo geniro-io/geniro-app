@@ -286,7 +286,7 @@ export function AgentsPage({
                       )}
                     </>
                   }>
-                  An agent is Claude, Codex or another app with a name, a role
+                  An agent is Claude, Codex or another CLI with a name, a role
                   and your instructions. Any chat can call it.
                 </EmptyState>
               }>

@@ -92,7 +92,7 @@ export function ConnectionsFilter(
       <FilterButton
         ref={triggerRef}
         label="Filter"
-        words={phone ? null : 'All connections'}
+        words={phone ? null : 'All MCP servers'}
         narrowed={state !== null || from !== null}
         open={open}
         data-menu-trigger

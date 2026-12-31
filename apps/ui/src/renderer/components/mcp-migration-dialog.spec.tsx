@@ -222,7 +222,7 @@ function buttonIn(scope: ParentNode, label: string): HTMLButtonElement {
 function shownKeys(): string[] {
   return [
     ...document.querySelectorAll<HTMLElement>(
-      'ul[aria-label="Connections in your agent apps"] > [data-mcp-key]',
+      'ul[aria-label="MCP servers in your CLIs"] > [data-mcp-key]',
     ),
   ].map((card) => card.dataset.mcpKey ?? '');
 }
@@ -580,7 +580,7 @@ describe('McpMigrationDialog', () => {
     await commitName(input);
     expect(buttonIn(cardOf('k-linear-work'), 'Bring in').disabled).toBe(true);
     expect(cardOf('k-linear-work').textContent).toContain(
-      'The list for every project already has a connection with this name.',
+      'The list for every project already has an MCP server with this name.',
     );
     expect(
       cardOf('k-linear-work').querySelector(
@@ -648,7 +648,7 @@ describe('McpMigrationDialog', () => {
     expect(input?.value).toBe('linear');
     expect(
       cardOf('k-linear').querySelector('[role="alert"]')?.textContent,
-    ).toBe('acme-web already has a connection with this name.');
+    ).toBe('acme-web already has an MCP server with this name.');
     expect(buttonIn(cardOf('k-linear'), 'Bring in').disabled).toBe(true);
     expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
 

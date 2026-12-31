@@ -34,7 +34,7 @@ export function delegateLabel(
   delegate: Pick<RunDelegateState, 'id' | 'label' | 'kind'>,
 ): string {
   return (
-    delegate.label ?? delegate.kind ?? `Helper ${subagentRef(delegate.id)}`
+    delegate.label ?? delegate.kind ?? `Sub-agent ${subagentRef(delegate.id)}`
   );
 }
 

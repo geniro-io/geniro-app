@@ -14,7 +14,7 @@
 - **Conversation:** the work between two messages is gathered under one line that opens on its steps, while work that changed files stays open unless you pick Folded in Settings → General; an answered card is one line that says what you decided
 - **Teams:** the agents a reply called are one card with a line each; an arrow shows that a line opens on the agent's model, context, task and messages
 - **Phone:** messages are drawn in larger type
-- Plainer names: Allow and Don’t allow (Approve and Deny), Skip (Decline a question), Helpers (Sub-agents), Steps (Tasks in a chat), Time and cost (Where the run went), Show details (Show raw)
+- Plainer names: Allow and Don’t allow (Approve and Deny), Skip (Decline a question), Steps (Tasks in a chat), Time and cost (Where the run went), Show details (Show raw)
 
 ### Fixed
 

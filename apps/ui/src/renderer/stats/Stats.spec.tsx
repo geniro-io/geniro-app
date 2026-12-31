@@ -482,7 +482,7 @@ describe('Stats', () => {
     expect(rowFigure(el, 'How chats ended')).toBe(
       '6 done, 2 partial, 1 failed',
     );
-    expect(rowFigure(el, 'Tools and connections')).toBe('12,480 calls');
+    expect(rowFigure(el, 'Tools and MCP servers')).toBe('12,480 calls');
     expect(rowFigure(el, 'Geniro’s own requests')).toBe('$4.12');
 
     await openPage(el, 'Geniro’s own requests');
@@ -500,7 +500,7 @@ describe('Stats', () => {
     expect(figure(el, 'One reply costs').value).toBe('$0.63');
 
     await backToUsage(el);
-    await openPage(el, 'Tools and connections');
+    await openPage(el, 'Tools and MCP servers');
     expect(figure(el, 'Calls').value).toBe('12,480');
 
     await backToUsage(el);
@@ -766,7 +766,7 @@ describe('Stats', () => {
     });
   });
 
-  it('draws the tools and connections: errors as a share of calls and the total time', async () => {
+  it('draws the tools and MCP servers: errors as a share of calls and the total time', async () => {
     const base = noGoals();
     mocks.readUsageStats.mockResolvedValue(
       stats({
@@ -804,7 +804,7 @@ describe('Stats', () => {
       }),
     );
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
-    await openPage(el, 'Tools and connections');
+    await openPage(el, 'Tools and MCP servers');
 
     const tools = rowsOf(
       el.querySelector('[role="table"][aria-label="Tools"]'),
@@ -814,7 +814,7 @@ describe('Stats', () => {
       ['show_chart · geniro', '4', '0%', '—'],
     ]);
     expect(
-      rowsOf(el.querySelector('[role="table"][aria-label="Connections"]')),
+      rowsOf(el.querySelector('[role="table"][aria-label="MCP servers"]')),
     ).toEqual([['geniro', '4', '0%', '1m']]);
   });
 

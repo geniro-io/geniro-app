@@ -131,7 +131,7 @@ export function userDecides(check: RunGoalCheck | undefined): boolean {
 const NOT_SHOWN: Record<GoalCheckKind, string> = {
   [GoalCheckKind.Command]: 'Not checked yet',
   [GoalCheckKind.Picture]: 'No picture yet',
-  [GoalCheckKind.Page]: 'No page yet',
+  [GoalCheckKind.Page]: 'No artifact yet',
   [GoalCheckKind.Person]: 'Not confirmed yet',
 };
 

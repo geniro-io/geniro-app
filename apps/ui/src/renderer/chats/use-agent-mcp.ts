@@ -12,7 +12,7 @@ import {
 import { readWhilePending } from '../pending-retry';
 
 /** Shown when the daemon itself could not be reached or timed out. */
-const TRANSPORT_FAILURE = 'could not load connections';
+const TRANSPORT_FAILURE = 'could not load MCP servers';
 
 /**
  * What to tell the user when the request itself failed.
@@ -32,18 +32,18 @@ const TRANSPORT_FAILURE = 'could not load connections';
 function transportReason(err: unknown): string {
   const root = transportCause(err);
   if (root instanceof DOMException && root.name === 'TimeoutError') {
-    return 'could not load connections — they took too long to answer (one that has to start up can be slow)';
+    return 'could not load MCP servers — they took too long to answer (one that has to start up can be slow)';
   }
   const detail = root instanceof Error ? root.message.trim() : '';
   return detail ? `${TRANSPORT_FAILURE} — ${detail}` : TRANSPORT_FAILURE;
 }
 
 /** Shown when the daemon refused or never received the toggle. */
-const TOGGLE_FAILURE = 'could not change that connection';
+const TOGGLE_FAILURE = 'could not change that MCP server';
 /** Shown when a plugin server's copy failed with no sentence of the daemon's. */
-const ADD_PLUGIN_SERVER_FAILURE = 'could not add that connection';
+const ADD_PLUGIN_SERVER_FAILURE = 'could not add that MCP server';
 /** Shown when Add is pressed on a chat with no folder to add the server from. */
-const NO_FOLDER_TO_ADD = 'this chat has no folder to add the connection from';
+const NO_FOLDER_TO_ADD = 'this chat has no folder to add the MCP server from';
 
 /** Stable empty map, so a folder with no answers yet keeps a steady identity. */
 const EMPTY_LISTINGS: ReadonlyMap<string, AgentMcpListing> = new Map();

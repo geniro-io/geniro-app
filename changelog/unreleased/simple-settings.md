@@ -9,8 +9,8 @@
 - **Settings → Instructions** no longer has the button that removed your instructions from old chats: a chat keeps what it started with
 - **Settings:** every page is shorter and in plain words: a name, one line and the control, with what waits for you first. No setting changed its value
 - **Settings search** finds most settings by their old names too, and says which page they are on
-- **Settings → Agent apps:** one row for each app says whether it is ready and how many accounts it has; accounts and rare options open under it
-- **Settings → Agent apps** shows each agent app with its maker’s own mark
+- **Settings → CLIs:** one row for each CLI says whether it is ready and how many accounts it has; accounts and rare options open under it
+- **Settings → CLIs** shows each CLI with its maker’s own mark
 - **Settings:** Theme, new notes from agents, Geniro’s tools, folding steps and the update channel are picked by their pictures, a card for each choice
 - **Settings:** search by meaning draws one search behind its **?**, and System analysis opens with what goes in and what comes out
 - **Settings → Memory:** one page in the order Waiting for you, How it works, Clean up and Notes, with one filter button for the notes; learning from finished chats has a page of its own

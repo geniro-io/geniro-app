@@ -1117,7 +1117,7 @@ function ConversationSections({
         <ConversationSection
           slot="agent-subagent-section"
           icon={<SubagentIcon aria-hidden="true" className="size-3" />}
-          label="Helpers"
+          label="Sub-agents"
           summary={
             untracked > 0
               ? `${untracked} untracked${running > 0 ? ` · ${running} running` : ''}`
@@ -1135,7 +1135,7 @@ function ConversationSections({
             fold={{ open: settledOpen, onToggle: onToggleSettled }}
             foldSettled={running > 0 || untracked > 0}
             settledCaption={(count) =>
-              `${count} finished helper${count === 1 ? '' : 's'}`
+              `${count} finished sub-agent${count === 1 ? '' : 's'}`
             }
           />
         </ConversationSection>
@@ -1219,8 +1219,8 @@ function InstanceCounts({
       text: String(shown),
       title:
         runningSubagents > 0
-          ? `${runningSubagents} helper${runningSubagents === 1 ? '' : 's'} running`
-          : `${shown} finished helper${shown === 1 ? '' : 's'}`,
+          ? `${runningSubagents} sub-agent${runningSubagents === 1 ? '' : 's'} running`
+          : `${shown} finished sub-agent${shown === 1 ? '' : 's'}`,
     });
   }
   if (instance.shells.length > 0) {
@@ -2269,7 +2269,7 @@ export function AgentConnections({
   const listing = mcpByScope.get(mcpScopeKey(scope));
   return (
     <McpDialogButton
-      title="Connections"
+      title="MCP servers"
       whose={agent.name}
       variant="none"
       open={open}
@@ -2431,8 +2431,7 @@ function AgentAccountRows({
   const seats =
     agent.ownPool === undefined && members.length > 1 ? members : [seat];
   const accountOf = ({ configDir }: PoolMember): string =>
-    accountConfigDir({ configDir, configDirPin: pin }) ??
-    'The agent app’s default';
+    accountConfigDir({ configDir, configDirPin: pin }) ?? 'The CLI’s default';
   const one = seats.every(
     (each) => each.agent === seat.agent && accountOf(each) === accountOf(seat),
   );
@@ -2444,7 +2443,7 @@ function AgentAccountRows({
       <DetailsFact
         slot="agent-app"
         icon={<AppWindow aria-hidden="true" />}
-        label="Agent app"
+        label="CLI"
         values={[apps.join(', ')]}
       />
       <DetailsFact
@@ -2682,7 +2681,7 @@ export function AgentCard({
               offer={memberSettings}
               trigger={{
                 icon: <SlidersHorizontal className="size-3.5" />,
-                label: `Change ${agent.name}'s agent app, model or account for this chat`,
+                label: `Change ${agent.name}'s CLI, model or account for this chat`,
                 className: cn(
                   buttonVariants({ variant: 'ghost', size: 'icon' }),
                   '-mr-[6px] size-[24px] shrink-0 text-muted-foreground max-sm:size-control',
@@ -2701,8 +2700,8 @@ export function AgentCard({
           <DetailsRow
             slot="agent-connections"
             icon={<Plug aria-hidden="true" />}
-            label="Connections"
-            ariaLabel={`Connections — ${agent.name}`}
+            label="MCP servers"
+            ariaLabel={`MCP servers — ${agent.name}`}
             value={connectionsFigure(agent, mcp)}
             onPress={() => setConnectionsOpen(true)}
           />
@@ -3158,7 +3157,7 @@ export function HelpersPage({
   const list = (
     <>
       <DetailsGroup className="px-[12px]">
-        <InspectorList label="Helpers">
+        <InspectorList label="Sub-agents">
           {shown.map(({ agent, thread }) => (
             <InspectorRow
               key={`${agent.id}:${thread.id}`}
@@ -3223,7 +3222,7 @@ export function HelpersPage({
       {rows.length === 0 ? null : workflows.length === 0 ? (
         list
       ) : (
-        <InspectorSection label="Helpers" count={helpersFigure(rows, [])}>
+        <InspectorSection label="Sub-agents" count={helpersFigure(rows, [])}>
           {list}
         </InspectorSection>
       )}
@@ -3249,7 +3248,7 @@ export function PagesPage({
   const [open, setOpen] = useState<PublishedArtifact | null>(null);
   return (
     <>
-      <DetailsGroup label="Pages">
+      <DetailsGroup label="Artifacts">
         {published.map((artifact) => (
           <DetailsRow
             key={artifact.artifactId}

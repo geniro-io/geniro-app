@@ -1764,7 +1764,7 @@ export function Settings({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            title="Look for each agent app on this Mac again: whether it is installed, its version and whether you are signed in. Use it after installing or signing in from a terminal."
+                            title="Look for each CLI on this Mac again: whether it is installed, its version and whether you are signed in. Use it after installing or signing in from a terminal."
                             onClick={() => void recheckClis()}>
                             <RefreshCw aria-hidden="true" />
                             Check again
@@ -2106,8 +2106,8 @@ export function Settings({
                               <InstructionPreview text={hostPreamble} />
                               {backgroundWorkNotes.length > 0 ? (
                                 <p className="type-description text-muted-foreground max-sm:text-[13px]">
-                                  Then each agent app is told what happens to
-                                  work it leaves running when its reply ends:
+                                  Then each CLI is told what happens to work it
+                                  leaves running when its reply ends:
                                 </p>
                               ) : null}
                               {backgroundWorkNotes.map((entry) => (

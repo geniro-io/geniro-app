@@ -77,7 +77,9 @@ export function useArtifactSaver(): ArtifactSaver {
         .catch((err: unknown) => {
           setFailure(
             stripFailureOf(err, {
-              action: isRemoteRuntime() ? 'download the page' : 'save the page',
+              action: isRemoteRuntime()
+                ? 'download the artifact'
+                : 'save the artifact',
             }),
           );
         })

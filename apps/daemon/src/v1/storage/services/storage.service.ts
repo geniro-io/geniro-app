@@ -297,7 +297,7 @@ export class StorageService {
     if (free === null || free >= needed) {
       return null;
     }
-    return `This needs about ${Math.ceil(needed / 1024 ** 2)} MB free on the disk, and ${Math.floor(free / 1024 ** 2)} MB is. Free some first, for instance by removing the separate copies of finished tasks.`;
+    return `This needs about ${Math.ceil(needed / 1024 ** 2)} MB free on the disk, and ${Math.floor(free / 1024 ** 2)} MB is. Free some first, for instance by removing finished task worktrees.`;
   }
 
   private markerFile(): string {

@@ -19,7 +19,7 @@ export const GIT_COMMITS_SETTINGS = defineSettings('git-commits', {
     words: 'commit address template placeholders',
   },
   agentTrailer: {
-    label: 'Add the app and model',
+    label: 'Add the CLI and model',
     description: 'One more line, such as “claude · opus”.',
     words: 'add cli and model line trailer geniro-agent',
   },

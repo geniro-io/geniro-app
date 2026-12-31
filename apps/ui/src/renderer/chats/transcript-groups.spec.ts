@@ -4173,7 +4173,7 @@ describe('toolGroupSummary', () => {
     ])[0] as ToolGroupEntry;
 
     expect(toolGroupSummary(group.pairs)).toBe(
-      'Searched 2 times, fetched 1 page, called 2 connection tools',
+      'Searched 2 times, fetched 1 page, called 2 MCP tools',
     );
   });
 

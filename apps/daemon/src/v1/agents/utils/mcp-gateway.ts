@@ -130,7 +130,7 @@ export function gatewayNotesRow(
   const keptSentence =
     kept.length === 0
       ? ''
-      : ` The agent app’s own copy stays on for ${kept.join(', ')}.`;
+      : ` The CLI’s own copy stays on for ${kept.join(', ')}.`;
   return {
     message: `Not working this turn: ${namedServers(notes)}.${keptSentence}`,
     severity: 'warning',

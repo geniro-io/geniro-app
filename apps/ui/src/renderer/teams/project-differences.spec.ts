@@ -190,7 +190,7 @@ describe('what a project’s page lists as different', () => {
     });
   });
 
-  describe('for backups and connections', () => {
+  describe('for backups and MCP servers', () => {
     const chain = (...dirs: string[]) =>
       dirs.map((dir) => ({
         agent: 'claude' as const,
@@ -244,10 +244,10 @@ describe('what a project’s page lists as different', () => {
         },
         pooled({ qa: chain('a') }),
       ).members[0]!.parts;
-      expect(part).toMatch(/^Backups a · .*Connections All a · .*Low/);
+      expect(part).toMatch(/^Backups a · .*MCP servers All a · .*Low/);
     });
 
-    it('names the connections before and now', () => {
+    it('names the MCP servers before and now', () => {
       expect(
         listed(
           {
@@ -263,7 +263,7 @@ describe('what a project’s page lists as different', () => {
             })),
           },
         ).members[0]?.parts,
-      ).toEqual(['Connections slack off figma, linear off']);
+      ).toEqual(['MCP servers slack off figma, linear off']);
     });
   });
 

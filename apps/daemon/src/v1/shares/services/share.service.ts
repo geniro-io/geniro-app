@@ -68,10 +68,10 @@ const AUTO_REVOKE_FIRST_CHECK_MS = 60 * 1000;
 const AUTO_REVOKE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 const KEY_MISSING =
-  'the key for this link is no longer in the Keychain — revoke it and share the page again';
+  'the key for this link is no longer in the Keychain — revoke it and share the artifact again';
 const NO_DEFAULT_DESTINATION =
   'no default place to share to is set in Settings → Sharing on the Mac';
-const PAGE_GONE = 'this page is no longer stored, so it cannot be shared';
+const PAGE_GONE = 'this artifact is no longer stored, so it cannot be shared';
 const PLACE_REMOVED =
   'the place it was being shared to was removed from Settings → Sharing';
 
@@ -226,12 +226,12 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
   async link(id: string): Promise<{ url: string }> {
     const row = await this.dao.getById(id);
     if (row === null) {
-      throw new NotFoundException('SHARE_NOT_FOUND', 'no such shared page');
+      throw new NotFoundException('SHARE_NOT_FOUND', 'no such shared artifact');
     }
     if (row.sharedVersion === 0) {
       throw new NotFoundException(
         'SHARE_NOT_UPLOADED',
-        'this page has not been shared yet, so it has no link',
+        'this artifact has not been shared yet, so it has no link',
       );
     }
     const key = await this.keychain.read(row.id);
@@ -308,7 +308,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
   async revoke(id: string): Promise<RevokeOutcome> {
     const found = await this.dao.getById(id);
     if (found === null) {
-      throw new NotFoundException('SHARE_NOT_FOUND', 'no such shared page');
+      throw new NotFoundException('SHARE_NOT_FOUND', 'no such shared artifact');
     }
     return this.locked(`${found.runId}/${found.artifactId}`, async () => {
       // Read again under the lock: a revoke queued behind another one finds
@@ -368,7 +368,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
         ? {
             state: 'check-failed',
             detail:
-              'This command has no sign-in check — share a page to try it.',
+              'This command has no sign-in check — share an artifact to try it.',
             signIn,
           }
         : { state: 'signed-in', signIn };
@@ -1090,7 +1090,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
     if (!parsed.success) {
       throw new InternalException(
         'SHARE_DESTINATION_UNREADABLE',
-        'the destination this page was shared to could not be read',
+        'the destination this artifact was shared to could not be read',
       );
     }
     return parsed.data;

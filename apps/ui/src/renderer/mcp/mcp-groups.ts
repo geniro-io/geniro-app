@@ -148,7 +148,7 @@ export function projectGetsWords(
       : ` ${waiting} more ${waiting === 1 ? 'waits' : 'wait'} on you.`;
   return {
     lead: `Chats and cards in ${name} get `,
-    count: `${total === 0 ? 'no' : total} ${total === 1 ? 'connection' : 'connections'}`,
+    count: `${total === 0 ? 'no' : total} ${total === 1 ? 'MCP server' : 'MCP servers'}`,
     tail: from + waits,
   };
 }

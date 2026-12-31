@@ -137,7 +137,7 @@ function mcpNameListIssues(
   if (names.length > MAX_MEMBER_MCP_DISABLED) {
     issues.push({
       field,
-      message: `${owner} ${verb} ${names.length} connections — at most ${MAX_MEMBER_MCP_DISABLED} are allowed.`,
+      message: `${owner} ${verb} ${names.length} MCP servers — at most ${MAX_MEMBER_MCP_DISABLED} are allowed.`,
     });
   }
   for (const name of names) {
@@ -145,7 +145,7 @@ function mcpNameListIssues(
     if (problem !== null) {
       issues.push({
         field,
-        message: `${owner}: the ${kind} connection name “${name}” ${problem}.`,
+        message: `${owner}: the ${kind} MCP server name “${name}” ${problem}.`,
       });
     }
   }
@@ -172,13 +172,13 @@ function mcpRegistryDisabledIssues(
   if (ids.length > MAX_MEMBER_MCP_REGISTRY_DISABLED) {
     issues.push({
       field,
-      message: `${owner} switches off ${ids.length} Geniro connections — at most ${MAX_MEMBER_MCP_REGISTRY_DISABLED} are allowed.`,
+      message: `${owner} switches off ${ids.length} Geniro MCP servers — at most ${MAX_MEMBER_MCP_REGISTRY_DISABLED} are allowed.`,
     });
   }
   if (ids.some((id) => id.length > MAX_MCP_REGISTRY_SERVER_ID_LENGTH)) {
     issues.push({
       field,
-      message: `${owner}: a Geniro connection id may have at most ${MAX_MCP_REGISTRY_SERVER_ID_LENGTH} characters.`,
+      message: `${owner}: a Geniro MCP server id may have at most ${MAX_MCP_REGISTRY_SERVER_ID_LENGTH} characters.`,
     });
   }
   return issues;
@@ -263,7 +263,7 @@ export function validateMember(member: TeamMember): MemberIssue[] {
   if ((member.mcpByAccount?.length ?? 0) > MAX_MEMBER_MCP_ACCOUNTS) {
     issues.push({
       field: 'settings',
-      message: `This agent has connections off on ${member.mcpByAccount?.length} accounts — at most ${MAX_MEMBER_MCP_ACCOUNTS} are allowed.`,
+      message: `This agent has MCP servers off on ${member.mcpByAccount?.length} accounts — at most ${MAX_MEMBER_MCP_ACCOUNTS} are allowed.`,
     });
   }
   for (const entry of member.mcpByAccount ?? []) {

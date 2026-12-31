@@ -26,8 +26,8 @@ export function ChangeMemberSettingsAction({
         data-slot="change-member-settings-note"
         className="min-w-0 flex-1 wrap-anywhere max-sm:basis-full">
         {resetsAt === null
-          ? 'Change its agent app, model or account for this chat; the conversation carries on.'
-          : `Change its agent app, model or account, or wait: the usage limit resets at ${formatContinueTime(resetsAt, now)}, and Geniro starts it again right after. The conversation carries on either way.`}
+          ? 'Change its CLI, model or account for this chat; the conversation carries on.'
+          : `Change its CLI, model or account, or wait: the usage limit resets at ${formatContinueTime(resetsAt, now)}, and Geniro starts it again right after. The conversation carries on either way.`}
       </span>
     </div>
   );

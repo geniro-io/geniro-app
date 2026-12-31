@@ -307,6 +307,7 @@ export function useChatSections({
       {...threadWaitsOf(run)}
       systemKind={systemKindLabelOf(run)}
       scheduleId={run.scheduleId}
+      startedFrom={run.startedFrom}
       pullRequest={rowPullRequestByRun.get(run.id) ?? null}
       dragging={drag?.kind === 'run' && drag.id === run.id}
       onActivate={handleActivateRun}

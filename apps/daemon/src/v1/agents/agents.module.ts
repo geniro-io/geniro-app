@@ -171,6 +171,7 @@ import { MonitorStopNotes } from './services/monitor-stop-notes.service';
 import { NotifyBroker } from './services/notify.broker';
 import { OllamaService } from './services/ollama.service';
 import { OneShotAskService } from './services/one-shot-ask.service';
+import { OutsideReplyBroker } from './services/outside-reply.broker';
 import { PartialStreamService } from './services/partial-stream.service';
 import { PayloadRefsSweepService } from './services/payload-refs-sweep.service';
 import { PlanBroker } from './services/plan.broker';
@@ -387,6 +388,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterOpsBroker,
     TaskLinkBroker,
     EpicToolsBroker,
+    OutsideReplyBroker,
     ChartBroker,
     CodeModeBroker,
     ComparisonBroker,
@@ -986,6 +988,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterOpsBroker,
     TaskLinkBroker,
     EpicToolsBroker,
+    OutsideReplyBroker,
     // And the store behind it: a TEAM member publishes a page too, and the
     // executor is the turn that persists that row.
     ArtifactStoreService,

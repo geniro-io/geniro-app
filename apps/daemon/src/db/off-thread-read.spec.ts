@@ -25,6 +25,8 @@ describe('readOffThread', () => {
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName,
+        // A statement binds at most 32766 values, and a run has over a hundred columns.
+        batchSize: 100,
         entities: [Run],
         allowGlobalContext: true,
         namingStrategy: UnderscoreNamingStrategy,

@@ -17,6 +17,7 @@ import {
   type AgentMessage,
   finalMessageOf,
   foldThreadTail,
+  onlyReminded,
   type ThreadTailReading,
   WAKE_ROW_KINDS,
   wakeKindOf,
@@ -239,7 +240,10 @@ export class ThreadAnswerService {
    * What the thread's newest turn ended with. A reading that fails says
    * nothing: no text, and an ending that is news.
    */
-  async endingOf(runId: string): Promise<ThreadEnding> {
+  async endingOf(
+    runId: string,
+    maxChars = NOTICE_MAX_CHARS,
+  ): Promise<ThreadEnding> {
     try {
       const reading = (await this.read([runId])).get(runId);
       if (reading === undefined) {
@@ -266,8 +270,7 @@ export class ThreadAnswerService {
         ? (reading.answer?.text ?? null)
         : wordsSince(reading, from);
       return {
-        text:
-          text === null ? null : redactSecrets(text).slice(0, NOTICE_MAX_CHARS),
+        text: text === null ? null : redactSecrets(text).slice(0, maxChars),
         quiet,
         answered: reading.declared,
       };
@@ -277,6 +280,36 @@ export class ThreadAnswerService {
       );
       return NOTHING_SAID;
     }
+  }
+
+  /** Whether the turn between two seqs only answered geniro's reminder of an open stage ({@link onlyReminded}). */
+  async wasOnlyReminded(
+    runId: string,
+    after: number,
+    before: number,
+  ): Promise<boolean> {
+    const rows = await this.itemDao.ownFlowRows(
+      ([...WAKE_ROW_KINDS, 'tool_call', 'answer_mark'] as const).map(
+        (kind) => ({ runId, kind, after, before }),
+      ),
+    );
+    return onlyReminded(
+      wakesIn(
+        rows.filter(isWakeRow).map(({ seq, kind, payload }) => ({
+          seq,
+          kind,
+          payload: parseJsonColumn(payload),
+        })),
+      ),
+      rows.flatMap(({ kind, toolName }) =>
+        kind === 'tool_call' ? [toolName] : [],
+      ),
+      rows.some(
+        (row) =>
+          row.kind === 'answer_mark' &&
+          markOf(row).some(({ message }) => message === 'final'),
+      ),
+    );
   }
 
   private async read(

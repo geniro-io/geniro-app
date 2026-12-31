@@ -8,6 +8,7 @@ import {
   ThreadReportsContext,
 } from '../chats/thread-done-context';
 import { useMinuteNow } from '../chats/use-minute-clock';
+import { SourceMark } from '../components/source-mark';
 import { ThreadCardMoreMenu } from '../components/thread-card-actions';
 import { TranscriptCard } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
@@ -106,6 +107,11 @@ function ManagerChatRow({
           className="min-w-0 flex-1 truncate text-[14px] leading-5 font-medium text-foreground max-sm:text-[15px]">
           {title}
         </span>
+        {identity.startedFrom ? (
+          <span className="flex self-center">
+            <SourceMark source={identity.startedFrom} />
+          </span>
+        ) : null}
         {phone ? time : null}
       </span>
       {line === '' ? null : (

@@ -38,6 +38,7 @@ import {
 } from '../utils/slack-envelope';
 import { SlackPort } from './slack.port';
 import { SlackApiClient, SlackApiError, TOKEN_GONE } from './slack-api.client';
+import { SlackCliService } from './slack-cli.service';
 import { registerTokens, SlackSecretsService } from './slack-secrets.service';
 import { SlackSocket } from './slack-socket';
 
@@ -78,6 +79,7 @@ export class SlackConnectionService
     private readonly dao: SlackConnectionDao,
     private readonly secrets: SlackSecretsService,
     private readonly api: SlackApiClient,
+    private readonly cli: SlackCliService,
     private readonly profiles: ProfileIdentityService,
     private readonly senders: TriggerSendersService,
     private readonly chats: TriggerChatsService,
@@ -140,6 +142,8 @@ export class SlackConnectionService
    * Check both tokens with Slack, keep them and connect; for the same workspace
    * everything set up stays. `signedIn` is the person Slack itself named at a
    * sign-in on this Mac: nobody else set the app up, so they own it without a code.
+   * Every way to connect ends here, and none does while Slack's own tool is signed
+   * in: not before the tokens are used, and not before anything is kept.
    */
   async connect(
     pasted: SlackTokens,
@@ -152,11 +156,13 @@ export class SlackConnectionService
     checkShape(tokens);
     registerTokens(tokens);
     await this.changes.run(SOURCE, async () => {
+      this.refuseWhileToolSignedIn();
       const app = await this.checked(tokens);
       const credentials = { ...tokens, app };
       const standing = await this.own();
       if (standing === null) {
         await this.refuseShared(tokens.appToken);
+        this.refuseWhileToolSignedIn();
         await this.connectFirst(credentials);
       } else if (standing.teamId !== app.teamId) {
         throw new ConflictException(
@@ -168,6 +174,7 @@ export class SlackConnectionService
         if (another) {
           await this.refuseShared(tokens.appToken);
         }
+        this.refuseWhileToolSignedIn();
         await this.secrets.write(standing.id, credentials);
         try {
           await this.adopt(standing, credentials, another);
@@ -185,6 +192,15 @@ export class SlackConnectionService
       }
     });
     return this.status();
+  }
+
+  private refuseWhileToolSignedIn(): void {
+    if (this.cli.holdsSignIn()) {
+      throw new ConflictException(
+        'SLACK_TOOL_SIGNED_IN',
+        'Slack’s tool may still be signed in, and no app is connected before Slack says that it is not. Press Try again under Make a new app, or connect this app later: Geniro stops waiting after 15 minutes',
+      );
+    }
   }
 
   private async connectFirst(credentials: SlackCredentials): Promise<void> {

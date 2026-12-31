@@ -330,25 +330,23 @@ export function daemon(profileId = PROFILE) {
   const connections = new SlackConnectionDao(em);
   const secrets = new SlackSecretsService(keychain.run);
   const api = new SlackApiClient(baseUrl);
+  const cli = new SlackCliService(
+    { program: tool.program },
+    tool.folder,
+    new ProcessRegistry(),
+  );
   const connection = new SlackConnectionService(
     connections,
     secrets,
     api,
+    cli,
     profileOwning(profileId),
     senders,
     chats,
     ports,
     events,
   );
-  const setup = new SlackSetupService(
-    new SlackCliService(
-      { program: tool.program },
-      tool.folder,
-      new ProcessRegistry(),
-    ),
-    connection,
-    events,
-  );
+  const setup = new SlackSetupService(cli, connection, events);
   chats.onModuleInit();
   chats.onApplicationBootstrap();
   const built = {

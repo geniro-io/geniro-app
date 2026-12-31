@@ -1067,6 +1067,46 @@ describe('RunTaskDialog saying who runs the task and where', () => {
   const words = (): string =>
     document.querySelector('[data-slot="run-task-place"]')!.textContent ?? '';
 
+  it('takes the place picked there onto the card, and reads the start again', async () => {
+    const onChooseLocation = vi.fn(async () => null);
+    await openWith(
+      aTask({ agentKind: 'claude' }),
+      inCheckout,
+      { onChooseLocation },
+      [
+        {
+          location: 'machine:dev',
+          name: 'dev',
+          state: 'ready',
+          silentSince: null,
+          agents: ['claude'],
+        },
+      ],
+    );
+    const read = vi.fn(async () => ({
+      ok: true as const,
+      place: {
+        ...inCheckout,
+        place: 'machine' as const,
+        location: 'machine:dev',
+      },
+    }));
+    window.geniro.getTaskStartPlace = read;
+
+    await act(async () =>
+      document.querySelector<HTMLElement>('[aria-label="Runs on"]')!.click(),
+    );
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent === 'dev')!
+        .click(),
+    );
+
+    expect(onChooseLocation).toHaveBeenCalledExactlyOnceWith('machine:dev');
+    expect(read).toHaveBeenCalledOnce();
+    expect(words()).toBe('acme · separate copy');
+  });
+
   it('names the server a card goes to, whoever chose it', async () => {
     await openWith(
       aTask({ agentKind: 'claude' }),

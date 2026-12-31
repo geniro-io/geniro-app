@@ -300,6 +300,7 @@ return JSON.stringify([card, told, page]);`;
         description: `@@ Bash ${JSON.stringify({ command: 'echo sawn > planks.txt' })}\n@@ say Sawn.`,
         status: 'todo',
         agentKind: 'claude',
+        approval: 'auto',
         ...(location === undefined ? {} : { location }),
       })
     ).body;
@@ -309,15 +310,15 @@ return JSON.stringify([card, told, page]);`;
     );
   const taskOf = async (taskId) =>
     (await mac.ask('GET', `/v1/tasks/${taskId}`)).body;
-  const card = await cardOf();
-  assert.deepEqual(press(card), { ok: true });
-  const { runId: cardRun } = await taskOf(card.id);
-  const working = await settled(cardRun);
+  const planks = await cardOf();
+  assert.deepEqual(press(planks), { ok: true });
+  const { runId: planksRun } = await taskOf(planks.id);
+  const working = await settled(planksRun);
   assert.equal(working.location, place.location);
   assert.equal(await there(`cat '${working.cwd}/planks.txt'`), 'sawn');
   await until(
     'its branch on the card',
-    async () => (await taskOf(card.id)).branch === `geniro/chat-${cardRun}`,
+    async () => (await taskOf(planks.id)).branch === `geniro/chat-${planksRun}`,
   );
   const schedule = await mac.ask('POST', '/v1/schedules', {
     projectId: shelf.body.id,
@@ -355,8 +356,8 @@ return JSON.stringify([card, told, page]);`;
   step('once its task is done, the folder there goes and the work stays');
   assert.equal(
     (
-      await mac.ask('PATCH', `/v1/tasks/${card.id}/status`, {
-        from: (await taskOf(card.id)).status,
+      await mac.ask('PATCH', `/v1/tasks/${planks.id}/status`, {
+        from: (await taskOf(planks.id)).status,
         to: 'done',
       })
     ).status,
@@ -365,7 +366,7 @@ return JSON.stringify([card, told, page]);`;
   await until('the folder to go', async () => !(await exists(working.cwd)));
   assert.equal(
     await there(
-      `git -C ~/Geniro/shelf show 'geniro/chat-${cardRun}:planks.txt'`,
+      `git -C ~/Geniro/shelf show 'geniro/chat-${planksRun}:planks.txt'`,
     ),
     'sawn',
   );

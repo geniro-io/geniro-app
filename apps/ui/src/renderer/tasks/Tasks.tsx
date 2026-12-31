@@ -1633,6 +1633,11 @@ export function Tasks({
         }
         projectCreatesWorktree={runProject?.createWorktree ?? true}
         projectFolder={runProject?.folder ?? null}
+        projectLocation={runProject?.location ?? null}
+        epicLocation={epicById.get(runTask?.parent?.id ?? '')?.location ?? null}
+        onChooseLocation={async (location) =>
+          runTask === null ? null : board.updateTask(runTask.id, { location })
+        }
         codeAccounts={apis?.codeAccounts ?? null}
         projectGithubAccount={runProject?.githubAccount ?? null}
         onChooseAccount={async (login) =>

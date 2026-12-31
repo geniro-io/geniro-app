@@ -1,4 +1,4 @@
-import { EntityManager } from '@mikro-orm/sqlite';
+import { EntityManager, raw } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
@@ -189,6 +189,34 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     });
   }
 
+  /**
+   * End a started fire that opened no chat. False while its chat is here or
+   * its machine has not said there is none: one statement, since the copy is
+   * written and the unanswered start deleted between any two.
+   */
+  async endUnmade(
+    id: string,
+    fields: Pick<ScheduleFire, 'state' | 'reason'> &
+      Partial<Pick<ScheduleFire, 'detail'>>,
+  ): Promise<boolean> {
+    return (
+      (await this.getRepo(this.em.fork()).nativeUpdate(
+        {
+          id,
+          state: 'started',
+          [raw(
+            `(asked_run_id is null or (
+              run_id is null
+              and not exists (select 1 from machine_starts s where s.id = asked_run_id)
+              and not exists (select 1 from runs r where r.id = asked_run_id)
+            ))`,
+          )]: [],
+        },
+        { ...fields, askedPrompt: null },
+      )) === 1
+    );
+  }
+
   /** Move a fire on only from the state its caller saw; false when it had moved already. */
   async transition(
     id: string,
@@ -196,7 +224,13 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     fields: Partial<
       Pick<
         ScheduleFire,
-        'state' | 'reason' | 'detail' | 'runId' | 'askedRunId' | 'branch'
+        | 'state'
+        | 'reason'
+        | 'detail'
+        | 'runId'
+        | 'askedRunId'
+        | 'askedPrompt'
+        | 'branch'
       >
     >,
   ): Promise<boolean> {

@@ -99,7 +99,6 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     runs,
     taskRuns,
     events,
-    db.machineStartDao,
   );
   const settle = new ScheduleSettleService(
     db.em,

@@ -246,6 +246,7 @@ beforeAllDaemon(async () => {
     'nightly',
     'fire-lost',
     'fire-lost-bare',
+    'fire-lost-words',
     'board',
     'lost',
     'lost-too',
@@ -1585,20 +1586,20 @@ describe('a chat of this Mac on the user’s server', () => {
   });
 
   describe.each([
-    ['a saved agent', true],
-    ['a bare agent app', false],
-  ])('a scheduled run of %s whose start was not answered', (_who, isSaved) => {
+    ['a saved agent whose start', 'fire-lost', 'start'],
+    ['a bare agent app whose start', 'fire-lost-bare', 'start'],
+    ['a bare agent app whose first message', 'fire-lost-words', 'message'],
+  ])('a scheduled run of %s was not answered', (_who, folder, lost) => {
     it(
       'is known to its schedule once this Mac started again, and nothing starts beside it',
       withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
-        const folder = isSaved ? 'fire-lost' : 'fire-lost-bare';
         const work = join(root, folder, 'done');
         const schedule = await ask(mac, 'POST', '/v1/schedules', {
           projectId: await projectAt(folder),
           name: 'Nightly',
           prompt: `WORK ${work}`,
           target: {
-            ...(isSaved
+            ...(folder === 'fire-lost'
               ? { agentId: await agentNamed('Mary') }
               : { agentKind: 'claude' }),
             location: LOCATION,
@@ -1624,7 +1625,11 @@ describe('a chat of this Mac on the user’s server', () => {
         await runNow();
         const [due] = (await ask(mac, 'POST', '/v1/schedules/due')).body.fires;
 
-        gateway.loseStart(true);
+        if (lost === 'start') {
+          gateway.loseStart(true);
+        } else {
+          gateway.loseMessage(true);
+        }
         const fired = await ask(
           mac,
           'POST',
@@ -1639,6 +1644,10 @@ describe('a chat of this Mac on the user’s server', () => {
         await stopDaemon(mac.child);
         mac = await boot('mac');
         expect(await runNow()).toMatchObject(busy);
+        const edited = await ask(mac, 'PATCH', path, {
+          prompt: `WORK ${work} EDITED`,
+        });
+        expect(edited.status, JSON.stringify(edited.body)).toBe(200);
 
         gateway.mend();
         await push();
@@ -1656,9 +1665,9 @@ describe('a chat of this Mac on the user’s server', () => {
         await vi.waitFor(async () =>
           expect(await fires()).toMatchObject([{ state: 'done', runId }]),
         );
-        expect(
-          readFileSync(join(root, 'prompts.log'), 'utf8').split(work),
-        ).toHaveLength(2);
+        const said = readFileSync(join(root, 'prompts.log'), 'utf8');
+        expect(said.split(work)).toHaveLength(2);
+        expect(said).not.toContain('EDITED');
       }),
       Infinity,
     );

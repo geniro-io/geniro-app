@@ -41,6 +41,10 @@ export class ScheduleFire extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   askedRunId: string | null = null;
 
+  /** The words that chat was asked to open with, kept while its answer is awaited: the schedule may be edited since. */
+  @Property({ type: 'text', nullable: true })
+  askedPrompt: string | null = null;
+
   @Property({ type: 'string', nullable: true })
   branch: string | null = null;
 

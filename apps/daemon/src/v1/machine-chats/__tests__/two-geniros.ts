@@ -93,14 +93,15 @@ export const BROUGHT = {
  * back between them; `loseCopies` leaves that many asks for a copy unanswered;
  * `holdCopy` keeps the next copy back until it is let go; `facts` stands in
  * for what the server says it speaks; `loseStart` breaks the next answer to a
- * start off after its headers, and with `cut` takes the way there with it;
+ * start off after its headers, and with `cut` takes the way there with it, and
+ * `loseMessage` the same of the next message;
  * `failStart` answers the next start with an error once the server made it.
  */
 export class Gateway {
   readonly session = randomUUID();
   readonly seen: { method: string; path: string; via: unknown }[] = [];
   readonly calls: { channel: string; args: unknown[] }[] = [];
-  private startLost: { cut: boolean } | null = null;
+  private answerLost: { to: 'start' | 'message'; cut: boolean } | null = null;
   private startFailed = false;
   facts: { status: number; body: unknown } | null = null;
   private left: number | null = null;
@@ -163,6 +164,9 @@ export class Gateway {
         const { host, port, token } = this.daemon();
         const isStart =
           incoming.method === 'POST' && path === '/v1/machine-exchange/chats';
+        const isMessage =
+          path.endsWith('/ask') &&
+          Buffer.concat(chunks).toString().includes('"kind":"message"');
         const onward = request(
           {
             host,
@@ -197,9 +201,12 @@ export class Gateway {
                 return;
               }
               outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
-              if (this.startLost !== null && isStart) {
-                const { cut } = this.startLost;
-                this.startLost = null;
+              if (
+                this.answerLost !== null &&
+                (this.answerLost.to === 'start' ? isStart : isMessage)
+              ) {
+                const { cut } = this.answerLost;
+                this.answerLost = null;
                 answer.destroy();
                 outgoing.write('{', () => {
                   outgoing.destroy();
@@ -277,7 +284,11 @@ export class Gateway {
   }
 
   loseStart(cut = false): void {
-    this.startLost = { cut };
+    this.answerLost = { to: 'start', cut };
+  }
+
+  loseMessage(cut = false): void {
+    this.answerLost = { to: 'message', cut };
   }
 
   failStart(): void {

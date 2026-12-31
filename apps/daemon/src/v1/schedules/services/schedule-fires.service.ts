@@ -11,7 +11,6 @@ import {
 import { environment } from '../../../environments';
 import { detailOf } from '../../../utils/error-detail';
 import { RunDao } from '../../agents/dao/run.dao';
-import { MachineStartDao } from '../../machines/dao/machine-start.dao';
 import { isMachineSilence } from '../../machines/utils/machine-refusals';
 import { branchThere } from '../../machines/utils/machine-state';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -123,7 +122,6 @@ export class ScheduleFiresService {
     private readonly runs: ScheduleRunsService,
     private readonly taskRuns: TaskRunsService,
     private readonly events: ScheduleEventBus,
-    private readonly machineStarts: MachineStartDao,
   ) {}
 
   /**
@@ -173,9 +171,7 @@ export class ScheduleFiresService {
       }
       const run = await this.runDao.getById(fire.askedRunId!, this.em.fork());
       if (run === null) {
-        if ((await this.machineStarts.read(fire.askedRunId!)) === null) {
-          await this.neverStarted(fire);
-        }
+        await this.neverStarted(fire);
         continue;
       }
       try {
@@ -183,8 +179,8 @@ export class ScheduleFiresService {
           fire.scheduleId,
           this.em.fork(),
         );
-        if (schedule !== null) {
-          await this.taskRuns.openFound(run, schedule.prompt);
+        if (schedule !== null && fire.askedPrompt !== null) {
+          await this.taskRuns.openFound(run, fire.askedPrompt);
         }
       } catch (error) {
         this.logger.warn(
@@ -197,12 +193,13 @@ export class ScheduleFiresService {
     }
   }
 
+  /** Skips the fire, unless its chat is there or may yet turn out to be. */
   private async neverStarted(fire: ScheduleFire): Promise<void> {
     const why = new Error(
       fire.reason ?? 'Geniro stopped while it was starting',
     );
     if (
-      await this.fireDao.transition(fire.id, 'started', {
+      await this.fireDao.endUnmade(fire.id, {
         state: 'skipped',
         reason: why.message,
       })
@@ -221,6 +218,7 @@ export class ScheduleFiresService {
     await this.fireDao.transition(fire.id, 'started', {
       reason: null,
       detail: null,
+      askedPrompt: null,
     });
     await this.fireDao.linkRun(
       fire.id,
@@ -236,14 +234,6 @@ export class ScheduleFiresService {
           `could not put away old chats of schedule ${fire.scheduleId}: ${messageOf(error)}`,
         );
       });
-  }
-
-  /** Whether the chat asked under this id is there, or may yet turn out to be. */
-  private async mayBeThere(runId: string): Promise<boolean> {
-    return (
-      (await this.machineStarts.read(runId)) !== null ||
-      (await this.runDao.getById(runId, this.em.fork())) !== null
-    );
   }
 
   private tellCards(fire: ScheduleFire, why: Error): void {
@@ -538,18 +528,19 @@ export class ScheduleFiresService {
     leaveLine: () => void,
   ): Promise<ScheduleFireWire> {
     const fireId = fire.id;
+    const em = this.em.fork();
+    const schedule = await this.schedules.find(fire.scheduleId, em);
     fire.askedRunId = input.elsewhere ? randomUUID() : null;
     if (
       !(await this.fireDao.transition(fireId, 'claimed', {
         state: 'started',
         branch: input.branch,
         askedRunId: fire.askedRunId,
+        askedPrompt: input.elsewhere ? (schedule?.prompt ?? null) : null,
       }))
     ) {
       throw taken(fireId);
     }
-    const em = this.em.fork();
-    const schedule = await this.schedules.find(fire.scheduleId, em);
     const project =
       schedule === null
         ? null
@@ -613,14 +604,18 @@ export class ScheduleFiresService {
           state: 'claimed',
           branch: null,
           askedRunId: null,
+          askedPrompt: null,
         });
         throw taken(fireId);
       }
       const why = error instanceof Error ? error : new Error(String(error));
-      if (
-        fire.askedRunId !== null &&
-        (await this.mayBeThere(fire.askedRunId))
-      ) {
+      const silent = isMachineSilence(error);
+      const ended = await this.fireDao.endUnmade(fireId, {
+        state: silent ? 'skipped' : 'failed',
+        reason: why.message,
+        detail: detailOf(error),
+      });
+      if (!ended && fire.askedRunId !== null) {
         await this.fireDao.transition(fireId, 'started', {
           reason: why.message,
           detail: detailOf(error),
@@ -631,12 +626,6 @@ export class ScheduleFiresService {
           new Set(),
         );
       }
-      const silent = isMachineSilence(error);
-      await this.fireDao.transition(fireId, 'started', {
-        state: silent ? 'skipped' : 'failed',
-        reason: why.message,
-        detail: detailOf(error),
-      });
       this.tellCards(fire, why);
       if (silent) {
         this.events.publish({ scheduleId: schedule.id, reason: 'skipped' });

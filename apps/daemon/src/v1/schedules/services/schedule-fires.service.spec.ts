@@ -935,6 +935,72 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         });
       });
 
+      it('holds the schedule when its chat turns up in the middle of the check', async () => {
+        const { schedule, fire, runId } = await lost();
+        const getById = db.runDao.getById.bind(db.runDao);
+        vi.spyOn(db.runDao, 'getById').mockImplementationOnce(
+          async (id, em) => {
+            const none = await getById(id, em);
+            await found(runId, fire.id, schedule.id, 'running');
+            return none;
+          },
+        );
+
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'started',
+          runId: null,
+        });
+        await expect(h.fires.runNow(schedule.id)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_RUN_ACTIVE',
+        });
+
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'started',
+          runId,
+          reason: null,
+        });
+        await expect(h.fires.runNow(schedule.id)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_RUN_ACTIVE',
+        });
+      });
+
+      it('opens its chat with the words it was asked with, and the next run with the edited ones', async () => {
+        const { schedule, fire, runId } = await lost();
+        await h.schedules.update(schedule.id, { prompt: 'write the notes' });
+        await found(runId, fire.id, schedule.id, 'running');
+
+        await h.fires.settleAsked();
+
+        expect(h.openFound).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ id: runId }),
+          'tidy the repo',
+        );
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          runId,
+          askedPrompt: null,
+        });
+
+        await db.runDao.updateById(
+          runId,
+          { status: 'completed' },
+          db.em.fork(),
+        );
+        const next = await h.fires.runNow(schedule.id);
+        await h.fires.start(next.id, {
+          ...START,
+          branch: null,
+          elsewhere: true,
+        });
+
+        expect(h.startProjectRun).toHaveBeenLastCalledWith(
+          expect.objectContaining({ prompt: 'write the notes' }),
+        );
+      });
+
       it('is done when its chat is found over', async () => {
         const { schedule, fire, runId } = await lost();
         h.settle.onModuleInit();
@@ -950,8 +1016,9 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         });
       });
 
-      it('is skipped once the server says it made no chat', async () => {
+      it('is skipped alone once the server says it made no chat', async () => {
         const { schedule, fire, runId } = await lost();
+        const other = await db.seedFire(schedule.id, { state: 'done' });
         await db.machineStartDao.forget(runId);
 
         await h.fires.settleAsked();
@@ -959,6 +1026,10 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         expect(await db.fireDao.read(fire.id)).toMatchObject({
           state: 'skipped',
           reason: expect.stringContaining('Dev server stopped answering'),
+        });
+        expect(await db.fireDao.read(other.id)).toMatchObject({
+          state: 'done',
+          reason: null,
         });
         await expect(h.fires.runNow(schedule.id)).resolves.toMatchObject({
           state: 'claimed',

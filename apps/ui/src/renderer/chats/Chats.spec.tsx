@@ -40867,6 +40867,24 @@ describe('Chats — a chat on a server of the user’s own', () => {
     expect(outside).not.toBe(Date.parse(heardAt));
   });
 
+  it('keeps the text and the pick of a silent server a send was refused by', async () => {
+    api.createChat.mockRejectedValue(
+      new Error(
+        `daemon POST /v1/chats failed (409): ${JSON.stringify({ code: 'MACHINE_UNREACHABLE', message: 'Dev server does not answer. Nothing was sent or changed.' })}`,
+      ),
+    );
+    const container = await mountAmid({ ...dev, state: 'no-answer' });
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await act(async () => {
+      typeIntoComposer(container, 'hello');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('textarea')!.value).toBe('hello');
+    expect(modelTrigger(container).textContent).toContain('Dev server');
+  });
+
   it('starts nothing and keeps the message when the question about settings files is closed', async () => {
     window.geniro.getMachineFiles = vi.fn(async () => ({
       files: ['.env'],

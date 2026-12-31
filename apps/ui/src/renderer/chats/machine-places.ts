@@ -70,6 +70,13 @@ export function placeProblem({
   }
 }
 
+/** Whether the machine takes no new chats. A silent one is still picked: its answer is needed only at the send. */
+export function takesNoNewChats({
+  state,
+}: Pick<MachinePlace, 'state'>): boolean {
+  return state === 'needs-update';
+}
+
 function lastHeard(machine: RunMachine, place: MachinePlace | null): string {
   const answered = place?.silentSince ?? null;
   return answered !== null && answered > machine.heardAt

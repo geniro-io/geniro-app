@@ -471,7 +471,7 @@ describe('AgentMcpService.list', () => {
         ],
         true,
       ),
-    ).toThrow('two connections of one account are never one');
+    ).toThrow('two MCP servers of one account are never one');
   });
 
   it('serves a second read of the same folder from cache', async () => {

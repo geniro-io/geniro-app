@@ -2518,6 +2518,12 @@ describe('a chat of this Mac on the user’s server', () => {
   });
 
   it('is reflected on here alone, as its archive chose, and shows what came of it', async () => {
+    const configured = await ask(mac, 'PUT', '/v1/lessons/config', {
+      mode: 'auto',
+      reflector: null,
+      checker: null,
+    });
+    expect(configured.status, JSON.stringify(configured.body)).toBe(200);
     const runId = await start('Weigh it');
     await settled(runId);
     await say(runId, 'No, that is wrong');
@@ -2537,6 +2543,11 @@ describe('a chat of this Mac on the user’s server', () => {
     await vi.waitFor(async () =>
       expect(await segments(mac)).toMatchObject([{ status: 'skipped' }]),
     );
+    await ask(mac, 'PUT', '/v1/lessons/config', {
+      mode: 'off',
+      reflector: null,
+      checker: null,
+    });
     expect(await segments(server)).toEqual([]);
     const reflected = () =>
       rowsOf<any>('mac', 'runs', runId)[0].reflected_through_seq;

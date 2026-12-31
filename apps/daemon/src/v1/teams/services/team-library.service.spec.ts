@@ -71,6 +71,46 @@ describe('TeamLibraryService', () => {
     ]);
   });
 
+  it('says which of an agent’s teams keep connections of their own for it', async () => {
+    const wire = await store.get(slug);
+    const agentId = wire.uses.lead!;
+    const [followed] = await places.of({ kind: 'agent', id: agentId });
+    expect(followed!.ownConnectionsIn).toBeUndefined();
+
+    const own = await store.createOf({
+      name: 'Shop',
+      lead: 'a',
+      members: [{ id: 'a', uses: agentId, changes: { mcpDisabled: [] } }],
+      instructionBlocks: [],
+    });
+    expect(
+      (await places.of({ kind: 'agent', id: agentId })).find(
+        ({ id }) => id === own.slug,
+      )?.ownConnectionsIn,
+    ).toEqual([{ id: own.slug, name: 'Shop' }]);
+  });
+
+  it('names a project’s team that keeps connections of its own for a member of the team it is based on, and no team twice', async () => {
+    const agentId = (await store.get(slug)).uses.lead!;
+    const based = await service.createBased(slug, {
+      name: 'Web Team',
+      projectId: null,
+    });
+    const placesNow = () => places.of({ kind: 'agent', id: agentId });
+    expect((await placesNow())[0]!.ownConnectionsIn).toBeUndefined();
+
+    await service.saveChanges(based.slug, {
+      members: { lead: { mcpByAccount: [] } },
+    });
+
+    expect(await placesNow()).toMatchObject([
+      {
+        id: slug,
+        ownConnectionsIn: [{ id: based.slug, name: 'Web Team' }],
+      },
+    ]);
+  });
+
   it('moves a team into the one project that uses it, and no other project’s', async () => {
     worksIn('p2');
 

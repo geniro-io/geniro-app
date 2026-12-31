@@ -104,6 +104,7 @@ const MEMBER_FIELDS = [
   'mcpDisabled',
   'mcpAllowed',
   'mcpRegistryDisabled',
+  'mcpByAccount',
   'pool',
   'commitEmail',
 ] as const satisfies readonly Exclude<keyof TeamMember, 'id'>[];

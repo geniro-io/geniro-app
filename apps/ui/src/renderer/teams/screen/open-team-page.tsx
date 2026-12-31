@@ -115,6 +115,7 @@ export function OpenTeamPage({
   opened: NonNullable<TeamPageStatePart['opened']>;
 }): React.JSX.Element {
   const issueParts = useTeamIssues({
+    screen,
     teamFile,
     pageState,
     teamFacts,

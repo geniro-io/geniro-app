@@ -54,6 +54,7 @@ const FEATURE_NAMESPACES = {
   mcp: 'MCP/',
   settings: 'Settings/',
   slack: 'Slack/',
+  tasks: 'Tasks/',
   'stats/charts': 'Stats/',
   'command-center': 'Command center/',
   changelog: 'Changelog/',

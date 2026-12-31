@@ -356,7 +356,7 @@ export function CallMessagePanel({
           rewrite: rewriteDraft,
         }}
         textareaProps={{
-          ...holdsWords(hasDraft),
+          ...holdsWords(hasDraft, { kept: runId !== null }),
           ref: field,
           rows: 1,
           title: refusal ?? hint,

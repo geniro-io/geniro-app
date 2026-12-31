@@ -1427,6 +1427,65 @@ describe('McpOAuthService sign-in', () => {
     expect(fake.liveRefreshTokens()).toBe(1);
   });
 
+  it.each([
+    ['at once, nobody else waits for it', false, false, 0],
+    ['at once, a turn waits for it too', false, true, 1],
+    ['while the metadata was read, nobody else waits for it', true, false, 0],
+    ['while the metadata was read, a turn waits for it too', true, true, 1],
+  ])(
+    'a press that ended before its renewal went out: %s',
+    async (_, atMetadata, joined, refreshes) => {
+      await putRemote(h, fake, 'remote-tools');
+      fake.options.expiresIn = 1;
+      await signIn(h, 'remote-tools');
+      fake.options.expiresIn = 3600;
+      const held = bundleOf(
+        h.keychain,
+        'global/remote-tools',
+      ) as McpSecretBundle;
+      const server = (await h.store.files(null).get('remote-tools'))?.value;
+      if (server === null || server === undefined) {
+        throw new Error('remote-tools is not stored');
+      }
+      fake.forgetRequests();
+      const press = new AbortController();
+      const metadata = Promise.withResolvers<void>();
+      const asked = Promise.withResolvers<void>();
+      const served = globalThis.fetch;
+      vi.stubGlobal(
+        'fetch',
+        async (input: string | URL | Request, init?: RequestInit) => {
+          const answer = await served(input, init);
+          if (String(input).includes('/.well-known/')) {
+            asked.resolve();
+            await metadata.promise;
+          }
+          return answer;
+        },
+      );
+      const reading = h.oauth.accessToken(
+        'global/remote-tools',
+        server,
+        held,
+        press.signal,
+      );
+      if (atMetadata) {
+        await asked.promise;
+      }
+      press.abort();
+      const turn = joined
+        ? h.oauth.accessToken('global/remote-tools', server, held)
+        : null;
+      metadata.resolve();
+
+      await (joined
+        ? expect(turn).resolves.toEqual(expect.any(String))
+        : expect(reading).rejects.toMatchObject({ name: 'AbortError' }));
+      await reading.catch(() => undefined);
+      expect(fake.seen('/token')).toHaveLength(refreshes);
+    },
+  );
+
   it('a renewal from a bundle read before the tokens were dropped writes no tokens back', async () => {
     await putRemote(h, fake, 'remote-tools');
     fake.options.expiresIn = 1;

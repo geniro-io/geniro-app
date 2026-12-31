@@ -12,6 +12,7 @@ import {
   type MemberSheetInTeam,
   type MemberView,
 } from './member-sheet';
+import type { SetupTask } from './setup-task-list';
 
 const ADA: TeamMember = {
   id: 'ada',
@@ -31,15 +32,11 @@ const rows = (open: (view: MemberView) => void): React.JSX.Element => (
       onClick={() => open({ name: 'backups' })}
     />
     <ValueRow label="Permissions" value="Don't ask" opens="menu" />
-    <ValueRow
-      label="Connections"
-      value="3 servers"
-      onClick={() => open({ name: 'tools' })}
-    />
+    <ValueRow label="Connections" value="3 servers" />
   </ValueRows>
 );
 
-const backups = (): React.JSX.Element => (
+const backups = (
   <ValueRows>
     <ValueRow label="Codex · GPT-5.5" value="Work account" />
     <ValueRow label="Claude · Sonnet" value="Default account" />
@@ -88,12 +85,14 @@ function Stateful({
   base = null,
   inTeam = null,
   problems = [],
+  setup = [],
   fullScreen = false,
 }: {
   initial: TeamMember;
   base?: MemberSheetBase | null;
   inTeam?: MemberSheetInTeam | null;
   problems?: readonly HeldProblemEntry[];
+  setup?: readonly SetupTask[];
   fullScreen?: boolean;
 }): React.JSX.Element {
   const [member, setMember] = useState(initial);
@@ -117,8 +116,7 @@ function Stateful({
         active
         runsOn={rows}
         backups={backups}
-        backup={() => null}
-        tools={<p className="text-[13px]">3 servers</p>}
+        setup={setup}
         base={base}
         inTeam={inTeam}
         menuItems={[{ value: 'delete', label: 'Delete…' }]}
@@ -143,8 +141,6 @@ const meta = {
     active: true,
     runsOn: rows,
     backups,
-    backup: () => null,
-    tools: null,
     menuItems: [],
     onMenu: () => {},
     uploadAvatar: async () => 'stored.png',
@@ -183,18 +179,24 @@ export const WithFixes: Story = {
   render: () => (
     <Stateful
       initial={ADA}
-      problems={[
+      setup={[
         {
           key: 'cli',
           level: 'error',
-          message: 'The CLI is not installed on this Mac',
+          title: 'Codex is not installed',
+          lines: [],
+          note: 'It can’t run until this is fixed.',
           fix: { label: 'Open Settings', run: () => {} },
         },
         {
-          key: 'mcp',
+          key: 'connections',
           level: 'warning',
-          message: 'The “github” server did not connect',
-          fix: { label: 'Open connections', run: () => {} },
+          title: 'Backup needs sign-in',
+          lines: [
+            { key: 'work', name: 'Work', color: 'green', detail: 'sentry' },
+          ],
+          note: 'Works now. Needed only when a limit is hit.',
+          fix: { label: 'Sign in', run: () => {} },
         },
       ]}
     />

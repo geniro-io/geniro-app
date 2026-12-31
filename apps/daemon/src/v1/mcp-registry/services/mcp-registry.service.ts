@@ -30,6 +30,13 @@ import type {
   McpServerInput,
 } from '../mcp-registry.types';
 import {
+  ISSUE_TRACKER_KINDS,
+  ISSUE_TRACKERS,
+  type IssueTrackerKind,
+  trackerKindOf,
+  trackerUrl,
+} from '../utils/issue-trackers';
+import {
   discoveredKeyOf,
   literalSecretsOf,
   registryFileOf,
@@ -66,6 +73,7 @@ import {
 export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(McpRegistryService.name);
   private projectEvents: Subscription | null = null;
+  private connecting: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly store: McpServerStoreService,
@@ -130,13 +138,21 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     );
     const projects = await this.projects.mcpRegistryPlaces();
     const live = new Set(projects.map((project) => project.id));
+    const servers = read
+      .flat()
+      .filter(
+        (server) => server.projectId === null || live.has(server.projectId),
+      );
     return {
-      servers: read
-        .flat()
-        .filter(
-          (server) => server.projectId === null || live.has(server.projectId),
-        ),
+      servers,
       projects,
+      trackers: ISSUE_TRACKER_KINDS.map((kind) => ({
+        kind,
+        title: ISSUE_TRACKERS[kind].title,
+        added: servers.some(
+          (server) => server.projectId === null && server.tracker === kind,
+        ),
+      })),
       redirectUri: this.oauth.redirectUriIfReady(),
     };
   }
@@ -156,11 +172,12 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     projectId: string | null,
     name: string,
     input: McpServerInput,
+    scopes?: readonly string[],
   ): Promise<McpRegistryServer> {
     if (projectId !== null) {
       await this.requireProject(projectId);
     }
-    const { file, secrets } = mcpServerFileOf(name, input, null);
+    const { file, secrets } = mcpServerFileOf(name, input, null, scopes);
     const files = this.store.files(projectId);
     const stored = await files.write(name, mcpServerFileText(file), {
       baseHash: null,
@@ -174,6 +191,39 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     }
     this.checkSoon(projectId, name);
     return this.wire(projectId, stored);
+  }
+
+  /**
+   * The global connection to an issue tracker: the one there is, or a new one
+   * asking for no more than `ISSUE_TRACKERS` names. One press at a time, so a
+   * second finds what the first added.
+   */
+  connectTracker(kind: IssueTrackerKind): Promise<{ name: string }> {
+    const connected = this.connecting
+      .catch(() => undefined)
+      .then(async () => {
+        const servers = await this.store.files(null).list();
+        const known = servers.find(
+          (stored) => trackerKindOf(stored.value) === kind,
+        );
+        if (known !== undefined) {
+          return { name: known.key };
+        }
+        const taken = new Set(servers.map((stored) => stored.key));
+        let name: string = kind;
+        for (let n = 2; taken.has(name); n += 1) {
+          name = `${kind}-${n}`;
+        }
+        await this.add(
+          null,
+          name,
+          { kind: 'remote', url: trackerUrl(kind), auth: 'oauth' },
+          ISSUE_TRACKERS[kind].scopes,
+        );
+        return { name };
+      });
+    this.connecting = connected;
+    return connected;
   }
 
   /**
@@ -279,6 +329,18 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
                 : [copy.folder],
             )
           ).get(key)?.identity);
+    if (
+      on !== null &&
+      known === undefined &&
+      match === undefined &&
+      copy.scope !== 'plugin' &&
+      copy.scope !== 'connector'
+    ) {
+      throw new BadRequestException(
+        'MCP_COPY_NOT_FOUND',
+        `${copy.name} was not found in ${copy.cli}’s own settings, so Geniro could not switch it`,
+      );
+    }
     const stored = await this.rewrite(projectId, name, (server) => {
       const rest = (server.movedFrom ?? []).filter(
         (from) => movedKey(from) !== key,
@@ -915,6 +977,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       secretNames:
         server === null ? { env: [], headers: [] } : secretNamesOf(server),
       movedFrom: server?.movedFrom ?? [],
+      tracker: trackerKindOf(server),
       signedIn: await this.runtime.signedIn(projectId, stored),
       ...this.runtime.rowFields(state, server),
     };

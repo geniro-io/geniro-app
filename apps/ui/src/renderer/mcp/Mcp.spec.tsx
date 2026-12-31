@@ -21,6 +21,7 @@ import { Mcp, type McpListPlace } from './Mcp';
 import { ALL_CONNECTIONS } from './mcp-groups';
 import {
   type McpOverviewProject,
+  type McpOverviewTracker,
   UNWATCHED_READ_GAP_MS,
   useMcpOverview,
 } from './use-mcp-overview';
@@ -115,6 +116,7 @@ function makeApi() {
     setProjectMcpRegistryDisabled: vi.fn(),
     listAccountConnections: vi.fn(),
     switchAccountConnection: vi.fn(),
+    connectIssueTracker: vi.fn(),
   };
 }
 
@@ -213,8 +215,9 @@ const readProfiles = () => Promise.resolve(PROFILES);
 function listOf(...servers: McpRegistryServer[]): {
   servers: McpRegistryServer[];
   projects: McpOverviewProject[];
+  trackers: McpOverviewTracker[];
 } {
-  return { servers, projects: [] };
+  return { servers, projects: [], trackers: [] };
 }
 
 interface PageOptions {
@@ -223,6 +226,9 @@ interface PageOptions {
   place?: string | null;
   addRequest?: McpAddInitial | null;
   onAddRequestDone?: () => void;
+  openRequest?: string | null;
+  onOpenRequestDone?: () => void;
+  connectRequest?: McpOverviewTracker['kind'] | null;
 }
 
 /** What the shell keeps of the list while another page is on show. */
@@ -237,6 +243,9 @@ function Shell({
   place: start = null,
   addRequest,
   onAddRequestDone,
+  openRequest,
+  onOpenRequestDone,
+  connectRequest,
 }: PageOptions): React.JSX.Element {
   const store = useMcpOverview(api, client, true);
   const [place, setPlace] = useState<string | null>(start);
@@ -252,6 +261,9 @@ function Shell({
       readProfiles={readProfiles}
       addRequest={addRequest}
       onAddRequestDone={onAddRequestDone}
+      openRequest={openRequest}
+      onOpenRequestDone={onOpenRequestDone}
+      connectRequest={connectRequest}
       listPlace={listPlace}
     />
   );
@@ -418,6 +430,31 @@ describe('Connections page', () => {
     expect(document.body.textContent).not.toContain(reported);
     await press(buttonIn(sheet(), 'Copy details'));
     expect(writeClipboard).toHaveBeenCalledExactlyOnceWith(reported);
+  });
+
+  it('opens the server a link names, the project’s own where a global one has its name too', async () => {
+    const onOpenRequestDone = vi.fn();
+    api.getMcpRegistryOverview.mockResolvedValue({
+      servers: [
+        aServer({ ...POSTGRES, target: 'https://every.example' }),
+        aServer({
+          ...POSTGRES,
+          id: 'project/p-web/postgres',
+          scope: 'project',
+          projectId: 'p-web',
+          target: 'https://web.example',
+        }),
+      ],
+      projects: [{ id: 'p-web', name: 'acme-web', disabled: [] }],
+    });
+    await renderPage({
+      place: 'p-web',
+      openRequest: 'postgres',
+      onOpenRequestDone,
+    });
+
+    expect(sheet().textContent).toContain('web.example');
+    expect(onOpenRequestDone).toHaveBeenCalled();
   });
 
   it('stands where it was left once another page of the section was on show', async () => {
@@ -2415,5 +2452,111 @@ describe('Connections of the accounts agents run on', () => {
     await settle();
 
     expect(isOn(ALL)).toBe('false');
+  });
+});
+
+describe('Issue trackers', () => {
+  const trackersOf = (linear: boolean): McpOverviewTracker[] => [
+    { kind: 'linear', title: 'Linear', added: linear },
+    { kind: 'jira', title: 'Jira', added: false },
+  ];
+
+  it.each([
+    ['on Connect', null],
+    ['asked for in the Take tasks window', 'linear' as const],
+  ])(
+    'adds a tracker %s and opens its one sign-in in its own row, then offers the other tracker alone',
+    async (_, connectRequest) => {
+      api.getMcpRegistryOverview.mockResolvedValue({
+        ...listOf(),
+        trackers: trackersOf(false),
+      });
+      api.connectIssueTracker.mockImplementation(async () => {
+        api.getMcpRegistryOverview.mockResolvedValue({
+          ...listOf(
+            aServer({
+              id: 'global/linear',
+              name: 'linear',
+              signIn: 'oauth',
+              status: 'needs_sign_in',
+              tracker: 'linear',
+            }),
+          ),
+          trackers: trackersOf(true),
+        });
+        await Promise.all(
+          [...listeners].map((listener) =>
+            listener({ scope: 'global', reason: 'changed' }),
+          ),
+        );
+        return { name: 'linear' };
+      });
+      api.signInMcpRegistryServer.mockResolvedValue({
+        signInId: 's1',
+        authorizeUrl: 'https://auth.example.test/authorize',
+        redirectUri: 'http://127.0.0.1:47615/v1/mcp/oauth/callback',
+        clientRequired: null,
+      });
+      await renderPage({ connectRequest });
+      if (connectRequest === null) {
+        await press(
+          document.querySelector<HTMLElement>('[aria-label="Connect Linear"]'),
+        );
+      }
+      await settle();
+
+      expect(api.connectIssueTracker).toHaveBeenCalledExactlyOnceWith({
+        kind: 'linear',
+      });
+      expect(api.signInMcpRegistryServer).toHaveBeenCalledExactlyOnceWith({
+        scope: 'global',
+        name: 'linear',
+      });
+      expect(
+        [...document.querySelectorAll<HTMLElement>('[data-tracker]')].map(
+          (row) => row.dataset.tracker,
+        ),
+      ).toEqual(['jira']);
+    },
+  );
+
+  it('shows Connect before it says that nothing is connected in Geniro', async () => {
+    api.getMcpRegistryOverview.mockResolvedValue({
+      ...listOf(),
+      trackers: trackersOf(false),
+    });
+    api.listAccountConnections.mockResolvedValue({
+      accounts: [
+        {
+          agent: 'claude',
+          account: 'Claude',
+          single: false,
+          allOff: false,
+          connections: [],
+          read: false,
+          pending: false,
+          unavailableReason: null,
+        },
+      ],
+      notSwitchable: [],
+      unreadable: false,
+    });
+    await renderPage();
+
+    const connect = document.querySelector('[aria-label="Connect Jira"]')!;
+    const nothing = document.querySelector('[data-slot="mcp-none-in-geniro"]')!;
+    expect(
+      connect.compareDocumentPosition(nothing) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
+  it('offers no Connect on a paired phone, which cannot sign in', async () => {
+    api.getMcpRegistryOverview.mockResolvedValue({
+      ...listOf(...LIST),
+      trackers: trackersOf(false),
+    });
+    await renderPage({ remote: true });
+    expect(document.querySelector('[data-tracker]')).toBeNull();
   });
 });

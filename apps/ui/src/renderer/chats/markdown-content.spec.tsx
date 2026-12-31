@@ -9,6 +9,7 @@ import {
   mountRoots,
 } from '../__tests__/mount-into-document';
 import { BrowserPaneContext } from './browser/browser-pane-context';
+import { LocalImageLoaderContext } from './local-image-loader';
 import {
   alignClass,
   MARKDOWN_CACHE_WEIGHT,
@@ -534,5 +535,55 @@ describe('MarkdownContent — a row opened again', () => {
     view.show(<MarkdownContent content="a row beside a wide table" />);
 
     expect(parses()).toBe(before + 1);
+  });
+});
+
+describe('MarkdownContent of a text written outside this Mac', () => {
+  const withLoader = (
+    load: (path: string) => Promise<string>,
+    text: React.JSX.Element,
+  ): React.JSX.Element => (
+    <LocalImageLoaderContext.Provider value={load}>
+      {text}
+    </LocalImageLoaderContext.Provider>
+  );
+
+  it('loads no picture and offers no local file or app address, and keeps https links', () => {
+    const load = vi.fn(() => Promise.withResolvers<string>().promise);
+    const picture = '![shot](/tmp/shots/a.png)';
+    render(withLoader(load, <MarkdownContent content={picture} />));
+    expect(load).toHaveBeenCalledOnce();
+    load.mockClear();
+
+    const el = render(
+      withLoader(
+        load,
+        <MarkdownContent
+          foreign
+          content={[
+            picture,
+            '![inline](data:image/png;base64,AAAA)',
+            '![photo](https://example.com/a.png)',
+            '[![badge](https://example.com/b.png)](https://example.com/build)',
+            '[open](open:/tmp/notes.md) [show](reveal:/tmp/notes.md)',
+            '[path](/tmp/notes.md) [app](#/settings) [plain](http://example.com)',
+            '[docs](https://example.com/docs)',
+          ].join('\n\n')}
+        />,
+      ),
+    );
+
+    expect(load).not.toHaveBeenCalled();
+    expect(el.querySelector('img')).toBeNull();
+    expect(
+      [...el.querySelectorAll('a')].map((link) => link.getAttribute('href')),
+    ).toEqual([
+      'https://example.com/a.png',
+      'https://example.com/build',
+      'https://example.com/docs',
+    ]);
+    for (const words of ['shot', 'open', 'show', 'path', 'app', 'plain']) {
+      expect(el.textContent).toContain(words);
+    }
   });
 });

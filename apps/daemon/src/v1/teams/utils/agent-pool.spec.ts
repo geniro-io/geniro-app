@@ -1,3 +1,7 @@
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type {
@@ -6,6 +10,7 @@ import type {
   TeamMember,
 } from '../teams.types';
 import {
+  accountSwitchesOf,
   callPoolHandOffPrompt,
   conversationStartMember,
   fallsThroughPool,
@@ -85,7 +90,7 @@ describe('poolMemberNode', () => {
     expect(poolMemberNode(node, 3)).not.toHaveProperty('autoCompactPercent');
   });
 
-  it('a pool member keeps its OWN allow-list, never member 1’s', () => {
+  it('a list of picked connections holds for the account that has it alone', () => {
     const node: TeamMember = {
       ...pooled(),
       mcpAllowed: ['codegraph'],
@@ -93,10 +98,10 @@ describe('poolMemberNode', () => {
     };
     expect(poolMemberNode(node, 1)?.mcpAllowed).toEqual(['codegraph']);
     expect(poolMemberNode(node, 2)?.mcpAllowed).toEqual(['notes']);
-    expect(poolMemberNode(node, 3)).not.toHaveProperty('mcpAllowed');
+    expect(poolMemberNode(node, 3)?.mcpAllowed).toBeUndefined();
   });
 
-  it('a member runs without its OWN switched-off MCP servers, never member 1’s', () => {
+  it('what is off for the member is off on every pool member, and what only one of those has off stays off there', () => {
     const node: TeamMember = {
       ...pooled(),
       mcpDisabled: ['codegraph'],
@@ -106,13 +111,98 @@ describe('poolMemberNode', () => {
       ],
     };
     expect(poolMemberNode(node, 1)?.mcpDisabled).toEqual(['codegraph']);
-    expect(poolMemberNode(node, 2)?.mcpDisabled).toEqual(['playwright']);
-    // A member naming none switches nothing off — member 1's list names
-    // another profile's servers.
-    expect(poolMemberNode(node, 3)).not.toHaveProperty('mcpDisabled');
+    expect(poolMemberNode(node, 2)?.mcpDisabled).toEqual([
+      'codegraph',
+      'playwright',
+    ]);
+    expect(poolMemberNode(node, 3)?.mcpDisabled).toEqual(['codegraph']);
   });
 
-  it('a member runs without its OWN registry switches, never member 1’s', () => {
+  it('keeps what one account has off to that account, whichever place runs on it, and reads the pool’s own lists no more', () => {
+    const node: TeamMember = {
+      ...pooled(),
+      mcpDisabled: ['codegraph'],
+      mcpByAccount: [
+        {
+          agent: 'claude',
+          configDir: '/profiles/personal',
+          mcpDisabled: ['linear'],
+          mcpRegistryDisabled: ['global/notes'],
+        },
+      ],
+      pool: [
+        {
+          agent: 'claude',
+          configDir: '/profiles/personal',
+          mcpDisabled: ['playwright'],
+        },
+        { agent: 'claude', configDir: '/profiles/personal', model: 'haiku' },
+      ],
+    };
+    expect(poolMemberNode(node, 1)?.mcpDisabled).toEqual(['codegraph']);
+    for (const place of [2, 3]) {
+      expect(poolMemberNode(node, place)).toMatchObject({
+        mcpDisabled: ['codegraph', 'linear'],
+        mcpRegistryDisabled: ['global/notes'],
+      });
+    }
+    expect(poolMemberNode(node, 2)).not.toHaveProperty('mcpByAccount');
+  });
+
+  it('holds an account the member does not name to its list of picked connections', () => {
+    const node: TeamMember = {
+      ...pooled(),
+      mcpAllowed: ['github'],
+      pool: [{ agent: 'claude', configDir: '/profiles/personal' }],
+    };
+    expect(
+      accountSwitchesOf(node, { agent: 'claude', configDir: '/elsewhere' }),
+    ).toEqual({ mcpAllowed: ['github'] });
+    expect(
+      accountSwitchesOf(node, {
+        agent: 'claude',
+        configDir: '/profiles/personal',
+      }),
+    ).toEqual({});
+  });
+
+  it('finds what is off on a profile however its folder is written, a link to it included', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'geniro-pool-account-'));
+    try {
+      const real = await realpath(dir);
+      const folder = join(real, 'personal');
+      const link = join(real, 'link');
+      await mkdir(folder);
+      await symlink(folder, link);
+      for (const written of [link, folder + '/', join(real, '.', 'personal')]) {
+        for (const switches of [
+          { mcpDisabled: ['github'] },
+          { mcpAllowed: ['github'] },
+          { mcpRegistryDisabled: ['global/notes'] },
+        ]) {
+          const entry = {
+            agent: 'claude' as const,
+            configDir: written,
+            ...switches,
+          };
+          const turn = { agent: 'claude' as const, configDir: folder };
+          for (const kept of [
+            { ...pooled(), mcpByAccount: [entry] },
+            { ...pooled(), pool: [entry] },
+          ]) {
+            expect(accountSwitchesOf(kept, turn)).toEqual(switches);
+            expect(
+              accountSwitchesOf(kept, { agent: 'claude', configDir: real }),
+            ).toEqual({});
+          }
+        }
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('Geniro servers switched off for the member are off on every pool member', () => {
     const node: TeamMember = {
       ...pooled(),
       mcpRegistryDisabled: ['global/codegraph'],
@@ -125,9 +215,12 @@ describe('poolMemberNode', () => {
       'global/codegraph',
     ]);
     expect(poolMemberNode(node, 2)?.mcpRegistryDisabled).toEqual([
+      'global/codegraph',
       'global/notes',
     ]);
-    expect(poolMemberNode(node, 3)).not.toHaveProperty('mcpRegistryDisabled');
+    expect(poolMemberNode(node, 3)?.mcpRegistryDisabled).toEqual([
+      'global/codegraph',
+    ]);
   });
 
   it('a pool member runs its own approval mode, else the team member’s', () => {

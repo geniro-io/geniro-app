@@ -87,10 +87,14 @@ export function SegmentedControl<T extends string>({
               'shrink-0',
               TOUCH_REACH_SEGMENT_CLASS,
               segmentVariants({ size, selected: option.id === value }),
-              'disabled:cursor-not-allowed disabled:opacity-45',
+              'disabled:cursor-not-allowed disabled:fade-but-logo-45',
             )}>
             {option.icon}
-            {option.label}
+            {option.icon === undefined ? (
+              option.label
+            ) : (
+              <span className="min-w-0">{option.label}</span>
+            )}
           </button>
         ))}
       </div>

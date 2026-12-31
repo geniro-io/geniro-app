@@ -139,6 +139,7 @@ export function useAddressBar({
     setProjectRequest,
     setScheduleRequest,
     setMcpPlace,
+    setMcpServerRequest,
     setKnowledgeRequest,
     setAgentRequest,
     setTeamRequest,
@@ -263,6 +264,7 @@ export function useAddressBar({
       }
       if (route.view === 'mcp') {
         setMcpPlace(route.projectId);
+        setMcpServerRequest(route.server ?? null);
       }
       if (route.view === 'knowledge' && route.documentId !== null) {
         setKnowledgeRequest({ documentId: route.documentId });

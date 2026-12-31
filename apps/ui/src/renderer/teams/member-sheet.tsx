@@ -29,23 +29,22 @@ import { FieldRow, MemberTextField } from './member-fields';
 import { splitName } from './member-person';
 import type { MemberField } from './member-validate';
 import { NameFields, useNameFields } from './name-fields';
+import type { SetupTask } from './setup-task-list';
+import { SetupTasks } from './setup-tasks';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 
 /** A page inside the panel; the panel's own face is no view. */
-export type MemberView =
-  | {
-      name:
-        | 'backups'
-        | 'tools'
-        | 'role'
-        | 'instructions'
-        | 'character'
-        | 'extra'
-        | 'places'
-        | 'results';
-    }
-  | { name: 'backup'; index: number };
+export interface MemberView {
+  name:
+    | 'backups'
+    | 'role'
+    | 'instructions'
+    | 'character'
+    | 'extra'
+    | 'places'
+    | 'results';
+}
 
 /** The panel beside an Agents or a Teams page: every one opens as wide as the last was dragged. */
 export const AGENT_PANEL_WIDTH = {
@@ -57,10 +56,7 @@ export const AGENT_PANEL_WIDTH = {
 } as const;
 
 /** The history entries a phone holds for the panel's own pages, over the panel's. */
-export const MEMBER_VIEW_BACK_OWNERS = [
-  'member-view',
-  'member-backup',
-] as const;
+export const MEMBER_VIEW_BACK_OWNERS = ['member-view'] as const;
 
 /** What an agent based on another shows of its base and keeps of its own. */
 export interface MemberSheetBase {
@@ -189,6 +185,7 @@ export function MemberSheet({
   person,
   issuesFor,
   problems,
+  setup = [],
   fullScreen,
   active,
   focusName = false,
@@ -197,8 +194,6 @@ export function MemberSheet({
   openView = null,
   runsOn,
   backups,
-  backup,
-  tools,
   places,
   menuItems,
   onMenu,
@@ -221,6 +216,8 @@ export function MemberSheet({
   openView?: MemberView | null;
   issuesFor: (field: MemberField) => string[];
   problems: readonly HeldProblemEntry[];
+  /** What the agent needs before it runs as it is set up. */
+  setup?: readonly SetupTask[];
   fullScreen: boolean;
   /** Whether the screen holding the sheet is on view; a hidden one hears no keys. */
   active: boolean;
@@ -228,10 +225,7 @@ export function MemberSheet({
   focusName?: boolean;
   /** The model, the backups, the approvals and the tools as rows. */
   runsOn: (open: (view: MemberView) => void) => React.ReactNode;
-  backups: (open: (view: MemberView) => void) => React.ReactNode;
-  /** One backup's own settings; null once it is gone. */
-  backup: (index: number) => React.ReactNode;
-  tools: React.ReactNode;
+  backups: React.ReactNode;
   /** The page listing where the agent is used. */
   places?: React.ReactNode;
   menuItems: MenuItem[];
@@ -274,46 +268,20 @@ export function MemberSheet({
     }
   }, [openView]);
 
-  const inBackup = view?.name === 'backup';
-  const backupContent =
-    view?.name === 'backup' ? backup(view.index) : undefined;
-  const backupGone = backupContent === null;
   const leaveView = usePhoneBackEntry(
     'member-view',
     fullScreen && active && view !== null,
     () => setView(null),
-    { stackedOwners: ['member-backup'] },
-  );
-  const leaveBackup = usePhoneBackEntry(
-    'member-backup',
-    fullScreen && active && inBackup,
-    () => setView({ name: 'backups' }),
   );
   const goBack = (): void => {
-    if (inBackup) {
-      if (fullScreen) {
-        leaveBackup();
-      } else {
-        setView({ name: 'backups' });
-      }
-    } else if (fullScreen) {
+    if (fullScreen) {
       leaveView();
     } else {
       setView(null);
     }
   };
-  useEffect(() => {
-    if (backupGone) {
-      setView({ name: 'backups' });
-    }
-  }, [backupGone]);
 
-  const viewKey =
-    view === null
-      ? null
-      : view.name === 'backup'
-        ? `backup-${view.index}`
-        : view.name;
+  const viewKey = view?.name ?? null;
   const shownView = useRef<string | null>(viewKey);
   const faceScroll = useRef(0);
   useEffect(() => {
@@ -334,11 +302,8 @@ export function MemberSheet({
     if (body) {
       body.scrollTop = viewKey === null ? faceScroll.current : 0;
     }
-    const returned =
-      viewKey === null ||
-      (viewKey === 'backups' && from?.startsWith('backup-') === true);
     const target =
-      (returned
+      (viewKey === null
         ? root?.querySelector<HTMLElement>(`[data-view="${from}"]`)
         : null) ??
       root?.querySelector<HTMLElement>('[data-slot="side-sheet-back"]') ??
@@ -651,16 +616,8 @@ export function MemberSheet({
         return {
           title: 'Backups',
           sub: `${person.name} switches to these when a limit is hit`,
-          body: backups(openRow),
+          body: backups,
         };
-      case 'backup':
-        return {
-          title: `Backup ${shown.index + 1}`,
-          sub: person.name,
-          body: backupContent,
-        };
-      case 'tools':
-        return { title: 'Connections', sub: person.name, body: tools };
       case 'places':
         return { title: 'Used in', sub: person.name, body: places };
       case 'role':
@@ -830,14 +787,17 @@ export function MemberSheet({
       </ConfirmActionButton>
     );
 
-  const problemsShown = shown === null && problems.length > 0;
-  const banner = !problemsShown ? undefined : (
-    <HeldProblems
-      problems={problems}
-      slot="member-sheet-problems"
-      role="status"
-    />
-  );
+  const banner =
+    shown !== null || problems.length + setup.length === 0 ? undefined : (
+      <div className="flex min-w-0 flex-col gap-[8px]">
+        <HeldProblems
+          problems={problems}
+          slot="member-sheet-problems"
+          role="status"
+        />
+        <SetupTasks tasks={setup} />
+      </div>
+    );
 
   return (
     <div
@@ -882,7 +842,7 @@ export function MemberSheet({
           ? {}
           : {
               back: {
-                label: inBackup ? 'Back to backups' : `Back to ${person.name}`,
+                label: `Back to ${person.name}`,
                 onBack: goBack,
               },
             })}

@@ -3,6 +3,7 @@ import {
   CheckSquare,
   CircleDot,
   Inbox,
+  Link2,
   List,
   MessageCircleQuestion,
   MoreHorizontal,
@@ -36,7 +37,10 @@ import {
   isFiltering,
   NO_FILTER,
   shownWords,
+  SOURCE_ORDER,
+  sourceLabel,
   suggestedFilterName,
+  type TaskSourceFilter,
   VIEW_LABELS,
 } from './board-views';
 import { PickList } from './pick-list';
@@ -58,6 +62,7 @@ type Page =
   | { kind: 'root' }
   | { kind: 'types' }
   | { kind: 'labels' }
+  | { kind: 'sources' }
   | { kind: 'saved'; view: TaskViewDto }
   | { kind: 'name'; view: TaskViewDto | null };
 
@@ -66,6 +71,8 @@ export interface TaskFilterProps {
   viewId: string;
   filter: TaskViewFilter;
   labels: readonly string[];
+  /** Some task here is linked to a tracker, or one could be. */
+  hasTrackers?: boolean;
   /** Saved filters belong to one project, so a list of all of them offers none. */
   savable: boolean;
   onView: (viewId: string) => void;
@@ -132,6 +139,7 @@ function FilterPanel({
   viewId,
   filter,
   labels,
+  hasTrackers = false,
   savable,
   onView,
   onFilter,
@@ -206,6 +214,29 @@ function FilterPanel({
           ]}
           value={filter.labels}
           onChange={(next) => onFilter({ ...filter, labels: [...next] })}
+        />
+      </PanelPage>
+    );
+  }
+  if (page.kind === 'sources') {
+    return (
+      <PanelPage title="Comes from" onBack={back}>
+        <PickList
+          multiple
+          label="Comes from"
+          placeholder="Find a source"
+          sections={[
+            {
+              options: SOURCE_ORDER.map((source) => ({
+                value: source,
+                label: sourceLabel(source),
+              })),
+            },
+          ]}
+          value={filter.sources}
+          onChange={(next) =>
+            onFilter({ ...filter, sources: next as TaskSourceFilter[] })
+          }
         />
       </PanelPage>
     );
@@ -337,6 +368,16 @@ function FilterPanel({
               value={filterValue(filter.labels)}
               opens
               onPress={() => open({ kind: 'labels' }, 'labels')}
+            />
+          )}
+          {!hasTrackers && filter.sources.length === 0 ? null : (
+            <PanelRow
+              icon={<Link2 />}
+              label="Comes from"
+              data-panel-row="sources"
+              value={filterValue(filter.sources.map(sourceLabel))}
+              opens
+              onPress={() => open({ kind: 'sources' }, 'sources')}
             />
           )}
           <div className="flex items-center gap-[4px] px-[2px] py-[2px] max-sm:min-h-[46px] max-sm:px-[4px]">

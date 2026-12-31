@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ConfirmDialog } from './components/confirm-dialog';
+import { LeaveQuestion, type Loss, lossOf } from './components/leave-question';
 import {
   closeOverlays,
-  overlaysHoldInput,
+  overlaysTypedWords,
   watchOverlays,
+  withdrawBackQuestions,
 } from './components/overlay-closers';
 import { DialogTakesBackContext } from './components/ui/dialog';
 import { focusOnNothing } from './components/ui/return-focus';
 
 /**
  * Leaving the open windows and pages for another place of the app: each closes
- * through its own way out, and text typed in one is asked about first.
+ * through its own way out, and the user is asked first only where that loses
+ * text they typed.
  */
 export function useLeaveWindows<T>({
   onLeave,
@@ -27,7 +29,10 @@ export function useLeaveWindows<T>({
   noteFocus: () => void;
   question: React.JSX.Element;
 } {
-  const [pending, setPending] = useState<{ to: T } | null>(null);
+  const [pending, setPending] = useState<{
+    to: T;
+    loss: Loss;
+  } | null>(null);
   const focusBefore = useRef<Element | null>(null);
   const focusWindowOnKeep = useRef(false);
   useEffect(() => {
@@ -52,8 +57,11 @@ export function useLeaveWindows<T>({
       return;
     }
     return watchOverlays(() => {
-      if (!overlaysHoldInput()) {
+      const loss = lossOf(overlaysTypedWords());
+      if (loss === null) {
         setPending(null);
+      } else if (loss !== pending.loss) {
+        setPending({ to: pending.to, loss });
       }
     });
   }, [pending]);
@@ -63,10 +71,12 @@ export function useLeaveWindows<T>({
   };
   return {
     leaveFor: (to) => {
-      if (overlaysHoldInput()) {
-        setPending({ to });
-      } else {
+      const loss = lossOf(overlaysTypedWords());
+      if (loss === null) {
         leave(to);
+      } else {
+        withdrawBackQuestions();
+        setPending({ to, loss });
       }
     },
     noteFocus: () => {
@@ -76,24 +86,19 @@ export function useLeaveWindows<T>({
     // the window under it, losing what it asks about.
     question: (
       <DialogTakesBackContext.Provider value>
-        <ConfirmDialog
-          open={pending !== null}
-          title="Leave without saving?"
-          confirmLabel="Leave"
-          busyLabel="Leaving…"
-          cancelLabel="Keep editing"
-          onCancel={() => {
+        <LeaveQuestion
+          loss={pending?.loss ?? null}
+          onKeep={() => {
             focusWindowOnKeep.current = true;
             setPending(null);
           }}
-          onConfirm={() => {
+          onLeave={() => {
             setPending(null);
             if (pending !== null) {
               leave(pending.to);
             }
-          }}>
-          What you typed in the open window is not saved yet and will be lost.
-        </ConfirmDialog>
+          }}
+        />
       </DialogTakesBackContext.Provider>
     ),
   };

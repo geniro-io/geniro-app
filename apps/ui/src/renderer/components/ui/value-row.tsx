@@ -32,6 +32,8 @@ export interface ValueRowContent {
   ink?: boolean;
   /** Two lines of a longer text under the label, in place of a value. */
   text?: string;
+  /** One muted line under the label and the value, for what the value alone does not say. */
+  under?: string;
   /** What a press does: opens a page, or a menu in place. */
   opens?: 'page' | 'menu' | 'none';
 }
@@ -64,13 +66,31 @@ export function OwnValue({
 
 /** What stands inside a value row, for a control that is the row itself. */
 export function ValueRowBody({
+  under,
+  ...content
+}: ValueRowContent): React.JSX.Element {
+  return under === undefined ? (
+    <ValueRowLine {...content} />
+  ) : (
+    <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+      <span className="flex min-w-0 items-center gap-[12px]">
+        <ValueRowLine {...content} />
+      </span>
+      <span className="text-[12px] leading-[18px] break-words text-muted-foreground max-sm:text-[13px]">
+        {under}
+      </span>
+    </span>
+  );
+}
+
+function ValueRowLine({
   label,
   icon,
   value,
   ink = false,
   text,
   opens,
-}: ValueRowContent): React.JSX.Element {
+}: Omit<ValueRowContent, 'under'>): React.JSX.Element {
   const hasText = text !== undefined && text.trim() !== '';
   const Chevron = opens === 'menu' ? ChevronDown : ChevronRight;
   return (

@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   defineConfig,
@@ -59,7 +59,10 @@ import type { TeamMember } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction, instructionParts } from '../__tests__/fixtures';
+import { linkedToLinear } from '../__tests__/linked-card';
+import { linkWorktree } from '../__tests__/linked-worktree';
 import { TaskDao } from '../dao/task.dao';
+import { startTaskRunSchema } from '../dto/task-run.dto';
 import { Task } from '../entity/task.entity';
 import type { ProjectRunStart, StartTaskRun } from '../tasks.types';
 import { AUTOPILOT_APPROVAL } from '../utils/run-target';
@@ -68,7 +71,9 @@ import {
   composeTaskInstructions,
   TASK_REPORT_INSTRUCTIONS,
   TASK_REPORT_INSTRUCTIONS_TEAM,
+  tellsOfTracker,
 } from '../utils/task-prompt';
+import type { CardTracker } from '../utils/task-tracker';
 import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
@@ -142,7 +147,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let noteInfo: Mock;
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
-  let startTeamRun: ReturnType<typeof vi.fn>;
+  let startTeamRun: Mock;
   let startAgentRun: ReturnType<typeof vi.fn>;
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
@@ -153,7 +158,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let snapshotApprovals: Record<string, string>;
   let deleteChat: ReturnType<typeof vi.fn>;
   let resolveAutoGroupId: ReturnType<typeof vi.fn>;
-  let forTask: ReturnType<typeof vi.fn>;
+  let forTask: Mock;
 
   /**
    * A complete run row on the wire.
@@ -253,9 +258,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   });
 
   beforeAll(async () => {
-    worktreesRoot = realpathSync(
-      mkdtempSync(join(tmpdir(), 'geniro-task-run-')),
+    worktreesRoot = join(
+      realpathSync(mkdtempSync(join(tmpdir(), 'geniro-task-run-'))),
+      'worktrees',
     );
+    mkdirSync(worktreesRoot);
     worktree = worktreesRoot;
     orm = await MikroORM.init(
       defineConfig({
@@ -273,7 +280,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
   afterAll(async () => {
     await orm.close(true);
-    rmSync(worktreesRoot, { recursive: true, force: true });
+    rmSync(dirname(worktreesRoot), { recursive: true, force: true });
   });
 
   beforeEach(async () => {
@@ -336,7 +343,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           await runDao.updateById(
             runId,
             { taskInstructions: patch.taskInstructions },
-            em,
+            orm.em.fork(),
           );
         }
       },
@@ -363,7 +370,12 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     startTeamRun = vi.fn(
       async (
         slug: string,
-        input: { taskId?: string; title?: string; groupId?: string | null },
+        input: {
+          taskId?: string;
+          title?: string;
+          groupId?: string | null;
+          taskInstructions?: string;
+        },
       ) => {
         const id = `wf-run-${(runSeq += 1)}`;
         await runDao.create({
@@ -375,6 +387,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           taskId: input.taskId ?? null,
           groupId: input.groupId ?? null,
           title: input.title ?? null,
+          taskInstructions: input.taskInstructions ?? null,
         });
         return runWire(id);
       },
@@ -1432,6 +1445,136 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(seen?.customInstructions).toBe('Always use pnpm.');
   });
 
+  const linkCard = async (
+    taskId: string,
+    tracker: CardTracker | null,
+  ): Promise<void> => {
+    await taskDao.updateById(
+      taskId,
+      {
+        sourceRef: 'ENG-142',
+        trackerKind: tracker?.kind ?? null,
+        trackerIssueId: tracker?.issueId ?? null,
+        trackerUrl: tracker?.url ?? null,
+        trackerState: tracker === null ? null : JSON.stringify(tracker.state),
+      },
+      em,
+    );
+  };
+
+  describe('a card linked to an issue tracker', () => {
+    const toldOf = async (runId: string): Promise<string | null> =>
+      (await new RunDao(orm.em.fork()).getById(runId))?.taskInstructions ??
+      null;
+
+    it('tells an agent of the tracker at its first start and when its thread continues, until the card is unlinked', async () => {
+      const task = await seed();
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(false);
+      await settleAndReturn(task.id);
+
+      await linkCard(task.id, linkedToLinear());
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(true);
+      expect(await toldOf('run-1')).toContain(
+        'https://linear.app/acme/issue/ENG-142/slug',
+      );
+      await settleAndReturn(task.id);
+
+      await linkCard(task.id, null);
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(false);
+    });
+
+    it('tells a team of the tracker, and stops telling it once the card is unlinked', async () => {
+      const task = await seed();
+      await linkCard(task.id, linkedToLinear());
+      await runTeamAndReturn(task.id);
+      expect(tellsOfTracker(await toldOf('wf-run-1'))).toBe(true);
+
+      await linkCard(task.id, null);
+      await service.start(task.id, start());
+
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+      expect(tellsOfTracker(await toldOf('wf-run-1'))).toBe(false);
+    });
+  });
+
+  describe('an Unlink pressed while a start of its card is under way', () => {
+    const leaveOf = async (runId: string): Promise<boolean> =>
+      tellsOfTracker(
+        (await new RunDao(orm.em.fork()).getById(runId))?.taskInstructions ??
+          null,
+      );
+
+    it.each(['a chat', 'a team'])(
+      'leaves %s that starts no leave to touch the issue, whichever of the two is first',
+      async (kind) => {
+        const make = kind === 'a chat' ? createChat : startTeamRun;
+        const unlinkedBefore = await seed();
+        const unlinkedDuring = await seed();
+        for (const { id } of [unlinkedBefore, unlinkedDuring]) {
+          await linkCard(id, linkedToLinear());
+          if (kind === 'a team') {
+            await tasks.update(id, { teamSlug: 'dev-team' });
+          }
+        }
+
+        forTask.mockImplementationOnce(async () => {
+          await tasks.unlinkTracker(unlinkedBefore.id);
+          return instructionParts([]);
+        });
+        await service.start(unlinkedBefore.id, start());
+
+        let unlinking: Promise<unknown> | undefined;
+        const create = make.getMockImplementation() as (
+          ...args: unknown[]
+        ) => Promise<unknown>;
+        make.mockImplementationOnce(async (...args: unknown[]) => {
+          unlinking = tasks.unlinkTracker(unlinkedDuring.id);
+          await new Promise((resolve) => {
+            setImmediate(resolve);
+          });
+          return create(...args);
+        });
+        await service.start(unlinkedDuring.id, start());
+        await unlinking;
+
+        const runs = await runDao.getAll({
+          taskId: { $in: [unlinkedBefore.id, unlinkedDuring.id] },
+        });
+        expect(runs).toHaveLength(2);
+        for (const run of runs) {
+          expect(await leaveOf(run.id)).toBe(false);
+        }
+      },
+    );
+
+    it.each(['a chat', 'a team'])(
+      'gives %s that continues no leave back',
+      async (kind) => {
+        const task = await seed();
+        await linkCard(task.id, linkedToLinear());
+        if (kind === 'a chat') {
+          await service.start(task.id, start());
+          await settleAndReturn(task.id);
+        } else {
+          await runTeamAndReturn(task.id);
+        }
+        const runId = kind === 'a chat' ? 'run-1' : 'wf-run-1';
+        expect(await leaveOf(runId)).toBe(true);
+
+        forTask.mockImplementationOnce(async () => {
+          await tasks.unlinkTracker(task.id);
+          return instructionParts([]);
+        });
+        await service.start(task.id, start());
+
+        expect(await leaveOf(runId)).toBe(false);
+      },
+    );
+  });
+
   it('drops the label block from a continued thread whose labels were ALL removed', async () => {
     // The refresh must also SHRINK: a card that lost every label goes back to
     // the report ask alone, not to the block it was started with.
@@ -2388,6 +2531,72 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
   });
 
+  describe('a card whose folder is changed while it is being started', () => {
+    const PROJECT = '/tmp/geniro-task-runs-spec';
+    const sent = (folder: string): StartTaskRun =>
+      startTaskRunSchema.parse({ ...start(), folder });
+
+    it.each<[string, { project?: string; card?: string }]>([
+      ['its project was given another', { project: '/tmp/geniro-moved' }],
+      ['the card was given one of its own', { card: '/tmp/geniro-moved' }],
+    ])(
+      'starts nothing in a copy of the old folder once %s, and can be started again',
+      async (_, { project, card }) => {
+        const task = await seed();
+        if (project !== undefined) {
+          await projectDao.updateById(projectId, { folder: project }, em);
+        }
+        await taskDao.updateById(task.id, { folder: card ?? null }, em);
+
+        await expect(
+          service.start(task.id, sent(PROJECT)),
+        ).rejects.toMatchObject({
+          errorCode: 'RUN_PROJECT_MOVED',
+          statusCode: 409,
+        });
+        expect(createChat).not.toHaveBeenCalled();
+        expect((await tasks.get(task.id)).status).toBe('todo');
+
+        await service.start(task.id, sent('/tmp/geniro-moved'));
+        expect(createChat).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('goes on in the copy an earlier run worked in, though the project has another folder', async () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-begun-')));
+      const repo = join(root, 'repo');
+      const plain = join(root, 'plain');
+      mkdirSync(join(repo, '.git'), { recursive: true });
+      mkdirSync(plain);
+      try {
+        const task = await seed();
+        linkWorktree(repo, worktree);
+        await taskDao.updateById(task.id, { worktreePath: worktree }, em);
+        await projectDao.updateById(projectId, { folder: plain }, em);
+
+        await service.start(task.id, startTaskRunSchema.parse(start()));
+
+        expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: worktree });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    it('goes by the folder the card names, whatever its project has', async () => {
+      const task = await seed();
+      await taskDao.updateById(task.id, { folder: '/tmp/geniro-own' }, em);
+      await projectDao.updateById(
+        projectId,
+        { folder: '/tmp/geniro-moved' },
+        em,
+      );
+
+      await service.start(task.id, sent('/tmp/geniro-own'));
+
+      expect(createChat).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('a card its user STOPPED', () => {
     const stop = async (taskId: string): Promise<void> => {
       await taskDao.setStoppedAt(taskId, new Date(), em);
@@ -2539,6 +2748,20 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(updateSettings).toHaveBeenCalledWith('run-1', {
         taskInstructions: expect.stringContaining(
           'This thread was attached to the board card',
+        ),
+      });
+    });
+
+    it('tells the attached thread of the issue tracker its card is linked to', async () => {
+      const task = await linkedAndFinished();
+      await linkCard(task.id, linkedToLinear());
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await service.start(task.id, start({ from: 'todo' }));
+
+      expect(updateSettings).toHaveBeenCalledWith('run-1', {
+        taskInstructions: expect.stringContaining(
+          'https://linear.app/acme/issue/ENG-142/slug',
         ),
       });
     });

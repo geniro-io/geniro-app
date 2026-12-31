@@ -94,3 +94,66 @@ describe('HoverPopover — a panel pinned by a press', () => {
     expect(openPanels()).toEqual(['Second panel']);
   });
 });
+
+describe('HoverPopover — the rows of one list', () => {
+  const row = (slot: string): React.JSX.Element => (
+    <HoverPopover
+      slot={slot}
+      list="rows"
+      trigger={slot}
+      label={slot}
+      panelLabel={`${slot} panel`}>
+      <button type="button">In {slot}</button>
+    </HoverPopover>
+  );
+  const enter = (slot: string, ms: number): void =>
+    act(() => {
+      wrapper(slot).dispatchEvent(
+        new MouseEvent('mouseover', {
+          bubbles: true,
+          clientX: 5,
+          clientY: 500,
+        }),
+      );
+      vi.advanceTimersByTime(ms);
+    });
+  const leave = (slot: string): void =>
+    act(() => {
+      wrapper(slot).dispatchEvent(
+        new MouseEvent('mouseout', {
+          bubbles: true,
+          relatedTarget: document.body,
+        }),
+      );
+    });
+  beforeEach(() =>
+    act(() =>
+      root.render(
+        <>
+          {row('a')}
+          {row('b')}
+          {row('c')}
+        </>,
+      ),
+    ),
+  );
+
+  it('opens nothing on a sweep over them, and follows the pointer with no wait once one is open', () => {
+    for (const slot of ['a', 'b', 'c']) {
+      enter(slot, 60);
+      leave(slot);
+    }
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(openPanels()).toEqual([]);
+
+    enter('a', 300);
+    expect(openPanels()).toEqual(['a panel']);
+
+    leave('a');
+    enter('b', 0);
+
+    expect(openPanels()).toEqual(['b panel']);
+  });
+});

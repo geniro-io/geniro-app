@@ -294,6 +294,9 @@ export function isOffEverywhere(
   return server.status === 'disabled';
 }
 
+/** The state of a Geniro connection its project has off for every agent. */
+export const OFF_IN_PROJECT = 'Off in this project';
+
 /** The one state of an account's connection that no agent loads. */
 export const OFF_FOR_EVERY_AGENT = 'Off for every agent';
 
@@ -326,6 +329,7 @@ export function copyStateOf(
     | {
         server: Pick<McpRegistryServer, 'status' | 'cliCopyOff'>;
         on: boolean;
+        offInProject?: boolean;
       }
     | undefined,
   /** Geniro's server is switched off for this agent. */
@@ -334,7 +338,8 @@ export function copyStateOf(
   if (copy === undefined) {
     return null;
   }
-  const off = offHere || isOffEverywhere(copy.server);
+  const off =
+    offHere || copy.offInProject === true || isOffEverywhere(copy.server);
   if (copy.on) {
     return !off && copy.server.status === 'ready' ? 'twice' : null;
   }

@@ -15,24 +15,94 @@
 
 import * as runtime from '../runtime';
 import type {
+  CancelSlackCompanyTaskDto,
+  JoinSlackCompanyDto,
   SaveSlackTokensDto,
   SlackChannelsDto,
   SlackCodeDto,
+  SlackCompanyAppDto,
   SlackStatusDto,
 } from '../models/index';
 
+export interface SlackApiCancelSlackCompanyTaskRequest {
+    cancelSlackCompanyTaskDto: CancelSlackCompanyTaskDto;
+}
+
 export interface SlackApiConnectSlackRequest {
     saveSlackTokensDto: SaveSlackTokensDto;
+}
+
+export interface SlackApiDeleteSlackCompanyBotRequest {
+    id: string;
+}
+
+export interface SlackApiDismissSlackOwedPermissionsRequest {
+    id: string;
 }
 
 export interface SlackApiFinishSlackSetupRequest {
     slackCodeDto: SlackCodeDto;
 }
 
+export interface SlackApiJoinSlackCompanyRequest {
+    joinSlackCompanyDto: JoinSlackCompanyDto;
+}
+
+export interface SlackApiSetSlackCompanyAppRequest {
+    slackCompanyAppDto: SlackCompanyAppDto;
+}
+
 /**
  * 
  */
 export class SlackApi extends runtime.BaseAPI {
+
+    /**
+     * 
+     */
+    async cancelSlackCompanyTaskRaw(requestParameters: SlackApiCancelSlackCompanyTaskRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
+        if (requestParameters['cancelSlackCompanyTaskDto'] == null) {
+            throw new runtime.RequiredError(
+                'cancelSlackCompanyTaskDto',
+                'Required parameter "cancelSlackCompanyTaskDto" was null or undefined when calling cancelSlackCompanyTask().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/slack/company/cancel`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['cancelSlackCompanyTaskDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async cancelSlackCompanyTask(requestParameters: SlackApiCancelSlackCompanyTaskRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
+        const response = await this.cancelSlackCompanyTaskRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      * 
@@ -68,6 +138,43 @@ export class SlackApi extends runtime.BaseAPI {
      */
     async cancelSlackSetup(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
         const response = await this.cancelSlackSetupRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async checkSlackCompanyBotRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/slack/company/check`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async checkSlackCompanyBot(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
+        const response = await this.checkSlackCompanyBotRaw(initOverrides);
         return await response.value();
     }
 
@@ -121,6 +228,51 @@ export class SlackApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async deleteSlackCompanyBotRaw(requestParameters: SlackApiDeleteSlackCompanyBotRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling deleteSlackCompanyBot().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/slack/company/bots/{id}`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async deleteSlackCompanyBot(requestParameters: SlackApiDeleteSlackCompanyBotRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
+        const response = await this.deleteSlackCompanyBotRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async disconnectSlackRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
         const queryParameters: any = {};
 
@@ -152,6 +304,51 @@ export class SlackApi extends runtime.BaseAPI {
      */
     async disconnectSlack(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.disconnectSlackRaw(initOverrides);
+    }
+
+    /**
+     * 
+     */
+    async dismissSlackOwedPermissionsRaw(requestParameters: SlackApiDismissSlackOwedPermissionsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling dismissSlackOwedPermissions().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/slack/company/owed/{id}`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async dismissSlackOwedPermissions(requestParameters: SlackApiDismissSlackOwedPermissionsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
+        const response = await this.dismissSlackOwedPermissionsRaw(requestParameters, initOverrides);
+        return await response.value();
     }
 
     /**
@@ -241,6 +438,53 @@ export class SlackApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async joinSlackCompanyRaw(requestParameters: SlackApiJoinSlackCompanyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
+        if (requestParameters['joinSlackCompanyDto'] == null) {
+            throw new runtime.RequiredError(
+                'joinSlackCompanyDto',
+                'Required parameter "joinSlackCompanyDto" was null or undefined when calling joinSlackCompany().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/slack/company/join`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['joinSlackCompanyDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async joinSlackCompany(requestParameters: SlackApiJoinSlackCompanyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
+        const response = await this.joinSlackCompanyRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async listSlackChannelsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackChannelsDto>> {
         const queryParameters: any = {};
 
@@ -278,6 +522,43 @@ export class SlackApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async releaseSlackCompanyBotRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/slack/company/release`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async releaseSlackCompanyBot(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
+        const response = await this.releaseSlackCompanyBotRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async retrySlackSignOutRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
         const queryParameters: any = {};
 
@@ -309,6 +590,53 @@ export class SlackApi extends runtime.BaseAPI {
      */
     async retrySlackSignOut(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
         const response = await this.retrySlackSignOutRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setSlackCompanyAppRaw(requestParameters: SlackApiSetSlackCompanyAppRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SlackStatusDto>> {
+        if (requestParameters['slackCompanyAppDto'] == null) {
+            throw new runtime.RequiredError(
+                'slackCompanyAppDto',
+                'Required parameter "slackCompanyAppDto" was null or undefined when calling setSlackCompanyApp().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/slack/company`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['slackCompanyAppDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setSlackCompanyApp(requestParameters: SlackApiSetSlackCompanyAppRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SlackStatusDto> {
+        const response = await this.setSlackCompanyAppRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

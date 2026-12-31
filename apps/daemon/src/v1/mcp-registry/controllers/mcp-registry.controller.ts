@@ -46,6 +46,8 @@ import {
   McpServerSecretsRequestDto,
   McpSignInStartDto,
   McpSignInStateDto,
+  TrackerConnectedDto,
+  TrackerKindParamDto,
 } from '../dto/mcp-registry.dto';
 import type {
   AccountConnectionsList,
@@ -101,6 +103,18 @@ export class McpRegistryController {
   add(@Body() body: McpServerAddRequestDto): Promise<McpRegistryServer> {
     const { name, projectId, ...input } = body;
     return this.registry.add(projectId, name, input);
+  }
+
+  /** Adds the tracker's global connection unless there is one; its row starts the sign-in. */
+  @Post('trackers/:kind/connect')
+  @UseGuards(DesktopOnlyGuard)
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'connectIssueTracker' })
+  @ZodResponse({ status: 200, type: TrackerConnectedDto })
+  connectTracker(
+    @Param() { kind }: TrackerKindParamDto,
+  ): Promise<{ name: string }> {
+    return this.registry.connectTracker(kind);
   }
 
   @Put('servers/:scope/:name')

@@ -20,8 +20,12 @@ interface Held<Place> {
 export function useHeldPlaces<Place>(
   places: ReadonlyMap<string, Place>,
   view: string,
+  /** A pressed row stays put after the mouse has left, too. */
+  keepsPressed = false,
 ): {
   placeOf: (id: string) => Place | undefined;
+  /** Came while a mouse is over the list, so it has no place there yet. */
+  isLate: (id: string) => boolean;
   hold: (id: string) => void;
   list: Pick<
     React.ComponentProps<'div'>,
@@ -44,6 +48,11 @@ export function useHeldPlaces<Place>(
     };
     setHeld(held);
   }
+  // A list still empty under the mouse has nothing to keep in place yet.
+  if (held.hovered?.size === 0 && places.size > 0) {
+    held = { ...held, hovered: places };
+    setHeld(held);
+  }
   const placeOf = (id: string): Place | undefined =>
     held.switched.get(id) ??
     held.pressed.get(id) ??
@@ -57,6 +66,7 @@ export function useHeldPlaces<Place>(
   };
   return {
     placeOf,
+    isLate: (id) => held.hovered !== null && !held.hovered.has(id),
     hold: (id) => keep('switched', id),
     list: {
       onPointerEnter: (event) => {
@@ -67,7 +77,11 @@ export function useHeldPlaces<Place>(
       onPointerLeave: (event) => {
         // A finger leaves the list with every tap, so it lets nothing go.
         if (event.pointerType === 'mouse') {
-          setHeld((was) => ({ ...was, hovered: null, pressed: new Map() }));
+          setHeld((was) => ({
+            ...was,
+            hovered: null,
+            pressed: keepsPressed ? was.pressed : new Map(),
+          }));
         }
       },
       onClickCapture: (event) => {

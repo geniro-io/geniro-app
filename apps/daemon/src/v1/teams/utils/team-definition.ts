@@ -2,7 +2,10 @@ import { BadRequestException } from '@packages/common';
 import { parseDocument } from 'yaml';
 
 import { serializeYaml } from '../../../utils/yaml-merge';
-import { compactChanges } from '../../agent-library/utils/saved-agent-yaml';
+import {
+  compactChanges,
+  readOrNull,
+} from '../../agent-library/utils/saved-agent-yaml';
 import {
   type BasedTeamDefinition,
   BasedTeamDefinitionSchema,
@@ -97,6 +100,16 @@ export function parseTeamDefinition(source: string): TeamDocument {
   return readTeamDefinition(doc.toJS());
 }
 
+/** What a team file by reference or on a base says; one with its members whole inside is written anew. */
+function knownOf(existing: string | null | undefined): object | null {
+  const document = existing
+    ? readOrNull(() => parseTeamDefinition(existing))
+    : null;
+  return document === null || document.kind === 'inline'
+    ? null
+    : document.definition;
+}
+
 export function serializeOwnTeam(
   definition: OwnTeamDefinition,
   existing?: string | null,
@@ -117,6 +130,7 @@ export function serializeOwnTeam(
       ...rest,
     },
     existing,
+    knownOf(existing),
   );
 }
 
@@ -127,6 +141,7 @@ export function serializeBasedTeam(
   return serializeYaml(
     { ...definition, changes: compactTeamChanges(definition.changes) },
     existing,
+    knownOf(existing),
   );
 }
 

@@ -458,6 +458,7 @@ import { boardCard } from './__fixtures__/board-cards';
 import { aKnowledgeDocument } from './__fixtures__/knowledge';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { aProject } from './__fixtures__/projects';
+import { slackStatus } from './__fixtures__/slack-status';
 import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
 import { stubResizeObserver } from './__tests__/stub-resize-observer';
@@ -474,6 +475,7 @@ import {
 import type * as changelogDataModule from './changelog/changelog-data';
 import { ChangesReviewDialog } from './chats/changes-review-dialog';
 import { onPullRequestMerged } from './chats/pull-request-merges';
+import { readReviewMemory } from './chats/review-memory';
 import { changesPlanOf } from './chats/use-changes-source';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { ReviewController } from './chats/use-review-comments';
@@ -5272,16 +5274,7 @@ describe('App — Settings → Integrations and the teams it starts', () => {
         );
         const answer =
           pathname === '/v1/slack'
-            ? {
-                state,
-                problem: null,
-                sharedWithAnother: false,
-                workspace: null,
-                botName: null,
-                owner: null,
-                code: null,
-                createAppUrl: '',
-              }
+            ? slackStatus({ state })
             : pathname === '/v1/triggers'
               ? { triggers }
               : (others[pathname] ?? null);
@@ -5836,7 +5829,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
     window.location.hash = '#/chats';
     await boot();
     const close = vi.fn();
-    const unregister = registerOverlayCloser(close, () => true);
+    const unregister = registerOverlayCloser(close, () => 'lost');
     onTestFinished(unregister);
 
     await act(async () => menuRow('teams').click());
@@ -5853,7 +5846,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
     expect(railCurrent()).toBe('Teams');
   });
 
-  it('keeps a comment being written in Changes when a page is picked in the menu over it, until Leave', async () => {
+  it('leaves Changes for a page picked in the menu over it with no question, keeping the comment being written', async () => {
     stubResizeObserver();
     const real = window.matchMedia;
     window.matchMedia = (query) => ({
@@ -5974,16 +5967,13 @@ describe('App — the menu bar’s Claude Code commands', () => {
     });
 
     await pickTeams();
-    await press('Keep editing');
-    expect(editor()?.value).toBe('Name this one');
-    expect(railCurrent()).toBe('Chats');
-
-    await pickTeams();
-    await press('Leave');
+    expect(document.body.textContent).not.toContain('Leave without saving?');
     expect(railCurrent()).toBe('Agents');
     expect(window.location.hash).toBe('#/teams');
     await waitUntil(() => editor() === null);
-    expect(editor()).toBeNull();
+    expect(Object.values(readReviewMemory('run-1').texts)).toEqual([
+      'Name this one',
+    ]);
   });
 
   it('keeps one project for the lists of tasks and of schedules, and over a restart', async () => {

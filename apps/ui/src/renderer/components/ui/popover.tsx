@@ -58,6 +58,9 @@ export const POPOVER_PANEL_SELECTOR = '[data-slot="popover-panel"]';
  */
 const GAP_PX = 6;
 
+/** The width a panel to the left of its trigger is taken to need before it is measured. */
+const SIDE_PANEL_PX = 320;
+
 /** How close to the window edge a panel may come before it is pushed back. */
 const EDGE_MARGIN_PX = 8;
 
@@ -122,7 +125,8 @@ export function Popover({
   open,
   onClose,
   triggerRef,
-  side = 'top',
+  side: asked = 'top',
+  sideGap = GAP_PX,
   align = 'start',
   anchor = 'ancestor',
   label,
@@ -143,7 +147,13 @@ export function Popover({
    * REQUIRED for `anchor="viewport"`, which has nothing else to measure from.
    */
   triggerRef?: React.RefObject<HTMLElement | null>;
-  side?: 'top' | 'bottom';
+  /**
+   * `left` stands the panel beside its trigger, level with it, on a window with
+   * room there for it, and under it elsewhere; it needs `anchor="viewport"`.
+   */
+  side?: 'top' | 'bottom' | 'left';
+  /** The gap to a panel on the `left`, for a trigger inset in the surface the panel stands beside. */
+  sideGap?: number;
   align?: 'start' | 'end';
   /**
    * What the panel is positioned against.
@@ -192,6 +202,7 @@ export function Popover({
   className?: string;
   children: React.ReactNode;
 }): React.JSX.Element | null {
+  const side = asked === 'left' ? 'bottom' : asked;
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   /**
    * The mounted panel, as STATE rather than only a ref, so measuring can
@@ -224,6 +235,22 @@ export function Popover({
       const height = panel?.height ?? 0;
       const width = panel?.width ?? 0;
       const phone = mediaMatches(narrowViewportQuery());
+      if (
+        asked === 'left' &&
+        !phone &&
+        rect.left - sideGap - EDGE_MARGIN_PX >= (width || SIDE_PANEL_PX)
+      ) {
+        const bottom = panelFloor() - EDGE_MARGIN_PX;
+        setBox({
+          position: 'fixed',
+          right: window.innerWidth - rect.left + sideGap,
+          top: clamp(rect.top, bottom - height),
+          maxHeight: bottom - EDGE_MARGIN_PX,
+          overflowY: 'auto',
+          ...counterZoomStyle(trigger),
+        });
+        return;
+      }
       const typing =
         phone && panelEl?.contains(document.activeElement) === true
           ? typingWindow()
@@ -319,7 +346,7 @@ export function Popover({
       viewport?.removeEventListener('resize', follow);
       viewport?.removeEventListener('scroll', follow);
     };
-  }, [open, anchor, side, align, triggerRef, panelEl]);
+  }, [open, anchor, asked, side, sideGap, align, triggerRef, panelEl]);
 
   React.useEffect(() => {
     if (!open) {

@@ -66,6 +66,13 @@ export const startEpicRunSchema = z.object({
     .describe(
       'The id main cut this check’s own worktree under; absent, it works in the project’s folder',
     ),
+  folder: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'The folder that worktree was cut from: refused once the epic’s own folder, or else its project’s, is another',
+    ),
   startSha: commitShaSchema.optional(),
   startDirty: z.boolean().optional(),
   customInstructions: CustomInstructionsSchema.optional(),

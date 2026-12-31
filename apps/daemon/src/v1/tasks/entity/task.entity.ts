@@ -11,6 +11,7 @@ import { TimestampsEntity } from '@packages/mikroorm';
 
 import type { InterruptCause } from '../../../utils/stop-cause';
 import type { ChatApprovalMode } from '../../agents/chat.types';
+import type { IssueTrackerKind } from '../../mcp-registry/utils/issue-trackers';
 import type { AgentKind, RunStatus } from '../../runs/runs.types';
 import type {
   TaskPrepareCause,
@@ -102,13 +103,24 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'string' })
   source: TaskSource = 'geniro';
 
-  /**
-   * The id this task carries in the system it came from. Null for a task made
-   * here: geniro's own primary key is already that id, and a copy of it would
-   * be a second name for the same thing.
-   */
+  /** The key of the issue a linked card was taken from, or the reference whoever filed the card gave. */
   @Property({ type: 'string', nullable: true })
   sourceRef: string | null = null;
+
+  /** Set while the card is linked: its title and description then come from the tracker alone. */
+  @Property({ type: 'string', nullable: true })
+  trackerKind: IssueTrackerKind | null = null;
+
+  /** The tracker's own id of the issue, which survives a changed key: Linear's UUID, or `<cloudId>:<issueId>` in Jira. */
+  @Property({ type: 'string', nullable: true })
+  trackerIssueId: string | null = null;
+
+  @Property({ type: 'text', nullable: true })
+  trackerUrl: string | null = null;
+
+  /** JSON `CardTrackerState`. */
+  @Property({ type: 'text', nullable: true })
+  trackerState: string | null = null;
 
   /**
    * The folder this card's agent works in — null to take the project's.

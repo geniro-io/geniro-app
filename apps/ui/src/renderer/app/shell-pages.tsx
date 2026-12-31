@@ -109,6 +109,8 @@ export function ShellPages({
     knowledgeListRef,
     mcpPlace,
     setMcpPlace,
+    mcpServerRequest,
+    setMcpServerRequest,
     mcpListRef,
     settingsSection,
   } = appPages;
@@ -157,8 +159,15 @@ export function ShellPages({
     startPractice,
     continuePractice,
   } = practiceParts;
-  const { openView, mcpAddRequest, setMcpAddRequest, addMcpByHand } =
-    startParts;
+  const {
+    openView,
+    mcpAddRequest,
+    setMcpAddRequest,
+    addMcpByHand,
+    mcpConnectRequest,
+    setMcpConnectRequest,
+    connectTracker,
+  } = startParts;
   const { runOnboardingAgain, countWorking } = daemonParts;
   const {
     toggleFolderTerminal,
@@ -311,7 +320,6 @@ export function ShellPages({
                   setSettingsSectionOpen(true);
                   setView('settings');
                 }}
-                onOpenMcpServers={() => openView('mcp')}
                 onOpenProject={(projectId) => {
                   noteJump('projects', projectId);
                   setProjectRequest({ projectId });
@@ -369,6 +377,10 @@ export function ShellPages({
                 onCardShown={noteShownCard}
                 onAddressChange={setShownTask}
                 onCardLink={(taskId) => noteJump('tasks', taskId)}
+                mcpServers={mcpOverview.servers ?? undefined}
+                mcpProjects={mcpOverview.projects ?? undefined}
+                onOpenConnections={() => openView('mcp')}
+                onConnectTracker={connectTracker}
               />
             ) : null}
           </SectionPage>
@@ -483,10 +495,14 @@ export function ShellPages({
                 store={mcpOverview}
                 place={mcpPlace}
                 onPlaceChange={setMcpPlace}
+                openRequest={mcpServerRequest}
+                onOpenRequestDone={() => setMcpServerRequest(null)}
                 listPlace={mcpListRef}
                 homeSignal={homeSignals.mcp ?? 0}
                 addRequest={mcpAddRequest}
                 onAddRequestDone={() => setMcpAddRequest(null)}
+                connectRequest={mcpConnectRequest}
+                onConnectRequestDone={() => setMcpConnectRequest(null)}
               />
             </SectionPage>
           ) : null}

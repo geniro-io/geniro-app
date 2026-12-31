@@ -9,7 +9,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { simulateSleep } from '../../../__tests__/simulate-sleep';
 import type { RunCallSeed } from '../../agents/chat.types';
@@ -335,6 +343,7 @@ function harness(options?: {
   };
   const broker = new CallBroker(options?.bus, options?.poolCooldowns);
   broker.registerRun('run-1', capability, options?.seed ?? null);
+  onTestFinished(() => broker.unregisterRun('run-1'));
   return {
     broker,
     capability,

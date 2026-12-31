@@ -503,6 +503,12 @@ import {
   teamInstructionsHashOf,
 } from '../utils/conversation-instructions';
 import {
+  accountOf,
+  canonicalAccount,
+  type MemberAccount,
+  sameAccount,
+} from '../utils/member-account';
+import {
   callToolsAdmitted,
   instructionBlocksByMember,
   memberInstructionFields,
@@ -526,17 +532,13 @@ import {
 import { resetClock } from '../utils/reset-instant';
 import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
 import {
-  accountOf,
-  canonicalAccount,
   cliSettingsChanged,
   cliSettingsLabel,
   cliSettingsOf,
-  type MemberAccount,
   memberAccountJson,
   memberSettingsNotice,
   poolSettingsNotice,
   readMemberAccount,
-  sameAccount,
   sessionCarryFailedNotice,
   sessionMoveOf,
   SETTINGS_MOVE_TRANSCRIPT_LEAD,
@@ -4143,7 +4145,7 @@ export class TeamExecutorService
     await this.runDao.updateWithoutActivity(
       runId,
       {
-        teamSnapshot: teamSnapshotOf(next),
+        teamSnapshot: teamSnapshotOf(await this.runTeams.asKeptHere(run, next)),
         teamDeparted:
           departures.length === 0 ? null : JSON.stringify(departures),
         teamJoined: joined.length === 0 ? null : JSON.stringify(joined),
@@ -9745,10 +9747,13 @@ export class TeamExecutorService
         (await this.runDao.getById(runId, this.em.fork()))
           ?.conversationInstructions ?? null,
       )[sessionKey];
+      const connections = await preparing(
+        this.runTeams.connectionSwitchesOf(runId, node),
+      );
       const allowList = await preparing(
         mcpAllowListOf(
           {
-            names: node.mcpAllowed,
+            names: connections.mcpAllowed,
             agent: node.agent,
             configDir: node.configDir ?? null,
             cwd: turnCwd,
@@ -9798,7 +9803,7 @@ export class TeamExecutorService
                 agent: node.agent,
                 configDir: node.configDir ?? null,
                 cwd: turnCwd,
-                memberDisabled: node.mcpRegistryDisabled ?? [],
+                memberDisabled: connections.mcpRegistryDisabled ?? [],
                 readOnly: false,
               }),
             );
@@ -9822,7 +9827,10 @@ export class TeamExecutorService
         geniroTools === 'code',
       );
       const mcpDisabled = [
-        ...new Set([...(node.mcpDisabled ?? []), ...(gateway?.cliOff ?? [])]),
+        ...new Set([
+          ...(connections.mcpDisabled ?? []),
+          ...(gateway?.cliOff ?? []),
+        ]),
       ];
       let contextReadingAsked = false;
       const instructionsChanged =

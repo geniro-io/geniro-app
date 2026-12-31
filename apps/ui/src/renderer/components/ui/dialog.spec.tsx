@@ -11,7 +11,7 @@ import { shareCoveredStrip } from '../alert-strip';
 import {
   closeOverlays,
   holdsWords,
-  overlaysHoldInput,
+  overlaysTypedWords,
 } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
@@ -835,10 +835,10 @@ describe('Dialog — what a tab press would lose', () => {
   it('holds nothing until the user types into one of its fields', () => {
     renderForm();
 
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
     typeInto(field('Name'), 'Morning check');
 
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('lost');
   });
 
   it('holds words typed in a card that sends them only while that card has some', () => {
@@ -856,18 +856,43 @@ describe('Dialog — what a tab press would lose', () => {
       </div>
     );
     draw(card(true));
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
     typeInto(field('Answer'), 'my own words');
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('lost');
 
     draw(card(false));
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
 
     draw(card(true));
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('lost');
 
     draw(null);
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
+  });
+
+  it('says whether the words typed stay once it closes', () => {
+    const draw = (other: boolean): void =>
+      act(() => {
+        root.render(
+          <Dialog open onClose={() => {}} title="Needs you">
+            <div {...holdsWords(true, { kept: true })}>
+              <input aria-label="Answer" />
+            </div>
+            {other ? (
+              <div {...holdsWords(true)}>
+                <input aria-label="Note" />
+              </div>
+            ) : null}
+          </Dialog>,
+        );
+      });
+    draw(true);
+    typeInto(field('Answer'), 'my own words');
+    expect(overlaysTypedWords()).toBe('kept');
+    typeInto(field('Note'), 'not on a Friday');
+    expect(overlaysTypedWords()).toBe('partly-kept');
+    draw(false);
+    expect(overlaysTypedWords()).toBe('kept');
   });
 
   it('forgets what was typed once it closes', () => {
@@ -882,7 +907,226 @@ describe('Dialog — what a tab press would lose', () => {
       );
     });
 
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
+  });
+});
+
+describe('Dialog — a platform Back over typed words', () => {
+  // The Back, then the step forward that answers a kept window.
+  const back = async (): Promise<void> => {
+    await afterPopstate(() => history.back(), 'the platform back');
+    await act(async () => {
+      for (let turn = 0; turn < 20; turn++) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+    });
+  };
+  const titleField = (): HTMLInputElement =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+  const asked = (): boolean =>
+    document.body.textContent.includes('Leave without saving?');
+
+  async function renderForm(
+    onClose: () => void,
+    {
+      kept = false,
+      draft,
+    }: {
+      kept?: boolean;
+      draft?: React.ComponentProps<typeof Dialog>['draft'];
+    } = {},
+  ): Promise<void> {
+    await act(async () => {
+      root.render(
+        <Dialog
+          open
+          fullScreen
+          onClose={onClose}
+          draft={draft}
+          title="New task">
+          <div {...(kept ? holdsWords(true, { kept }) : {})}>
+            <input aria-label="Title" />
+          </div>
+        </Dialog>,
+      );
+    });
+  }
+
+  function type(text: string): void {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(titleField(), text);
+      titleField().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('asks before the phone’s Back drops typed words, takes a second Back as Keep editing and closes on Leave', async () => {
+    const onClose = vi.fn();
+    await renderForm(onClose);
+    type('half a thought');
+
+    await back();
+    expect(asked()).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(titleField().value).toBe('half a thought');
+
+    await back();
+    expect(asked()).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await back();
+    await afterPopstate(() => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent.trim() === 'Leave')!
+        .click();
+    }, 'Leave');
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { when: 'nothing was typed', text: '', kept: false },
+    { when: 'the typed words are kept', text: 'still there', kept: true },
+  ])('closes on the phone’s Back at once where $when', async (each) => {
+    const onClose = vi.fn();
+    await renderForm(onClose, { kept: each.kept });
+    if (each.text !== '') {
+      type(each.text);
+    }
+
+    await back();
+
+    expect(asked()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the question to a window that asks about its own draft, so it is asked once', async () => {
+    const onClose = vi.fn();
+    await renderForm(onClose, {
+      draft: {
+        unsaved: () => true,
+        mayAsk: () => true,
+        asking: false,
+        stay: vi.fn(),
+        drop: vi.fn(),
+      },
+    });
+    type('half a thought');
+
+    await back();
+
+    expect(asked()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  const settleTurns = (): Promise<void> =>
+    act(async () => {
+      for (let turn = 0; turn < 20; turn++) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+    });
+  const pressClose = async (): Promise<void> => {
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!
+        .click();
+    });
+    await settleTurns();
+  };
+
+  /** A window with a question of its own, on a page that holds an entry below. */
+  function OwnQuestion({
+    closes = false,
+    log,
+  }: {
+    closes?: boolean;
+    log: string[];
+  }): React.JSX.Element {
+    const [page, setPage] = React.useState(true);
+    const [open, setOpen] = React.useState(false);
+    const [asking, setAsking] = React.useState(false);
+    // The window opens over a page that already holds its entry.
+    React.useEffect(() => {
+      const timer = setTimeout(() => setOpen(true), 0);
+      return () => clearTimeout(timer);
+    }, []);
+    usePhoneBackEntry('team', page, () => {
+      log.push('page closed');
+      setPage(false);
+    });
+    return page ? (
+      <>
+        <Dialog
+          open={open}
+          fullScreen
+          title="Note"
+          onClose={() => (closes ? setOpen(false) : setAsking(true))}
+          draft={{
+            unsaved: () => true,
+            mayAsk: () => true,
+            asking,
+            stay: () => setAsking(false),
+            drop: () => setOpen(false),
+          }}>
+          <input aria-label="Title" />
+        </Dialog>
+        {asking ? <p>Its own question</p> : null}
+      </>
+    ) : (
+      <p>The list</p>
+    );
+  }
+  const ownAsked = (): boolean =>
+    document.body.textContent.includes('Its own question');
+
+  it.each([
+    { raised: 'the platform’s Back', raise: back },
+    { raised: 'its ✕', raise: pressClose },
+  ])(
+    'takes a Back over the window’s own question, raised by $raised, as Keep editing',
+    async ({ raise }) => {
+      history.replaceState(null, '');
+      history.pushState(null, '');
+      const log: string[] = [];
+      await act(async () => {
+        root.render(<OwnQuestion log={log} />);
+      });
+      await settleTurns();
+      type('half a thought');
+
+      for (const _again of [1, 2]) {
+        await raise();
+        expect(ownAsked()).toBe(true);
+
+        await back();
+        expect(ownAsked()).toBe(false);
+        expect(titleField().value).toBe('half a thought');
+      }
+      expect(log).toEqual([]);
+    },
+  );
+
+  it('leaves no dead Back behind a window that closed once its Back reached it', async () => {
+    history.replaceState(null, '');
+    history.pushState(null, '');
+    const log: string[] = [];
+    await act(async () => {
+      root.render(<OwnQuestion log={log} closes />);
+    });
+    await settleTurns();
+
+    await back();
+    expect(titleField()).toBeNull();
+    expect(log).toEqual([]);
+
+    await back();
+    expect(log).toEqual(['page closed']);
   });
 });
 

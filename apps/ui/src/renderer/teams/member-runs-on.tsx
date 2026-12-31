@@ -29,7 +29,7 @@ import type { MemberProfileSources } from './use-member-profile-sources';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 
-/** Another CLI for the member: its model, profile and server switches belong to the one it leaves. */
+/** Another CLI for the member: its model and profile belong to the one it leaves; what is off stays off. */
 export function agentSwitchPatch(agent: AgentKind): MemberPatch {
   rememberMemberAgent(agent);
   return {
@@ -39,8 +39,6 @@ export function agentSwitchPatch(agent: AgentKind): MemberPatch {
     contextWindow: undefined,
     modelParameters: undefined,
     configDir: undefined,
-    mcpDisabled: undefined,
-    mcpAllowed: undefined,
   };
 }
 
@@ -60,6 +58,7 @@ export function MemberRunsOn({
   onBrowseConfigDir,
   onPatch,
   onOpen,
+  onOpenConnections,
   pendingTexts = null,
 }: {
   agentsApi: DaemonApis['agents'] | null;
@@ -74,6 +73,8 @@ export function MemberRunsOn({
   onPatch: (patch: MemberPatch) => void;
   /** Opens a row's own page inside the panel. */
   onOpen: (view: MemberView) => void;
+  /** Opens the window of its connections. */
+  onOpenConnections: () => void;
   pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
   const approvalCapability = useMemo(
@@ -159,7 +160,7 @@ export function MemberRunsOn({
         value={
           <OwnValue own={own.has('tools')}>{connectionsWords(member)}</OwnValue>
         }
-        onClick={() => onOpen({ name: 'tools' })}
+        onClick={onOpenConnections}
       />
     </ValueRows>
   );

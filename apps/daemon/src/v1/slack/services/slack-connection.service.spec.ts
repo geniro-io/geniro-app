@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 
+import { Logger } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -29,6 +30,7 @@ import {
   finish,
   freshWorld,
   heardOut,
+  held,
   HOUR_MS,
   keychain,
   library,
@@ -801,6 +803,22 @@ describe('a connection that is not this one’s any more', () => {
     }
   });
 
+  it('opens one connection when it is asked to go on twice at once', async () => {
+    const built = await ready();
+    built.close();
+    const opened = slack.asked.get('apps.connections.open')!;
+    const again = daemon();
+    const reading = held(again.secrets, 'read');
+    again.connection.onApplicationBootstrap();
+    await reading.reached();
+    again.connection.reopen();
+    reading.release();
+    await connected(again);
+    await again.connection.settled();
+    await quiet();
+    expect(slack.asked.get('apps.connections.open')).toBe(opened + 1);
+  });
+
   it('keeps the working tokens when the Keychain refuses new ones, and nothing of a first connection', async () => {
     const first = daemon();
     keychain.answering = false;
@@ -1461,6 +1479,59 @@ describe('when Slack takes no messages', () => {
       port.post({ placeId: 'D1', rootId: '1' }, { kind: 'note', text: 'x' }),
     ).rejects.toMatchObject({ passing: true, retryAfterMs: 7_000 });
   });
+
+  it.each([
+    [
+      'an error of its own',
+      Response.json({ ok: false, error: 'internal_error' }),
+      'a problem of its own',
+      'internal_error (HTTP 200)',
+    ],
+    [
+      'a refusal',
+      Response.json({ ok: false, error: 'app_not_supported' }),
+      'refused: app_not_supported',
+      'app_not_supported (HTTP 200)',
+    ],
+    [
+      'no answer of the kind that is asked for',
+      Response.json({
+        ok: true,
+        api_access_tokens: { bot_access_token: BOT_TOKEN },
+      }),
+      'an answer Geniro does not understand',
+      'unexpected_answer (not as expected: api_access_tokens.app_level_token)',
+    ],
+    [
+      'a page of a broken server',
+      new Response('<html>', { status: 503 }),
+      'a problem of its own',
+      'service_unavailable (HTTP 503)',
+    ],
+    ['nothing at all', null, 'Slack did not answer', 'unreachable'],
+  ])(
+    'says and writes down what Slack did when it gives %s, with nothing secret in the log',
+    async (_what, answered, words, logged) => {
+      const warned = vi.spyOn(Logger.prototype, 'warn');
+      const asked = vi.spyOn(globalThis, 'fetch');
+      if (answered === null) {
+        asked.mockRejectedValueOnce(new TypeError('fetch failed'));
+      } else {
+        asked.mockResolvedValueOnce(answered);
+      }
+      try {
+        await expect(
+          new SlackApiClient(baseUrl).installApp('company-key', 'A1'),
+        ).rejects.toThrow(words);
+        expect(warned.mock.calls).toEqual([
+          [`Slack apps.managedInstall: ${logged}`],
+        ]);
+      } finally {
+        asked.mockRestore();
+        warned.mockRestore();
+      }
+    },
+  );
 
   it('answers all the same while Slack lets it read no thread, and in one place while another has to wait', async () => {
     const port = new SlackPort(

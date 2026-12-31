@@ -78,14 +78,6 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
 
-export const ChipVariant: Story = {
-  args: { variant: 'chip' },
-};
-
-export const ChipInLabelledRow: Story = {
-  args: { variant: 'chip', chipNamesItself: false },
-};
-
 export const SigningIn: Story = {
   args: {
     signingIn: 'ticktick',

@@ -17,6 +17,7 @@ import * as runtime from '../runtime';
 import type {
   AccountConnectionSwitchDto,
   AccountConnectionsDto,
+  IssueTrackerKind,
   McpDiscoverRequestDto,
   McpDiscoveredListDto,
   McpMatchingCopiesDto,
@@ -40,6 +41,7 @@ import type {
   McpServerSecretsRequestDto,
   McpSignInStartDto,
   McpSignInStateDto,
+  TrackerConnectedDto,
 } from '../models/index';
 
 export interface McpRegistryApiAddMcpRegistryServerRequest {
@@ -65,6 +67,10 @@ export interface McpRegistryApiCancelMcpSignInRequest {
 export interface McpRegistryApiCheckMcpRegistryServerRequest {
     scope: string;
     name: string;
+}
+
+export interface McpRegistryApiConnectIssueTrackerRequest {
+    kind: IssueTrackerKind;
 }
 
 export interface McpRegistryApiCopyMcpRegistryServerSecretsRequest {
@@ -433,6 +439,51 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async checkMcpRegistryServer(requestParameters: McpRegistryApiCheckMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
         const response = await this.checkMcpRegistryServerRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async connectIssueTrackerRaw(requestParameters: McpRegistryApiConnectIssueTrackerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TrackerConnectedDto>> {
+        if (requestParameters['kind'] == null) {
+            throw new runtime.RequiredError(
+                'kind',
+                'Required parameter "kind" was null or undefined when calling connectIssueTracker().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/trackers/{kind}/connect`;
+        urlPath = urlPath.replace(`{${"kind"}}`, encodeURIComponent(String(requestParameters['kind'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async connectIssueTracker(requestParameters: McpRegistryApiConnectIssueTrackerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TrackerConnectedDto> {
+        const response = await this.connectIssueTrackerRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

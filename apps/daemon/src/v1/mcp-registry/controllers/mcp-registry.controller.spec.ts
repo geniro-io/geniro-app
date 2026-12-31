@@ -34,8 +34,11 @@ describe('McpRegistryController', () => {
       Reflect.getMetadata(GUARDS_METADATA, handler);
 
     expect(guardsOf(McpRegistryController.prototype.overview)).toBeUndefined();
-    expect(guardsOf(McpRegistryController.prototype.add)).toEqual([
-      DesktopOnlyGuard,
-    ]);
+    for (const handler of [
+      McpRegistryController.prototype.add,
+      McpRegistryController.prototype.connectTracker,
+    ]) {
+      expect(guardsOf(handler)).toEqual([DesktopOnlyGuard]);
+    }
   });
 });

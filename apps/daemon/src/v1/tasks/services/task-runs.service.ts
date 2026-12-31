@@ -79,7 +79,9 @@ import {
   composeTaskPrompt,
   tellsOfAttachedCard,
   tellsOfCheckout,
+  tellsOfTracker,
 } from '../utils/task-prompt';
+import { trackerOf } from '../utils/task-tracker';
 import {
   scheduleFireFolder,
   taskRunFolder,
@@ -332,7 +334,13 @@ export class TaskRunsService implements OnModuleInit {
     }
     await this.assertNotAlreadyRunning(task, em);
     await this.assertAutopilotMayStart(project, task, input, em);
-    const folder = task.folder ?? project.folder;
+    if (folderMoved(input.folder, task.folder ?? project.folder)) {
+      throw new ConflictException(
+        'RUN_PROJECT_MOVED',
+        'The folder this task works in was changed while it was starting — start it again',
+      );
+    }
+    const folder = await this.workplaces.folderOf(task, project);
     const inCheckout = await checkoutStateOf(folder);
     if (!this.workplaces.usesCheckout(task, project, inCheckout)) {
       if (input.checkout === true || input.branch === undefined) {
@@ -473,26 +481,23 @@ export class TaskRunsService implements OnModuleInit {
     let runId: string | null = null;
     try {
       const brief = this.brief(task, input);
-      const run = await this.newRun(target, {
-        cwd: placed.cwd,
-        title: task.title,
-        prompt: brief,
-        settings: input,
-        groupId,
-        taskInstructions: (kind) =>
-          cardInstructions(
-            labelInstructions,
-            kind,
-            placed,
-            task.parentId !== null,
-          ),
-        owner: {
-          taskId: task.id,
-          ...identifierOf(task, project),
-          workplace: placeOf(placed),
-        },
-        startedBy: input.startedBy ?? 'user',
-      });
+      const run = await this.tasks.withCurrentCard(taskId, (card) =>
+        this.newRun(target, {
+          cwd: placed.cwd,
+          title: task.title,
+          prompt: brief,
+          settings: input,
+          groupId,
+          taskInstructions: (kind) =>
+            cardInstructions(labelInstructions, kind, placed, card),
+          owner: {
+            taskId: task.id,
+            ...identifierOf(task, project),
+            workplace: placeOf(placed),
+          },
+          startedBy: input.startedBy ?? 'user',
+        }),
+      );
       runId = run.id;
       const wire = await this.recordRun(taskId, run.id, placed);
       // A team's seed prompt IS its opening message, persisted by the
@@ -515,7 +520,7 @@ export class TaskRunsService implements OnModuleInit {
   async startProjectRun(input: ProjectRunStart): Promise<{ runId: string }> {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
-    if (input.folder !== undefined && input.folder !== project.folder) {
+    if (folderMoved(input.folder, input.ownFolder ?? project.folder)) {
       throw new BadRequestException(
         'RUN_PROJECT_MOVED',
         'its project, or the project’s folder, was changed while the run was being prepared',
@@ -782,19 +787,23 @@ export class TaskRunsService implements OnModuleInit {
           ? {}
           : { modelParameters: target.modelParameters }),
         ...(target.configDir === null ? {} : { configDir: target.configDir }),
-        // Always present: a card always carries at least the report ask. Text
-        // that changed respawns the thread's kept CLI process on this turn —
-        // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
-        // explicit press of Run, and is the only way the change can reach it.
-        taskInstructions: cardInstructions(
-          labelInstructions,
-          'agent',
-          input,
-          task.parentId !== null,
-        ),
       };
       // Before the send, which reads the run row for the turn.
-      await this.chats.updateSettings(run.id, resolved);
+      await this.tasks.withCurrentCard(task.id, (card) =>
+        this.chats.updateSettings(run.id, {
+          ...resolved,
+          // Always present: a card always carries at least the report ask. Text
+          // that changed respawns the thread's kept CLI process on this turn —
+          // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
+          // explicit press of Run, and is the only way the change can reach it.
+          taskInstructions: cardInstructions(
+            labelInstructions,
+            'agent',
+            input,
+            card,
+          ),
+        }),
+      );
       await this.tell(run, message, input);
       return wire;
     } catch (error) {
@@ -855,18 +864,20 @@ export class TaskRunsService implements OnModuleInit {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
       await this.moveToWorkplace(run, input);
-      if (input.inCheckout !== null || tellsOfCheckout(run.taskInstructions)) {
-        await this.runDao.setTaskInstructions(
-          run.id,
-          cardInstructions(
-            labelInstructions,
-            'team',
-            input,
-            task.parentId !== null,
-          ),
-          em,
-        );
-      }
+      await this.tasks.withCurrentCard(task.id, async (card) => {
+        if (
+          input.inCheckout !== null ||
+          tellsOfCheckout(run.taskInstructions) ||
+          trackerOf(card) !== null ||
+          tellsOfTracker(run.taskInstructions)
+        ) {
+          await this.runDao.setTaskInstructions(
+            run.id,
+            cardInstructions(labelInstructions, 'team', input, card),
+            em,
+          );
+        }
+      });
       if (target.kind !== 'agent' || input.startedBy === 'autopilot') {
         await this.executor.putMembersInAuto(run.id);
       }
@@ -950,15 +961,8 @@ export class TaskRunsService implements OnModuleInit {
         `task ${task.id}: its attached thread ${run.id} may ask for approval — the autopilot leaves it alone until Run is pressed`,
       );
     }
-    const taskInstructions = composeTaskInstructions(
-      composeLabelInstructions(await this.labelInstructions.forTask(task)),
-      kind,
-      {
-        identifier: taskIdentifier(project.taskKey, task.number),
-        title: task.title,
-      },
-      null,
-      task.parentId !== null,
+    const labels = composeLabelInstructions(
+      await this.labelInstructions.forTask(task),
     );
     await this.tasks.moveStatus(task.id, {
       from: input.from,
@@ -966,13 +970,25 @@ export class TaskRunsService implements OnModuleInit {
     });
     try {
       const message = await this.continuation(task, input, run, em);
-      if (kind === 'agent') {
-        await this.chats.updateSettings(run.id, { taskInstructions });
-        await this.tell(run, message, input);
-      } else {
-        await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
-        await this.tell(run, message, input);
-      }
+      await this.tasks.withCurrentCard(task.id, async (card) => {
+        const taskInstructions = composeTaskInstructions(
+          labels,
+          kind,
+          {
+            identifier: taskIdentifier(project.taskKey, task.number),
+            title: task.title,
+          },
+          null,
+          task.parentId !== null,
+          trackerOf(card),
+        );
+        if (kind === 'agent') {
+          await this.chats.updateSettings(run.id, { taskInstructions });
+        } else {
+          await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
+        }
+      });
+      await this.tell(run, message, input);
       return await this.tasks.get(task.id);
     } catch (error) {
       await this.returnCard(task, input);
@@ -1404,6 +1420,11 @@ function chatCliOf(run: Run): AgentKind | null {
   return team?.members.find((member) => member.id === lead)?.agent ?? null;
 }
 
+/** Whether the folder a caller read, and may have cut a worktree from, is no longer the one named. */
+function folderMoved(read: string | undefined, named: string): boolean {
+  return read !== undefined && read !== named;
+}
+
 /** The card's option, or the worktree it kept, moved between the caller's read and this start. */
 function workplaceChanged(task: Task): ConflictException {
   return new ConflictException(
@@ -1416,14 +1437,15 @@ function cardInstructions(
   labelInstructions: string | null,
   kind: 'agent' | 'team',
   { cwd, inCheckout }: PlacedTaskRun,
-  ofEpic: boolean,
+  task: Task,
 ): string {
   return composeTaskInstructions(
     labelInstructions,
     kind,
     null,
     inCheckout === null ? null : checkoutInstructions(cwd, inCheckout),
-    ofEpic,
+    task.parentId !== null,
+    trackerOf(task),
   );
 }
 

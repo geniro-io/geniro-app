@@ -31,6 +31,7 @@ const LIST_FIELDS = [
   'mcpDisabled',
   'mcpAllowed',
   'mcpRegistryDisabled',
+  'mcpByAccount',
 ] as const satisfies readonly (keyof SavedAgent & keyof TeamOverlayMember)[];
 
 export function sameJson(a: unknown, b: unknown): boolean {

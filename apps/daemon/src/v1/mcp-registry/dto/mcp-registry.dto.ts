@@ -28,6 +28,8 @@ import {
   McpServerSecretsRequestSchema,
   McpSignInStartSchema,
   McpSignInStateSchema,
+  TrackerConnectedSchema,
+  TrackerKindParamSchema,
 } from '../mcp-registry.types';
 
 export class McpRegistryListDto extends createZodDto(McpRegistryListSchema) {}
@@ -71,6 +73,10 @@ export class McpProjectDisabledRequestDto extends createZodDto(
 export class McpProjectDisabledDto extends createZodDto(
   McpProjectDisabledRequestSchema,
 ) {}
+
+export class TrackerKindParamDto extends createZodDto(TrackerKindParamSchema) {}
+
+export class TrackerConnectedDto extends createZodDto(TrackerConnectedSchema) {}
 
 export class McpServerRemovedDto extends createZodDto(McpServerRemovedSchema) {}
 

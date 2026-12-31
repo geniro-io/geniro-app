@@ -25,6 +25,7 @@ import {
   connectionProblem,
   gotNoAnswer,
   mayBeNetwork,
+  wordlessProblem,
 } from '../utils/connection-problem';
 import { maskIn, maskOf } from '../utils/mask-server-secrets';
 import { cancelOpenMcpTasks, mcpTasksExtension } from '../utils/mcp-task-call';
@@ -110,6 +111,8 @@ export interface McpUseOptions<T> {
   listOnly?: boolean;
   /** The user's own press: a connect still under way is not joined, but taken over. */
   fresh?: boolean;
+  /** What the server wrote may quote somebody's private text: a failure is told and logged in Geniro's words alone. */
+  wordless?: boolean;
   /**
    * What the use leaves behind (the lists it read, what the server offers),
    * handed the work's value. It runs just before the outcome is recorded and
@@ -192,7 +195,14 @@ export class McpClientPool implements OnApplicationShutdown {
       if (reachedServer(error)) {
         this.record(launch, null);
       } else {
-        this.record(launch, connectionProblem(error), unauthorized(error));
+        this.record(
+          launch,
+          options.wordless === true &&
+            !(error instanceof McpConnectTimeoutError)
+            ? wordlessProblem(error, placeOfLaunch(launch))
+            : connectionProblem(error),
+          unauthorized(error),
+        );
         this.drop(launch.key, entry);
       }
       throw error;

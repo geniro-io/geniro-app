@@ -1707,6 +1707,30 @@ export interface AgentMcpServer {
      * @memberof AgentMcpServer
      */
     plugin?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMcpServer
+     */
+    sameKey?: string | null;
+    /**
+     * Whether `sameKey` is the user’s word rather than what was read
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    sameSaid?: boolean;
+    /**
+     * Whether the CLI’s own settings of this account define it, the same in every folder
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    inUserConfig?: boolean;
+    /**
+     * Whether Geniro ever saw it work on this account, so a lost sign-in is told from one never made
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    everWorked?: boolean;
 }
 
 
@@ -4038,6 +4062,19 @@ export const CallWaitKindEnum = {
 } as const;
 export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface CancelSlackCompanyTaskDto
+ */
+export interface CancelSlackCompanyTaskDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CancelSlackCompanyTaskDto
+     */
+    botId: string | null;
+}
 /**
  * 
  * @export
@@ -7936,11 +7973,54 @@ export interface CreateTaskViewDto {
     name: string;
     /**
      * 
-     * @type {TaskViewFilter}
+     * @type {CreateTaskViewDtoTaskViewFilter}
      * @memberof CreateTaskViewDto
      */
-    filter: TaskViewFilter;
+    filter: CreateTaskViewDtoTaskViewFilter;
 }
+/**
+ * 
+ * @export
+ * @interface CreateTaskViewDtoTaskViewFilter
+ */
+export interface CreateTaskViewDtoTaskViewFilter {
+    /**
+     * 
+     * @type {Array<TaskType>}
+     * @memberof CreateTaskViewDtoTaskViewFilter
+     */
+    types: Array<TaskType>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof CreateTaskViewDtoTaskViewFilter
+     */
+    labels: Array<string>;
+    /**
+     * Only what waits for the user
+     * @type {boolean}
+     * @memberof CreateTaskViewDtoTaskViewFilter
+     */
+    waiting: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof CreateTaskViewDtoTaskViewFilter
+     */
+    sources?: Array<CreateTaskViewDtoTaskViewFilterSourcesEnum>;
+}
+
+
+/**
+ * @export
+ */
+export const CreateTaskViewDtoTaskViewFilterSourcesEnum = {
+    Linear: 'linear',
+    Jira: 'jira',
+    Geniro: 'geniro'
+} as const;
+export type CreateTaskViewDtoTaskViewFilterSourcesEnum = typeof CreateTaskViewDtoTaskViewFilterSourcesEnum[keyof typeof CreateTaskViewDtoTaskViewFilterSourcesEnum];
+
 /**
  * 
  * @export
@@ -11943,6 +12023,17 @@ export interface InstructionSizesDto {
      */
     blocks: Array<InstructionBlockSize>;
 }
+
+/**
+ * 
+ * @export
+ */
+export const IssueTrackerKind = {
+    Linear: 'linear',
+    Jira: 'jira'
+} as const;
+export type IssueTrackerKind = typeof IssueTrackerKind[keyof typeof IssueTrackerKind];
+
 /**
  * 
  * @export
@@ -12070,6 +12161,25 @@ export interface JoinRunAgentDto {
      * @memberof JoinRunAgentDto
      */
     agentId: string;
+}
+/**
+ * 
+ * @export
+ * @interface JoinSlackCompanyDto
+ */
+export interface JoinSlackCompanyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof JoinSlackCompanyDto
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof JoinSlackCompanyDto
+     */
+    name: string;
 }
 /**
  * 
@@ -15013,6 +15123,12 @@ export interface LibraryPlace {
      * @memberof LibraryPlace
      */
     projectId: string | null;
+    /**
+     * The teams that keep connection switches of their own for it: the place itself, or a team based on it
+     * @type {Array<LibraryPlaceOwnConnectionsInInner>}
+     * @memberof LibraryPlace
+     */
+    ownConnectionsIn?: Array<LibraryPlaceOwnConnectionsInInner>;
 }
 
 
@@ -15030,6 +15146,25 @@ export const LibraryPlaceKindEnum = {
 } as const;
 export type LibraryPlaceKindEnum = typeof LibraryPlaceKindEnum[keyof typeof LibraryPlaceKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface LibraryPlaceOwnConnectionsInInner
+ */
+export interface LibraryPlaceOwnConnectionsInInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlaceOwnConnectionsInInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlaceOwnConnectionsInInner
+     */
+    name: string;
+}
 /**
  * 
  * @export
@@ -15508,6 +15643,45 @@ export interface MarkRunReadDto {
      */
     seq: number;
 }
+/**
+ * 
+ * @export
+ * @interface McpAccountSwitches
+ */
+export interface McpAccountSwitches {
+    /**
+     * The CLI whose account it is
+     * @type {AgentKind}
+     * @memberof McpAccountSwitches
+     */
+    agent: AgentKind;
+    /**
+     * Its config directory; omitted = the CLI’s default account
+     * @type {string}
+     * @memberof McpAccountSwitches
+     */
+    configDir?: string;
+    /**
+     * MCP servers off on this account alone, by the name the CLI gives them there
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpDisabled?: Array<string>;
+    /**
+     * The only MCP servers this account loads besides geniro’s own; an older setting, never to be added
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpAllowed?: Array<string>;
+    /**
+     * Geniro registry servers off on this account alone, by id
+     * @type {Array<string>}
+     * @memberof McpAccountSwitches
+     */
+    mcpRegistryDisabled?: Array<string>;
+}
+
+
 /**
  * 
  * @export
@@ -16117,6 +16291,12 @@ export interface McpRegistryOverviewDto {
      */
     projects: Array<McpRegistryOverviewDtoProjectsInner>;
     /**
+     * The issue trackers Connect can add
+     * @type {Array<McpRegistryOverviewDtoTrackersInner>}
+     * @memberof McpRegistryOverviewDto
+     */
+    trackers: Array<McpRegistryOverviewDtoTrackersInner>;
+    /**
      * 
      * @type {string}
      * @memberof McpRegistryOverviewDto
@@ -16148,6 +16328,33 @@ export interface McpRegistryOverviewDtoProjectsInner {
      */
     disabled: Array<string>;
 }
+/**
+ * 
+ * @export
+ * @interface McpRegistryOverviewDtoTrackersInner
+ */
+export interface McpRegistryOverviewDtoTrackersInner {
+    /**
+     * 
+     * @type {IssueTrackerKind}
+     * @memberof McpRegistryOverviewDtoTrackersInner
+     */
+    kind: IssueTrackerKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryOverviewDtoTrackersInner
+     */
+    title: string;
+    /**
+     * A global connection to it is already in the list
+     * @type {boolean}
+     * @memberof McpRegistryOverviewDtoTrackersInner
+     */
+    added: boolean;
+}
+
+
 /**
  * 
  * @export
@@ -16316,6 +16523,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     signInProblem: McpRegistryServerSignInProblemEnum | null;
+    /**
+     * 
+     * @type {IssueTrackerKind}
+     * @memberof McpRegistryServer
+     */
+    tracker: IssueTrackerKind | null;
 }
 
 
@@ -23388,6 +23601,71 @@ export interface ReflectLessonsDto {
 /**
  * 
  * @export
+ * @interface RefreshCardsRequestDto
+ */
+export interface RefreshCardsRequestDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RefreshCardsRequestDto
+     */
+    taskIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface RefreshedCardsDto
+ */
+export interface RefreshedCardsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RefreshedCardsDto
+     */
+    updated: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RefreshedCardsDto
+     */
+    unchanged: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RefreshedCardsDto
+     */
+    missing: Array<string>;
+    /**
+     * 
+     * @type {Array<RefreshedCardsDtoFailedInner>}
+     * @memberof RefreshedCardsDto
+     */
+    failed: Array<RefreshedCardsDtoFailedInner>;
+}
+/**
+ * 
+ * @export
+ * @interface RefreshedCardsDtoFailedInner
+ */
+export interface RefreshedCardsDtoFailedInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RefreshedCardsDtoFailedInner
+     */
+    taskId: string;
+    /**
+     * 
+     * @type {TrackerFailureCode}
+     * @memberof RefreshedCardsDtoFailedInner
+     */
+    code: TrackerFailureCode;
+}
+
+
+/**
+ * 
+ * @export
  * @interface RejectLessonDto
  */
 export interface RejectLessonDto {
@@ -28037,7 +28315,7 @@ export interface SavedAgent {
      */
     configDir?: string;
     /**
-     * MCP servers this member’s turns run without, by name; omitted = none switched off
+     * MCP servers this member’s turns run without on every account, by name; omitted = none switched off
      * @type {Array<string>}
      * @memberof SavedAgent
      */
@@ -28054,6 +28332,12 @@ export interface SavedAgent {
      * @memberof SavedAgent
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * What single accounts of this member run without, beside mcpDisabled and mcpRegistryDisabled; omitted = none has switches of its own
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SavedAgent
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
@@ -28111,6 +28395,12 @@ export interface SavedAgentChanges {
      * @memberof SavedAgentChanges
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * Replaces what single accounts of the member run without in this project; [] = nothing; omitted = the team’s
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SavedAgentChanges
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * What this member does — shown to every other member
      * @type {string}
@@ -28250,6 +28540,52 @@ export interface SavedLoginCheckDto {
      */
     loginUnreadable: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface SayMcpServersSameDto
+ */
+export interface SayMcpServersSameDto {
+    /**
+     * 
+     * @type {Array<SayMcpServersSameDtoServersInner>}
+     * @memberof SayMcpServersSameDto
+     */
+    servers: Array<SayMcpServersSameDtoServersInner>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SayMcpServersSameDto
+     */
+    same: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SayMcpServersSameDtoServersInner
+ */
+export interface SayMcpServersSameDtoServersInner {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SayMcpServersSameDtoServersInner
+     */
+    name: string;
+}
+
+
 /**
  * 
  * @export
@@ -29282,6 +29618,37 @@ export type SetRunMemberAutoCompactResultDtoReachesEnum = typeof SetRunMemberAut
 /**
  * 
  * @export
+ * @interface SetRunMemberConnectionsDto
+ */
+export interface SetRunMemberConnectionsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpDisabled: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpRegistryDisabled: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpAllowed: Array<string> | null;
+    /**
+     * 
+     * @type {Array<McpAccountSwitches>}
+     * @memberof SetRunMemberConnectionsDto
+     */
+    mcpByAccount: Array<McpAccountSwitches>;
+}
+/**
+ * 
+ * @export
  * @interface SetRunMemberSettingsDto
  */
 export interface SetRunMemberSettingsDto {
@@ -30204,6 +30571,279 @@ export interface SlackCodeDto {
 /**
  * 
  * @export
+ * @interface SlackCompany
+ */
+export interface SlackCompany {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    createAppUrl: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    clientId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompany
+     */
+    suggestedName: string;
+    /**
+     * 
+     * @type {SlackCompanyBot}
+     * @memberof SlackCompany
+     */
+    bot: SlackCompanyBot | null;
+    /**
+     * Bots that stand in Slack and that Geniro uses no more
+     * @type {Array<SlackLeftBot>}
+     * @memberof SlackCompany
+     */
+    left: Array<SlackLeftBot>;
+    /**
+     * Permissions given for a bot that Slack did not take back, beside those `bot.control` tells of
+     * @type {Array<SlackOwedPermissions>}
+     * @memberof SlackCompany
+     */
+    owed: Array<SlackOwedPermissions>;
+    /**
+     * 
+     * @type {SlackCompanyTask}
+     * @memberof SlackCompany
+     */
+    task: SlackCompanyTask | null;
+    /**
+     * 
+     * @type {SlackCompanyTask}
+     * @memberof SlackCompany
+     */
+    waiting: SlackCompanyTask | null;
+}
+/**
+ * 
+ * @export
+ * @interface SlackCompanyAppDto
+ */
+export interface SlackCompanyAppDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyAppDto
+     */
+    clientId: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackCompanyBot
+ */
+export interface SlackCompanyBot {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyBot
+     */
+    name: string;
+    /**
+     * Whether the company app gave the bot up: `given`, `held` while Geniro tries again by itself, `stuck` once only a new sign-in helps, `returning` when it gave it up and Slack has not taken the permissions back
+     * @type {SlackCompanyControl}
+     * @memberof SlackCompanyBot
+     */
+    control: SlackCompanyControl;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyControl = {
+    Given: 'given',
+    Held: 'held',
+    Stuck: 'stuck',
+    Returning: 'returning'
+} as const;
+export type SlackCompanyControl = typeof SlackCompanyControl[keyof typeof SlackCompanyControl];
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyPhase = {
+    Allow: 'allow',
+    Working: 'working',
+    Approval: 'approval',
+    Control: 'control',
+    Failed: 'failed'
+} as const;
+export type SlackCompanyPhase = typeof SlackCompanyPhase[keyof typeof SlackCompanyPhase];
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackCompanyPurpose = {
+    Join: 'join',
+    Delete: 'delete',
+    Release: 'release'
+} as const;
+export type SlackCompanyPurpose = typeof SlackCompanyPurpose[keyof typeof SlackCompanyPurpose];
+
+/**
+ * 
+ * @export
+ * @interface SlackCompanyTask
+ */
+export interface SlackCompanyTask {
+    /**
+     * 
+     * @type {SlackCompanyPurpose}
+     * @memberof SlackCompanyTask
+     */
+    purpose: SlackCompanyPurpose;
+    /**
+     * `allow` waits for the press in the browser, `approval` for an admin of the workspace, `control` for Slack to confirm that the company app let go of the bot, which is not connected before that
+     * @type {SlackCompanyPhase}
+     * @memberof SlackCompanyTask
+     */
+    phase: SlackCompanyPhase;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    botId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    authorizeUrl: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof SlackCompanyTask
+     */
+    step: number | null;
+    /**
+     * Steps that were passed and that Geniro still tries again
+     * @type {Array<number>}
+     * @memberof SlackCompanyTask
+     */
+    undone: Array<number>;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    problem: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    installUrl: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SlackLeftBot
+ */
+export interface SlackLeftBot {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackLeftBot
+     */
+    name: string;
+    /**
+     * 
+     * @type {SlackCompanyControl}
+     * @memberof SlackLeftBot
+     */
+    control: SlackCompanyControl;
+    /**
+     * Slack ended its tokens, so it may be gone already
+     * @type {boolean}
+     * @memberof SlackLeftBot
+     */
+    accessEnded: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SlackOwedPermissions
+ */
+export interface SlackOwedPermissions {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackOwedPermissions
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackOwedPermissions
+     */
+    name: string;
+    /**
+     * Geniro tries no more, and Slack never said that they ended
+     * @type {boolean}
+     * @memberof SlackOwedPermissions
+     */
+    unconfirmed: boolean;
+}
+/**
+ * 
+ * @export
  * @interface SlackSetup
  */
 export interface SlackSetup {
@@ -30288,6 +30928,12 @@ export interface SlackStatusDto {
      */
     problem: string | null;
     /**
+     * It failed because Slack itself ended the tokens
+     * @type {boolean}
+     * @memberof SlackStatusDto
+     */
+    accessEnded: boolean;
+    /**
      * 
      * @type {boolean}
      * @memberof SlackStatusDto
@@ -30335,6 +30981,12 @@ export interface SlackStatusDto {
      * @memberof SlackStatusDto
      */
     setup: SlackSetup | null;
+    /**
+     * 
+     * @type {SlackCompany}
+     * @memberof SlackStatusDto
+     */
+    company: SlackCompany;
 }
 
 
@@ -31066,6 +31718,12 @@ export interface StartEpicRunDto {
      */
     worktree?: string;
     /**
+     * The folder that worktree was cut from: refused once the epic’s own folder, or else its project’s, is another
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    folder?: string;
+    /**
      * 
      * @type {string}
      * @memberof StartEpicRunDto
@@ -31437,6 +32095,12 @@ export interface StartTaskRunDto {
      * @memberof StartTaskRunDto
      */
     branch?: string;
+    /**
+     * The folder that worktree was cut from, or whose checkout the run works in: refused once the card, or else its project, names another. Absent when the card goes on in the worktree it already had
+     * @type {string}
+     * @memberof StartTaskRunDto
+     */
+    folder?: string;
     /**
      * Whether the caller cut no worktree because the card works in its folder's current checkout; refused when the card now says otherwise
      * @type {boolean}
@@ -33032,6 +33696,102 @@ export interface SystemPeriod {
 /**
  * 
  * @export
+ * @interface TakeIssuesRequestDto
+ */
+export interface TakeIssuesRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TakeIssuesRequestDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {TrackerConnectionRef}
+     * @memberof TakeIssuesRequestDto
+     */
+    connection: TrackerConnectionRef;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TakeIssuesRequestDto
+     */
+    issueIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface TakenIssue
+ */
+export interface TakenIssue {
+    /**
+     * 
+     * @type {string}
+     * @memberof TakenIssue
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TakenIssue
+     */
+    taskId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TakenIssue
+     */
+    issueKey: string;
+}
+/**
+ * 
+ * @export
+ * @interface TakenIssuesDto
+ */
+export interface TakenIssuesDto {
+    /**
+     * 
+     * @type {Array<TakenIssue>}
+     * @memberof TakenIssuesDto
+     */
+    added: Array<TakenIssue>;
+    /**
+     * Already on this board: nothing was changed
+     * @type {Array<TakenIssue>}
+     * @memberof TakenIssuesDto
+     */
+    already: Array<TakenIssue>;
+    /**
+     * 
+     * @type {Array<TakenIssuesDtoFailedInner>}
+     * @memberof TakenIssuesDto
+     */
+    failed: Array<TakenIssuesDtoFailedInner>;
+}
+/**
+ * 
+ * @export
+ * @interface TakenIssuesDtoFailedInner
+ */
+export interface TakenIssuesDtoFailedInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TakenIssuesDtoFailedInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {TrackerFailureCode}
+     * @memberof TakenIssuesDtoFailedInner
+     */
+    code: TrackerFailureCode;
+}
+
+
+/**
+ * 
+ * @export
  * @interface TaskAttachment
  */
 export interface TaskAttachment {
@@ -33233,6 +33993,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     sourceRef: string | null;
+    /**
+     * 
+     * @type {TaskTracker}
+     * @memberof TaskDto
+     */
+    tracker: TaskTracker | null;
     /**
      * 
      * @type {string}
@@ -33607,6 +34373,90 @@ export const TaskStatus = {
 } as const;
 export type TaskStatus = typeof TaskStatus[keyof typeof TaskStatus];
 
+/**
+ * 
+ * @export
+ * @interface TaskTracker
+ */
+export interface TaskTracker {
+    /**
+     * 
+     * @type {IssueTrackerKind}
+     * @memberof TaskTracker
+     */
+    kind: IssueTrackerKind;
+    /**
+     * The issue key, ENG-142
+     * @type {string}
+     * @memberof TaskTracker
+     */
+    key: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskTracker
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {TaskTrackerStatus}
+     * @memberof TaskTracker
+     */
+    status: TaskTrackerStatus | null;
+    /**
+     * When it was last read
+     * @type {string}
+     * @memberof TaskTracker
+     */
+    readAt: string;
+    /**
+     * The last read found no such issue, or no access to it
+     * @type {boolean}
+     * @memberof TaskTracker
+     */
+    missing: boolean;
+    /**
+     * The description was shortened or lost its markup
+     * @type {boolean}
+     * @memberof TaskTracker
+     */
+    cut: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface TaskTrackerStatus
+ */
+export interface TaskTrackerStatus {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskTrackerStatus
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskTrackerStatus
+     */
+    kind: TaskTrackerStatusKindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const TaskTrackerStatusKindEnum = {
+    Open: 'open',
+    Started: 'started',
+    Done: 'done',
+    Canceled: 'canceled',
+    Unknown: 'unknown'
+} as const;
+export type TaskTrackerStatusKindEnum = typeof TaskTrackerStatusKindEnum[keyof typeof TaskTrackerStatusKindEnum];
+
 
 /**
  * 
@@ -33690,7 +34540,25 @@ export interface TaskViewFilter {
      * @memberof TaskViewFilter
      */
     waiting: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TaskViewFilter
+     */
+    sources: Array<TaskViewFilterSourcesEnum>;
 }
+
+
+/**
+ * @export
+ */
+export const TaskViewFilterSourcesEnum = {
+    Linear: 'linear',
+    Jira: 'jira',
+    Geniro: 'geniro'
+} as const;
+export type TaskViewFilterSourcesEnum = typeof TaskViewFilterSourcesEnum[keyof typeof TaskViewFilterSourcesEnum];
+
 /**
  * 
  * @export
@@ -34853,7 +35721,7 @@ export interface TeamMember {
      */
     configDir?: string;
     /**
-     * MCP servers this member’s turns run without, by name; omitted = none switched off
+     * MCP servers this member’s turns run without on every account, by name; omitted = none switched off
      * @type {Array<string>}
      * @memberof TeamMember
      */
@@ -34870,6 +35738,12 @@ export interface TeamMember {
      * @memberof TeamMember
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * What single accounts of this member run without, beside mcpDisabled and mcpRegistryDisabled; omitted = none has switches of its own
+     * @type {Array<McpAccountSwitches>}
+     * @memberof TeamMember
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
     /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
@@ -35176,6 +36050,12 @@ export interface TeamOverlayMember {
      * @memberof TeamOverlayMember
      */
     mcpRegistryDisabled?: Array<string>;
+    /**
+     * Replaces what single accounts of the member run without in this project; [] = nothing; omitted = the team’s
+     * @type {Array<McpAccountSwitches>}
+     * @memberof TeamOverlayMember
+     */
+    mcpByAccount?: Array<McpAccountSwitches>;
 }
 
 
@@ -37852,6 +38732,324 @@ export interface ToolUse {
 /**
  * 
  * @export
+ * @interface TrackerConnectedDto
+ */
+export interface TrackerConnectedDto {
+    /**
+     * The global connection, added or already there
+     * @type {string}
+     * @memberof TrackerConnectedDto
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerConnection
+ */
+export interface TrackerConnection {
+    /**
+     * 
+     * @type {TrackerConnectionRef}
+     * @memberof TrackerConnection
+     */
+    ref: TrackerConnectionRef;
+    /**
+     * 
+     * @type {IssueTrackerKind}
+     * @memberof TrackerConnection
+     */
+    kind: IssueTrackerKind;
+    /**
+     * The tracker, as a person calls it
+     * @type {string}
+     * @memberof TrackerConnection
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerConnection
+     */
+    status: TrackerConnectionStatusEnum;
+}
+
+
+/**
+ * @export
+ */
+export const TrackerConnectionStatusEnum = {
+    Ready: 'ready',
+    NeedsSignIn: 'needs_sign_in',
+    Off: 'off',
+    Failed: 'failed',
+    NotReady: 'not_ready'
+} as const;
+export type TrackerConnectionStatusEnum = typeof TrackerConnectionStatusEnum[keyof typeof TrackerConnectionStatusEnum];
+
+/**
+ * 
+ * @export
+ * @interface TrackerConnectionRef
+ */
+export interface TrackerConnectionRef {
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerConnectionRef
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerConnectionRef
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerConnectionsDto
+ */
+export interface TrackerConnectionsDto {
+    /**
+     * 
+     * @type {Array<TrackerConnection>}
+     * @memberof TrackerConnectionsDto
+     */
+    connections: Array<TrackerConnection>;
+}
+
+/**
+ * 
+ * @export
+ */
+export const TrackerFailureCode = {
+    TrackerNotReady: 'TRACKER_NOT_READY',
+    TrackerToolsChanged: 'TRACKER_TOOLS_CHANGED',
+    TrackerRefused: 'TRACKER_REFUSED',
+    TrackerBusy: 'TRACKER_BUSY',
+    TrackerNoAnswer: 'TRACKER_NO_ANSWER',
+    TrackerNoSite: 'TRACKER_NO_SITE',
+    TrackerOff: 'TRACKER_OFF',
+    TrackerIssueMissing: 'TRACKER_ISSUE_MISSING'
+} as const;
+export type TrackerFailureCode = typeof TrackerFailureCode[keyof typeof TrackerFailureCode];
+
+/**
+ * 
+ * @export
+ * @interface TrackerIssueCard
+ */
+export interface TrackerIssueCard {
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueCard
+     */
+    taskId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueCard
+     */
+    identifier: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueCard
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueCard
+     */
+    projectName: string;
+    /**
+     * False for a card somebody filed from the key by hand
+     * @type {boolean}
+     * @memberof TrackerIssueCard
+     */
+    linked: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerIssueRow
+ */
+export interface TrackerIssueRow {
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    key: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    title: string;
+    /**
+     * 
+     * @type {TaskTrackerStatus}
+     * @memberof TrackerIssueRow
+     */
+    status: TaskTrackerStatus | null;
+    /**
+     * 
+     * @type {TrackerStage}
+     * @memberof TrackerIssueRow
+     */
+    stage: TrackerStage | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    updatedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    site: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    description?: string | null;
+    /**
+     * 
+     * @type {TaskPriority}
+     * @memberof TrackerIssueRow
+     */
+    priority?: TaskPriority;
+    /**
+     * 
+     * @type {TaskType}
+     * @memberof TrackerIssueRow
+     */
+    type?: TaskType;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TrackerIssueRow
+     */
+    labels?: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    dueDate?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    project?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    assignee?: string | null;
+    /**
+     * The live cards of this issue, on every board
+     * @type {Array<TrackerIssueCard>}
+     * @memberof TrackerIssueRow
+     */
+    cards: Array<TrackerIssueCard>;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface TrackerIssuesDto
+ */
+export interface TrackerIssuesDto {
+    /**
+     * 
+     * @type {Array<TrackerIssueRow>}
+     * @memberof TrackerIssuesDto
+     */
+    issues: Array<TrackerIssueRow>;
+    /**
+     * The tracker holds more than was read
+     * @type {boolean}
+     * @memberof TrackerIssuesDto
+     */
+    more: boolean;
+    /**
+     * The Jira sites that did not answer
+     * @type {Array<string>}
+     * @memberof TrackerIssuesDto
+     */
+    silentSites: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssuesDto
+     */
+    readAt: string;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerIssuesRequestDto
+ */
+export interface TrackerIssuesRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssuesRequestDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {TrackerConnectionRef}
+     * @memberof TrackerIssuesRequestDto
+     */
+    connection: TrackerConnectionRef;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssuesRequestDto
+     */
+    query?: string;
+}
+
+/**
+ * 
+ * @export
+ */
+export const TrackerStage = {
+    Started: 'started',
+    Todo: 'todo',
+    Backlog: 'backlog',
+    Triage: 'triage'
+} as const;
+export type TrackerStage = typeof TrackerStage[keyof typeof TrackerStage];
+
+/**
+ * 
+ * @export
  * @interface TranscribeSpeechDto
  */
 export interface TranscribeSpeechDto {
@@ -38334,6 +39532,19 @@ export interface UiLogDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface UnlinkCardRequestDto
+ */
+export interface UnlinkCardRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof UnlinkCardRequestDto
+     */
+    taskId: string;
+}
 /**
  * 
  * @export

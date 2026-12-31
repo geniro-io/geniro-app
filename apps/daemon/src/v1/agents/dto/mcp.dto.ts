@@ -28,12 +28,17 @@ import {
  * `configDir` is a member's own agent config directory (validated server-side by
  * `resolveValidConfigDir`). A profile carries its own MCP servers, which is what
  * makes two team members' listings genuinely differ.
+ *
+ * `listed` asks for the agent app's own listing, never for what a turn reported:
+ * a turn names no address, and without one nothing tells the same connection on
+ * two accounts.
  */
 export const listMcpServersQuerySchema = z.object({
   agent: AgentKindSchema,
   cwd: z.string().min(1).optional(),
   configDir: z.string().min(1).optional(),
   refresh: z.stringbool().optional(),
+  listed: z.stringbool().optional(),
 });
 export class ListMcpServersQueryDto extends createZodDto(
   listMcpServersQuerySchema,
@@ -237,6 +242,25 @@ export class AddMcpServerDto extends createZodDto(addMcpServerSchema) {}
 
 /** A profile's editable MCP document, or why it cannot be edited. */
 export class AgentMcpConfigDto extends createZodDto(AgentMcpConfigWireSchema) {}
+
+/** Body for saying that connections of different accounts are one, or are not. */
+export const sayMcpServersSameSchema = z.object({
+  servers: z
+    .array(
+      z.object({
+        agent: AgentKindSchema,
+        configDir: z.string().min(1).nullable(),
+        name: z.string().min(1).max(MAX_MCP_SERVER_NAME_LENGTH),
+      }),
+    )
+    .min(2)
+    .max(50),
+  /** False makes each a connection of its own. */
+  same: z.boolean(),
+});
+export class SayMcpServersSameDto extends createZodDto(
+  sayMcpServersSameSchema,
+) {}
 
 /** One agent's MCP servers in a working directory, or why it cannot be asked. */
 export class AgentMcpListingDto extends createZodDto(

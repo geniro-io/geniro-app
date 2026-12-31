@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode, useEffect } from 'react';
+import { act, StrictMode, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -53,6 +53,22 @@ async function draw(
 const systemBack = (): Promise<void> =>
   afterPopstate(() => history.back(), 'the platform back');
 
+// jsdom makes a traversal on two zero-delay timers, and timers of one delay run in the order they were set.
+const landed = (): Promise<void> =>
+  act(async () => {
+    for (let turn = 0; turn < 20; turn++) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
+  });
+
+/** The platform back, and every step further it leads to. */
+const backAndSettle = async (): Promise<void> => {
+  await systemBack();
+  await landed();
+};
+
 beforeEach(() => {
   // jsdom keeps one history across the file: start each case on an entry no
   // earlier case marked, or it would be adopted.
@@ -75,6 +91,29 @@ describe('usePhoneBackEntry', () => {
     await draw(true, vi.fn(), { strict: true });
 
     expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes focus off a field before the platform Back closes its page, so what saves on blur saves', async () => {
+    const order: string[] = [];
+    function Page(): React.JSX.Element {
+      const [open, setOpen] = useState(true);
+      usePhoneBackEntry('board-card', open, () => {
+        order.push('closed');
+        setOpen(false);
+      });
+      return open ? (
+        <input autoFocus onBlur={() => order.push('saved')} />
+      ) : (
+        <p>Tasks</p>
+      );
+    }
+    await act(async () => {
+      root.render(<Page />);
+    });
+
+    await systemBack();
+
+    expect(order).toEqual(['saved', 'closed']);
   });
 
   it('pushes AFTER the rest of the commit’s effects, so the entry underneath carries what they wrote', async () => {
@@ -473,11 +512,7 @@ describe('usePhoneBackHold', () => {
     await act(async () => {
       root.render(null);
     });
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 30);
-      });
-    });
+    await landed();
   });
 
   /** One platform Back under a hold, and the return that answers it. */
@@ -560,12 +595,7 @@ describe('usePhoneBackHold', () => {
       { once: true },
     );
 
-    await systemBack();
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 50);
-      });
-    });
+    await backAndSettle();
 
     expect(location.hash).toBe('#/answered');
     expect(onBack).not.toHaveBeenCalled();
@@ -782,31 +812,15 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
       root.render(<Sheet {...props} />);
     });
   };
-  /** The platform back, and the step further it may lead to. */
-  const backAndSettle = async (): Promise<void> => {
-    await systemBack();
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 20);
-      });
-    });
-  };
-
   it('spends no closed sheet’s step on a held dialog’s own traversal', async () => {
     const onPage = vi.fn();
     const onSheet = vi.fn();
     const draw = (sheet: boolean, hold = false): Promise<void> =>
       drawSheet({ sheet, hold, onPage, onSheet });
-    const settle = (): Promise<void> =>
-      act(async () => {
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 50);
-        });
-      });
     await draw(false);
     await draw(true);
     await draw(false);
-    await settle();
+    await landed();
     // Under the entry: the one before the page, the page's and the sheet's.
     const top = 2 + HELD_SPARES;
     const position = { index: top };
@@ -837,9 +851,9 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     // Presses that queued land on the entry under the closed sheet's.
     position.index = 1;
     await afterPopstate(() => history.go(1 - top), 'the queued platform backs');
-    await settle();
+    await landed();
     await draw(false);
-    await settle();
+    await landed();
     // Back on the entry the sheet was closed over, one press from closing the page.
     Reflect.deleteProperty(window, 'navigation');
 
@@ -898,10 +912,8 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     ]) {
       await act(async () => {
         root.render(<Sheets open={open} />);
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 5);
-        });
       });
+      await landed();
     }
 
     await backAndSettle();
@@ -941,10 +953,8 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     ): Promise<void> => {
       await act(async () => {
         root.render(<Places place={place} sheet={sheet} />);
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 5);
-        });
       });
+      await landed();
     };
     await drawPlaces(null, false);
     await drawPlaces(null, true);
@@ -967,11 +977,7 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
     await drawSheet({ sheet: true, onPage, onSheet: vi.fn() });
     await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 50);
-      });
-    });
+    await landed();
     await drawSheet({
       sheet: false,
       other: true,
@@ -1020,14 +1026,6 @@ describe('usePhoneBackEntry — a page reloaded with a sheet and its confirmatio
   const drawPage = async (sheet: boolean, confirm: boolean): Promise<void> => {
     await act(async () => {
       root.render(<Page sheet={sheet} confirm={confirm} />);
-    });
-  };
-  const backAndSettle = async (): Promise<void> => {
-    await systemBack();
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 50);
-      });
     });
   };
   const closed = (): number[] =>
@@ -1090,11 +1088,7 @@ describe('usePhoneBackEntry — a page reloaded with a sheet and its confirmatio
     await drawPage(true, false);
 
     await afterPopstate(() => closeSheet(), 'the sheet’s own close');
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 50);
-      });
-    });
+    await landed();
     expect(closed()).toEqual([0, 1, 0]);
     await drawPage(false, false);
 
@@ -1148,18 +1142,6 @@ describe('usePhoneBackEntry — a page reloaded with a window open that does not
       root.render(<Screen list={list} kept={kept} />);
     });
   };
-  const settle = (): Promise<void> =>
-    act(async () => {
-      for (let turn = 0; turn < 20; turn++) {
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 0);
-        });
-      }
-    });
-  const backAndSettle = async (): Promise<void> => {
-    await systemBack();
-    await settle();
-  };
   const closed = (): number[] =>
     [onList, onPage, onOuter].map((spy) => spy.mock.calls.length);
 
@@ -1204,7 +1186,7 @@ describe('usePhoneBackEntry — a page reloaded with a window open that does not
     await drawScreen(true);
 
     await afterPopstate(() => closeList(), 'the list’s own close');
-    await settle();
+    await landed();
     expect(closed()).toEqual([1, 0, 0]);
     await drawScreen(false);
 
@@ -1217,11 +1199,11 @@ describe('usePhoneBackEntry — a page reloaded with a window open that does not
   it('takes one Back to close the outer page once the page over it closed itself after a list', async () => {
     await drawScreen(true);
     await afterPopstate(() => closeList(), 'the list’s own close');
-    await settle();
+    await landed();
     await act(async () => {
       root.render(<Screen list={false} kept={false} page={false} />);
     });
-    await settle();
+    await landed();
 
     await backAndSettle();
 
@@ -1231,7 +1213,7 @@ describe('usePhoneBackEntry — a page reloaded with a window open that does not
   it('closes a list opened again after a pick alone', async () => {
     await drawScreen(true, true);
     await drawScreen(false, true);
-    await settle();
+    await landed();
     await drawScreen(true, true);
 
     await backAndSettle();
@@ -1245,7 +1227,7 @@ describe('usePhoneBackEntry — a page reloaded with a window open that does not
   ])('closes the page on one Back after a pick that %s', async (_, kept) => {
     await drawScreen(true, kept);
     await drawScreen(false, kept);
-    await settle();
+    await landed();
 
     await backAndSettle();
 
@@ -1282,17 +1264,6 @@ describe('usePhoneBackEntry — a page left and Backed into again', () => {
       root.render(<Thread {...props} />);
     });
   };
-  const settle = async (ms = 20): Promise<void> => {
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, ms);
-      });
-    });
-  };
-  const backAndSettle = async (): Promise<void> => {
-    await systemBack();
-    await settle(50);
-  };
   /** A tab press to another view: the shell writes that view's address once the page has closed. */
   const pressTab = async (props: React.ComponentProps<typeof Thread>) => {
     pushViewOverPage();
@@ -1300,7 +1271,7 @@ describe('usePhoneBackEntry — a page left and Backed into again', () => {
       root.render(<Thread {...props} page={false} />);
       history.replaceState(history.state, '', '#/tasks');
     });
-    await settle();
+    await landed();
   };
   const returnTo = async (
     props: React.ComponentProps<typeof Thread>,
@@ -1309,7 +1280,7 @@ describe('usePhoneBackEntry — a page left and Backed into again', () => {
     await systemBack();
     history.replaceState(history.state, '', '#/chats/run-1');
     await drawThread(props);
-    await settle();
+    await landed();
     const pushed = push.mock.calls.length;
     push.mockRestore();
     return pushed;

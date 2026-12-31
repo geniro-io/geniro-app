@@ -20,6 +20,7 @@ import {
 } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
+import type * as environments from '../../../environments';
 import {
   type FakeKeychain,
   fakeKeychain,
@@ -38,6 +39,7 @@ import type { AppSettingsSnapshotService } from '../../app-settings/services/app
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectsService } from '../../projects/services/projects.service';
+import { startFakeOAuthServer } from '../__tests__/fake-oauth-server';
 import { startLoopbackMcpServer } from '../__tests__/loopback-mcp-server';
 import { tempListsStore } from '../__tests__/mcp-registry-fixtures';
 import {
@@ -55,6 +57,23 @@ import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
+
+const stand = vi.hoisted(() => ({ trackers: null as string | null }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof environments>();
+  return {
+    ...actual,
+    environment: {
+      ...actual.environment,
+      get standMode() {
+        return stand.trackers !== null;
+      },
+      get standTrackers() {
+        return stand.trackers;
+      },
+    },
+  };
+});
 
 interface FakeProject {
   id: string;
@@ -76,6 +95,7 @@ interface Harness {
   /** The runtime's checks, answered without a connection unless `reach` is set. */
   checks: MockInstance<McpServerRuntime['check']>;
   runtime: McpServerRuntime;
+  oauth: McpOAuthService;
 }
 
 /**
@@ -129,12 +149,13 @@ function harness(
         unreadable: [],
       }),
   } as unknown as AgentAdapter;
+  const all = new Map<string, AgentAdapter>([
+    ['claude', new ClaudeAdapter({ homeDir: home })],
+    ['cursor-agent', cursor],
+  ]);
   const adapters = {
-    all: () =>
-      new Map<string, AgentAdapter>([
-        ['claude', new ClaudeAdapter({ homeDir: home })],
-        ['cursor-agent', cursor],
-      ]),
+    all: () => all,
+    for: (kind: string) => all.get(kind),
   } as unknown as AgentAdapterRegistry;
   const settings = {
     read: () => null,
@@ -195,6 +216,7 @@ function harness(
     cursorSources,
     checks,
     runtime,
+    oauth,
   };
 }
 
@@ -1543,7 +1565,19 @@ describe('McpRegistryService', () => {
   });
 
   it('switches off two CLI copies asked for at the same moment, and keeps both', async () => {
-    const { service } = harness(home, []);
+    const { service, cursorSources } = harness(home, []);
+    const definition = { url: 'https://mcp.notion.example/mcp' };
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({ mcpServers: { notion: definition } }),
+    );
+    cursorSources.push({
+      scope: 'user',
+      folder: null,
+      name: 'notion',
+      definition,
+      file: null,
+    });
     await service.add(null, 'notion', NOTION);
     const copy = (cli: 'claude' | 'cursor-agent') => ({
       cli,
@@ -1563,6 +1597,31 @@ describe('McpRegistryService', () => {
       'cursor-agent',
     ]);
     expect(stored.approval).toBe('approved');
+  });
+
+  it('ties no server to itself that the CLI’s own settings do not define', async () => {
+    const { service } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+    const tie = (name: string) =>
+      service.setCopy(
+        null,
+        'notion',
+        { cli: 'claude', profile: null, scope: 'user', name },
+        false,
+      );
+
+    await expect(tie('github')).rejects.toMatchObject({
+      errorCode: 'MCP_COPY_NOT_FOUND',
+    });
+    expect((await service.get(null, 'notion')).movedFrom).toEqual([]);
+
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({ mcpServers: { github: { url: 'https://gh.example' } } }),
+    );
+    expect((await tie('github')).movedFrom).toMatchObject([
+      { cli: 'claude', scope: 'user', name: 'github' },
+    ]);
   });
 
   it('refuses an edit or an approval made on a copy that has moved on', async () => {
@@ -1672,5 +1731,117 @@ describe('McpRegistryService — a server switched off under an open task', () =
 
     expect(on).toMatchObject({ status: 'ready', hash: task.added.hash });
     await task.server.close();
+  });
+});
+
+describe('connecting an issue tracker', () => {
+  it('adds the tracker once for every agent, asking for the narrow rights alone', async () => {
+    const h = harness(tempDir('mcp-home-'), []);
+
+    const pressed = await Promise.all([
+      h.service.connectTracker('jira'),
+      h.service.connectTracker('jira'),
+    ]);
+
+    expect(pressed).toEqual([{ name: 'jira' }, { name: 'jira' }]);
+    const stored = await h.store.files(null).list();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      state: 'approved',
+      value: {
+        url: 'https://mcp.atlassian.com/v2/mcp',
+        auth: 'oauth',
+        oauth: {
+          scopes: [
+            'read:me',
+            'read:account',
+            'offline_access',
+            'read:jira:agent-interface',
+            'write:jira:agent-interface',
+            'search:jira:agent-interface',
+          ],
+        },
+      },
+    });
+    const { trackers, servers } = await h.service.overview();
+    expect(trackers).toEqual([
+      { kind: 'linear', title: 'Linear', added: false },
+      { kind: 'jira', title: 'Jira', added: true },
+    ]);
+    expect(servers).toMatchObject([
+      { name: 'jira', status: 'needs_sign_in', tracker: 'jira' },
+    ]);
+  });
+
+  it('sends the tracker’s narrow rights in the sign-in address, whatever the server offers', async () => {
+    const fake = await startFakeOAuthServer({
+      resourceScopes: ['read', 'write', 'admin', 'delete'],
+    });
+    stand.trackers = JSON.stringify({ linear: fake.mcpUrl });
+    try {
+      const h = harness(tempDir('mcp-home-'), []);
+      const { name } = await h.service.connectTracker('linear');
+
+      const { authorizeUrl } = await h.oauth.start(null, name);
+
+      expect(new URL(authorizeUrl ?? '').searchParams.get('scope')).toBe(
+        'read write',
+      );
+    } finally {
+      stand.trackers = null;
+      await fake.close();
+    }
+  });
+
+  it('asks Jira’s sign-in for the narrow rights alone, and a cancelled one leaves the tracker added and not signed in', async () => {
+    const fake = await startFakeOAuthServer({
+      resourceScopes: ['read:jira:agent-interface', 'delete:jira', 'manage'],
+    });
+    stand.trackers = JSON.stringify({ jira: fake.mcpUrl });
+    try {
+      const h = harness(tempDir('mcp-home-'), []);
+      const { name } = await h.service.connectTracker('jira');
+
+      const { authorizeUrl, signInId } = await h.oauth.start(null, name);
+      expect(
+        new URL(authorizeUrl ?? '').searchParams.get('scope')?.split(' '),
+      ).toEqual([
+        'read:me',
+        'read:account',
+        'offline_access',
+        'read:jira:agent-interface',
+        'write:jira:agent-interface',
+        'search:jira:agent-interface',
+      ]);
+
+      h.oauth.cancel(signInId ?? '');
+      expect(h.oauth.status(signInId ?? '').state).toBe('expired');
+      expect((await h.service.overview()).servers).toMatchObject([
+        { name: 'jira', status: 'needs_sign_in' },
+      ]);
+    } finally {
+      stand.trackers = null;
+      await fake.close();
+    }
+  });
+
+  it('keeps another server that holds the tracker’s name, and counts no project’s own copy as connected', async () => {
+    const h = harness(tempDir('mcp-home-'), [
+      { id: 'web', name: 'Web', folder: '/tmp/web' },
+    ]);
+    const remote = (url: string): McpServerInput => ({
+      kind: 'remote',
+      url,
+      auth: 'none',
+    });
+    await h.service.add(null, 'linear', remote('https://mcp.example.com/mcp'));
+    await h.service.add('web', 'own', remote('https://mcp.linear.app/mcp'));
+    expect((await h.service.overview()).trackers[0]).toMatchObject({
+      added: false,
+    });
+
+    expect(await h.service.connectTracker('linear')).toEqual({
+      name: 'linear-2',
+    });
   });
 });

@@ -326,6 +326,38 @@ describe('MachineSync', () => {
       answer = async () => undefined;
     });
 
+    it('counts for a new place only a look that spoke of it, not one asked for before', async () => {
+      connect();
+      await hold();
+      const slow = Promise.withResolvers<void>();
+      let asked = 0;
+      answer = async (id) => {
+        asked += id === 'first' ? 1 : 0;
+        if (id === 'first' && asked === 1) {
+          await slow.promise;
+        }
+        // Two words given between two looks, then the one look that waited.
+        if (id === 'first' && asked > 5) {
+          throw new MachineRefusal(500, 'INTERNAL', 'Internal server error');
+        }
+      };
+      forbid('two');
+      const slowLook = sync.again('dev');
+      await vi.waitFor(() => expect(asked).toBe(1));
+      forbid('three');
+      const waiting = hold();
+      await pass(0);
+      const start = sync.inStep(links.open('dev')!, {
+        projectId: PROJECT,
+        teamSlug: null,
+      });
+      await pass(0);
+      slow.resolve();
+      await Promise.all([slowLook, waiting, start]);
+      expect(first.seen.at(-1)!.projects).toMatchObject([{ id: PROJECT }]);
+      answer = async () => undefined;
+    });
+
     it('lets nothing begin while the machine cannot be told, a new chat neither', async () => {
       connect();
       await hold();

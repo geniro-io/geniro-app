@@ -2,13 +2,21 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, it } from 'vitest';
 
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { AppSettingsValues } from '../../app-settings/app-settings.types';
+import {
+  type MachineClient,
+  MachineRefusal,
+} from '../../machines/services/machine-client.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { ProjectDao } from '../../projects/dao/project.dao';
 import {
   chatThere,
   type Geniro,
   geniro,
   inStep,
 } from '../__tests__/mac-and-server';
+import { MachineSync } from '../services/machine-sync.service';
 
 const HOME = randomUUID();
 
@@ -42,6 +50,36 @@ it('holds the chats of each Mac to the limit of agents set on that Mac, as it is
   limit(mac, null);
   await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
   expect([limits(), told]).toEqual([[null, 7, 7], 2]);
+});
+
+it('lets nothing begin on a server that could not be told which tools are off here', async () => {
+  const mac = await geniro();
+  limit(mac, null);
+  const links = new MachineLinks();
+  const link = {
+    id: 'dev',
+    name: 'Dev server',
+    geniroId: randomUUID(),
+    state: 'ready' as const,
+    silentSince: null,
+    port: 48_200,
+    session: 'a-session-of-its-own',
+  };
+  links.set({ machines: [link] });
+  const sync = new MachineSync(
+    mac.em,
+    links,
+    {
+      json: () => Promise.reject(new MachineRefusal(500, 'INTERNAL', 'broke')),
+    } as unknown as MachineClient,
+    { ownId: async () => HOME } as unknown as ProfileIdentityService,
+    new ProjectDao(mac.em),
+    [mac.appSettingsPart],
+  );
+  await expect(sync.hold(links.open('dev')!)).rejects.toMatchObject({
+    errorCode: 'MACHINE_RULES_NOT_THERE',
+  });
+  sync.onModuleDestroy();
 });
 
 it('keeps the limit of a Mac through a restart of the server', async () => {

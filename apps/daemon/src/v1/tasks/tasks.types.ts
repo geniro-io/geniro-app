@@ -813,10 +813,10 @@ export interface RunTargetLevel {
   agentId?: string | null;
 }
 
-/** A thread started in a project's folder with no board card (`TaskRunsService.startProjectRun`). */
 /** A run made ready for this Mac whose agent works on another machine by now, or the other way round. */
 export const RUN_PLACE_CHANGED = 'RUN_PLACE_CHANGED';
 
+/** A thread started in a project's folder with no board card (`TaskRunsService.startProjectRun`). */
 export interface ProjectRunStart extends Pick<
   StartTaskRun,
   | 'customInstructions'

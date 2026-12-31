@@ -68,7 +68,11 @@ export class HomeDoor {
     return reply.ok && (ask as { name?: unknown }).name === GET_TASK
       ? {
           ok: true,
-          value: await this.withFiles(link, reply.value as HomeAnswers['tool']),
+          value: await this.withFiles(
+            link,
+            runId,
+            reply.value as HomeAnswers['tool'],
+          ),
         }
       : reply;
   }
@@ -132,6 +136,7 @@ export class HomeDoor {
   /** The agent opens a card's files by their paths, so they go to where it works. */
   private async withFiles(
     link: OpenLink,
+    runId: string,
     answer: HomeAnswers['tool'],
   ): Promise<HomeAnswers['tool']> {
     return {
@@ -140,7 +145,12 @@ export class HomeDoor {
         answer.content.map(async (part) => ({
           ...part,
           text: await this.files
-            .textFor(link, part.text, CARD_ID.exec(part.text)?.[1] ?? null)
+            .textFor(
+              link,
+              runId,
+              part.text,
+              CARD_ID.exec(part.text)?.[1] ?? null,
+            )
             .catch(() => part.text),
         })),
       ),

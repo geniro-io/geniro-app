@@ -319,6 +319,7 @@ export class MachineForwardService implements OnModuleInit {
         const [wire] = await this.chats.runWiresOf([runId]);
         sent[field] = await this.files.textFor(
           link,
+          runId,
           text,
           wire?.taskId ?? null,
         );

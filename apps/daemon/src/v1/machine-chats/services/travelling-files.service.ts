@@ -13,6 +13,7 @@ import { taskAttachmentsRoot } from '../../tasks/utils/task-attachments';
 import { parseTaskFiles } from '../../tasks/utils/task-files';
 
 const FOLDER_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/;
+const SENT_KEPT = 200;
 
 /**
  * Sends along the files a text for an agent of another machine names: what was
@@ -21,6 +22,9 @@ const FOLDER_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/;
  */
 @Injectable()
 export class TravellingFiles {
+  /** Where the machine holds each file a chat was given: a text sent again reads the same. */
+  private readonly held = new Map<string, Promise<string>>();
+
   constructor(
     private readonly client: MachineClient,
     private readonly tasks: TaskDao,
@@ -29,6 +33,7 @@ export class TravellingFiles {
   /** `text` with every file it was given standing where the machine holds it. */
   async textFor(
     link: OpenLink,
+    runId: string,
     text: string,
     taskId: string | null,
   ): Promise<string> {
@@ -38,7 +43,11 @@ export class TravellingFiles {
       taskAttachmentsRoot(),
     ]) {
       for (const path of await namedUnder(root, text)) {
-        travelled = replaced(travelled, path, await this.sent(link, path));
+        travelled = replaced(
+          travelled,
+          path,
+          await this.sent(link, runId, path),
+        );
       }
     }
     for (const path of await this.filesOfCard(taskId, travelled)) {
@@ -47,7 +56,7 @@ export class TravellingFiles {
         travelled,
         path,
         stays === null
-          ? await this.sent(link, path)
+          ? await this.sent(link, runId, path)
           : `${basename(path)} (on the user’s Mac, not here: ${stays})`,
       );
     }
@@ -69,7 +78,29 @@ export class TravellingFiles {
       .toSorted((a, b) => b.length - a.length);
   }
 
-  private async sent(link: OpenLink, path: string): Promise<string> {
+  /** One upload for one file of a chat: an upload there goes with the chat that names it. */
+  private async sent(
+    link: OpenLink,
+    runId: string,
+    path: string,
+  ): Promise<string> {
+    const { size, mtimeMs } = await stat(path);
+    const key = JSON.stringify([link.id, runId, path, size, mtimeMs]);
+    const known = this.held.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const sending = this.upload(link, path);
+    this.held.set(key, sending);
+    sending.catch(() => this.held.delete(key));
+    const [oldest] = this.held.keys();
+    if (this.held.size > SENT_KEPT && oldest !== undefined) {
+      this.held.delete(oldest);
+    }
+    return sending;
+  }
+
+  private async upload(link: OpenLink, path: string): Promise<string> {
     const { path: there } = (await this.client.json(link, {
       method: 'POST',
       path: '/v1/chats/uploads',

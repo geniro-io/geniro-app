@@ -448,6 +448,7 @@ export class MachineStartsService implements OnModuleInit {
             ...asked.team,
             prompt: await this.files.textFor(
               link,
+              runId,
               asked.team.prompt,
               mac.task_id ?? null,
             ),

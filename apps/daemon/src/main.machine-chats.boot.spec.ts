@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -1177,6 +1178,42 @@ describe('a chat of this Mac on the user’s server', () => {
     );
     expect(heard).not.toContain(kept);
     expect(heard).not.toContain(upload.body.path);
+  });
+
+  it('takes a message with a file sent again for the same message, and sends the file once', async () => {
+    const runId = await start('Hello');
+    await settled(runId);
+    const upload = await ask(mac, 'POST', '/v1/chats/uploads', {
+      name: 'again.txt',
+      data: Buffer.from('said once').toString('base64'),
+    });
+    const clientMessageId = randomUUID();
+    const send = (text: string) =>
+      ask(mac, 'POST', `/v1/chats/${runId}/messages`, {
+        text,
+        clientMessageId,
+      });
+    const text = `Read ${upload.body.path}`;
+    gateway.failing = '/v1/chats/uploads';
+    try {
+      expect((await send(text)).status).toBe(500);
+    } finally {
+      gateway.failing = null;
+    }
+
+    const atOnce = await Promise.all([send(text), send(text)]);
+    const later = await send(text);
+
+    expect([...atOnce, later].map(({ status }) => status)).toEqual([
+      201, 201, 201,
+    ]);
+    const there = join(root, 'server', 'chat-uploads');
+    expect(
+      readdirSync(there, { recursive: true }).filter((path) =>
+        String(path).endsWith('again.txt'),
+      ),
+    ).toHaveLength(1);
+    expect((await send(`${text} now`)).status).toBe(409);
   });
 
   it('sends a team as it stands, with the instructions of this Mac’s project', async () => {

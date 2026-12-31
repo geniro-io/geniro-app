@@ -241,7 +241,7 @@ export function SlackConnection({
           error={heldBack ? undefined : (problem ?? undefined)}
           description={
             heldBack
-              ? `Geniro connects ${botOf(status)} once your company’s app lets go of it.`
+              ? 'Connects once your company’s app lets go of the bot.'
               : status.state === SlackState.Offline
                 ? `${sentence(status.problem ?? 'Slack cannot be reached')} Geniro keeps trying.`
                 : status.state === SlackState.Connected

@@ -69,26 +69,17 @@ function personOf({ assignee }: TrackerIssueRow): string | null {
   return assignee === undefined ? null : (assignee ?? 'Unassigned');
 }
 
-function EndName({
-  children,
-  className,
-}: {
-  children: string;
-  className?: string;
-}): React.JSX.Element {
+function EndName({ children }: { children: string }): React.JSX.Element {
   return (
     <span
       title={children}
-      className={cn(
-        'max-w-[110px] min-w-0 truncate text-[12.5px] text-hint max-sm:text-[13px]',
-        className,
-      )}>
+      className="max-w-[110px] min-w-0 truncate text-[12.5px] text-hint max-sm:text-[13px]">
       {children}
     </span>
   );
 }
 
-/** What stands at a row's end: its card here, else its site, who holds it or when it is due. The names give way to the title; a due date is never cut. */
+/** What stands at a row's end: its card here, else its site, or who holds it, or when it is due. A name gives way to the title; a due date is never cut. */
 function RowEnd({ row, standing, columns }: RowProps): React.ReactNode {
   if (standing.card !== null) {
     return standing.card.words === null ? null : (
@@ -97,18 +88,11 @@ function RowEnd({ row, standing, columns }: RowProps): React.ReactNode {
       </span>
     );
   }
-  const person = columns.person ? personOf(row) : null;
+  const person = columns.person && row.site === null ? personOf(row) : null;
   return (
     <>
       {row.site === null ? null : <EndName>{row.site}</EndName>}
-      {person === null ? null : (
-        <EndName
-          className={cn(
-            row.site !== null && 'shrink-[2] @max-[440px]/issues:hidden',
-          )}>
-          {person}
-        </EndName>
-      )}
+      {person === null ? null : <EndName>{person}</EndName>}
       {columns.person || !row.dueDate ? null : (
         <DueMark
           task={{ dueDate: row.dueDate, status: TaskStatus.Todo }}
@@ -378,7 +362,7 @@ export function IssueList({
   const Line = phone ? PhoneRow : WideRow;
   return (
     <div
-      className="@container/issues pt-[8px] max-sm:pt-0"
+      className="pt-[8px] max-sm:pt-0"
       style={{ '--issue-key-width': `${keyWidth}px` } as React.CSSProperties}
       onKeyDown={(event) =>
         walk(event, {

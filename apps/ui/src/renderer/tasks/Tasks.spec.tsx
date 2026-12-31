@@ -43,6 +43,7 @@ import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { type CameFrom, CameFromContext } from '../components/came-from';
 import { NavMenu } from '../components/nav-menu';
 import { SectionNavContext } from '../components/section-nav';
+import { HOLD_MS } from '../components/use-long-press';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type * as daemonApiModule from '../daemon-api';
 import { DaemonClient } from '../daemon-client';
@@ -2945,6 +2946,64 @@ describe('on a phone', () => {
     expect(mocks.reorderTasks.mock.calls).toEqual([
       [{ reorderTasksDto: { status: 'todo', ids: ['t1', 't3'] } }],
     ]);
+  });
+
+  it('says that a finger changed the order of a column, and Undo gives the old order back', async () => {
+    mocks.reconcileTasks.mockResolvedValue(
+      ['t1', 't2', 't3'].map((id) => card({ id })),
+    );
+    const el = await board();
+    await openBoard(el);
+    const column = groupNamed(el, 'To do');
+    const order = (): (string | undefined)[] =>
+      [...column.querySelectorAll<HTMLElement>('[data-task-id]')].map(
+        (node) => node.dataset.taskId,
+      );
+    const rects = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const at = order().indexOf(this.dataset.taskId);
+        return at === -1
+          ? new DOMRect(
+              this.dataset.column === undefined || this === column ? 0 : 400,
+              0,
+              390,
+              600,
+            )
+          : new DOMRect(0, at * 100, 390, 100);
+      });
+    const touch = (type: string, ...at: (readonly [number, number])[]): void =>
+      act(() => {
+        cardNode(el).dispatchEvent(
+          Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+            touches: at.map(([clientX, clientY]) => ({ clientX, clientY })),
+          }),
+        );
+      });
+    vi.useFakeTimers();
+    try {
+      touch('touchstart', [150, 50]);
+      act(() => {
+        vi.advanceTimersByTime(HOLD_MS);
+      });
+      touch('touchmove', [150, 220]);
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(async () => {
+      touch('touchend');
+    });
+    rects.mockRestore();
+    expect(order()).toEqual(['t2', 't1', 't3']);
+    expect(el.textContent).toContain('has a new place');
+
+    await pressButton('Undo');
+    expect(order()).toEqual(['t1', 't2', 't3']);
+    expect(mocks.reorderTasks.mock.calls).toEqual([
+      [{ reorderTasksDto: { status: 'todo', ids: ['t2', 't1', 't3'] } }],
+      [{ reorderTasksDto: { status: 'todo', ids: ['t1', 't2', 't3'] } }],
+    ]);
+    expect(mocks.moveTaskStatus).not.toHaveBeenCalled();
   });
 
   it('says why a refused change of status did not happen, and never that it did', async () => {

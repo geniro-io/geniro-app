@@ -716,7 +716,7 @@ export function Tasks({
         .map((row) => row.id);
       const after = column.slice(column.indexOf(taskId) + 1);
       void placeTask(taskId, status, before).then((moved) => {
-        if (!moved || status === from) {
+        if (!moved) {
           return;
         }
         const meta = taskStatusMeta(status);
@@ -724,7 +724,7 @@ export function Tasks({
         notice.show({
           id: `task-moved:${taskId}`,
           icon: <meta.icon className={meta.className} />,
-          title: `${name ?? 'The task'} moved to ${meta.label}`,
+          title: `${name ?? 'The task'} ${status === from ? 'has a new place' : `moved to ${meta.label}`}`,
           action: {
             label: 'Undo',
             onAction: () => {

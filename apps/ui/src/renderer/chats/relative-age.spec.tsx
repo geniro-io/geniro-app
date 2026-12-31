@@ -192,8 +192,7 @@ const PARTS: [
       revision={aKnowledgeRevision({ createdAt: AT })}
       nameOf={() => 'Global'}
       threadTitle={null}
-      onApprove={done}
-      onReject={done}
+      answers={{ onApprove: done, onReject: done }}
     />,
   ],
   [

@@ -262,6 +262,7 @@ export function AvatarStack({
   max = 5,
   size = 24,
   ringClassName = 'ring-background',
+  restClassName,
   className,
   title,
 }: {
@@ -272,6 +273,8 @@ export function AvatarStack({
   size?: AvatarSize;
   /** The ring colour — the surface the stack sits on. */
   ringClassName?: string;
+  /** The `+N`'s own ground, where the stack sits on the muted one it has. */
+  restClassName?: string;
   className?: string;
   /** One hover text for the whole stack, in place of each face's own name. */
   title?: string;
@@ -303,7 +306,11 @@ export function AvatarStack({
       {rest > 0 ? (
         <span
           data-slot="avatar-stack-rest"
-          className={cn(overflowVariants({ size }), ringClassName)}>
+          className={cn(
+            overflowVariants({ size }),
+            ringClassName,
+            restClassName,
+          )}>
           +{rest}
         </span>
       ) : null}

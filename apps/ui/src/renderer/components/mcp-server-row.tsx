@@ -47,6 +47,9 @@ export interface McpServerRowProps {
   children?: React.ReactNode;
 }
 
+/** On one line the fix keeps its room on every row, so the columns before it line up. */
+const INLINE_FIX_CLASS = 'shrink-0 @[760px]/connections:min-w-[116px]';
+
 /**
  * One connection, the same on every surface that lists them: its mark and
  * name, its one state in words under it, the one button that fixes it, and its
@@ -97,7 +100,8 @@ export function McpServerRow({
           data-slot="mcp-server-name"
           className={cn(
             'truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px] max-sm:leading-[20px] max-sm:whitespace-normal max-sm:wrap-anywhere',
-            inline && 'whitespace-normal wrap-anywhere',
+            inline &&
+              'whitespace-normal wrap-anywhere @[760px]/connections:whitespace-nowrap',
             (dim || struck) && 'text-muted-foreground',
             struck && 'line-through',
           )}>
@@ -147,7 +151,7 @@ export function McpServerRow({
           'flex min-h-[54px] min-w-0 items-center gap-[12px] px-[14px] py-[8px] max-sm:min-h-[60px] max-sm:gap-[8px]',
           wideFix && 'max-sm:flex-wrap',
           inline &&
-            'max-sm:px-[16px] @[760px]/connections:min-h-[40px] @[760px]/connections:py-[4px] @[760px]/connections:pr-[10px] @[760px]/connections:pl-[34px]',
+            'rounded-control transition-colors duration-fast ease-standard is-hover:bg-accent/55 max-sm:rounded-none max-sm:px-[16px] @[760px]/connections:min-h-[40px] @[760px]/connections:py-[4px] @[760px]/connections:pr-[10px] @[760px]/connections:pl-[34px]',
         )}>
         {open === undefined ? (
           <span className={leadClass}>{lead}</span>
@@ -161,11 +165,22 @@ export function McpServerRow({
             {lead}
           </button>
         )}
-        {fix === undefined || fix === null ? null : (
+        {fix === undefined || fix === null ? (
+          inline ? (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'hidden @[760px]/connections:block',
+                INLINE_FIX_CLASS,
+              )}
+            />
+          ) : null
+        ) : (
           <span
             data-slot="mcp-row-fix"
             className={cn(
               'flex shrink-0 items-center gap-[6px]',
+              inline && ['@[760px]/connections:justify-end', INLINE_FIX_CLASS],
               wideFix &&
                 'max-sm:order-last max-sm:w-full max-sm:flex-wrap max-sm:pl-[40px]',
             )}>

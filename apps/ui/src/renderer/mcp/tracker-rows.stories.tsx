@@ -14,15 +14,18 @@ export const States: StoryObj<typeof TrackerRows> = {
     <ThemePair>
       <div className="flex flex-col gap-[24px] p-[16px]">
         {([null, 'linear'] as const).map((connecting) => (
-          <TrackerRows
+          <ul
             key={connecting}
-            trackers={[
-              { kind: 'linear', title: 'Linear', added: false },
-              { kind: 'jira', title: 'Jira', added: false },
-            ]}
-            connecting={connecting}
-            onConnect={() => undefined}
-          />
+            className="@container/connections m-0 list-none p-0">
+            <TrackerRows
+              trackers={[
+                { kind: 'linear', title: 'Linear', added: false },
+                { kind: 'jira', title: 'Jira', added: false },
+              ]}
+              connecting={connecting}
+              onConnect={() => undefined}
+            />
+          </ul>
         ))}
       </div>
     </ThemePair>

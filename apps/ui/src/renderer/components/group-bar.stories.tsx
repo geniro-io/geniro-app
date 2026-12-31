@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Bot, Globe } from 'lucide-react';
+import { Bot, Globe, MessageCircleQuestion } from 'lucide-react';
 import { useState } from 'react';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
@@ -17,6 +17,19 @@ function Bars(): React.JSX.Element {
         label="Every project"
         icon={<Globe aria-hidden className={icon} />}
         count={6}
+        folded={folded}
+        onFold={setFolded}
+      />
+      <GroupBar
+        label="Needs you"
+        attention
+        icon={
+          <MessageCircleQuestion
+            aria-hidden
+            className="size-[15px] shrink-0 text-attention"
+          />
+        }
+        count={1}
         folded={folded}
         onFold={setFolded}
       />

@@ -20,6 +20,7 @@ import {
 } from '../components/mcp-sign-in-panel';
 import { Button } from '../components/ui/button';
 import { Switch } from '../components/ui/switch';
+import { cn } from '../components/ui/utils';
 import {
   isRunningPhase,
   signInEndedLine,
@@ -82,6 +83,8 @@ export interface McpRegistryRowProps {
   startsSignIn?: boolean;
   /** The switch; the one that turns the server on or off everywhere by default. */
   control?: React.ReactNode;
+  /** Stands under a `GroupBar` (`McpServerRow`). */
+  inline?: boolean;
 }
 
 /**
@@ -154,6 +157,7 @@ function RegistryRow({
   dim = false,
   struck = false,
   control,
+  inline,
   tone,
   word,
   stateTitle,
@@ -191,6 +195,7 @@ function RegistryRow({
       }}
       fix={fix}
       wideFix={wideFix}
+      inline={inline}
       control={control ?? <GeniroSwitch server={server} actions={actions} />}>
       {children}
     </McpServerRow>
@@ -378,7 +383,10 @@ function SigningRow({
       {ended === null ? null : (
         <p
           data-slot="mcp-sign-in-ended"
-          className="m-0 px-[14px] pb-[8px] pl-[54px] text-[12.5px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[13.5px]">
+          className={cn(
+            'm-0 px-[14px] pb-[8px] pl-[54px] text-[12.5px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[13.5px]',
+            props.inline === true && '@[760px]/connections:pl-[62px]',
+          )}>
           {ended.text}
         </p>
       )}

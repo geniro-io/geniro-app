@@ -1155,7 +1155,7 @@ describe('LessonProposalService.save into knowledge', () => {
     const wire = await service.save('lp-1', {});
 
     expect(knowledge.list).toHaveBeenCalledWith({
-      place: 'project:p1',
+      place: ['project:p1'],
       handle: 'k-1',
       status: 'active',
       limit: 1,

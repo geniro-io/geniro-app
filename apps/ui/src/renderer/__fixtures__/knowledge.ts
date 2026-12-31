@@ -21,6 +21,7 @@ export function aKnowledgeHead(
     rev: 7,
     pending: 0,
     source: { actor: 'user', runId: null, agentKind: null, model: null },
+    proposal: null,
     createdAt: '2026-10-01T10:00:00.000Z',
     updatedAt: '2026-11-02T10:00:00.000Z',
     lastReadAt: null,

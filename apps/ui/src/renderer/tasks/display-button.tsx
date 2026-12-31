@@ -11,12 +11,12 @@ import { useId } from 'react';
 import {
   DisplayPanelButton,
   PanelChoices,
+  PanelProperties,
   usePanelPages,
 } from '../components/display-panel';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Switch } from '../components/ui/switch';
-import { cn } from '../components/ui/utils';
 import {
   type BoardDisplay,
   type BoardLayout,
@@ -147,36 +147,11 @@ function DisplayPanel({
             </p>
           )}
         </PanelGroup>
-        <PanelGroup label="Display properties">
-          <div className="flex flex-wrap gap-[6px] px-[9px] pb-[8px] max-sm:px-[12px]">
-            {(Object.keys(PROPERTIES) as CardProperty[])
-              .filter((property) => !(listOnly && property === 'epic'))
-              .map((property) => {
-                const on = !display.hidden.includes(property);
-                return (
-                  <button
-                    key={property}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() =>
-                      onDisplay({
-                        hidden: on
-                          ? [...display.hidden, property]
-                          : display.hidden.filter((name) => name !== property),
-                      })
-                    }
-                    className={cn(
-                      'h-[26px] cursor-pointer rounded-full px-[10px] text-[12.5px] ring-1 transition-colors duration-fast ring-inset focus-outline max-sm:h-touch max-sm:min-w-touch max-sm:px-[13px] max-sm:text-[15px]',
-                      on
-                        ? 'bg-secondary text-foreground ring-transparent'
-                        : 'text-hint ring-border is-hover:text-foreground',
-                    )}>
-                    {PROPERTIES[property]}
-                  </button>
-                );
-              })}
-          </div>
-        </PanelGroup>
+        <PanelProperties
+          names={propertiesOf(listOnly)}
+          hidden={display.hidden}
+          onHidden={(hidden) => onDisplay({ hidden })}
+        />
         <PanelGroup>
           {listOnly ? null : (
             <PanelControlRow
@@ -214,6 +189,17 @@ function DisplayPanel({
       </PanelRows>
     </div>
   );
+}
+
+/** A phone's row has no room for the initiative. */
+function propertiesOf(
+  listOnly: boolean,
+): Readonly<Partial<Record<CardProperty, string>>> {
+  if (!listOnly) {
+    return PROPERTIES;
+  }
+  const { epic: _, ...rest } = PROPERTIES;
+  return rest;
 }
 
 /** Why a task does not stay where it is dropped, while it does not. */

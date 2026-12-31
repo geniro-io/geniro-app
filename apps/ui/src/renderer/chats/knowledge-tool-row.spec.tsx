@@ -1121,9 +1121,11 @@ describe('a knowledge_read sent under another name for the handle', () => {
 
 describe('searchNamedPlace', () => {
   it('asks each place the call named on its own, so other places’ documents never crowd its matches out', async () => {
-    const listKnowledge = vi.fn((request: { place?: string } = {}) =>
+    const listKnowledge = vi.fn((request: { place?: string[] } = {}) =>
       Promise.resolve({
-        documents: [aKnowledgeHead({ id: `in ${request.place ?? 'any'}` })],
+        documents: [
+          aKnowledgeHead({ id: `in ${request.place?.join() ?? 'any'}` }),
+        ],
         next: null,
       }),
     );
@@ -1139,7 +1141,7 @@ describe('searchNamedPlace', () => {
       'in global',
     ]);
     expect(listKnowledge).toHaveBeenCalledWith({
-      place: 'team:dev-team',
+      place: ['team:dev-team'],
       q: 'release',
       status: 'archived',
     });

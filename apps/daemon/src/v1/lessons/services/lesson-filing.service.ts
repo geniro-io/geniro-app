@@ -840,7 +840,7 @@ export class LessonFilingService {
     }
     if (target.kind === 'knowledge' && target.handle !== null) {
       const { documents } = await this.knowledge.list({
-        place: placeKeyOf(place),
+        place: [placeKeyOf(place)],
         handle: target.handle,
         status: 'active',
         limit: 1,

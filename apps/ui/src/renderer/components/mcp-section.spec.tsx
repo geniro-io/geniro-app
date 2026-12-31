@@ -156,7 +156,7 @@ describe('McpSection — off for every agent', () => {
       onOpenConnections,
       registry: registryWith(copies, {
         accountConnections: { agent: 'claude', ...accountConnections },
-        onSetCopy: vi.fn(),
+        agentSwitches: true,
       }),
     });
     return { el, onSetEnabled, onOpenConnections };
@@ -541,22 +541,45 @@ describe('McpSection — a Geniro server’s sign-in', () => {
 });
 
 describe('McpSection — a CLI copy of a Geniro server', () => {
-  it('switching a copy writes the copy, not the CLI server', () => {
-    const onSetCopy = vi.fn();
+  it('is switched for the agent alone while it runs, and leads to Connections once Geniro’s runs instead', () => {
     const onSetEnabled = vi.fn();
-    const copy = copyOf('wispr', false);
+    const onOpenServer = vi.fn();
+    const twice = copyOf('figma', true);
+    const replaced = copyOf('wispr', false);
     const el = render({
-      listing: listing({ name: 'wispr' }),
+      listing: listing({ name: 'figma' }, { name: 'wispr' }),
       loading: false,
       onSetEnabled,
-      registry: registryWith(new Map([['wispr', copy]]), { onSetCopy }),
+      onOpenServer,
+      registry: registryWith(
+        new Map([
+          ['figma', twice],
+          ['wispr', replaced],
+        ]),
+        { agentSwitches: true },
+      ),
     });
-    press(rowOf(el, 'wispr').querySelector('[role="switch"]'));
-    expect(onSetCopy).toHaveBeenCalledWith(copy, true);
-    expect(onSetEnabled).not.toHaveBeenCalled();
+    expect(rowOf(el, 'figma').textContent).toContain('Loaded twice');
+    press(rowOf(el, 'figma').querySelector('[role="switch"]'));
+    expect(onSetEnabled).toHaveBeenCalledExactlyOnceWith('figma', false);
+
+    expect(rowOf(el, 'wispr').querySelector('[role="switch"]')).toBeNull();
+    press(buttonNamed(rowOf(el, 'wispr'), 'Change'));
+    expect(onOpenServer).toHaveBeenCalledExactlyOnceWith(replaced.server);
+    expect(onSetEnabled).toHaveBeenCalledOnce();
   });
 
-  it('stays locked where the surface cannot write the copy', () => {
+  it('is off, not loaded twice, once the agent has it off', () => {
+    const el = render({
+      listing: listing({ name: 'figma', disabled: true }),
+      loading: false,
+      registry: registryWith(new Map([['figma', copyOf('figma', true)]])),
+    });
+    expect(rowOf(el, 'figma').dataset.bucket).toBe('off');
+    expect(rowOf(el, 'figma').textContent).not.toContain('twice');
+  });
+
+  it('stays locked where the switches are not the agent’s own', () => {
     const el = render({
       listing: listing({ name: 'wispr' }),
       loading: false,

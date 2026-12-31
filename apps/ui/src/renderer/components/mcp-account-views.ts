@@ -42,7 +42,14 @@ export interface McpAccount {
   accountConnections?: AccountConnectionsOff;
   /** Geniro servers off on this account alone, by id. */
   registryOff?: readonly string[];
+  /** Its own servers that are off though the agent does not have them off, by name. */
+  offHere?: ReadonlyMap<string, OffHere>;
 }
+
+/** Why a server is off on one account alone: what Geniro keeps for that account, or the agent app's own settings. */
+export type OffHere = 'account' | 'app';
+
+const OFF_IN_APP = 'Off in the app’s own settings';
 
 export type Bucket = 'needs' | 'working' | 'off';
 
@@ -117,6 +124,8 @@ export interface ServerPart {
   copyState: CopyState | null;
   /** Off for every agent, which only the Connections page changes. */
   offForAll: boolean;
+  /** Why it is off on this account alone; undefined where it is not, or the agent has it off. */
+  offHere: OffHere | undefined;
   state: RowState;
 }
 
@@ -134,6 +143,8 @@ export interface ServerView {
   note: string | null;
   /** The accounts that each need a line of their own. */
   lines: readonly ServerPart[];
+  /** {@link note} says which account of several it is about, which a phone puts on a line of its own. */
+  ofOne?: true;
 }
 
 export function partWord({ state, server }: ServerPart): string {
@@ -167,6 +178,35 @@ function whereItIs(
     : `only on ${accountNames(parts)}`;
 }
 
+/** What the row says of a connection that is off on every account: only where no switch of the agent's own did it are the accounts named. */
+function offView(
+  said: ServerView,
+  parts: readonly ServerPart[],
+  accounts: readonly McpAccount[],
+  onlyThere: boolean,
+): ServerView {
+  const [first] = parts;
+  const someLackIt = parts.length < accounts.length;
+  if (parts.some(({ offHere }) => offHere === undefined)) {
+    return said;
+  }
+  if (parts.some(({ offHere }) => offHere !== first!.offHere)) {
+    return { ...said, word: null, note: null, lines: parts };
+  }
+  if (first!.offHere === 'account' && !someLackIt) {
+    return said;
+  }
+  const names = accountNames(parts);
+  return first!.offHere === 'app'
+    ? { ...said, word: OFF_IN_APP, note: names }
+    : {
+        ...said,
+        word: `Off on ${names}`,
+        note:
+          onlyThere && sourceOf(first!.server) !== null ? 'only there' : null,
+      };
+}
+
 /** A state of one connection's parts, said once: an account is named only where the accounts differ. */
 function viewOf(
   name: string,
@@ -187,22 +227,26 @@ function viewOf(
     note: sourceOf(main.server),
     lines: [],
   };
-  if (accounts.length === 1 || on.length === 0) {
+  if (accounts.length === 1) {
     return said;
   }
-  const needing = on.filter(({ state }) => state.bucket === 'needs');
   const only =
     parts.length < accounts.length &&
     accounts.every(
       (account) =>
         answered(account) && account.listing?.unavailableReason === null,
     );
+  if (on.length === 0) {
+    return offView(said, parts, accounts, only);
+  }
+  const needing = on.filter(({ state }) => state.bucket === 'needs');
   if (needing.length > 0) {
     return needing.length + off.length > 1
       ? { ...said, word: null, note: null, lines: [...needing, ...off] }
       : {
           ...said,
           note: `${main.account.name}${only && parts.length === 1 ? ' · only there' : ''}`,
+          ofOne: true,
         };
   }
   const busy = on.filter(({ state }) => state.tone === 'busy');
@@ -238,12 +282,26 @@ export function serverViewsOf(
         continue;
       }
       const copy = account.copies?.get(server.name);
-      const copyState = copyStateOf(
+      const besideGeniros = copyStateOf(
         copy,
         copy !== undefined && registryDisabled.includes(copy.server.id),
       );
+      // One the agent has off runs nowhere, so it is no longer beside Geniro's.
+      const copyState =
+        server.disabled &&
+        (besideGeniros === 'twice' || besideGeniros === 'until')
+          ? null
+          : besideGeniros;
       const offForAll =
         offForEveryAgent(account.accountConnections, server.name) !== null;
+      const state = rowStateOf(
+        server,
+        copyState,
+        isSlow(account, server),
+        offForAll,
+      );
+      const offHere =
+        accounts.length === 1 ? undefined : account.offHere?.get(server.name);
       byName.set(server.name, [
         ...(byName.get(server.name) ?? []),
         {
@@ -252,12 +310,14 @@ export function serverViewsOf(
           copy,
           copyState,
           offForAll,
-          state: rowStateOf(
-            server,
-            copyState,
-            isSlow(account, server),
-            offForAll,
-          ),
+          offHere:
+            state.bucket === 'off' && !offForAll && copyState === null
+              ? offHere
+              : undefined,
+          state:
+            state.word === 'Off' && offHere === 'app' && copyState === null
+              ? { ...state, word: OFF_IN_APP }
+              : state,
         },
       ]);
     }

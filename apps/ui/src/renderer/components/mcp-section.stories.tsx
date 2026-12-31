@@ -189,7 +189,7 @@ export const WithGeniroServers: Story = {
           },
         ],
       ]),
-      onSetCopy: () => undefined,
+      agentSwitches: true,
     },
   },
 };

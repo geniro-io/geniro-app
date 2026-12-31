@@ -116,6 +116,16 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'mcp', projectId: 'p-1' },
   },
   {
+    label: 'one MCP server of a project',
+    hash: '#/mcp/p-1/my%20server',
+    route: { view: 'mcp', projectId: 'p-1', server: 'my server' },
+  },
+  {
+    label: 'one MCP server of every project',
+    hash: '#/mcp/global/linear',
+    route: { view: 'mcp', projectId: null, server: 'linear' },
+  },
+  {
     label: 'the command center',
     hash: '#/command-center',
     route: { view: 'command-center' },

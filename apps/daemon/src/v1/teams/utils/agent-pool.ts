@@ -38,7 +38,8 @@ export function poolMembersOf(node: TeamMember): TeamAgentPoolMember[] {
 /**
  * The connection switches are the team member's, one set for every account it
  * runs on: what is off for it is off for each pool member. What only a pool
- * member has off, from before the switches were shared, stays off there.
+ * member has off, from before the switches were shared, stays off there, and
+ * so does the list of picked ones each of them may still hold: its own alone.
  *
  * TWIN: `switchesOn` in `apps/ui/src/renderer/teams/seat-switches.ts`.
  */
@@ -53,16 +54,10 @@ function withAgentSwitches(
     return names.length === 0 ? {} : { [field]: names };
   };
   const { mcpDisabled: _, mcpRegistryDisabled: _ids, ...rest } = entry;
-  const own = entry.mcpAllowed;
-  const mcpAllowed =
-    own === undefined || node.mcpAllowed === undefined
-      ? (own ?? node.mcpAllowed)
-      : own.filter((name) => node.mcpAllowed!.includes(name));
   return {
     ...rest,
     ...off('mcpDisabled'),
     ...off('mcpRegistryDisabled'),
-    ...(mcpAllowed === undefined ? {} : { mcpAllowed }),
   };
 }
 

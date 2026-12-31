@@ -14,7 +14,7 @@ export interface MemberMcpSignIn {
   account: NodeMcpAccount | null;
   /** The server while its sign-in is asked for or under way. */
   signingIn: string | null;
-  /** The server {@link loginPanel} is about, also once the sign-in ended without success. */
+  /** The server {@link loginPanel} is about, also once the sign-in ended without success or never started. */
   loginServer: string | null;
   loginPanel: React.ReactNode;
   /** Bumped each time a sign-in settles: the window reads that account again. */
@@ -49,11 +49,15 @@ export function useMemberMcpSignIn(
     },
     account,
     signingIn: login.starting?.server ?? underWay,
-    loginServer: login.login?.server ?? null,
+    loginServer: login.login?.server ?? login.errorTarget?.server ?? null,
     loginPanel: <CliServerLoginProgress login={login} />,
     settledToken,
     forgetEnded: () => {
-      if (login.login !== null && isLoginOver(login.login.session)) {
+      if (
+        login.login === null
+          ? login.errorTarget !== null
+          : isLoginOver(login.login.session)
+      ) {
         login.dismiss();
       }
     },

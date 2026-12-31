@@ -168,7 +168,7 @@ export function CliLoginProgress({
         band
           ? '-mx-4 gap-2 border-t border-border bg-muted/40 px-4 py-3'
           : box
-            ? 'mr-[14px] ml-[54px] gap-[8px] rounded-control border border-border bg-card px-[12px] py-[10px] max-sm:ml-[14px]'
+            ? BOX_CLASS
             : 'gap-1 px-1.5 py-1',
       )}>
       <div
@@ -334,6 +334,9 @@ export function CliLoginProgress({
   );
 }
 
+const BOX_CLASS =
+  'mr-[14px] ml-[54px] gap-[8px] rounded-control border border-border bg-card px-[12px] py-[10px] max-sm:ml-[14px]';
+
 /** The link Open holds is the manual flow; the tab the CLI opened itself shows no code. */
 const CODE_HINT =
   "Nothing happens after the browser says you're done? Press Open — that page shows a code to paste here.";
@@ -396,14 +399,60 @@ function headline(
   }
 }
 
-/** A server's sign-in in flight, drawn under the row that started it; nothing while none is. */
+/** A server's sign-in that never began: why, beside the button that asks again. */
+function SignInRefusal({
+  server,
+  reason,
+  onHide,
+}: {
+  server: string;
+  reason: string;
+  onHide: () => void;
+}): React.JSX.Element {
+  return (
+    <div
+      role="alert"
+      data-slot="cli-login-refused"
+      className={cn('flex flex-col', BOX_CLASS)}>
+      <div className="flex items-center gap-[8px] text-[13px] leading-[18px] max-sm:text-[14px]">
+        <TriangleAlert
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-warning"
+        />
+        <span className="min-w-0 flex-1 wrap-anywhere text-foreground">
+          The sign-in to {server} did not start
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground"
+          onClick={onHide}>
+          Hide
+        </Button>
+      </div>
+      <p className="text-xs break-words text-destructive">
+        {readableDaemonError(reason)}
+      </p>
+    </div>
+  );
+}
+
+/** A server's sign-in in flight, or why it did not start, drawn under the row that asked for it; nothing while there is neither. */
 export function CliServerLoginProgress({
   login,
 }: {
   login: CliLoginController;
 }): React.JSX.Element | null {
   if (login.login === null || login.login.server === null) {
-    return null;
+    const refused = login.login === null ? login.errorTarget?.server : null;
+    return refused && login.error !== null ? (
+      <SignInRefusal
+        server={refused}
+        reason={login.error}
+        onHide={login.dismiss}
+      />
+    ) : null;
   }
   return (
     <CliLoginProgress

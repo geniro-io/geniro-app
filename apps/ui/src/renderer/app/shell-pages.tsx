@@ -110,6 +110,8 @@ export function ShellPages({
     knowledgeListRef,
     mcpPlace,
     setMcpPlace,
+    mcpServerRequest,
+    setMcpServerRequest,
     mcpListRef,
     settingsSection,
   } = appPages;
@@ -471,6 +473,8 @@ export function ShellPages({
                 store={mcpOverview}
                 place={mcpPlace}
                 onPlaceChange={setMcpPlace}
+                openRequest={mcpServerRequest}
+                onOpenRequestDone={() => setMcpServerRequest(null)}
                 listPlace={mcpListRef}
                 homeSignal={homeSignals.mcp ?? 0}
                 addRequest={mcpAddRequest}

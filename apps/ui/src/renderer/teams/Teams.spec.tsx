@@ -3153,27 +3153,17 @@ describe('Teams — a member’s MCP switches', () => {
         '[data-slot="mcp-row"][data-mcp-server="linear"] [data-slot="mcp-row-state"]',
       )?.title,
     ).toBe('Off in Geniro’s chats: Geniro’s linear runs instead');
-    const copySwitch = document.body.querySelector<HTMLElement>(
-      '[aria-label="Load linear"]',
-    );
-    expect(copySwitch?.getAttribute('aria-checked')).toBe('false');
+    // Which of the two runs is so for every agent: this window only leads there.
     act(() => {
-      copySwitch?.click();
+      document.body
+        .querySelector<HTMLElement>(
+          '[aria-label="Change linear in Connections"]',
+        )!
+        .click();
     });
-    expect(setMcpRegistryServerCopy).toHaveBeenCalledWith({
-      scope: 'global',
-      name: 'linear',
-      mcpServerCopyRequestDto: {
-        copy: {
-          cli: 'codex',
-          profile: null,
-          scope: 'user',
-          folder: null,
-          name: 'linear',
-        },
-        on: true,
-      },
-    });
+    expect(window.location.hash).toBe('#/mcp/global/linear');
+    expect(setMcpRegistryServerCopy).not.toHaveBeenCalled();
+    window.location.hash = '';
   });
 });
 

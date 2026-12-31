@@ -222,6 +222,8 @@ interface PageOptions {
   place?: string | null;
   addRequest?: McpAddInitial | null;
   onAddRequestDone?: () => void;
+  openRequest?: string | null;
+  onOpenRequestDone?: () => void;
 }
 
 /** What the shell keeps of the list while another page is on show. */
@@ -236,6 +238,8 @@ function Shell({
   place: start = null,
   addRequest,
   onAddRequestDone,
+  openRequest,
+  onOpenRequestDone,
 }: PageOptions): React.JSX.Element {
   const store = useMcpOverview(api, client, true);
   const [place, setPlace] = useState<string | null>(start);
@@ -251,6 +255,8 @@ function Shell({
       readProfiles={readProfiles}
       addRequest={addRequest}
       onAddRequestDone={onAddRequestDone}
+      openRequest={openRequest}
+      onOpenRequestDone={onOpenRequestDone}
       listPlace={listPlace}
     />
   );
@@ -416,6 +422,31 @@ describe('Connections page', () => {
     expect(document.body.textContent).not.toContain(reported);
     await press(buttonIn(sheet(), 'Copy details'));
     expect(writeClipboard).toHaveBeenCalledExactlyOnceWith(reported);
+  });
+
+  it('opens the server a link names, the project’s own where a global one has its name too', async () => {
+    const onOpenRequestDone = vi.fn();
+    api.getMcpRegistryOverview.mockResolvedValue({
+      servers: [
+        aServer({ ...POSTGRES, target: 'https://every.example' }),
+        aServer({
+          ...POSTGRES,
+          id: 'project/p-web/postgres',
+          scope: 'project',
+          projectId: 'p-web',
+          target: 'https://web.example',
+        }),
+      ],
+      projects: [{ id: 'p-web', name: 'acme-web', disabled: [] }],
+    });
+    await renderPage({
+      place: 'p-web',
+      openRequest: 'postgres',
+      onOpenRequestDone,
+    });
+
+    expect(sheet().textContent).toContain('web.example');
+    expect(onOpenRequestDone).toHaveBeenCalled();
   });
 
   it('stands where it was left once another page of the section was on show', async () => {

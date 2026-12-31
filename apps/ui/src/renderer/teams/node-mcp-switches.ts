@@ -39,7 +39,6 @@ import type { McpSignInClient } from '../components/use-mcp-sign-in';
 export function withNodeSwitches(
   listing: AgentMcpListing | undefined,
   disabled: readonly string[] | undefined,
-  movedNames: ReadonlySet<string> = new Set(),
   /** A list of picked connections still in force: whatever is not on it is off. */
   allowed?: readonly string[],
 ): AgentMcpListing | undefined {
@@ -66,13 +65,6 @@ export function withNodeSwitches(
         toggleUnavailableReason: OFF_IN_PROFILE,
       };
     }
-    if (movedNames.has(row.name)) {
-      return {
-        ...shared,
-        disabled: off.has(row.name),
-        toggleUnavailableReason: COPY_OF_GENIRO,
-      };
-    }
     return {
       ...shared,
       disabled: off.has(row.name),
@@ -90,10 +82,18 @@ export function withNodeSwitches(
   return { ...listing, servers };
 }
 
-/** A member window's Geniro servers, with the CLI copies of them. */
-export interface MemberRegistry extends MemberRegistryGroup {
-  /** The CLI server names that are copies of Geniro servers for this member's CLI and profile, whatever their switch. */
-  movedNames: ReadonlySet<string>;
+/** The servers a member of the asked project gets: a project's own stands in for a global one of its name. */
+function serversHere(
+  servers: readonly McpRegistryServer[],
+): readonly McpRegistryServer[] {
+  const own = new Set(
+    servers
+      .filter(({ projectId }) => projectId !== null)
+      .map(({ name }) => name),
+  );
+  return servers.filter(
+    ({ projectId, name }) => projectId !== null || !own.has(name),
+  );
 }
 
 export function memberRegistryOf({
@@ -119,19 +119,20 @@ export function memberRegistryOf({
   onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
   /** Signs a Geniro server in; absent where the surface has no daemon client. */
   signIn?: McpSignInClient;
-}): MemberRegistry {
+}): MemberRegistryGroup {
   const copies = cliCopiesOf(state.servers, agent, profile);
+  const servers = serversHere(state.servers);
   return {
-    servers: state.servers,
+    servers,
     unavailableReason: state.unavailableReason,
     disabled,
-    warning: registryWarningOf(agent, state.servers, disabled),
-    movedNames: new Set(copies.keys()),
+    projectDisabled: state.projectDisabled,
+    warning: registryWarningOf(agent, servers, disabled),
     copies,
+    agentSwitches: onSetEnabled !== undefined,
     onSetEnabled,
     onTurnOnEverywhere:
       onSetEnabled === undefined ? undefined : state.turnOnEverywhere,
-    onSetCopy,
     signIn,
     accountConnections: state.accountConnections?.find(
       (entry) => entry.agent === agent,
@@ -236,6 +237,16 @@ export function allowListCapabilityOf(
   return lists?.find((entry) => entry.agent === agent);
 }
 
+/** Whether an agent app is held to a list of picked connections; one not known yet is taken to be. */
+export function picksApply(
+  lists: readonly AgentMcpAllowListCapability[] | undefined,
+  agent: string,
+): boolean {
+  return (
+    (allowListCapabilityOf(lists, agent)?.unavailableReason ?? null) === null
+  );
+}
+
 export function isAccountConnector(
   name: string,
   prefix: string | null,
@@ -264,10 +275,6 @@ function whoseServers(hasProfile: boolean): string {
 /** Why a row the profile itself switched off has no switch on a member. */
 export const OFF_IN_PROFILE =
   'Off in this profile’s own config — an agent can only switch servers off, not back on.';
-
-/** Why a CLI server that copies a Geniro server is locked here: its switch is the copy's, in Geniro. */
-export const COPY_OF_GENIRO =
-  "Copy of a Geniro server · switched on Geniro's side";
 
 /** Grok has no per-turn switch and Geniro cannot read its MCP config, so a server it also has runs twice. */
 export const GROK_MOVED_TWICE_WARNING =

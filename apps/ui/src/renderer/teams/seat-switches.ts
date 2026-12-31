@@ -15,7 +15,8 @@ const together = (
 
 /**
  * The connection switches one account of a member runs under: the member's,
- * and what only that account has off from before the switches were shared.
+ * and what only that account has from before the switches were shared: what is
+ * off there, and a list of picked ones.
  *
  * TWIN: `withAgentSwitches` in `apps/daemon/src/v1/teams/utils/agent-pool.ts`.
  */
@@ -34,11 +35,33 @@ export function switchesOn(member: TeamMember, seat: SeatIndex): Switches {
       member.mcpRegistryDisabled,
       own.mcpRegistryDisabled,
     ),
-    mcpAllowed:
-      own.mcpAllowed === undefined || member.mcpAllowed === undefined
-        ? (own.mcpAllowed ?? member.mcpAllowed)
-        : own.mcpAllowed.filter((name) => member.mcpAllowed!.includes(name)),
+    mcpAllowed: own.mcpAllowed,
   };
+}
+
+/** What a backup's connections are, beside its agent's own, while they are not the same yet; null once they are. */
+export function backupDiffers(
+  agent: Switches,
+  backup: Switches,
+): string | null {
+  const sorted = (names: readonly string[] | undefined): string =>
+    JSON.stringify(names === undefined ? null : [...names].sort());
+  if (sorted(agent.mcpAllowed) !== sorted(backup.mcpAllowed)) {
+    return backup.mcpAllowed === undefined ? 'All it has' : 'Its own list';
+  }
+  const offHere = [
+    ...(backup.mcpDisabled ?? []).filter(
+      (name) => agent.mcpDisabled?.includes(name) !== true,
+    ),
+    ...(backup.mcpRegistryDisabled ?? [])
+      .filter((id) => agent.mcpRegistryDisabled?.includes(id) !== true)
+      .map((id) => id.slice(id.lastIndexOf('/') + 1)),
+  ];
+  return offHere.length === 0
+    ? null
+    : offHere.length === 1
+      ? `${offHere[0]} is off here`
+      : `${offHere.length} off here`;
 }
 
 const orNone = (names: readonly string[]): string[] | undefined =>

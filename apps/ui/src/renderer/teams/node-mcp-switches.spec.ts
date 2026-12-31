@@ -11,7 +11,6 @@ import type { CliCopy } from '../components/mcp-account-views';
 import {
   APPROVE_IN_A_CHAT,
   cliCopiesOf,
-  COPY_OF_GENIRO,
   copyRequestOf,
   GROK_MOVED_TWICE_WARNING,
   isAccountConnector,
@@ -117,7 +116,6 @@ it('keeps off what a list of picked connections leaves out, while such a list is
   const out = withNodeSwitches(
     listing([row('codegraph'), row('linear'), row('figma')]),
     ['linear'],
-    new Set(),
     ['codegraph', 'linear'],
   );
   expect(
@@ -146,24 +144,6 @@ function movedFrom(cli: McpMovedFrom['cli'], name: string): McpMovedFrom {
 }
 
 describe('a CLI copy of a Geniro server on a member window', () => {
-  it('is locked with the sentence saying where its switch is, unless its profile has it off already', () => {
-    const out = withNodeSwitches(
-      listing([
-        row('sentry'),
-        row('github'),
-        row('stripe', { disabled: true }),
-      ]),
-      undefined,
-      new Set(['sentry', 'stripe']),
-    );
-    const byName = (name: string) =>
-      out?.servers.find((server) => server.name === name);
-
-    expect(byName('sentry')?.toggleUnavailableReason).toBe(COPY_OF_GENIRO);
-    expect(byName('github')?.toggleUnavailableReason).toBeNull();
-    expect(byName('stripe')?.toggleUnavailableReason).toBe(OFF_IN_PROFILE);
-  });
-
   it('names the CLI copies a Geniro server records for that CLI and profile, each with whether it is on', () => {
     const servers = [
       registryServer({

@@ -5,7 +5,11 @@ import { agentShortName } from '../../agent-identity';
 import type { CliCopy } from '../../components/mcp-account-views';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { describeDaemonError } from '../../daemon-api';
-import { allowListCapabilityOf, copyRequestOf } from '../node-mcp-switches';
+import {
+  allowListCapabilityOf,
+  copyRequestOf,
+  picksApply,
+} from '../node-mcp-switches';
 import { teamSnapshot } from '../team-doc';
 import { configDirCapabilityFrom } from '../use-config-dir-capability';
 import { useFreshSessionBases } from '../use-fresh-session-bases';
@@ -49,14 +53,14 @@ export function useMemberSettings({
     api,
     activeSlug,
   } = teamFile;
-  const { setSelection, section, homeSlug } = pageState;
+  const { setSelection, section, homeSlug, opened } = pageState;
   const { setError, openGenerationRef } = loadingParts;
   const { teamHealth, setSignInRefresh } = savingParts;
   const { selected, patchMember } = editParts;
 
   const memberRegistryState = useMemberRegistryServers(
     apis?.mcpRegistry ?? null,
-    null,
+    opened?.projectId ?? null,
     client,
   );
 
@@ -96,6 +100,8 @@ export function useMemberSettings({
           }),
     });
   };
+  const picksApplyOn = (agent: CliKind): boolean =>
+    picksApply(capabilities?.mcpAllowLists, agent);
   const connectorPrefixOf = (agent: CliKind): string | null =>
     allowListCapabilityOf(capabilities?.mcpAllowLists, agent)
       ?.accountConnectorPrefix ?? null;
@@ -178,6 +184,7 @@ export function useMemberSettings({
     freshSessionBases,
     memberRegistryState,
     connectorPrefixOf,
+    picksApplyOn,
     writeMemberCopy,
     configDirCapability,
     mcpSignIn,

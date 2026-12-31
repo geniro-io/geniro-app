@@ -20,6 +20,8 @@ interface Held<Place> {
 export function useHeldPlaces<Place>(
   places: ReadonlyMap<string, Place>,
   view: string,
+  /** A pressed row stays put after the mouse has left, too. */
+  keepsPressed = false,
 ): {
   placeOf: (id: string) => Place | undefined;
   hold: (id: string) => void;
@@ -67,7 +69,11 @@ export function useHeldPlaces<Place>(
       onPointerLeave: (event) => {
         // A finger leaves the list with every tap, so it lets nothing go.
         if (event.pointerType === 'mouse') {
-          setHeld((was) => ({ ...was, hovered: null, pressed: new Map() }));
+          setHeld((was) => ({
+            ...was,
+            hovered: null,
+            pressed: keepsPressed ? was.pressed : new Map(),
+          }));
         }
       },
       onClickCapture: (event) => {

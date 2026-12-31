@@ -99,7 +99,6 @@ import {
 import { readConfigForRewrite } from '../utils/strict-json.utils';
 import {
   CLAUDE_AI_CONNECTOR_NAME_PREFIX,
-  CLAUDE_AI_EVER_CONNECTED_KEY,
   CLAUDE_ALLOWED_TOOLS_FLAG,
   CLAUDE_ANSWERING_PLUGINS,
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
@@ -2642,25 +2641,6 @@ export class ClaudeAdapter extends AgentAdapter {
       unavailableReason: null,
       unreadable,
     };
-  }
-
-  /** The connectors its account ever had, and the servers of the profile and of every folder it was used in. */
-  override async rememberedMcpServers(
-    configDir: string | null,
-  ): Promise<string[]> {
-    const file = this.homeConfigFile(configDir);
-    const config = parseMcpFile(await readFileSafe(file), file, []);
-    const connectors = config[CLAUDE_AI_EVER_CONNECTED_KEY];
-    const { sources } = await this.readMcpServerSources({
-      configDir,
-      folders: Object.keys(asRecord(config.projects) ?? {}),
-    });
-    return [
-      ...(Array.isArray(connectors) ? connectors : []).filter(
-        (name) => typeof name === 'string',
-      ),
-      ...sources.map(({ name }) => name),
-    ];
   }
 
   /**

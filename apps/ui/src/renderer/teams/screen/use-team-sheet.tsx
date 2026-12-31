@@ -103,6 +103,7 @@ export function useTeamSheet({
     configProfiles,
     memberRegistryState,
     connectorPrefixOf,
+    picksApplyOn,
     writeMemberCopy,
     configDirCapability,
     mcpSignIn,
@@ -167,6 +168,7 @@ export function useTeamSheet({
             configProfiles={configProfiles}
             agentLabelOf={agentLabelOf}
             connectorPrefixOf={connectorPrefixOf}
+            picksApplyOn={picksApplyOn}
             configDirUnavailableReasonFor={
               configDirCapability.unavailableReasonFor
             }
@@ -421,6 +423,7 @@ export function useTeamSheet({
                     onChange={setBackups}
                     open={memberSelection?.backup}
                     signInsOf={signInsOnBackup}
+                    switches={committed}
                     onOpenConnections={(index, server) => {
                       const problem = setupProblemsOf(selected.id).find(
                         (entry) =>

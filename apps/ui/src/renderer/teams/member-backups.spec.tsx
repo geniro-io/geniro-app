@@ -42,6 +42,7 @@ function draw(
         onChange={onChange}
         onOpenConnections={vi.fn()}
         whose="Nick"
+        switches={{}}
         memberApproval="auto"
         capabilities={null}
         capabilitiesLoading={false}
@@ -94,7 +95,7 @@ describe('MemberBackups', () => {
     });
     expect(panel()).toBeNull();
     pick(host, 2, 'Edit…');
-    expect(panel()?.textContent).toContain('Same as Nick');
+    expect(panel()?.textContent).toContain('demo is off here');
   });
 
   it('removes one backup and leaves the other whole, and no list once the last is gone', () => {

@@ -85,15 +85,15 @@ describe('poolMemberNode', () => {
     expect(poolMemberNode(node, 3)).not.toHaveProperty('autoCompactPercent');
   });
 
-  it('a pool member loads no more than the member picked, whatever it picked itself', () => {
+  it('a list of picked connections holds for the account that has it alone', () => {
     const node: TeamMember = {
       ...pooled(),
       mcpAllowed: ['codegraph'],
       pool: [{ agent: 'claude', mcpAllowed: ['notes'] }, { agent: 'codex' }],
     };
     expect(poolMemberNode(node, 1)?.mcpAllowed).toEqual(['codegraph']);
-    expect(poolMemberNode(node, 2)?.mcpAllowed).toEqual([]);
-    expect(poolMemberNode(node, 3)?.mcpAllowed).toEqual(['codegraph']);
+    expect(poolMemberNode(node, 2)?.mcpAllowed).toEqual(['notes']);
+    expect(poolMemberNode(node, 3)?.mcpAllowed).toBeUndefined();
   });
 
   it('what is off for the member is off on every pool member, and what only one of those has off stays off there', () => {

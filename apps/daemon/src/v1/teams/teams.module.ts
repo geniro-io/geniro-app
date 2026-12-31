@@ -36,7 +36,6 @@ import { HostWakeGraphDelivery } from './services/host-wake-graph-delivery.servi
 import { InstructionSizesService } from './services/instruction-sizes.service';
 import { LibraryExchangeService } from './services/library-exchange.service';
 import { MonitorGraphDelivery } from './services/monitor-graph-delivery.service';
-import { PickedConnectionsService } from './services/picked-connections.service';
 import {
   daemonPoolCooldowns,
   PoolCooldowns,
@@ -175,7 +174,6 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamCardsService,
     ChatTeamService,
     AgentCallsService,
-    PickedConnectionsService,
     TeamHealthService,
     CliProfilesService,
   ],

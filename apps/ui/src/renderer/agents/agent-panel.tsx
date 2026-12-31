@@ -49,6 +49,7 @@ import { type MemberField, validateMember } from '../teams/member-validate';
 import {
   allowListCapabilityOf,
   copyRequestOf,
+  picksApply,
 } from '../teams/node-mcp-switches';
 import { AUTOSAVE_DELAY_MS, useAutosave } from '../teams/use-autosave';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
@@ -245,10 +246,12 @@ export function AgentPanel({
   );
   const registryState = useMemberRegistryServers(
     apis.mcpRegistry,
-    null,
+    wire.projectId,
     client,
   );
   const signIn = useMemberMcpSignIn(apis, client);
+  const picksApplyOn = (agent: CliKind): boolean =>
+    picksApply(capabilities?.mcpAllowLists, agent);
   const connectorPrefixOf = (agent: CliKind): string | null =>
     allowListCapabilityOf(capabilities?.mcpAllowLists, agent)
       ?.accountConnectorPrefix ?? null;
@@ -445,6 +448,7 @@ export function AgentPanel({
             onChange={setBackups}
             onOpenConnections={() => setMcpOpen(true)}
             whose={person.name}
+            switches={member}
             memberApproval={member.approval}
             agentsApi={apis.agents}
             capabilities={capabilities}
@@ -635,6 +639,7 @@ export function AgentPanel({
           agentShortName(capabilities?.agents ?? [], agent)
         }
         connectorPrefixOf={connectorPrefixOf}
+        picksApplyOn={picksApplyOn}
         configDirUnavailableReasonFor={configDirCapability.unavailableReasonFor}
         onSetCopy={writeCopy}
         onPatch={patch}

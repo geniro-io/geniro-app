@@ -59,6 +59,10 @@ own ids:
 - \`members.<memberId>.mcpDisabled\`: the MCP servers that member runs
   without in this project, on its own account and on every pool entry's,
   replacing the team's list whole (\`[]\` = none off).
+- \`members.<memberId>.mcpAllowed\`, an older setting, never to be added:
+  the only MCP servers that member loads in this project besides Geniro's own,
+  replacing the team's list whole (\`null\` = every server, \`[]\` = Geniro's
+  own alone).
 - \`members.<memberId>.extraInstructions\`: appended to that member's own
   instructions in this project.
 - \`instructionBlocks\`: blocks only this project's runs carry, shaped like

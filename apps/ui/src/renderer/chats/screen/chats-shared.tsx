@@ -12,7 +12,7 @@ import type { SendFailure } from '../send-failure';
 import { rootAgentOf } from '../team-root';
 import type { NewChatPlace, UnsentReason } from '../unsent-messages';
 import { findRunRow } from '../use-chat-run';
-import type { NewChatPlacing } from '../use-new-chat-place';
+import type { NewChatPlacing, PressedPlace } from '../use-new-chat-place';
 import type { WaitingCardEntry } from '../waiting-cards';
 import type { OpenRunPart } from './use-open-run';
 
@@ -46,6 +46,8 @@ export interface NewChatSend {
   place: NewChatPlace;
   /** Files of this Mac attached to the message, by their paths in its text. */
   files: readonly string[];
+  /** Where it was to run when it was pressed. */
+  at: PressedPlace;
   refusal: NewChatRefusal;
 }
 

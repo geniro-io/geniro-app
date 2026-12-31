@@ -468,9 +468,10 @@ export function useNewTurn({
       }
       const draft = { typed, text, sentKeys };
       const files = draftsRef.current.get(NEW_CHAT_DRAFT)?.files ?? [];
+      const at = placing.atPress();
       /** What the agent is sent: on a server, with the files attached before it was chosen. */
       const carried = (): Promise<string> =>
-        placing.location === null
+        at.location === null
           ? Promise.resolve(text)
           : carryAttached(text, files, copyFile);
       const staged = attachments.attachments;
@@ -478,6 +479,7 @@ export function useNewTurn({
         box: NEW_CHAT_DRAFT,
         place: later.current.newChatPlace(),
         files,
+        at,
         refusal: BRANCH_REFUSED,
       };
       newChatSendRef.current = sent;
@@ -517,15 +519,8 @@ export function useNewTurn({
                   : {}),
               };
               const terms = teamSlug
-                ? ['team', teamSlug, cwd, project, placing.location]
-                : [
-                    'agent',
-                    savedAgentId,
-                    cwd,
-                    project,
-                    settings,
-                    placing.location,
-                  ];
+                ? ['team', teamSlug, cwd, project, at.location]
+                : ['agent', savedAgentId, cwd, project, settings, at.location];
               if (retry && sendAttempts.changed(sent.box, draft, terms)) {
                 sent.refusal = CHANGED_REFUSED;
                 return;
@@ -542,12 +537,12 @@ export function useNewTurn({
                 // line totals are measured against.
                 ...(await chatGitStamp(cwd)),
                 ...project,
-                ...(await placing.fields(cwd)),
+                ...(await at.fields(cwd)),
               };
               const run = teamSlug
                 ? await teamApi.startTeamRun(
                     { slug: teamSlug, runTeamDto: body },
-                    ...placing.init(),
+                    ...at.init(),
                   )
                 : await apis.agentLibrary.startSavedAgentRun(
                     {
@@ -559,12 +554,14 @@ export function useNewTurn({
                           : {}),
                       },
                     },
-                    ...placing.init(),
+                    ...at.init(),
                   );
               sendAttempts.settle(sent.box);
               setAgentPicks(null);
-              placing.reset();
               const stayed = sent.box === shownBox();
+              if (stayed) {
+                placing.reset();
+              }
               made(run.id);
               addRun(run);
               if (stayed) {

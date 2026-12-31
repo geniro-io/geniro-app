@@ -71,7 +71,7 @@ export function useUnsentMessages({
     mountedRef,
     keepAttached,
   } = composerDrafts;
-  const { sendAttempts, pendingSends, setSendFailure } = choices;
+  const { sendAttempts, pendingSends, setSendFailure, placing } = choices;
 
   // The message queue — see `use-message-queue.ts`. Kept across a reload, a
   // hosted conversation's under its surface's own key.
@@ -421,6 +421,8 @@ export function useUnsentMessages({
     if (send !== null) {
       newChatSendRef.current = null;
       send.place = later.current.newChatPlace();
+      // A pick is for one chat, and this send keeps it in its own place.
+      placing.reset();
       send.box = partFromNewChat();
       pendingSends.handOver(NEW_CHAT_DRAFT, send.box);
       // A reload may come before the answer does.

@@ -438,12 +438,14 @@ export function useThreadLifecycle({
       const run = await startChatFrom(
         sendAttempts,
         sent,
-        ['chat', cwd, composer, placing.location],
-        (runId) => createChatRun(cwd, composer, firstMessage, runId),
+        ['chat', cwd, composer, sent.at.location],
+        (runId) => createChatRun(cwd, composer, firstMessage, runId, sent.at),
       );
       addRun(run);
-      placing.reset();
       const stayed = sent.box === shownBox();
+      if (stayed) {
+        placing.reset();
+      }
       onCreated(run);
       if (stayed) {
         await activateRun(run.id);

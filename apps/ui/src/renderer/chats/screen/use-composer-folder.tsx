@@ -6,6 +6,7 @@ import { RemoteChannelDeniedError } from '../../remote/install-remote-bridge';
 import { currentRunSettings } from '../../run-settings';
 import { clearFailureFrom, type StripFailure } from '../../strip-failure';
 import { FOLDER_NEEDED_SOURCE, folderNeededStrip } from '../directory-select';
+import type { PressedPlace } from '../use-new-chat-place';
 import { withEntry } from '../use-remembered-picks';
 import type { ChatsLater } from './chats-later';
 import {
@@ -69,7 +70,6 @@ export function useComposerFolder({
     setComposerProject,
     setAppliedConfig,
     settingsRead,
-    placing,
   } = choices;
   const { unsentMessages, leaveSending } = unsentParts;
   const { setError, activeRunId, activeRunIdRef } = openRun;
@@ -470,6 +470,7 @@ export function useComposerFolder({
       composer: ReturnType<typeof composerChatFields>,
       firstMessage: string,
       runId: string,
+      at: PressedPlace,
     ) =>
       chatApi.createChat(
         {
@@ -487,12 +488,12 @@ export function useComposerFolder({
             // shows. Omitted when empty so the daemon stores null.
             ...(await currentRunSettings()),
             ...(await chatGitStamp(cwd)),
-            ...(await placing.fields(cwd)),
+            ...(await at.fields(cwd)),
           },
         },
-        ...placing.init(),
+        ...at.init(),
       ),
-    [chatApi, placing],
+    [chatApi],
   );
 
   /** What failed in a thread that was not open, a settings change or its first message, by run id: said once that thread opens. */

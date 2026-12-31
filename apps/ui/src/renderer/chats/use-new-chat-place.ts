@@ -45,6 +45,15 @@ interface StartPlace {
   location?: string | null;
 }
 
+/** The place of one start, as it was chosen at the press. */
+export interface PressedPlace {
+  location: string | null;
+  /** What a start says of its place; nothing for one here. A first one on a machine asks the user about the folder's settings files, and rejects with {@link StartPutOff} when they close the question. */
+  fields: (cwd: string) => Promise<StartPlace>;
+  /** What else the start's request takes: a start on a machine may have a clone to wait for. */
+  init: () => [] | [{ signal: AbortSignal }];
+}
+
 export interface NewChatPlacing {
   /** Where the next chat runs; null is this Mac. */
   location: string | null;
@@ -52,12 +61,9 @@ export interface NewChatPlacing {
   /** What was picked for the next chat alone. */
   picked: string | null | undefined;
   pick: (target: string, location: string | null | undefined) => void;
-  /** The chat was started: the pick went with it. */
+  /** The pick was for the chat now started, or left on its way. */
   reset: () => void;
-  /** What a start says of its place; nothing for one here. A first one on a machine asks the user about the folder's settings files, and rejects with {@link StartPutOff} when they close the question. */
-  fields: (cwd: string) => Promise<StartPlace>;
-  /** What else the start's request takes: a start on a machine may have a clone to wait for. */
-  init: () => [] | [{ signal: AbortSignal }];
+  atPress: () => PressedPlace;
 }
 
 /** {@link usePlacing} for the new chat, whose pick is for that one chat and goes with another agent. */
@@ -87,19 +93,22 @@ export function useNewChatPlacing({
     onPick: (next) => pick(target, next),
   });
   const askFiles = useMachineFilesQuestion();
-  const fields = useLatestCallback(async (cwd: string): Promise<StartPlace> => {
-    if (location !== null && !(await askFiles(cwd, runsOn.name))) {
-      throw new StartPutOff();
-    }
-    return picked === undefined ? {} : { location: picked };
-  }, []);
-  const init = useLatestCallback<NewChatPlacing['init']>(
-    () =>
-      location === null
-        ? []
-        : [{ signal: AbortSignal.timeout(MACHINE_START_TIMEOUT_MS) }],
+  const atPress = useLatestCallback(
+    (): PressedPlace => ({
+      location,
+      fields: async (cwd) => {
+        if (location !== null && !(await askFiles(cwd, runsOn.name))) {
+          throw new StartPutOff();
+        }
+        return picked === undefined ? {} : { location: picked };
+      },
+      init: () =>
+        location === null
+          ? []
+          : [{ signal: AbortSignal.timeout(MACHINE_START_TIMEOUT_MS) }],
+    }),
     [],
   );
   const reset = useLatestCallback(() => setChoice(null), []);
-  return { location, runsOn, picked, pick, reset, fields, init };
+  return { location, runsOn, picked, pick, reset, atPress };
 }

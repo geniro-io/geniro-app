@@ -40630,6 +40630,87 @@ describe('Chats — a chat on a server of the user’s own', () => {
       asked.runTeamDto)!;
   };
 
+  const pressSend = async (container: HTMLElement): Promise<void> => {
+    await clickEl(
+      container.querySelector(
+        'button[aria-label="Send"], button[aria-label="Start run"]',
+      )!,
+    );
+  };
+
+  const writeAndSend = async (
+    container: HTMLElement,
+    text: string,
+  ): Promise<void> => {
+    await act(async () => {
+      typeIntoComposer(container, text);
+    });
+    await pressSend(container);
+  };
+
+  it.each(['a CLI', 'a saved agent', 'a team'] as const)(
+    'keeps the server picked for the next chat when %s’s first one answers late',
+    async (kind) => {
+      answeredBy(kind);
+      const start = KINDS[kind].start() as ReturnType<typeof vi.fn>;
+      let answer: (run: ChatRun) => void = () => undefined;
+      start.mockReturnValueOnce(
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      start.mockResolvedValue({ ...there, id: 'r-second' });
+      api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'one'));
+      const container = await mountAmid(dev);
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await writeAndSend(container, 'one');
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      expect(modelTrigger(container).textContent).not.toContain('Dev server');
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await act(async () => {
+        typeIntoComposer(container, 'two');
+      });
+
+      await act(async () => answer({ ...there, id: 'r-first' }));
+
+      expect(modelTrigger(container).textContent).toContain('Dev server');
+      await pressSend(container);
+      expect(startedWith(start.mock.lastCall![0])).toMatchObject({
+        location: dev.location,
+      });
+    },
+  );
+
+  it.each(['a CLI', 'a saved agent', 'a team'] as const)(
+    'starts %s where it was sent from, and keeps the server picked meanwhile for the next one',
+    async (kind) => {
+      answeredBy(kind);
+      const start = KINDS[kind].start() as ReturnType<typeof vi.fn>;
+      start.mockResolvedValue({ ...run1, id: 'r-first' });
+      api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'one'));
+      const container = await mountAmid(dev);
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const read = window.geniro.getSettings;
+      window.geniro.getSettings = vi.fn(async () => {
+        await held;
+        return read();
+      });
+      await writeAndSend(container, 'one');
+      expect(start).not.toHaveBeenCalled();
+
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await act(async () => release());
+
+      expect(startedWith(start.mock.calls[0]![0])).not.toHaveProperty(
+        'location',
+      );
+      expect(modelTrigger(container).textContent).toContain('Dev server');
+    },
+  );
+
   it.each([
     ['a CLI', 409, 'MACHINE_ANSWER_LOST'],
     ['a saved agent', 409, 'MACHINE_ANSWER_LOST'],

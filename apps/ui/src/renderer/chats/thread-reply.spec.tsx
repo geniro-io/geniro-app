@@ -634,6 +634,29 @@ describe('Reply on a finished thread card', () => {
       });
     });
 
+    it('puts the copy’s path into the draft when the box closed before the upload ended', async () => {
+      remote.value = true;
+      const sender = fakeSender();
+      let uploaded: (path: string) => void = () => undefined;
+      sender.upload.mockReturnValue(
+        new Promise<string>((resolve) => {
+          uploaded = resolve;
+        }),
+      );
+      act(() => root.render(card(sender)));
+      openReply();
+      type('See');
+      pick(notes());
+      act(() => root.render(null));
+
+      uploaded('/data/uploads/u-1/notes.txt');
+      await flush();
+
+      expect(readReplyDraft('r-otter')).toBe(
+        'See\n/data/uploads/u-1/notes.txt',
+      );
+    });
+
     it('sends a picked image as image bytes, not as a path', async () => {
       stubFilePath('/Users/me/shot.png');
       const sender = fakeSender();

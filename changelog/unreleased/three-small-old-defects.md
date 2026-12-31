@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- **Phone and Mac:** leaving a window no longer says your unsent answer, reply or message will be lost when Geniro keeps it
+- **Phone and Mac:** leaving a window asks only when something you typed would be lost; an unsent answer, reply, message, review comment, agent’s form or goal evidence is kept and is there when you come back

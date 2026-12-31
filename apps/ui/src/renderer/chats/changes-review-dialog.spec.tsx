@@ -24,6 +24,7 @@ import { createLiveValue } from '../components/live-value';
 import { overlaysTypedWords } from '../components/overlay-closers';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
+import { reviewSendOf } from './review-sends';
 import { fitName, splitName } from './review-tree-row';
 import { useViewedFiles, viewedKeyOf } from './review-viewed';
 import {
@@ -2547,6 +2548,39 @@ describe('ChangesReviewDialog — the file filter', () => {
 });
 
 describe('ChangesReviewDialog — leaving for another section', () => {
+  it('keeps the note for the whole review, with no room left in the browser’s storage too', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const noteField = (): HTMLTextAreaElement =>
+      document.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Review note"]',
+      )!;
+    const open = async (): Promise<void> => {
+      await mount(
+        screen({
+          review: review({
+            comments: [comment()],
+            note: reviewSendOf(THREAD).note,
+          }),
+        }),
+      );
+      await press(sendHeader());
+    };
+    try {
+      await open();
+      await typeInto(noteField(), 'Mind the sums');
+      expect(overlaysTypedWords()).toBe('kept');
+
+      await unmount();
+      await open();
+      expect(noteField().value).toBe('Mind the sums');
+    } finally {
+      vi.restoreAllMocks();
+      reviewSendOf(THREAD).note.set('');
+    }
+  });
+
   it('asks about a comment being typed, never about a search for a file', async () => {
     await mount(screen());
     await typeIntoFilter(

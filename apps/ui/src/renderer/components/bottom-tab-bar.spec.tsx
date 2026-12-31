@@ -132,27 +132,31 @@ describe('BottomTabBar — typed input in an open window', () => {
       (candidate) => candidate.textContent === label,
     )!;
 
-  it('promises no loss for words that are kept, and warns once any are not', () => {
-    const kept = registerOverlayCloser(vi.fn(), () => 'kept');
+  it('asks nothing while every word stays, and says so once a part would be lost', () => {
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const kept = registerOverlayCloser(close, () => 'kept');
     let lost = (): void => undefined;
     try {
-      const el = render('scheduled');
+      const el = render('scheduled', { onNavigate });
       act(() => {
         tabNamed(el, 'Chats').click();
       });
-      expect(document.body.textContent).toContain('What you typed is kept.');
-      expect(document.body.textContent).not.toContain('will be lost');
-      act(() => {
-        button('Keep editing').click();
-      });
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(close).toHaveBeenCalledOnce();
+      expect(onNavigate).toHaveBeenCalledExactlyOnceWith('chats');
 
       lost = registerOverlayCloser(vi.fn(), () => 'lost');
       act(() => {
-        tabNamed(el, 'Chats').click();
+        tabNamed(el, 'Tasks').click();
       });
       expect(document.body.textContent).toContain(
         'will be lost. The rest is kept.',
       );
+      expect(onNavigate).toHaveBeenCalledOnce();
+
+      act(() => lost());
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
     } finally {
       kept();
       lost();

@@ -112,8 +112,8 @@ export function RunTaskDialog({
   const identities = useContext(AgentIdentityContext);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
-  /** What was typed for a run that was refused, by card. */
-  const refusedPrompts = useRef(new Map<string, string>());
+  /** What was typed for a pressed run, by card, until that run starts. */
+  const pressedPrompts = useRef(new Map<string, string>());
   const [refused, setRefused] = useState(false);
   const [keptPrompt, setKeptPrompt] = useState<string | null>(null);
   const promptKept = useLiveValueFact(prompt, (text) => text === keptPrompt);
@@ -126,7 +126,7 @@ export function RunTaskDialog({
   // any of them would still be sitting there for the next card.
   useEffect(() => {
     if (shownTaskId !== null) {
-      const left = refusedPrompts.current.get(shownTaskId) ?? null;
+      const left = pressedPrompts.current.get(shownTaskId) ?? null;
       prompt.set(left ?? '');
       setKeptPrompt(left);
       setRefused(false);
@@ -185,15 +185,14 @@ export function RunTaskDialog({
       return;
     }
     const typed = prompt.get();
-    refusedPrompts.current.delete(task.id);
-    setKeptPrompt(null);
+    pressedPrompts.current.set(task.id, typed);
+    setKeptPrompt(typed);
     setRefused(false);
     if ((await onRun(typed.trim(), needsConfirm)) !== false) {
+      pressedPrompts.current.delete(task.id);
       return;
     }
-    refusedPrompts.current.set(task.id, typed);
     if (shownTaskIdRef.current === task.id) {
-      setKeptPrompt(typed);
       setRefused(true);
       // The folder may be what refused it: the next press answers its present state.
       retry();

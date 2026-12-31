@@ -50,7 +50,13 @@ import {
   type GoalChecksContext,
   NO_CHECK_CARDS,
 } from './goal-check';
-import { EMPTY_CHECK_DRAFT, type GoalCheckDraft } from './goal-drafts';
+import {
+  EMPTY_CHECK_DRAFT,
+  type GoalCheckDraft,
+  type GoalClosingDraft,
+  goalClosingOf,
+  type GoalClosings,
+} from './goal-drafts';
 import { GoalConfirm, GoalShownDetails, GoalShownLine } from './goal-evidence';
 import { GoalForm } from './goal-form';
 import { GoalStateMark } from './goal-marks';
@@ -336,6 +342,7 @@ export function GoalsList({
   goals,
   draft,
   checkDraft,
+  closings,
   actions,
   nameOf,
   context = NO_CONTEXT,
@@ -345,6 +352,8 @@ export function GoalsList({
   draft: LiveValue<string>;
   /** The add form's command, kept by the owner as the goal's text is. */
   checkDraft?: LiveValue<GoalCheckDraft>;
+  /** What is typed into Close goal, kept by the owner as the goal's text is. */
+  closings?: GoalClosings;
   /** Absent on an archived run, which is read only. */
   actions?: GoalsActions;
   /** The team member a goal was recorded by; absent in a chat. */
@@ -353,6 +362,8 @@ export function GoalsList({
 }): React.JSX.Element {
   const ownCheckDraft = useOwnLiveValue<GoalCheckDraft>(EMPTY_CHECK_DRAFT);
   const newCheck = checkDraft ?? ownCheckDraft;
+  const [ownClosings] = useState<GoalClosings>(() => new Map());
+  const closingDrafts = closings ?? ownClosings;
   const newCommand = liveField(newCheck, 'command');
   const newOpen = useLiveValueFact(newCheck, (value) => value.open);
   const newKind = useLiveValueFact(newCheck, (value) => value.kind);
@@ -999,24 +1010,24 @@ export function GoalsList({
           {addError}
         </p>
       )}
-      {actions === undefined ? null : (
+      {actions === undefined || closing === null ? null : (
         <CloseGoalDialog
-          key={closing?.id}
+          key={closing.id}
           goal={closing}
+          draft={goalClosingOf(closingDrafts, closing.id)}
+          kept={closings !== undefined}
           open={closeOpen}
           busy={request?.kind === 'close'}
           error={error?.kind === 'close' ? error.text : null}
           onClose={() => setCloseOpen(false)}
           onSubmit={(status, evidence) => {
-            if (closing === null) {
-              return;
-            }
             void run('close', closing.id, () =>
               userDecides(closing.check)
                 ? actions.close(closing.id, status, evidence, seenOf(closing))
                 : actions.close(closing.id, status, evidence),
             ).then((saved) => {
               if (saved) {
+                closingDrafts.delete(closing.id);
                 setCloseOpen(false);
                 setClosing(null);
               }
@@ -1030,13 +1041,18 @@ export function GoalsList({
 
 function CloseGoalDialog({
   goal,
+  draft,
+  kept,
   open,
   busy,
   error,
   onClose,
   onSubmit,
 }: {
-  goal: RunGoal | null;
+  goal: RunGoal;
+  draft: LiveValue<GoalClosingDraft>;
+  /** The draft outlives the window. */
+  kept: boolean;
   open: boolean;
   busy: boolean;
   /** Why the last attempt was refused. */
@@ -1044,15 +1060,15 @@ function CloseGoalDialog({
   onClose: () => void;
   onSubmit: (status: GoalClosingStatus, evidence: string) => void;
 }): React.JSX.Element {
-  const [status, setStatus] = useState<GoalClosingStatus>('achieved');
-  const evidence = useOwnLiveValue('');
+  const status = useLiveValueFact(draft, (value) => value.status);
+  const evidence = liveField(draft, 'evidence');
   const hasEvidence = useLiveValueFact(
     evidence,
     (text) => text.trim().length > 0,
   );
   return (
     <Dialog
-      open={open && goal !== null}
+      open={open}
       onClose={onClose}
       closeHeld={busy}
       title="Close goal"
@@ -1066,15 +1082,15 @@ function CloseGoalDialog({
             onSubmit(status, text);
           }
         }}>
-        <p className="rounded-md bg-muted/40 px-3 py-2 text-sm">{goal?.text}</p>
+        <p className="rounded-md bg-muted/40 px-3 py-2 text-sm">{goal.text}</p>
         <SegmentedControl
           ariaLabel="How the goal ended"
           options={CLOSING_OPTIONS}
           value={status}
-          onSelect={setStatus}
+          onSelect={liveField(draft, 'status').set}
         />
         <LiveTextarea
-          {...holdsWords(hasEvidence, { kept: true })}
+          {...holdsWords(hasEvidence, { kept })}
           aria-label="Evidence"
           placeholder="What shows it — a test run, a link, a file, or why it was dropped"
           text={evidence}

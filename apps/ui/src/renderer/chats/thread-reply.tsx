@@ -85,9 +85,12 @@ const DRAFTS_KEPT = 50;
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
+/** The drafts the browser's storage had no room for, held until a restart. */
+const unstoredDrafts = new Map<string, string>();
+
 /** The words kept for a thread that were never sent. */
 const storedDraft = (runId: string): string =>
-  readRunRecords(DRAFTS_KEY, isText)[runId] ?? '';
+  unstoredDrafts.get(runId) ?? readRunRecords(DRAFTS_KEY, isText)[runId] ?? '';
 
 /**
  * The words a thread's Reply box holds. A reply still unsent is their only
@@ -101,6 +104,7 @@ const draftListeners = new Map<string, Set<(text: string) => void>>();
 
 function storeDraft(runId: string, text: string): void {
   const records = readRunRecords(DRAFTS_KEY, isText);
+  unstoredDrafts.delete(runId);
   if (text === '') {
     if (runId in records) {
       writeRunRecords(
@@ -110,11 +114,13 @@ function storeDraft(runId: string, text: string): void {
         ),
       );
     }
-  } else {
-    writeRunRecords(
+  } else if (
+    !writeRunRecords(
       DRAFTS_KEY,
       withRunRecord(records, runId, text, DRAFTS_KEPT),
-    );
+    )
+  ) {
+    unstoredDrafts.set(runId, text);
   }
 }
 
@@ -511,7 +517,8 @@ export function ThreadReplyComposer({
         ? Promise.reject(new Error('this view cannot upload files'))
         : sender.upload(file),
     currentOwner: () => runId,
-    deliver: (_owner, paths) => text.set((now) => appendPaths(now, paths)),
+    deliver: (owner, paths) =>
+      writeReplyDraft(owner, appendPaths(readReplyDraft(owner), paths)),
   });
   useEffect(() => {
     const stopWriting = text.subscribe(() => {

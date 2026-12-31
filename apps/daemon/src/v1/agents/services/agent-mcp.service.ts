@@ -457,7 +457,7 @@ export class AgentMcpService {
         ...row,
         sameKey: said ?? keys.get(row.name) ?? null,
         sameSaid: said !== null,
-        everWorked: this.memory?.everWorked(ref) ?? false,
+        everWorked: this.memory?.everWorked(ref) ?? true,
       };
     });
   }
@@ -666,6 +666,8 @@ export class AgentMcpService {
       refresh?: boolean;
       /** Waits for the dial instead of answering `pending`. */
       blocking?: boolean;
+      /** Answer from a listing of the CLI's alone, never from a turn's harvest. */
+      listingOnly?: boolean;
     } = {},
   ): Promise<AgentMcpListingWire> {
     // Resolved HERE and handed to both halves, because the FACTS read needs the
@@ -772,7 +774,10 @@ export class AgentMcpService {
   knownStatus(
     agent: AgentKind,
     configDir: string | null,
-  ): { servers: AgentMcpServer[] | null; checkedAt: string | null } {
+  ): {
+    servers: (AgentMcpServer & { everWorked: boolean })[] | null;
+    checkedAt: string | null;
+  } {
     const unknown = { servers: null, checkedAt: null };
     if (
       this.adapters.for(agent).getConfig().mcp.listingUnavailableReason !== null
@@ -802,8 +807,17 @@ export class AgentMcpService {
     );
     return {
       servers:
-        servers?.filter((row) => !this.isOffEverywhere(agent, row.name)) ??
-        null,
+        servers
+          ?.filter((row) => !this.isOffEverywhere(agent, row.name))
+          .map((row) => ({
+            ...row,
+            everWorked:
+              this.memory?.everWorked({
+                agent,
+                configDir: profile,
+                name: row.name,
+              }) ?? true,
+          })) ?? null,
       checkedAt: newest ? new Date(newest.fetchedAt).toISOString() : null,
     };
   }

@@ -1,11 +1,4 @@
-import {
-  Braces,
-  Link2,
-  Lock,
-  Plus,
-  RefreshCw,
-  TriangleAlert,
-} from 'lucide-react';
+import { Braces, Lock, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
 import type {
@@ -41,14 +34,12 @@ import {
 } from './mcp-server-labels';
 import { McpServerRow } from './mcp-server-row';
 import { McpSignInPanel } from './mcp-sign-in-panel';
-import { McpTurnOnDialog } from './mcp-turn-on-dialog';
 import { type QuickFilter, QuickFilters } from './quick-filters';
 import { SearchField, useSearchQuery } from './search-panel';
 import { SettingsList } from './settings-panel';
 import { trackerAt } from './tracker-kind';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
-import { Menu } from './ui/menu';
 import { Switch } from './ui/switch';
 import { PHONE_TOUCH_TILE_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';

@@ -59,6 +59,7 @@ export interface AgentsApiListAgentMcpServersRequest {
     cwd?: string;
     configDir?: string;
     refresh?: string;
+    listed?: string;
 }
 
 export interface AgentsApiListAgentSessionsRequest {
@@ -417,6 +418,10 @@ export class AgentsApi extends runtime.BaseAPI {
 
         if (requestParameters['refresh'] != null) {
             queryParameters['refresh'] = requestParameters['refresh'];
+        }
+
+        if (requestParameters['listed'] != null) {
+            queryParameters['listed'] = requestParameters['listed'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};

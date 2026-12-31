@@ -21,7 +21,12 @@ import {
   sourceOf,
 } from './mcp-section';
 import { McpServerIcon } from './mcp-server-icon';
-import { failureOf, type McpTone, toolsLabel } from './mcp-server-labels';
+import {
+  addressOf,
+  failureOf,
+  type McpTone,
+  toolsLabel,
+} from './mcp-server-labels';
 import { McpStatusMark } from './mcp-status-word';
 import { trackerAt } from './tracker-kind';
 import { Button } from './ui/button';
@@ -96,6 +101,7 @@ export function ConnectionLine({
   control,
   login,
   servers = [],
+  rowRef,
   children,
 }: {
   id: string;
@@ -114,6 +120,7 @@ export function ConnectionLine({
   login?: React.ReactNode;
   /** The names it has on the profiles, for whoever looks for one. */
   servers?: readonly string[];
+  rowRef?: React.Ref<HTMLLIElement>;
   children: React.ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -166,6 +173,7 @@ export function ConnectionLine({
   const end = <span className="relative flex shrink-0">{control}</span>;
   return (
     <li
+      ref={rowRef}
       data-slot="connection-row"
       data-server-id={id}
       data-bucket={bucket}
@@ -295,6 +303,7 @@ function SameAs({
         aria-haspopup="listbox"
         aria-expanded={open}
         title="Show it in one row with the connection you pick"
+        className="first:-ml-[8px]"
         onClick={() => setOpen((was) => !was)}>
         <Link2 aria-hidden="true" />
         Same as…
@@ -474,6 +483,7 @@ export function AppConnectionRow({
   signingIn,
   login,
   sameAs,
+  rowRef,
   onLinkCopy,
   ...actions
 }: {
@@ -493,6 +503,7 @@ export function AppConnectionRow({
     rows: readonly ConnectionRow[];
     servers: readonly McpRegistryServer[];
   };
+  rowRef?: React.Ref<HTMLLIElement>;
   /** Marks it as an app's copy of a Geniro connection. */
   onLinkCopy: (part: ConnectionPart, server: McpRegistryServer) => void;
 } & ConnectionActions): React.JSX.Element {
@@ -572,6 +583,7 @@ export function AppConnectionRow({
       marked={marked}
       phone={phone}
       servers={[...named]}
+      rowRef={rowRef}
       login={login}
       fix={
         waiting === undefined || actions.onSignIn === undefined ? undefined : (
@@ -638,7 +650,7 @@ export function AppConnectionRow({
           {row.joined === 'said'
             ? 'One row because you said it is the same. '
             : target
-              ? `One row because the ${program ? 'command' : 'address'} is the same: ${target}. `
+              ? `One row because the ${program ? 'command' : 'address'} is the same: ${program ? target : addressOf(target)}. `
               : 'One row because it is set up the same way. '}
           <TextLink onClick={() => actions.onSame(parts, false)}>
             Show apart

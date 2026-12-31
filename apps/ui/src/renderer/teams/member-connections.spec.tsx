@@ -297,7 +297,9 @@ describe('MemberConnections', () => {
     expect(words(page.row('figma'))).toBe(
       'Every profile, off for Ada outside this team',
     );
-    expect(lead().textContent).toBe('Web Team’s own switches. Use Ada’s again');
+    expect(lead().textContent).toBe(
+      'Web Team’s own switches. Use Ada’s again.',
+    );
     await press(lead(), 'Use Ada’s again');
     expect(onFollow).toHaveBeenCalledOnce();
   });
@@ -312,7 +314,24 @@ describe('MemberConnections', () => {
     expect(page.row('tickets')).toBe(page.row('linear'));
     await press(page.row('linear'), 'linear');
     expect(page.row('linear').textContent).toContain('called tickets there');
+    // The mouse that presses is over the list, and what it asked for never waits for it to leave.
+    await act(async () => {
+      document.querySelector('[data-slot="connections-window"]')!.dispatchEvent(
+        new PointerEvent('pointerover', {
+          bubbles: true,
+          pointerType: 'mouse',
+        }),
+      );
+    });
+    patches = {};
+    [...page.row('linear').querySelectorAll('button')]
+      .find(({ textContent }) => textContent === 'Show apart')!
+      .focus();
     await press(page.row('linear'), 'Show apart');
+    await vi.waitFor(() =>
+      expect(page.row('tickets')?.dataset.servers).toBe('tickets'),
+    );
+    expect(document.activeElement?.textContent).toBe('tickets');
     const ref = (configDir: string, name: string) => ({
       agent: 'claude',
       configDir,
@@ -330,7 +349,10 @@ describe('MemberConnections', () => {
     const choices = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
     ];
-    expect(choices).toHaveLength(1);
+    expect(choices.map(({ textContent }) => textContent)).toEqual([
+      expect.stringContaining('memos'),
+      expect.stringContaining('tickets'),
+    ]);
     await act(async () => choices[0]!.click());
     expect(page.same).toHaveBeenLastCalledWith({
       sayMcpServersSameDto: {

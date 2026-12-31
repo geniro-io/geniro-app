@@ -89,6 +89,9 @@ export interface GeniroConnections {
   signIn?: McpSignInClient;
 }
 
+const partKey = ({ profile, server }: ConnectionPart): string =>
+  `${profile.key}\u0002${server.name}`;
+
 type Filter = 'all' | 'needs' | 'working' | 'off';
 type Group = 'geniro' | ConnectionRow['group'];
 
@@ -413,7 +416,7 @@ function useOpenedFor(
   };
 }
 
-/** The button that started a sign-in gives way to its progress, which takes the focus it held. */
+/** A pressed button that gives way to what it started, a sign-in's progress or the rows taken apart, leaves it the focus. */
 function takeLostFocus(slot: HTMLElement | null): void {
   if (slot !== null && focusOnNothing(document.activeElement)) {
     slot.querySelector('button')?.focus({ preventScroll: true });
@@ -490,6 +493,8 @@ export function ConnectionsWindow({
   const [pickedKey, setPickedKey] = useState(EVERY_PROFILE);
   const [folds, setFolds] = useState<ReadonlyMap<Group, boolean>>(new Map());
   const [changeMode, setChangeMode] = useState<McpChangeMode | null>(null);
+  /** The connections the user joined or took apart here: their new rows never wait for the mouse. */
+  const [regrouped, setRegrouped] = useState<ReadonlySet<string>>(new Set());
   const focusRef = useRef<HTMLElement | null>(null);
   const search = useSearchQuery(query, setQuery);
   const picked = profiles.find(({ key }) => key === pickedKey) ?? null;
@@ -533,6 +538,7 @@ export function ConnectionsWindow({
         group: 'geniro' as Group,
         bucket: view.bucket,
         names: [view.server.name],
+        asked: false,
         draw: (marked: boolean) => (
           <GeniroConnectionRow
             key={geniroIdOf(view.server)}
@@ -558,6 +564,7 @@ export function ConnectionsWindow({
         const buckets = parts.map(({ state }) => state.bucket);
         const namesake = geniroNames.get(row.name.toLowerCase());
         const isOn = parts.some(({ offBy }) => offBy === null);
+        const asked = row.parts.some((part) => regrouped.has(partKey(part)));
         const onIt = (
           at: { server: string; profile: string } | null,
         ): boolean =>
@@ -575,6 +582,7 @@ export function ConnectionsWindow({
               ? 'working'
               : 'off',
           names: [row.name, ...row.parts.map(({ server }) => server.name)],
+          asked,
           draw: (marked: boolean) => (
             <AppConnectionRow
               key={row.id}
@@ -623,6 +631,11 @@ export function ConnectionsWindow({
                 }
               }}
               {...actions}
+              rowRef={asked ? takeLostFocus : undefined}
+              onSame={(said, same) => {
+                setRegrouped((was) => new Set([...was, ...said.map(partKey)]));
+                actions.onSame(said, same);
+              }}
               onRetry={(keys) => onRefresh(keys)}
               onOpenConnections={() => leaveFor('#/mcp')}
               onOpenServer={openServer}
@@ -653,7 +666,12 @@ export function ConnectionsWindow({
     ...entry,
     ...(held.placeOf(entry.id) ?? {}),
   }));
-  const inList = placed.filter(({ id }) => !held.isLate(id));
+  const late = new Set(
+    drawn
+      .filter(({ id, asked }) => held.isLate(id) && !asked)
+      .map(({ id }) => id),
+  );
+  const inList = placed.filter(({ id }) => !late.has(id));
   const narrowed = filter !== 'all' || needle !== '';
   const counted = drawn.filter(({ group }) => group !== 'gone');
   const passes = ({ group, bucket, names }: (typeof placed)[number]): boolean =>
@@ -714,6 +732,9 @@ export function ConnectionsWindow({
           profile.key === login.profile && server.name === login.server,
       ),
     );
+  const appOnly = new Set(
+    seen.flatMap(({ listing }) => listing?.interactiveOnlyNote ?? []),
+  );
   const groups: {
     group: Group;
     label: string;
@@ -730,7 +751,10 @@ export function ConnectionsWindow({
       group: 'profiles',
       label: profiles.length === 1 ? 'From its profile' : 'From the profiles',
       icon: <UserRound aria-hidden className="size-[15px] shrink-0" />,
-      help: 'What the agent apps have on each account of theirs.',
+      help: [
+        'What the agent apps have on each account of theirs. A project’s own connections join them in a chat that runs in its folder.',
+        ...appOnly,
+      ].join(' '),
     },
     {
       group: 'unsigned',
@@ -829,26 +853,27 @@ export function ConnectionsWindow({
                   className="min-w-0 flex-1"
                 />
                 {profiles.length === 1 ? null : (
-                  <Select
-                    aria-label="Whose connections to show"
-                    className="w-auto max-w-[200px] shrink-0 max-sm:max-w-[50%]"
-                    value={picked?.key ?? EVERY_PROFILE}
-                    onValueChange={setPickedKey}
-                    groups={[
-                      {
-                        items: [
-                          {
-                            value: EVERY_PROFILE,
-                            label: `All ${profiles.length} profiles`,
-                          },
-                          ...profiles.map((profile) => ({
-                            value: profile.key,
-                            label: profileName(profile, profiles),
-                          })),
-                        ],
-                      },
-                    ]}
-                  />
+                  <span className="flex max-w-[200px] shrink-0 max-sm:max-w-[50%]">
+                    <Select
+                      aria-label="Whose connections to show"
+                      value={picked?.key ?? EVERY_PROFILE}
+                      onValueChange={setPickedKey}
+                      groups={[
+                        {
+                          items: [
+                            {
+                              value: EVERY_PROFILE,
+                              label: `All ${profiles.length} profiles`,
+                            },
+                            ...profiles.map((profile) => ({
+                              value: profile.key,
+                              label: profileName(profile, profiles),
+                            })),
+                          ],
+                        },
+                      ]}
+                    />
+                  </span>
                 )}
               </span>
               <QuickFilters
@@ -933,7 +958,7 @@ export function ConnectionsWindow({
                 tone="busy"
                 word={`Checking on ${whereWords(unread, profiles)}…`}
               />
-            ) : placed.some(({ id }) => held.isLate(id)) ? (
+            ) : late.size > 0 ? (
               <McpStatusWord
                 tone="info"
                 word="More has come in. Move the pointer off the list to see it."

@@ -234,6 +234,7 @@ export function MemberConnections({
           <TextLink onClick={below.onFollow}>
             {`Use ${below.name}’s again`}
           </TextLink>
+          .
         </>
       ) : (
         `Follows ${below.name}’s switches.`

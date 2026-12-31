@@ -8,11 +8,7 @@ import { Switch } from './ui/switch';
 function Lines({ phone }: { phone: boolean }): React.JSX.Element {
   const shared = { marked: false, phone, bucket: 'working' };
   const control = (
-    <Switch
-      aria-label="Load it"
-      checked
-      onCheckedChange={() => undefined}
-    />
+    <Switch aria-label="Load it" checked onCheckedChange={() => undefined} />
   );
   return (
     <ul className="m-0 flex list-none flex-col p-0">

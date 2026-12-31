@@ -161,6 +161,7 @@ describe('useNodeMcps', () => {
     expect(arg).toEqual({
       agent: 'claude',
       configDir: '/opt/plugins/reviewer',
+      listed: 'true',
     });
     expect('cwd' in arg).toBe(false);
     expect(latest().listing?.servers.map((s) => s.name)).toEqual(['a']);
@@ -174,7 +175,7 @@ describe('useNodeMcps', () => {
     await wait(600);
 
     expect(listAgentMcpServers).toHaveBeenCalledWith(
-      { agent: 'claude' },
+      { agent: 'claude', listed: 'true' },
       expect.objectContaining({ signal: expect.anything() }),
     );
   });
@@ -280,6 +281,7 @@ describe('useNodeMcps', () => {
       {
         agent: 'claude',
         configDir: '/opt/plugins',
+        listed: 'true',
       },
       expect.objectContaining({ signal: expect.anything() }),
     );

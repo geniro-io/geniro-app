@@ -102,6 +102,9 @@ export function accountScope({ agent, configDir }: NodeMcpAccount): string {
  * unreadable one never holds the others back; one taken away takes its answer
  * with it, so no account's servers ever stand under another's name.
  *
+ * Always the app's own listing: what a turn reported names no address, and one
+ * connection on several accounts would stand as one row for each.
+ *
  * Holds no cache of its own: the daemon already caches per
  * (agent, cwd, configDir, version), and a second copy in front of it would
  * out-live the daemon's own invalidation.
@@ -159,6 +162,7 @@ export function useNodeMcps(
                 agent,
                 ...(configDir ? { configDir } : {}),
                 ...(folder === null ? {} : { cwd: folder }),
+                listed: 'true',
                 ...(bypassCache && attempt === 0 ? { refresh: 'true' } : {}),
               },
               // It health-checks by STARTING the user's own servers, so it

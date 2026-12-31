@@ -67,7 +67,7 @@ export function connectionsWords(
     off.length === 0 ? null : `${named(off)} off`,
     offSomewhere.length === 0
       ? null
-      : `${named(offSomewhere)} off${accounts.length === 1 ? '' : ' on some profiles'}`,
+      : `${named(offSomewhere)}${accounts.length === 1 ? '' : ' partly'} off`,
   ].filter((part) => part !== null);
   return parts.length === 0 ? 'All' : parts.join(' · ');
 }

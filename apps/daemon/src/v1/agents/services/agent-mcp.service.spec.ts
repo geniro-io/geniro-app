@@ -2192,6 +2192,23 @@ describe('the turn harvest', () => {
     expect(listing.servers.map((s) => s.name)).toEqual(['codegraph']);
   });
 
+  it('asks the CLI when its own listing is wanted, for the address no turn names', async () => {
+    const cwd = realDir();
+    const { service } = harness(
+      () =>
+        Promise.resolve([{ ...server('mail'), target: 'https://mail/mcp' }]),
+      { harvest: harvestOf(cwd, [harvested('mail')]) },
+    );
+
+    const listing = await service.list(AgentKind.Claude, cwd, {
+      listingOnly: true,
+    });
+
+    expect(listing.servers).toMatchObject([
+      { name: 'mail', target: 'https://mail/mcp' },
+    ]);
+  });
+
   it('still dials when the user asks for a refresh', async () => {
     // Reconnect is the ONE way a settled status is re-read: init reports the
     // state at turn start and nothing later updates it, so a `failed` server

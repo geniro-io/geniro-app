@@ -54,6 +54,7 @@ export class McpController {
     return this.mcpService.list(query.agent, query.cwd ?? null, {
       configDir: query.configDir ?? null,
       refresh: query.refresh ?? false,
+      listingOnly: query.listed ?? false,
     });
   }
 

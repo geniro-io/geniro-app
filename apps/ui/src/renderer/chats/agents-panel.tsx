@@ -63,7 +63,6 @@ import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
-import { SegmentedControl } from '../components/ui/segmented-control';
 import {
   PHONE_TOUCH_CLUSTER_WRAP_CLASS,
   PHONE_TOUCH_REACH_CLASS,
@@ -1446,23 +1445,6 @@ function poolMembersOf(agent: AgentDisplay): PoolMember[] {
     { agent: agent.agent, model: agent.model, configDir: agent.configDir },
     ...(agent.pool ?? []),
   ];
-}
-
-/**
- * The pool member the newest LIVE call instance runs on, or null when none is
- * running or none has said.
- */
-function liveMemberOf(instances: readonly AgentInstance[]): number | null {
-  for (let i = instances.length - 1; i >= 0; i -= 1) {
-    const instance = instances[i]!;
-    if (
-      isInstanceLive(instance) &&
-      typeof instance.thread.member === 'number'
-    ) {
-      return instance.thread.member;
-    }
-  }
-  return null;
 }
 
 /** The pool member an instance runs on, as its heading names it. */

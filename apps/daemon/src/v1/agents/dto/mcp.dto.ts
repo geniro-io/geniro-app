@@ -28,12 +28,17 @@ import {
  * `configDir` is a member's own agent config directory (validated server-side by
  * `resolveValidConfigDir`). A profile carries its own MCP servers, which is what
  * makes two team members' listings genuinely differ.
+ *
+ * `listed` asks for the agent app's own listing, never for what a turn reported:
+ * a turn names no address, and without one nothing tells the same connection on
+ * two accounts.
  */
 export const listMcpServersQuerySchema = z.object({
   agent: AgentKindSchema,
   cwd: z.string().min(1).optional(),
   configDir: z.string().min(1).optional(),
   refresh: z.stringbool().optional(),
+  listed: z.stringbool().optional(),
 });
 export class ListMcpServersQueryDto extends createZodDto(
   listMcpServersQuerySchema,

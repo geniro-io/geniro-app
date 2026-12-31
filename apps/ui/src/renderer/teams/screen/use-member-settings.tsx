@@ -4,7 +4,6 @@ import type { CliKind } from '../../../shared/contracts';
 import { agentShortName } from '../../agent-identity';
 import type { CliCopy } from '../../components/mcp-section';
 import { useLatestCallback } from '../../components/use-latest-callback';
-import { describeDaemonError } from '../../daemon-api';
 import {
   allowListCapabilityOf,
   copyRequestOf,
@@ -57,7 +56,7 @@ export function useMemberSettings({
     activeSlug,
   } = teamFile;
   const { setSelection, section, homeSlug, opened } = pageState;
-  const { setError, openGenerationRef } = loadingParts;
+  const { openGenerationRef } = loadingParts;
   const { teamHealth, setSignInRefresh } = savingParts;
   const { selected, patchMember } = editParts;
 

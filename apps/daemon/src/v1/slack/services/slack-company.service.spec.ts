@@ -967,6 +967,62 @@ describe('a bot after Disconnect', () => {
     expect(keysLeft()).toEqual(NONE);
   });
 
+  it.each(['checked', 'written to the Keychain'])(
+    'is neither deleted nor given back to the company app beside its own tokens being %s, and stays connected',
+    async (when) => {
+      const built = await joined();
+      await built.company.disconnect();
+      await quiet();
+      slack.refusals.set('apps.manifest.delete', 'restricted_action');
+      slack.refusals.set('apps.disconnectManager', 'ratelimited');
+      const checking = held(built.api, 'identity', true);
+      const pasted = built.connection.connect(TOKENS);
+      await checking.reached();
+      await built.company.deleteLeft((await view(built)).left[0]!.id);
+      const writing = held(built.secrets, 'write', true);
+      if (when !== 'checked') {
+        checking.release();
+        await writing.reached();
+      }
+      await press(built);
+      await quiet();
+      expect(slack.company.made[0]!.controlled).toBe(false);
+
+      checking.release();
+      writing.release();
+      await pasted;
+      await until(built, 'failed');
+      await connected(built);
+      expect((await task(built))?.problem).toContain('This bot is connected');
+      expect(slack.company.made[0]).toMatchObject({
+        controlled: false,
+        deleted: false,
+      });
+      expect((await view(built)).bot?.control).toBe('given');
+      expect(keysLeft()).toEqual(NONE);
+    },
+  );
+
+  it('is not connected by its own tokens once its deletion took hold of it', async () => {
+    const built = await joined();
+    await built.company.disconnect();
+    await quiet();
+    slack.refusals.set('apps.manifest.delete', 'restricted_action');
+    slack.refusals.set('apps.disconnectManager', 'ratelimited');
+    const { connections } = slack;
+    const taking = held(built.api, 'takeControl');
+    await built.company.deleteLeft((await view(built)).left[0]!.id);
+    await press(built);
+    await taking.reached();
+    await expect(built.connection.connect(TOKENS)).rejects.toThrow(
+      'still controls this bot',
+    );
+    taking.release();
+    await until(built, 'failed');
+    expect(slack.company.made[0]!.controlled).toBe(true);
+    expect(slack.connections).toBe(connections);
+  });
+
   it('is never deleted while it is the connected one', async () => {
     const built = await joined();
     const { bot } = await view(built);

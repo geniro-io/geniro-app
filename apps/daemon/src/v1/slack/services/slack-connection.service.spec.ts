@@ -29,6 +29,7 @@ import {
   finish,
   freshWorld,
   heardOut,
+  held,
   HOUR_MS,
   keychain,
   library,
@@ -799,6 +800,22 @@ describe('a connection that is not this one’s any more', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('opens one connection when it is asked to go on twice at once', async () => {
+    const built = await ready();
+    built.close();
+    const opened = slack.asked.get('apps.connections.open')!;
+    const again = daemon();
+    const reading = held(again.secrets, 'read');
+    again.connection.onApplicationBootstrap();
+    await reading.reached();
+    again.connection.reopen();
+    reading.release();
+    await connected(again);
+    await again.connection.settled();
+    await quiet();
+    expect(slack.asked.get('apps.connections.open')).toBe(opened + 1);
   });
 
   it('keeps the working tokens when the Keychain refuses new ones, and nothing of a first connection', async () => {

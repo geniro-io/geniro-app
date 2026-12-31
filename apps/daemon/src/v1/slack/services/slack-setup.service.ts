@@ -239,6 +239,7 @@ export class SlackSetupService
     }
     const { appUrl, goOn, until } = held;
     if (await this.cli.signOut()) {
+      this.connection.reopen();
       await goOn();
       return;
     }
@@ -248,6 +249,7 @@ export class SlackSetupService
     }
     if (Date.now() >= until) {
       await this.cli.remove();
+      this.connection.reopen();
       this.tell(attempt, { appUrl });
       throw new SlackCliError(
         null,

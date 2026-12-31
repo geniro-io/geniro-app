@@ -909,8 +909,10 @@ export class SlackCompanyService
     signal?: AbortSignal,
   ): Promise<boolean> {
     const before = bot.controlled;
-    bot.controlled = true;
-    await this.dao.saveBot(bot);
+    await this.connection.noteControl(bot, () => {
+      bot.controlled = true;
+      return this.dao.saveBot(bot);
+    });
     try {
       await patiently(
         () => this.api.takeControl(key.access, bot.appId!),

@@ -17,6 +17,7 @@ import { TriggerSendersService } from '../../triggers/services/trigger-senders.s
 import type { TriggerSender } from '../../triggers/triggers.types';
 import { SlackCompanyDao } from '../dao/slack-company.dao';
 import { SlackConnectionDao } from '../dao/slack-connection.dao';
+import type { SlackCompanyBot } from '../entity/slack-company-bot.entity';
 import { SlackConnection } from '../entity/slack-connection.entity';
 import type {
   SlackApp,
@@ -52,6 +53,7 @@ const RESUME_AGAIN_MS = [65_000, 2 * 60_000, 5 * 60_000, 15 * 60_000];
 
 interface Live {
   row: SlackConnection;
+  appToken: string;
   port: SlackPort;
   socket: SlackSocket;
 }
@@ -240,6 +242,31 @@ export class SlackConnectionService
     }
   }
 
+  /**
+   * Write down that a company's app may control this bot, between two changes: a
+   * connection of it asked for later is refused, and nothing is written while one
+   * is open.
+   */
+  async noteControl(
+    bot: Pick<SlackCompanyBot, 'appId' | 'botUserId'>,
+    write: () => Promise<void>,
+  ): Promise<void> {
+    await this.changes.run(SOURCE, async () => {
+      const { live } = this;
+      if (
+        live !== null &&
+        this.state !== 'failed' &&
+        isBot(bot, live.appToken, live.row.botUserId)
+      ) {
+        throw new ConflictException(
+          'SLACK_BOT_CONNECTED',
+          'This bot is connected. Disconnect Slack first',
+        );
+      }
+      await write();
+    });
+  }
+
   /** Whoever runs a company's app could read what is said to a bot it controls, so such a bot is never connected. */
   private async refuseControlled(
     { appToken }: SlackTokens,
@@ -247,12 +274,7 @@ export class SlackConnectionService
   ): Promise<void> {
     const bots = await this.companies.botsOf(await this.profiles.ownId());
     if (
-      bots.some(
-        ({ controlled, appId, botUserId }) =>
-          controlled &&
-          (appId === appIdOf(appToken) ||
-            (app !== undefined && botUserId === app.botUserId)),
-      )
+      bots.some((bot) => bot.controlled && isBot(bot, appToken, app?.botUserId))
     ) {
       throw new ConflictException(
         'SLACK_STILL_CONTROLLED',
@@ -380,8 +402,13 @@ export class SlackConnectionService
 
   private async resume(): Promise<void> {
     const row = await this.own();
-    if (row === null) {
+    if (row === null || this.live !== null) {
       return;
+    }
+    if (this.cli.holdsSignIn()) {
+      throw new Error(
+        'Slack’s own tool may still be signed in. The bot connects once Slack ends that, in about 15 minutes at most',
+      );
     }
     const credentials = await this.secrets.read(row.id);
     if (credentials === null) {
@@ -445,7 +472,7 @@ export class SlackConnectionService
         );
       },
     });
-    this.live = { row, port, socket };
+    this.live = { row, appToken: tokens.appToken, port, socket };
     this.ports.open(port);
     this.tell('connecting', null);
     socket.start();
@@ -559,6 +586,18 @@ export class SlackConnectionService
       this.events.publish();
     }
   }
+}
+
+/** Whether these tokens are the bot's; who it is may not be known on either side yet. */
+function isBot(
+  { appId, botUserId }: Pick<SlackCompanyBot, 'appId' | 'botUserId'>,
+  appToken: string,
+  tokensOf: string | undefined,
+): boolean {
+  return (
+    appId === appIdOf(appToken) ||
+    (tokensOf !== undefined && botUserId === tokensOf)
+  );
 }
 
 function checkShape({ appToken, botToken }: SlackTokens): void {

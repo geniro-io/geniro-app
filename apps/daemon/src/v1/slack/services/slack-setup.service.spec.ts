@@ -46,6 +46,40 @@ async function commanded(built = daemon()): Promise<Daemon> {
   return built;
 }
 
+/** Geniro was stopped in the middle of a setup, and Slack does not take the tool's sign-in back yet. */
+function leftSignedIn(): void {
+  const config = join(tool.folder, 'session', 'config');
+  mkdirSync(config, { recursive: true });
+  mkdirSync(join(tool.folder, 'session', 'project'));
+  writeFileSync(
+    join(config, 'credentials.json'),
+    '{"T1":{"token":"xoxe.xoxp-1-signin"}}',
+  );
+  tool.goes('unrevoked');
+}
+
+/** A profile with a connection and a sign-in of the tool beside it, as an earlier version could leave one, launched. */
+async function launchedBesideSignIn(): Promise<Daemon> {
+  const before = daemon();
+  await before.connection.connect(TOKENS);
+  await connected(before);
+  before.close();
+  leftSignedIn();
+  const built = daemon();
+  built.connection.onApplicationBootstrap();
+  built.setup.onApplicationBootstrap();
+  return built;
+}
+
+async function waitsForSignOut(built: Daemon): Promise<void> {
+  await vi.waitFor(async () => {
+    expect(await built.connection.status()).toMatchObject({
+      state: 'offline',
+      problem: expect.stringContaining('may still be signed in') as string,
+    });
+  });
+}
+
 async function failedWith(words: string, built: Daemon): Promise<void> {
   await until(built, 'failed');
   expect(built.setup.current()?.problem).toContain(words);
@@ -361,14 +395,7 @@ describe('the setup through Slack’s command-line tool', () => {
   });
 
   it('takes back a sign-in Geniro was stopped in the middle of', async () => {
-    const config = join(tool.folder, 'session', 'config');
-    mkdirSync(config, { recursive: true });
-    mkdirSync(join(tool.folder, 'session', 'project'));
-    writeFileSync(
-      join(config, 'credentials.json'),
-      '{"T1":{"token":"xoxe.xoxp-1-signin"}}',
-    );
-    tool.goes('unrevoked');
+    leftSignedIn();
     const built = daemon();
     await expect(built.connection.connect(TOKENS)).rejects.toThrow(
       'still be signed in',
@@ -384,6 +411,48 @@ describe('the setup through Slack’s command-line tool', () => {
       'logout --all',
       'logout --all',
     ]);
+  });
+
+  it('opens a connection that stands beside such a sign-in only once Slack took it back, asked for or not', async () => {
+    const built = await launchedBesideSignIn();
+    const { connections } = slack;
+    await until(built, 'unrevoked');
+    await waitsForSignOut(built);
+    built.connection.reopen();
+    await quiet();
+    await waitsForSignOut(built);
+    expect(slack.connections).toBe(connections);
+
+    tool.goes('');
+    built.setup.retrySignOut();
+    await connected(built);
+    expect(tool.signedOut()).toBe(true);
+    expect((await built.connection.status()).botName).toBe('geniro');
+  });
+
+  it('opens it by itself once the wait is over, though Slack never took the sign-in back', async () => {
+    const asked = vi
+      .spyOn(SlackCliService.prototype, 'signOut')
+      .mockResolvedValue(false);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let built: Daemon;
+    let connections: number;
+    try {
+      built = await launchedBesideSignIn();
+      connections = slack.connections;
+      await waitsForSignOut(built);
+      await vi.advanceTimersByTimeAsync(SIGN_OUT_FOR_MS - SIGN_OUT_EVERY_MS);
+      await waitsForSignOut(built);
+      expect(slack.connections).toBe(connections);
+      await vi.advanceTimersByTimeAsync(2 * SIGN_OUT_EVERY_MS);
+      await failedWith('never said that its tool is signed out', built);
+      await quiet();
+    } finally {
+      vi.useRealTimers();
+      asked.mockRestore();
+    }
+    await connected(built);
+    expect(slack.connections).toBe(connections + 1);
   });
 
   it('starts nothing while Slack is connected', async () => {

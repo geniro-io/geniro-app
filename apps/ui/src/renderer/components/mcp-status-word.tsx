@@ -38,14 +38,12 @@ export function McpStatusWord({
   word,
   note = null,
   noteClassName,
-  wordClassName,
   className,
 }: {
   tone: McpTone;
   word: string;
   note?: React.ReactNode;
   noteClassName?: string;
-  wordClassName?: string;
   className?: string;
 }): React.JSX.Element {
   const mark = tone === 'busy' ? null : MARK[tone];
@@ -66,11 +64,7 @@ export function McpStatusWord({
           <Icon aria-hidden="true" className={cn('size-[13px]', mark?.ink)} />
         )}
       </span>
-      <span
-        className={cn(
-          'min-w-0 truncate max-sm:whitespace-normal max-sm:wrap-anywhere',
-          wordClassName,
-        )}>
+      <span className="min-w-0 truncate max-sm:whitespace-normal max-sm:wrap-anywhere">
         <span className={mark?.word}>{word}</span>
         {note === null ? null : (
           <span className={noteClassName}> · {note}</span>

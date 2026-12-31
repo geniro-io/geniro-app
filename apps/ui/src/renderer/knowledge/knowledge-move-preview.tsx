@@ -243,6 +243,21 @@ function MoveCheckBox({
   );
 }
 
+/** What the box says before another place is picked, where it stands above the text and would move it. */
+export function KnowledgeMoveResting(): React.JSX.Element {
+  return (
+    <MoveCheckBox
+      slot="knowledge-move-resting"
+      head={
+        <span className="text-muted-foreground">It stays where it is</span>
+      }>
+      <p className="m-0 text-muted-foreground">
+        Pick another place to see who gains and who loses it before you save.
+      </p>
+    </MoveCheckBox>
+  );
+}
+
 /** The check of a move while it runs. */
 export function KnowledgeMoveChecking(): React.JSX.Element {
   return (

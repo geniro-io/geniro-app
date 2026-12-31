@@ -94,7 +94,8 @@ export function McpServerRow({
           data-slot="mcp-server-name"
           className={cn(
             'truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px] max-sm:leading-[20px] max-sm:whitespace-normal max-sm:wrap-anywhere',
-            inline && 'whitespace-normal wrap-anywhere',
+            inline &&
+              'whitespace-normal wrap-anywhere @[760px]/connections:whitespace-nowrap',
             (dim || struck) && 'text-muted-foreground',
             struck && 'line-through',
           )}>
@@ -112,11 +113,6 @@ export function McpServerRow({
             word={word}
             note={note}
             noteClassName={inline ? '@[760px]/connections:hidden' : undefined}
-            wordClassName={
-              inline
-                ? '@[760px]/connections:line-clamp-2 @[760px]/connections:whitespace-normal'
-                : undefined
-            }
           />
         </span>
         {inline && note !== null ? (

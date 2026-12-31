@@ -311,6 +311,7 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
     }
     if (filter.listed === true) {
       query = query
+        .where('status', '=', 'active')
         .where('approved_at', 'is not', null)
         .where('search_only', '=', 0);
     }

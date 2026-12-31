@@ -497,6 +497,8 @@ export const KnowledgeCountsSchema = z.object({
       place: z.string(),
       active: z.number().int(),
       waiting: z.number().int(),
+      /** New documents an agent proposed, part of `waiting`. */
+      proposed: z.number().int(),
       /** Every document filed there, whatever its status. */
       documents: z.number().int(),
     }),

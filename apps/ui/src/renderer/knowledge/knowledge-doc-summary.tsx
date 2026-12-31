@@ -89,6 +89,18 @@ export function KnowledgeDocSummary({
             </span>
             <span className="wrap-anywhere">{whenToRead}</span>
           </div>
+          {document.status === 'proposed' ? (
+            <div
+              data-slot="knowledge-readers"
+              className="flex min-w-0 flex-col gap-[2px] px-[14px] py-[10px]">
+              <span className="text-[13px]/[20px] text-muted-foreground">
+                Who will read it
+              </span>
+              <span className="wrap-anywhere">
+                {readersOf(document.place, placeName)}
+              </span>
+            </div>
+          ) : null}
           {everyChat === null ? null : (
             <div className="flex min-h-[48px] items-center gap-[10px] px-[14px]">
               <label htmlFor={id} className="cursor-pointer text-[15px]">

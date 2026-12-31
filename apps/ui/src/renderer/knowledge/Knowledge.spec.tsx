@@ -446,18 +446,98 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('Knowledge — the list', () => {
-  it('keeps the active list when the read of the new documents waiting fails', async () => {
-    knowledgeApi.listKnowledge.mockImplementation(
-      async ({ status }: { status?: string }) => {
-        if (status === 'waiting') {
-          throw new Error('daemon GET /v1/knowledge failed (500): boom');
-        }
-        return page();
-      },
-    );
-    const el = await mount();
+  describe('what waits for review, read beside the rest', () => {
+    const waitingHead = (id: string, over = {}) =>
+      aKnowledgeHead({ id, title: `Doc ${id}`, pending: 1, ...over });
+    const NEW = { status: 'proposed' as const };
+    const queueOf = (el: HTMLElement): string[] =>
+      [
+        ...el.querySelectorAll<HTMLElement>(
+          '[aria-label="To review"] [data-slot="knowledge-row"]',
+        ),
+      ].map((row) => row.title);
+    /** Answers the active read, and the waiting one by its cursor. */
+    const store = (
+      active: ReturnType<typeof aKnowledgeHead>[],
+      waiting: (cursor?: string) => ReturnType<typeof page>,
+    ): void => {
+      knowledgeApi.listKnowledge.mockImplementation(
+        async ({ status, cursor }: { status?: string; cursor?: string }) =>
+          status === 'waiting' ? waiting(cursor) : page(active),
+      );
+    };
 
-    expect(el.textContent).toContain('Release checklist');
+    it('lists every page of it once, new ones and changes, each a step of the arrows', async () => {
+      const changed1 = waitingHead('changed-1');
+      const changed2 = waitingHead('changed-2');
+      const plain = aKnowledgeHead({ id: 'plain', title: 'Doc plain' });
+      store([changed1, changed2, plain], (cursor) =>
+        cursor === undefined
+          ? page([changed1, waitingHead('new-1', NEW)], 'c2')
+          : page([changed2, waitingHead('new-2', NEW)]),
+      );
+      const el = await mount();
+
+      expect(queueOf(el)).toEqual([
+        'Doc changed-1',
+        'Doc new-1',
+        'Doc changed-2',
+        'Doc new-2',
+      ]);
+      expect(rows(el).map((row) => row.title)).toEqual([
+        ...queueOf(el),
+        'Doc plain',
+      ]);
+      await openRow(el, 3);
+      expect(pagerPlace(el)).toBe('4 / 4');
+    });
+
+    it('says it could not be read, never that there is nothing, and lists it once Try again reads it', async () => {
+      let failing = true;
+      store([], () => {
+        if (failing) {
+          throw new Error('boom');
+        }
+        return page([waitingHead('new-1', NEW)]);
+      });
+      const el = await mount();
+      expect(el.textContent).toContain(
+        'Could not read what waits for review, so this list may miss some of it.',
+      );
+      expect(el.textContent).not.toContain('No documents yet');
+
+      failing = false;
+      await press(el, 'Try again');
+      expect(el.textContent).not.toContain('Could not read');
+      expect(queueOf(el)).toEqual(['Doc new-1']);
+    });
+
+    it('keeps the last whole list when a later page of it cannot be read', async () => {
+      const changed1 = waitingHead('changed-1');
+      let failing = false;
+      store([changed1], (cursor) => {
+        if (cursor !== undefined && failing) {
+          throw new Error('boom');
+        }
+        return cursor === undefined
+          ? page([changed1], 'c2')
+          : page([waitingHead('new-1', NEW)]);
+      });
+      const el = await mount();
+      const whole = queueOf(el);
+      expect(whole).toEqual(['Doc changed-1', 'Doc new-1']);
+
+      failing = true;
+      await act(async () => {
+        changed.forEach((listener) => listener({ documentId: 'other' }));
+      });
+      await settle();
+
+      expect(queueOf(el)).toEqual(whole);
+      expect(el.textContent).toContain(
+        'Could not read the documents again. This is the list from a moment ago.',
+      );
+    });
   });
 
   it('says who the list is narrowed to and asks the daemon for it', async () => {
@@ -516,10 +596,49 @@ describe('Knowledge — the list', () => {
     expect(el.textContent).toContain('boom');
     failing = false;
 
-    await press(el, 'Retry');
+    await press(el, 'Try again');
 
     expect(el.textContent).not.toContain('boom');
     expect(el.textContent).toContain('Release checklist');
+  });
+
+  it('says that the list is an old one, how old and why, when it could not be read again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const el = await mount();
+      vi.setSystemTime(Date.now() + 4 * 60_000);
+      knowledgeApi.listKnowledge.mockRejectedValue(new Error('no answer'));
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        now: Date.now(),
+      });
+      await act(async () => {
+        changed.forEach((listener) => listener({ documentId: 'other' }));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const said = () => el.querySelector('[role="alert"]')?.textContent;
+
+      expect(rows(el)).toHaveLength(1);
+      // Over the scroller, so a list left scrolled says it too.
+      expect(
+        el.querySelector('[data-slot="knowledge-scroll"] [role="alert"]'),
+      ).toBeNull();
+      expect(said()).toContain(
+        'Could not read the documents again. This is the list from 4m ago.',
+      );
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(said()).toContain('This is the list from 5m ago.');
+      vi.useRealTimers();
+
+      await press(el, 'Details');
+      expect(el.textContent).toContain('no answer');
+
+      listHolds(page());
+      await press(el, 'Try again');
+      expect(said()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('gives a search result’s place a line of its own', async () => {
@@ -760,9 +879,21 @@ describe('Knowledge — documents by place', () => {
     localStorage.clear();
     knowledgeApi.knowledgeCounts.mockResolvedValue({
       places: [
-        { place: 'global', active: 1, waiting: 0, documents: 1 },
-        { place: 'project:p1', active: 1, waiting: 0, documents: 3 },
-        { place: 'team:delivery', active: 60, waiting: 0, documents: 60 },
+        { place: 'global', active: 1, waiting: 0, proposed: 1, documents: 2 },
+        {
+          place: 'project:p1',
+          active: 1,
+          waiting: 0,
+          proposed: 0,
+          documents: 3,
+        },
+        {
+          place: 'team:delivery',
+          active: 60,
+          waiting: 0,
+          proposed: 0,
+          documents: 60,
+        },
       ],
       active: 62,
       waiting: 0,
@@ -809,7 +940,7 @@ describe('Knowledge — documents by place', () => {
     expect(groupsOf(el)).toEqual(['Delivery', 'Global']);
     await act(async () => filterButton(el).click());
     expect(panelRows().map((item) => item.textContent)).toEqual([
-      'All documents62',
+      'All documents63',
       'To review',
       'Archived2',
       'Who can read it2',
@@ -819,7 +950,7 @@ describe('Knowledge — documents by place', () => {
     expect(panelRows().map((item) => item.textContent)).toEqual([
       'Atlas1',
       'Delivery60',
-      'Global1',
+      'Global2',
     ]);
     await act(async () => filterButton(el).click());
     await press(el.querySelector('[data-slot="filter-strip"]')!, 'Clear');
@@ -1778,6 +1909,30 @@ describe('Knowledge — review on the document', () => {
     expect(pane(el).textContent).not.toContain('Read the whole text');
     expect(pane(el).textContent).not.toContain('Current text');
   });
+
+  it.each([
+    ['global', 'Every agent, in every chat'],
+    ['project:p1', 'Agents working in Atlas'],
+  ])(
+    'says on a phone who will read a new document of %s, opened by a link',
+    async (place, readers) => {
+      stubWidth('phone');
+      const proposal = aKnowledgeRevision({ baseRev: 0, diff: '' });
+      knowledgeApi.readKnowledge.mockResolvedValue(
+        aKnowledgeDocument({ status: 'proposed', rev: 0, pending: 1, place }),
+      );
+      knowledgeApi.listKnowledgeRevisions.mockResolvedValue({
+        revisions: [proposal],
+      });
+      knowledgeApi.readKnowledgeRevision.mockResolvedValue(proposal);
+      const el = await mount({ request: { documentId: 'd1' } });
+
+      expect(button(pane(el), 'Approve')).toBeDefined();
+      expect(
+        pane(el).querySelector('[data-slot="knowledge-readers"]')?.textContent,
+      ).toBe(`Who will read it${readers}`);
+    },
+  );
 
   it('asks before approving, then approves and shows the document with its notice', async () => {
     proposeChange();
@@ -2872,9 +3027,11 @@ describe('Knowledge — moving a document from its form', () => {
     const el = await mount();
     await openRow(el);
     await press(pane(el), 'Edit');
+    const resting = box(el);
     await pickPlace(pane(el), 'Global');
 
     const checking = box(el);
+    expect(resting).toEqual({ ...checking, slot: 'knowledge-move-resting' });
     expect(checking).toMatchObject({
       slot: 'knowledge-move-checking',
       lines: LINES,

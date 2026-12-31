@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { aKnowledgeHead } from '../__fixtures__/knowledge';
-import { KnowledgeList } from './knowledge-list';
+import { KnowledgeList, KnowledgeReadFailure } from './knowledge-list';
 import { ALL_DOCUMENTS } from './use-knowledge';
 import { DEFAULT_KNOWLEDGE_VIEW } from './use-knowledge-view';
 
@@ -46,6 +46,8 @@ const meta: Meta<typeof KnowledgeList> = {
       ],
       meaningNote: null,
       error: null,
+      readAt: null,
+      partial: false,
       stale: false,
       reload: () => {},
     },
@@ -83,6 +85,8 @@ export const OnePlace: Story = {
       waiting: [],
       meaningNote: null,
       error: null,
+      readAt: null,
+      partial: false,
       stale: false,
       reload: () => {},
     },
@@ -94,6 +98,8 @@ const none = {
   waiting: [],
   meaningNote: null,
   error: null,
+  readAt: null,
+  partial: false,
   stale: false,
   reload: () => {},
 };
@@ -105,6 +111,29 @@ export const ByLastRead: Story = {
 };
 
 export const NoDocuments: Story = { args: { list: none } };
+
+export const ReadAgainFailed: Story = {
+  render: (args) => (
+    <>
+      <KnowledgeReadFailure list={args.list} />
+      <KnowledgeList {...args} />
+    </>
+  ),
+  args: {
+    list: {
+      ...none,
+      documents: [
+        aKnowledgeHead({
+          id: 'b',
+          title: 'Release checklist',
+          place: 'global',
+        }),
+      ],
+      error: 'The service did not answer.',
+      readAt: Date.now() - 4 * 60_000,
+    },
+  },
+};
 
 export const NothingFound: Story = { args: { list: none, query: 'gatewey' } };
 

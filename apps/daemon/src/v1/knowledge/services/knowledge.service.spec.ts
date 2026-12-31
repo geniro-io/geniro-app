@@ -1146,6 +1146,18 @@ describe('KnowledgeService', () => {
           [],
         );
       });
+
+      it('never counts an archived document among what new chats start with, and does again once it is restored', async () => {
+        const kept = applied(await service.create(doc({ handle: 'kept' })));
+        await service.setStatus(kept.id, 'archived');
+        expect(await handlesOf({ status: 'archived', listed: 'true' })).toEqual(
+          [],
+        );
+        expect(await handlesOf({ status: 'archived' })).toEqual(['kept']);
+
+        await service.setStatus(kept.id, 'active');
+        expect(await handlesOf({ listed: 'true' })).toEqual(['kept']);
+      });
     });
 
     it('says who proposed what waits and when, not who wrote the document', async () => {
@@ -1200,7 +1212,15 @@ describe('KnowledgeService', () => {
         ),
       );
       expect(await service.counts()).toEqual({
-        places: [{ place: 'project:p1', active: 1, waiting: 1, documents: 2 }],
+        places: [
+          {
+            place: 'project:p1',
+            active: 1,
+            waiting: 1,
+            proposed: 1,
+            documents: 2,
+          },
+        ],
         active: 1,
         waiting: 1,
       });
@@ -1641,7 +1661,15 @@ describe('KnowledgeService', () => {
         ),
       );
       expect(await service.counts()).toEqual({
-        places: [{ place: 'global', active: 1, waiting: 1, documents: 2 }],
+        places: [
+          {
+            place: 'global',
+            active: 1,
+            waiting: 1,
+            proposed: 0,
+            documents: 2,
+          },
+        ],
         active: 1,
         waiting: 1,
       });

@@ -12216,6 +12216,12 @@ export interface KnowledgeCountsDtoPlacesInner {
      * @type {number}
      * @memberof KnowledgeCountsDtoPlacesInner
      */
+    proposed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeCountsDtoPlacesInner
+     */
     documents: number;
 }
 /**

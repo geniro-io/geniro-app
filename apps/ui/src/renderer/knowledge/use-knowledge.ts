@@ -47,7 +47,12 @@ export interface KnowledgeListState {
   waiting: readonly KnowledgeHead[];
   /** What the daemon says a search left to words while search by meaning is on. */
   meaningNote: string | null;
+  /** Why the last read failed; the documents are then the ones read before it. */
   error: string | null;
+  /** When the documents were read; null while there are none. */
+  readAt: number | null;
+  /** The documents were read without what waits for review. */
+  partial: boolean;
   stale: boolean;
   reload: () => void;
 }
@@ -61,6 +66,8 @@ interface HeldRows {
   filter: string;
   search: string;
   rows: KnowledgeHead[];
+  readAt: number;
+  partial: boolean;
 }
 
 const lastList = lastRead<{
@@ -123,32 +130,50 @@ export function useKnowledgeList(
       q: search.length > 0 ? search : undefined,
       limit: LIST_LIMIT,
     };
-    const waitingRows =
+    const readAll = (of: KnowledgeStatusFilter) =>
+      readPagesTo(
+        Number.POSITIVE_INFINITY,
+        (cursor: string | null) =>
+          apis.knowledge.listKnowledge({
+            ...asked,
+            status: of,
+            cursor: cursor ?? undefined,
+          }),
+        (page) => ({ rows: page.documents, next: page.next }),
+      );
+    const waitingRead =
       status === 'active'
-        ? apis.knowledge
-            .listKnowledge({ ...asked, status: 'waiting' })
-            .then((page) => page.documents)
-            .catch(() => null)
-        : Promise.resolve(null);
-    const pages = readPagesTo(
-      Number.POSITIVE_INFINITY,
-      (cursor: string | null) =>
-        apis.knowledge.listKnowledge({
-          ...asked,
-          status,
-          cursor: cursor ?? undefined,
-        }),
-      (page) => ({ rows: page.documents, next: page.next }),
-    );
-    void Promise.all([pages, waitingRows])
+        ? readAll('waiting').then(
+            (page) => ({ rows: page.rows, error: null }),
+            (err: unknown) => ({
+              rows: NONE_WAITING,
+              error: describeDaemonError(err),
+            }),
+          )
+        : Promise.resolve({ rows: NONE_WAITING, error: null });
+    void Promise.all([readAll(status), waitingRead])
       .then(([page, waitingNow]) => {
         if (mine !== generation.current) {
           return;
         }
-        setWaiting(waitingNow ?? NONE_WAITING);
-        setHeld({ filter, search, rows: page.rows });
+        setError(waitingNow.error);
+        // The rows of two reads that do not match would put a document in the wrong group.
+        if (
+          waitingNow.error !== null &&
+          held?.filter === filter &&
+          held.search === search
+        ) {
+          return;
+        }
+        setWaiting(waitingNow.rows);
+        setHeld({
+          filter,
+          search,
+          rows: page.rows,
+          readAt: Date.now(),
+          partial: waitingNow.error !== null,
+        });
         setMeaningNote(page.pages[0]?.meaningNote ?? null);
-        setError(null);
       })
       .catch((err: unknown) => {
         if (mine === generation.current) {
@@ -195,6 +220,8 @@ export function useKnowledgeList(
     waiting: status === 'active' && !stale ? waiting : NONE_WAITING,
     meaningNote,
     error,
+    readAt: held?.readAt ?? null,
+    partial: held?.partial ?? false,
     stale,
     reload: read,
   };
@@ -248,39 +275,8 @@ export function useKnowledgeTotals(
   client: DaemonClient | null,
 ): KnowledgeTotals | null {
   const counts = useKnowledgeCounts(apis, client);
-  const [proposedBy, setProposedBy] = useState<Map<string, number> | null>(
-    null,
-  );
-  const read = useLatestCallback(() => {
-    void apis?.knowledge
-      .listKnowledge({ status: 'waiting', limit: LIST_LIMIT })
-      .then((page) => {
-        const by = new Map<string, number>();
-        for (const row of page.documents) {
-          if (row.status === 'proposed') {
-            by.set(row.place, (by.get(row.place) ?? 0) + 1);
-          }
-        }
-        setProposedBy(by);
-      })
-      .catch(() => undefined);
-  }, [apis]);
-
-  useEffect(() => {
-    read();
-    if (client === null) {
-      return;
-    }
-    const offChanged = client.onKnowledgeChanged(read);
-    const offConnected = client.onReconnect(read);
-    return () => {
-      offChanged();
-      offConnected();
-    };
-  }, [apis, client, read]);
-
   return useMemo(() => {
-    if (counts === null || proposedBy === null) {
+    if (counts === null) {
       return null;
     }
     const byPlace = new Map<string, KnowledgeFigures>();
@@ -289,7 +285,7 @@ export function useKnowledgeTotals(
       if (row.documents === 0) {
         continue;
       }
-      const active = row.active + (proposedBy.get(row.place) ?? 0);
+      const active = row.active + row.proposed;
       const figures = {
         active,
         waiting: row.waiting,
@@ -304,5 +300,5 @@ export function useKnowledgeTotals(
       everywhere,
       byPlace,
     };
-  }, [counts, proposedBy]);
+  }, [counts]);
 }

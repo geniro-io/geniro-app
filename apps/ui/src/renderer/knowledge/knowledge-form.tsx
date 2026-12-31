@@ -18,6 +18,7 @@ import {
   KnowledgeMoveChecking,
   KnowledgeMoveFailed,
   KnowledgeMovePreview,
+  KnowledgeMoveResting,
 } from './knowledge-move-preview';
 import { DeletedPlaceName } from './knowledge-place-mark';
 import {
@@ -148,7 +149,11 @@ function MovePreviewField({
   }, [changed, check, to, offered, round, state]);
 
   if (shown === null) {
-    return null;
+    return (
+      <div className="@[560px]/form:hidden">
+        <KnowledgeMoveResting />
+      </div>
+    );
   }
   switch (shown.phase) {
     case 'checking':
@@ -461,8 +466,8 @@ export function KnowledgeForm({
             }}
           />
         </FormField>
-        {/* Beside its field the check of a move has room of its own, so the text under both stays put. */}
-        <div className="grid min-w-0 gap-x-[16px] @[560px]/form:min-h-[98px] @[560px]/form:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
+        {/* The check of a move has room of its own whether it runs or not, so the text under it stays put. */}
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-[16px] @[560px]/form:min-h-[98px] @[560px]/form:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
           <FormField
             label="Who can read it"
             note={deletedName === undefined ? readersNote(place) : undefined}

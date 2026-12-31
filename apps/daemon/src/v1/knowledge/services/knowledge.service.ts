@@ -782,10 +782,15 @@ export class KnowledgeService implements OnModuleInit {
         : await this.documents.heads({ statuses: ['active'] }, em);
     const places = new Map<
       string,
-      { active: number; waiting: number; documents: number }
+      Omit<KnowledgeCounts['places'][number], 'place'>
     >();
     const entry = (place: string) => {
-      const held = places.get(place) ?? { active: 0, waiting: 0, documents: 0 };
+      const held = places.get(place) ?? {
+        active: 0,
+        waiting: 0,
+        proposed: 0,
+        documents: 0,
+      };
       places.set(place, held);
       return held;
     };
@@ -796,6 +801,7 @@ export class KnowledgeService implements OnModuleInit {
         held.active += row.count;
       } else if (row.status === 'proposed') {
         held.waiting += row.count;
+        held.proposed += row.count;
       }
     }
     for (const head of heads) {

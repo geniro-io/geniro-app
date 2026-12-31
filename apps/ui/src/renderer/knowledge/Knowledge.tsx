@@ -83,7 +83,11 @@ import {
   rewritesText,
 } from './knowledge-form';
 import { appliedRevisions } from './knowledge-history';
-import { knowledgeBlocks, KnowledgeList } from './knowledge-list';
+import {
+  knowledgeBlocks,
+  KnowledgeList,
+  KnowledgeReadFailure,
+} from './knowledge-list';
 import { approvalOf, ReviewActions } from './knowledge-review-actions';
 import {
   appliedAt,
@@ -1589,6 +1593,7 @@ export function Knowledge({
             }
           />
           {failure}
+          <KnowledgeReadFailure list={list} />
           {infoLine === null ? null : (
             <div className="px-[20px] pt-[8px] max-sm:px-[16px]">
               {infoLine}

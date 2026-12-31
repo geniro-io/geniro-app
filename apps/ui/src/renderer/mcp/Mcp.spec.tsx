@@ -2119,6 +2119,87 @@ describe('Connections of the accounts agents run on', () => {
     expect(shown()).toEqual(all);
   });
 
+  it.each([
+    ['Needs you', ['Broken', 'Signed out']],
+    ['On', ['Broken', 'Signed out', 'Works']],
+    ['Off', ['Kept out', 'Off in the app', 'Replaced']],
+  ])(
+    'finds by the state %s what the rows say of themselves',
+    async (state, found) => {
+      const inState = (
+        label: string,
+        status: AccountConnectionGroup['connections'][number]['status'],
+      ) => ({ ...aConnection(label), status });
+      api.getMcpRegistryOverview.mockResolvedValue(
+        listOf(
+          aServer({
+            id: 'global/replaced',
+            name: 'replaced',
+            movedFrom: [
+              {
+                cli: 'claude',
+                profile: null,
+                scope: 'connector',
+                name: 'claude.ai Replaced',
+              },
+            ],
+            cliCopyOff: true,
+          }),
+        ),
+      );
+      api.listAccountConnections.mockResolvedValue(
+        answer(
+          claude({
+            connections: [
+              inState('Broken', 'failed'),
+              aConnection('Kept out', true),
+              inState('Off in the app', 'disabled'),
+              aConnection('Replaced'),
+              inState('Signed out', 'needs_auth'),
+              aConnection('Works'),
+            ],
+          }),
+        ),
+      );
+      await renderPage();
+      await narrow('State', state);
+
+      expect(
+        [
+          ...accountGroup().querySelectorAll(
+            '[data-slot="account-connection"]',
+          ),
+        ].map((row) => row.getAttribute('data-mcp-server')),
+      ).toEqual(found);
+    },
+  );
+
+  it.each([
+    ['nothing is known of it yet', { read: false }, 'Read now'],
+    [
+      'it could not be read',
+      { unavailableReason: 'claude did not answer' },
+      'Try again',
+    ],
+  ])(
+    'keeps the way to read an account while the page is narrowed to it and %s',
+    async (_why, state, press_) => {
+      api.listAccountConnections.mockResolvedValue(
+        answer(claude({ connections: [], ...state })),
+      );
+      await renderPage();
+      await narrow('Comes from', 'Claude account');
+      expect(document.body.textContent).not.toContain(
+        'No connection is like that',
+      );
+      await press(buttonIn(accountGroup(), press_));
+
+      expect(api.listAccountConnections.mock.lastCall?.[0]).toEqual({
+        refresh: 'true',
+      });
+    },
+  );
+
   it('goes back and says why when the daemon refuses a switch', async () => {
     api.listAccountConnections.mockResolvedValue(answer(claude()));
     api.switchAccountConnection.mockRejectedValue(new Error('disk is full'));

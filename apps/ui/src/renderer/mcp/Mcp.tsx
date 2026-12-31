@@ -60,7 +60,10 @@ import { ProjectDot } from '../teams/project-mark';
 import {
   accountConnectionId,
   AccountConnections,
+  accountStatesOf,
+  isAccountDrawn,
   LoadingRows,
+  standingOf,
 } from './account-connections';
 import { connectionChips, ConnectionsFilter } from './connections-filter';
 import {
@@ -247,15 +250,19 @@ export function Mcp({
   const accountList =
     current === null ? (accounts.list?.accounts ?? []) : ([] as const);
 
+  const accountsHere = accountList.map((account) => ({
+    account,
+    states: accountStatesOf(account, all),
+  }));
   const held = useHeldPlaces(
     new Map([
       ...statesIn(current, all),
-      ...accountList.flatMap(({ agent, allOff, connections }) =>
-        connections.map(
-          ({ name, off }) =>
+      ...accountsHere.flatMap(({ account, states }) =>
+        [...states].map(
+          ([name, stands]) =>
             [
-              accountConnectionId(agent, name),
-              { needs: false, on: !allOff && !off },
+              accountConnectionId(account.agent, name),
+              standingOf(stands),
             ] as const,
         ),
       ),
@@ -278,8 +285,10 @@ export function Mcp({
     (needle === '' ||
       server.name.toLowerCase().includes(needle) ||
       addressOf(server.target).toLowerCase().includes(needle));
-  const shownAccounts = accountList.map((account) => ({
+  const shownAccounts = accountsHere.map(({ account, states }) => ({
     account,
+    states,
+    chosen: from === account.agent,
     shown: account.connections.filter(
       ({ name, label }) =>
         (from === null || from === account.agent) &&
@@ -473,7 +482,10 @@ export function Mcp({
   const found =
     (view === null ? all.filter(matches).length : own.length + shared.length) +
     shownAccounts.flatMap(({ shown }) => shown).length;
-  const noMatch = narrowed && found === 0;
+  const noMatch =
+    narrowed &&
+    found === 0 &&
+    !shownAccounts.some((account) => isAccountDrawn(account, narrowed));
   const showAll = (): void => {
     setFilter(ALL_CONNECTIONS);
     setSearch('');
@@ -800,7 +812,6 @@ export function Mcp({
                     list={accounts.list}
                     accounts={shownAccounts}
                     filtered={narrowed}
-                    servers={all}
                     set={setAccount}
                     ask={accounts.ask}
                   />

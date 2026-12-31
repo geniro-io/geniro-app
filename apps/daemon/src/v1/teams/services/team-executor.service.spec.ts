@@ -19214,7 +19214,7 @@ describe('TeamExecutorService — agent calls', () => {
       async (_from, primary, limit, isOfMac) => {
         const accounts = new AccountConnections(
           new AgentAdapterRegistry([new ClaudeAdapter()]),
-          { file: join(dir, 'account-connections.json') },
+          { file: join(dir, `account-connections-${isOfMac}.json`) },
         );
         if (isOfMac) {
           accounts.useHomes(() => ({

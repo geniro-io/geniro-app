@@ -82,9 +82,7 @@ export class HomeStores implements OnModuleDestroy {
     this.appSettings.useHomes(appOf);
     this.tools.useHomes((runId) => appOf(runId)?.tools ?? null);
     this.connections.useHomes((runId) =>
-      this.homes.of(runId) === null
-        ? null
-        : (this.rulesOf(runId)?.connectionsOff ?? {}),
+      this.isOfAMac(runId) ? (this.rulesOf(runId)?.connectionsOff ?? {}) : null,
     );
     this.codeAccounts.useHomes({
       chosenFor: (runId) => this.githubAccountOf(runId),
@@ -191,6 +189,15 @@ export class HomeStores implements OnModuleDestroy {
     });
   }
 
+  /** Of a Mac that is let in. Once that one was let go, a chat it started is this machine's own in what it may use. */
+  private isOfAMac(runId: string): boolean {
+    const home = this.homes.of(runId);
+    return (
+      home !== null &&
+      (this.stores.has(home.geniroId) || existsSync(this.pathOf(home.geniroId)))
+    );
+  }
+
   private rulesOf(runId: string): HomeAccountRules | null {
     const home = this.homes.of(runId);
     return home === null
@@ -200,7 +207,7 @@ export class HomeStores implements OnModuleDestroy {
 
   private githubAccountOf(runId: string): string | null | undefined {
     const home = this.homes.of(runId);
-    if (home === null) {
+    if (home === null || !this.isOfAMac(runId)) {
       return undefined;
     }
     const chosen = this.rulesOf(runId)?.githubAccounts;

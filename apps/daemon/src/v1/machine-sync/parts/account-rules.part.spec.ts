@@ -91,3 +91,21 @@ it('works in each chat of a Mac as the GitHub account chosen there for its proje
     JSON.stringify(await server.accountRulesPart.read(HOME)),
   ).not.toContain('not-of-this-server');
 });
+
+it('leaves a chat of a Mac that was let go to what the server itself allows', async () => {
+  const [mac, server] = [await geniro(), await geniro()];
+  Object.assign(mac.github, { default: 'alex' });
+  mac.connections.set(AgentKind.Claude, null, true);
+  const its = await chatThere(server, HOME);
+  await inStep(mac.accountRulesPart, server.accountRulesPart, HOME);
+  server.connections.set(AgentKind.Claude, 'claude.ai Slack', true);
+  expect(server.connections.offFor(AgentKind.Claude, its).all).toBe(true);
+
+  await server.stores.erase(HOME);
+
+  expect(await server.codeAccounts.ofRun(its)).toBeNull();
+  expect(server.connections.offFor(AgentKind.Claude, its)).toEqual({
+    all: false,
+    names: ['claude.ai Slack'],
+  });
+});

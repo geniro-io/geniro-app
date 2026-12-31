@@ -232,7 +232,7 @@ export class LessonBackgroundJobSource
           status === 'done' || status === 'failed'
             ? segment.updatedAt.toISOString()
             : null,
-        model: sample?.model ?? null,
+        model: wait === null ? (sample?.model ?? null) : wait.model,
         costUsd: sample?.usd ?? null,
         durationMs: sample?.durationMs ?? null,
         error: status === 'failed' ? segment.failReason : null,

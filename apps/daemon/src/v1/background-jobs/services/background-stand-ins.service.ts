@@ -150,7 +150,7 @@ export class BackgroundStandInsService
 
   private ended({ account, until }: BackgroundStandIn): boolean {
     return until === null
-      ? this.accounts.isSignedIn(account)
+      ? this.accounts.isBack(account)
       : Date.parse(until) <= Date.now();
   }
 

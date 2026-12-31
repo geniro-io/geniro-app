@@ -23,6 +23,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
+import type { ConfigDirPinService } from '../../agents/services/config-dir-pin.service';
 import {
   backgroundServices,
   noPins,
@@ -42,7 +43,11 @@ import { UsageEventBus } from '../../stats/services/usage-events.bus';
 import type { LessonProposalDao } from '../dao/lesson-proposal.dao';
 import { LessonSegmentDao } from '../dao/lesson-segment.dao';
 import { LessonSegment } from '../entity/lesson-segment.entity';
-import { LESSON_SEGMENT_MAX_ATTEMPTS } from '../lessons.types';
+import {
+  LESSON_SEGMENT_MAX_ATTEMPTS,
+  type LessonsConfig,
+} from '../lessons.types';
+import { waitFields } from '../utils/segment-wait';
 import { LessonAutoRunner } from './lesson-auto-runner.service';
 import { LessonBackgroundJobSource } from './lesson-background-jobs.source';
 import type { LessonCheckService } from './lesson-check.service';
@@ -64,6 +69,19 @@ const SPARE: BackgroundModelChoice = {
   configDir: '/p/spare',
 };
 const DEFAULT = { agentKind: AgentKind.Claude, configDir: null };
+const READER = {
+  agent: 'claude' as const,
+  configDir: null,
+  model: 'sonnet',
+  effort: null,
+  contextWindow: null,
+  modelParameters: {},
+};
+const LESSONS: LessonsConfig = {
+  mode: 'auto',
+  reflector: READER,
+  checker: null,
+};
 
 describe('lessons that wait for an account (in-memory sqlite)', () => {
   let orm: MikroORM;
@@ -72,6 +90,8 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
   let answers: Map<string | null, string | null>;
   /** The account of every reflection started, by the thread it read. */
   let started: { thread: string; configDir: string | null; model: string }[];
+  /** The checks the runner started again. */
+  let resumed: string[];
 
   beforeAll(async () => {
     orm = await MikroORM.init(
@@ -98,13 +118,14 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
     await orm.schema.clear();
     answers = new Map([[null, LIMIT]]);
     started = [];
+    resumed = [];
     daemon = boot();
     await daemon.standIns.onModuleInit();
     return () => vi.useRealTimers();
   });
 
   /** One daemon launch over the same database. */
-  function boot() {
+  function boot(pins = noPins) {
     const em = orm.em.fork() as EntityManager;
     const runs = new RunDao(em);
     const items = new ItemDao(em);
@@ -116,19 +137,8 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
       em,
       rows: new BackgroundStandInDao(em),
     });
-    const config = new LessonsConfigService(standIns, noPins);
-    config.set({
-      mode: 'auto',
-      reflector: {
-        agent: 'claude',
-        configDir: null,
-        model: 'sonnet',
-        effort: null,
-        contextWindow: null,
-        modelParameters: {},
-      },
-      checker: null,
-    });
+    const config = new LessonsConfigService(standIns, pins);
+    config.set(LESSONS);
     const events = new LessonsEventBus();
     const chats = {
       createChat: async (input: {
@@ -195,7 +205,7 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
       config,
       events,
       accounts,
-      noPins,
+      pins,
     );
     reflections.onModuleInit();
     new LessonBackgroundJobSource(
@@ -218,6 +228,12 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
       reflections,
       {
         releaseDeleted: async () => undefined,
+        resume: async ({ id }: LessonSegment) => {
+          resumed.push(id);
+          await new LessonSegmentDao(orm.em.fork()).updateById(id, {
+            status: 'reflected',
+          });
+        },
       } as unknown as LessonCheckService,
       events,
       config,
@@ -262,18 +278,23 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
       .fork()
       .findOneOrFail(LessonSegment, { id: jobId.slice('lessons:'.length) });
 
+  /** One look of the runner, and the end of what it started. */
+  async function look(): Promise<void> {
+    daemon.runner.kick();
+    await daemon.runner.idle();
+    await vi.waitFor(async () =>
+      expect(
+        await orm.em.fork().count(LessonSegment, { status: 'reflecting' }),
+      ).toBe(0),
+    );
+  }
+
   /** Let the runner look until it starts nothing more. */
   async function settle(): Promise<void> {
     let before = -1;
     while (before !== started.length) {
       before = started.length;
-      daemon.runner.kick();
-      await daemon.runner.idle();
-      await vi.waitFor(async () =>
-        expect(
-          await orm.em.fork().count(LessonSegment, { status: 'reflecting' }),
-        ).toBe(0),
-      );
+      await look();
     }
   }
 
@@ -501,6 +522,134 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
     await settle();
     await expect(segmentOf(job)).resolves.toMatchObject({ status: 'empty' });
   });
+
+  it('tries an account that refuses its login while it reads as signed in once, says so, and again after a sign-in', async () => {
+    const pinned = { agentKind: AgentKind.Claude, configDir: '/p/pinned' };
+    daemon = boot({
+      forRun: () => ({ effective: pinned.configDir }),
+    } as unknown as ConfigDirPinService);
+    daemon.signIns.signedIn(AgentKind.Claude, pinned.configDir);
+    answers.set(null, 'Not logged in · Please run /login');
+    const job = await archive('Integrate slack');
+    for (let looks = 0; looks < 6; looks += 1) {
+      await look();
+    }
+
+    expect(started).toHaveLength(1);
+    expect((await list()).holds).toMatchObject([
+      { hold: { account: pinned, cause: 'signed_out' }, jobIds: [job] },
+    ]);
+
+    answers.set(null, null);
+    daemon.signIns.signedIn(AgentKind.Claude, pinned.configDir);
+    await settle();
+    await expect(segmentOf(job)).resolves.toMatchObject({ status: 'empty' });
+  });
+
+  it.each([
+    { model: 'sonnet', standIns: 0 },
+    { model: 'haiku', standIns: 1 },
+  ])(
+    'keeps the warning when the held account itself is picked with $model and refuses again',
+    async ({ model, standIns }) => {
+      const job = await archive('Integrate slack');
+      await settle();
+      await daemon.registry.run({
+        jobIds: [job],
+        choice: { ...SPARE, configDir: null, model },
+        later: { account: DEFAULT, on: true },
+      });
+      await settle();
+
+      expect(started.at(-1)).toMatchObject({ configDir: null, model });
+      const waiting = await list();
+      expect(waiting.holds).toMatchObject([
+        { hold: { account: DEFAULT }, jobIds: [job], standsIn: false },
+      ]);
+      expect(waiting.standIns).toHaveLength(standIns);
+    },
+  );
+
+  it('keeps the warning for what was left waiting on an account another one stands in for', async () => {
+    const ticked = await archive('Integrate slack');
+    const left = await archive('Tasks on the board');
+    await settle();
+    await daemon.registry.run({
+      jobIds: [ticked],
+      choice: SPARE,
+      later: { account: DEFAULT, on: true },
+    });
+    await settle();
+    expect(await list()).toMatchObject({
+      holds: [{ hold: { account: DEFAULT }, jobIds: [left] }],
+      standIns: [{ account: DEFAULT }],
+    });
+  });
+
+  it('runs what waits by the settings as soon as “Who reads them” changes, a pick refused before included', async () => {
+    answers.set('/p/spare', LIMIT);
+    const own = await archive('Integrate slack');
+    const picked = await archive('Tasks on the board');
+    await settle();
+    await daemon.registry.run({ jobIds: [picked], choice: SPARE, later: null });
+    await settle();
+    started.length = 0;
+
+    daemon.runner.onModuleInit();
+    daemon.config.set({ ...LESSONS, checker: READER });
+    await settle();
+    expect(started).toEqual([]);
+
+    daemon.config.set({
+      ...LESSONS,
+      reflector: { ...READER, configDir: '/p/other' },
+    });
+    await vi.waitFor(async () => {
+      for (const job of [own, picked]) {
+        await expect(segmentOf(job)).resolves.toMatchObject({
+          status: 'empty',
+        });
+      }
+    });
+    expect(started.map(({ configDir }) => configDir)).toEqual([
+      '/p/other',
+      '/p/other',
+    ]);
+    expect((await list()).holds).toEqual([]);
+  });
+
+  it.each([
+    {
+      change: 'another account',
+      checker: { ...READER, configDir: '/p/other' },
+    },
+    { change: 'off', checker: null },
+  ])(
+    'starts a waiting second check again when its setting turns to $change',
+    async ({ checker }) => {
+      const id = (await archive('Integrate slack')).slice('lessons:'.length);
+      daemon.config.set({ ...LESSONS, checker: READER });
+      await new LessonSegmentDao(orm.em.fork()).updateById(id, {
+        status: 'checking',
+        ...waitFields({
+          hold: {
+            account: DEFAULT,
+            cause: 'limit',
+            window: 'weekly',
+            usedPercent: 100,
+            resetsAt: RESET,
+          },
+          model: 'sonnet',
+        }),
+      });
+      daemon.runner.onModuleInit();
+      await settle();
+      expect(resumed).toEqual([]);
+
+      daemon.config.set({ ...LESSONS, checker });
+      await vi.waitFor(() => expect(resumed).toEqual([id]));
+    },
+  );
 
   it('starts no job twice: one already read is skipped', async () => {
     answers.set(null, null);

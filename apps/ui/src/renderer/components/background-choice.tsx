@@ -164,6 +164,7 @@ function laterWords({
   standIn,
   choice,
   accountPicked,
+  modelsWaiting,
   repliesFollow,
   now,
 }: {
@@ -173,6 +174,8 @@ function laterWords({
   standIn: BackgroundStandIn | null;
   choice: MemoryTriageConfig;
   accountPicked: boolean;
+  /** The models of what waits for this account. */
+  modelsWaiting: readonly (string | null)[];
   /** Suggested replies run on this very account, by one model for every chat. */
   repliesFollow: boolean;
   now: number;
@@ -184,15 +187,25 @@ function laterWords({
       : ends === null
         ? 'For one day'
         : `Until ${resetMoment(ends, now)}`;
-  const onlyLessons =
-    choice.agent !== account.agentKind ||
-    (accountPicked && choice.configDir === account.configDir);
+  const itself =
+    accountPicked &&
+    choice.agent === account.agentKind &&
+    choice.configDir === account.configDir;
+  if (
+    itself &&
+    (hold?.cause === 'signed_out' ||
+      (modelsWaiting.length > 0 &&
+        modelsWaiting.every((model) => model === choice.model)))
+  ) {
+    return 'Later requests use it already.';
+  }
+  const onlyLessons = itself || choice.agent !== account.agentKind;
   const replies = !repliesFollow
     ? ''
     : onlyLessons
       ? ', for lessons only: suggested replies stay paused'
       : ', suggested replies included';
-  return `${until}${replies}. Then ${own} again.`;
+  return `${until}${replies}. Then ${itself ? 'the usual model' : own} again.`;
 }
 
 /**
@@ -427,6 +440,7 @@ export function BackgroundChoice({
                         standIn,
                         choice,
                         accountPicked,
+                        modelsWaiting: jobs.map(({ model }) => model),
                         repliesFollow: repliesRunOn(account, read),
                         now,
                       })}

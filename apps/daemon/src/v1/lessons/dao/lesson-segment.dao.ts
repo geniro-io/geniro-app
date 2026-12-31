@@ -132,6 +132,22 @@ export class LessonSegmentDao extends BaseDao<LessonSegment> {
     );
   }
 
+  /** Free every stretch in this status that waits for an account, and forget what was picked for it; how many. */
+  release(
+    status: Extract<LessonSegmentStatus, 'queued' | 'checking'>,
+    txEm?: EntityManager,
+  ): Promise<number> {
+    return this.getRepo(txEm).nativeUpdate(
+      { status, waitsFor: { $ne: null }, leaseUntil: { $ne: null } },
+      {
+        leaseUntil: null,
+        runsOn: null,
+        failReason: null,
+        updatedAt: new Date(),
+      },
+    );
+  }
+
   /** Drop every segment of the runs a teardown deletes. */
   async deleteOfRuns(
     runIds: readonly string[],

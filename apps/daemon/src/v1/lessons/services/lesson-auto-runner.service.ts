@@ -21,7 +21,10 @@ import { LESSON_SEGMENT_MAX_ATTEMPTS } from '../lessons.types';
 import { isCheckPending, waitOf } from '../utils/segment-wait';
 import { LessonCheckService } from './lesson-check.service';
 import { LessonReflectionService } from './lesson-reflection.service';
-import { LessonsConfigService } from './lessons-config.service';
+import {
+  type LessonModelSettings,
+  LessonsConfigService,
+} from './lessons-config.service';
 import { LessonsEventBus } from './lessons-events.bus';
 
 /** How often the runner looks for a lease that ran out with nothing else waking it. */
@@ -37,7 +40,8 @@ export const LESSON_RUNNER_TICK_MS = 60_000;
  * once, outside this queue. Nothing queued starts before the user's settings
  * arrive: they name the model and the account it is billed to. A stretch its
  * account's limit stopped is passed over until the named reset, one a lapsed
- * sign-in stopped until the account is signed in.
+ * sign-in stopped until the account is signed in, and either until the user
+ * names another model for that work.
  */
 @Injectable()
 export class LessonAutoRunner
@@ -64,7 +68,17 @@ export class LessonAutoRunner
 
   onModuleInit(): void {
     this.subscription = this.events.allChanges().subscribe(() => this.kick());
-    this.offConfigured = this.config.onConfigured(() => this.kick());
+    this.offConfigured = this.config.onConfigured((changed) => {
+      if (!changed.reflector && !changed.checker) {
+        this.kick();
+        return;
+      }
+      void this.release(changed)
+        .catch((err: unknown) => {
+          this.logger.warn(`waiting lessons not released: ${messageOf(err)}`);
+        })
+        .finally(() => this.kick());
+    });
     this.accounts.onChanged(() => this.kick());
   }
 
@@ -161,13 +175,24 @@ export class LessonAutoRunner
     }
   }
 
+  /** What waits for an account the settings no longer name runs by the settings now. */
+  private async release(changed: LessonModelSettings): Promise<void> {
+    const em = this.em.fork();
+    const released =
+      (changed.reflector ? await this.segments.release('queued', em) : 0) +
+      (changed.checker ? await this.segments.release('checking', em) : 0);
+    if (released > 0) {
+      this.events.publishChanged(null);
+    }
+  }
+
   /** Whether nothing holds this stretch: a limit until its reset, a lapsed sign-in until the account is back. */
   private mayStart(segment: LessonSegment, now: number): boolean {
     const wait = waitOf(segment);
     if (wait?.hold.cause === 'signed_out') {
       const { account } = wait.hold;
       return (
-        this.accounts.isSignedIn(account) ||
+        this.accounts.isBack(account) ||
         (leaseExpired(segment, now) && !this.accounts.isSignedOut(account))
       );
     }

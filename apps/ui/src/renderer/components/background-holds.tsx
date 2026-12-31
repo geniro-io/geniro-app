@@ -175,7 +175,9 @@ export function BackgroundStandIns({
             under={
               until === null
                 ? `Until you sign in to ${own}`
-                : `Until ${resetMoment(until, now)}, then ${own} again`
+                : sameAccount(account, choice)
+                  ? `Another model until ${resetMoment(until, now)}`
+                  : `Until ${resetMoment(until, now)}, then ${own} again`
             }
             onClick={() => onPick(pick)}
           />

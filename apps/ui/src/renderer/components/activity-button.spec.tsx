@@ -682,6 +682,20 @@ describe('what an account stops', () => {
     expect(document.activeElement).toBe(button('Change account or model…'));
   });
 
+  it('says that picking the held account with the model that waits changes nothing for later requests', async () => {
+    await openHeld(heldJobs(1));
+    await pressed(button('Change account or model…'));
+    await pressed(query('[aria-label="Account"]'));
+    await pressed(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (entry) => entry.textContent?.includes('Default account'),
+      )!,
+    );
+    const choice = query('[data-slot="background-choice"]')!;
+    expect(choice.textContent).toContain('Later requests use it already.');
+    expect(choice.textContent).not.toContain('again');
+  });
+
   it('opens on the choice made last time', async () => {
     const { runBackgroundJobs } = await openHeld(heldJobs(1), {
       lastBackgroundChoice: LAST,
@@ -789,5 +803,17 @@ describe('what an account stops', () => {
     ];
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain('PriceField again');
+  });
+
+  it('says so when an account keeps its place with another model', async () => {
+    await openHeld({
+      ...NO_BACKGROUND_JOBS,
+      standIns: [
+        { ...STAND_IN, choice: { ...STAND_IN.choice, configDir: null } },
+      ],
+    });
+    const row = query('[data-slot="value-row"][data-pick]');
+    expect(row?.textContent).toContain('Another model until');
+    expect(row?.textContent).not.toContain('again');
   });
 });

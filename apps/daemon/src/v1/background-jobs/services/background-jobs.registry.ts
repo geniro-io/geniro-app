@@ -119,9 +119,7 @@ export class BackgroundJobsRegistry implements OnModuleInit, OnModuleDestroy {
       )
         .flat()
         .sort(newestFirst),
-      holds: this.holdsOf(active).filter(
-        ({ hold }) => this.standIns.of(hold.account) === null,
-      ),
+      holds: this.holdsOf(active),
       standIns: this.standIns.list(),
       nextBefore:
         finished.length > query.limit && last !== undefined
@@ -158,6 +156,7 @@ export class BackgroundJobsRegistry implements OnModuleInit, OnModuleDestroy {
     return accounts.map((account) => this.accounts.allowance(account, model));
   }
 
+  /** An account put in its own place is one only with another model: by what was refused it would wait again. */
   private async setStandIn(
     { account, on }: NonNullable<RunBackgroundJobs['later']>,
     choice: RunBackgroundJobs['choice'],
@@ -166,12 +165,26 @@ export class BackgroundJobsRegistry implements OnModuleInit, OnModuleDestroy {
       await this.standIns.clear(account);
       return;
     }
+    const id = accountIdOf(account);
     const known = this.standIns.of(account);
+    const active = await this.active();
     const hold =
-      this.holdsOf(await this.active()).find(
-        (group) => accountIdOf(group.hold.account) === accountIdOf(account),
+      this.holdsOf(active).find(
+        (group) => accountIdOf(group.hold.account) === id,
       )?.hold ?? this.accounts.holdOf(account, null);
     if (known === null && hold === null) {
+      return;
+    }
+    const waiting = active.filter(
+      ({ wait }) => wait !== null && accountIdOf(wait.account) === id,
+    );
+    if (
+      accountIdOf(choice) === id &&
+      (hold?.cause === 'signed_out' ||
+        (waiting.length > 0 &&
+          waiting.every(({ model }) => model === choice.model)))
+    ) {
+      await this.standIns.clear(account);
       return;
     }
     await this.standIns.set({
@@ -204,7 +217,7 @@ export class BackgroundJobsRegistry implements OnModuleInit, OnModuleDestroy {
 
   private isOver({ cause, account, resetsAt }: BackgroundHold): boolean {
     return cause === 'signed_out'
-      ? this.accounts.isSignedIn(account)
+      ? this.accounts.isBack(account)
       : resetsAt !== null && Date.parse(resetsAt) <= Date.now();
   }
 
@@ -235,9 +248,13 @@ export class BackgroundJobsRegistry implements OnModuleInit, OnModuleDestroy {
   }
 
   private standsIn(account: BackgroundAccount): boolean {
+    const id = accountIdOf(account);
     return this.standIns
       .list()
-      .some(({ choice }) => accountIdOf(choice) === accountIdOf(account));
+      .some(
+        (entry) =>
+          accountIdOf(entry.choice) === id && accountIdOf(entry.account) !== id,
+      );
   }
 
   onModuleDestroy(): void {

@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { Injectable } from '@nestjs/common';
 
@@ -24,6 +25,9 @@ export interface LessonRunPlace<C extends string | null> {
   cwd: C;
 }
 
+/** Which of the two models the user just changed in the settings. */
+export type LessonModelSettings = Record<'reflector' | 'checker', boolean>;
+
 /**
  * The lessons settings as Electron main last pushed them; the defaults until
  * its first push. Held in memory, like the memory config: main pushes again
@@ -33,7 +37,9 @@ export interface LessonRunPlace<C extends string | null> {
 export class LessonsConfigService {
   private current: LessonsConfig = DEFAULT_LESSONS_CONFIG;
   private pushed = false;
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<
+    (changed: LessonModelSettings) => void
+  >();
 
   constructor(
     private readonly standIns: BackgroundStandInsService,
@@ -49,8 +55,8 @@ export class LessonsConfigService {
     return this.pushed;
   }
 
-  /** Told each time the user's settings arrive; the returned function stops it. */
-  onConfigured(listener: () => void): () => void {
+  /** Told each time the user's settings arrive, and which model they change; the returned function stops it. */
+  onConfigured(listener: (changed: LessonModelSettings) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -58,10 +64,17 @@ export class LessonsConfigService {
   }
 
   set(config: LessonsConfig): LessonsConfig {
+    const before = this.current;
+    const differs = (field: keyof LessonModelSettings): boolean =>
+      this.pushed && !isDeepStrictEqual(before[field], config[field]);
+    const changed = {
+      reflector: differs('reflector'),
+      checker: differs('checker'),
+    };
     this.current = { ...config };
     this.pushed = true;
     for (const listener of this.listeners) {
-      listener();
+      listener(changed);
     }
     return this.current;
   }

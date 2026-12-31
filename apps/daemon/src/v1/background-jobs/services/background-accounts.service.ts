@@ -44,6 +44,8 @@ export function accountIdOf({
 @Injectable()
 export class BackgroundAccountsService implements OnModuleInit {
   private readonly spent = new Map<string, SpentNote[]>();
+  /** When a request last met a lapsed login, by account. */
+  private readonly refusedAt = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -54,6 +56,11 @@ export class BackgroundAccountsService implements OnModuleInit {
 
   onModuleInit(): void {
     this.signIns.onChanged(() => this.announce());
+    this.signIns.onSignedIn((agentKind, configDir) => {
+      if (this.refusedAt.delete(accountIdOf({ agentKind, configDir }))) {
+        this.announce();
+      }
+    });
   }
 
   onChanged(listener: () => void): void {
@@ -69,6 +76,7 @@ export class BackgroundAccountsService implements OnModuleInit {
   ): BackgroundHold | null {
     const failure = this.adapters.for(account.agentKind).failureFrom(said);
     if (failure.class === 'auth_expired') {
+      this.refusedAt.set(accountIdOf(account), now);
       return {
         account,
         cause: 'signed_out',
@@ -208,8 +216,19 @@ export class BackgroundAccountsService implements OnModuleInit {
     return this.signIns.isSignedOut(agentKind, configDir);
   }
 
-  isSignedIn({ agentKind, configDir }: BackgroundAccount): boolean {
-    return this.signIns.isSignedIn(agentKind, configDir);
+  /**
+   * Whether requests that waited for this account's login may run: it reads as
+   * signed in, and has worked since the last one it refused. A CLI can call an
+   * expired login signed in.
+   */
+  isBack(account: BackgroundAccount): boolean {
+    const { agentKind, configDir } = account;
+    const refusedAt = this.refusedAt.get(accountIdOf(account));
+    return (
+      this.signIns.isSignedIn(agentKind, configDir) &&
+      (refusedAt === undefined ||
+        this.signIns.overtaken(agentKind, configDir, refusedAt) === 'signed-in')
+    );
   }
 
   private announce(): void {

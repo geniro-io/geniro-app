@@ -136,6 +136,47 @@ describe('BackgroundJobsRegistry', () => {
     },
   );
 
+  it('names the account a second check waits for while another CLI stands in for its lessons', async () => {
+    const { registry, standIns } = backgroundServices();
+    const account = { agentKind: AgentKind.Claude, configDir: null };
+    const wait: BackgroundHold = {
+      account,
+      cause: 'limit',
+      window: 'weekly',
+      usedPercent: 100,
+      resetsAt: '2099-01-03T11:00:00.000Z',
+    };
+    registry.register(
+      source(
+        [
+          {
+            ...job('c', '2026-11-22T09:00:00.000Z', 'queued'),
+            step: 'check',
+            wait,
+          },
+        ],
+        [],
+      ),
+    );
+    await standIns.set({
+      account,
+      choice: {
+        agentKind: AgentKind.Codex,
+        model: null,
+        effort: null,
+        contextWindow: null,
+        modelParameters: {},
+        configDir: null,
+      },
+      until: wait.resetsAt,
+    });
+
+    await expect(registry.list({ limit: 5 })).resolves.toMatchObject({
+      holds: [{ hold: wait, jobIds: ['c'] }],
+    });
+    standIns.onModuleDestroy();
+  });
+
   it('refuses a cursor it did not hand out', async () => {
     const registry = backgroundServices().registry;
 

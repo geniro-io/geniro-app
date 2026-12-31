@@ -695,6 +695,10 @@ function monitorSinkOf(runId: string, cwd: string): MonitorSink {
 export type PlacedChatInput = Parameters<ChatService['createChat']>[0] & {
   /** Where the chat runs; absent and null are this Mac. */
   location?: string | null;
+  /** On another machine: a copy from the project's base, not the folder as it stands. */
+  freshCopy?: boolean;
+  /** The first row of a chat on another machine: that machine alone writes it. */
+  openingNote?: string;
 };
 
 /**

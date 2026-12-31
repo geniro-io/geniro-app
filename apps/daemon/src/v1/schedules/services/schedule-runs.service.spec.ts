@@ -119,6 +119,40 @@ describe('ScheduleRunsService busy (in-memory sqlite)', () => {
     },
   );
 
+  it('works while the server says a monitor of the chat still runs', async () => {
+    h.machineLinks.set({ machines: [server('ready')] });
+    const copy = copyWithCard(false);
+    await lastRun({
+      status: 'completed',
+      location: copy.location,
+      remoteState: copy.remoteState.replace(
+        '{"awaiting":"approval"}',
+        '{"monitorsOpen":1}',
+      ),
+    });
+
+    await expect(h.runs.busyOf(scheduleId)).resolves.toMatchObject({
+      busy: 'working',
+    });
+  });
+
+  it('tells readers at once that a chat of a server now waits on an answer', async () => {
+    h.machineLinks.set({ machines: [server('ready')] });
+    h.machineRuns.add('r1', 'dev');
+    const copy = copyWithCard(false);
+    await lastRun({
+      status: 'completed',
+      location: copy.location,
+      remoteState: copy.remoteState.replace('{"awaiting":"approval"}', '{}'),
+    });
+    await h.runs.busyOf(scheduleId);
+
+    await update({ remoteState: copy.remoteState });
+    h.bus.publishRunsChanged([{ id: 'r1' } as RunWire]);
+
+    await vi.waitFor(() => expect(announced()).toHaveLength(1));
+  });
+
   it('archives no chat still at work for the Mac that keeps its copy', async () => {
     await lastRun({ status: 'completed' });
     h.live.hold('r1', 'monitor');

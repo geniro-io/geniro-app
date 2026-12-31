@@ -108,7 +108,7 @@ export async function placeChat(
               JSON.parse(await readFile(join(codeDir(runId), 'files'), 'utf8')),
             )
           : [];
-        const { path, reused } = await prepareChatWorktree({
+        const { path, branch, reused } = await prepareChatWorktree({
           runId,
           folder: project.folder,
           head: place.head,
@@ -122,6 +122,7 @@ export async function placeChat(
         return {
           cwd: await insideOf(path, place.folder),
           projectId: project.id,
+          branch,
         };
       } catch (error) {
         await takeBack();

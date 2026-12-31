@@ -832,6 +832,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await service.start(task.id, press);
 
       expect(ask.mock.calls.map(([, asked]) => asked)).toEqual([
+        { kind: 'cardSettings', settings: {}, membersInAuto: true },
         {
           kind: 'taskInstructions',
           text: expect.stringContaining('New wording.'),
@@ -841,6 +842,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
 
     it('goes on in a thread on a server only while the agent still works there', async () => {
+      service.onModuleInit();
       await library.agents.create({
         agent: {
           name: 'Rosa',

@@ -9,6 +9,8 @@ import {
 import { environment } from '../../../environments';
 import { detailOf } from '../../../utils/error-detail';
 import { RunDao } from '../../agents/dao/run.dao';
+import { MACHINE_SILENT_REFUSALS } from '../../machines/utils/machine-refusals';
+import { branchThere } from '../../machines/utils/machine-state';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
 import { RUN_PLACE_CHANGED } from '../../tasks/tasks.types';
@@ -462,6 +464,7 @@ export class ScheduleFiresService {
           ...targetOf(schedule),
           modelParameters: schedule.modelParameters,
         },
+        location: schedule.location,
         startedBy: 'schedule',
         schedule: {
           scheduleId: schedule.id,
@@ -487,16 +490,30 @@ export class ScheduleFiresService {
         throw taken(fireId);
       }
       const why = error instanceof Error ? error : new Error(String(error));
+      const silent =
+        error instanceof BaseException &&
+        MACHINE_SILENT_REFUSALS.has(error.errorCode);
       await this.fireDao.transition(fireId, 'started', {
-        state: 'failed',
+        state: silent ? 'skipped' : 'failed',
         reason: why.message,
         detail: detailOf(error),
       });
       this.tellCards(fire, why);
-      await this.countFailure(schedule.id);
+      if (silent) {
+        this.events.publish({ scheduleId: schedule.id, reason: 'skipped' });
+      } else {
+        await this.countFailure(schedule.id);
+      }
       throw error;
     }
-    await this.fireDao.linkRun(fireId, runId);
+    const run = input.elsewhere
+      ? await this.runDao.getById(runId, this.em.fork())
+      : null;
+    await this.fireDao.linkRun(
+      fireId,
+      runId,
+      branchThere(run?.remoteState ?? null) ?? undefined,
+    );
     schedule.missedDueAt = null;
     schedule.missedCount = 0;
     schedule.missedNotifiedAt = null;

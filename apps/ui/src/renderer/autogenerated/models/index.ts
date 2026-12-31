@@ -3420,7 +3420,7 @@ export interface AskedOfChatDto {
  * 
  * @export
  */
-export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf10 | AskedOfChatDtoAskOneOf11 | AskedOfChatDtoAskOneOf12 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8 | AskedOfChatDtoAskOneOf9;
+export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf10 | AskedOfChatDtoAskOneOf11 | AskedOfChatDtoAskOneOf12 | AskedOfChatDtoAskOneOf13 | AskedOfChatDtoAskOneOf14 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8 | AskedOfChatDtoAskOneOf9;
 /**
  * 
  * @export
@@ -3668,6 +3668,113 @@ export const AskedOfChatDtoAskOneOf12KindEnum = {
     TaskInstructions: 'taskInstructions'
 } as const;
 export type AskedOfChatDtoAskOneOf12KindEnum = typeof AskedOfChatDtoAskOneOf12KindEnum[keyof typeof AskedOfChatDtoAskOneOf12KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf13
+ */
+export interface AskedOfChatDtoAskOneOf13 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    kind: AskedOfChatDtoAskOneOf13KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf13Settings}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    settings: AskedOfChatDtoAskOneOf13Settings;
+    /**
+     * Whether every member of a team chat works without asking
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    membersInAuto: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf13KindEnum = {
+    CardSettings: 'cardSettings'
+} as const;
+export type AskedOfChatDtoAskOneOf13KindEnum = typeof AskedOfChatDtoAskOneOf13KindEnum[keyof typeof AskedOfChatDtoAskOneOf13KindEnum];
+
+/**
+ * What the card says its bare agent app runs with
+ * @export
+ * @interface AskedOfChatDtoAskOneOf13Settings
+ */
+export interface AskedOfChatDtoAskOneOf13Settings {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13Settings
+     */
+    approval?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13Settings
+     */
+    model?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13Settings
+     */
+    effort?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13Settings
+     */
+    contextWindow?: string;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof AskedOfChatDtoAskOneOf13Settings
+     */
+    modelParameters?: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf14
+ */
+export interface AskedOfChatDtoAskOneOf14 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf14
+     */
+    kind: AskedOfChatDtoAskOneOf14KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf14
+     */
+    label: string;
+    /**
+     * The brief of the card, joined into a running turn
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf14
+     */
+    text: string;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf14KindEnum = {
+    TaskBrief: 'taskBrief'
+} as const;
+export type AskedOfChatDtoAskOneOf14KindEnum = typeof AskedOfChatDtoAskOneOf14KindEnum[keyof typeof AskedOfChatDtoAskOneOf14KindEnum];
 
 /**
  * 
@@ -4289,7 +4396,7 @@ export interface BlockedTask {
      */
     detail?: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), or what the daemon named when it refused the start (start)
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), what the daemon named when it refused the start (start), or the server it works on answering or being updated (machine), which `reason` names
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */
@@ -4317,7 +4424,8 @@ export const BlockedTaskKind = {
     Overlay: 'overlay',
     Dependency: 'dependency',
     Checkout: 'checkout',
-    Start: 'start'
+    Start: 'start',
+    Machine: 'machine'
 } as const;
 export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKind];
 
@@ -7592,6 +7700,12 @@ export interface CommandCenterThreadStartState {
      * @memberof CommandCenterThreadStartState
      */
     failure: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterThreadStartState
+     */
+    waiting: string | null;
 }
 
 
@@ -8397,6 +8511,12 @@ export interface CreateProjectDto {
     createWorktree?: boolean;
     /**
      * 
+     * @type {string}
+     * @memberof CreateProjectDto
+     */
+    location?: string;
+    /**
+     * 
      * @type {TaskSource}
      * @memberof CreateProjectDto
      */
@@ -8730,6 +8850,12 @@ export interface CreateScheduleDtoTarget {
      * @memberof CreateScheduleDtoTarget
      */
     configDir?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDtoTarget
+     */
+    location?: string | null;
 }
 
 
@@ -8902,6 +9028,12 @@ export interface CreateTaskDto {
      * @memberof CreateTaskDto
      */
     createWorktree?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTaskDto
+     */
+    location?: string;
     /**
      * 
      * @type {TaskSource}
@@ -24683,6 +24815,12 @@ export interface ProjectDto {
      */
     agentId: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof ProjectDto
+     */
+    location: string | null;
+    /**
      * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
      * @type {boolean}
      * @memberof ProjectDto
@@ -24842,6 +24980,12 @@ export interface ProjectForFolderDtoProject {
      * @memberof ProjectForFolderDtoProject
      */
     agentId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectForFolderDtoProject
+     */
+    location: string | null;
     /**
      * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
      * @type {boolean}
@@ -31139,6 +31283,12 @@ export interface ScheduleTarget {
      * @memberof ScheduleTarget
      */
     configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleTarget
+     */
+    location: string | null;
 }
 
 
@@ -36383,6 +36533,12 @@ export interface TaskDto {
      * @type {string}
      * @memberof TaskDto
      */
+    location: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskDto
+     */
     branch: string | null;
     /**
      * 
@@ -36933,6 +37089,12 @@ export interface TaskWorkplaceDto {
      * @memberof TaskWorkplaceDto
      */
     existing: TaskExistingFolder | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskWorkplaceDto
+     */
+    location: string | null;
 }
 
 
@@ -42321,6 +42483,12 @@ export interface UpdateProjectDto {
     createWorktree?: boolean;
     /**
      * 
+     * @type {string}
+     * @memberof UpdateProjectDto
+     */
+    location?: string | null;
+    /**
+     * 
      * @type {LessonOverride}
      * @memberof UpdateProjectDto
      */
@@ -42592,6 +42760,12 @@ export interface UpdateTaskDto {
      * @memberof UpdateTaskDto
      */
     createWorktree?: boolean | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    location?: string | null;
 }
 
 

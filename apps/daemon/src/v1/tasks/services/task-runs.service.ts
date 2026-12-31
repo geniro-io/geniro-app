@@ -15,6 +15,7 @@ import {
 
 import { environment } from '../../../environments';
 import { interruptedReason } from '../../../utils/stop-cause';
+import { ChatApprovalModeSchema } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -32,9 +33,11 @@ import {
 import { assertTeamRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import { restartContinuationPrompt } from '../../agents/utils/run-restart-continuation';
 import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
+import type { ChatAskOf } from '../../machines/machines.types';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { isMachineRun } from '../../machines/utils/machine-location';
 import { MACHINE_PLACE_REFUSALS } from '../../machines/utils/machine-refusals';
+import { branchThere } from '../../machines/utils/machine-state';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
@@ -43,10 +46,7 @@ import { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus, type TaskRunPlace } from '../../runs/runs.types';
 import { RunMessagesService } from '../../teams/services/run-messages.service';
 import { RunTeamService } from '../../teams/services/run-team.service';
-import {
-  type StartAgentRunInput,
-  TeamExecutorService,
-} from '../../teams/services/team-executor.service';
+import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TriggerSource } from '../../triggers/triggers.types';
 import { TaskDao } from '../dao/task.dao';
@@ -208,6 +208,35 @@ export class TaskRunsService implements OnModuleInit {
 
   onModuleInit(): void {
     this.executor.setStartedByCard((run) => this.startedByCard(run));
+    this.machineActs.answers(
+      'cardSettings',
+      async (runId, { settings, membersInAuto }) => {
+        await this.setForNextTurn(runId, settings, membersInAuto);
+        return { set: true };
+      },
+    );
+  }
+
+  /** The settings a card puts on its own thread before its next turn, where the thread runs. */
+  private async setForNextTurn(
+    runId: string,
+    { approval, ...settings }: ChatAskOf<'cardSettings'>['settings'],
+    membersInAuto: boolean,
+  ): Promise<void> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    if (run === null) {
+      return;
+    }
+    if (run.teamId === null) {
+      await this.chats.updateSettings(runId, {
+        ...settings,
+        ...(approval === undefined
+          ? {}
+          : { approval: ChatApprovalModeSchema.parse(approval) }),
+      });
+    } else if (membersInAuto) {
+      await this.executor.putMembersInAuto(runId);
+    }
   }
 
   async start(taskId: string, input: StartTaskRun): Promise<TaskWire> {
@@ -365,7 +394,10 @@ export class TaskRunsService implements OnModuleInit {
         'The folder this task works in was changed while it was starting — start it again',
       );
     }
-    const location = await this.workplaces.locationOf(target, project.id);
+    const location = await this.workplaces.locationOf(target, project, [
+      task.location,
+      epic?.location,
+    ]);
     if (
       location !== null &&
       (input.checkout === true || input.branch !== undefined)
@@ -502,7 +534,14 @@ export class TaskRunsService implements OnModuleInit {
       em,
     );
     if (held !== null && isMachineRun(held)) {
-      return this.resumeElsewhere(task, placed, held, labelInstructions, em);
+      return this.resumeElsewhere(
+        task,
+        placed,
+        target,
+        held,
+        labelInstructions,
+        em,
+      );
     }
     if (
       held !== null &&
@@ -565,7 +604,12 @@ export class TaskRunsService implements OnModuleInit {
       // A team's seed prompt IS its opening message, persisted by the
       // executor; only a chat is sent its brief.
       if (target.kind === 'agent') {
-        await this.chats.sendMessage(run.id, brief);
+        await this.openWith(
+          run.id,
+          brief,
+          placed.location ?? null,
+          input.startedBy ?? 'user',
+        );
       }
       return wire;
     } catch (error) {
@@ -598,7 +642,9 @@ export class TaskRunsService implements OnModuleInit {
         `${RUN_TARGET_PROBLEM_REASON[target.reason]} (${project.id})`,
       );
     }
-    const location = await this.workplaces.locationOf(target, project.id);
+    const location = await this.workplaces.locationOf(target, project, [
+      input.location,
+    ]);
     const elsewhere = location !== null;
     if (input.elsewhere !== undefined && input.elsewhere !== elsewhere) {
       throw new ConflictException(
@@ -641,7 +687,7 @@ export class TaskRunsService implements OnModuleInit {
     }
     if (target.kind === 'agent') {
       try {
-        await this.chats.sendMessage(run.id, input.prompt, [], {
+        await this.openWith(run.id, input.prompt, location, input.startedBy, {
           storedText: input.storedPrompt,
         });
       } catch (error) {
@@ -651,6 +697,25 @@ export class TaskRunsService implements OnModuleInit {
     }
     this.announceStart(run.id, input.startedBy);
     return { runId: run.id };
+  }
+
+  /** A new chat's first message, said where the chat runs; the run's id names it, so a repeated start says it once. */
+  private async openWith(
+    runId: string,
+    text: string,
+    location: string | null,
+    startedBy: TaskRunStarter,
+    options?: { storedText?: string },
+  ): Promise<void> {
+    if (location === null) {
+      await this.chats.sendMessage(runId, text, [], options);
+      return;
+    }
+    await this.messages.send(runId, {
+      text,
+      byPerson: startedBy !== 'autopilot' && startedBy !== 'schedule',
+      messageId: runId,
+    });
   }
 
   /**
@@ -738,31 +803,39 @@ export class TaskRunsService implements OnModuleInit {
       groupId: spec.groupId,
       ...spec.owner,
     };
+    const elsewhere = {
+      location: spec.location,
+      freshCopy: spec.freshCopy,
+      openingNote: spec.openingNote,
+    };
     if (target.kind === 'team') {
-      return this.executor.startRunBySlug(target.teamSlug, {
-        ...common,
-        prompt: spec.prompt,
-        storedPrompt: spec.storedPrompt,
-        taskInstructions: spec.taskInstructions('team'),
-        membersInAuto: 'taskId' in spec.owner,
-        startedFrom: spec.startedFrom,
-      });
+      return this.started(spec.startedBy, () =>
+        this.executor.startRunBySlug(target.teamSlug, {
+          ...common,
+          ...elsewhere,
+          prompt: spec.prompt,
+          storedPrompt: spec.storedPrompt,
+          taskInstructions: spec.taskInstructions('team'),
+          membersInAuto: 'taskId' in spec.owner,
+          startedFrom: spec.startedFrom,
+        }),
+      );
     }
     if (target.kind === 'saved-agent') {
-      return this.startAgent(target.agentId, spec.startedBy, {
-        ...common,
-        location: spec.location,
-        freshCopy: spec.freshCopy,
-        openingNote: spec.openingNote,
-        prompt: spec.prompt,
-        storedPrompt: spec.storedPrompt,
-        taskInstructions: spec.taskInstructions('team'),
-        membersInAuto: 'taskId' in spec.owner,
-        startedUnattended:
-          spec.startedBy === 'autopilot' || spec.startedBy === 'schedule',
-      });
+      return this.started(spec.startedBy, () =>
+        this.executor.startAgentRun(target.agentId, {
+          ...common,
+          ...elsewhere,
+          prompt: spec.prompt,
+          storedPrompt: spec.storedPrompt,
+          taskInstructions: spec.taskInstructions('team'),
+          membersInAuto: 'taskId' in spec.owner,
+          startedUnattended:
+            spec.startedBy === 'autopilot' || spec.startedBy === 'schedule',
+        }),
+      );
     }
-    return this.chats.createChat({
+    const chat = {
       ...common,
       agentKind: target.agentKind,
       firstMessage: spec.storedPrompt ?? spec.prompt,
@@ -777,7 +850,12 @@ export class TaskRunsService implements OnModuleInit {
       taskInstructions: spec.taskInstructions('agent'),
       startedUnattended:
         spec.startedBy === 'autopilot' || spec.startedBy === 'schedule',
-    });
+    };
+    return spec.location === null
+      ? this.chats.createChat(chat)
+      : this.started(spec.startedBy, () =>
+          this.chats.startChat({ ...chat, ...elsewhere }),
+        );
   }
 
   /**
@@ -816,13 +894,12 @@ export class TaskRunsService implements OnModuleInit {
    * not change.
    */
   /** A place an agent cannot work in is told once to who started it unattended, not tried again and again. */
-  private async startAgent(
-    agentId: string,
+  private async started(
     startedBy: TaskRunStarter,
-    input: StartAgentRunInput,
+    start: () => Promise<{ id: string }>,
   ): Promise<{ id: string }> {
     try {
-      return await this.executor.startAgentRun(agentId, input);
+      return await start();
     } catch (error) {
       throw startedBy !== 'user' &&
         error instanceof ConflictException &&
@@ -857,30 +934,8 @@ export class TaskRunsService implements OnModuleInit {
       // would 400 — and `model: null` is a CLEAR that takes the run's context
       // window and model parameters with it. An unset rung omits the key,
       // which is what the create arm's `?? undefined` already does.
-      const approval = this.chats.offeredApproval(
-        target.agentKind,
-        target.approval,
-      );
       const resolved = {
-        ...(approval === undefined ? {} : { approval }),
-        // Omitted when it already IS the run's model, not only when it is
-        // unset. `updateSettings` reads a PRESENT `model` as a CHANGE and
-        // clears the run's context window and model parameters with it, so a
-        // re-press on an unchanged card would silently drop a `1m` window or
-        // an `optimize_for` the user picked inside that thread — the very loss
-        // the null-vs-absent split above exists to prevent, reached by sending
-        // a value rather than a null. `moveToConfigDir` takes the same stance
-        // one field over: a picker can re-choose what is already chosen.
-        ...(target.model === null || target.model === run.model
-          ? {}
-          : { model: target.model }),
-        ...(target.effort === null ? {} : { effort: target.effort }),
-        ...(target.contextWindow === null
-          ? {}
-          : { contextWindow: target.contextWindow }),
-        ...(Object.keys(target.modelParameters).length === 0
-          ? {}
-          : { modelParameters: target.modelParameters }),
+        ...this.cardSettingsOf(target, run),
         ...(target.configDir === null ? {} : { configDir: target.configDir }),
       };
       // Before the send, which reads the run row for the turn.
@@ -907,6 +962,35 @@ export class TaskRunsService implements OnModuleInit {
     }
   }
 
+  /** What a card's own CLI settings change on its thread; only the fields that resolved. */
+  private cardSettingsOf(target: ResolvedAgentTarget, run: Run) {
+    const approval = this.chats.offeredApproval(
+      target.agentKind,
+      target.approval,
+    );
+    return {
+      ...(approval === undefined ? {} : { approval }),
+      // Omitted when it already IS the run's model, not only when it is
+      // unset. `updateSettings` reads a PRESENT `model` as a CHANGE and
+      // clears the run's context window and model parameters with it, so a
+      // re-press on an unchanged card would silently drop a `1m` window or
+      // an `optimize_for` the user picked inside that thread — the very loss
+      // the null-vs-absent split above exists to prevent, reached by sending
+      // a value rather than a null. `moveToConfigDir` takes the same stance
+      // one field over: a picker can re-choose what is already chosen.
+      ...(target.model === null || target.model === run.model
+        ? {}
+        : { model: target.model }),
+      ...(target.effort === null ? {} : { effort: target.effort }),
+      ...(target.contextWindow === null
+        ? {}
+        : { contextWindow: target.contextWindow }),
+      ...(Object.keys(target.modelParameters).length === 0
+        ? {}
+        : { modelParameters: target.modelParameters }),
+    };
+  }
+
   /**
    * A start on another machine waits for its clone, so it never holds the
    * project's line: an Unlink that came meanwhile is told to it afterwards.
@@ -929,6 +1013,7 @@ export class TaskRunsService implements OnModuleInit {
   private async resumeElsewhere(
     task: Task,
     input: PlacedTaskRun,
+    target: ResolvedRunTarget,
     run: Run,
     labelInstructions: string | null,
     em: EntityManager,
@@ -936,6 +1021,13 @@ export class TaskRunsService implements OnModuleInit {
     try {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
+      await this.machineActs.ask(run.id, {
+        kind: 'cardSettings',
+        settings:
+          target.kind === 'agent' ? this.cardSettingsOf(target, run) : {},
+        membersInAuto:
+          target.kind !== 'agent' || input.startedBy === 'autopilot',
+      });
       await this.tasks.tellThere(run.id, task.id, (card) =>
         this.machineActs.ask(run.id, {
           kind: 'taskInstructions',
@@ -1144,14 +1236,21 @@ export class TaskRunsService implements OnModuleInit {
 
   /** Whether what `named` asks for, else the project's own choice, works on another machine. */
   async worksElsewhere(
-    named: RunTargetLevel,
+    named: RunTargetLevel & { location?: string | null },
     project: Project,
   ): Promise<boolean> {
+    return (await this.placeFor(named, project)) !== null;
+  }
+
+  /** The machine a start of `named` in `project` goes to; null for this Mac. */
+  async placeFor(
+    named: RunTargetLevel & { location?: string | null },
+    project: Project,
+  ): Promise<string | null> {
     const target = resolveRunTarget([named, projectLevel(project)]);
-    return (
-      !isRunTargetProblem(target) &&
-      (await this.workplaces.locationOf(target, project.id)) !== null
-    );
+    return isRunTargetProblem(target)
+      ? null
+      : this.workplaces.locationOf(target, project, [named.location]);
   }
 
   /**
@@ -1213,7 +1312,7 @@ export class TaskRunsService implements OnModuleInit {
   /**
    * Write the run onto the card — the other end of the edge, in one update.
    */
-  private recordRun(
+  private async recordRun(
     taskId: string,
     runId: string,
     input: PlacedTaskRun,
@@ -1221,11 +1320,18 @@ export class TaskRunsService implements OnModuleInit {
     return this.tasks.update(taskId, {
       runId,
       branch:
-        input.inCheckout === null
-          ? (input.branch ?? null)
-          : input.inCheckout.branch,
+        input.elsewhere === true
+          ? await this.branchOnServer(runId)
+          : input.inCheckout === null
+            ? (input.branch ?? null)
+            : input.inCheckout.branch,
       worktreePath: input.elsewhere === true ? null : input.cwd,
     });
+  }
+
+  private async branchOnServer(runId: string): Promise<string | null> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    return branchThere(run?.remoteState ?? null);
   }
 
   /**

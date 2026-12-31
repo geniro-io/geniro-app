@@ -13273,6 +13273,14 @@ export const StartThreadSchema = z.object({
     .describe(
       'A saved agent’s handle to run it as (list_agents), with its own model, account and instructions.',
     ),
+  runs_on: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'Only when the user said where it works: a server’s name as Settings → Machines shows it, or "This Mac". Left out, the agent’s own place holds, else the project’s.',
+    ),
   note: z
     .string()
     .max(THREAD_NOTE_MAX_CHARS)

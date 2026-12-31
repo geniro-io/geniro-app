@@ -205,6 +205,7 @@ export class MachineStartsService implements OnModuleInit {
   private async chat({
     location,
     configDir: _configDir,
+    freshCopy = false,
     ...input
   }: PlacedChatInput): Promise<RunWire | null> {
     const machineId = placeOf(location);
@@ -225,7 +226,7 @@ export class MachineStartsService implements OnModuleInit {
       link,
       worker: input.agentKind,
       folder: input.cwd,
-      freshCopy: false,
+      freshCopy,
       mac: await this.macColumns(input, placement, {}),
       place: { projectId: placement.projectId, teamSlug: null },
       ask: (placed) => ({

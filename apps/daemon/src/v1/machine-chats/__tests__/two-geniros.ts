@@ -52,6 +52,7 @@ export class CodeDoor {
       cwd: this.cwd,
       projectId: null,
       place: again ?? { head: 'a'.repeat(40), work: 'b'.repeat(40), more: 1 },
+      branch: 'geniro/chat-there',
       checkout: CHECKOUT,
       left: this.left,
       settings: this.settings,

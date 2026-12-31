@@ -20,6 +20,7 @@ import type { ProfileIdentityService } from '../../agents/services/profile-ident
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { fakeLiveWork } from '../../tasks/__tests__/fake-live-work';
@@ -143,6 +144,8 @@ describe('CommandCenterStartsService', () => {
     typeof vi.fn<(input: Partial<Task>) => Promise<Task>>
   >;
   let taskEvents: TaskEventBus;
+  let placeFor: ReturnType<typeof vi.fn<TaskRunsService['placeFor']>>;
+  let links: MachineLinks;
   let announceInPlace: ReturnType<
     typeof vi.fn<(task: Pick<Task, 'id' | 'projectId' | 'status'>) => void>
   >;
@@ -229,6 +232,7 @@ describe('CommandCenterStartsService', () => {
     taskEvents = new TaskEventBus();
     announceInPlace = vi.fn();
     startProjectRun = vi.fn(() => Promise.resolve({ runId: THREAD }));
+    placeFor = vi.fn(() => Promise.resolve(null));
     agentEvents = new AgentEventBus();
     publishChanged = vi.fn();
 
@@ -255,13 +259,13 @@ describe('CommandCenterStartsService', () => {
         trackOwnedCard,
       } as unknown as ChatService,
       { publish: wakePublish } as unknown as HostWakeBus,
-      { listAll } as unknown as ProjectDao,
+      { listAll, getById: async () => project } as unknown as ProjectDao,
       taskDao,
       { create: createTask, announceInPlace } as unknown as TasksService,
       taskEvents,
       { addToRoster, rosterThreads } as unknown as CommandCenterChatService,
       new CommandCenterThreadStartDao(db.em),
-      { startProjectRun } as unknown as TaskRunsService,
+      { startProjectRun, placeFor } as unknown as TaskRunsService,
       agentEvents,
       { publishChanged } as unknown as CommandCenterEventBus,
       new CommandCenterService(
@@ -287,7 +291,27 @@ describe('CommandCenterStartsService', () => {
         { locationOf: async () => null } as unknown as TeamOverlayService,
         worktreesRoot,
       ),
+      (links = devServer()),
     );
+  }
+
+  /** The user’s one server, as main tells the daemon of it. */
+  function devServer(): MachineLinks {
+    const links = new MachineLinks();
+    links.set({
+      machines: [
+        {
+          id: 'dev-server',
+          name: 'Dev server',
+          geniroId: 'geniro-dev-server',
+          state: 'ready',
+          silentSince: null,
+          port: 1,
+          session: 'session',
+        },
+      ],
+    });
+    return links;
   }
 
   describe("start from a project's own chat", () => {
@@ -348,6 +372,45 @@ describe('CommandCenterStartsService', () => {
     });
     expect(await starts.read(kept!)).toMatchObject({ fromPlugin: true });
     expect(publishChanged).toHaveBeenCalledTimes(1);
+  });
+
+  describe('start on a place the user said', () => {
+    it.each<[string, string]>([
+      ['dev SERVER', 'machine:dev-server'],
+      ['machine:dev-server', 'machine:dev-server'],
+      ['This Mac', 'mac'],
+    ])('files the card with %s as where it works', async (runsOn, location) => {
+      const answer = await service.start(MANAGER, input({ runs_on: runsOn }));
+
+      expect((await taskOf(taskIdOf(answer))).location).toBe(location);
+    });
+
+    it('starts a thread with no card there too', async () => {
+      const answer = await service.start(
+        AUTO_MANAGER,
+        input({ card: false, runs_on: 'Dev server', agent: 'claude' }),
+      );
+
+      await service.startThreadRun((answer as { startId: string }).startId, {});
+
+      expect(startProjectRun).toHaveBeenCalledWith(
+        expect.objectContaining({ location: 'machine:dev-server' }),
+      );
+    });
+
+    it('files nothing for a place nothing is called', async () => {
+      const answer = await service.start(
+        MANAGER,
+        input({ runs_on: 'build box' }),
+      );
+
+      expect(answer).toMatchObject({
+        status: 'refused',
+        code: 'PLACE_NOT_FOUND',
+        reason: expect.stringContaining('"Dev server"'),
+      });
+      expect(createTask).not.toHaveBeenCalled();
+    });
   });
 
   describe('start', () => {
@@ -1193,6 +1256,8 @@ describe('CommandCenterStartsService', () => {
           title: 'Billing cache',
           prompt: 'Clear the cache',
           target: { agentKind: 'claude', agentId: null, teamSlug: null },
+          location: null,
+          runId: row.id,
           startedBy: 'manager',
         });
         expect(state).toEqual({
@@ -1200,6 +1265,7 @@ describe('CommandCenterStartsService', () => {
           state: 'started',
           runId: THREAD,
           failure: null,
+          waiting: null,
         });
         expect(addToRoster).toHaveBeenCalledWith(
           MANAGER,
@@ -1265,6 +1331,7 @@ describe('CommandCenterStartsService', () => {
           state: 'failed',
           runId: null,
           failure: 'x'.repeat(START_FAILURE_MAX_CHARS),
+          waiting: null,
         });
       });
 
@@ -1283,6 +1350,39 @@ describe('CommandCenterStartsService', () => {
     });
 
     describe('threadStartState', () => {
+      it('says what an approved start waits for, a cardless one and a card’s', async () => {
+        links.set({
+          machines: [
+            {
+              id: 'dev-server',
+              name: 'Dev server',
+              geniroId: 'geniro-dev-server',
+              state: 'no-answer',
+              silentSince: null,
+              port: null,
+              session: null,
+            },
+          ],
+        });
+        const row = await seedRequest({ approvedAt: new Date() });
+        placeFor.mockResolvedValue('machine:dev-server');
+        const card = await seedTask({
+          location: 'machine:dev-server',
+          agentKind: 'claude',
+          startRequestedAt: new Date(),
+          startApprovedAt: new Date(),
+        });
+
+        await expect(service.threadStartState(row.id)).resolves.toMatchObject({
+          state: 'approved',
+          waiting: 'Dev server does not answer',
+        });
+        await expect(service.threadStartState(card.id)).resolves.toMatchObject({
+          state: 'approved',
+          waiting: 'Dev server does not answer',
+        });
+      });
+
       it('answers where each request stands, and refuses an unknown one', async () => {
         const waiting = await seedRequest({ title: 'Waiting' });
         const approved = await seedRequest({

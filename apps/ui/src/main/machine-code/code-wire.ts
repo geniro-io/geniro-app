@@ -87,6 +87,8 @@ export type ChatPlaceInput = z.input<typeof chatPlaceSchema>;
 export const placedSchema = z.object({
   cwd: z.string().min(1),
   projectId: z.string().nullable(),
+  /** The branch the chat's folder has out; an older machine says none. */
+  branch: z.string().nullable().default(null),
 });
 
 export const packSchema = z.strictObject({ runId, have: commits });

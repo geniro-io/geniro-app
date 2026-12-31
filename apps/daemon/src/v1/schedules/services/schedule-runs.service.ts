@@ -9,7 +9,10 @@ import { RunLiveWork } from '../../agents/services/run-live-work.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import { machineIdOf } from '../../machines/utils/machine-location';
-import { readMachineState } from '../../machines/utils/machine-state';
+import {
+  liveOnItsMachine,
+  readMachineState,
+} from '../../machines/utils/machine-state';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
@@ -64,7 +67,7 @@ export class ScheduleRunsService implements OnModuleInit {
     }));
     this.liveWork.changes().subscribe((runId) => this.recheck(runId));
     this.bus.allDeleted().subscribe((runId) => this.recheck(runId));
-    this.bus.allChanged().subscribe((runs) => {
+    this.bus.allChanged({ copies: true }).subscribe((runs) => {
       for (const run of runs) {
         this.recheck(run.id);
       }
@@ -120,30 +123,28 @@ export class ScheduleRunsService implements OnModuleInit {
    * registry.
    */
   private holdOf(run: HoldFacts): ChatHold | null {
+    const there = this.onItsServer(run);
     if (
       run.pendingQuestion !== null ||
       (machineIdOf(run.location) === null &&
         this.approvals.listByRun(run.id).length > 0) ||
-      this.waitsOnItsServer(run)
+      there === 'waiting'
     ) {
       return 'waiting';
     }
     return !isTerminalRunStatus(run.status) ||
-      this.liveWork.heldBy(run.id) !== null
+      this.liveWork.heldBy(run.id) !== null ||
+      there === 'working'
       ? 'working'
       : null;
   }
 
-  /** A card open where the chat runs, as its server last said; a server gone or silent holds nothing. */
-  private waitsOnItsServer(run: HoldFacts): boolean {
+  /** What holds the chat where it runs, as its server last said; a server gone or silent holds nothing. */
+  private onItsServer(run: HoldFacts): ChatHold | null {
     const machineId = machineIdOf(run.location);
-    if (machineId === null || this.links.open(machineId) === null) {
-      return false;
-    }
-    const state = readMachineState(run.remoteState);
-    return (
-      state !== null && !state.gone && (state.wire.awaiting ?? null) !== null
-    );
+    return machineId === null || this.links.open(machineId) === null
+      ? null
+      : liveOnItsMachine(readMachineState(run.remoteState));
   }
 
   /** Whether only the copy is left of the chat, with no server to ask about it. */

@@ -110,6 +110,7 @@ export type TaskUpdatePatch = {
   teamSlug?: string | null;
   agentId?: string | null;
   createWorktree?: boolean | null;
+  location?: string | null;
   branch?: string | null;
   worktreePath?: string | null;
   runId?: string | null;
@@ -146,6 +147,7 @@ export interface NewTask {
   teamSlug?: string;
   agentId?: string;
   createWorktree?: boolean;
+  location?: string;
   source?: TaskSource;
   sourceRef?: string;
   /** The issue it is linked to; its key becomes the card's `sourceRef`. */
@@ -983,6 +985,7 @@ export class TasksService implements OnModuleInit {
           input.folder === undefined ? null : resolveTaskFolder(input.folder),
         ...workerFieldsOf(input),
         createWorktree: input.createWorktree ?? null,
+        location: input.location ?? null,
         source: input.source ?? 'geniro',
         sourceRef: input.tracker?.key ?? input.sourceRef ?? null,
         trackerKind: input.tracker?.kind ?? null,
@@ -1247,6 +1250,9 @@ export class TasksService implements OnModuleInit {
     }
     if (patch.createWorktree !== undefined) {
       task.createWorktree = patch.createWorktree;
+    }
+    if (patch.location !== undefined) {
+      task.location = patch.location;
     }
     if (patch.branch !== undefined) {
       task.branch = patch.branch;
@@ -1628,6 +1634,7 @@ function toWire(
     teamSlug: task.teamSlug,
     agentId: task.agentId,
     createWorktree: task.createWorktree,
+    location: task.location,
     branch: task.branch,
     worktreePath: task.worktreePath,
     workplace: cardPlaceOf(task, runPlace),

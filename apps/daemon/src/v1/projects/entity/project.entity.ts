@@ -145,6 +145,10 @@ export class Project extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   agentId: string | null = null;
 
+  /** The machine what has no place of its own works on (`RunPlaceSchema`); null is this Mac. */
+  @Property({ type: 'text', nullable: true })
+  location: string | null = null;
+
   /** Whether each card gets a git worktree of its own; off, its agent works in the folder itself. */
   @Property({ type: 'boolean', default: true })
   createWorktree: boolean = true;

@@ -189,6 +189,10 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'boolean', nullable: true })
   createWorktree: boolean | null = null;
 
+  /** Where its runs work (`RunPlaceSchema`), an initiative's also for its tasks; null says nothing. */
+  @Property({ type: 'text', nullable: true })
+  location: string | null = null;
+
   /** The branch an agent works this task on — null until one runs. */
   @Property({ type: 'string', nullable: true })
   branch: string | null = null;

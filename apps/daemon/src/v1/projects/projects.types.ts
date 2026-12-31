@@ -263,6 +263,12 @@ export const ProjectWireSchema = z.object({
     .string()
     .nullable()
     .describe('The saved agent that works here by default'),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      'The server what has no place of its own runs on, as `machine:<id>`; null is this Mac',
+    ),
   createWorktree: z
     .boolean()
     .describe(
@@ -450,10 +456,11 @@ export const BlockedTaskSchema = z
         'dependency',
         'checkout',
         'start',
+        'machine',
       ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), or what the daemon named when it refused the start (start)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), what the daemon named when it refused the start (start), or the server it works on answering or being updated (machine), which `reason` names",
       ),
     retryInMs: z
       .number()
@@ -561,6 +568,7 @@ export interface ProjectQueueRaw {
    */
   teamSlug: string | null;
   agentId: string | null;
+  location: string | null;
   createWorktree: boolean;
   /** Every setting the project's runs start with, as one comparable text. */
   runSettings: string;
@@ -689,6 +697,7 @@ export interface ProjectCreateInput {
   teamSlug?: string;
   agentId?: string;
   createWorktree?: boolean;
+  location?: string;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
   autopilotMaxConcurrent?: number;

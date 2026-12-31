@@ -254,6 +254,12 @@ export const CommandCenterThreadStartStateSchema = z
     state: z.enum(['waiting', 'approved', 'started', 'declined', 'failed']),
     runId: z.string().nullable(),
     failure: z.string().nullable(),
+    waiting: z
+      .string()
+      .nullable()
+      .describe(
+        'What an approved start waits for, as its Start card says it, e.g. a server that does not answer; null when nothing',
+      ),
   })
   .meta({ id: 'CommandCenterThreadStartState' });
 export type CommandCenterThreadStartState = z.infer<

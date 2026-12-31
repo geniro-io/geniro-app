@@ -2836,6 +2836,8 @@ const QUEUE_RUN_FIELDS = [
   'title',
   'teamId',
   'createdAt',
+  'location',
+  'remoteState',
 ] as const;
 
 const PLACED_RUN_FIELDS = [

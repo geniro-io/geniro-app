@@ -256,6 +256,12 @@ beforeAllDaemon(async () => {
     'deleted',
     'moved-from',
     'moved-to',
+    'placed',
+    'placed-team',
+    'placed-nightly',
+    'manager-start',
+    'attach-there',
+    'asked-again',
   ]) {
     mkdirSync(join(root, folder));
   }
@@ -2842,6 +2848,262 @@ describe('a chat of this Mac on the user’s server', () => {
 
     expect(await freshCopyOf(true)).toBe(true);
     expect(await freshCopyOf(false)).toBe(false);
+  });
+
+  const taskOn = async (
+    projectId: string,
+    title: string,
+    named: Record<string, unknown>,
+  ): Promise<string> => {
+    const { status, body } = await ask(mac, 'POST', '/v1/tasks', {
+      projectId,
+      title,
+      description: 'Sweep the floor',
+      status: 'todo',
+      ...named,
+    });
+    expect(status, JSON.stringify(body)).toBe(201);
+    return String(body.id);
+  };
+  const pressRun = (id: string, body: Record<string, unknown> = {}) =>
+    ask(mac, 'POST', `/v1/tasks/${id}/runs`, { from: 'todo', ...body });
+
+  it('runs a card of a bare agent app on the server its project names, and one that says This Mac here', async () => {
+    const projectId = await projectAt('placed');
+    const moved = await ask(mac, 'PATCH', `/v1/projects/${projectId}`, {
+      location: LOCATION,
+    });
+    expect(moved.body).toMatchObject({ location: LOCATION });
+    const there = await taskOn(projectId, 'Tidy up', { agentKind: 'claude' });
+    const queue = await ask(mac, 'GET', `/v1/projects/${projectId}/queue`);
+    expect(queue.body.queued).toMatchObject([{ id: there, elsewhere: true }]);
+
+    const started = await pressRun(there);
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const runId = started.body.runId as string;
+    await settled(runId);
+    await same(runId);
+    expect(JSON.stringify(itemsOf('server', runId))).toContain('Tidy up');
+    expect(await row(mac, runId)).toMatchObject({ location: LOCATION });
+    const again = await pressRun(there, {
+      from: 'in_progress',
+      prompt: 'Once more',
+    });
+    expect(again.body.runId).toBe(runId);
+    await vi.waitFor(() =>
+      expect(JSON.stringify(itemsOf('server', runId))).toContain('Once more'),
+    );
+    await settled(runId);
+
+    const here = await taskOn(projectId, 'Stay home', {
+      agentKind: 'claude',
+      location: 'mac',
+    });
+    const local = await pressRun(here, {
+      checkout: true,
+      checkoutConfirmed: true,
+    });
+    expect(local.status, JSON.stringify(local.body)).toBe(201);
+    expect(await row(mac, local.body.runId)).toMatchObject({ location: null });
+    expect(rowsOf('server', 'runs', local.body.runId)).toEqual([]);
+    await settled(local.body.runId);
+
+    await setLinks([]);
+    const gone = await taskOn(projectId, 'Nowhere to go', {
+      agentKind: 'claude',
+    });
+    expect(await pressRun(gone)).toMatchObject({
+      status: 409,
+      body: { code: 'MACHINE_REMOVED' },
+    });
+    expect((await ask(mac, 'GET', `/v1/tasks/${gone}`)).body).toMatchObject({
+      status: 'todo',
+      runId: null,
+    });
+    await push();
+    await vi.waitFor(async () =>
+      expect(
+        (await ask(mac, 'GET', '/v1/machines')).body.machines[0].state,
+      ).toBe('ready'),
+    );
+  });
+
+  it('runs a card of a team on the server the card names', async () => {
+    const projectId = await projectAt('placed-team');
+    const team = await ask(mac, 'POST', '/v1/teams/of-agents', {
+      definition: {
+        name: 'Crew',
+        members: [
+          { id: 'lead', uses: await agentNamed('Ivy') },
+          { id: 'second', uses: await agentNamed('Juno') },
+        ],
+        lead: 'lead',
+        instructionBlocks: [],
+      },
+    });
+    expect(team.status, JSON.stringify(team.body)).toBe(201);
+    const card = await taskOn(projectId, 'Crew work', {
+      teamSlug: team.body.slug,
+      location: LOCATION,
+    });
+
+    const started = await pressRun(card);
+
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const runId = started.body.runId as string;
+    await settled(runId);
+    await same(runId);
+    expect(await row(mac, runId)).toMatchObject({
+      location: LOCATION,
+      taskId: card,
+    });
+    expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
+    expect((await ask(mac, 'GET', `/v1/tasks/${card}`)).body).toMatchObject({
+      branch: 'geniro/chat-there',
+    });
+  });
+
+  it('runs a schedule of a bare agent app on the server it names', async () => {
+    const schedule = await ask(mac, 'POST', '/v1/schedules', {
+      projectId: await projectAt('placed-nightly'),
+      name: 'Far nightly',
+      prompt: 'Count the lamps',
+      target: { agentKind: 'claude', location: LOCATION },
+      repeat: {
+        kind: 'manual',
+        time: null,
+        date: null,
+        weekday: null,
+        everyHours: null,
+      },
+    });
+    expect(schedule.status, JSON.stringify(schedule.body)).toBe(201);
+    await ask(mac, 'POST', `/v1/schedules/${schedule.body.id}/run-now`);
+    const { fires } = (await ask(mac, 'POST', '/v1/schedules/due')).body as {
+      fires: Record<string, unknown>[];
+    };
+    const due = fires.find(
+      ({ scheduleId }) => scheduleId === schedule.body.id,
+    )!;
+    expect(due).toMatchObject({ elsewhere: true });
+
+    const fired = await ask(
+      mac,
+      'POST',
+      `/v1/schedules/fires/${due.fireId}/runs`,
+      { branch: null, folder: due.folder, elsewhere: due.elsewhere },
+    );
+
+    expect(fired.status, JSON.stringify(fired.body)).toBe(201);
+    await settled(fired.body.runId);
+    await same(fired.body.runId);
+    const rows = JSON.stringify(itemsOf('server', fired.body.runId));
+    expect(rows).toContain('Scheduled run of');
+    expect(rows).toContain('Count the lamps');
+    expect(
+      (await ask(mac, 'GET', `/v1/schedules/${schedule.body.id}/fires`)).body
+        .fires,
+    ).toMatchObject([{ branch: 'geniro/chat-there' }]);
+  });
+
+  it('starts one chat on the server for a manager’s start whose answer was lost', async () => {
+    const projectId = await projectAt('manager-start');
+    await ask(mac, 'PATCH', `/v1/projects/${projectId}`, {
+      location: LOCATION,
+    });
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
+      cwd: join(root, 'manager-start'),
+    });
+    expect(manager.status, JSON.stringify(manager.body)).toBe(201);
+    const startId = randomUUID();
+    const database = new DatabaseSync(join(root, 'mac', 'geniro.db'));
+    database
+      .prepare(
+        `insert into command_center_thread_starts
+           (id, created_at, updated_at, manager_run_id, project_id, title, brief, agent_kind, watch, from_plugin, requested_at, approved_at)
+         select ?, created_at, updated_at, id, ?, 'Count', 'Count the lamps', 'claude', 0, 0, created_at, created_at from runs where id = ?`,
+      )
+      .run(startId, projectId, manager.body.id);
+    database.close();
+    const post = () =>
+      ask(mac, 'POST', `/v1/command-center/starts/${startId}/runs`, {});
+
+    gateway.loseStart();
+    expect((await post()).body.code).toBe('MACHINE_ANSWER_LOST');
+    const again = await post();
+
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body).toMatchObject({ state: 'started', runId: startId });
+    await settled(startId);
+    await same(startId);
+    expect(rowsOf('server', 'runs', startId)).toHaveLength(1);
+    expect(
+      itemsOf('server', startId).filter(({ payload }) =>
+        payload.includes('"text":"Count the lamps"'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('records the branch out on the server for a card its chat attaches there', async () => {
+    const projectId = await projectAt('attach-there');
+    const card = await taskOn(projectId, 'Keep the lamps', {
+      agentKind: 'claude',
+    });
+    const runId = randomUUID();
+    const started = await ask(mac, 'POST', '/v1/chats', {
+      runId,
+      agentKind: 'claude',
+      cwd: join(root, 'attach-there'),
+      approvalMode: 'auto',
+      location: LOCATION,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    mkdirSync(join(root, 'there', '.git'), { recursive: true });
+    writeFileSync(
+      join(root, 'there', '.git', 'HEAD'),
+      'ref: refs/heads/geniro/chat-there\n',
+    );
+    try {
+      expect(
+        (await say(runId, `TOOL attach_task ${JSON.stringify({ task: card })}`))
+          .status,
+      ).toBe(201);
+      await vi.waitFor(async () =>
+        expect((await ask(mac, 'GET', `/v1/tasks/${card}`)).body).toMatchObject(
+          { runId, branch: 'geniro/chat-there' },
+        ),
+      );
+      await settled(runId);
+    } finally {
+      rmSync(join(root, 'there', '.git'), { recursive: true, force: true });
+    }
+  });
+
+  it('puts a card’s chat on the server back in auto before the autopilot runs it again', async () => {
+    const projectId = await projectAt('asked-again');
+    const card = await taskOn(projectId, 'Run unwatched', {
+      agentKind: 'claude',
+      location: LOCATION,
+    });
+    const started = await pressRun(card);
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const runId = started.body.runId as string;
+    await settled(runId);
+    const asked = await ask(mac, 'PATCH', `/v1/chats/${runId}/settings`, {
+      approval: 'ask',
+    });
+    expect(asked.status, JSON.stringify(asked.body)).toBe(200);
+    expect(await row(server, runId)).toMatchObject({ approval: 'ask' });
+
+    const again = await pressRun(card, {
+      from: 'in_progress',
+      startedBy: 'autopilot',
+    });
+
+    expect(again.body.runId, JSON.stringify(again.body)).toBe(runId);
+    expect(await row(server, runId)).toMatchObject({ approval: 'auto' });
+    await settled(runId);
   });
 
   it('brings the work back into the folder the chat was started in, and takes it out again', async () => {

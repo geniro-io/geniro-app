@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 
-import type { ThreadMessageAnswer } from '../../agents/chat.types';
+import type {
+  AttachBriefDelivery,
+  ThreadMessageAnswer,
+} from '../../agents/chat.types';
 import type {
   ExternalAnswered,
   ExternalSent,
@@ -16,7 +19,9 @@ export interface ChatAnswers {
   programStop: ExternalStopped;
   threadMessage: ThreadMessageAnswer;
   addAgent: { added: boolean };
-  taskInstructions: { written: boolean };
+  taskInstructions: { written: boolean; branch: string | null };
+  taskBrief: { delivery: AttachBriefDelivery };
+  cardSettings: { set: true };
   /** False for a chat at work or waiting on the user, which goes on untouched. */
   archiveIdle: { archived: boolean };
   lessonRow: { written: true };

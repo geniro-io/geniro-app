@@ -33,6 +33,7 @@ const HEARD_BY: Readonly<Record<string, string[]>> = {
     'allStatuses',
     'allThreadMessageChanges',
   ],
+  'schedules/services/schedule-runs.service.ts': ['allChanged'],
   'schedules/services/schedule-settle.service.ts': ['allStatuses'],
   'shares/services/share.service.ts': ['allChanged'],
   'tasks/services/epics.service.ts': ['allStatuses'],

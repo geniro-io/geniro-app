@@ -62,8 +62,8 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     all: () => new Map([['claude', adapterReadingLimits]]),
   } as unknown as AgentAdapterRegistry;
 
-  const bus = new AgentEventBus();
   const machineRuns = new MachineRuns();
+  const bus = new AgentEventBus(undefined, machineRuns);
   const machineActs = new MachineActs(machineRuns);
   const machineLinks = new MachineLinks();
   const runs = new ScheduleRunsService(

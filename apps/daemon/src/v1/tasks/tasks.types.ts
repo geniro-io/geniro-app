@@ -312,6 +312,12 @@ export const TaskWorkplaceSchema = z.object({
   existing: TaskExistingFolderSchema.nullable().describe(
     "The folder the card's next run already has: its standing copy, or the folder of the thread it is attached to; null where a run cuts a new copy or works in the folder itself, and for an attached thread whose folder is gone",
   ),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      'The server a `machine` run goes to, as `machine:<id>`; null for this Mac',
+    ),
 });
 export type TaskWorkplaceWire = z.infer<typeof TaskWorkplaceSchema>;
 
@@ -592,6 +598,12 @@ export const TaskWireSchema = z.object({
     .describe(
       "Whether this card's run gets a git worktree of its own; false works in the folder's current checkout; null means take the project's",
     ),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      "Where this card's runs work: `mac`, or a server's `machine:<id>`; null is where its agent does, else its project",
+    ),
   branch: z
     .string()
     .nullable()
@@ -842,6 +854,8 @@ export interface ProjectRunStart extends Pick<
   storedPrompt?: string;
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
+  /** Where the request says it runs (`RunPlaceSchema`); absent is its agent's own place, else the project's. */
+  location?: string | null;
   startedBy: TaskRunStarter;
   /** The messenger the prompt was written in, for a team's run. */
   startedFrom?: TriggerSource;

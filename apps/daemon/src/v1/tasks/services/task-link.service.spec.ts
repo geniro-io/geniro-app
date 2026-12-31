@@ -432,6 +432,57 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       expect((await readTask(task.id))?.runId).toBeNull();
     });
 
+    it('records the branch a server holds the thread on, and has its brief joined there', async () => {
+      const task = await tasks.create({ projectId, title: 'Ship it' });
+      const run = await chatRun({ cwd: null });
+      machineRuns.add(run.id, 'dev');
+      const ask = vi.fn(async (_runId: string, asked: { kind: string }) =>
+        asked.kind === 'taskBrief'
+          ? ({ delivery: 'joined' } as never)
+          : ({ written: true, branch: 'geniro/chat-there' } as never),
+      );
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+
+      const answer = await service.attach({
+        task: task.id,
+        targetRunId: run.id,
+        callerRunId: 'run-of-the-manager',
+      });
+
+      expect(answer).toMatchObject({
+        branch: 'geniro/chat-there',
+        delivery: 'joined',
+      });
+      expect((await readTask(task.id))?.branch).toBe('geniro/chat-there');
+      expect(ask).toHaveBeenLastCalledWith(run.id, {
+        kind: 'taskBrief',
+        label: 'KEY-1 "Ship it"',
+        text: expect.stringContaining('Ship it'),
+      });
+    });
+
+    it('answers the Geniro that keeps a copy with the branch out here, and joins the brief it sends', async () => {
+      const run = await chatRun({ cwd: checkoutOn('feature/far') });
+      hasProcess.mockReturnValue(true);
+
+      await expect(
+        machineActs.perform(run.id, { kind: 'taskInstructions', text: 'x' }),
+      ).resolves.toEqual({ written: true, branch: 'feature/far' });
+      await expect(
+        machineActs.perform(run.id, {
+          kind: 'taskBrief',
+          label: 'KEY-1',
+          text: 'Do it',
+        }),
+      ).resolves.toEqual({ delivery: 'joined' });
+      expect(sendMessage).toHaveBeenCalledWith(
+        run.id,
+        expect.stringContaining('Do it'),
+        [],
+        expect.objectContaining({ joinOnly: true }),
+      );
+    });
+
     it('links only one of two cards attached to one thread at the same time', async () => {
       const first = await tasks.create({ projectId, title: 'First' });
       const second = await tasks.create({ projectId, title: 'Second' });

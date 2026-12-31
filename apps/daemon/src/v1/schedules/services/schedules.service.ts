@@ -76,6 +76,7 @@ function targetOfInput(input: CreateScheduleInput['target']): ScheduleTarget {
     modelParameters: input?.modelParameters ?? {},
     approval: input?.approval ?? 'auto',
     configDir: input?.configDir ?? null,
+    location: input?.location ?? null,
   };
 }
 
@@ -90,6 +91,7 @@ export function targetOf(row: Schedule): ScheduleTarget {
     modelParameters: readModelParameters(row.modelParameters),
     approval: row.approval,
     configDir: row.configDir,
+    location: row.location,
   };
 }
 
@@ -550,6 +552,7 @@ export class SchedulesService implements OnModuleInit {
         : JSON.stringify(target.modelParameters);
     row.approval = target.approval;
     row.configDir = target.configDir;
+    row.location = target.location;
     const named = namedWorker(target);
     if (named === 'teamSlug' || named === 'agentId') {
       settleWorker(row, named);

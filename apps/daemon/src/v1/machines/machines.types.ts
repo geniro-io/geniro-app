@@ -102,6 +102,28 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
       .nullable()
       .describe('The card block of `Run.taskInstructions`; null drops it'),
   }),
+  z.object({
+    kind: z.literal('cardSettings'),
+    settings: z
+      .object({
+        approval: z.string().optional(),
+        model: z.string().optional(),
+        effort: z.string().optional(),
+        contextWindow: z.string().optional(),
+        modelParameters: z.record(z.string(), z.string()).optional(),
+      })
+      .describe('What the card says its bare agent app runs with'),
+    membersInAuto: z
+      .boolean()
+      .describe('Whether every member of a team chat works without asking'),
+  }),
+  z.object({
+    kind: z.literal('taskBrief'),
+    label: z.string().max(1_000),
+    text: askedText.describe(
+      'The brief of the card, joined into a running turn',
+    ),
+  }),
 ]);
 export type ChatAsk = z.infer<typeof ChatAskSchema>;
 export type ChatAskOf<Kind extends ChatAsk['kind']> = Extract<
@@ -210,6 +232,19 @@ export const HomeReplySchema = z.discriminatedUnion('ok', [
 export type HomeReply = z.infer<typeof HomeReplySchema>;
 
 export const MACHINE_LOCATION_PREFIX = 'machine:';
+
+/** What a card, a schedule or a thread says to work on this Mac over its agent's own place. */
+export const THIS_MAC_PLACE = 'mac';
+
+/** Where a card, a schedule or a project says it works. */
+export const RunPlaceSchema = z
+  .string()
+  .max(200)
+  .refine(
+    (place) =>
+      place === THIS_MAC_PLACE || place.startsWith(MACHINE_LOCATION_PREFIX),
+    'not a place to run in',
+  );
 
 /** Whether chats can be started on a machine and followed now, as Electron main last saw it. */
 export const MachineLinkStateSchema = z

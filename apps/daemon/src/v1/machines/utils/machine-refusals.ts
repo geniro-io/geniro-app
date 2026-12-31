@@ -4,3 +4,11 @@ export const MACHINE_PLACE_REFUSALS: ReadonlySet<string> = new Set([
   'MACHINE_CLI_MISSING',
   'MACHINE_REFUSED',
 ]);
+
+/** A machine that did not answer, or is too far apart to ask: trying again later may work, so nothing counts it as a failure. */
+export const MACHINE_SILENT_REFUSALS: ReadonlySet<string> = new Set([
+  'MACHINE_UNREACHABLE',
+  'MACHINE_ANSWER_LOST',
+  'MACHINE_START_UNHEARD',
+  'MACHINE_NEEDS_UPDATE',
+]);

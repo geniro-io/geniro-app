@@ -23,6 +23,9 @@ import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { speaksForUser } from '../../agents/utils/host-command-center';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { checkoutStateOf } from '../../agents/utils/repository-root';
+import { THIS_MAC_PLACE } from '../../machines/machines.types';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { machineIdOf } from '../../machines/utils/machine-location';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -108,6 +111,7 @@ export class CommandCenterStartsService
     private readonly board: CommandCenterService,
     private readonly notices: RunNoticeWriter,
     private readonly workplaces: TaskWorkplaceService,
+    private readonly links: MachineLinks,
   ) {}
 
   private deletions: Subscription | null = null;
@@ -164,6 +168,18 @@ export class CommandCenterStartsService
         reason: `no project has the id or name "${input.project}"`,
       };
     }
+    const location =
+      input.runs_on === undefined ? null : this.placeNamed(input.runs_on);
+    if (input.runs_on !== undefined && location === null) {
+      return {
+        status: 'refused',
+        code: 'PLACE_NOT_FOUND',
+        reason: `nothing is called "${input.runs_on}" — a thread can work on ${[
+          'This Mac',
+          ...this.links.places().machines.map(({ name }) => `"${name}"`),
+        ].join(' or ')}`,
+      };
+    }
     const own = isProjectChat(manager) ? manager.editsProjectId : null;
     if (own !== null && project.id !== own) {
       return {
@@ -179,6 +195,7 @@ export class CommandCenterStartsService
         isUnattendedApproval(manager.approval),
         project,
         { ...input, watch },
+        location,
       );
     }
     const task = await this.tasks.create({
@@ -193,6 +210,7 @@ export class CommandCenterStartsService
       ...(input.saved_agent === undefined
         ? {}
         : { agentId: input.saved_agent }),
+      ...(location === null ? {} : { location }),
     });
     const requestedAt = new Date();
     const auto = isUnattendedApproval(manager.approval);
@@ -357,29 +375,73 @@ export class CommandCenterStartsService
     return owned;
   }
 
-  /** Where a cardless start stands, for its Start card. */
+  /** Where a start stands, for its Start card: a cardless one, or a card's approved one by its task id. */
   async threadStartState(
     startId: string,
   ): Promise<CommandCenterThreadStartState> {
     const row = await this.threadStarts.read(startId);
     if (row === null) {
-      throw new NotFoundException('START_NOT_FOUND', `no start ${startId}`);
+      return this.cardStartState(startId);
     }
+    const state =
+      row.runId !== null
+        ? 'started'
+        : row.failedAt !== null
+          ? 'failed'
+          : row.declinedAt !== null
+            ? 'declined'
+            : row.approvedAt !== null
+              ? 'approved'
+              : 'waiting';
+    const project =
+      state === 'approved'
+        ? await this.projectDao.getById(row.projectId, this.em.fork())
+        : null;
     return {
       startId,
-      state:
-        row.runId !== null
-          ? 'started'
-          : row.failedAt !== null
-            ? 'failed'
-            : row.declinedAt !== null
-              ? 'declined'
-              : row.approvedAt !== null
-                ? 'approved'
-                : 'waiting',
+      state,
       runId: row.runId,
       failure: row.failure,
+      waiting:
+        project === null
+          ? null
+          : this.waitingOn(
+              await this.taskRuns.placeFor(
+                { ...row, agentKind: row.agentKind as AgentKind | null },
+                project,
+              ),
+            ),
     };
+  }
+
+  private async cardStartState(
+    taskId: string,
+  ): Promise<CommandCenterThreadStartState> {
+    const em = this.em.fork();
+    const task = await this.taskDao.getById(taskId, em);
+    if (task === null || task.startApprovedAt === null) {
+      throw new NotFoundException('START_NOT_FOUND', `no start ${taskId}`);
+    }
+    const project = await this.projectDao.getById(task.projectId, em);
+    return {
+      startId: taskId,
+      state: 'approved',
+      runId: null,
+      failure: null,
+      waiting:
+        project === null
+          ? null
+          : this.waitingOn(
+              await this.workplaces.cardPlaceOf(task, project, em),
+            ),
+    };
+  }
+
+  private waitingOn(location: string | null): string | null {
+    const machineId = machineIdOf(location);
+    return machineId === null
+      ? null
+      : (this.links.problemOf(machineId)?.words ?? null);
   }
 
   /**
@@ -417,6 +479,8 @@ export class CommandCenterStartsService
           teamSlug: row.teamSlug,
           agentId: row.agentId,
         },
+        location: row.location,
+        runId: row.id,
         startedBy: row.fromPlugin ? 'user' : 'manager',
       }));
     } catch (error) {
@@ -500,6 +564,7 @@ export class CommandCenterStartsService
     auto: boolean,
     project: Project,
     input: StartThreadInput,
+    location: string | null,
   ): Promise<StartThreadAnswer> {
     const requestedAt = new Date();
     const row = await this.threadStarts.create({
@@ -510,6 +575,7 @@ export class CommandCenterStartsService
       agentKind: input.agent ?? null,
       teamSlug: input.team ?? null,
       agentId: input.saved_agent ?? null,
+      location,
       note: input.note?.trim() ? input.note.trim() : null,
       watch: input.watch,
       requestedAt,
@@ -624,6 +690,20 @@ export class CommandCenterStartsService
       row.watch,
     );
     await this.threadStarts.markReported(row.id, new Date());
+  }
+
+  /** The place `named` means: a server by its name or `machine:<id>`, or this Mac; null for no such one. */
+  private placeNamed(named: string): string | null {
+    if (/^(this )?mac$/.test(folded(named))) {
+      return THIS_MAC_PLACE;
+    }
+    const found = this.links
+      .places()
+      .machines.filter(
+        ({ location, name }) =>
+          location === named.trim() || folded(name) === folded(named),
+      );
+    return found.length === 1 ? (found[0]?.location ?? null) : null;
   }
 
   private projectNamed(

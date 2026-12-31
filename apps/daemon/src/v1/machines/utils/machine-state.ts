@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { RunWire } from '../../agents/chat.types';
 import { BroughtCodeSchema, type RunMachine } from '../machines.types';
 
 /** Where a chat's code came from. */
@@ -10,6 +11,8 @@ const codeSourceSchema = z.object({
   checkout: z.string().nullable().default(null),
   /** What its folder there was cut from, in the words of the process that runs git. */
   place: z.record(z.string(), z.unknown()),
+  /** The branch its folder there has out, for a folder that is a repository here. */
+  branch: z.string().nullable().default(null),
 });
 export type CodeSource = z.infer<typeof codeSourceSchema>;
 
@@ -54,6 +57,33 @@ export function folderHere(run: {
   return (
     run.cwd ?? readMachineState(run.remoteState ?? null)?.source?.folder ?? null
   );
+}
+
+/** What a chat of another machine was last said to wait on, or to have still running outside a turn. */
+export function liveOnItsMachine(
+  state: MachineState | null,
+): 'waiting' | 'working' | null {
+  if (state === null || state.gone) {
+    return null;
+  }
+  const {
+    awaiting,
+    monitorsOpen = 0,
+    shellsOpen = 0,
+    subagentsOut = 0,
+    scriptWaits = [],
+  } = state.wire as Partial<RunWire>;
+  if ((awaiting ?? null) !== null) {
+    return 'waiting';
+  }
+  return monitorsOpen + shellsOpen + subagentsOut + scriptWaits.length > 0
+    ? 'working'
+    : null;
+}
+
+/** The branch the folder of a copied chat had out when it was made; null for a chat of this Mac. */
+export function branchThere(stored: string | null): string | null {
+  return readMachineState(stored)?.source?.branch ?? null;
 }
 
 export function machineOf(state: MachineState): RunMachine {

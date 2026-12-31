@@ -85,6 +85,30 @@ export class MachineLinks {
     return link === undefined ? null : opened(link);
   }
 
+  /** Why nothing can be started on the machine now, in words for the user; `passing` where it may again with no one acting. */
+  problemOf(machineId: string): { words: string; passing: boolean } | null {
+    const link = this.all().find(({ id }) => id === machineId);
+    if (link === undefined) {
+      return this.told
+        ? {
+            words: 'Its server is not in Settings → Machines any more',
+            passing: false,
+          }
+        : null;
+    }
+    if (opened(link) !== null) {
+      return null;
+    }
+    switch (link.state) {
+      case 'needs-update':
+        return { words: `${link.name} needs an update`, passing: false };
+      case 'connecting':
+        return { words: `Connecting to ${link.name}`, passing: true };
+      default:
+        return { words: `${link.name} does not answer`, passing: true };
+    }
+  }
+
   /** The machine, or the refusal that says why nothing can be asked of it; nothing was sent. */
   require(machineId: string, knownAs?: string): OpenLink {
     const open = this.open(machineId);

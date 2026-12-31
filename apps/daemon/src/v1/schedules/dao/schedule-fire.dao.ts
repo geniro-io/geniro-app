@@ -151,8 +151,12 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
    * Link a fire to the run it opened, whatever state it has reached: a run
    * that settles before its start returns has already moved the fire on.
    */
-  async linkRun(id: string, runId: string): Promise<void> {
-    await this.getRepo(this.em.fork()).nativeUpdate({ id }, { runId });
+  /** `branch` for a run that names one only once it was made, on a server. */
+  async linkRun(id: string, runId: string, branch?: string): Promise<void> {
+    await this.getRepo(this.em.fork()).nativeUpdate(
+      { id },
+      { runId, ...(branch === undefined ? {} : { branch }) },
+    );
   }
 
   /** Started fires whose run never got linked, older than `before`: the daemon stopped mid-start. */

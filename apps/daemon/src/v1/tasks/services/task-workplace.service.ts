@@ -16,6 +16,7 @@ import {
 } from '../../agents/utils/repository-root';
 import { isChatTeamRun } from '../../agents/utils/run-kind';
 import { isFolderGone } from '../../agents/utils/turn-folder';
+import { namedPlace } from '../../machines/utils/machine-location';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { taskIdOfWorktree } from '../../projects/utils/task-worktree';
@@ -127,33 +128,66 @@ export class TaskWorkplaceService {
     project: Project,
     em: EntityManager,
   ): Promise<boolean> {
-    const target = await this.targetOf(task, project, em);
-    return (
-      !isRunTargetProblem(target) &&
-      (await this.locationOf(target, project.id)) !== null
-    );
+    return (await this.cardPlaceOf(task, project, em)) !== null;
+  }
+
+  /** The machine the card's next run goes to; null for this Mac, and for a card that names nobody. */
+  async cardPlaceOf(
+    task: Task,
+    project: Project,
+    em: EntityManager,
+  ): Promise<string | null> {
+    const { target, places } = await this.targetOf(task, project, em);
+    return isRunTargetProblem(target)
+      ? null
+      : this.locationOf(target, project, places);
   }
 
   private async targetOf(
     task: Task,
     project: Project,
     em: EntityManager,
-  ): Promise<RunTargetResolution> {
+  ): Promise<{
+    target: RunTargetResolution;
+    /** What the card and its initiative say of where it works, nearest first. */
+    places: (string | null | undefined)[];
+  }> {
     const epic =
       task.parentId === null
         ? null
         : await this.taskDao.getById(task.parentId, em);
-    return resolveRunTarget([task, ...epicLevel(epic), projectLevel(project)]);
+    return {
+      target: resolveRunTarget([
+        task,
+        ...epicLevel(epic),
+        projectLevel(project),
+      ]),
+      places: [task.location, epic?.location],
+    };
   }
 
-  /** The machine a run for `target` goes to; null for this Mac. */
+  /**
+   * The machine a run for `target` goes to; null for this Mac. What the press,
+   * card or schedule names decides (`named`, nearest first), else its saved
+   * agent's own place, else the project's. A place of a machine that is gone
+   * stays named, so the start says so rather than running here.
+   */
   async locationOf(
     target: ResolvedRunTarget,
-    projectId: string,
+    project: { id: string; location: string | null },
+    named: readonly (string | null | undefined)[] = [],
   ): Promise<string | null> {
-    return target.kind === 'saved-agent'
-      ? this.overlays.locationOf(target.agentId, projectId)
-      : null;
+    for (const place of named) {
+      const said = namedPlace(place);
+      if (said !== undefined) {
+        return said;
+      }
+    }
+    const own =
+      target.kind === 'saved-agent'
+        ? await this.overlays.locationOf(target.agentId, project.id)
+        : null;
+    return own ?? namedPlace(project.location) ?? null;
   }
 
   /**
@@ -261,13 +295,14 @@ export class TaskWorkplaceService {
           run.cwd === null || isFolderGone(run.cwd)
             ? null
             : await threadFolderOf(run.cwd),
+        location: null,
       };
     }
     resolveTaskFolder(folder);
-    const target = await this.targetOf(task, project, em);
+    const { target, places } = await this.targetOf(task, project, em);
     const location = isRunTargetProblem(target)
       ? null
-      : await this.locationOf(target, project.id);
+      : await this.locationOf(target, project, places);
     const continues =
       !isRunTargetProblem(target) &&
       (await this.resumableRun(task, target, location, em)) !== null;
@@ -279,6 +314,7 @@ export class TaskWorkplaceService {
         continues,
         workingThreads: [],
         existing: null,
+        location,
       };
     }
     if (!this.usesCheckout(task, project, checkout)) {
@@ -289,6 +325,7 @@ export class TaskWorkplaceService {
         continues,
         workingThreads: [],
         existing: await this.standingCopyOf(task.id, folder),
+        location: null,
       };
     }
     return {
@@ -298,6 +335,7 @@ export class TaskWorkplaceService {
       continues,
       workingThreads: await this.threadsAtWorkIn(root, task.runId),
       existing: null,
+      location: null,
     };
   }
 }

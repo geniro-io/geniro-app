@@ -172,6 +172,59 @@ describe('TaskWorkplaceService', () => {
     },
   );
 
+  it.each<
+    [
+      string,
+      Record<'card' | 'epic' | 'agent' | 'project', string | null>,
+      string | null,
+    ]
+  >([
+    [
+      'This Mac on the card over a server agent and project',
+      { card: 'mac', epic: null, agent: 'machine:a', project: 'machine:b' },
+      null,
+    ],
+    [
+      'the card over its initiative',
+      { card: 'machine:a', epic: 'machine:b', agent: null, project: null },
+      'machine:a',
+    ],
+    [
+      'the initiative over the agent',
+      { card: null, epic: 'machine:b', agent: 'machine:a', project: null },
+      'machine:b',
+    ],
+    [
+      'the agent’s own place over the project',
+      { card: null, epic: null, agent: 'machine:a', project: 'machine:b' },
+      'machine:a',
+    ],
+    [
+      'the project for an agent with no place of its own',
+      { card: null, epic: null, agent: null, project: 'machine:b' },
+      'machine:b',
+    ],
+  ])('takes %s for where a run goes', async (_, said, expected) => {
+    agentAt = said.agent;
+    const card = await cardIn(
+      { location: said.project },
+      { agentId: 'rosa', location: said.card },
+    );
+    if (said.epic !== null) {
+      const epic = await taskDao.create({
+        projectId: card.projectId,
+        type: 'epic',
+        title: 'initiative',
+        status: 'todo',
+        position: 1,
+        location: said.epic,
+      });
+      await taskDao.updateById(card.id, { parentId: epic.id }, em);
+    }
+
+    expect(await service.read(card.id)).toMatchObject({ location: expected });
+  });
+
   it('gives a project and a card nobody set the worktree they always had', async () => {
     const card = await cardIn();
 

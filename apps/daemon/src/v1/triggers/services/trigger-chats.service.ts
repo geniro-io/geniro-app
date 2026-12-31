@@ -26,6 +26,7 @@ import { OutsideReplyBroker } from '../../agents/services/outside-reply.broker';
 import { combinedAnswer } from '../../agents/utils/card-questions';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { isFolderGone } from '../../agents/utils/turn-folder';
+import { THIS_MAC_PLACE } from '../../machines/machines.types';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import type { Run } from '../../runs/entity/run.entity';
@@ -449,6 +450,7 @@ export class TriggerChatsService
         prompt: words.prompt,
         storedPrompt: message.text,
         target: { teamSlug: trigger.teamSlug },
+        location: THIS_MAC_PLACE,
         startedBy: 'user',
         startedFrom: thread.source,
         worktree: branch === null ? undefined : `sched-${startId}`,

@@ -72,6 +72,8 @@ export interface SendRequest {
 export interface SentChat {
   cwd: string;
   projectId: string | null;
+  /** The chat's branch there, for a folder that is a repository here. */
+  branch: string | null;
   place: CodePlace;
   /** Which folder the code came from ({@link checkoutIdOf}); null when it was not needed. */
   checkout: string | null;
@@ -146,6 +148,7 @@ export async function sendChat(
     );
     return {
       ...placed,
+      branch: from === null || from.repository === null ? null : placed.branch,
       place,
       checkout: from === null ? null : checkoutIdOf(from),
       left: left.toSorted(),

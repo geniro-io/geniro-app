@@ -98,6 +98,7 @@ describe(
       const placed = await two.send();
 
       expect(placed.cwd).toBe(join(two.data, 'worktrees', `chat-${RUN}`));
+      expect(placed.branch).toBe(`geniro/chat-${RUN}`);
       expect(placed.left).toEqual([]);
       expect(git(placed.cwd, 'rev-parse', 'HEAD')).toBe(head);
       expect(git(placed.cwd, 'branch', '--show-current')).toBe(
@@ -448,6 +449,7 @@ describe(
       expect(placed.left).toEqual(['.env']);
       expect(existsSync(join(placed.cwd, '.env'))).toBe(false);
       expect(existsSync(join(notes, '.git'))).toBe(false);
+      expect(placed.branch).toBeNull();
     });
 
     it('is the base as its server holds it for a card with a copy of its own', async () => {

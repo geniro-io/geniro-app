@@ -119,11 +119,15 @@ export class MachineExchangeService {
     }
     if (chat !== undefined) {
       this.assertInstalled([{ name: null, agent: chat.agentKind }]);
+      const { openingNote, ...asked } = chat;
       const { id } = await this.chats.startChat({
-        ...chat,
+        ...asked,
         projectInstructions,
         home,
       });
+      if (openingNote !== undefined) {
+        await this.chats.noteInfo(id, openingNote);
+      }
       await this.tell(id, note);
       return this.wholePage(id);
     }

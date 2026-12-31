@@ -28,6 +28,7 @@ import {
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { MachineLinks } from '../../machines/services/machine-links.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
@@ -79,6 +80,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
   let orm: MikroORM;
   let projectQueue: ProjectQueueService;
   let service: TaskQueueService;
+  let links: MachineLinks;
   let teams: TeamStoreService;
   let projectDao: ProjectDao;
   let taskDao: TaskDao;
@@ -140,6 +142,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     projectEvents = new ProjectEventBus();
     const refusedStarts = new RefusedStartsService(taskEvents, projectEvents);
     refusedStarts.onModuleInit();
+    links = new MachineLinks();
     service = new TaskQueueService(
       projectQueue,
       teams,
@@ -156,6 +159,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       ),
       refusedStarts,
       taskEvents,
+      links,
     );
 
     const project = await projectDao.create({
@@ -211,6 +215,38 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     Object.assign(project as Project, patch);
     await em.flush();
   }
+
+  it.each<[string, 'no-answer' | 'needs-update', string, boolean]>([
+    ['does not answer', 'no-answer', 'Dev server does not answer.', true],
+    ['needs an update', 'needs-update', 'Dev server needs an update.', false],
+  ])(
+    'holds a card whose server %s, and says so',
+    async (_, state, reason, retries) => {
+      links.set({
+        machines: [
+          {
+            id: 'dev-server',
+            name: 'Dev server',
+            geniroId: 'g',
+            state,
+            silentSince: null,
+            port: null,
+            session: null,
+          },
+        ],
+      });
+      const card = await addTask('far', 'todo', 0);
+      await taskDao.updateById(card.id, { location: 'machine:dev-server' }, em);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible).toEqual([]);
+      expect(queue.blocked).toMatchObject([
+        { id: card.id, kind: 'machine', reason },
+      ]);
+      expect(queue.blocked[0]!.retryInMs !== null).toBe(retries);
+    },
+  );
 
   it('hands out the intake column, oldest first, when nothing is running', async () => {
     await addTask('second', 'todo', 1);

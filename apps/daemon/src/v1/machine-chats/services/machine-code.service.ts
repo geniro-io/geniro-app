@@ -31,6 +31,7 @@ const sentSchema = z.object({
   cwd: z.string().min(1),
   projectId: z.string().nullable(),
   place: z.looseObject({ head: z.string(), work: z.string().nullable() }),
+  branch: z.string().nullable().default(null),
   checkout: z.string().nullable(),
   left: z.array(z.string()),
   settings: z.array(z.string()),
@@ -75,7 +76,7 @@ export class MachineCodeService {
       projectId: ofProject,
     }: { folder: string; freshCopy: boolean; projectId: string | null },
   ): Promise<PlacedChat> {
-    const { cwd, projectId, place, checkout, left, settings } =
+    const { cwd, projectId, branch, place, checkout, left, settings } =
       sentSchema.parse(
         await this.ask(link, '/place', {
           machineId: link.id,
@@ -91,7 +92,7 @@ export class MachineCodeService {
       projectId,
       startSha: place.head,
       startDirty: place.work !== null,
-      source: { folder, checkout, place },
+      source: { folder, checkout, place, branch },
       left,
       settings,
     };

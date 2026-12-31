@@ -5,6 +5,8 @@ import {
   type CheckoutState,
   checkoutStateOf,
 } from '../../agents/utils/repository-root';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { machineIdOf } from '../../machines/utils/machine-location';
 import type {
   ActiveTask,
   BlockedTask,
@@ -99,6 +101,8 @@ export function startRefusedReason(refusal: string, step: string): string {
 
 /** How soon a card whose checkout was not free is looked at again; nothing announces a commit or a chat ending to the board. */
 export const CHECKOUT_RETRY_MS = 60_000;
+/** A silent server is read again this often; the screen also reads at each change of it. */
+const SILENT_MACHINE_RETRY_MS = 60_000;
 
 /** Why a card that works in the folder's checkout is held while others work there. */
 export function checkoutBusyReason(
@@ -140,6 +144,7 @@ export class TaskQueueService {
     private readonly workplaces: TaskWorkplaceService,
     private readonly refusedStarts: RefusedStartsService,
     private readonly events: TaskEventBus,
+    private readonly links: MachineLinks,
   ) {}
 
   /**
@@ -176,6 +181,7 @@ export class TaskQueueService {
     return JSON.stringify([
       cardContent(task),
       epicLevel(epicOf(raw, task)),
+      epicOf(raw, task)?.location ?? null,
       raw.runSettings,
       await this.versionOf(target, raw.projectId),
     ]);
@@ -401,10 +407,29 @@ export class TaskQueueService {
           continue;
         }
       }
-      const elsewhere =
-        attachedRun === undefined &&
-        target.kind === 'saved-agent' &&
-        (await this.overlays.worksElsewhere(target.agentId, projectId));
+      const location =
+        attachedRun === undefined
+          ? await this.workplaces.locationOf(
+              target,
+              { id: projectId, location: raw.location },
+              [task.location, epicOf(raw, task)?.location],
+            )
+          : attachedRun.location;
+      const machineId = machineIdOf(location);
+      const problem =
+        machineId === null ? null : this.links.problemOf(machineId);
+      if (problem !== null) {
+        blocked.push({
+          id: task.id,
+          title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
+          reason: `${problem.words}.`,
+          kind: 'machine',
+          retryInMs: problem.passing ? SILENT_MACHINE_RETRY_MS : null,
+        });
+        continue;
+      }
+      const elsewhere = attachedRun === undefined && location !== null;
       if (elsewhere) {
         cardsElsewhere.add(task.id);
       }
@@ -577,6 +602,7 @@ function cardContent(task: Task): unknown[] {
     task.teamSlug,
     task.agentId,
     task.createWorktree,
+    task.location,
     task.runId,
     task.runAttachedAt,
   ];

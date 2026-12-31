@@ -9,6 +9,7 @@ import type * as environments from '../../../environments';
 import type { SavedAgent } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import { unreachable } from '../../machines/services/machine-links.service';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
 import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
@@ -1211,6 +1212,27 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       expect(read?.lastRun).toMatchObject({
         state: 'failed',
         reason: 'no worktree',
+      });
+    });
+
+    it('skips a run its server did not answer, however many times, and stays on', async () => {
+      const schedule = await db.seedSchedule(project.id);
+      h.startProjectRun.mockRejectedValue(unreachable('Dev server'));
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const fire = await db.seedFire(schedule.id, { state: 'claimed' });
+        await expect(h.fires.start(fire.id, START)).rejects.toThrow(
+          'Dev server is not answering',
+        );
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'skipped',
+          reason: expect.stringContaining('Dev server is not answering'),
+        });
+      }
+
+      expect(await db.scheduleOf(schedule.id)).toMatchObject({
+        enabled: true,
+        pausedReason: null,
+        failureStreak: 0,
       });
     });
 

@@ -58,6 +58,19 @@ import { batchThreadReads, handTeamReadsAhead } from './thread-read-batching';
  */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+/** The longest a request may spend sending a picture or a file; Node ends one still arriving at the phone's gateway then too. */
+export const UPLOAD_TIMEOUT_MS = 5 * 60_000;
+
+/** The slowest uplink a request is given time to send its body over. */
+const SLOWEST_UPLINK_BYTES_PER_SECOND = 16 * 1024;
+
+/** The ordinary window, plus the time the body itself needs on a slow link. */
+function timeoutFor(body: BodyInit | null | undefined): number {
+  const bytes = typeof body === 'string' ? body.length : 0;
+  const uploadMs = Math.ceil((bytes / SLOWEST_UPLINK_BYTES_PER_SECOND) * 1_000);
+  return Math.min(REQUEST_TIMEOUT_MS + uploadMs, UPLOAD_TIMEOUT_MS);
+}
+
 /**
  * The budget for the MCP routes, which are the one exception to the ceiling
  * above.
@@ -654,7 +667,8 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
           sent?.method ?? 'GET',
           url instanceof Request ? url.url : String(url),
         );
-        const signal = sent?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        const signal =
+          sent?.signal ?? AbortSignal.timeout(timeoutFor(sent?.body));
         try {
           const response = await fetch(url, { ...sent, signal });
           answered(response.status, bodyLengthOf(response));

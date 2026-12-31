@@ -20,7 +20,7 @@ A suggested reply stands in the phone's message field as it does on the Mac, wit
 
 While you type an answer in a question card, the text stays in sight above **Send answer** and the keyboard. Where the keyboard leaves too little room for both, the chips step aside too, and come back once you stop typing.
 
-The paperclip in the message box opens the phone's own photo and file picker. A photo or a screenshot is attached as a picture, made smaller when it is too big to send. Any other file is copied to your Mac and its path goes into the message for the agent to open; so does a picture the phone cannot open or make smaller, such as a GIF over 5 MB.
+The paperclip in the message box opens the phone's own photo and file picker. A photo or a screenshot is attached as a picture, made smaller when it is too big to send. Any other file is copied to your Mac and its path goes into the message for the agent to open; so does a picture the phone cannot open or make smaller, such as a GIF over 5 MB. On a slow connection a message with pictures gets the time it needs to go up, up to five minutes; if the Mac still has not answered then, it stays in the box, and **Retry** never delivers it twice.
 
 Press a picture in a chat to open it. To save or copy it, hold a finger on the opened picture; in the chat itself a held picture just scrolls with the page.
 

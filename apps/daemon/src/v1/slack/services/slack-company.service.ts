@@ -75,7 +75,7 @@ const NO_COMPANY_APPS =
   'This Slack does not let a company app make bots. Make a new app of your own instead';
 
 const NOT_FOUND =
-  'Slack does not find this bot any more. If it was deleted there, delete it here too';
+  'Slack does not find this bot, which may mean that somebody deleted it there';
 
 const WORDS: Readonly<Record<string, string>> = {
   ...APP_REFUSALS,
@@ -87,7 +87,7 @@ const WORDS: Readonly<Record<string, string>> = {
   invalid_manifest: 'Slack did not take this name. Choose another one',
   app_approval_request_eligible:
     'An admin of this Slack has to approve the bot, and Slack did not send them the request',
-  ratelimited: 'Slack asked to wait. Try again in a minute',
+  ratelimited: 'Slack asked to wait a minute',
   app_not_found: NOT_FOUND,
   invalid_app_id: NOT_FOUND,
 };

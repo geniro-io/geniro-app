@@ -137,8 +137,7 @@ const COMPANY_STATES: Record<string, SlackStatusDto> = {
     phase: SlackCompanyPhase.Control,
     botId: 'b1',
     step: 2,
-    problem:
-      'Slack asked to wait. Try again in a minute. Geniro tries again by itself',
+    problem: 'Slack asked to wait a minute. Geniro tries again by itself',
   }),
   refused: joining({
     phase: SlackCompanyPhase.Failed,

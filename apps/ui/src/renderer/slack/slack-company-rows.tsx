@@ -30,6 +30,8 @@ function PressRow({
   description,
   allow,
   action,
+  actionRef,
+  still,
   ask,
 }: {
   api: SlackCompanyRowsApi;
@@ -41,6 +43,9 @@ function PressRow({
   /** What Allow in Slack is pressed for. */
   allow: string;
   action: string;
+  actionRef?: React.Ref<HTMLButtonElement>;
+  /** What stays true beside a failure, which takes the place of the description. */
+  still?: string;
   ask: () => Promise<SlackStatusDto>;
 }): React.JSX.Element {
   const { busy, refusal, press } = useCompanyPress(onStatus);
@@ -48,14 +53,20 @@ function PressRow({
     task?.phase === SlackCompanyPhase.Allow ? task.authorizeUrl : null;
   const failure =
     task?.phase === SlackCompanyPhase.Failed ? task.problem : null;
+  const problem = refusal ?? (failure === null ? null : sentence(failure));
   return (
     <SettingsPanelRow
       label={label}
       attention
-      error={refusal ?? (failure === null ? undefined : sentence(failure))}
+      error={
+        problem === null
+          ? undefined
+          : [problem, still].filter(Boolean).join(' ')
+      }
       description={page === null ? description : allow}>
       {page === null ? (
         <Button
+          ref={actionRef}
           type="button"
           variant="secondary"
           size="sm"
@@ -168,6 +179,12 @@ export function LeftBotRows({
       }
       allow="Press Allow in Slack, and Geniro deletes it."
       action="Delete it"
+      still={
+        control === SlackCompanyControl.Held ||
+        control === SlackCompanyControl.Stuck
+          ? 'Your company’s app still controls the bot.'
+          : undefined
+      }
       ask={() => api.deleteSlackCompanyBot({ id })}
     />
   ));
@@ -186,7 +203,7 @@ export function LeftBotRows({
 
 /** Why a bot the company's app controls is not connected, and what comes next. */
 export function heldBackWords(next: string): string {
-  return `The bot is not connected before that ends: whoever runs that app could read your chats with it. ${sentence(next)}`;
+  return `Whoever runs it could read your chats, so the bot is not connected yet. ${sentence(next)}`;
 }
 
 /** Whether the company's app may still control the bot, so that nothing connects it. */
@@ -203,6 +220,7 @@ export function ControlRow({
   status,
   bot,
   shown,
+  actionRef,
   onStatus,
 }: {
   api: SlackCompanyRowsApi;
@@ -210,6 +228,7 @@ export function ControlRow({
   bot: SlackCompanyBot;
   /** The bot as Slack calls it. */
   shown: string;
+  actionRef?: React.Ref<HTMLButtonElement>;
   onStatus: (status: SlackStatusDto) => void;
 }): React.JSX.Element | null {
   const { task } = status.company;
@@ -243,6 +262,7 @@ export function ControlRow({
       }
       allow="Press Allow in Slack, and Geniro ends it."
       action="Try now"
+      actionRef={actionRef}
       ask={() => api.releaseSlackCompanyBot()}
     />
   );

@@ -209,9 +209,11 @@ export function SlackConnection({
                   onCheckedChange={setDeleteToo}
                   label={`Delete ${botOf(status)} in Slack too`}
                   description={
-                    status.accessEnded
-                      ? 'It may be gone already. Slack opens once more for you to press Allow.'
-                      : 'Slack opens once more for you to press Allow.'
+                    bot.control === SlackCompanyControl.Held
+                      ? 'That ends the control of your company’s app too.'
+                      : status.accessEnded
+                        ? 'It may be gone already. Slack opens once more for you to press Allow.'
+                        : 'Slack opens once more for you to press Allow.'
                   }
                 />
               </span>
@@ -230,6 +232,7 @@ export function SlackConnection({
             status={status}
             bot={bot}
             shown={botOf(status)}
+            actionRef={heldBack ? opener : undefined}
             onStatus={onStatus}
           />
         )}

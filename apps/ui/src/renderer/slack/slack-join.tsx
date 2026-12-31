@@ -279,7 +279,7 @@ export function SlackJoin({
                       ? 'Waits for your Slack admin'
                       : 'Waits for you to install it in Slack'
                     : heldBack && index === 2
-                      ? 'Waits for your company’s app to let go'
+                      ? 'Waits for your company’s app'
                       : words}
                 </Work>
               ))}

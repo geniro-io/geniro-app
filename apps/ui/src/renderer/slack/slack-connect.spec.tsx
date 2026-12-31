@@ -367,11 +367,11 @@ describe('a bot through the company’s app', () => {
         phase: SlackCompanyPhase.Control,
         botId: 'b1',
         step: 2,
-        problem: 'Slack asked to wait. Try again in a minute',
+        problem: 'Slack asked to wait a minute',
       }),
     );
-    expect(shown()).toContain('Waits for your company’s app to let go');
-    expect(shown()).toContain('The bot is not connected before that ends');
+    expect(shown()).toContain('Waits for your company’s app');
+    expect(shown()).toContain('the bot is not connected yet');
     expect(shown()).toContain('Slack asked to wait');
     expect(disabled('Open Slack')).toBe(true);
     await press('Try now');
@@ -380,6 +380,33 @@ describe('a bot through the company’s app', () => {
     expect(api.deleteSlackCompanyBot).toHaveBeenCalledExactlyOnceWith({
       id: 'b1',
     });
+  });
+
+  it('goes on saying that the company’s app controls a bot that could not be deleted', async () => {
+    const failed = joining({
+      purpose: SlackCompanyPurpose.Delete,
+      phase: SlackCompanyPhase.Failed,
+      botId: 'b1',
+      problem: 'Slack did not answer',
+    });
+    await mount()({
+      ...failed,
+      company: {
+        ...failed.company,
+        left: [
+          {
+            id: 'b1',
+            clientId: CLIENT_ID,
+            name: 'Geniro Anna',
+            control: SlackCompanyControl.Held,
+            accessEnded: false,
+          },
+        ],
+      },
+    });
+    expect(shown()).toContain(
+      'Slack did not answer. Your company’s app still controls the bot.',
+    );
   });
 
   it('keeps the bot that waits for an admin at hand while another one could not be deleted', async () => {

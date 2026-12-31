@@ -355,6 +355,24 @@ describe('Settings → Integrations', () => {
     expect(shown()).toContain('Disconnect');
   });
 
+  it('puts the keyboard on Try now when Back leaves a Connect again that waits for the company’s app', async () => {
+    const lost = { state: SlackState.Failed, accessEnded: true };
+    slack.slackStatus.mockResolvedValue(throughCompany(lost));
+    await mount();
+    await press('Connect again');
+    slack.slackStatus.mockResolvedValue(
+      slackStatus({
+        ...CONNECTED,
+        ...lost,
+        company: { bot: { ...company, control: SlackCompanyControl.Held } },
+      }),
+    );
+    act(announce);
+    await settle();
+    await press('Back');
+    expect(document.activeElement?.textContent).toBe('Try now');
+  });
+
   it('keeps the keyboard on the page once Connect again went through', async () => {
     slack.slackStatus.mockResolvedValue(
       throughCompany({ state: SlackState.Failed, accessEnded: true }),
@@ -399,7 +417,7 @@ describe('Settings → Integrations', () => {
     slack.releaseSlackCompanyBot.mockResolvedValue(throughCompany());
     await mount();
     expect(shown()).toContain('still controls @geniro');
-    expect(shown()).toContain('is not connected before that ends');
+    expect(shown()).toContain('the bot is not connected yet');
     expect(shown()).toContain('Slack asked to wait');
     expect(shown()).toContain('Disconnect');
     expect(shown()).not.toContain('Slack ended the access');

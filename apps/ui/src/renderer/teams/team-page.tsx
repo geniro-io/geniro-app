@@ -17,6 +17,7 @@ import { useSectionFocus } from '../components/use-section-focus';
 
 /** A part of a team that opens as a page of its own from its row. */
 export type TeamSection =
+  | 'triggers'
   | 'instructions'
   | 'knowledge'
   | 'memory'
@@ -77,6 +78,7 @@ function phoneSubOf(following: FollowingTeam | null): string {
 }
 
 export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
+  triggers: 'Triggers',
   instructions: 'Instructions',
   knowledge: 'Knowledge',
   memory: 'Memory',
@@ -100,6 +102,7 @@ export function TeamPage({
   title,
   following = null,
   section = null,
+  sectionLinked = false,
   saveState,
   onBack,
   onUp,
@@ -117,6 +120,8 @@ export function TeamPage({
   following?: FollowingTeam | null;
   /** The section on view; null shows the team itself. */
   section?: TeamSection | null;
+  /** A link opened the section itself: its arrow leads back there, as `onBack` does, and the path to the team. */
+  sectionLinked?: boolean;
   saveState?: React.ReactNode;
   /** To where the team was opened from. */
   onBack: () => void;
@@ -180,12 +185,16 @@ export function TeamPage({
           onBack={
             inSubsection
               ? onCloseSubsection
-              : inSection
+              : inSection && !sectionLinked
                 ? onCloseSection
                 : onBack
           }
-          cameFrom={inSection ? null : cameFrom}
-          keptParents={base}
+          cameFrom={inSection && !sectionLinked ? null : cameFrom}
+          keptParents={
+            inSection
+              ? [...base, { label: title, onPress: onCloseSection }]
+              : base
+          }
           phoneSub={
             inSection ? (
               <span className="max-w-[45%] shrink-0 truncate">{title}</span>

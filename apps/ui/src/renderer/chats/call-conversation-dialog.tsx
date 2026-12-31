@@ -10,7 +10,7 @@ import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient } from '../daemon-client';
-import { standingTail } from './agent-standing';
+import { standingTail, standingWithoutCommand } from './agent-standing';
 import { CallConversationBody, CallConversationFooter } from './call-block';
 import {
   CallConversationContext,
@@ -448,6 +448,15 @@ export function CallConversationDialog({
   work?: ConversationWorkSource;
   liveText?: ReadonlyMap<string, LiveState>;
 }): React.JSX.Element {
+  // Its state stands over the conversation whatever is folded there, so it
+  // quotes no command; the conversation itself does.
+  const shown = useMemo(
+    () =>
+      row === null
+        ? null
+        : { ...row, standing: standingWithoutCommand(row.standing) },
+    [row],
+  );
   return (
     <Dialog
       open={row !== null}
@@ -455,10 +464,10 @@ export function CallConversationDialog({
       title={row?.callee ?? 'Agent'}
       flush
       className="h-[min(48rem,100%)] max-w-3xl">
-      {row === null ? null : (
+      {shown === null ? null : (
         <ConversationBody
-          key={row.conversationId}
-          row={row}
+          key={shown.conversationId}
+          row={shown}
           work={work === undefined ? undefined : openingFrom(work, onClose)}
           {...body}
         />

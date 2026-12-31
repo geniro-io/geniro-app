@@ -89,6 +89,22 @@ describe('InboxThreadCard with no recorded summary', () => {
     ).toContain('The live report.');
   });
 
+  it('marks a thread a messenger started, and no other', () => {
+    const card = boardCard('t-3', { column: 'done' });
+    const markOf = (shown: typeof card): Element | null =>
+      draw({
+        key: 'finished:t-3',
+        at: null,
+        kind: 'finished',
+        card: shown,
+      }).querySelector('[aria-label="Started from Slack"]');
+
+    expect(markOf(card)).toBeNull();
+    expect(
+      markOf({ ...card, run: { ...card.run, startedFrom: 'slack' } }),
+    ).not.toBeNull();
+  });
+
   it('names the pull request the thread opened when the view does not know the thread', () => {
     const card = boardCard('t-2', { column: 'done' });
     const opened = {

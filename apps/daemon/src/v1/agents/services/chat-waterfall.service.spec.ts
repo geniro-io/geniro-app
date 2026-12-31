@@ -1209,6 +1209,20 @@ describe('ChatWaterfallService', () => {
       expect(result.waitedOnUserMs).toBe(30_000);
     });
 
+    it('names no tool where the agent titled its request with the command itself', async () => {
+      const result = await build([
+        row(
+          0,
+          'approval_request',
+          { id: 'a', toolName: '`deploy --token=s3cr3t`' },
+          10,
+        ),
+        row(1, 'approval_verdict', { id: 'a', allow: true }, 40),
+      ]).read('run-a');
+
+      expect(result.waits[0]?.toolName).toBeNull();
+    });
+
     it("carries a failed call's own status through to the card", async () => {
       // The card marks a failed call, so the status has to survive the fold.
       const result = await build([

@@ -175,6 +175,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     taskIdentifier: null,
     workplace: null,
     scheduleId: null,
+    startedFrom: null,
     project: null,
     analysisSourceRunId: null,
     analysisSourceSeq: null,
@@ -3307,7 +3308,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     it('starts a team run for the team the request names, and sends it no second message', async () => {
       const started = await service.startProjectRun(
-        cardless({ target: { teamSlug: 'dev-team' } }),
+        cardless({
+          target: { teamSlug: 'dev-team' },
+          storedPrompt: 'the open PRs?',
+          startedFrom: 'slack',
+        }),
       );
 
       expect(started).toEqual({ runId: 'wf-run-1' });
@@ -3317,6 +3322,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           cwd: '/tmp/geniro-task-runs-spec',
           groupId: 'group-7',
           prompt: 'list the open PRs',
+          storedPrompt: 'the open PRs?',
+          startedFrom: 'slack',
           projectId,
           membersInAuto: false,
         }),
@@ -3335,6 +3342,29 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(createChat.mock.calls[0]![0]).toMatchObject({
         cwd: '/tmp/geniro-task-runs-spec',
       });
+    });
+
+    it('makes no run once the project was given another folder than the one its copy was cut from', async () => {
+      await expect(
+        service.startProjectRun(cardless({ folder: '/tmp/geniro-before' })),
+      ).rejects.toMatchObject({ errorCode: 'RUN_PROJECT_MOVED' });
+      expect(createChat).not.toHaveBeenCalled();
+      await service.startProjectRun(
+        cardless({ folder: '/tmp/geniro-task-runs-spec' }),
+      );
+      expect(createChat).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes the run under the id its caller kept', async () => {
+      await service.startProjectRun(cardless({ runId: 'kept' }));
+      expect(createChat.mock.calls[0]![0]).toMatchObject({ runId: 'kept' });
+      await service.startProjectRun(
+        cardless({ runId: 'kept-team', target: { teamSlug: 'dev-team' } }),
+      );
+      expect(startTeamRun).toHaveBeenCalledWith(
+        'dev-team',
+        expect.objectContaining({ runId: 'kept-team' }),
+      );
     });
 
     it('refuses a start that names no agent or team, and makes no run', async () => {

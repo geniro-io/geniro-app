@@ -171,6 +171,7 @@ import { MonitorStopNotes } from './services/monitor-stop-notes.service';
 import { NotifyBroker } from './services/notify.broker';
 import { OllamaService } from './services/ollama.service';
 import { OneShotAskService } from './services/one-shot-ask.service';
+import { OutsideReplyBroker } from './services/outside-reply.broker';
 import { PartialStreamService } from './services/partial-stream.service';
 import { PayloadRefsSweepService } from './services/payload-refs-sweep.service';
 import { PlanBroker } from './services/plan.broker';
@@ -344,6 +345,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         attribution: RunProcessAttribution,
         reaper: RunProcessReaper,
         monitors: MonitorRegistry,
+        shells: ChatShellsService,
       ) =>
         new RunProcessesService(
           em,
@@ -352,6 +354,7 @@ import { defaultSpawn } from './utils/spawn-cli';
           attribution,
           reaper,
           monitors,
+          shells,
         ),
       inject: [
         EntityManager,
@@ -360,6 +363,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         RunProcessAttribution,
         RunProcessReaper,
         MonitorRegistry,
+        ChatShellsService,
       ],
     },
     PullRequestCaptureService,
@@ -384,6 +388,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterOpsBroker,
     TaskLinkBroker,
     EpicToolsBroker,
+    OutsideReplyBroker,
     ChartBroker,
     CodeModeBroker,
     ComparisonBroker,
@@ -716,13 +721,23 @@ import { defaultSpawn } from './utils/spawn-cli';
         monitors: MonitorRegistry,
         reaper: RunProcessReaper,
         bus: ResourceAlertEventBus,
-      ) => new ResourceWatchService(processes, sessions, monitors, reaper, bus),
+        shells: ChatShellsService,
+      ) =>
+        new ResourceWatchService(
+          processes,
+          sessions,
+          monitors,
+          reaper,
+          bus,
+          shells,
+        ),
       inject: [
         RunProcessesService,
         AgentSessionRegistry,
         MonitorRegistry,
         RunProcessReaper,
         ResourceAlertEventBus,
+        ChatShellsService,
       ],
     },
     {
@@ -973,6 +988,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterOpsBroker,
     TaskLinkBroker,
     EpicToolsBroker,
+    OutsideReplyBroker,
     // And the store behind it: a TEAM member publishes a page too, and the
     // executor is the turn that persists that row.
     ArtifactStoreService,

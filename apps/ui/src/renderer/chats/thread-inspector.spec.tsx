@@ -509,7 +509,6 @@ describe('the Running commands page', () => {
     depth: 0,
     link: 'root',
     name,
-    args: name,
     cpuPercent: 1,
     rssBytes,
     elapsedSeconds: 60,
@@ -537,6 +536,7 @@ describe('the Running commands page', () => {
       rssBytes: 726 * MB,
       onArchive: 'ended' as const,
       places: [],
+      commands: [],
       unavailableReason: null,
     },
     loading: false,
@@ -559,7 +559,7 @@ describe('the Running commands page', () => {
     ).toMatch(/2(\.0)?% CPU/);
     expect(listed.textContent).toContain('512');
     expect(
-      listed.querySelector('button[aria-label="Stop pnpm"]'),
+      listed.querySelector('button[aria-label="Stop pnpm, pid 4510"]'),
     ).not.toBeNull();
   });
 
@@ -570,15 +570,24 @@ describe('the Running commands page', () => {
     );
   });
 
-  it('asks for the processes only while it is the page shown', () => {
-    const onProcessesShown = vi.fn();
-    page({ onProcessesShown });
-    expect(onProcessesShown).toHaveBeenLastCalledWith(true);
+  it.each(['commands', 'agents', 'watching'] as const)(
+    'asks for the processes only while a page naming them is shown: %s',
+    (view) => {
+      const onProcessesShown = vi.fn();
+      page({ view, onProcessesShown });
+      expect(onProcessesShown).toHaveBeenLastCalledWith(true);
 
-    act(() => {
-      root!.render(<Thread {...inspector({ onProcessesShown })} />);
-    });
-    expect(onProcessesShown).toHaveBeenLastCalledWith(false);
+      act(() => {
+        root!.render(<Thread {...inspector({ onProcessesShown })} />);
+      });
+      expect(onProcessesShown).toHaveBeenLastCalledWith(false);
+    },
+  );
+
+  it('asks for none on an agent’s page while nothing runs', () => {
+    const onProcessesShown = vi.fn();
+    page({ view: 'agents', commands: { shells: [] }, onProcessesShown });
+    expect(onProcessesShown).not.toHaveBeenCalledWith(true);
   });
 });
 

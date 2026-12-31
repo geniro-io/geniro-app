@@ -47,6 +47,7 @@ import { TeamExecutorService } from '../../teams/services/team-executor.service'
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { triggerMemberId } from '../../teams/utils/team-roster';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
+import type { TriggerSource } from '../../triggers/triggers.types';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
@@ -107,9 +108,11 @@ function placeOf({ inCheckout }: PlacedTaskRun): TaskRunPlace {
 
 /** What a new run is made with, whichever start makes it. */
 interface NewRunSpec {
+  runId?: string;
   cwd: string;
   title: string;
   prompt: string;
+  storedPrompt?: string;
   settings: Pick<
     StartTaskRun,
     | 'customInstructions'
@@ -125,6 +128,7 @@ interface NewRunSpec {
     | { taskId: string; taskIdentifier?: string; workplace: TaskRunPlace }
     | { projectId: string };
   startedBy: TaskRunStarter;
+  startedFrom?: TriggerSource;
 }
 
 /**
@@ -510,6 +514,12 @@ export class TaskRunsService implements OnModuleInit {
   async startProjectRun(input: ProjectRunStart): Promise<{ runId: string }> {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
+    if (input.folder !== undefined && input.folder !== project.folder) {
+      throw new BadRequestException(
+        'RUN_PROJECT_MOVED',
+        'the project was given another folder meanwhile',
+      );
+    }
     const cwd = this.projectRunFolder(project, input);
     const target = resolveRunTarget(
       [input.target, projectLevel(project)],
@@ -522,14 +532,17 @@ export class TaskRunsService implements OnModuleInit {
       );
     }
     const run = await this.newRun(target, {
+      runId: input.runId,
       cwd,
       title: input.title,
       prompt: input.prompt,
+      storedPrompt: input.storedPrompt,
       settings: input,
       groupId: await this.groupFor(project, project.folder, target),
       taskInstructions: () => undefined,
       owner: { projectId: project.id },
       startedBy: input.startedBy,
+      startedFrom: input.startedFrom,
     });
     if (input.schedule !== undefined) {
       try {
@@ -547,7 +560,9 @@ export class TaskRunsService implements OnModuleInit {
     }
     if (target.kind === 'agent') {
       try {
-        await this.chats.sendMessage(run.id, input.prompt);
+        await this.chats.sendMessage(run.id, input.prompt, [], {
+          storedText: input.storedPrompt,
+        });
       } catch (error) {
         await this.discardRun(run.id, target.kind);
         throw error;
@@ -631,6 +646,7 @@ export class TaskRunsService implements OnModuleInit {
     spec: NewRunSpec,
   ): Promise<{ id: string }> {
     const common = {
+      ...(spec.runId === undefined ? {} : { runId: spec.runId }),
       cwd: spec.cwd,
       title: spec.title,
       startSha: spec.settings.startSha,
@@ -645,14 +661,17 @@ export class TaskRunsService implements OnModuleInit {
       return this.executor.startRunBySlug(target.teamSlug, {
         ...common,
         prompt: spec.prompt,
+        storedPrompt: spec.storedPrompt,
         taskInstructions: spec.taskInstructions('team'),
         membersInAuto: 'taskId' in spec.owner,
+        startedFrom: spec.startedFrom,
       });
     }
     if (target.kind === 'saved-agent') {
       return this.executor.startAgentRun(target.agentId, {
         ...common,
         prompt: spec.prompt,
+        storedPrompt: spec.storedPrompt,
         taskInstructions: spec.taskInstructions('team'),
         membersInAuto: 'taskId' in spec.owner,
         startedUnattended:
@@ -662,7 +681,7 @@ export class TaskRunsService implements OnModuleInit {
     return this.chats.createChat({
       ...common,
       agentKind: target.agentKind,
-      firstMessage: spec.prompt,
+      firstMessage: spec.storedPrompt ?? spec.prompt,
       model: target.model ?? undefined,
       effort: target.effort ?? undefined,
       contextWindow: target.contextWindow ?? undefined,

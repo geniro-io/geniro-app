@@ -21,7 +21,7 @@ import type { ScheduledRequest } from '../scheduled/Scheduled';
 import type { SettingsSection } from '../settings/Settings';
 import type { BoardRequest, TaskAddress } from '../tasks/Tasks';
 import type { TeamOpenRequest } from '../teams/screen/teams-screen';
-import { viewOf } from './app-shared';
+import { teamRequestOf, viewOf } from './app-shared';
 
 /** What this device kept and no longer reads. */
 const RETIRED_KEYS = [
@@ -52,7 +52,7 @@ export function useAppPages() {
   // A library team the chat screen asked the builder to open.
   const [teamRequest, setTeamRequest] = useState<TeamOpenRequest | null>(() =>
     initialRoute?.view === 'teams' && initialRoute.slug !== null
-      ? { slug: initialRoute.slug }
+      ? teamRequestOf(initialRoute.slug, initialRoute.section)
       : null,
   );
   const [view, setView] = useState<AppView>(() =>

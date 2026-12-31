@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeEntityManager } from '../__tests__/fake-entity-manager';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import type { ItemDao } from '../dao/item.dao';
+import type { RunDao } from '../dao/run.dao';
 import type { AgentEventBus } from './agent-events.bus';
 import type { AgentSessionRegistry } from './agent-session.registry';
 import type { ChatService } from './chat.service';
@@ -16,8 +17,8 @@ import { RunProcessReaper } from './run-process-reaper.service';
  * The machine, faked at the two module seams `kill` reads it through — the
  * process table and the signals. Nothing here may signal a real process: this
  * suite runs beside whatever else the developer has open, and
- * `pidsRunningCommand` deliberately matches a PREFIX, so a needle that escaped
- * would not stop at the fixtures.
+ * `pidsRunningCommand` matches a command inside a longer line, so a needle that
+ * escaped would not stop at the fixtures.
  *
  * `pidsRunningCommand` itself is the REAL one, because it is the whole of what
  * decides which pids a press reaches — faking it would leave every assertion
@@ -35,6 +36,7 @@ const machine = vi.hoisted(() => ({
   }[],
   signals: [] as { pid: number | undefined; signal: string }[],
   unreadable: false,
+  isBroken: false,
   /** Only the plain listing fails: the run's reading was taken first. */
   plainUnreadable: false,
   /** Pids whose start time reads differently by the signal: reused since the reading. */
@@ -115,8 +117,12 @@ vi.mock('../utils/process-descendants', async (importActual) => ({
 
 vi.mock('../utils/run-process-scan', async (importActual) => ({
   ...(await importActual<object>()),
-  scanPlainTable: async () =>
-    machine.unreadable || machine.plainUnreadable ? null : plainRows(),
+  scanPlainTable: async () => {
+    if (machine.isBroken) {
+      throw new Error('ps failed');
+    }
+    return machine.unreadable || machine.plainUnreadable ? null : plainRows();
+  },
 }));
 
 vi.mock('../utils/kill-tree', async (importActual) => ({
@@ -244,6 +250,13 @@ function service(
           payload: JSON.stringify({ id, result: 'done' }),
         })),
     ],
+    openToolCallsOf: async () =>
+      calls
+        .filter((call) => !(live.answered ?? []).includes(call.id))
+        .map((call) => ({
+          kind: 'tool_call',
+          payload: JSON.stringify({ id: call.id }),
+        })),
     // What `persistItemAndEmit` writes through — the real helper runs, so the
     // close is pinned as the row it actually stores rather than as a call to a
     // doubled `close`.
@@ -276,45 +289,64 @@ function service(
       uncounted.push({ runId, workId, memberId });
     },
   } as unknown as ChatService;
+  const shells = new ChatShellsService(
+    fakeEntityManager(),
+    itemDao,
+    bus,
+    seqs,
+    chats,
+    {
+      processRoots: () =>
+        (live.roots ?? []).map((pid) => ({
+          key: 'run-1',
+          agent: 'codex',
+          cwd: '/work',
+          pid,
+        })),
+      recordedGroupsOf: (_runId: string, callId: string) =>
+        live.recordedGroups?.[callId] ??
+        live.recorded?.[callId]?.map((pid) => ({
+          pgid: pid,
+          members: [{ pid, startedAt: 0 }],
+        })) ??
+        null,
+    } as unknown as AgentSessionRegistry,
+    NO_CALL_INDEX,
+    {
+      rowsOf: async (
+        _runId: string,
+        kinds: readonly string[],
+        atLeast: unknown,
+      ) => {
+        expect([kinds, atLeast]).toEqual([
+          ['shell_open', 'shell_info'],
+          'fresh',
+        ]);
+        return rows;
+      },
+    } as unknown as RunKindRowsCache,
+    machineReaper(live.roots ?? []),
+    {
+      getById: async (id: string) => ({ id, teamId: null }),
+    } as unknown as RunDao,
+  );
+  const kill = shells.kill.bind(shells);
+  // Whatever a Stop signals, the reading before it had named.
+  shells.kill = async (runId, callId, listed) => {
+    const named = (await shells.stopTargets({ id: runId }))?.find(
+      (target) => target.callId === callId,
+    );
+    const before = machine.signals.length;
+    const answer = await kill(runId, callId, listed);
+    expect(named?.pids ?? []).toEqual(
+      expect.arrayContaining(
+        machine.signals.slice(before).map(({ pid }) => pid),
+      ),
+    );
+    return answer;
+  };
   return {
-    service: new ChatShellsService(
-      fakeEntityManager(),
-      itemDao,
-      bus,
-      seqs,
-      chats,
-      {
-        processRoots: () =>
-          (live.roots ?? []).map((pid) => ({
-            key: 'run-1',
-            agent: 'codex',
-            cwd: '/work',
-            pid,
-          })),
-        recordedGroupsOf: (_runId: string, callId: string) =>
-          live.recordedGroups?.[callId] ??
-          live.recorded?.[callId]?.map((pid) => ({
-            pgid: pid,
-            members: [{ pid, startedAt: 0 }],
-          })) ??
-          null,
-      } as unknown as AgentSessionRegistry,
-      NO_CALL_INDEX,
-      {
-        rowsOf: async (
-          _runId: string,
-          kinds: readonly string[],
-          atLeast: unknown,
-        ) => {
-          expect([kinds, atLeast]).toEqual([
-            ['shell_open', 'shell_info'],
-            'fresh',
-          ]);
-          return rows;
-        },
-      } as unknown as RunKindRowsCache,
-      machineReaper(live.roots ?? []),
-    ),
+    service: shells,
     asked,
     written,
     published,
@@ -327,6 +359,7 @@ beforeEach(() => {
   machine.signals = [];
   machine.unreadable = false;
   machine.plainUnreadable = false;
+  machine.isBroken = false;
   machine.reused = [];
 });
 
@@ -459,6 +492,171 @@ describe('ChatShellsService', () => {
   });
 });
 
+describe('ChatShellsService.stopTargets', () => {
+  it('finds a command the agent waits on inside the CLI’s own process group, with the group a program of it leads', async () => {
+    machine.processes = [
+      { pid: 100, ppid: 1, pgid: 100, args: 'claude' },
+      { pid: 101, ppid: 100, pgid: 100, args: 'node /mcp/server.js' },
+      { pid: 102, ppid: 100, pgid: 100, args: '/bin/zsh -c pnpm preview' },
+      { pid: 103, ppid: 102, pgid: 103, args: 'pnpm preview' },
+      { pid: 104, ppid: 1, pgid: 103, args: 'chrome --headless' },
+    ];
+    const { service: svc } = service(
+      [],
+      [{ id: 'call-fg', command: 'pnpm preview' }],
+      { roots: [100] },
+    );
+
+    expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
+      { callId: 'call-fg', pids: [102, 103, 104], ownPids: [102, 103, 104] },
+    ]);
+    expect(machine.signals).toEqual([]);
+  });
+
+  it('names under each of two commands recorded in the same processes only its own', async () => {
+    machine.processes = [
+      { pid: 41, ppid: 1, args: 'node shop.js' },
+      { pid: 42, ppid: 1, args: 'node admin.js' },
+    ];
+    const { service: svc } = service(
+      [
+        lifecycle(1, 'shell_open', 'shop'),
+        lifecycle(2, 'shell_open', 'admin'),
+        lifecycle(3, 'shell_open', 'gone'),
+      ],
+      [
+        { id: 'shop', command: 'node shop.js' },
+        { id: 'admin', command: 'node admin.js' },
+        { id: 'gone', command: 'node gone.js' },
+      ],
+      {
+        answered: ['shop', 'admin', 'gone'],
+        recorded: { shop: [41, 42], admin: [41, 42] },
+      },
+    );
+
+    expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
+      { callId: 'shop', pids: [41], ownPids: [41] },
+      { callId: 'admin', pids: [42], ownPids: [42] },
+    ]);
+  });
+
+  it('tells apart by their whole text commands that begin alike, and names nothing for two written the same', async () => {
+    const folder = `/work/${'long-'.repeat(40)}`;
+    const run = (name: string): string =>
+      `cd "${folder}" && node serve.js --name ${name}`;
+    machine.processes = [
+      { pid: 41, ppid: 1, args: `/bin/zsh -c eval '${run('shop')}'` },
+      { pid: 42, ppid: 41, args: 'node serve.js --name shop' },
+      { pid: 51, ppid: 1, args: 'node serve.js --name admin' },
+      { pid: 61, ppid: 1, args: 'node serve.js --name twin' },
+      { pid: 62, ppid: 1, args: 'node serve.js --name twin' },
+    ];
+    const ids = ['shop', 'admin', 'twin-1', 'twin-2'];
+    const all = [41, 42, 51, 61, 62];
+    const { service: svc } = service(
+      ids.map((id, index) => lifecycle(index + 1, 'shell_open', id)),
+      ids.map((id) => ({ id, command: run(id.replace(/-\d$/, '')) })),
+      {
+        answered: ids,
+        recorded: Object.fromEntries(ids.map((id) => [id, all])),
+      },
+    );
+
+    expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
+      { callId: 'shop', pids: [41, 42], ownPids: [41, 42] },
+      { callId: 'admin', pids: [51], ownPids: [51] },
+    ]);
+  });
+});
+
+describe('ChatShellsService.stopTargets, commands one of which begins the other', () => {
+  it.each([
+    ['--port 3000', '--port 30001'],
+    ['--port 3000', '--port 3000 --open'],
+  ])('names each by its own process: %s and %s', async (short, long) => {
+    const folder = `/work/${'long-'.repeat(40)}`;
+    const run = (flags: string): string =>
+      `cd "${folder}" && node serve.js ${flags}`;
+    machine.processes = [
+      { pid: 41, ppid: 1, args: `/bin/zsh -c eval '${run(short)}'` },
+      { pid: 42, ppid: 41, args: `node serve.js ${short}` },
+      { pid: 51, ppid: 1, args: `/bin/zsh -c eval '${run(long)}'` },
+      { pid: 52, ppid: 51, args: `node serve.js ${long}` },
+    ];
+    const all = [41, 42, 51, 52];
+    const { service: svc } = service(
+      [lifecycle(1, 'shell_open', 'short'), lifecycle(2, 'shell_open', 'long')],
+      [
+        { id: 'short', command: run(short) },
+        { id: 'long', command: run(long) },
+      ],
+      { answered: ['short', 'long'], recorded: { short: all, long: all } },
+    );
+
+    expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
+      { callId: 'short', pids: [41, 42], ownPids: [41, 42] },
+      { callId: 'long', pids: [51, 52], ownPids: [51, 52] },
+    ]);
+  });
+});
+
+describe('ChatShellsService.stopTargets, over a table it cannot read', () => {
+  it.each(['plainUnreadable', 'unreadable'] as const)(
+    'says it does not know, never that nothing runs: %s',
+    async (failure) => {
+      machine.processes = [
+        { pid: 101, ppid: 100, args: 'node server.js', run: 'run-1' },
+      ];
+      const { service: svc } = service(
+        [],
+        [{ id: 'fg', command: 'node server.js' }],
+        { roots: [100] },
+      );
+      machine[failure] = true;
+      expect(await svc.stopTargets({ id: 'run-1' })).toBeNull();
+    },
+  );
+});
+
+describe('ChatShellsService.kill, held to what its question listed', () => {
+  const waited = (): ReturnType<typeof service> =>
+    service([], [{ id: 'fg', command: 'node server.js' }], { roots: [100] });
+  const detached = (): ReturnType<typeof service> =>
+    service(
+      [lifecycle(1, 'shell_open', 'bg')],
+      [{ id: 'bg', command: 'node server.js' }],
+      { answered: ['bg'] },
+    );
+
+  beforeEach(() => {
+    machine.processes = [
+      { pid: 100, ppid: 1, pgid: 100, args: 'codex' },
+      { pid: 101, ppid: 100, args: 'node server.js', run: 'run-1' },
+      { pid: 102, ppid: 101, args: 'node worker.js', run: 'run-1' },
+    ];
+  });
+
+  it.each([
+    ['a command the agent waits on', waited, 'fg'],
+    ['a detached command', detached, 'bg'],
+  ])(
+    'ends nothing of %s that the user was not shown, and what the shown started with them',
+    async (_what, build, callId) => {
+      const { service: svc, written } = build();
+      const refused = await svc.kill('run-1', callId, [55]);
+      expect(refused.killed).toBe(false);
+      expect(refused.reason).toContain('not listed');
+      expect([machine.signals, written]).toEqual([[], []]);
+
+      expect((await svc.kill('run-1', callId, [101])).killed).toBe(true);
+      expect(machine.signals.map(({ pid }) => pid)).toEqual(
+        expect.arrayContaining([101, 102]),
+      );
+    },
+  );
+});
+
 describe('ChatShellsService.kill', () => {
   /** A detached command's launch, answered at once — claude's and cursor's. */
   const LAUNCH_ANSWERED = { answered: ['call-1'] };
@@ -553,8 +751,253 @@ describe('ChatShellsService.kill', () => {
     const answer = await svc.kill('run-1', 'call-1');
 
     expect(machine.signals).toEqual([]);
-    expect(answer.reason).toContain('could not confirm');
+    expect(answer.reason).toContain('cannot tell which processes are whose');
   });
+
+  it('leaves a command that begins like the one pressed, which is already over, and takes that one off the list', async () => {
+    const run = (name: string): string =>
+      `cd "/work/${'long-'.repeat(30)}" && node ${name}.js`;
+    machine.processes = [
+      { pid: 51, ppid: 1, args: `/bin/sh -c ${run('admin')}`, run: 'run-1' },
+      { pid: 52, ppid: 51, args: 'node admin.js' },
+    ];
+    const { service: svc, written } = service(
+      [lifecycle(1, 'shell_open', 'shop'), lifecycle(2, 'shell_open', 'admin')],
+      [
+        { id: 'shop', command: run('shop') },
+        { id: 'admin', command: run('admin') },
+      ],
+      { answered: ['shop', 'admin'] },
+    );
+
+    const answer = await svc.kill('run-1', 'shop');
+
+    expect(answer.reason).toContain('already stopped');
+    expect(machine.signals).toEqual([]);
+    expect(written).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ id: 'shop' }),
+      }),
+    ]);
+  });
+
+  const twoServers = (command: string, other: string, recorded = {}) =>
+    service(
+      [
+        lifecycle(1, 'shell_open', 'logged'),
+        lifecycle(2, 'shell_open', 'bare'),
+      ],
+      [
+        { id: 'logged', command },
+        { id: 'bare', command: other },
+      ],
+      { answered: ['logged', 'bare'], recorded },
+    );
+
+  it.each([
+    ['nothing recorded', {}, ['bare', 'logged']],
+    ['both groups recorded for the one pressed', { bare: [41, 51] }, ['bare']],
+    [
+      'both recorded for both',
+      { logged: [41, 51], bare: [41, 51] },
+      ['bare', 'logged'],
+    ],
+  ])(
+    'ends neither of two commands that leave the same line once their shells are gone, and keeps both rows: %s',
+    async (_how, recorded, pressed) => {
+      machine.processes = [
+        { pid: 41, ppid: 1, args: 'node serve.js', run: 'run-1' },
+        { pid: 51, ppid: 1, args: 'node serve.js', run: 'run-1' },
+      ];
+      const { service: svc, written } = twoServers(
+        'node serve.js > first.log',
+        'node serve.js',
+        recorded,
+      );
+
+      expect(await svc.stopTargets({ id: 'run-1' })).toEqual([]);
+      for (const id of pressed) {
+        expect(await svc.kill('run-1', id)).toEqual({
+          killed: false,
+          reason: expect.stringContaining('cannot tell which'),
+        });
+      }
+      expect([machine.signals, written]).toEqual([[], []]);
+    },
+  );
+
+  it('ends the command its session recorded, though another open one is written as what is left of it', async () => {
+    machine.processes = [
+      { pid: 41, ppid: 1, args: 'node serve.js', run: 'run-1' },
+    ];
+    const { service: svc } = twoServers(
+      'cd web && node serve.js > first.log',
+      'node serve.js',
+      { logged: [41] },
+    );
+
+    expect(await svc.kill('run-1', 'logged')).toEqual({
+      killed: true,
+      reason: null,
+    });
+    expect(machine.signals.map(({ pid }) => pid)).toEqual([41, 41]);
+  });
+
+  it('ends both processes one command left in the one group its session recorded', async () => {
+    machine.processes = [
+      { pid: 41, ppid: 1, pgid: 40, args: 'node worker.js' },
+      { pid: 42, ppid: 1, pgid: 40, args: 'node worker.js' },
+    ];
+    const { service: svc } = service(
+      [lifecycle(1, 'shell_open', 'call-1')],
+      [{ id: 'call-1', command: 'node worker.js & node worker.js &' }],
+      {
+        answered: ['call-1'],
+        recordedGroups: {
+          'call-1': [
+            {
+              pgid: 40,
+              members: [41, 42].map((pid) => ({ pid, startedAt: 0 })),
+            },
+          ],
+        },
+      },
+    );
+
+    expect((await svc.kill('run-1', 'call-1')).killed).toBe(true);
+    expect(new Set(machine.signals.map(({ pid }) => pid))).toEqual(
+      new Set([41, 42]),
+    );
+  });
+
+  it('keeps a command listed while a process recorded for it lives, though it reads as another’s alone', async () => {
+    machine.processes = [
+      { pid: 41, ppid: 1, args: 'node serve.js --open', run: 'run-1' },
+    ];
+    const { service: svc, written } = twoServers(
+      'bash start.sh',
+      'node serve.js --open',
+      { logged: [41] },
+    );
+
+    const answer = await svc.kill('run-1', 'logged');
+
+    expect(answer.killed).toBe(false);
+    expect(answer.reason).toContain('cannot tell which');
+    expect([machine.signals, written]).toEqual([[], []]);
+  });
+
+  it.each([
+    [
+      'it started another worker meanwhile',
+      () => [{ pid: 43, ppid: 1, pgid: 41, args: 'node worker.js' }],
+      true,
+    ],
+    [
+      'a worker of a group of its own is left without its parent',
+      () => [{ pid: 43, ppid: 1, args: 'node worker.js', run: 'run-1' }],
+      true,
+    ],
+    ['the stop says it did not happen', () => [], false],
+    [
+      'the processes cannot be read afterwards',
+      () => {
+        machine.unreadable = true;
+        return [];
+      },
+      true,
+    ],
+  ])(
+    'keeps a command listed after a stop by pid when %s',
+    async (_when, left, hasStopped) => {
+      machine.processes = [
+        { pid: 41, ppid: 1, args: '/bin/sh -c pnpm shop', run: 'run-1' },
+        { pid: 42, ppid: 41, pgid: 41, args: 'node shop.js' },
+      ];
+      const { service: svc, written } = service(
+        [lifecycle(1, 'shell_open', 'call-1')],
+        [{ id: 'call-1', command: 'pnpm shop' }],
+        LAUNCH_ANSWERED,
+      );
+
+      await svc.closingEnded(
+        'run-1',
+        [41],
+        async () => {
+          machine.processes = left();
+        },
+        () => hasStopped,
+      );
+
+      expect(written).toEqual([]);
+    },
+  );
+
+  it('answers a stop that was done, though what it left cannot be checked', async () => {
+    machine.processes = [
+      { pid: 41, ppid: 1, args: '/bin/sh -c pnpm shop', run: 'run-1' },
+    ];
+    const { service: svc, written } = service(
+      [lifecycle(1, 'shell_open', 'call-1')],
+      [{ id: 'call-1', command: 'pnpm shop' }],
+      LAUNCH_ANSWERED,
+    );
+
+    const answer = await svc.closingEnded(
+      'run-1',
+      [41],
+      async () => {
+        machine.processes = [];
+        machine.isBroken = true;
+        return 'stopped';
+      },
+      () => true,
+    );
+
+    expect([answer, written]).toEqual(['stopped', []]);
+  });
+
+  it.each([
+    ['all of it is gone', [51, 52], ['call-1']],
+    ['part of it still runs', [42, 51, 52], []],
+    ['another command ended by itself meanwhile', [], ['call-1']],
+  ])(
+    'after a stop by pid, when %s, closes exactly the command it ended',
+    async (_when, left, closed) => {
+      machine.processes = [
+        { pid: 41, ppid: 1, args: '/bin/sh -c pnpm shop', run: 'run-1' },
+        { pid: 42, ppid: 41, args: 'node shop.js' },
+        { pid: 51, ppid: 1, args: '/bin/sh -c pnpm admin', run: 'run-1' },
+        { pid: 52, ppid: 51, args: 'node admin.js' },
+      ];
+      const { service: svc, written } = service(
+        [
+          lifecycle(1, 'shell_open', 'call-1'),
+          lifecycle(2, 'shell_open', 'call-2'),
+        ],
+        [
+          { id: 'call-1', command: 'pnpm shop' },
+          { id: 'call-2', command: 'pnpm admin' },
+        ],
+        { answered: ['call-1', 'call-2'] },
+      );
+
+      await svc.closingEnded(
+        'run-1',
+        [41],
+        async () => {
+          machine.processes = machine.processes.filter(({ pid }) =>
+            left.includes(pid),
+          );
+        },
+        () => true,
+      );
+
+      expect(
+        written.map(({ payload }) => (payload as { id: string }).id),
+      ).toEqual(closed);
+    },
+  );
 
   it('stops nothing and keeps the row when the process table cannot be read', async () => {
     machine.processes = [{ pid: 42, ppid: 1, args: 'pnpm dev', run: 'run-1' }];
@@ -788,8 +1231,8 @@ describe('ChatShellsService.kill', () => {
 
   it('REFUSES a command whose call could not be read, rather than guessing', async () => {
     // Such a row is DRAWN under its id, because it is still running and the
-    // count would otherwise outrun the list. An id is not a command, and the
-    // match is a PREFIX — so signalling on one can only hit by accident, and
+    // count would otherwise outrun the list. An id is not a command, so
+    // signalling on one can only hit by accident, and
     // what it hits is somebody else's process. Here `ghost --serve` is exactly
     // that accident: a process the row has nothing to do with, which a fold
     // that let the display fallback through to the kill would have killed.

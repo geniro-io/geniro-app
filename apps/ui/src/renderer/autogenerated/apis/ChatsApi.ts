@@ -197,6 +197,7 @@ export interface ChatsApiKeepRecommendationsAsReportRequest {
 export interface ChatsApiKillChatShellRequest {
     runId: string;
     callId: string;
+    listed?: string;
 }
 
 export interface ChatsApiListCallMessagesRequest {
@@ -1541,6 +1542,10 @@ export class ChatsApi extends runtime.BaseAPI {
 
         if (requestParameters['callId'] != null) {
             queryParameters['callId'] = requestParameters['callId'];
+        }
+
+        if (requestParameters['listed'] != null) {
+            queryParameters['listed'] = requestParameters['listed'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};

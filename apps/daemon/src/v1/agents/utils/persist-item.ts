@@ -332,6 +332,7 @@ export function runToWire(
     taskIdentifier: run.taskIdentifier,
     workplace: workplaceOf(run),
     scheduleId: run.scheduleId,
+    startedFrom: run.startedFrom,
     project: runProjectRefOf(run.projectId, projectName),
     analysisSourceRunId: run.analysisSourceRunId,
     analysisSourceSeq: run.analysisSourceSeq,

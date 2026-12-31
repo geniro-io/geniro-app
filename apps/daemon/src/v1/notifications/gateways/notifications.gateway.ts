@@ -57,6 +57,7 @@ import { SuggestedReplyWriterService } from '../../suggested-replies/services/su
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TeamLibraryEventBus } from '../../teams/services/team-library-events.bus';
+import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import { WsPresenceService } from '../services/ws-presence.service';
 
 /**
@@ -214,6 +215,7 @@ export class NotificationsGateway
   private userItemsSubscription?: Subscription;
   private projectSubscription?: Subscription;
   private scheduleSubscription?: Subscription;
+  private triggerSubscription?: Subscription;
   private teamLibrarySubscription?: Subscription;
   private agentLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
@@ -262,6 +264,7 @@ export class NotificationsGateway
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
     @Optional() private readonly agentLibrary?: AgentLibraryEventBus,
     @Optional() private readonly suggestedReplies?: SuggestedReplyWriterService,
+    @Optional() private readonly triggers?: TriggerEventBus,
     @Optional() private readonly teamAnalyses?: TeamAnalysisEventBus,
   ) {}
 
@@ -671,6 +674,19 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`schedule event bus errored: ${String(err)}`),
     });
+    this.triggerSubscription = this.triggers?.allChanges().subscribe({
+      next: (change) => {
+        try {
+          server.emit('triggers_changed', change);
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast triggers_changed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      error: (err: unknown) =>
+        this.logger.error(`trigger event bus errored: ${String(err)}`),
+    });
     // A DESTROYED run goes to every client, and it is the one announcement
     // whose absence a client cannot recover from on its own.
     //
@@ -852,6 +868,7 @@ export class NotificationsGateway
     this.activityTimeSubscription?.unsubscribe();
     this.taskSubscription?.unsubscribe();
     this.scheduleSubscription?.unsubscribe();
+    this.triggerSubscription?.unsubscribe();
     this.teamLibrarySubscription?.unsubscribe();
     this.agentLibrarySubscription?.unsubscribe();
     this.shareSubscription?.unsubscribe();

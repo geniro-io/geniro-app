@@ -228,7 +228,8 @@ export function ChatDialogs({
     setOpenShell,
     stopOpenShell,
   } = threadWork;
-  const { runWaterfall, runProcesses } = threadPages;
+  const { runWaterfall, runProcesses, namedProcesses } = threadPages;
+  const shownShell = openShell && namedProcesses.reopened(openShell);
   const { sidebarRunStatus } = threadNotices;
   const { renamedRun } = chatSections;
   const { callPopupRow, startedAgentsWork } = shelf;
@@ -320,15 +321,15 @@ export function ChatDialogs({
       />
 
       <ShellOutputDialog
-        shell={openShell}
+        shell={shownShell}
         onClose={() => setOpenShell(null)}
         load={loadShellOutput}
         onStop={
-          openShell === null
+          shownShell === null
             ? undefined
             : async () => {
-                const failure = await stopOpenShell(openShell.id, () =>
-                  stopShell(openShell),
+                const failure = await stopOpenShell(shownShell.id, () =>
+                  stopShell(shownShell),
                 );
                 return failure === null ? null : shellStopText(failure);
               }

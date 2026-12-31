@@ -11,6 +11,7 @@ import {
   useVisiblePage,
   useVisibleViewport,
 } from '../components/use-visible-viewport';
+import type { CatalogEntry } from '../settings/settings-catalog';
 import type { AppPagesPart } from './use-app-pages';
 
 /** The connection as the window sees it, and what stands over the pages. */
@@ -82,6 +83,9 @@ export function useWindowState({ appPages }: { appPages: AppPagesPart }) {
   const [settingsSectionOpen, setSettingsSectionOpen] = useState(
     () => initialRoute?.view === 'settings' && initialRoute.section !== null,
   );
+  const [settingOpensAt, setSettingOpensAt] = useState<CatalogEntry | null>(
+    null,
+  );
   const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
   const [memoryConflictsRequest, setMemoryConflictsRequest] = useState(false);
   const settingsWayBackRef = useRef<WayBack | null>(null);
@@ -109,6 +113,7 @@ export function useWindowState({ appPages }: { appPages: AppPagesPart }) {
     setShortcutsOpen,
     setMemoryConflictsRequest,
     setMemoryFocus,
+    setSettingOpensAt,
     showFirstPage,
     updateEngaged,
     setUpdateEngaged,
@@ -116,6 +121,7 @@ export function useWindowState({ appPages }: { appPages: AppPagesPart }) {
     chatSearchSignal,
     chatCommand,
     memoryFocus,
+    settingOpensAt,
     memoryConflictsRequest,
     shortcutsOpen,
     waitingSince,

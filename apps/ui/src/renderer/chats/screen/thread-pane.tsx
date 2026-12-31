@@ -1,8 +1,12 @@
+import { useRef } from 'react';
+
+import { cn } from '../../components/ui/utils';
 import { proofCount } from '../goal-state';
 import { awaitingKindOf } from '../pinned-requests';
 import { lastActivityOf } from '../run-order';
 import { threadWaitsOf } from '../run-status';
 import { ThreadFindBar } from '../thread-find-bar';
+import { useRoomOverKeyboard } from '../use-room-over-keyboard';
 import { BrowserAwareHeader } from './browser-aware-header';
 import type { ChatsScreen } from './chats-screen';
 import { ThreadDock } from './thread-dock';
@@ -141,10 +145,20 @@ export function ThreadPane({
   const { phoneBack, wayBackToPage, wayBack } = commands;
   const { openThreadLabel, hostedChrome, phoneNeedsYou } = threadComposer;
   const { chatActionsOf } = chips;
+  const paneRef = useRef<HTMLElement>(null);
+  useRoomOverKeyboard(paneRef);
   return (
     <section
+      ref={paneRef}
+      data-chat-page=""
       className={
-        phoneViewport && inspectorOpen ? 'hidden' : 'flex min-h-0 flex-col'
+        phoneViewport && inspectorOpen
+          ? 'hidden'
+          : cn(
+              'flex min-h-0 flex-col',
+              // What finds no room over a phone's keyboard even so (`use-room-over-keyboard.ts`) scrolls under the header.
+              'max-sm:scroll-pt-[56px] max-sm:overflow-x-hidden max-sm:overflow-y-auto max-sm:overscroll-none max-sm:data-searching:overflow-hidden max-sm:[&>[data-slot=chat-header]]:sticky max-sm:[&>[data-slot=chat-header]]:top-0 max-sm:[&>[data-slot=chat-header]]:z-20 max-sm:[&>[data-slot=chat-header]]:bg-background',
+            )
       }>
       {activeRun && hosted?.hideHeader !== true ? (
         <BrowserAwareHeader
@@ -168,6 +182,7 @@ export function ThreadPane({
           activity={activeActivity}
           deciding={decidingRuns.has(activeRun.id)}
           awaitingReply={awaitingReplyRunIds.has(activeRun.id)}
+          startedFrom={activeRun.startedFrom}
           onUnarchive={() => handleUnarchiveOpenRun(activeRun.id)}
           onBack={
             narrowViewport && phoneDetailPage

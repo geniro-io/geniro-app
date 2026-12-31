@@ -27,6 +27,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import { NO_COMMANDS } from '../__tests__/no-commands';
+import { NO_SHELLS } from '../__tests__/no-shells';
 import { NO_STOPS } from '../__tests__/no-stops';
 import {
   type ActionCommandInput,
@@ -48,6 +49,7 @@ import type { ActionStopService } from './action-stop.service';
 import { AgentEventBus } from './agent-events.bus';
 import type { ChatService } from './chat.service';
 import { ChatActionsService } from './chat-actions.service';
+import type { ChatShellsService } from './chat-shells.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { ProcessRegistry } from './process-registry';
 import { currentRunOwner } from './run-process-attribution.service';
@@ -118,6 +120,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
       NO_COMMANDS,
       new ActionCommandRegistry(),
       items,
+      NO_SHELLS,
     );
     await runs.create({ id: 'run-a', status: 'completed', teamId: null });
   });
@@ -392,11 +395,14 @@ describe('ActionPressService (in-memory sqlite)', () => {
       },
     ];
     let stopCalls: unknown[][];
+    /** What the detached commands it ends are closed by. */
+    let closing: unknown[][];
     let stopResult: () => Promise<ActionPressResult>;
     let stopper: ActionPressService;
 
     beforeEach(async () => {
       stopCalls = [];
+      closing = [];
       stopResult = () => Promise.resolve({ state: 'stopped' });
       const stops = {
         resolve: () => Promise.resolve({ targets: TARGETS }),
@@ -415,6 +421,18 @@ describe('ActionPressService (in-memory sqlite)', () => {
         NO_COMMANDS,
         new ActionCommandRegistry(),
         items,
+        {
+          closingEnded: async (
+            runId: string,
+            pids: readonly number[],
+            stop: () => Promise<unknown>,
+            hasStopped: (answer: unknown) => boolean,
+          ) => {
+            const answer = await stop();
+            closing.push([runId, pids, hasStopped(answer)]);
+            return answer;
+          },
+        } as unknown as ChatShellsService,
       );
       await publisher.publish(ctx, {
         label: 'Stop preview',
@@ -430,6 +448,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
       expect(stopCalls).toEqual([
         ['run-a', { kind: 'stop', targets: TARGETS }],
       ]);
+      expect(closing).toEqual([['run-a', [48211], true]]);
       expect(result.outcome).toMatchObject({
         state: 'stopped',
         via: 'desktop',
@@ -450,6 +469,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         state: 'stopped',
         alreadyStopped: true,
       });
+      expect(closing).toEqual([['run-a', [48211], false]]);
       expect(await actions.live('run-a')).toEqual([]);
     });
 
@@ -469,6 +489,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         error:
           'pid 48211 is no longer a process this chat may stop; stopped none',
       });
+      expect(closing).toEqual([['run-a', [48211], false]]);
       expect(await actions.live('run-a')).toMatchObject([
         { seq, lastOutcome: { state: 'failed' } },
       ]);
@@ -622,6 +643,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         commands,
         slots,
         items,
+        NO_SHELLS,
       );
       commander.notifyRetryMs = 10;
       await runs.create({

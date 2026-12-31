@@ -25,6 +25,7 @@ import {
   parseRawDiff,
   PatchFigures,
 } from './git-patch';
+import { parseGitRemote } from './git-remote';
 import {
   gitReadEnv,
   IGNORE_SUBMODULE_WORKTREES,
@@ -417,13 +418,9 @@ async function originRepository(
   config: readonly string[],
 ): Promise<string | null> {
   const url = (await git(dir, ['remote', 'get-url', 'origin'], config))?.trim();
-  const remote =
-    /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/iu.exec(
-      url ?? '',
-    ) ?? /^[^@/\s]+@([^:/]+):(.+)$/u.exec(url ?? '');
-  const path = remote?.[2]?.replace(/(?:\.git)?\/*$/u, '');
-  if (remote?.[1] !== undefined && path !== undefined && path.includes('/')) {
-    const host = remote[1].toLowerCase();
+  const remote = parseGitRemote(url ?? '');
+  if (remote !== null && remote.path.includes('/')) {
+    const { host, path } = remote;
     return (
       host === GITHUB_HOST ? path.split('/').slice(-2).join('/') : path
     ).toLowerCase();

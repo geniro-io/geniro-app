@@ -23,8 +23,9 @@ import { PathText } from './path-text';
 import { formatAgo, formatDateTime } from './relative-time';
 import { settlesOnContinuation, teamPassStatus } from './settled-status';
 import { ToolCallIcon } from './tool-icon';
-import { isAgentToolName } from './tool-kind';
+import { isAgentToolName, toolOperationOf } from './tool-kind';
 import {
+  commandOf,
   formatToolName,
   summaryIsFilePath,
   titleNamesPath,
@@ -370,16 +371,41 @@ const CallStepLine = memo(function CallStepLine({
   );
 });
 
+/** A command's step by what its agent said it is for. */
+function withoutCommandText(step: CallStep): CallStep {
+  const input = (step.payload as { input?: unknown } | null | undefined)?.input;
+  if (
+    toolOperationOf(step.payload) !== 'execute' &&
+    commandOf(input) === null
+  ) {
+    return step;
+  }
+  const saidFor = oneLine(payloadString(input, 'description') ?? '');
+  return {
+    ...step,
+    tool: saidFor === '' ? 'Command' : saidFor,
+    text: '',
+    path: null,
+  };
+}
+
 /** The tool an agent called last, in the line its call's latest steps give it. */
 export function LatestToolLine({
   item,
+  hidesCommand,
 }: {
   item: ChatItem;
+  /** On a surface that shows no command. */
+  hidesCommand: boolean;
 }): React.JSX.Element {
   const name = (payloadString(item.payload, 'name') ?? '').trim();
+  const step = toolStepOf(item, name);
   return (
     <ol data-slot="latest-tool" className="m-0 list-none p-0">
-      <CallStepLine step={toolStepOf(item, name)} running={false} />
+      <CallStepLine
+        step={hidesCommand ? withoutCommandText(step) : step}
+        running={false}
+      />
     </ol>
   );
 }

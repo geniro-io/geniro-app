@@ -64,6 +64,7 @@ beforeEach(() => {
     new GithubMachineLogin(
       { place: { secretsFile: secrets() }, windowless: true },
       gh.run,
+      async () => null,
     ),
     {
       add: vi.fn(),

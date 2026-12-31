@@ -8,6 +8,12 @@ import type { PullRequestRef } from '../shared/contracts';
 import { onPlatform } from './__tests__/on-platform';
 import type * as ResolveBinary from './resolve-binary';
 
+vi.mock('./code-account-env', async (importOriginal) =>
+  (await import('./__tests__/fake-code-accounts')).fakeCodeAccounts(
+    importOriginal,
+  ),
+);
+
 const binary = vi.hoisted(() => ({ missing: false }));
 
 vi.mock('./resolve-binary', async (importOriginal) => {

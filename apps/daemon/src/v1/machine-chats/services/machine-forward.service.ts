@@ -11,6 +11,7 @@ import { ConflictException } from '@packages/common';
 
 import type { RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
+import { MachineSync } from '../../machine-sync/services/machine-sync.service';
 import type { ChatAsk } from '../../machines/machines.types';
 import {
   type HeldFile,
@@ -63,6 +64,7 @@ export class MachineForwardService implements OnModuleInit {
     private readonly acts: MachineActs,
     private readonly files: TravellingFiles,
     private readonly permits: ChatPermits,
+    private readonly sync: MachineSync,
   ) {}
 
   onModuleInit(): void {
@@ -146,6 +148,9 @@ export class MachineForwardService implements OnModuleInit {
   async act(request: ChatRequest): Promise<unknown> {
     const { runId } = request;
     const link = await this.linkOf(runId);
+    if (beginsWork(request)) {
+      await this.sync.hold(link);
+    }
     try {
       await this.permits.before(request);
       const said = await this.client.json(link, {
@@ -347,6 +352,14 @@ function asked({ method, path, body, guest, range }: ChatRequest) {
       ? {}
       : { body }),
   };
+}
+
+/** Ending something never waits for anything. */
+const ENDS = /\/(?:cancel|dismiss|kill|stop)(?:\?|$)/;
+
+/** What may set an agent to work there. */
+function beginsWork({ method, path }: ChatRequest): boolean {
+  return method !== 'GET' && !ENDS.test(path);
 }
 
 function saidOf(answer: unknown): unknown {

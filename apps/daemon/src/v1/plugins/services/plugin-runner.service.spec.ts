@@ -15,7 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 
 import type { RunDao } from '../../agents/dao/run.dao';
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import type { CodeAccount } from '../../agents/utils/code-account-env';
 import {
   type ManagedCommandOptions,
   type ManagedCommandResult,
@@ -94,6 +96,7 @@ describe('PluginRunnerService', () => {
     options: ManagedCommandOptions,
   ) => Promise<ManagedCommandResult>;
   let runner: PluginRunnerService;
+  let accountOf: (projectId: string | null) => Promise<CodeAccount | null>;
   let events: PluginEventBus;
   let world: PluginsWorld;
 
@@ -173,7 +176,11 @@ describe('PluginRunnerService', () => {
       world.installs,
       world.db.records,
       world.db.places,
+      {
+        ofProject: (projectId: string | null) => accountOf(projectId),
+      } as unknown as CodeAccountService,
     );
+    accountOf = async () => null;
     runner.useCommandRunner((options) => {
       calls.push(options);
       return respond(options);
@@ -219,6 +226,26 @@ describe('PluginRunnerService', () => {
         error: null,
         exitCode: 0,
       });
+    });
+
+    it('acts as the GitHub account its place’s project uses, and runs nothing when that cannot be told', async () => {
+      await approvedPlugin('deploys');
+      accountOf = async () => ({
+        login: 'work',
+        folder: '/data/work',
+        problem: null,
+      });
+      await runner.run('deploys', { runId: 'run-1' });
+      expect(calls[0]?.env).toMatchObject({ GH_CONFIG_DIR: '/data/work' });
+
+      accountOf = () => Promise.reject(new Error('nothing was started'));
+      const refused = await runner.run(
+        'deploys',
+        { runId: 'run-1' },
+        { force: true },
+      );
+      expect(refused.error).toContain('nothing was started');
+      expect(calls).toHaveLength(1);
     });
 
     it('matches every folder when the plugin lists none', async () => {

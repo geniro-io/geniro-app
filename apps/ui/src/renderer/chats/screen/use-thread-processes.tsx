@@ -20,6 +20,7 @@ import {
 } from '../follow-up-delivery';
 import { machineLineOf } from '../machine-places';
 import { stopMonitor } from '../monitor-stop';
+import { listedInStop } from '../named-by-process';
 import { goesByItself } from '../queued-message-store';
 import { countComments } from '../review-comments-mark';
 import { withDurableDelegates } from '../run-state-readouts';
@@ -115,7 +116,11 @@ export function useThreadProcesses({
         async () => {
           return await shellStopFailure(
             () =>
-              chatApi.killChatShell({ runId: activeRunId, callId: shell.id }),
+              chatApi.killChatShell({
+                runId: activeRunId,
+                callId: shell.id,
+                ...listedInStop(shell),
+              }),
             shell.command,
           );
         },

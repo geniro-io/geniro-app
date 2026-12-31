@@ -87,7 +87,7 @@ export class McpGatewayDirectory {
 
   async forTurn(query: McpGatewayTurnQuery): Promise<McpGatewayTurnServers> {
     return this.withoutOff(
-      query.agent,
+      query,
       this.provider === null ? NONE : await this.provider.forTurn(query),
     );
   }
@@ -95,25 +95,29 @@ export class McpGatewayDirectory {
   /** What a turn in this place would get, for a reader outside any turn. */
   async forPlace(query: McpGatewayPlaceQuery): Promise<McpGatewayTurnServers> {
     return this.withoutOff(
-      query.agent,
+      query,
       this.provider === null ? NONE : await this.provider.forPlace(query),
     );
   }
 
   /** Whether the CLI's server is an account connection off for every agent. */
-  isOffEverywhere(agent: AgentKind, name: string): boolean {
-    return this.accounts?.isOff(agent, name) ?? false;
+  isOffEverywhere(agent: AgentKind, name: string, runId?: string): boolean {
+    return this.accounts?.isOff(agent, name, runId) ?? false;
   }
 
   private withoutOff(
-    agent: AgentKind,
+    { agent, runId }: { agent: AgentKind; runId?: string },
     turn: McpGatewayTurnServers,
   ): McpGatewayTurnServers {
-    const off = this.accounts?.off(agent);
+    const off =
+      runId === undefined
+        ? this.accounts?.off(agent)
+        : this.accounts?.offFor(agent, runId);
     if (off === undefined || (!off.all && off.names.length === 0)) {
       return turn;
     }
-    const on = (name: string): boolean => !this.isOffEverywhere(agent, name);
+    const on = (name: string): boolean =>
+      !this.isOffEverywhere(agent, name, runId);
     return {
       ...turn,
       cliOff: [...new Set([...turn.cliOff, ...off.names])],

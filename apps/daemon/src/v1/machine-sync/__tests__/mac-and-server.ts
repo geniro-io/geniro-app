@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 
 import {
   defineConfig,
@@ -9,9 +10,15 @@ import {
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { tempDir } from '../../agents/__tests__/temp-dir';
+import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
+import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
+import { PullRequestFollowDao } from '../../agents/dao/pull-request-follow.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { AccountConnections } from '../../agents/services/account-connections.service';
+import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeDocumentDao } from '../../knowledge/dao/knowledge-document.dao';
@@ -51,6 +58,7 @@ import { MemoryTextIndexService } from '../../memory/services/memory-text-index.
 import { MemoryUsageService } from '../../memory/services/memory-usage.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
+import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectRootsService } from '../../projects/services/project-roots.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { Item } from '../../runs/entity/item.entity';
@@ -59,6 +67,7 @@ import { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { MachineReturn } from '../entity/machine-return.entity';
+import { AccountRulesPart } from '../parts/account-rules.part';
 import { AppSettingsPart } from '../parts/app-settings.part';
 import { KnowledgePart } from '../parts/knowledge.part';
 import { McpServersPart } from '../parts/mcp-servers.part';
@@ -149,6 +158,28 @@ export async function geniro() {
   const homes = new RunHomes(em);
   const appSettings = new AppSettingsSnapshotService();
   const tools = new GeniroToolsModeService();
+  const connections = new AccountConnections(
+    new AgentAdapterRegistry([new ClaudeAdapter(), new CodexAdapter()]),
+    { file: join(tempDir('connections-'), 'off.json') },
+  );
+  const codeAccounts = new CodeAccountService(
+    em,
+    new RunDao(em),
+    scope,
+    new PullRequestFollowDao(em),
+  );
+  /** What is chosen on this Geniro: the default, then by project. */
+  const github = {
+    default: null as string | null,
+    projects: {} as Record<string, string>,
+  };
+  codeAccounts.use({
+    chosenFor: async (id) => github.projects[id ?? ''] ?? github.default,
+    anyChosen: async () =>
+      github.default !== null || Object.keys(github.projects).length > 0,
+    prepare: async (login) => ({ login, folder: `/${login}`, problem: null }),
+  });
+  const projectEvents = new ProjectEventBus();
   const stores = new HomeStores(
     em,
     homes,
@@ -156,6 +187,8 @@ export async function geniro() {
     knowledge,
     appSettings,
     tools,
+    connections,
+    codeAccounts,
     tempDir('homes-'),
   );
   await stores.load();
@@ -168,7 +201,17 @@ export async function geniro() {
     stores,
     appSettings,
     tools,
+    connections,
+    codeAccounts,
+    github,
+    projectEvents,
     appSettingsPart: new AppSettingsPart(stores, appSettings, tools),
+    accountRulesPart: new AccountRulesPart(
+      stores,
+      connections,
+      codeAccounts,
+      projectEvents,
+    ),
     findings: new MemoryFindingsService(
       em,
       new MemoryDao(em),

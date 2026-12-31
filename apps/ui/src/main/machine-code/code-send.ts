@@ -63,6 +63,8 @@ export interface SendRequest {
   folder: string;
   /** A copy of its own from the project's base, as a card gets it here; else the folder as it is. */
   freshCopy: boolean;
+  /** Whose GitHub account asks for that base; null leaves it to the folder's project. */
+  projectId: string | null;
   /** The chat was there already and is put back: nothing but the settings files is sent again. */
   again: CodePlace | null;
 }
@@ -81,7 +83,7 @@ export interface SentChat {
 
 /** Has the chat's folder made on the machine with the code this Mac's folder holds. */
 export async function sendChat(
-  { runId, folder, freshCopy, again }: SendRequest,
+  { runId, folder, freshCopy, projectId, again }: SendRequest,
   deps: SendDeps,
 ): Promise<SentChat> {
   await mkdir(codeRoot(), { recursive: true, mode: 0o700 });
@@ -107,7 +109,7 @@ export async function sendChat(
     let place = again;
     if (place === null && from !== null) {
       const store = await CodeStore.open(join(dir, 'store.git'), from);
-      const start = await startOf(from, store, freshCopy, deps);
+      const start = await startOf(from, store, { freshCopy, projectId }, deps);
       left = start.left;
       place = {
         project: await projectOf(from, deps.macId),
@@ -155,12 +157,16 @@ export async function sendChat(
 async function startOf(
   from: CodeFolder,
   store: CodeStore,
-  freshCopy: boolean,
+  { freshCopy, projectId }: Pick<SendRequest, 'freshCopy' | 'projectId'>,
   { log }: SendDeps,
 ): Promise<{ head: string; work: string | null; left: string[] }> {
   const own = from.repository?.head ?? null;
   if (freshCopy && own !== null) {
-    const base = await serverBaseOf(from.root, (_level, line) => log(line));
+    const base = await serverBaseOf(
+      from.root,
+      (_level, line) => log(line),
+      projectId === null ? {} : { projectId },
+    );
     return { head: base ?? own, work: null, left: [] };
   }
   const { head, work, nested, local } = await snapshotOf(from, store);

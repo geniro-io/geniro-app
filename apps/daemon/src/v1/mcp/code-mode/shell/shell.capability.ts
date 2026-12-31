@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 
 import { Injectable, Optional } from '@nestjs/common';
 
+import { CodeAccountService } from '../../../agents/services/code-account.service';
 import { CommitAttributionService } from '../../../agents/services/commit-attribution.service';
 import { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
 import { ProcessRegistry } from '../../../agents/services/process-registry';
@@ -132,6 +133,7 @@ export class ShellCapability implements ScriptCapability {
     private readonly mode: GeniroToolsModeService,
     private readonly processes: ProcessRegistry,
     @Optional() private readonly commits?: CommitAttributionService,
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {
     this.functions = new Map([['run', this.run()]]);
   }
@@ -190,6 +192,10 @@ export class ShellCapability implements ScriptCapability {
                 ...(await this.commits?.envForRun(
                   scope.runId,
                   scope.memberId ?? null,
+                )),
+                ...(await this.codeAccounts?.envOfTurn(
+                  scope.runId,
+                  scope.caller,
                 )),
                 ...runTagEnv(scope.runId, currentRunOwner()),
               },

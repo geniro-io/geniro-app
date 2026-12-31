@@ -1,7 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
+import { describe, expect, it, onTestFinished } from 'vitest';
+
+import { readProcessPlaces } from './process-places';
 import {
   decodePsText,
+  listProcessUsage,
   parseElapsed,
   parseProcessUsage,
   processName,
@@ -109,62 +117,171 @@ describe('parseElapsed', () => {
 });
 
 describe('processName', () => {
-  it('names an executable whose path holds spaces by its comm, not by its first word', () => {
-    expect(processName({ args: `${CURSOR} acp`, comm: CURSOR })).toBe(
-      'cursor-agent',
-    );
+  const NODE = '/usr/local/bin/node';
+  const on = (
+    executable: string | null,
+    folder: string | null = '/p/shop',
+  ) => ({
+    executable,
+    folder,
   });
 
-  it('names an interpreter by the script it runs, skipping its flags', () => {
+  it('names a program by the file it was started from, whatever it calls itself', () => {
     expect(
-      processName({
-        args: 'node --max-old-space-size=4096 /usr/local/bin/codegraph serve',
-        comm: 'node',
-      }),
-    ).toBe('codegraph');
-  });
-
-  it('keeps a retitled process its own name — `npm exec` is npm, not its argument', () => {
+      processName({ args: 'hunter2', comm: 'hunter2' }, on('/usr/bin/tail')),
+    ).toBe('tail');
     expect(
-      processName({ args: 'npm exec @playwright/mcp@latest', comm: 'node' }),
-    ).toBe('npm');
-  });
-
-  it('a retitled process is named by its title’s first word, not its comm’s last', () => {
-    // npm reports its own title as comm, so matching argv0 against it would
-    // name the process after the package it runs.
+      processName(
+        { args: 'postgres: checkpointer', comm: null },
+        on('/opt/pg 17/bin/postgres'),
+      ),
+    ).toBe('postgres');
     expect(
-      processName({
-        args: 'npm exec @playwright/mcp@latest',
-        comm: 'npm exec @playwright/mcp@latest',
-      }),
-    ).toBe('npm');
+      processName({ args: '-zsh hunter2', comm: '-zsh' }, on('/bin/zsh')),
+    ).toBe('zsh');
   });
 
-  it('names an interpreter running INLINE code after itself, not after the code', () => {
-    expect(
-      processName({ args: 'node -e \nconst fs = require("fs")', comm: 'node' }),
-    ).toBe('node');
-  });
-
-  it.each(['node -pe', 'node --eval=', 'perl -ne', 'perl -e'])(
-    'names `%s` after the interpreter, never after a word of its code',
-    (command) => {
+  it.each([undefined, on(null)])(
+    'names nothing the system does not name: %o',
+    (place) => {
       expect(
-        processName({ args: `${command}send hunter2 now`, comm: null }),
-      ).toBe(command.split(' ')[0]);
-      expect(
-        processName({ args: `${command} send hunter2 now`, comm: null }),
-      ).toBe(command.split(' ')[0]);
+        processName({ args: 'hunter2 server.mjs', comm: 'hunter2' }, place),
+      ).toBe('unnamed program');
     },
   );
 
-  it('a shell is a shell', () => {
+  it.each([
+    [
+      '/opt/homebrew/bin/node /usr/local/bin/codegraph serve hunter2',
+      'codegraph',
+      '/usr/local/bin/codegraph',
+    ],
+    [
+      'node dist/server.mjs --token=hunter2',
+      'server.mjs',
+      '/p/shop/dist/server.mjs',
+    ],
+  ])('names an interpreter by the script it runs: %s', (args, name, file) => {
+    const comm = args.split(' ')[0]!;
+    expect(processName({ args, comm }, on(NODE), (path) => path === file)).toBe(
+      name,
+    );
+  });
+
+  it.each([
+    'node',
+    'node --conditions hunter2 server.mjs',
+    'node --title=hunter2 server.mjs',
+    'node --env-file hunter2.js server.mjs',
+    'node --enable-source-maps server.mjs',
+    'node -e send hunter2 now',
+    'node - hunter2',
+    'hunter2 server.mjs',
+    '/hunter2/server.mjs',
+    '/ hunter2',
+  ])(
+    'names the interpreter wherever a word may be anything else: %s',
+    (args) => {
+      expect(
+        processName({ args, comm: args.split(' ')[0]! }, on(NODE), () => true),
+      ).toBe('node');
+    },
+  );
+
+  it.each([
+    'node hunter2 server.mjs',
+    'node hunter2.js',
+    'node /Users/hunter2 files/server.mjs',
+    'node https://a.test/?sig=hunter2',
+  ])('names no word after it that is not a file: %s', (args) => {
     expect(
-      processName({ args: '/bin/zsh -c sleep 300', comm: '/bin/zsh' }),
-    ).toBe('zsh');
+      processName({ args, comm: args.split(' ')[0]! }, on(NODE), () => false),
+    ).toBe('node');
+  });
+
+  it('takes no script from a title a process wrote itself, though a file is called so', () => {
+    const args = 'node package.json';
+    expect(processName({ args, comm: args }, on(NODE), () => true)).toBe(
+      'node',
+    );
+    expect(processName({ args, comm: null }, on(NODE), () => true)).toBe(
+      'node',
+    );
+  });
+
+  it('reads a relative script in the folder the process runs in, and none without one', () => {
+    const row = { args: 'node server.mjs', comm: 'node' };
+    const isFile = (path: string): boolean => path === '/p/shop/server.mjs';
+    expect(processName(row, on(NODE, '/p/shop'), isFile)).toBe('server.mjs');
+    expect(processName(row, on(NODE, '/p/admin'), isFile)).toBe('node');
+    expect(processName(row, on(NODE, null), () => true)).toBe('node');
+  });
+
+  it('names an agent app after the folder its own node stands in', () => {
+    expect(
+      processName(
+        { args: `${CURSOR} acp`, comm: CURSOR },
+        on('/Users/me/.local/share/cursor-agent/versions/2026.12.29/node'),
+      ),
+    ).toBe('cursor-agent');
+    expect(
+      processName(
+        { args: 'claude -p', comm: 'claude' },
+        on('/Users/me/.local/share/claude/versions/2.1.325'),
+      ),
+    ).toBe('claude');
+  });
+
+  it('knows a package runner by the title it gives itself, and only on an interpreter', () => {
+    const row = {
+      args: 'npm exec @playwright/mcp@latest',
+      comm: 'npm exec @playwright/mcp@latest',
+    };
+    expect(processName(row, on(NODE))).toBe('npm');
+    expect(processName(row, on('/usr/bin/tail'))).toBe('tail');
   });
 });
+
+describe.runIf(process.platform === 'darwin')(
+  'a process that retitled itself',
+  () => {
+    it('is named by its executable while ps prints the title', async () => {
+      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'title-')));
+      writeFileSync(
+        join(folder, 'app.js'),
+        "process.stdout.write('up'); setInterval(() => {}, 1000);",
+      );
+      const start = async (args: string[]): Promise<number> => {
+        const child = spawn('node', args, {
+          cwd: folder,
+          stdio: ['ignore', 'pipe', 'inherit'],
+        });
+        onTestFinished(() => void child.kill());
+        await once(child.stdout, 'data');
+        return child.pid as number;
+      };
+      const titled = await start(['--title=hunter2', 'app.js']);
+      const alike = await start(['--title=node app.js', 'app.js']);
+      const plain = await start(['app.js']);
+
+      const [rows, places] = await Promise.all([
+        listProcessUsage(),
+        readProcessPlaces([titled, alike, plain]),
+      ]);
+      const rowOf = (pid: number): ProcessUsageRow =>
+        rows?.find((each) => each.pid === pid) as ProcessUsageRow;
+      const nameOf = (pid: number): string =>
+        processName(rowOf(pid), places.get(pid));
+
+      expect(rowOf(titled)).toMatchObject({ args: 'hunter2', comm: 'hunter2' });
+      expect([titled, alike, plain].map(nameOf)).toEqual([
+        'node',
+        'node',
+        'app.js',
+      ]);
+    });
+  },
+);
 
 describe('processTreeOf', () => {
   it('lists the CLI first, then its tree depth-first by pid', () => {

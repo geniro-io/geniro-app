@@ -39,6 +39,7 @@ const ask = (headers: Record<string, string>) =>
       runId: RUN,
       folder,
       freshCopy: false,
+      projectId: null,
       again: null,
     }),
   });

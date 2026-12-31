@@ -41,6 +41,11 @@ type FileContent = z.infer<typeof FileSchema>;
 
 const NOTHING_OFF: AccountConnectionsOff = { all: false, names: [] };
 
+/** By agent app, what is off on the Mac a run was started from; null for a run of this Geniro. */
+type HomeConnectionsOff = Readonly<
+  Partial<Record<string, AccountConnectionsOff>>
+> | null;
+
 /**
  * The connections an agent app's account brings that the user switched off for
  * every agent. Geniro's own record: no process Geniro starts loads them, and
@@ -54,6 +59,8 @@ export class AccountConnections {
   private readonly now: () => number;
   private content: FileContent | null = null;
   private unreadableSaid: string | null = null;
+  private homeOf: (runId: string) => HomeConnectionsOff = () => null;
+  private readonly listeners = new Set<() => void>();
 
   constructor(
     private readonly adapters: AgentAdapterRegistry,
@@ -70,6 +77,31 @@ export class AccountConnections {
     return this.load() === null;
   }
 
+  useHomes(homeOf: (runId: string) => HomeConnectionsOff): void {
+    this.homeOf = homeOf;
+  }
+
+  onChanged(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** For a run another Geniro started here: what is off there and what is off here. What that one did not say is off. */
+  offFor(agent: AgentKind, runId: string): AccountConnectionsOff {
+    const here = this.off(agent);
+    const home = this.homeOf(runId);
+    if (home === null) {
+      return here;
+    }
+    const there = home[agent] ?? this.everyOneOff(agent) ?? NOTHING_OFF;
+    return {
+      all: here.all || there.all,
+      names: [...new Set([...here.names, ...there.names])],
+    };
+  }
+
   off(agent: AgentKind): AccountConnectionsOff {
     const content = this.load();
     if (content === null) {
@@ -81,8 +113,9 @@ export class AccountConnections {
       : { all: entry.all, names: entry.names };
   }
 
-  isOff(agent: AgentKind, name: string): boolean {
-    const { all, names } = this.off(agent);
+  isOff(agent: AgentKind, name: string, runId?: string): boolean {
+    const { all, names } =
+      runId === undefined ? this.off(agent) : this.offFor(agent, runId);
     return names.includes(name) || (all && this.isOfAccount(agent, name));
   }
 
@@ -90,8 +123,9 @@ export class AccountConnections {
   leavesOut(
     agent: AgentKind,
     turn: Pick<AgentTurnInput, 'mcpDisabled' | 'accountConnectionsOff'>,
+    runId: string,
   ): boolean {
-    const { all, names } = this.off(agent);
+    const { all, names } = this.offFor(agent, runId);
     return (
       (!all || turn.accountConnectionsOff === true) &&
       names.every((name) => turn.mcpDisabled?.includes(name) === true)
@@ -120,6 +154,16 @@ export class AccountConnections {
       ? accountConnectorPrefix !== null &&
           name.startsWith(accountConnectorPrefix)
       : name === accountConnections.single.server;
+  }
+
+  /** What is off now, by agent app, as another Geniro is told of it. */
+  everyOff(): Record<string, { all: boolean; names: string[] }> {
+    return Object.fromEntries(
+      this.offByAgent().map(({ agent }) => {
+        const { all, names } = this.off(agent);
+        return [agent, { all, names: [...names] }];
+      }),
+    );
   }
 
   /** Every agent app whose account connections can be kept off, with what is off now. */
@@ -204,6 +248,9 @@ export class AccountConnections {
       );
     }
     this.content = content;
+    for (const listener of this.listeners) {
+      listener();
+    }
   }
 
   private everyOneOff(agent: AgentKind): AccountConnectionsOff | null {

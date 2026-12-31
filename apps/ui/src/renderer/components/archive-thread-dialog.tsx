@@ -7,6 +7,7 @@ import {
   type OpenShell,
   type RunDelegateState,
   type RunDto,
+  type RunProcess,
   type RunProcessesDto,
   type TaskDto,
   TaskStatus,
@@ -17,9 +18,11 @@ import {
   lessonTypicalLabel,
 } from '../chats/lesson-labels';
 import {
+  commandProcessesOf,
   groupDetached,
-  groupIdentity,
   groupProcesses,
+  processIdentity,
+  safeReading,
 } from '../chats/process-groups';
 import { delegateLabel } from '../chats/run-state-readouts';
 import { useModelDisplayName } from '../chats/use-model-display-name';
@@ -120,15 +123,18 @@ type ArchiveProcessKind = 'subagent' | 'command' | 'monitor';
 /** One background process an archive stops, by the name the app shows it under. */
 export interface ArchiveProcess {
   kind: ArchiveProcessKind;
-  name: string;
+  /** Null for a command: only its process names it, since its text can hold a secret. */
+  name: string | null;
+  /** The call that started a command, by which its process is found. */
+  callId?: string;
   /** Whose it is in a team run: the member's label; null in a chat. */
   owner: string | null;
 }
 
 /**
  * Every background process the run state still holds open, named as the
- * transcript names it: a sub-agent by its description, a command by its
- * command line, a monitor by its description. `owners` labels a team run's
+ * transcript names it: a sub-agent and a monitor by its description, a command
+ * by the call its process is found by ({@link namedCommands}). `owners` labels a team run's
  * members; a member it does not list is named by its id.
  */
 export function archiveProcessesOf(
@@ -137,7 +143,7 @@ export function archiveProcessesOf(
       RunDelegateState,
       'id' | 'memberId' | 'label' | 'kind' | 'status' | 'processEnded'
     >[];
-    shells: readonly Pick<OpenShell, 'command' | 'memberId'>[];
+    shells: readonly Pick<OpenShell, 'id' | 'memberId'>[];
     monitors: readonly Pick<OpenMonitor, 'description' | 'memberId'>[];
   },
   owners: ReadonlyMap<string, string> | null,
@@ -156,7 +162,8 @@ export function archiveProcessesOf(
       })),
     ...state.shells.map((shell) => ({
       kind: 'command' as const,
-      name: shell.command,
+      name: null,
+      callId: shell.id,
       owner: ownerOf(shell.memberId),
     })),
     ...state.monitors.map((monitor) => ({
@@ -170,30 +177,79 @@ export function archiveProcessesOf(
 /**
  * What the thread's agents left running on their own, a `nohup` dev server for
  * one, which no count on its row holds. `ended` are the ones an archive stops,
- * as `groupIdentity` names them.
+ * as `processIdentity` names them.
  * `check` says how far that list can be trusted: `kept` means an archive leaves
  * such processes running, `unread` that some may be missing.
  */
 export interface ArchiveLeftRunning {
   check: 'checking' | 'read' | 'kept' | 'unread';
   ended: readonly string[];
+  /** What each command runs in, by the call that started it, and which of `ended` is all its own. */
+  commands?: ReadonlyMap<string, { name: string; ended: readonly string[] }>;
 }
 
 const CHECKING_LEFT: ArchiveLeftRunning = { check: 'checking', ended: [] };
 const UNREAD_LEFT: ArchiveLeftRunning = { check: 'unread', ended: [] };
 
+/** `processes` with each command named by its process, and what the reading left running beside them. */
+export function namedCommands(
+  processes: readonly ArchiveProcess[] | null,
+  left: ArchiveLeftRunning | null,
+): { processes: readonly ArchiveProcess[] | null; ended: readonly string[] } {
+  if (processes === null) {
+    return { processes, ended: left?.ended ?? [] };
+  }
+  const runs = processes.map(({ callId }) =>
+    callId === undefined ? undefined : left?.commands?.get(callId),
+  );
+  const theirs = new Set(runs.flatMap((run) => run?.ended ?? []));
+  return {
+    processes: processes.map((process, index) => ({
+      ...process,
+      name: process.name ?? runs[index]?.name ?? 'its process is not known',
+    })),
+    ended: (left?.ended ?? []).filter((identity) => !theirs.has(identity)),
+  };
+}
+
 export function archiveLeftRunningOf(
-  reading: Pick<RunProcessesDto, 'trees' | 'detached' | 'onArchive' | 'places'>,
+  reading: Pick<
+    RunProcessesDto,
+    'trees' | 'detached' | 'onArchive' | 'places' | 'commands'
+  >,
 ): ArchiveLeftRunning {
   const kept = reading.onArchive === 'kept' && reading.detached.length > 0;
+  const groups = [
+    ...(kept ? [] : groupDetached(reading.detached)),
+    ...reading.trees.flatMap(groupProcesses).filter((group) => group.detached),
+  ];
+  const commands = reading.commands ?? [];
+  const nameOf = (processes: readonly RunProcess[]): string =>
+    processIdentity(processes, reading.places);
   return {
     check: reading.onArchive === 'unread' ? 'unread' : kept ? 'kept' : 'read',
-    ended: [
-      ...(kept ? [] : groupDetached(reading.detached)),
-      ...reading.trees
-        .flatMap(groupProcesses)
-        .filter((group) => group.detached),
-    ].map((group) => groupIdentity(group, reading.places)),
+    ended: groups.map((group) => nameOf(group.processes)),
+    commands: new Map(
+      commands.flatMap(({ callId }) => {
+        const { own } = commandProcessesOf(commands, callId);
+        const pids = new Set(own.map(({ pid }) => pid));
+        return own.length === 0
+          ? []
+          : [
+              [
+                callId,
+                {
+                  name: nameOf(own),
+                  ended: groups
+                    .filter((group) =>
+                      group.processes.every(({ pid }) => pids.has(pid)),
+                    )
+                    .map((group) => nameOf(group.processes)),
+                },
+              ] as const,
+            ];
+      }),
+    ),
   };
 }
 
@@ -461,9 +517,15 @@ export function ArchiveThreadDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }): React.JSX.Element {
-  const left = leftRunning?.ended ?? [];
   const checking =
     processes === 'checking' || leftRunning?.check === 'checking';
+  const named = namedCommands(
+    processes === 'checking' || leftRunning?.check === 'checking'
+      ? null
+      : processes,
+    leftRunning,
+  );
+  const left = named.ended;
   const note = checking
     ? CHECKING_NOTE
     : leftRunning === null
@@ -477,11 +539,9 @@ export function ArchiveThreadDialog({
   const listed =
     target === null
       ? []
-      : stillRunningLines(
-          target,
-          workers,
-          processes === 'checking' ? null : processes,
-        ).filter((line) => target.isTeam || line !== 'Its turn');
+      : stillRunningLines(target, workers, named.processes).filter(
+          (line) => target.isTeam || line !== 'Its turn',
+        );
   return (
     <ConfirmDialog
       open={target !== null}
@@ -489,7 +549,7 @@ export function ArchiveThreadDialog({
       error={error}
       title={copy.title}
       confirmLabel={copy.confirmLabel}
-      asks={[asks, ...left].join('\n')}
+      asks={[asks, ...(leftRunning?.ended ?? [])].join('\n')}
       confirmVariant={
         stops && target?.isTeam === true ? 'destructive' : 'default'
       }
@@ -507,10 +567,8 @@ export function ArchiveThreadDialog({
                 data-slot="archive-still-running"
                 className="mt-1.5 mb-1.5 list-disc pl-5 text-foreground">
                 {listed.map((line, index) => (
-                  <li key={index} title={line} className="min-w-0">
-                    <span className="line-clamp-2 [overflow-wrap:anywhere]">
-                      {line}
-                    </span>
+                  <li key={index} className="[overflow-wrap:anywhere]">
+                    {line}
                   </li>
                 ))}
                 {left.map((identity) => (
@@ -753,7 +811,9 @@ export function useArchiveThread({
     let live = true;
     const read = async (): Promise<ArchiveLeftRunning> =>
       archiveLeftRunningOf(
-        await chatsApi.readRunProcesses({ runId: targetId, fresh: 'true' }),
+        safeReading(
+          await chatsApi.readRunProcesses({ runId: targetId, fresh: 'true' }),
+        ),
       );
     void read()
       .catch(() => UNREAD_LEFT)

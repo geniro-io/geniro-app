@@ -26,6 +26,7 @@ interface DueFire {
   fireId: string;
   scheduleId: string;
   scheduleName: string;
+  projectId: string;
   folder: string;
   branch: string;
   /** Its agent works on another machine, so no worktree is cut. */
@@ -56,6 +57,7 @@ export interface ScheduleConductorDeps extends Pick<
     scheduleId: string;
     folder: string;
     branch: string;
+    projectId: string;
   }) => Promise<Worktree>;
   discardFireWorktree: (fireId: string) => Promise<unknown>;
   settleFireWorktree: (fireId: string) => Promise<unknown>;
@@ -178,6 +180,7 @@ export class ScheduleConductor {
               scheduleId: fire.scheduleId,
               folder: fire.folder,
               branch: fire.branch,
+              projectId: fire.projectId,
             });
     } catch (error) {
       const line = messageOf(error).trim() || 'git failed without saying why';
@@ -278,6 +281,7 @@ function isDueFire(value: unknown): value is DueFire {
     typeof fire.fireId === 'string' &&
     typeof fire.scheduleId === 'string' &&
     typeof fire.scheduleName === 'string' &&
+    typeof fire.projectId === 'string' &&
     typeof fire.folder === 'string' &&
     typeof fire.branch === 'string'
   );

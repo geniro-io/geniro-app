@@ -386,6 +386,11 @@ export interface BoardApi {
   /** Re-read the board on view — the Retry of a first read that failed. */
   refreshTasks: () => void;
   /** Write a project's autopilot policy: switch, intake column, cap. */
+  /** The GitHub account a project's agents work under; answers what refused it, null once saved. */
+  chooseGithubAccount: (
+    projectId: string,
+    login: string,
+  ) => Promise<string | null>;
   updateAutopilot: (
     projectId: string,
     patch: {
@@ -1284,6 +1289,27 @@ export function useBoard(
     setFailure(null);
   }, []);
 
+  const chooseGithubAccount = useLatestCallback(
+    async (projectId: string, login: string): Promise<string | null> => {
+      if (!apis) {
+        return null;
+      }
+      try {
+        const saved = await apis.projects.updateProject({
+          projectId,
+          updateProjectDto: { githubAccount: login },
+        });
+        setProjects((current) =>
+          current.map((row) => (row.id === saved.id ? saved : row)),
+        );
+        return null;
+      } catch (err: unknown) {
+        return describeDaemonError(err);
+      }
+    },
+    [apis],
+  );
+
   /** The conductor reads the project's row on its next tick, so there is nothing to tell it. */
   const updateAutopilot = useLatestCallback(
     async (projectId: string, patch: UpdateProjectDto): Promise<void> => {
@@ -1360,6 +1386,7 @@ export function useBoard(
     dismissError,
     refreshProjects,
     refreshTasks: reload,
+    chooseGithubAccount,
     updateAutopilot,
     rearmAutopilot,
   };

@@ -115,6 +115,7 @@ import {
   onboardingInputSchema,
   openTerminalSchema,
   pickFolderStartSchema,
+  projectCodeOnBranchSchema,
   pullRequestChangesRefsSchema,
   pullRequestMergeRequestSchema,
   pullRequestRefSchema,
@@ -172,6 +173,7 @@ import {
   practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
+import { readProjectCode } from './project-code';
 import type { PullRequestMerger } from './pull-request-merge';
 import {
   readPullRequestChanges,
@@ -1076,6 +1078,15 @@ export function registerIpc({
     () => voice().openMicrophoneSettings(),
   );
 
+  handle(
+    IPC.readProjectCode,
+    anyThreadsFolder,
+    (_event, dir: unknown, onBranch: unknown) =>
+      readProjectCode(
+        gitDirSchema.parse(dir),
+        projectCodeOnBranchSchema.parse(onBranch),
+      ),
+  );
   handle(
     IPC.getGitInfo,
     { ...anyThreadsFolder, redactForRemote: gitInfoForRemote },

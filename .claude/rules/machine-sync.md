@@ -36,6 +36,12 @@ A chat on a server works with what a chat on the Mac works with (user decision):
 
 - A setting of the app a run follows while it works (`HomeAppSettings`: `agentsAtOnce`, and code mode or the classic tools with the bridges of a script) is that of the Mac the run is of, never the server's own; it is asked for by the run (`agentsAtOnceOf`, `modeOf`, `bridgesOf`). What a run takes once, at its start, goes with the start.
 
+## What the user forbade their accounts
+
+- `AccountRulesPart` carries what the user allowed of their accounts: the connections off for every agent (`AccountConnections`) and the GitHub account of each project (`CodeAccountService`). It holds for the runs of that Mac alone, whoever signed the server in, beside the server's own switches and never instead of them. A reader asks for a run (`offFor`, `loginOfRun`), never for the machine.
+- What that Mac has not said is forbidden: every account connection is off, and no turn starts before its GitHub account is known. So the part goes first (`PARTS`), and with `mustHold` nothing that may set an agent to work leaves the Mac before the server has the newest of it (`MachineSync.hold`); what ends work never waits.
+- `gh` on a server keeps its sign-ins in a file, where an account's folder does not find them. There the account `gh` works as needs no folder, and any other is refused.
+
 ## The CLIs' own files
 
 - One way, Mac to server. What a CLI takes along is its own `OwnFiles` (`agents/adapters/<cli>/<cli>-own-files.ts`): folders, settings by an allowlist, plugins. A setting not on the list never goes; hooks, `env` and credential helpers never get on it.

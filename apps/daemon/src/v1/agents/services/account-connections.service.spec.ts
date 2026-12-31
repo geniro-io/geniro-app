@@ -145,17 +145,25 @@ describe('AccountConnections', () => {
     const { accounts } = store();
     accounts.set(AgentKind.Claude, 'claude.ai Gmail', true);
 
-    expect(accounts.leavesOut(AgentKind.Claude, {})).toBe(false);
+    expect(accounts.leavesOut(AgentKind.Claude, {}, 'r')).toBe(false);
     expect(
-      accounts.leavesOut(AgentKind.Claude, {
-        mcpDisabled: ['claude.ai Gmail', 'codegraph'],
-      }),
+      accounts.leavesOut(
+        AgentKind.Claude,
+        {
+          mcpDisabled: ['claude.ai Gmail', 'codegraph'],
+        },
+        'r',
+      ),
     ).toBe(true);
     accounts.set(AgentKind.Claude, null, true);
     expect(
-      accounts.leavesOut(AgentKind.Claude, {
-        mcpDisabled: ['claude.ai Gmail'],
-      }),
+      accounts.leavesOut(
+        AgentKind.Claude,
+        {
+          mcpDisabled: ['claude.ai Gmail'],
+        },
+        'r',
+      ),
     ).toBe(false);
   });
 });

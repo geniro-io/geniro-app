@@ -1,5 +1,6 @@
 import type { DaemonHandle } from '../shared/contracts';
 import { AutopilotConductor } from './autopilot-conductor';
+import { useCodeAccountDaemon } from './code-account-env';
 import { DaemonKeepAlive, type TaskChange } from './daemon-keepalive';
 import { finishedOracles } from './finished-oracles';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
@@ -67,6 +68,7 @@ export class BackgroundWork {
         report(level, message, 'worktree'),
     };
 
+    useCodeAccountDaemon(handle);
     this.keepAlive = new DaemonKeepAlive(info('autopilot-keepalive'));
     const hold =
       (reason: Parameters<DaemonKeepAlive['hold']>[0]) =>

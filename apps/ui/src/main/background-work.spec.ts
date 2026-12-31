@@ -9,6 +9,7 @@ import {
   makeFixtureRepo,
   removeFixtureRepo,
 } from './__tests__/worktree-service-repo';
+import { folderAccount, useCodeAccountDaemon } from './code-account-env';
 import type { TaskChange } from './daemon-keepalive';
 
 const socket = vi.hoisted(() => ({
@@ -73,6 +74,20 @@ const work = (windowless: boolean) =>
 const windowless = () => work(true);
 const worktreeOf = async (taskId: string): Promise<string> =>
   (await prepareWorktree({ taskId, folder: fixture.repo })).path;
+
+it('asks its daemon whose GitHub account to act as, with and without a window', async () => {
+  const account = { login: 'work', env: { GH_CONFIG_DIR: '/data/work' } };
+  vi.stubGlobal('fetch', async (url: string) =>
+    url.endsWith('/v1/code-accounts/resolve')
+      ? Response.json({ accounts: [account] })
+      : Promise.reject(new Error('not asked in this spec')),
+  );
+  for (const isWindowless of [true, false]) {
+    useCodeAccountDaemon(() => null);
+    work(isWindowless);
+    expect(await folderAccount('/repo')).toEqual(account);
+  }
+});
 
 describe('a Geniro no window listens for', () => {
   it('collects the copy of a finished card and of a deleted one, and leaves one an agent works in', async () => {

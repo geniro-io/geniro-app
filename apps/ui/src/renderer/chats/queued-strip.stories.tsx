@@ -30,6 +30,7 @@ const meta = {
   title: 'Chats/QueuedStrip',
   component: QueuedStrip,
   args: {
+    owner: 'queued-strip',
     messages: queue,
     paused: false,
     turnInFlight: true,

@@ -8,6 +8,8 @@ import {
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
 
+import { z } from 'zod';
+
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -52,6 +54,28 @@ import { HomeScope } from './home-scope';
 export const MEMORY_SETTINGS = 'memory-settings';
 export const KNOWLEDGE_SETTINGS = 'knowledge-settings';
 export const APP_SETTINGS = 'app-settings';
+export const ACCOUNT_RULES = 'account-rules';
+
+export const HomeAccountRulesSchema = z.object({
+  connectionsOff: z
+    .record(
+      z.string(),
+      z.object({ all: z.boolean(), names: z.array(z.string()) }),
+    )
+    .describe(
+      'By agent app, the connections of its account that are off for every agent',
+    ),
+  githubAccounts: z
+    .object({
+      default: z.string().nullable(),
+      projects: z.record(z.string(), z.string()),
+    })
+    .nullable()
+    .describe(
+      'The GitHub account chosen for every project, and for those of this machine’s chats that have their own; null when the choice cannot be read',
+    ),
+});
+export type HomeAccountRules = z.infer<typeof HomeAccountRulesSchema>;
 
 /** Gives entries the handles their Mac put aside for this machine, and no others. */
 class HomeMemoryDao extends MemoryDao {
@@ -91,6 +115,8 @@ class HomeMemoryDao extends MemoryDao {
 export class HomeStore {
   /** Null until that Mac gave them. */
   app: HomeAppSettings | null = null;
+  /** Null until that Mac gave them. */
+  accountRules: HomeAccountRules | null = null;
 
   private constructor(
     private readonly em: EntityManager,
@@ -189,11 +215,17 @@ export class HomeStore {
 
   /** That Mac's own switches, as it last gave them: until then nothing here is on. */
   private async takeSettings(): Promise<void> {
-    const [memory, knowledge, app] = await Promise.all([
+    const [memory, knowledge, app, accountRules] = await Promise.all([
       this.fact(MEMORY_SETTINGS),
       this.fact(KNOWLEDGE_SETTINGS),
       this.fact(APP_SETTINGS),
+      this.fact(ACCOUNT_RULES),
     ]);
+    if (accountRules !== null) {
+      this.accountRules = HomeAccountRulesSchema.parse(
+        JSON.parse(accountRules),
+      );
+    }
     if (app !== null) {
       this.app = HomeAppSettingsSchema.parse(JSON.parse(app));
     }

@@ -525,6 +525,7 @@ export function installRemoteBridge(): void {
       invoke(IPC.openUpdateLog) as ReturnType<GeniroApi['openUpdateLog']>,
     onUpdateState: () => noSubscription(),
     onWindowFullScreen: () => noSubscription(),
+    onWindowClosed: () => noSubscription(),
     getSearchModelState: () =>
       invoke(IPC.getSearchModelState) as ReturnType<
         GeniroApi['getSearchModelState']
@@ -586,6 +587,10 @@ export function installRemoteBridge(): void {
     openMicrophoneSettings: () =>
       invoke(IPC.openMicrophoneSettings) as ReturnType<
         GeniroApi['openMicrophoneSettings']
+      >,
+    readProjectCode: (dir, onBranch = false) =>
+      invoke(IPC.readProjectCode, [dir, onBranch]) as ReturnType<
+        GeniroApi['readProjectCode']
       >,
     getGitInfo: (dir) =>
       invoke(IPC.getGitInfo, [dir]) as ReturnType<GeniroApi['getGitInfo']>,

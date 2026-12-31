@@ -215,6 +215,7 @@ describe('AutopilotConductor', () => {
     expect(cut).toEqual({
       taskId: expect.stringMatching(/^check-[0-9a-f-]{36}$/),
       folder: QUEUE_FOLDER,
+      owner: { taskId: 'e1' },
     });
     expect(starts).toEqual([
       {

@@ -414,6 +414,50 @@ export function commandTargets(
 }
 
 /**
+ * The rows whose command line holds the whole of `command`, or a whole part of
+ * it, with how much text that is: `--port 3000` is not in `--port 30001`, and
+ * of two commands one row holds, the longer is the one it runs.
+ */
+export function rowsReadingWhole(
+  rows: readonly ProcessRow[],
+  command: string,
+): Map<number, number> {
+  const { whole, parts } = needleSets(command);
+  for (const needles of [whole, parts]) {
+    const texts = needles.map(withoutQuoting);
+    const read = new Map<number, number>();
+    for (const row of rows) {
+      const args = normalizeCommand(withoutQuoting(row.args));
+      const held = texts.filter((text) => holdsWhole(args, text));
+      if (held.length > 0) {
+        read.set(row.pid, Math.max(...held.map((text) => text.length)));
+      }
+    }
+    if (read.size > 0) {
+      return read;
+    }
+  }
+  return new Map();
+}
+
+/** Whether `text` stands in `line` with no word of it cut on either side. */
+function holdsWhole(line: string, text: string): boolean {
+  for (
+    let at = line.indexOf(text);
+    at !== -1;
+    at = line.indexOf(text, at + 1)
+  ) {
+    if (
+      /^$|[\s;|&(/]/.test(line.slice(Math.max(0, at - 1), at)) &&
+      /^$|[\s;|&)<>]/.test(line.charAt(at + text.length))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * The programs a command feeds a heredoc to, as `ps` shows each once the
  * shell has exec'd it (`perl -`, `node -`): nothing of the script is left in
  * the table. Too bare for a Stop, which {@link commandTargets} never reads them

@@ -1,5 +1,5 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import type {
   MonitorListing,
@@ -10,6 +10,7 @@ import type {
 import type { MonitorOwner } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { monitorRowOf } from '../utils/monitor-text';
+import { CodeAccountService } from './code-account.service';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 import { MonitorRegistry } from './monitor.registry';
 
@@ -35,6 +36,7 @@ export class MonitorBroker extends HostSinkBroker<MonitorSink> {
     private readonly monitors: MonitorRegistry,
     private readonly itemDao: ItemDao,
     private readonly em: EntityManager,
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {
     super();
   }
@@ -61,6 +63,9 @@ export class MonitorBroker extends HostSinkBroker<MonitorSink> {
         return this.monitors.start({
           owner,
           cwd,
+          env:
+            (await this.codeAccounts?.envOfTurn(owner.runId, owner.caller)) ??
+            {},
           command: input.command,
           description: input.description,
           timeoutMs: input.timeoutMs,

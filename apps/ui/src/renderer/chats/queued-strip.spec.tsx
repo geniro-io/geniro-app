@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, type ComponentProps } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { dropQueuedEdits, editorOf } from './queued-edits';
 import {
   QueuedStrip,
   type QueuedStripMessage,
@@ -32,6 +33,11 @@ function rerender(element: React.ReactElement): void {
 }
 
 const openRoot = mountRoots();
+
+beforeEach(() => {
+  localStorage.clear();
+  dropQueuedEdits();
+});
 
 const message = (
   id: string,
@@ -115,7 +121,7 @@ const noop = (): void => {};
  * running — so it is what keeps the Send-now assertions below meaning what
  * they meant before the pause was added.
  */
-const base = { paused: false, turnInFlight: true };
+const base = { owner: 'run-1', paused: false, turnInFlight: true };
 
 /** The queue as the composer draws it: its summary on the shelf, its rows in the composer's frame. */
 function Both({
@@ -181,36 +187,6 @@ describe('QueuedStrip', () => {
     expect(container!.textContent).toContain('keep me');
   });
 
-  it('closes the editor when the row being edited leaves the queue', () => {
-    // The queue drains on its own, so the row under the cursor can be sent out
-    // from under it. A draft left open would then commit into whatever entry
-    // took its place.
-    const first = message('a', 'going out');
-    const second = message('b', 'still waiting');
-    const props = {
-      steerUnavailableReason: null,
-      onEdit: noop,
-      onRemove: noop,
-      onReorder: noop,
-      onSteer: noop,
-    };
-    render(<QueuedStrip {...base} messages={[first, second]} {...props} />);
-
-    click(byLabel('Edit queued message 1'));
-    expect(editor(1)).not.toBeNull();
-
-    rerender(<QueuedStrip {...base} messages={[second]} {...props} />);
-    expect(editor(1)).toBeNull();
-
-    // THIS is the assertion that discriminates. While the row is absent no row
-    // matches `editingId` at all, so the check above passes with the cleanup
-    // effect deleted — it was a false pin. Bringing the row back is what
-    // exposes a stale `editingId`: without the effect it is still 'a', and the
-    // restored row re-opens its editor over a draft the user abandoned.
-    rerender(<QueuedStrip {...base} messages={[first, second]} {...props} />);
-    expect(editor(1)).toBeNull();
-  });
-
   it('keeps the editor open when a DIFFERENT row leaves the queue', () => {
     // The other half, and the reason this keys on the id rather than on
     // `messages.length`: a length check cannot tell "your row went out" from
@@ -232,6 +208,30 @@ describe('QueuedStrip', () => {
 
     rerender(<QueuedStrip {...base} messages={[first]} {...props} />);
     expect(editor(1)).not.toBeNull();
+  });
+
+  it('scrolls its rows beside a wide transcript once several of them are being edited', () => {
+    render(
+      <QueuedStrip
+        {...base}
+        messages={[message('a', 'one'), message('b', 'two')]}
+        steerUnavailableReason={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={noop}
+      />,
+    );
+    const scrolls = (): boolean =>
+      container!
+        .querySelector('[data-slot="queued-rows"]')!
+        .classList.contains('sm:overflow-y-auto');
+    click(byLabel('Edit queued message 1'));
+    act(() => editorOf('run-1', 'a')!.set('one, reworded'));
+    expect(scrolls()).toBe(false);
+
+    click(byLabel('Edit queued message 2'));
+    expect(scrolls()).toBe(true);
   });
 
   it('reorders by DRAGGING one row over another, reporting both by id', () => {

@@ -10,6 +10,7 @@ import { McpRegistryModule } from '../mcp-registry/mcp-registry.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { MachineSyncController } from './controllers/machine-sync.controller';
+import { AccountRulesPart } from './parts/account-rules.part';
 import { AppSettingsPart } from './parts/app-settings.part';
 import { CliFilesPart } from './parts/cli-files.part';
 import { KnowledgePart } from './parts/knowledge.part';
@@ -21,6 +22,8 @@ import { SettledReturns } from './services/settled-returns.service';
 import { SyncIntake } from './services/sync-intake.service';
 
 const PARTS = [
+  // First: no chat of a Mac starts before its choice of a GitHub account is known.
+  AccountRulesPart,
   MemoryPart,
   KnowledgePart,
   CliFilesPart,

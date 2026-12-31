@@ -36,7 +36,7 @@ export type GithubGrant = z.infer<typeof grantSchema>;
 type GhAnswer = Pick<ManagedCommandResult, 'code' | 'stdout' | 'spawnError'>;
 export type GhRunner = (args: string[], stdin?: string) => Promise<GhAnswer>;
 
-/** Whatever `gh` of this Mac is signed in with, handed to `gh` on a machine: one token, so taking it back ends both. */
+/** The account chosen in Settings, else whatever `gh` of this Mac is signed in with, handed to `gh` on a machine: one token, so taking it back ends both. */
 export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   readonly id = 'github';
   readonly title = 'GitHub';
@@ -53,6 +53,7 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     tools: MachineLoginTools,
     /** Null where no `gh` may be run: on a stand without a fake one. */
     private readonly gh: GhRunner | null,
+    private readonly chosen: () => Promise<string | null>,
     now: () => number = Date.now,
   ) {
     let asked: { at: number; works: boolean | null } | null = null;
@@ -77,18 +78,22 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   private readonly askAgain: () => void;
 
   async offer(): Promise<LoginOffer> {
-    const token = await this.token();
+    const token = await this.token(await this.chosen());
     return typeof token === 'string'
       ? { kind: 'ready', mark: markOfSecret(token), until: null }
       : { kind: 'unavailable', ...token };
   }
 
   async grant(): Promise<GithubGrant> {
-    const token = await this.token();
+    const chosen = await this.chosen();
+    const token = await this.token(chosen);
     if (typeof token !== 'string') {
       throw new Error(token.reason);
     }
-    const answer = await this.gh?.(['api', ...HOST, 'user', '--jq', '.login']);
+    const answer =
+      chosen === null
+        ? await this.gh?.(['api', ...HOST, 'user', '--jq', '.login'])
+        : { code: 0, stdout: chosen };
     if (answer?.code !== 0) {
       throw new Error(
         'GitHub did not say whose sign-in this Mac has. Try again, or run gh auth status.',
@@ -211,8 +216,13 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     }
   }
 
-  private async token(): Promise<string | LoginBlock> {
-    const answer = await this.gh?.(['auth', 'token', ...HOST]);
+  private async token(login: string | null): Promise<string | LoginBlock> {
+    const answer = await this.gh?.([
+      'auth',
+      'token',
+      ...HOST,
+      ...(login === null ? [] : ['--user', login]),
+    ]);
     const token = answer?.stdout.trim() ?? '';
     if (answer?.code === 0 && token !== '') {
       registerSecret(token, 'GitHub token');
@@ -225,7 +235,10 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
           fix: 'brew install gh && gh auth login',
         }
       : {
-          reason: 'GitHub CLI is not signed in on this Mac.',
+          reason:
+            login === null
+              ? 'GitHub CLI is not signed in on this Mac.'
+              : `GitHub CLI is not signed in as ${login} on this Mac.`,
           fix: 'gh auth login',
         };
   }

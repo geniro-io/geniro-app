@@ -6,6 +6,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 import { ZodError } from 'zod';
 
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
@@ -78,6 +79,8 @@ interface Machine {
   soon: NodeJS.Timeout | null;
   /** For what was given there and ends by itself, by part. */
   later: Map<string, NodeJS.Timeout>;
+  /** By part, over which connection and as of which change here the machine was found to have it all. */
+  told: Map<string, string>;
 }
 
 /**
@@ -92,6 +95,8 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly machines = new Map<string, Machine>();
   private readonly listeners = new Set<() => void>();
   private readonly stops: (() => void)[] = [];
+  /** How often each part changed here since the start. */
+  private readonly changes = new Map<string, number>();
   /** What the listeners last heard: most looks change nothing. */
   private said = '';
 
@@ -109,7 +114,10 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     this.stops.push(
       this.links.onChanged(() => this.linksChanged()),
       ...this.parts.map((part) =>
-        part.onChanged(() => this.changedHere([part.id])),
+        part.onChanged(() => {
+          this.changes.set(part.id, this.changesOf(part.id) + 1);
+          this.changedHere([part.id]);
+        }),
       ),
     );
     const timer = setInterval(() => this.changedHere(), LOOK_AGAIN_MS);
@@ -208,12 +216,53 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       }),
     ]);
     clearTimeout(timer);
+    await this.hold(link).catch((error: unknown) => {
+      starting.delete(place);
+      throw error;
+    });
     return {
       lacking: this.linesOf(link.id).flatMap(({ title, state }) =>
         isOver && state === 'done' ? [] : [title],
       ),
       end: () => starting.delete(place),
     };
+  }
+
+  /**
+   * Before this Mac begins a turn there: what the user forbade here is
+   * forbidden there. Refuses when that cannot be brought about.
+   */
+  async hold(link: OpenLink): Promise<void> {
+    const machine = this.machineOf(link.id);
+    for (const part of this.parts) {
+      if (part.mustHold && !this.isTold(machine, link, part.id)) {
+        await this.lookAt(
+          part,
+          link,
+          await this.profile.ownId(),
+          await this.describe(link, machine),
+          machine,
+        ).catch(() => null);
+        if (!this.isTold(machine, link, part.id)) {
+          throw new ConflictException(
+            'MACHINE_RULES_NOT_THERE',
+            `${link.name} could not be told what you switched off for your accounts here, so nothing was sent to it. Try again in a moment.`,
+          );
+        }
+      }
+    }
+  }
+
+  private isTold({ told }: Machine, link: OpenLink, partId: string): boolean {
+    return told.get(partId) === this.standing(link, partId);
+  }
+
+  private standing({ session }: OpenLink, partId: string): string {
+    return `${session} ${this.changesOf(partId)}`;
+  }
+
+  private changesOf(partId: string): number {
+    return this.changes.get(partId) ?? 0;
   }
 
   private linksChanged(): void {
@@ -257,6 +306,7 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       due: new Set(),
       soon: null,
       later: new Map(),
+      told: new Map(),
     };
     this.machines.set(machineId, machine);
     return machine;
@@ -300,7 +350,7 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       const about = await this.describe(link, machine);
       for (const part of this.parts) {
         if (due.has(part.id)) {
-          const again = await this.lookAt(part, link, home, about, states);
+          const again = await this.lookAt(part, link, home, about, machine);
           this.lookAgainAt(again, part.id, link.id, machine);
         }
       }
@@ -314,8 +364,9 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     link: OpenLink,
     home: string,
     about: SyncedMachine,
-    states: Map<string, PartState>,
+    { states, told }: Machine,
   ): Promise<number | null> {
+    const standing = this.standing(link, part.id);
     const before = states.get(part.id) ?? NOT_YET;
     if (before.state !== 'done') {
       states.set(part.id, { ...before, state: 'working' });
@@ -348,6 +399,9 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
         looks += 1;
       } while (answer.gives.length > 0 && looks < LOOKS_AT_MOST);
       const isDone = answer.gives.length === 0;
+      if (isDone) {
+        told.set(part.id, standing);
+      }
       next = answer.again ?? (isDone ? null : Date.now() + SOON_MS);
       states.set(part.id, {
         state: isDone ? 'done' : 'working',

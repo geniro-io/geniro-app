@@ -8,6 +8,8 @@ import { ProcessRegistry } from '../agents/services/process-registry';
 import { runManagedCommand } from '../agents/utils/managed-command';
 import { secretsPlaceOf } from '../agents/utils/secrets-place';
 import { AuthModule } from '../auth/auth.module';
+import { CodeAccountsModule } from '../code-accounts/code-accounts.module';
+import { GithubAccountService } from '../code-accounts/services/github-account.service';
 import { MachineSyncModule } from '../machine-sync/machine-sync.module';
 import { MachinesModule } from '../machines/machines.module';
 import { vendorProgram } from '../machines/utils/stand-vendors';
@@ -29,7 +31,13 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
 
 /** Gets a machine of the user's ready for their chats, and the side of that machine which takes the sign-ins. */
 @Module({
-  imports: [MachinesModule, MachineSyncModule, AgentsModule, AuthModule],
+  imports: [
+    MachinesModule,
+    MachineSyncModule,
+    AgentsModule,
+    AuthModule,
+    CodeAccountsModule,
+  ],
   controllers: [MachineSetupController, MachineIntakeController],
   providers: [
     DesktopOnlyGuard,
@@ -40,8 +48,11 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
     MachineSetup,
     {
       provide: GITHUB_LOGIN,
-      inject: [ProcessRegistry],
-      useFactory: (processes: ProcessRegistry) => {
+      inject: [ProcessRegistry, GithubAccountService],
+      useFactory: (
+        processes: ProcessRegistry,
+        accounts: GithubAccountService,
+      ) => {
         const gh = vendorProgram('gh', 'gh');
         return new GithubMachineLogin(
           {
@@ -49,6 +60,7 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
             windowless: environment.windowless,
           },
           gh === null ? null : ghRunner(gh, processes),
+          () => accounts.defaultLogin(),
         );
       },
     },

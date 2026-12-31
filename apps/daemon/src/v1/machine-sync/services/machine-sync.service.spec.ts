@@ -40,7 +40,10 @@ class WordsPart extends SyncedPart<
   seen: SyncedMachine[] = [];
   tell: () => void = () => undefined;
 
-  constructor(readonly id: string) {
+  constructor(
+    readonly id: string,
+    override readonly mustHold = false,
+  ) {
     super();
   }
 
@@ -98,27 +101,8 @@ const states = () => sync.linesOf('dev').map(({ state }) => state);
 const settled = () => vi.waitFor(() => expect(states()).toEqual(['done']));
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-beforeEach(async () => {
-  mac = await geniro();
-  vi.useFakeTimers({
-    toFake: [
-      'setTimeout',
-      'clearTimeout',
-      'setInterval',
-      'clearInterval',
-      'Date',
-    ],
-  });
-  first = new WordsPart('first');
-  second = new WordsPart('second');
-  there = new Map([
-    ['first', []],
-    ['second', []],
-  ]);
-  looks = [];
-  answer = async () => undefined;
-  links = new MachineLinks();
-  sync = new MachineSync(
+const syncOf = (parts: WordsPart[]): MachineSync =>
+  new MachineSync(
     mac.em,
     links,
     {
@@ -142,8 +126,30 @@ beforeEach(async () => {
     } as unknown as MachineClient,
     { ownId: async () => HOME } as unknown as ProfileIdentityService,
     new ProjectDao(mac.em),
-    [first, second] as SyncedPart<unknown, unknown>[],
+    parts as SyncedPart<unknown, unknown>[],
   );
+
+beforeEach(async () => {
+  mac = await geniro();
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'Date',
+    ],
+  });
+  first = new WordsPart('first');
+  second = new WordsPart('second');
+  there = new Map([
+    ['first', []],
+    ['second', []],
+  ]);
+  looks = [];
+  answer = async () => undefined;
+  links = new MachineLinks();
+  sync = syncOf([first, second]);
   sync.onApplicationBootstrap();
 });
 afterEach(async () => {
@@ -270,6 +276,61 @@ describe('MachineSync', () => {
     expect(started).not.toHaveBeenCalled();
     await pass(1_000);
     expect(started).toHaveBeenCalledWith(['Words']);
+  });
+
+  describe('what the user forbade here', () => {
+    const forbid = (word: string): void => {
+      first.words.push(word);
+      first.tell();
+    };
+    const hold = () => sync.hold(links.open('dev')!);
+
+    beforeEach(() => {
+      sync.onModuleDestroy();
+      first = new WordsPart('first', true);
+      sync = syncOf([first, second]);
+      sync.onApplicationBootstrap();
+    });
+
+    it('is there before anything is begun: once told, and told anew after a change and after the line was down', async () => {
+      connect();
+      await hold();
+      expect(there.get('first')).toEqual(['one']);
+      looks = [];
+      await hold();
+      expect(looks).toEqual([]);
+
+      forbid('two');
+      await hold();
+      expect(there.get('first')).toEqual(['one', 'two']);
+
+      connect(null);
+      forbid('three');
+      connect('another-session-of-its-own');
+      await hold();
+      expect(there.get('first')).toContain('three');
+      expect(there.get('second')).not.toContain('three');
+    });
+
+    it('lets nothing begin while the machine cannot be told, a new chat neither', async () => {
+      connect();
+      await hold();
+      forbid('two');
+      answer = async (id) => {
+        if (id === 'first') {
+          throw new MachineRefusal(500, 'INTERNAL', 'Internal server error');
+        }
+      };
+      await expect(hold()).rejects.toMatchObject({
+        errorCode: 'MACHINE_RULES_NOT_THERE',
+      });
+      await expect(
+        sync.inStep(links.open('dev')!, { projectId: null, teamSlug: null }),
+      ).rejects.toMatchObject({ errorCode: 'MACHINE_RULES_NOT_THERE' });
+      answer = async () => undefined;
+      await hold();
+      expect(there.get('first')).toContain('two');
+    });
   });
 
   it('says why one part is not in step, and keeps the others so', async () => {

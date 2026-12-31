@@ -17,7 +17,7 @@ export type MergeReading =
   | { state: 'merged' }
   /** GitLab is merging it at this moment. */
   | { state: 'merging' }
-  | { state: 'ready'; facts: PullRequestMergeFacts }
+  | { state: 'ready'; facts: Omit<PullRequestMergeFacts, 'account'> }
   | {
       state: 'held';
       headSha: string | null;

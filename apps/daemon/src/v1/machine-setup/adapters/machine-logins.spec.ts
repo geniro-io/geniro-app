@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { ClaudeMachineLogin } from '../../agents/adapters/claude/claude-machine-login';
 import { CodexMachineLogin } from '../../agents/adapters/codex/codex-machine-login';
@@ -18,6 +18,7 @@ import { fakeOpenAi } from '../__tests__/fake-openai';
 import { GithubMachineLogin } from './github-login';
 
 const works = { now: null as boolean | null };
+const chosen = { login: null as string | null };
 let gh: FakeGh;
 let openAi: ReturnType<typeof fakeOpenAi>;
 
@@ -74,7 +75,11 @@ const LOGINS: {
     name: 'github',
     launches: false,
     make: (tools) =>
-      new GithubMachineLogin(tools, (args, stdin) => gh.run(args, stdin)),
+      new GithubMachineLogin(
+        tools,
+        (args, stdin) => gh.run(args, stdin),
+        async () => chosen.login,
+      ),
     grant: {
       token: GITHUB_TOKEN,
       mark: markOfSecret(GITHUB_TOKEN),
@@ -234,6 +239,25 @@ describe('the GitHub sign-in', () => {
       await machine()
     ).grant({ id: 'm', geniroId: 'g' }, {} as never);
     expect(given).toMatchObject(grant as object);
+  });
+
+  it('is of the account chosen in Settings, whichever gh works as, or of none', async () => {
+    gh.signIn('ann', GITHUB_TOKEN);
+    gh.signIn('bob', 'gho_bob_active');
+    onTestFinished(() => void (chosen.login = null));
+    chosen.login = 'ann';
+    const mac = await machine();
+    const given = await mac.grant({ id: 'm', geniroId: 'g' }, {} as never);
+    expect(given).toMatchObject({ token: GITHUB_TOKEN, user: 'ann' });
+    expect(await mac.offer()).toMatchObject({
+      kind: 'ready',
+      mark: markOfSecret(GITHUB_TOKEN),
+    });
+    chosen.login = 'cid';
+    expect(await mac.offer()).toMatchObject({
+      kind: 'unavailable',
+      reason: expect.stringContaining('as cid'),
+    });
   });
 
   it('is taken back though git could not be set up for it', async () => {

@@ -40,6 +40,8 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
     'read open setInstructions discard listNotices reportNoticeReadings dismissNotice listStarts readStart',
   DiagnosticsController:
     'readLog setChannels recordUiLog recordUiFreeze buildReport',
+  CodeAccountsController:
+    'access cancel install list resolve setDefault signInWithToken signOut start status',
   EmbeddingsController: 'setConfig status clear',
   ExternalChatsController: 'start list unknown',
   ExternalStartsController: 'folder',

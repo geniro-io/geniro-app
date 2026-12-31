@@ -11,6 +11,12 @@ import type {
   GitInfo,
   GitStamp,
 } from '../shared/contracts';
+import {
+  ACCOUNT_UNKNOWN,
+  ACCOUNT_UNKNOWN_REASON,
+  folderAccount,
+  withAccount,
+} from './code-account-env';
 import { gitFailureLine } from './git-failure';
 import {
   gitReadEnv,
@@ -473,11 +479,25 @@ export async function pullBranch(dir: string): Promise<BranchPullResult> {
       stashLeft: null,
     };
   }
+  const account = await folderAccount(dir);
+  if (account === ACCOUNT_UNKNOWN) {
+    return {
+      ok: false,
+      branch,
+      error: ACCOUNT_UNKNOWN_REASON,
+      stashLeft: null,
+    };
+  }
   const stashed = await stashWork(dir, info.dirty, PULL_STASH_MESSAGE);
   if ('refused' in stashed) {
     return { ok: false, branch, error: stashed.refused, stashLeft: null };
   }
-  const pull = await runGit(dir, ['pull', '--ff-only'], GIT_PULL_TIMEOUT_MS);
+  const pull = await runGit(
+    dir,
+    ['pull', '--ff-only'],
+    GIT_PULL_TIMEOUT_MS,
+    withAccount(process.env, account.env),
+  );
   const stashLeft = await restoreWork(dir, stashed.oid);
   if (pull !== true) {
     return {
@@ -596,11 +616,13 @@ async function runGit(
   dir: string,
   args: string[],
   timeout: number = GIT_TREE_TIMEOUT_MS,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<true | string> {
   try {
     await execFileAsync('git', [...SAFE_CONFIG, ...args], {
       cwd: dir,
       timeout,
+      env,
     });
     return true;
   } catch (error) {

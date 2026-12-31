@@ -1479,6 +1479,7 @@ export class AgentMcpService {
       prefix === null ||
       turn === null ||
       turn.allowListed ||
+      turn.connectionsOff === true ||
       reported.some((row) => row.name.startsWith(prefix))
     ) {
       return [];

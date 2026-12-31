@@ -32,6 +32,7 @@ const placeBody = z.strictObject({
   runId,
   folder,
   freshCopy: z.boolean(),
+  projectId: z.string().max(200).nullable(),
   again: placeSchema.nullable(),
 });
 const bringBody = z.strictObject({

@@ -44,6 +44,7 @@ import {
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
 import type { EgressProxy } from './browser/egress-proxy';
+import { dropInheritedAccount } from './code-account-env';
 import { sweepCodeStampLeftovers } from './code-stamp';
 import { installContextMenu } from './context-menu';
 import type { DaemonQuitCause } from './daemon-pidfile';
@@ -160,6 +161,7 @@ import { onKeptReasonsChanged } from './worktree-service';
  * `electron-vite dev` they say "Electron" until the M4 packaged build
  * (electron-builder `productName`) ships a real Geniro.app.
  */
+dropInheritedAccount(process.env);
 app.setName('Geniro');
 app.setAboutPanelOptions({
   applicationName: 'Geniro',
@@ -862,6 +864,7 @@ function createWindow(): void {
     if (process.platform === 'darwin' && !isQuitting) {
       event.preventDefault();
       win.hide();
+      win.webContents.send(IPC.onWindowClosed);
     }
   });
 

@@ -156,8 +156,8 @@ export function ConfirmDialog({
   /** False once the action is over and the dialog only shows its outcome. */
   actions?: boolean;
   /**
-   * The buttons stay at the dialog's bottom edge while its text scrolls behind
-   * them, for a question that can be taller than a phone's window.
+   * The buttons, and the error over them, stay at the dialog's bottom edge
+   * while its text scrolls behind them, for a question that can be taller than a phone's window.
    */
   pinActions?: boolean;
   /** On a phone the question is a sheet from the bottom edge, its two buttons filled and equally wide. */
@@ -177,6 +177,7 @@ export function ConfirmDialog({
 }): React.JSX.Element {
   const sheet = useNarrowViewport() && phoneSheet;
   const working = busy || alternative?.busy === true;
+  const errorPinned = pinActions && !errorInPlace;
   const cancelButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const question = JSON.stringify([
@@ -238,7 +239,7 @@ export function ConfirmDialog({
             }>
             {children}
           </div>
-          {error ? (
+          {error && !errorPinned ? (
             <ErrorText
               className={
                 errorInPlace
@@ -253,8 +254,13 @@ export function ConfirmDialog({
           data-slot="confirm-dialog-footer"
           className={cn(
             dialogFootClass({ pinned: pinActions, sheet }),
-            sheet && alternative !== undefined && 'flex-wrap',
+            (pinActions || (sheet && alternative !== undefined)) && 'flex-wrap',
           )}>
+          {error && errorPinned ? (
+            <ErrorText className="basis-full px-[2px] pb-[4px]">
+              {error}
+            </ErrorText>
+          ) : null}
           {note ? (
             <span
               data-slot="confirm-dialog-note"

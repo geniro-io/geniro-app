@@ -45,6 +45,8 @@ export abstract class SyncedPart<There, Given> {
   abstract readonly title: string;
   abstract readonly thereSchema: z.ZodType<There>;
   abstract readonly givenSchema: z.ZodType<Given>;
+  /** What the user forbade: no turn is begun from this Mac on a machine that has an older one. */
+  readonly mustHold: boolean = false;
 
   // On the machine.
 

@@ -284,6 +284,8 @@ export function useComposerShelf({
   const queuedRows =
     queueRows.length === 0 ? undefined : (
       <QueuedStrip
+        key={activeRunId}
+        owner={activeRunId ?? ''}
         messages={queueRows}
         paused={activeRun ? pausedQueues.has(activeRun.id) : false}
         turnInFlight={streaming}
@@ -299,7 +301,6 @@ export function useComposerShelf({
         steerInterrupts={steerInterrupts}
         steerOutcomes={steerOutcomes}
         onEdit={messageQueue.edit}
-        onEditing={messageQueue.setEditingId}
         onRemove={messageQueue.remove}
         onReorder={messageQueue.reorder}
         onSteer={(id) => void messageQueue.steer(id)}

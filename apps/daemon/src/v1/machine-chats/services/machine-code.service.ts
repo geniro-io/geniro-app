@@ -69,7 +69,11 @@ export class MachineCodeService {
   async place(
     link: OpenLink,
     runId: string,
-    { folder, freshCopy }: { folder: string; freshCopy: boolean },
+    {
+      folder,
+      freshCopy,
+      projectId: ofProject,
+    }: { folder: string; freshCopy: boolean; projectId: string | null },
   ): Promise<PlacedChat> {
     const { cwd, projectId, place, checkout, left, settings } =
       sentSchema.parse(
@@ -78,6 +82,7 @@ export class MachineCodeService {
           runId,
           folder,
           freshCopy,
+          projectId: ofProject,
           again: null,
         }),
       );
@@ -101,6 +106,7 @@ export class MachineCodeService {
         runId,
         folder: source.folder,
         freshCopy: false,
+        projectId: null,
         again: source.place,
       });
     }

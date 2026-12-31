@@ -129,6 +129,7 @@ import type { ChatService } from '../../agents/services/chat.service';
 import { ChatActionsService } from '../../agents/services/chat-actions.service';
 import { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
 import type { ChatUploadStoreService } from '../../agents/services/chat-upload-store.service';
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
   COMMAND_END_WAKE_BATCH_MS,
@@ -223,6 +224,7 @@ import { AppSettingsSnapshotService } from '../../app-settings/services/app-sett
 import type { BrowserOp } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import { chosenAccount } from '../../code-accounts/__tests__/chosen-account';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { ownStore } from '../../machines/__tests__/own-store';
@@ -1690,6 +1692,8 @@ function setup(
     commitAttribution?: CommitAttributionService;
     /** The settings the app pushed, when a test limits or watches them. */
     appSettings?: AppSettingsSnapshotService;
+    /** The GitHub account the run's project acts as, when a test chooses one. */
+    codeAccounts?: CodeAccountService;
     hostCallWaits?: HostCallWaits;
     goalChecks?: GoalCheckService;
     answerOutbox?: AnswerOutbox;
@@ -2374,6 +2378,7 @@ function setup(
     undefined,
     undefined,
     opts.appSettings,
+    opts.codeAccounts,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -19190,21 +19195,35 @@ describe('TeamExecutorService — agent calls', () => {
         'another agent app',
         { agent: 'cursor-agent' as const },
         'Error: RetriableError: [resource_exhausted] Error',
+        false,
       ],
       [
         'the same one on another account',
         { agent: 'claude' as const },
         "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        false,
+      ],
+      [
+        'the same one on another account, in a team a Mac started on this server',
+        { agent: 'claude' as const },
+        "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        true,
       ],
     ])(
       'starts the backup that takes over from %s without what is off for every agent',
-      async (_from, primary, limit) => {
+      async (_from, primary, limit, isOfMac) => {
         const accounts = new AccountConnections(
           new AgentAdapterRegistry([new ClaudeAdapter()]),
           { file: join(dir, 'account-connections.json') },
         );
-        accounts.set('claude', 'claude.ai Gmail', true);
-        accounts.set('claude', null, true);
+        if (isOfMac) {
+          accounts.useHomes(() => ({
+            claude: { all: true, names: ['claude.ai Gmail'] },
+          }));
+        } else {
+          accounts.set('claude', 'claude.ai Gmail', true);
+          accounts.set('claude', null, true);
+        }
         const { service, claude, cursor, callBroker } = setup(4870, {
           mcpGateway: new McpGatewayDirectory(accounts),
         });
@@ -35810,6 +35829,20 @@ describe('commit marking', () => {
     expect(claude.starts[1]!.input.env).toEqual({
       __GENIRO_COMMIT_TRAILERS:
         'Co-authored-by: Peter Parker (Dev Team) <helper.dev-team@agents.geniro.io>',
+    });
+  });
+
+  it("starts every member as the project's GitHub account beside its own commit identity", async () => {
+    const { service, claude } = setup(4870, {
+      commitAttribution: commitsOf('coauthor').service,
+      codeAccounts: chosenAccount(),
+    });
+    await service.startRun({ slug: 'dev-team', team, cwd: dir, prompt: 'go' });
+    await drain();
+    expect(claude.starts[0]!.input.env).toMatchObject({
+      __GENIRO_COMMIT_TRAILERS: expect.stringContaining('Tony Stark'),
+      GH_CONFIG_DIR: '/data/work',
+      GITHUB_TOKEN: '',
     });
   });
 

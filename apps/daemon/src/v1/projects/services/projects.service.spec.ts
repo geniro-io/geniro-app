@@ -170,6 +170,21 @@ describe('ProjectsService (in-memory sqlite)', () => {
     });
   });
 
+  it('keeps the GitHub account it had when another one is refused', async () => {
+    const { id } = await service.create({ name: 'Board', folder });
+    await service.update(id, { githubAccount: 'alex-rivera' });
+    service.useAccountCheck(async (login) => {
+      throw new Error(`${login} is kept in a file`);
+    });
+    await expect(
+      service.update(id, { name: 'Renamed', githubAccount: 'arivera-acme' }),
+    ).rejects.toThrow('arivera-acme is kept in a file');
+    expect((await projectDao.getById(id, em.fork()))?.githubAccount).toBe(
+      'alex-rivera',
+    );
+    await service.update(id, { githubAccount: null });
+  });
+
   describe('instruction blocks', () => {
     it('reads instructions written before blocks as one block', async () => {
       const project = await service.create({ name: 'Board', folder });

@@ -115,12 +115,12 @@ export const FinishedRunWithNamedProcesses: Story = {
       },
       {
         kind: 'command',
-        name: 'pnpm --filter @geniro/ui dev --port 5176 --strictPort -- --remote-debugging-port=9444 2>&1 | tee /tmp/geniro-stand-681/stand.log',
+        name: 'electron-vite.js › Electron in /Users/me/projects/shop/apps/ui, port 5176, pid 4460',
         owner: 'Peter Parker · Middle Engineer',
       },
       {
         kind: 'command',
-        name: 'sleep 600',
+        name: 'sleep, pid 4471',
         owner: 'Groot · Handyman',
       },
       {
@@ -137,7 +137,7 @@ export const FinishedChatWithProcessesLeftRunning: Story = {
     leftRunning: {
       check: 'read',
       ended: [
-        'pnpm › vite.js in /Users/me/projects/shop, port 5180, pid 4510',
+        'vite.js in /Users/me/projects/shop, port 5180, pid 4510',
         'next-server in /Users/me/projects/admin, port 3000, pid 4532',
       ],
     },

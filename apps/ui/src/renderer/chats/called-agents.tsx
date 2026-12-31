@@ -74,11 +74,13 @@ function RecentMessages({
   runId,
   api,
   client,
+  hidesCommands,
 }: {
   row: WorkingAgentRow;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
+  hidesCommands: boolean;
 }): React.JSX.Element {
   const { messages, latestTool, loading, failed, retry } =
     useRecentCallMessages({
@@ -145,7 +147,9 @@ function RecentMessages({
           </div>
         );
       })}
-      {latestTool === null ? null : <LatestToolLine item={latestTool} />}
+      {latestTool === null ? null : (
+        <LatestToolLine item={latestTool} hidesCommand={hidesCommands} />
+      )}
     </div>
   );
 }
@@ -157,6 +161,7 @@ export function CalledAgents({
   api,
   client,
   work,
+  hidesCommands = false,
   onOpen,
 }: {
   rows: readonly WorkingAgentRow[];
@@ -164,6 +169,8 @@ export function CalledAgents({
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   work?: ConversationWorkSource;
+  /** On a surface that shows no command: `rows` and `work` come without theirs. */
+  hidesCommands?: boolean;
   onOpen: (row: WorkingAgentRow) => void;
 }): React.JSX.Element {
   const current = rows.filter(isWorkingAgentLive);
@@ -224,6 +231,7 @@ export function CalledAgents({
                   runId={runId}
                   api={api}
                   client={client}
+                  hidesCommands={hidesCommands}
                 />
               </div>
             </div>

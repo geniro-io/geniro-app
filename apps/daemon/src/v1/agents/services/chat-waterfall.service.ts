@@ -61,6 +61,7 @@ import {
 } from '../utils/prompt-cache-warmup-spend';
 import { snapshotNodePoolProfiles } from '../utils/snapshot-config-dirs';
 import { foldThreadTimeline } from '../utils/thread-timeline';
+import { toolIdentifier } from '../utils/tool-activity-label';
 import { foldToolUsage } from '../utils/tool-usage';
 import { turnKindReader } from '../utils/turn-kinds';
 import {
@@ -1204,7 +1205,7 @@ function foldWaits(cards: readonly ClosedCard[]): RunWaterfallWait[] {
     question:
       asBoolean(card.request.requiresUserInteraction) === true ||
       isUserQuestion(HOST_QUESTION_TOOL, asString(card.request.toolName) ?? ''),
-    toolName: asString(card.request.toolName),
+    toolName: toolIdentifier(asString(card.request.toolName)),
     allowed: asBoolean(card.verdict.allow),
     startedAt: new Date(card.startMs).toISOString(),
     seq: card.seq,

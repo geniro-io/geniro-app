@@ -11,13 +11,15 @@ import {
 import { ConflictException } from '@packages/common';
 
 import { environment } from '../../../environments';
+import { AccountConnections } from '../../agents/services/account-connections.service';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import type { HomeAppSettings } from '../../app-settings/app-settings.types';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { RunHomes } from '../../machines/services/run-homes.registry';
 import { MemoryService } from '../../memory/services/memory.service';
-import { eraseStore, HomeStore } from './home-store';
+import { eraseStore, type HomeAccountRules, HomeStore } from './home-store';
 
 const FOLDER = 'homes';
 const FILE = /^([0-9a-f-]{36})\.db(\.left)?$/;
@@ -42,6 +44,8 @@ export class HomeStores implements OnModuleDestroy {
     private readonly knowledge: KnowledgeService,
     private readonly appSettings: AppSettingsSnapshotService,
     private readonly tools: GeniroToolsModeService,
+    private readonly connections: AccountConnections,
+    private readonly codeAccounts: CodeAccountService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() folder?: string,
   ) {
@@ -77,6 +81,23 @@ export class HomeStores implements OnModuleDestroy {
     };
     this.appSettings.useHomes(appOf);
     this.tools.useHomes((runId) => appOf(runId)?.tools ?? null);
+    this.connections.useHomes((runId) =>
+      this.homes.of(runId) === null
+        ? null
+        : (this.rulesOf(runId)?.connectionsOff ?? {}),
+    );
+    this.codeAccounts.useHomes({
+      chosenFor: (runId) => this.githubAccountOf(runId),
+      anyChosen: () =>
+        [...this.stores.values()].some(({ accountRules }) => {
+          const chosen = accountRules?.githubAccounts;
+          return (
+            chosen == null ||
+            chosen.default !== null ||
+            Object.keys(chosen.projects).length > 0
+          );
+        }),
+    });
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -168,6 +189,28 @@ export class HomeStores implements OnModuleDestroy {
         ? []
         : [{ geniroId, isLeft: left !== undefined }];
     });
+  }
+
+  private rulesOf(runId: string): HomeAccountRules | null {
+    const home = this.homes.of(runId);
+    return home === null
+      ? null
+      : (this.stores.get(home.geniroId)?.accountRules ?? null);
+  }
+
+  private githubAccountOf(runId: string): string | null | undefined {
+    const home = this.homes.of(runId);
+    if (home === null) {
+      return undefined;
+    }
+    const chosen = this.rulesOf(runId)?.githubAccounts;
+    if (chosen == null) {
+      throw new ConflictException(
+        'CODE_ACCOUNT_UNREADABLE',
+        'This server has not heard from your Mac which GitHub account this chat uses, so nothing was started. Open Geniro on the Mac, then send again.',
+      );
+    }
+    return chosen.projects[home.projectId ?? ''] ?? chosen.default;
   }
 
   private ofRun(runId: string): HomeStore | null {

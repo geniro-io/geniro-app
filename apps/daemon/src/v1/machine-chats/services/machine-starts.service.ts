@@ -422,10 +422,12 @@ export class MachineStartsService implements OnModuleInit {
     let reached: 'placing' | 'asking' | 'copying' = 'placing';
     const [{ lacking, end }, code] = await Promise.all([
       this.sync.inStep(link, place),
-      this.code.place(link, runId, { folder, freshCopy }).then(
-        (placed) => ({ placed }),
-        (error: unknown) => ({ error }),
-      ),
+      this.code
+        .place(link, runId, { folder, freshCopy, projectId: place.projectId })
+        .then(
+          (placed) => ({ placed }),
+          (error: unknown) => ({ error }),
+        ),
     ]);
     try {
       if ('error' in code) {

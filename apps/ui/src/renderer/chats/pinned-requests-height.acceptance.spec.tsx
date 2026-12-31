@@ -368,7 +368,7 @@ describe('a long draft under a pinned card', () => {
 
   it("is capped by the limit through the composer field's own growth rule, never under two lines", () => {
     expect(COMPOSER_TEXTAREA_GROWTH).toContain(
-      'max-h-[min(calc(7lh+1.375rem),max(2lh,var(--draft-room,100vh)))]',
+      'max-h-[min(calc(7lh+1.375rem),max(2lh,min(var(--draft-room,100vh),var(--keyboard-room,100vh))))]',
     );
   });
 });

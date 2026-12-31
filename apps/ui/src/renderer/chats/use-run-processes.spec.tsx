@@ -27,6 +27,7 @@ function dto(processes: number): RunProcessesDto {
     rssBytes: 0,
     onArchive: 'ended' as const,
     places: [],
+    commands: [],
     unavailableReason: null,
   };
 }
@@ -148,6 +149,39 @@ describe('useRunProcesses', () => {
     await flush();
     expect(read).toHaveBeenCalledTimes(2);
   });
+  it('reads the table anew when asked, also while its panel is folded, and answers null when it cannot', async () => {
+    const read = vi.fn().mockResolvedValue(dto(3));
+    render(
+      { chats: { readRunProcesses: read } } as unknown as DaemonApis,
+      'run-1',
+      false,
+    );
+    await flush();
+    expect(read).not.toHaveBeenCalled();
+
+    let answer: Promise<RunProcessesDto | null> | undefined;
+    act(() => {
+      answer = seen?.reread?.();
+    });
+    expect(seen?.rereading).toBe(true);
+    await flush();
+    expect(read).toHaveBeenCalledExactlyOnceWith({
+      runId: 'run-1',
+      fresh: 'true',
+    });
+    expect((await answer)?.processes).toBe(3);
+    expect(seen?.data?.processes).toBe(3);
+    expect(seen?.rereading).toBe(false);
+
+    read.mockRejectedValue(new Error('gone'));
+    act(() => {
+      answer = seen?.reread?.();
+    });
+    await flush();
+    expect(await answer).toBeNull();
+    expect(seen?.rereading).toBe(false);
+  });
+
   it('calls the generated stop API for this run and refreshes the process reading', async () => {
     const read = vi
       .fn()

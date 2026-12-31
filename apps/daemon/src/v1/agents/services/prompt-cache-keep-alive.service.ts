@@ -263,6 +263,7 @@ export class PromptCacheKeepAliveService
       this.accounts?.leavesOut(
         target.adapter.getConfig().kind,
         target.input,
+        target.runId,
       ) === false
     );
   }

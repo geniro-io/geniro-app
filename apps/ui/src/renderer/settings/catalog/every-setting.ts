@@ -2,6 +2,7 @@ import { type CatalogEntry, defineSettings } from '../settings-catalog';
 import { ACCESS_KEYS_SETTINGS } from './access-keys';
 import { AGENTS_SETTINGS } from './agents';
 import { CHANGELOG_SETTINGS } from './changelog';
+import { CODE_ACCOUNTS_SETTINGS } from './code-accounts';
 import { FAST_ACTIONS_SETTINGS } from './fast-actions';
 import { GENERAL_SETTINGS } from './general';
 import { GIT_COMMITS_SETTINGS } from './git-commits';
@@ -37,6 +38,7 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   SYSTEM_ANALYSIS_SETTINGS,
   CHANGELOG_SETTINGS,
   AGENTS_SETTINGS,
+  CODE_ACCOUNTS_SETTINGS,
   INSTRUCTIONS_SETTINGS,
   FAST_ACTIONS_SETTINGS,
   PLUGINS_SETTINGS,

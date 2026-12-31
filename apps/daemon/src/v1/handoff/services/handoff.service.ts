@@ -15,6 +15,7 @@ import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import { RunKindRowsCache } from '../../agents/services/run-kind-rows.cache';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
 import {
@@ -22,6 +23,10 @@ import {
   readCallSeed,
   sessionMember,
 } from '../../agents/utils/call-seed';
+import {
+  type CodeAccount,
+  codeAccountEnv,
+} from '../../agents/utils/code-account-env';
 import {
   nodePoolSessionMember,
   pooledOwnProfile,
@@ -73,6 +78,8 @@ export class HandoffService {
     private readonly kindRows: RunKindRowsCache,
     /** Where a session continues once its folder is gone. Optional for the positional specs. */
     @Optional() private readonly turnFolders?: TurnFolderService,
+    /** The GitHub account the thread's project acts as. Optional for the positional specs. */
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {}
 
   /**
@@ -180,7 +187,24 @@ export class HandoffService {
       this.turnFolders === undefined
         ? resolveValidCwd(run.cwd)
         : await this.turnFolders.folderFor(run.id, run.cwd);
-    return { adapter, target, configDir, cwd };
+    let account: CodeAccount | null;
+    try {
+      account = (await this.codeAccounts?.ofRun(run.id)) ?? null;
+    } catch (error) {
+      return {
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+    return {
+      adapter,
+      target: {
+        ...target,
+        // The terminal's own env is not the daemon's, so nothing is inherited here.
+        env: { ...target.env, ...codeAccountEnv(account, {}) },
+      },
+      configDir,
+      cwd,
+    };
   }
 
   /**

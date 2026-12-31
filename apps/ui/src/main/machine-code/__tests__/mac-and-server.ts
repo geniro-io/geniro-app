@@ -173,6 +173,7 @@ export class MacAndServer {
         runId: RUN,
         folder: this.mac,
         freshCopy: false,
+        projectId: null,
         again: null,
         ...request,
       },

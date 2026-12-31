@@ -8,6 +8,7 @@ export * from './BackgroundJobsApi';
 export * from './CapabilitiesApi';
 export * from './ChatsApi';
 export * from './CliAuthApi';
+export * from './CodeAccountsApi';
 export * from './CommandCenterApi';
 export * from './DiagnosticsApi';
 export * from './EmbeddingsApi';

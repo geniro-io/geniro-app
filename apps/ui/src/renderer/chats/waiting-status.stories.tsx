@@ -29,6 +29,7 @@ const wait = (key: string, over: Partial<InboxWait> = {}): InboxWait => ({
   title: 'Retry policy for the webhook queue',
   line: 'How should the webhook queue retry a failed delivery?',
   at: new Date(Date.now() - 9 * 60_000).toISOString(),
+  still: null,
   ...over,
 });
 

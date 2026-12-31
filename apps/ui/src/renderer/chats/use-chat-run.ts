@@ -55,6 +55,7 @@ import { parkedReason, settleReleasesQueue } from './follow-up-delivery';
 import { isCallRow, mergeAnchorRows } from './history-anchors';
 import type { TailCatchUp } from './jump-to-latest';
 import { liveMoneyOf, type LiveState } from './live-text';
+import { pageToDraw } from './picture-sizes';
 import { isOwnMessageRow, laterReadFrom } from './read-marks';
 import { createReadReports } from './read-reports';
 import { readMissedRows, readRowsAfter } from './read-rows-after';
@@ -477,7 +478,7 @@ export interface ChatRunScope {
    * Ref indirection: the stable `addItem` fires the drain on a turn's terminal
    * item, but the drain itself needs the current chatApi closure.
    */
-  drainQueueRef: RefObject<(runId: string) => void>;
+  drainQueueRef: RefObject<(runId: string, afterReplay?: boolean) => void>;
   /**
    * Told when a "not sent" row arrives LIVE — the turn just ended before taking
    * messages the user sent into it — with the delivery ids it names. Never for a
@@ -1066,6 +1067,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const [loadingHistory, setLoadingHistory] = useState(false);
   /** Set while the rows on screen may not be the thread's newest ones. */
   const [catchUp, setCatchUp] = useState<TailCatchUp | null>(null);
+  const [replayDrain, setReplayDrain] = useState<{ runId: string } | null>(
+    null,
+  );
   const [loadingOlder, setLoadingOlder] = useState(false);
   /**
    * The open run once its room's join has settled, answered or not — what the
@@ -1710,7 +1714,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         if (byRow?.runId === runId) {
           byRow.released = true;
         }
-        drainQueueRef.current(runId);
+        setReplayDrain({ runId });
       }
       if (reopened) {
         failedOpenRef.current = null;
@@ -1740,6 +1744,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       );
     },
   });
+
+  // The queue skips the rows the thread shows, so it goes on once the read ones are shown.
+  useEffect(() => {
+    if (replayDrain !== null) {
+      drainQueueRef.current(replayDrain.runId, true);
+    }
+  }, [replayDrain, drainQueueRef]);
 
   const { callConversations, forgetCallPages } = useCallPages({
     runIdRef: activeRunIdRef,
@@ -3006,7 +3017,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     cursor: number,
   ): Promise<ChatHistoryDto | null> => {
     try {
-      return await readMissedRows(chatApi, runId, cursor, pageSizeRef.current);
+      return await pageToDraw(
+        chatApi,
+        runId,
+        readMissedRows(chatApi, runId, cursor, pageSizeRef.current),
+      );
     } catch {
       return null;
     }
@@ -3083,25 +3098,33 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     limit: number,
   ): Promise<AroundWindow | null> => {
     const pageSize = pageSizeRef.current;
-    const { items: page, anchors } = await chatApi.listRunItems({
+    const { items: page, anchors } = await pageToDraw(
+      chatApi,
       runId,
-      limit,
-      beforeSeq,
-      conversation: ListRunItemsConversationEnum.Root,
-    });
+      chatApi.listRunItems({
+        runId,
+        limit,
+        beforeSeq,
+        conversation: ListRunItemsConversationEnum.Root,
+      }),
+    );
     const last = page.at(-1);
     if (activeRunIdRef.current !== runId || last === undefined) {
       return null;
     }
     const room = pageSize - page.length;
-    const { items: after, anchors: afterAnchors } = await chatApi.listRunItems({
+    const { items: after, anchors: afterAnchors } = await pageToDraw(
+      chatApi,
       runId,
-      afterSeq: last.seq,
-      limit: room + 1,
-      take: ListRunItemsTakeEnum.Oldest,
-      probe: ListRunItemsProbeEnum.True,
-      conversation: ListRunItemsConversationEnum.Root,
-    });
+      chatApi.listRunItems({
+        runId,
+        afterSeq: last.seq,
+        limit: room + 1,
+        take: ListRunItemsTakeEnum.Oldest,
+        probe: ListRunItemsProbeEnum.True,
+        conversation: ListRunItemsConversationEnum.Root,
+      }),
+    );
     return activeRunIdRef.current !== runId
       ? null
       : {
@@ -3175,11 +3198,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     runId: string,
     pageSize: number,
   ): Promise<ChatHistoryDto> =>
-    chatApi.listRunItems({
+    pageToDraw(
+      chatApi,
       runId,
-      limit: pageSize,
-      conversation: ListRunItemsConversationEnum.Root,
-    });
+      chatApi.listRunItems({
+        runId,
+        limit: pageSize,
+        conversation: ListRunItemsConversationEnum.Root,
+      }),
+    );
 
   /** Stands the newest page in for the window on screen, in one commit. */
   const swapInNewestPage = (
@@ -4525,12 +4552,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     const pageSize = pageSizeRef.current;
     const generation = windowGenerationRef.current;
     try {
-      const { items: page, anchors: pageAnchors } = await chatApi.listRunItems({
+      const { items: page, anchors: pageAnchors } = await pageToDraw(
+        chatApi,
         runId,
-        limit: pageSize,
-        beforeSeq,
-        conversation: ListRunItemsConversationEnum.Root,
-      });
+        chatApi.listRunItems({
+          runId,
+          limit: pageSize,
+          beforeSeq,
+          conversation: ListRunItemsConversationEnum.Root,
+        }),
+      );
       // The user may have switched threads, or the window been replaced, while
       // this was in flight; a stale page must not be spliced into another
       // conversation, or leave a gap under a newer one.
@@ -4601,8 +4632,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       forgetDelegatePages();
       const readTail = readingTail();
       const generation = windowGenerationRef.current;
-      void chatApi
-        .listRunItems({ runId, afterSeq })
+      void pageToDraw(chatApi, runId, chatApi.listRunItems({ runId, afterSeq }))
         .then(({ items: missed, anchors: missedAnchors }) => {
           if (
             activeRunIdRef.current !== runId ||
@@ -4709,12 +4739,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       const pageSize = pageSizeRef.current;
       const generation = windowGenerationRef.current;
       try {
-        const { items: page, anchors: pageAnchors } = await readRowsAfter(
+        const { items: page, anchors: pageAnchors } = await pageToDraw(
           chatApi,
           runId,
-          newest.seq,
-          pageSize + 1,
-          ListRunItemsConversationEnum.Root,
+          readRowsAfter(
+            chatApi,
+            runId,
+            newest.seq,
+            pageSize + 1,
+            ListRunItemsConversationEnum.Root,
+          ),
         );
         if (
           activeRunIdRef.current !== runId ||
@@ -4795,12 +4829,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     const move = readerMoveRef.current;
     setError(clearFailureFrom(JUMP_SOURCE));
     try {
-      const { items: history, anchors: historyAnchors } =
-        await chatApi.listRunItems({
+      const { items: history, anchors: historyAnchors } = await pageToDraw(
+        chatApi,
+        runId,
+        chatApi.listRunItems({
           runId,
           limit: pageSize,
           conversation: ListRunItemsConversationEnum.Root,
-        });
+        }),
+      );
       if (activeRunIdRef.current !== runId) {
         return false;
       }

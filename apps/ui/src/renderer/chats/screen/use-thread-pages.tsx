@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { artifactsFrom } from '../artifact-payload';
 import { withAnchors } from '../history-anchors';
+import { namedByProcess } from '../named-by-process';
 import {
   type ArtifactAnswersStore,
   artifactAnswersStore,
@@ -168,12 +169,18 @@ export function useThreadPages({
     activeRun?.id ?? null,
     processesShown || runPopupShown === 'processes',
   );
+  const { data, error, reread, rereading } = runProcesses;
+  const namedProcesses = useMemo(
+    () => namedByProcess({ data, error, reread, rereading }),
+    [data, error, reread, rereading],
+  );
 
   return {
     mcpScopes,
     browserEnabled,
     artifacts,
     runProcesses,
+    namedProcesses,
     setProcessesShown,
     runWaterfall,
     artifactUrl,

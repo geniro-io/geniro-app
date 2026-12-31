@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PullRequestRef } from '../shared/pull-request-ref';
+import { chosen, NO_ACCOUNT } from './__tests__/fake-code-accounts';
+import type { ResolvedAccount } from './code-account-env';
 import {
   FAILING_WAIT_MS,
   PullRequestFollowReader,
@@ -61,6 +63,8 @@ const pipelineFree = ok({
   },
 });
 
+let accountOf: (url: string) => ResolvedAccount = () => NO_ACCOUNT;
+
 function reader(answer: (args: readonly string[]) => CliResult): {
   reader: PullRequestFollowReader;
   calls: string[];
@@ -78,7 +82,11 @@ function reader(answer: (args: readonly string[]) => CliResult): {
   return {
     calls,
     clock,
-    reader: new PullRequestFollowReader({ target, now: () => clock.now }),
+    reader: new PullRequestFollowReader({
+      target,
+      now: () => clock.now,
+      account: async (url) => accountOf(url),
+    }),
   };
 }
 
@@ -105,6 +113,26 @@ describe('PullRequestFollowReader', () => {
     await follow.read(gitlabRef);
     expect(calls).toHaveLength(2);
     expect(calls[1]).toBe(`auth status --hostname ${GITLAB} --output json`);
+  });
+
+  it('holds a refused account alone, and asks nothing while the daemon does not say whose pull request it is', async () => {
+    const { reader: follow, calls } = reader(() => ({
+      stdout: '',
+      stderr: 'gh: API rate limit exceeded',
+    }));
+    accountOf = () => chosen('work');
+    await follow.read(githubRef);
+    expect(await follow.read(githubRef)).toBeNull();
+    expect(follow.isHeld(githubRef.host)).toBe(false);
+
+    const asked = calls.length;
+    accountOf = () => 'unknown';
+    expect(await follow.read(githubRef)).toMatchObject({
+      reading: null,
+      failure: 'unavailable',
+    });
+    expect(calls).toHaveLength(asked);
+    accountOf = () => NO_ACCOUNT;
   });
 
   it.each([

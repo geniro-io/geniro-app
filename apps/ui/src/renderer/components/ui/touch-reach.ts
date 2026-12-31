@@ -6,6 +6,10 @@ export const TOUCH_REACH_CLASS =
 export const PHONE_TOUCH_REACH_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:min-w-touch max-sm:after:-translate-1/2';
 
+/** On a phone a control filling a row whose neighbours are presses of their own, such as a diff line's +: the box is 44px wide, grows back over the row's start and never leaves the control's height or passes its end. */
+export const PHONE_TOUCH_REACH_LINE_CLASS =
+  'relative max-sm:after:absolute max-sm:after:inset-y-0 max-sm:after:right-0 max-sm:after:w-touch';
+
 /** From `sm` up an invisible 24px box stretches a 16px control's press target, so the drawn control keeps its size. */
 export const DESKTOP_REACH_CLASS =
   'relative sm:after:absolute sm:after:inset-x-0 sm:after:-inset-y-[4px]';
@@ -13,6 +17,10 @@ export const DESKTOP_REACH_CLASS =
 /** The same box for an icon with press targets a few pixels away on either side (a toggle's label, a button): 44px tall and the icon plus 6px each side wide, so it takes nothing off a neighbour that stands 6px off. */
 export const PHONE_TOUCH_REACH_TIGHT_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-[calc(100%+12px)] max-sm:after:-translate-1/2';
+
+/** The box standing mostly above the icon, 8px past it below and 6px past its right edge: for one at the foot of a box that scrolls, under words that are no press. */
+export const PHONE_TOUCH_REACH_ABOVE_CLASS =
+  'relative max-sm:after:absolute max-sm:after:right-[-6px] max-sm:after:bottom-[-8px] max-sm:after:h-touch max-sm:after:w-[calc(100%+12px)] max-sm:after:min-w-touch';
 
 /** The same 44px box standing mostly before the icon: 6px past it, where the next press begins, and the rest over the 24px its row leaves free before it. */
 export const PHONE_TOUCH_REACH_BEFORE_CLASS =
@@ -33,6 +41,10 @@ export const TOUCH_REACH_SEGMENT_CLASS =
 /** The same box as wide as the control and no wider: for a control with another press target standing 4px or less off, where the first box's 44px width would take that neighbour's edge. */
 export const PHONE_TOUCH_REACH_TALL_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:-translate-1/2';
+
+/** The same box standing on the control's bottom edge and growing up only: for one in the head of a card, with a press of its own right under it. */
+export const PHONE_TOUCH_REACH_UP_CLASS =
+  'relative max-sm:after:absolute max-sm:after:bottom-0 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:-translate-x-1/2';
 
 /** On a touch screen the ✕ 3px inside the top right corner of a small tile presses 44px, 12px of it past the corner, so the tile's centre is still the tile's own press. Tiles in one row then stand 12px apart (`pointer-coarse:gap-[12px]`). */
 export const TOUCH_REACH_CORNER_CLASS =
@@ -65,6 +77,9 @@ export const PHONE_TOUCH_REACH_ROW_CLASS = 'max-sm:-my-[8px] max-sm:py-[8px]';
 
 /** A list that scrolls clips its presses' boxes on every side, so on a phone it pads 14px round them, which a negative margin takes back. */
 export const PHONE_TOUCH_REACH_LIST_CLASS = 'max-sm:-m-[14px] max-sm:p-[14px]';
+
+/** From `sm` up the same press reaches 26px, 3px into the lines above and below, and the line keeps its height. */
+export const DESKTOP_TEXT_REACH_CLASS = 'sm:-my-[3px] sm:py-[3px]';
 
 /** On a phone a press inside a sentence reaches 44px by padding that a negative margin takes back, so the line keeps its height and a press standing after it still lies above it. */
 export const PHONE_TEXT_REACH_CLASS =

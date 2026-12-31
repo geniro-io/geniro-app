@@ -1927,6 +1927,7 @@ export class DaemonClient {
   private readonly runDeletedListeners = new Set<(runId: string) => void>();
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
+  private readonly teamAnalysesChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
   private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly suggestedRepliesChangedListeners = new Set<() => void>();
@@ -1981,6 +1982,7 @@ export class DaemonClient {
   private readonly schedulesChangedListeners = new Set<
     (event: SchedulesChangedEvent) => void
   >();
+  private readonly triggersChangedListeners = new Set<() => void>();
   private readonly savedAgentsChangedListeners = new Set<
     (event: SavedAgentsChangedEvent) => void
   >();
@@ -2178,6 +2180,13 @@ export class DaemonClient {
           listener();
         }
       }
+      if (event === 'team_analyses_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `team_analyses_changed`
+        // emit: no payload — the listener re-reads the team it shows.
+        for (const listener of this.teamAnalysesChangedListeners) {
+          listener();
+        }
+      }
       if (event === 'sign_ins_changed') {
         // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
         // emit: no payload — the listener re-reads the sign-ins it needs.
@@ -2252,6 +2261,12 @@ export class DaemonClient {
           for (const listener of this.schedulesChangedListeners) {
             listener(schedule);
           }
+        }
+      }
+      // TWIN PARSER: the daemon's `TriggersChanged`, which carries nothing.
+      if (event === 'triggers_changed') {
+        for (const listener of this.triggersChangedListeners) {
+          listener();
         }
       }
       if (event === 'embeddings_changed') {
@@ -2488,6 +2503,14 @@ export class DaemonClient {
     };
   }
 
+  /** Subscribe to a team's analysis starting or ending, and to its card being filed, applied or kept. */
+  onTeamAnalysesChanged(listener: () => void): () => void {
+    this.teamAnalysesChangedListeners.add(listener);
+    return () => {
+      this.teamAnalysesChangedListeners.delete(listener);
+    };
+  }
+
   /**
    * Subscribe to changes in which agent accounts are known signed out — a turn
    * refused for a lapsed login, a sign-in that landed, a turn that proved one
@@ -2618,6 +2641,14 @@ export class DaemonClient {
     this.schedulesChangedListeners.add(listener);
     return () => {
       this.schedulesChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every change of the Slack connection, its owner or a trigger, client-wide. */
+  onTriggersChanged(listener: () => void): () => void {
+    this.triggersChangedListeners.add(listener);
+    return () => {
+      this.triggersChangedListeners.delete(listener);
     };
   }
 

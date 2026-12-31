@@ -17,6 +17,7 @@ import { cn } from './ui/utils';
 export function RowActionsMenu({
   slot,
   label,
+  wrapLabel,
   items,
   note,
   onSelect,
@@ -29,6 +30,8 @@ export function RowActionsMenu({
 }: {
   /** The trigger's accessible name and tooltip, naming the row it belongs to. */
   label: string;
+  /** Shows the whole label over a phone's menu, where it would be cut. */
+  wrapLabel?: boolean;
   items: MenuItem[];
   /** A quiet line over the items: a fact about the row that needs no place on it. */
   note?: string;
@@ -86,6 +89,7 @@ export function RowActionsMenu({
       <ActionMenu
         open={open || held}
         title={label}
+        wrapTitle={wrapLabel}
         triggerRef={triggerRef}
         className={cn('min-w-0', menuClassName)}
         groups={[{ items, note }]}

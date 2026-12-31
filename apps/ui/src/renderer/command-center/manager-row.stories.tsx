@@ -47,6 +47,7 @@ const ROWS: readonly (ManagerRowView | null)[] = [
       action: null,
       word: 'Answer',
       text: 'Which release should go out first, the desktop or the phone one?',
+      still: null,
     },
   },
 ];

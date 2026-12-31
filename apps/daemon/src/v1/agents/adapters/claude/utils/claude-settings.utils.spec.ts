@@ -17,17 +17,22 @@ describe('claudeSettingsArgs', () => {
     expect(
       settingsOf(
         claudeSettingsArgs({
-          modelParameters: { fastMode: 'false' },
+          modelParameters: { fastMode: 'yes' },
           replyLanguage: '  ',
         }),
       ),
     ).toEqual(REFUSE);
   });
 
-  it('carries fast mode only when it is explicitly ON', () => {
+  it('carries fast mode only as it was chosen, ON or OFF, over the CLI’s own setting', () => {
     expect(
       settingsOf(claudeSettingsArgs({ modelParameters: { fastMode: 'true' } })),
     ).toEqual({ ...REFUSE, fastMode: true });
+    expect(
+      settingsOf(
+        claudeSettingsArgs({ modelParameters: { fastMode: 'false' } }),
+      ),
+    ).toEqual({ ...REFUSE, fastMode: false });
   });
 
   it('carries the reply language under the CLI’s own key, trimmed', () => {
@@ -75,6 +80,15 @@ describe('claudeSettingsArgs', () => {
       env: { ...env, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' },
     });
     expect(settingsOf(claudeSettingsArgs({ codeMode: false }))).toEqual(REFUSE);
+  });
+
+  it('switches every account connector off by the CLI’s own key, and leaves the key out otherwise', () => {
+    expect(
+      settingsOf(claudeSettingsArgs({ accountConnectorsOff: true })),
+    ).toEqual({ ...REFUSE, disableClaudeAiConnectors: true });
+    expect(
+      settingsOf(claudeSettingsArgs({ accountConnectorsOff: false })),
+    ).toEqual(REFUSE);
   });
 
   it('names each switched-off server in deniedMcpServers, in the CLI’s own shape', () => {

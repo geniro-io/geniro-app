@@ -14,6 +14,7 @@ import {
   markHeldRuns,
   sameThreadIdentities,
   statusTextOf,
+  stillWorkingOf,
   threadIdentitiesOf,
   threadIdentityOf,
   threadReportsOf,
@@ -563,5 +564,106 @@ describe('sameThreadIdentities', () => {
         ]),
       ),
     ).toBe(false);
+  });
+});
+
+describe('stillWorkingOf', () => {
+  const EARLIER = '2026-01-01T09:59:00.000Z';
+  const ASKED = '2026-01-01T10:00:00.000Z';
+  const LATER = '2026-01-01T10:01:00.000Z';
+  const card = (over: Record<string, unknown>, column = 'working') =>
+    ({
+      run: { status: 'completed', awaiting: null, ...over },
+      column,
+    }) as unknown as Parameters<typeof stillWorkingOf>[0];
+
+  it.each([
+    ['its agent works', { status: 'running' }, 'Still working'],
+    ['a helper is out', { subagentsOut: 1 }, 'Waiting on 1 helper'],
+    [
+      'a command was left running after the question',
+      { shellsOpen: 1, flag: { at: ASKED }, newestShellOpenedAt: LATER },
+      '1 command running',
+    ],
+    [
+      'a command starts after a finish no flag followed',
+      { shellsOpen: 1, outcome: { at: ASKED }, newestShellOpenedAt: LATER },
+      '1 command running',
+    ],
+    [
+      'a monitor is out beside an older command',
+      {
+        shellsOpen: 1,
+        monitorsOpen: 1,
+        flag: { at: ASKED },
+        newestShellOpenedAt: EARLIER,
+      },
+      'Waiting on a monitor',
+    ],
+    [
+      'its turn is held for a command',
+      {
+        status: 'running',
+        holdingFor: 1,
+        holdingUnit: 'command',
+        shellsOpen: 1,
+      },
+      'Waiting on a command',
+    ],
+    [
+      'its team waits on agents',
+      { status: 'running', callsWaiting: 'agents' },
+      'Waiting for agents',
+    ],
+    ['it waits on monitors', { monitorsOpen: 2 }, 'Waiting on 2 monitors'],
+  ])('says what a thread still does when %s', (_label, over, words) => {
+    expect(stillWorkingOf(card(over))?.words).toBe(words);
+    if (words.endsWith('running')) {
+      expect(stillWorkingOf(card(over))?.short).toBe(words);
+    }
+  });
+
+  it.each([
+    ['finished', {}, 'done'],
+    ['finished with a command left running', { shellsOpen: 1 }, 'done'],
+    ['failed', { status: 'failed' }, 'idle'],
+    ['stopped', { status: 'cancelled' }, 'idle'],
+    ['on a monitor the user stopped', { monitorsStopped: 1 }, 'idle'],
+    [
+      'asking a question',
+      { status: 'running', awaiting: 'question' },
+      'waiting',
+    ],
+    [
+      'asking for permission',
+      { status: 'running', awaiting: 'approval' },
+      'waiting',
+    ],
+  ])('says nothing of a thread that is %s', (_label, over, column) => {
+    expect(stillWorkingOf(card(over, column))).toBeNull();
+  });
+
+  it.each([
+    [
+      'it started before the request',
+      { flag: { at: ASKED }, newestShellOpenedAt: EARLIER },
+    ],
+    [
+      'it started before the finish, with no flag',
+      { outcome: { at: ASKED }, newestShellOpenedAt: EARLIER },
+    ],
+    ['its start has no time', { flag: { at: ASKED } }],
+    ['the request has no time', { newestShellOpenedAt: LATER }],
+  ])(
+    'says nothing of a command left behind a finished turn when %s',
+    (_label, over) => {
+      expect(stillWorkingOf(card({ shellsOpen: 1, ...over }))).toBeNull();
+    },
+  );
+
+  it('says nothing of a run a crash cut off, which waits for Continue', () => {
+    expect(
+      stillWorkingOf({ ...card({ status: 'running' }), held: true }),
+    ).toBeNull();
   });
 });

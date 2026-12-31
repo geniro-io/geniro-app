@@ -2,7 +2,6 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
-import { redactSecrets } from '../../diagnostics/utils/redact';
 import { type AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import type { MonitorSnapshot } from '../chat.types';
 import {
@@ -12,7 +11,6 @@ import {
   type KeptProcessRoot,
   type KeptSessionState,
   type KeptThread,
-  MAX_PROCESS_ARGS_CHARS,
   type ProcessFigures,
   type RunMonitor,
   type RunProcess,
@@ -23,6 +21,7 @@ import {
 import { RunDao } from '../dao/run.dao';
 import { asAgentWrote } from '../utils/command-shell';
 import { maskedCommand } from '../utils/command-text';
+import { type ProcessPlace, readProcessPlaces } from '../utils/process-places';
 import {
   listProcessUsage,
   type OwnedProcess,
@@ -31,12 +30,14 @@ import {
   processTreeOf,
   type ProcessUsageRow,
 } from '../utils/process-usage';
+import { capSelection } from '../utils/run-process-scan';
 import {
   callConversationOf,
   parseSessionKey,
   runIdOfSessionKey,
 } from '../utils/session-keys';
 import { AgentSessionRegistry } from './agent-session.registry';
+import { ChatShellsService } from './chat-shells.service';
 import { MonitorRegistry } from './monitor.registry';
 import { RunProcessAttribution } from './run-process-attribution.service';
 import { RunProcessReaper } from './run-process-reaper.service';
@@ -52,6 +53,7 @@ function roundCpu(value: number): number {
 /** Test seams — the production factory passes none. */
 export interface RunProcessesOptions {
   listUsage?: () => Promise<ProcessUsageRow[] | null>;
+  readPlaces?: typeof readProcessPlaces;
   selfPid?: number;
 }
 
@@ -79,6 +81,7 @@ export interface RunProcessesOptions {
 @Injectable()
 export class RunProcessesService {
   private readonly listUsage: () => Promise<ProcessUsageRow[] | null>;
+  private readonly readPlaces: typeof readProcessPlaces;
   private readonly selfPid: number;
 
   constructor(
@@ -88,9 +91,11 @@ export class RunProcessesService {
     private readonly attribution: RunProcessAttribution,
     private readonly reaper: RunProcessReaper,
     private readonly monitors: MonitorRegistry,
+    private readonly shells: Pick<ChatShellsService, 'stopTargets'>,
     options: RunProcessesOptions = {},
   ) {
     this.listUsage = options.listUsage ?? listProcessUsage;
+    this.readPlaces = options.readPlaces ?? readProcessPlaces;
     this.selfPid = options.selfPid ?? process.pid;
   }
 
@@ -240,11 +245,18 @@ export class RunProcessesService {
     if (attributed === null) {
       return null;
     }
-    return [...attributed.byRun].map(([runId, thread]) => {
-      const heaviest = thread.owned.reduce<ProcessUsageRow | null>(
+    const sampled = [...attributed.byRun].map(([runId, thread]) => ({
+      runId,
+      thread,
+      heaviest: thread.owned.reduce<ProcessUsageRow | null>(
         (top, row) => (top === null || row.rssBytes > top.rssBytes ? row : top),
         null,
-      );
+      ),
+    }));
+    const places = await this.readPlaces(
+      sampled.flatMap(({ heaviest }) => heaviest?.pid ?? []),
+    );
+    return sampled.map(({ runId, thread, heaviest }) => {
       const owner =
         heaviest === null ? undefined : thread.owners.get(heaviest.pid);
       return {
@@ -257,7 +269,7 @@ export class RunProcessesService {
             ? null
             : {
                 pid: heaviest.pid,
-                name: processName(heaviest),
+                name: processName(heaviest, places.get(heaviest.pid)),
                 label: oneLineCommand(heaviest.args),
                 rssBytes: heaviest.rssBytes,
                 memberId: owner?.memberId ?? null,
@@ -369,7 +381,8 @@ export class RunProcessesService {
     return this.selfPid;
   }
 
-  async read(runId: string): Promise<RunProcessesWire> {
+  /** `fresh` reads the table anew, as an archive will, for a caller about to say what it ends. */
+  async read(runId: string, fresh = false): Promise<RunProcessesWire> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
       throw new NotFoundException('RUN_NOT_FOUND', `no run: ${runId}`);
@@ -377,36 +390,76 @@ export class RunProcessesService {
     const sampledAt = new Date().toISOString();
     const roots = this.sessions.processRoots(runId);
     // Read even with no kept CLI: what its agents detached outlives them.
-    const [rows, tagged] = await Promise.all([this.listUsage(), this.tagged()]);
+    const [rows, attributed, targets] = await Promise.all([
+      this.listUsage(),
+      this.attribution.attribute(fresh ? 'fresh' : 'readout'),
+      this.shells.stopTargets(run, fresh ? 'fresh' : 'readout'),
+    ]);
     if (rows === null) {
       return emptyReading(sampledAt, PS_UNREADABLE);
     }
-    const trees = roots
-      .map((root) => treeFor(root, processTreeOf(rows, root.pid)))
-      .filter((tree): tree is RunProcessTree => tree !== null);
-    const monitors = this.monitors
-      .list(runId)
-      .map((monitor) => monitorFor(monitor, monitorProcesses(rows, monitor)));
-    const inTrees = new Set([
-      ...trees.flatMap((tree) => tree.processes.map((proc) => proc.pid)),
-      ...monitors.flatMap((monitor) =>
-        monitor.processes.map((proc) => proc.pid),
+    const rootRows = roots.map((root) => processTreeOf(rows, root.pid));
+    const running = this.monitors.list(runId);
+    const monitorRows = running.map((monitor) =>
+      monitorProcesses(rows, monitor),
+    );
+    const inTrees = new Set(
+      [...rootRows, ...monitorRows].flat().map((row) => row.pid),
+    );
+    const owned = attributed?.get(runId) ?? [];
+    const detachedPids = new Set(
+      owned.map((proc) => proc.pid).filter((pid) => !inTrees.has(pid)),
+    );
+    const detachedRows = processSetTree(rows, detachedPids);
+    const commandRows = (targets ?? []).map(({ pids }) =>
+      processSetTree(rows, new Set(pids)),
+    );
+    const places = await this.readPlaces([
+      ...new Set(
+        [...rootRows, ...monitorRows, detachedRows, ...commandRows]
+          .flat()
+          .map((row) => row.pid),
       ),
     ]);
-    const detachedPids = new Set(
-      [...(tagged.get(runId) ?? [])].filter((pid) => !inTrees.has(pid)),
+    const wire = (row: OwnedProcess): RunProcess =>
+      toWire(row, places.get(row.pid));
+    const trees = roots
+      .map((root, index) => treeFor(root, (rootRows[index] ?? []).map(wire)))
+      .filter((tree): tree is RunProcessTree => tree !== null);
+    const monitors = running.map((monitor, index) =>
+      monitorFor(monitor, (monitorRows[index] ?? []).map(wire)),
     );
-    const detached = processSetTree(rows, detachedPids).map(toWire);
+    const detached = detachedRows.map(wire);
     const all = [
       ...trees.flatMap((tree) => tree.processes),
       ...detached,
       ...monitors.flatMap((monitor) => monitor.processes),
     ];
+    const commands =
+      targets
+        ?.map(({ callId, ownPids }, index) => ({
+          callId,
+          ownPids,
+          processes: (commandRows[index] ?? []).map(wire),
+        }))
+        .filter(({ processes }) => processes.length > 0) ?? null;
     return {
       sampledAt,
       trees,
       detached,
       monitors,
+      onArchive:
+        attributed === null
+          ? 'unread'
+          : capSelection(owned).overCap === null
+            ? 'ended'
+            : 'kept',
+      places: [...places].map(([pid, { folder, ports }]) => ({
+        pid,
+        folder,
+        ports,
+      })),
+      commands,
       processes: all.length,
       cpuPercent: roundCpu(all.reduce((sum, proc) => sum + proc.cpuPercent, 0)),
       rssBytes: all.reduce((sum, proc) => sum + proc.rssBytes, 0),
@@ -482,6 +535,9 @@ function emptyReading(
     trees: [],
     detached: [],
     monitors: [],
+    onArchive: 'unread',
+    places: [],
+    commands: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
@@ -492,12 +548,11 @@ function emptyReading(
 /** Null when the CLI ended between the registry read and the `ps` read. */
 function treeFor(
   root: KeptProcessRoot,
-  owned: readonly OwnedProcess[],
+  processes: RunProcess[],
 ): RunProcessTree | null {
-  if (owned.length === 0) {
+  if (processes.length === 0) {
     return null;
   }
-  const processes = owned.map(toWire);
   const kind = AgentKindSchema.safeParse(root.agent);
   return {
     sessionKey: root.key,
@@ -522,13 +577,12 @@ function monitorProcesses(
 
 function monitorFor(
   monitor: MonitorSnapshot,
-  owned: readonly OwnedProcess[],
+  processes: RunProcess[],
 ): RunMonitor {
-  const processes = owned.map(toWire);
   return {
     id: monitor.id,
     description: monitor.description,
-    command: redactSecrets(monitor.command).slice(0, MAX_PROCESS_ARGS_CHARS),
+    command: monitor.description,
     startedAt: monitor.startedAt,
     endsAt: monitor.endsAt,
     pid: monitor.pid,
@@ -538,19 +592,18 @@ function monitorFor(
   };
 }
 
-function toWire(row: OwnedProcess): RunProcess {
+function toWire(
+  row: OwnedProcess,
+  place: ProcessPlace | undefined,
+): RunProcess {
+  const name = processName(row, place);
   return {
     pid: row.pid,
     ppid: row.ppid,
     depth: row.depth,
     link: row.link,
-    name: processName(row),
-    // Redacted before it leaves the daemon: argv is where an MCP server's
-    // launch line can carry a credential this daemon registered.
-    args: redactSecrets(asAgentWrote(row.args)).slice(
-      0,
-      MAX_PROCESS_ARGS_CHARS,
-    ),
+    name,
+    args: name,
     cpuPercent: roundCpu(row.cpuPercent),
     rssBytes: row.rssBytes,
     elapsedSeconds: row.elapsedSeconds,

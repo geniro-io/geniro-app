@@ -11,11 +11,13 @@ import {
 import {
   BROWSER_TAB_NAME_MAX,
   BROWSER_TAB_NAME_PATTERN,
+  CHANGE_TEXTS_MAX,
   CLI_KINDS,
   type CliKind,
   hasControlCharacters,
   HISTORY_PAGE_SIZES,
   isReplyLanguage,
+  MAX_AGENTS_AT_ONCE,
   MAX_AUTO_COMPACT_PERCENT,
   MAX_CONFIG_PROFILE_NAME,
   MAX_CONFIG_PROFILES,
@@ -456,6 +458,8 @@ export const suggestedRepliesSchema = z.strictObject({
     .pick({ agent: true, model: true, configDir: true })
     .extend({
       modelName: z.string().min(1).max(200).nullable().default(null),
+      effort: lessonChoiceSchema.shape.effort.default(null),
+      modelParameters: lessonChoiceSchema.shape.modelParameters.default({}),
     })
     .nullable(),
 });
@@ -715,6 +719,13 @@ export const settingsPatchSchema = z.strictObject({
     .max(MAX_KEPT_SESSION_LIMIT)
     .nullable()
     .optional(),
+  agentsAtOnce: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_AGENTS_AT_ONCE)
+    .nullable()
+    .optional(),
   preventSleepWhileWorking: z.boolean().optional(),
   // Each CLI's own switches (`AdapterConfig.options` in the daemon), as
   // `{optionId: on}`. The ids are the CLI's, published on the capabilities
@@ -828,6 +839,8 @@ function hasFilenameControlCharacters(value: string): boolean {
 /** A directory a git command may run in. */
 export const gitDirSchema = absolutePath;
 
+export const projectCodeOnBranchSchema = z.boolean().optional();
+
 /**
  * Where the folder picker OPENS: the folder the field already holds, or
  * nothing. It only positions a native dialog, so the handler IGNORES a value
@@ -908,9 +921,6 @@ export const epicPressSchema = z.object({
  */
 export const commitShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
 
-/** `getChangesSince`'s optional third argument — see `readChangesSince`. */
-export const workFolderFlagSchema = z.boolean().optional();
-
 /**
  * `readFileLines`' request. Its shape only: a path outside the repository, a
  * range too long and a sha that is not one are answered by the reader with a
@@ -965,6 +975,7 @@ export const pullRequestRefSchema = z
 export const pullRequestMergeRequestSchema = z.strictObject({
   ref: pullRequestRefSchema,
   runId: z.string().min(1).max(200),
+  account: z.string().min(1).max(100).nullable(),
   headSha: z.string().regex(/^[0-9a-f]{40,64}$/u),
   base: z.string().min(1).max(1000),
   choice: z.union([
@@ -997,20 +1008,20 @@ const changesPullRequestSchema = z.object({
   headRefName: branchNameSchema,
   headRefOid: commitShaSchema.optional(),
   baseRefName: branchNameSchema,
+  state: z.enum(['open', 'merged', 'closed']).optional(),
 });
 
-/** Each pull request can cost a few git processes on every read of a folder. */
-const MAX_CHANGES_PULL_REQUESTS = 32;
+/** Every pull request of a long thread, merged ones included. */
+const MAX_CHANGES_PULL_REQUESTS = 500;
 
 /**
- * `getChangesSince`'s optional fourth argument. Row by row, because a list that
+ * The thread's pull requests, for `getThreadChanges`. Row by row, because a list that
  * refused as a whole would cost the read itself, and the rows are only a better
  * base than the default branch.
  */
 export const changesPullRequestsSchema = z
   .array(z.unknown())
-  .optional()
-  .transform((rows = []) =>
+  .transform((rows) =>
     rows
       .flatMap((row) => {
         const parsed = changesPullRequestSchema.safeParse(row);
@@ -1018,6 +1029,32 @@ export const changesPullRequestsSchema = z
       })
       .slice(0, MAX_CHANGES_PULL_REQUESTS),
   );
+
+export const threadChangesRequestSchema = z.object({
+  runId: z.string().min(1).max(200),
+  pullRequests: changesPullRequestsSchema,
+});
+
+export const changeTextRequestSchema = z.object({
+  runId: z.string().min(1).max(200),
+  folder: gitDirSchema,
+  files: z
+    .array(
+      z.object({
+        path: z.string().min(1).max(4096),
+        hash: z.string().min(1).max(64),
+        status: z.enum([
+          'added',
+          'modified',
+          'deleted',
+          'renamed',
+          'copied',
+          'untracked',
+        ]),
+      }),
+    )
+    .max(CHANGE_TEXTS_MAX),
+});
 
 /**
  * A file the renderer asks to be revealed in Finder.

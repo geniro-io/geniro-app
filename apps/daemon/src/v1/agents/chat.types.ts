@@ -16,6 +16,7 @@ import {
   RunStatusSchema,
   TaskRunPlaceSchema,
 } from '../runs/runs.types';
+import { TriggerSourceSchema } from '../triggers/triggers.types';
 import type { AgentUsage, UntrustedFolder } from './adapters/adapter.types';
 import type { AgentOptionsSnapshot } from './utils/agent-options';
 import { hasHiddenText, withoutHiddenText } from './utils/hidden-text';
@@ -4165,6 +4166,37 @@ export const LocalImageWireSchema = z.object({
 // as `ChatMetricsWireSchema` below.
 export type LocalImageWire = z.infer<typeof LocalImageWireSchema>;
 
+/**
+ * The most pictures one size request names.
+ *
+ * TWIN: `SIZES_PER_REQUEST` in `apps/ui/src/renderer/chats/picture-sizes.ts`.
+ */
+export const MAX_LOCAL_IMAGE_SIZES = 200;
+
+/** What a transcript needs to keep a picture's place before its bytes are read. */
+export const LocalImageSizesWireSchema = z.object({
+  images: z.array(
+    z
+      .object({
+        path: z
+          .string()
+          .describe('the reference exactly as the agent wrote it'),
+        width: z
+          .number()
+          .int()
+          .nullable()
+          .describe('in pixels, null when the header names no size'),
+        height: z.number().int().nullable(),
+        refusal: z
+          .string()
+          .nullable()
+          .describe('the code the image route refuses this file with, or null'),
+      })
+      .meta({ id: 'LocalImageSize' }),
+  ),
+});
+export type LocalImageSizesWire = z.infer<typeof LocalImageSizesWireSchema>;
+
 /** The largest file the viewer shows whole; a larger one is offered by its head. */
 export const MAX_FILE_VIEW_BYTES = 2 * 1024 * 1024;
 
@@ -4716,6 +4748,8 @@ export interface SendExtras {
    * again (`PullRequestNewsService.personActed`).
    */
   byPerson?: boolean;
+  /** Refused while the team works rather than joined to what it does. */
+  ownTurn?: boolean;
 }
 
 /** The refusal of a send its sender took back before the agent had it. */
@@ -5625,9 +5659,6 @@ export const AgentActivitySchema = z.object({
 });
 export type AgentActivity = z.infer<typeof AgentActivitySchema>;
 
-/** A command line longer than this is cut — a full prompt can ride argv. */
-export const MAX_PROCESS_ARGS_CHARS = 2_000;
-
 /**
  * How one process came to be counted as a run's.
  *
@@ -5638,6 +5669,7 @@ export const MAX_PROCESS_ARGS_CHARS = 2_000;
  */
 export const RUN_PROCESS_LINKS = ['root', 'child', 'group'] as const;
 
+/** Never its command line: any argument can be a secret, and a paired phone reads this too. */
 export const RunProcessSchema = z
   .object({
     pid: z.number().int(),
@@ -5652,7 +5684,6 @@ export const RunProcessSchema = z
       .describe(
         "what the process IS: the executable's basename, or the script an interpreter runs (`claude`, not `node`)",
       ),
-    args: z.string().max(MAX_PROCESS_ARGS_CHARS),
     cpuPercent: z
       .number()
       .describe(
@@ -5660,6 +5691,12 @@ export const RunProcessSchema = z
       ),
     rssBytes: z.number().int().describe('resident memory'),
     elapsedSeconds: z.number().int().nullable(),
+    args: z
+      .string()
+      .optional()
+      .describe(
+        '`name` again, never the command line: a page left open since before an update still reads this field',
+      ),
   })
   .meta({ id: 'RunProcess' });
 export type RunProcess = z.infer<typeof RunProcessSchema>;
@@ -5696,7 +5733,6 @@ export const RunMonitorSchema = z
   .object({
     id: z.string().describe('the id the agent knows it by, e.g. `m1`'),
     description: z.string(),
-    command: z.string().max(MAX_PROCESS_ARGS_CHARS),
     startedAt: z.string(),
     endsAt: z.string().describe('when its timeout stops it, ISO-8601'),
     pid: z
@@ -5709,9 +5745,44 @@ export const RunMonitorSchema = z
       .describe('the shell first, then its group depth-first'),
     cpuPercent: z.number(),
     rssBytes: z.number().int(),
+    command: z
+      .string()
+      .optional()
+      .describe(
+        '`description` again, never the command: a page left open since before an update still reads this field',
+      ),
   })
   .meta({ id: 'RunMonitor' });
 export type RunMonitor = z.infer<typeof RunMonitorSchema>;
+
+/** Read from the operating system, never from a command line, so it can carry no secret. */
+export const RunProcessPlaceSchema = z
+  .object({
+    pid: z.number().int(),
+    folder: z.string().nullable().describe('its working directory'),
+    ports: z.array(z.number().int()).describe('the TCP ports it listens on'),
+  })
+  .meta({ id: 'RunProcessPlace' });
+
+/** What ties a command an agent runs to its processes, so it can be named by them and its Stop can say what it ends. */
+export const RunCommandProcessesSchema = z
+  .object({
+    callId: z.string().describe('the tool call that started the command'),
+    processes: z
+      .array(RunProcessSchema)
+      .describe(
+        'every process a Stop of the command ends, depth-first; one listed under several commands is matched to each of them',
+      ),
+    ownPids: z
+      .array(z.number().int())
+      .describe(
+        'of `processes`, those known to be this command’s and no other’s, by which it is named',
+      ),
+  })
+  .meta({ id: 'RunCommandProcesses' });
+export type RunCommandProcesses = z.infer<typeof RunCommandProcessesSchema>;
+
+export const DETACHED_ON_ARCHIVE = ['ended', 'kept', 'unread'] as const;
 
 /**
  * Every process a run has running RIGHT NOW, and what each costs.
@@ -5735,6 +5806,22 @@ export const RunProcessesWireSchema = z.object({
     .array(RunMonitorSchema)
     .describe(
       "the run's agents' `monitor` commands, each with its process group — never listed again under `detached`",
+    ),
+  onArchive: z
+    .enum(DETACHED_ON_ARCHIVE)
+    .describe(
+      'what archiving the run does to `detached`: `ended` stops them all; `kept` leaves them running, since more matched than one run can own; `unread` means they could not be read, so `detached` may miss some',
+    ),
+  places: z
+    .array(RunProcessPlaceSchema)
+    .describe(
+      'where each process listed runs; a process that could not be read is left out',
+    ),
+  commands: z
+    .array(RunCommandProcessesSchema)
+    .nullable()
+    .describe(
+      'the commands the run’s agents have running, each with the processes its Stop would end; one whose processes are not found is left out; null when they could not be read',
     ),
   processes: z
     .number()
@@ -7057,6 +7144,9 @@ export const RunOutcomePayloadSchema = z.object({
   scriptCallId: z.string().optional(),
 });
 export type RunOutcomePayload = z.infer<typeof RunOutcomePayloadSchema>;
+
+/** geniro's own tool an agent of a chat started from a messenger answers there with before its turn ends. */
+export const HOST_POST_REPLY_TOOL = 'post_reply';
 
 /** geniro's own tool an agent records one important step of its work with. */
 export const HOST_MILESTONE_TOOL = 'milestone';
@@ -9123,6 +9213,8 @@ export interface MonitorStartRequest {
   description: string;
   timeoutMs: number;
   cwd?: string;
+  /** What its shell gets beside the daemon's own env. */
+  env?: Record<string, string>;
 }
 
 /** A running monitor as a message to its agent names it. */
@@ -10017,6 +10109,13 @@ export const AgentMcpListingWireSchema = z
       .nullable()
       .describe(
         "What this CLI loads only in its OWN interactive session, so the panel's completeness is not mistaken for lost rows; null when there is no such gap",
+      ),
+    toggleReach: z
+      .enum(['folder', 'repository', 'everywhere'])
+      .nullable()
+      .optional()
+      .describe(
+        'How far a row’s switch reaches in the agent app’s own settings; null when none can be switched there',
       ),
     plugins: z
       .array(AgentMcpPluginWireSchema)
@@ -11876,6 +11975,9 @@ export const RunWireSchema = z.object({
     .describe(
       'The schedule that opened this run; null for a run no schedule started. The sidebar draws a clock on it',
     ),
+  startedFrom: TriggerSourceSchema.nullable().describe(
+    'The messenger a message opened this run from; null for every other run. Kept when the messenger is disconnected',
+  ),
   project: RunProjectRefSchema.nullable().describe(
     'The project this run was settled into when it was created, while that project exists; null for none, a deleted one, and a run from before projects were recorded on runs. Fixed for the run’s life',
   ),
@@ -12280,6 +12382,7 @@ export interface RunListPage {
    */
   byActivity?: { before?: RunActivityCursor };
   runId?: string;
+  cwd?: string;
   /** Narrows the listing to these runs; an empty list answers none. */
   runIds?: readonly string[];
   active?: ActivityWindow;
@@ -12703,6 +12806,7 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   workerName: true,
   chatTeamSize: true,
   taskIdentifier: true,
+  startedFrom: true,
   pullRequests: true,
 })
   .extend({

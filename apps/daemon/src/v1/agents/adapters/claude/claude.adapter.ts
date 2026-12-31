@@ -135,6 +135,7 @@ import {
   CLAUDE_DISALLOWED_TOOLS_FLAG,
   CLAUDE_EFFORT_FLAG,
   CLAUDE_EMPTY_MCP_CONFIG,
+  CLAUDE_FAST_MODE_PARAMETER_ID,
   CLAUDE_HOME_SETTINGS_FILE,
   CLAUDE_HOOKED_TOOL_NAMES,
   CLAUDE_INSTALLED_PLUGINS_FILE,
@@ -626,6 +627,7 @@ export class ClaudeAdapter extends AgentAdapter {
       /** Null: the list above is non-empty, so there is nothing to explain. */
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: null,
+      oneOffParameters: [CLAUDE_FAST_MODE_PARAMETER_ID],
       agentStepUnavailableReason: null,
       options: [
         {
@@ -781,6 +783,7 @@ export class ClaudeAdapter extends AgentAdapter {
         turnToggleUnavailableReason: null,
         allowListUnavailableReason: null,
         accountConnectorPrefix: CLAUDE_AI_CONNECTOR_NAME_PREFIX,
+        accountConnections: { account: 'Claude', single: null },
         /**
          * Probe-verified on 2.1.226, and the reason it is a NOTE rather than
          * extra rows: the CLI's own `/mcp` panel carries a
@@ -1851,15 +1854,28 @@ export class ClaudeAdapter extends AgentAdapter {
     // the default profile would describe servers this run never loads. It
     // rides the env for the same reason the turn's does — the CLI has no flag
     // for it.
-    const stdout = await this.runCommand([...CLAUDE_MCP_LIST_ARGS], {
-      ...options,
-      cwd: input.cwd,
-      processGroup: true,
-      timeoutMs: options.timeoutMs ?? CLAUDE_MCP_LIST_TIMEOUT_MS,
-      ...(input.configDir
-        ? { env: { [CLAUDE_CONFIG_DIR_ENV]: input.configDir } }
-        : {}),
-    });
+    const { all = false, names = [] } = input.accountsOff ?? {};
+    const stdout = await this.runCommand(
+      [
+        ...(all || names.length > 0
+          ? claudeSettingsArgs({
+              env: options.env,
+              deniedMcpServers: names,
+              accountConnectorsOff: all,
+            })
+          : []),
+        ...CLAUDE_MCP_LIST_ARGS,
+      ],
+      {
+        ...options,
+        cwd: input.cwd,
+        processGroup: true,
+        timeoutMs: options.timeoutMs ?? CLAUDE_MCP_LIST_TIMEOUT_MS,
+        ...(input.configDir
+          ? { env: { [CLAUDE_CONFIG_DIR_ENV]: input.configDir } }
+          : {}),
+      },
+    );
     if (stdout === null) {
       return { ok: false, reason: CLAUDE_MCP_LIST_FAILED_MESSAGE };
     }
@@ -3211,6 +3227,7 @@ export class ClaudeAdapter extends AgentAdapter {
         input.mcpEndpoint?.serverName ?? null,
       ).sort(),
       allowedMcpServers: this.allowedServers(input),
+      accountConnectorsOff: input.accountConnectionsOff === true,
       blockEveryTool: input.promptCacheWarmup === true,
       pluginsOff: this.pluginsOff(input.cwd, input.configDir),
     });

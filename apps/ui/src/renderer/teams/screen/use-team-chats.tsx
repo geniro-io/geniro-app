@@ -1,6 +1,7 @@
 import {
-  Copy,
   Download,
+  FolderGit2,
+  FolderPlus,
   History,
   Link2Off,
   Pencil,
@@ -18,6 +19,8 @@ import { checkingItem } from '../../components/use-delete-question';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { describeDaemonError } from '../../daemon-api';
 import { macDialogRow } from '../../remote/on-your-mac';
+import { deleteLabel } from '../team-delete';
+import type { AnalysisChat } from '../team-improvements';
 import type { TeamsScreen } from './teams-screen';
 import type { OpenTeamFilePart } from './use-open-team-file';
 import type { TeamLoadingPart } from './use-team-loading';
@@ -90,19 +93,16 @@ export function useTeamChats({
     }
   }, [apis, activeSlug]);
 
-  /** The chooser's pick: that analysis on the Chats screen, restored first when archived. */
-  const openPickedAnalysis = useLatestCallback(
-    async (summary: TeamAnalysisSummary): Promise<void> => {
+  /** An analysis of the team on the Chats screen, restored first when archived. */
+  const openAnalysisChat = useLatestCallback(
+    async (chat: AnalysisChat): Promise<void> => {
       if (!apis) {
         return;
       }
-      setAnalysisChoice(null);
       const generation = openGenerationRef.current;
       try {
-        await openSystemChat(
-          apis.chats,
-          { id: summary.runId, archivedAt: summary.archivedAt },
-          (runId) => onOpenThread?.(runId),
+        await openSystemChat(apis.chats, chat, (runId) =>
+          onOpenThread?.(runId),
         );
         teamAnalysis.refresh();
       } catch (err) {
@@ -113,6 +113,13 @@ export function useTeamChats({
     },
     [apis, onOpenThread, teamAnalysis.refresh],
   );
+  const openPickedAnalysis = useLatestCallback(
+    async ({ runId, archivedAt }: TeamAnalysisSummary): Promise<void> => {
+      setAnalysisChoice(null);
+      await openAnalysisChat({ id: runId, archivedAt });
+    },
+    [openAnalysisChat],
+  );
 
   const hasStages = (team?.stages?.length ?? 0) > 0;
   /** The builder header's overflow rows; Delete is a group of its own. */
@@ -122,7 +129,7 @@ export function useTeamChats({
     }
     const deleteItem: MenuItem = {
       value: 'delete',
-      label: 'Delete team',
+      label: deleteLabel(basedOn !== null),
       icon: <Trash2 />,
       action: true,
       tone: 'destructive',
@@ -130,12 +137,22 @@ export function useTeamChats({
     return [
       {
         items: [
-          {
-            value: 'rename',
-            label: basedOn === null ? 'Edit name and description' : 'Edit name',
-            icon: <Pencil />,
-            action: true,
-          },
+          ...(basedOn === null
+            ? []
+            : [
+                {
+                  value: 'rename',
+                  label: 'Rename…',
+                  icon: <Pencil />,
+                  action: true,
+                },
+                {
+                  value: 'place',
+                  label: 'Available in…',
+                  icon: <FolderGit2 />,
+                  action: true,
+                },
+              ]),
           {
             value: 'versions',
             label: baseName === null ? 'Versions' : `Versions of ${baseName}`,
@@ -145,8 +162,8 @@ export function useTeamChats({
           basedOn === null
             ? {
                 value: 'based',
-                label: 'Make a copy that follows this team',
-                icon: <Copy />,
+                label: 'Set up for a project…',
+                icon: <FolderPlus />,
                 action: true,
               }
             : {
@@ -181,7 +198,13 @@ export function useTeamChats({
     ];
   }, [activeSlug, basedOn, baseName, hasStages, teamDelete.asking]);
 
-  return { startBuilderChat, openAnalysis, builderActions, openPickedAnalysis };
+  return {
+    startBuilderChat,
+    openAnalysis,
+    builderActions,
+    openAnalysisChat,
+    openPickedAnalysis,
+  };
 }
 
 export type TeamChatsPart = ReturnType<typeof useTeamChats>;

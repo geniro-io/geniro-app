@@ -101,6 +101,9 @@ export const McpRegistryRow = memo(function McpRegistryRow(
   const need = stateHere === null ? needOf(server) : null;
   const [signing, setSigning] = useState(false);
   const identities = useContext(AgentIdentityContext);
+  if (signing && need !== 'sign_in') {
+    setSigning(false);
+  }
   if (signing && api !== null && need === 'sign_in') {
     return <SigningRow {...props} api={api} onStop={() => setSigning(false)} />;
   }

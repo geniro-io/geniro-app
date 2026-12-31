@@ -38,7 +38,7 @@ export interface MemberProblem {
 }
 
 /** A backup as the member's panel numbers it: the daemon counts the member itself as the pool's first. */
-function backupName(poolMember: number): string {
+export function backupName(poolMember: number): string {
   return `backup ${poolMember - 1}`;
 }
 

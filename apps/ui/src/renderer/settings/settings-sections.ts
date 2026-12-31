@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Bell,
+  Blocks,
   BookOpen,
   Bot,
   Brain,
@@ -32,6 +33,7 @@ export type SettingsSection =
   | 'knowledge'
   | 'remote-access'
   | 'sharing'
+  | 'integrations'
   | 'general'
   | 'notifications'
   | 'usage'
@@ -69,7 +71,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
     ],
   },
   { title: 'What agents know', sections: ['memory', 'knowledge'] },
-  { title: 'Access', sections: ['remote-access', 'sharing'] },
+  { title: 'Access', sections: ['remote-access', 'integrations', 'sharing'] },
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] =
@@ -85,6 +87,7 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
   knowledge: 'Knowledge and search',
   'remote-access': 'Phone access',
   sharing: 'Sharing',
+  integrations: 'Integrations',
   general: 'General',
   notifications: 'Notifications',
   usage: 'Usage',
@@ -104,6 +107,7 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   knowledge: BookOpen,
   'remote-access': Smartphone,
   sharing: Share2,
+  integrations: Blocks,
   general: SlidersHorizontal,
   notifications: Bell,
   usage: ChartColumn,

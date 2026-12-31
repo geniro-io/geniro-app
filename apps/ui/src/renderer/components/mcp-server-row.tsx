@@ -35,6 +35,11 @@ export interface McpServerRowProps {
   /** The switch, always last. */
   control?: React.ReactNode;
   data?: Record<`data-${string}`, string>;
+  /**
+   * Stands under a `GroupBar`: on one line in columns where its
+   * `@container/connections` is 760px wide or more, in two lines below that.
+   */
+  inline?: boolean;
   /** Drawn under the row: its details opened in place. */
   children?: React.ReactNode;
 }
@@ -42,8 +47,8 @@ export interface McpServerRowProps {
 /**
  * One connection, the same on every surface that lists them: its mark and
  * name, its one state in words under it, the one button that fixes it, and its
- * switch last. A press on the name opens its details. On a phone a long name
- * and state wrap whole.
+ * switch last. A press on the name opens its details. A long name wraps whole on
+ * a phone, where its state does too, and under a `GroupBar`.
  */
 export function McpServerRow({
   slot,
@@ -59,19 +64,34 @@ export function McpServerRow({
   wideFix = false,
   control,
   data,
+  inline = false,
   children,
 }: McpServerRowProps): React.JSX.Element {
   // Once pressed a row never gets shorter, so a fix whose button goes moves nothing under it.
   const [heldHeight, setHeldHeight] = useState(0);
   const lead = (
     <>
-      <McpServerIcon name={name} size={28} />
-      <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
+      <McpServerIcon
+        name={name}
+        size={28}
+        className={
+          inline
+            ? '@[760px]/connections:size-[20px] @[760px]/connections:rounded-[5px] @[760px]/connections:text-[10.5px]'
+            : undefined
+        }
+      />
+      <span
+        className={cn(
+          'flex min-w-0 flex-1 flex-col gap-[1px]',
+          inline &&
+            '@[760px]/connections:grid @[760px]/connections:grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,5fr)] @[760px]/connections:items-center @[760px]/connections:gap-[12px]',
+        )}>
         <span
           title={name}
           data-slot="mcp-server-name"
           className={cn(
             'truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px] max-sm:leading-[20px] max-sm:whitespace-normal max-sm:wrap-anywhere',
+            inline && 'whitespace-normal wrap-anywhere',
             (dim || struck) && 'text-muted-foreground',
             struck && 'line-through',
           )}>
@@ -84,13 +104,27 @@ export function McpServerRow({
             (typeof note === 'string' ? `${word} · ${note}` : word)
           }
           className="flex min-w-0">
-          <McpStatusWord tone={tone} word={word} note={note} />
+          <McpStatusWord
+            tone={tone}
+            word={word}
+            note={note}
+            noteClassName={inline ? '@[760px]/connections:hidden' : undefined}
+          />
         </span>
+        {inline && note !== null ? (
+          <span
+            title={typeof note === 'string' ? note : undefined}
+            className="hidden truncate text-[12.5px] leading-[18px] text-muted-foreground @[760px]/connections:block">
+            {note}
+          </span>
+        ) : null}
       </span>
     </>
   );
-  const leadClass =
-    '-my-[4px] flex min-w-0 flex-1 items-center gap-[12px] rounded-control py-[4px] text-left';
+  const leadClass = cn(
+    '-my-[4px] flex min-w-0 flex-1 items-center gap-[12px] rounded-control py-[4px] text-left',
+    inline && '@[760px]/connections:gap-[8px]',
+  );
   return (
     <li
       data-slot={slot}
@@ -104,8 +138,10 @@ export function McpServerRow({
           setHeldHeight(event.currentTarget.offsetHeight)
         }
         className={cn(
-          'flex min-h-[54px] min-w-0 items-center gap-[12px] px-[14px] py-[8px] max-sm:min-h-[60px]',
+          'flex min-h-[54px] min-w-0 items-center gap-[12px] px-[14px] py-[8px] max-sm:min-h-[60px] max-sm:gap-[8px]',
           wideFix && 'max-sm:flex-wrap',
+          inline &&
+            'max-sm:px-[16px] @[760px]/connections:min-h-[40px] @[760px]/connections:py-[4px] @[760px]/connections:pr-[10px] @[760px]/connections:pl-[34px]',
         )}>
         {open === undefined ? (
           <span className={leadClass}>{lead}</span>

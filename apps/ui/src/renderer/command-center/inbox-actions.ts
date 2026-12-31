@@ -9,11 +9,11 @@ export interface InboxCardState {
   archived: boolean;
 }
 
-/** One row: the main press, the rest in order, the way into the chat last. */
+/** One row: the main press, the rest in order, then the press at the row's end. */
 export interface InboxActions {
   primary: InboxAction | null;
   row: InboxAction[];
-  /** Kept behind the row's ⋯ menu. */
+  /** Kept behind the row's ⋯ menu, which stands before the row's last press. */
   more: InboxAction[];
 }
 
@@ -32,12 +32,18 @@ function orderOf({ kind, archived }: InboxCardState): InboxAction[] {
   }
 }
 
-const IN_PHONE_ROW: ReadonlySet<InboxAction> = new Set(['reply']);
+const IN_PHONE_ROW: ReadonlySet<InboxAction> = new Set([
+  'reply',
+  'go-to-thread',
+]);
+const ARCHIVE_IN_PHONE_ROW: ReadonlySet<InboxAction> = new Set(['archive']);
 
 /**
  * What a card about a chat offers. Archive puts the chat away and Hide
  * (`dismiss`) only the card, so they are never one press. On a phone the row
- * keeps the main press, Reply and the way into the chat; the rest waits in ⋯.
+ * keeps the main press, Reply and the way into the chat; where Reply leads and
+ * the chat can be archived, Archive stands in the way's place. The rest waits
+ * in ⋯.
  */
 export function inboxActionsOf(
   state: InboxCardState,
@@ -48,12 +54,19 @@ export function inboxActionsOf(
   const primary =
     phone && state.archived && can.reply ? 'reply' : (offered[0] ?? null);
   const rest = offered.filter((action) => action !== primary);
-  const inRow = phone
-    ? rest.filter((action) => IN_PHONE_ROW.has(action))
-    : rest;
+  if (can['go-to-thread']) {
+    rest.push('go-to-thread');
+  }
+  if (!phone) {
+    return { primary, row: rest, more: [] };
+  }
+  const inRow =
+    primary === 'reply' && rest.includes('archive')
+      ? ARCHIVE_IN_PHONE_ROW
+      : IN_PHONE_ROW;
   return {
     primary,
-    row: can['go-to-thread'] ? [...inRow, 'go-to-thread'] : inRow,
-    more: rest.filter((action) => !inRow.includes(action)),
+    row: rest.filter((action) => inRow.has(action)),
+    more: rest.filter((action) => !inRow.has(action)),
   };
 }

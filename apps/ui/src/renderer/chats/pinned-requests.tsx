@@ -18,11 +18,12 @@ import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { focusOnNothing } from '../components/ui/return-focus';
 import {
-  PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
+  PHONE_TOUCH_REACH_UP_CLASS,
   PHONE_TOUCH_ROW_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import {
   GOAL_CHANGE_CARD,
@@ -36,6 +37,7 @@ import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
 import { useDockTyping } from './use-dock-typing';
 import { useDraftRoom } from './use-draft-room';
 import { useKeepFieldInView } from './use-keep-field-in-view';
+import { usePullToFold } from './use-pull-to-fold';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -303,6 +305,9 @@ export function useDockSelection(
   return [shownId, setChosen];
 }
 
+/** The rows over the dock end 6px above it, so a control of its head reaches no further up. */
+const DOCK_CONTROL_REACH_CLASS = 'max-sm:after:h-[36px]';
+
 /** Which of several cards is on screen, with a step to each side. */
 function DockSteps({
   names,
@@ -326,7 +331,9 @@ function DockSteps({
       className={cn(
         'size-[24px] rounded-md text-muted-foreground max-sm:w-[36px]',
         glyph === 'on' && 'max-sm:mr-[4px]',
-        PHONE_TOUCH_REACH_CLASS,
+        PHONE_TOUCH_REACH_UP_CLASS,
+        DOCK_CONTROL_REACH_CLASS,
+        'max-sm:after:min-w-touch',
       )}
       disabled={to === undefined}
       aria-label={label}
@@ -362,7 +369,8 @@ function DockSteps({
  * Folding and switching hide rather than unmount, so a half-typed answer, its
  * picks and its staged attachments survive both; the message box keeps its own
  * text the same way. The fold is remembered for the newest request, so one that
- * arrives later opens a folded dock, and then it is the one shown.
+ * arrives later opens a folded dock, and then it is the one shown. On a phone a
+ * pull down on a card that stands at its top folds it too.
  *
  * Under a phone's keyboard what is typed in keeps the room: an answer hides
  * the message box and the rows over the card; a message folds the cards to the
@@ -374,6 +382,7 @@ export function PinnedRequests<T extends DockCard>({
   askerOf,
   reveal = null,
   onRevealed,
+  onLeave,
 }: {
   requests: readonly T[];
   renderCard: (request: T) => React.JSX.Element;
@@ -382,6 +391,8 @@ export function PinnedRequests<T extends DockCard>({
   /** A card to bring on screen and focus, asked for from elsewhere in the chat. */
   reveal?: string | null;
   onRevealed?: () => void;
+  /** Called with the dock's panel as the whole dock goes, while it still stands in its place. */
+  onLeave?: (panel: HTMLElement) => void;
 }): React.JSX.Element {
   const waiting = requests.filter(waits);
   const nothingWaits = waiting.length === 0;
@@ -413,6 +424,17 @@ export function PinnedRequests<T extends DockCard>({
     wasFolded.current = folded;
   }, [newestId, folded, show, newestIsRequest, shownIsRequest]);
   const dockRef = useRef<HTMLDivElement>(null);
+  const leave = useLatestCallback((panel: HTMLElement) => onLeave?.(panel), []);
+  useLayoutEffect(() => {
+    const panel = dockRef.current?.querySelector<HTMLElement>(
+      '[data-slot="pinned-request-panel"]',
+    );
+    return () => {
+      if (panel !== null && panel !== undefined) {
+        leave(panel);
+      }
+    };
+  }, [leave]);
   const revealed =
     reveal !== null && requests.some((card) => card.id === reveal)
       ? reveal
@@ -445,6 +467,8 @@ export function PinnedRequests<T extends DockCard>({
     requests.map((request) => request.id).join(' '),
   );
   const keepFieldInView = useKeepFieldInView(answering);
+  const phone = useNarrowViewport();
+  usePullToFold(dockRef, phone && !asLine && !answering, () => setFolded(true));
   const action = nothingWaits
     ? 'Show the answer'
     : questions
@@ -523,7 +547,7 @@ export function PinnedRequests<T extends DockCard>({
         {asLine || answering || shownId === undefined ? null : (
           <div
             data-slot="pinned-request-controls"
-            className="absolute top-0 right-[6px] z-[3] flex h-[36px] items-center max-sm:right-[2px]">
+            className="absolute top-[6px] right-[6px] z-[3] flex h-[24px] items-center max-sm:right-[2px]">
             {requests.length > 1 ? (
               <DockSteps names={names} shownId={shownId} onShow={show} />
             ) : null}
@@ -534,7 +558,8 @@ export function PinnedRequests<T extends DockCard>({
               data-slot="pinned-request-fold"
               className={cn(
                 'size-[24px] rounded-md text-muted-foreground max-sm:w-touch',
-                PHONE_TOUCH_REACH_TALL_CLASS,
+                PHONE_TOUCH_REACH_UP_CLASS,
+                DOCK_CONTROL_REACH_CLASS,
               )}
               aria-label="Fold to one line"
               title="Fold to one line"
@@ -564,7 +589,7 @@ export function PinnedRequests<T extends DockCard>({
                   hidden={request.id !== shownId}
                   role="group"
                   aria-label={names.find(({ id }) => id === request.id)?.title}
-                  className="rounded-card focus-outline">
+                  className="rounded-card focus-outline-inset">
                   {request.kind === 'sign-ins' ? (
                     <div
                       className={cn(

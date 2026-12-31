@@ -59,7 +59,7 @@ Updates, the first-run setup and what to do when an update fails: [Install and f
 A team is a set of agents, each with its own CLI, model, role and instructions. Pick who handles your first message and that agent leads, calling the others as the work needs them.
 Teams are plain `*.team.yaml` files you can export, review and share, and an agent pool gives one agent up to 8 setups. [Teams in detail](docs/features/teams.md).
 
-<img src="docs/screenshots/team-page.png" alt="A team's page: its stages as a numbered list from the agent who takes the first message, rows for instructions, knowledge, memory and results, and on the right its agents with the model each runs on" width="100%">
+<img src="docs/screenshots/team-page.png" alt="A team's page: its stages as a numbered list from the agent who takes the first message, rows for triggers, instructions, knowledge, memory and results, and on the right its agents with the model each runs on" width="100%">
 
 ### The run's stages
 
@@ -80,7 +80,7 @@ Each card gets its own worktree and branch, unless you switch that off, and runs
 Everything that waits on you is a stack of cards at the top of your chats, with one number for the whole app.
 Below it stands the manager: one agent that starts, steers and answers your threads in plain words. [Manager and Needs you in detail](docs/features/command-center.md).
 
-<img src="docs/screenshots/command-center.png" alt="The Chats page: Needs you as a stack of cards above the Manager row, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
+<img src="docs/screenshots/command-center.png" alt="The Chats page: the Manager row at the head of the Needs you card, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
 
 ### Cost and run analysis
 

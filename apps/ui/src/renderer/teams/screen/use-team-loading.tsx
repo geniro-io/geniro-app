@@ -11,9 +11,10 @@ import { describeDaemonError } from '../../daemon-api';
 import type { TeamLaunch } from '../../onboarding/first-launch';
 import { inHeldOrder, isUnreadable } from '../library-order';
 import { openTeamOf } from '../team-file';
+import type { TeamSection } from '../team-page';
 import { teamLibraryWrites } from '../team-write-signals';
 import type { TeamsLater } from './teams-later';
-import type { TeamsScreen } from './teams-screen';
+import type { TeamOpenRequest, TeamsScreen } from './teams-screen';
 import { snapshotOf } from './teams-shared';
 import type { OpenTeamFilePart } from './use-open-team-file';
 import type { TeamPageStatePart } from './use-team-page-state';
@@ -69,9 +70,9 @@ export function useTeamLoading({
   const [firstTeam, setFirstTeam] = useState<TeamLaunch | null>(null);
   /** The first team, made, while its chat has not opened yet. */
   const [firstTeamMade, setFirstTeamMade] = useState<string | null>(null);
-  const openClaimedRef = useRef<string | null>(null);
+  const openClaimedRef = useRef<TeamOpenRequest | null>(null);
   /** A requested team waiting on the "Leave without saving?" answer. */
-  const openAfterLeaveRef = useRef<string | null>(null);
+  const openAfterLeaveRef = useRef<TeamOpenRequest | null>(null);
   const [leavePrompt, setLeavePrompt] = useState(false);
   // Bumped every time the builder is pointed at a different team. A request
   // that resolves after it moved must not write its answer onto the team
@@ -199,7 +200,7 @@ export function useTeamLoading({
   }, []);
 
   const openTeam = useLatestCallback(
-    async (slug: string): Promise<void> => {
+    async (slug: string, section?: TeamSection | null): Promise<void> => {
       if (!api) {
         return;
       }
@@ -221,6 +222,9 @@ export function useTeamLoading({
         setActiveSlug(slug);
         loadTeam(loaded);
         setSelection(null);
+        if (section !== undefined) {
+          setSection(section);
+        }
         later.current.markSaved(slug, snapshotOf(loaded));
       } catch (err) {
         if (!current()) {

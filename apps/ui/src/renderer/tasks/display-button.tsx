@@ -1,16 +1,21 @@
 import {
   ArrowDownWideNarrow,
-  ChevronDown,
   Group,
   NotebookPen,
+  PictureInPicture2,
   Rows3,
-  SlidersHorizontal,
   SquareKanban,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useId } from 'react';
 
+import {
+  DisplayPanelButton,
+  PanelChoices,
+  usePanelPages,
+} from '../components/display-panel';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import {
   type BoardDisplay,
@@ -25,9 +30,8 @@ import {
   PROPERTIES,
 } from './board-display';
 import {
-  BoardPanel,
+  PanelControlRow,
   PanelGroup,
-  PanelPage,
   PanelRow,
   PanelRows,
 } from './board-panel';
@@ -39,51 +43,18 @@ export interface DisplayButtonProps {
   listOnly: boolean;
   /** Every project is listed: no order by hand. */
   allProjects?: boolean;
+  /** A task opens in a popup instead of as a page. */
+  popup: boolean;
+  onPopup: (popup: boolean) => void;
   onOpenInstructions: () => void;
 }
 
-type Page = 'root' | 'grouping' | 'ordering';
-
 /** How the tasks are drawn: a list or a board, their groups, their order and what a row says. */
 export function DisplayButton(props: DisplayButtonProps): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
   return (
-    <>
-      <Button
-        ref={triggerRef}
-        variant="ghost"
-        size="bar-label"
-        data-menu-trigger
-        data-slot="display-button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label="Display"
-        className={cn(
-          'text-foreground max-sm:text-[15px]',
-          open && 'bg-accent',
-        )}
-        onClick={() => setOpen((current) => !current)}>
-        <SlidersHorizontal
-          className="size-[14px] max-sm:size-[17px]"
-          aria-hidden
-        />
-        <span className="@max-[700px]/page-header:hidden max-sm:hidden">
-          Display
-        </span>
-        <ChevronDown
-          className="size-[12px] text-hint @max-[700px]/page-header:hidden max-sm:hidden"
-          aria-hidden
-        />
-      </Button>
-      <BoardPanel
-        open={open}
-        onClose={() => setOpen(false)}
-        triggerRef={triggerRef}
-        label="Display">
-        <DisplayPanel {...props} onClose={() => setOpen(false)} />
-      </BoardPanel>
-    </>
+    <DisplayPanelButton>
+      {(close) => <DisplayPanel {...props} onClose={close} />}
+    </DisplayPanelButton>
   );
 }
 
@@ -92,30 +63,20 @@ function DisplayPanel({
   onDisplay,
   listOnly,
   allProjects = false,
+  popup,
+  onPopup,
   onOpenInstructions,
   onClose,
 }: DisplayButtonProps & { onClose: () => void }): React.JSX.Element {
-  const [page, setPage] = useState<Page>('root');
-  const root = useRef<HTMLDivElement | null>(null);
-  const cameFrom = useRef<Page>('root');
+  const popupSwitch = useId();
+  const { page, open, back, rootRef } = usePanelPages<
+    'grouping' | 'ordering'
+  >();
   const board = display.layout === 'board' && !listOnly;
-  const open = (next: Page): void => {
-    cameFrom.current = next;
-    setPage(next);
-  };
-  const back = (): void => setPage('root');
-  useEffect(() => {
-    if (page === 'root' && cameFrom.current !== 'root') {
-      root.current
-        ?.querySelector<HTMLElement>(`[data-panel-row="${cameFrom.current}"]`)
-        ?.focus({ preventScroll: true });
-      cameFrom.current = 'root';
-    }
-  }, [page]);
 
-  if (page !== 'root') {
+  if (page !== null) {
     return page === 'grouping' ? (
-      <Choices
+      <PanelChoices
         title="Grouping"
         names={GROUPINGS}
         value={display.grouping}
@@ -126,7 +87,7 @@ function DisplayPanel({
         }}
       />
     ) : (
-      <Choices
+      <PanelChoices
         title="Ordering"
         names={orderingsOf(allProjects)}
         value={display.ordering}
@@ -141,7 +102,7 @@ function DisplayPanel({
   const standard = allProjects ? DEFAULT_ALL_DISPLAY : DEFAULT_DISPLAY;
   const note = moveNote(display, board, allProjects);
   return (
-    <div ref={root}>
+    <div ref={rootRef}>
       {listOnly ? null : (
         <div className="px-[8px] pt-[8px] pb-[4px]">
           <SegmentedControl<BoardLayout>
@@ -189,11 +150,7 @@ function DisplayPanel({
         <PanelGroup label="Display properties">
           <div className="flex flex-wrap gap-[6px] px-[9px] pb-[8px] max-sm:px-[12px]">
             {(Object.keys(PROPERTIES) as CardProperty[])
-              .filter(
-                (property) =>
-                  (board || property !== 'created') &&
-                  !(listOnly && property === 'epic'),
-              )
+              .filter((property) => !(listOnly && property === 'epic'))
               .map((property) => {
                 const on = !display.hidden.includes(property);
                 return (
@@ -209,7 +166,7 @@ function DisplayPanel({
                       })
                     }
                     className={cn(
-                      'h-[26px] cursor-pointer rounded-full px-[10px] text-[12.5px] ring-1 transition-colors duration-fast ring-inset focus-outline max-sm:h-touch max-sm:px-[13px] max-sm:text-[15px]',
+                      'h-[26px] cursor-pointer rounded-full px-[10px] text-[12.5px] ring-1 transition-colors duration-fast ring-inset focus-outline max-sm:h-touch max-sm:min-w-touch max-sm:px-[13px] max-sm:text-[15px]',
                       on
                         ? 'bg-secondary text-foreground ring-transparent'
                         : 'text-hint ring-border is-hover:text-foreground',
@@ -221,6 +178,18 @@ function DisplayPanel({
           </div>
         </PanelGroup>
         <PanelGroup>
+          {listOnly ? null : (
+            <PanelControlRow
+              icon={<PictureInPicture2 />}
+              label="Open in a popup"
+              htmlFor={popupSwitch}>
+              <Switch
+                id={popupSwitch}
+                checked={popup}
+                onCheckedChange={onPopup}
+              />
+            </PanelControlRow>
+          )}
           <PanelRow
             icon={<NotebookPen />}
             label="Task instructions…"
@@ -262,33 +231,4 @@ function moveNote(
   return ordering === 'manual'
     ? null
     : 'Dragging changes the status only. What an agent starts next follows the manual order.';
-}
-
-function Choices<T extends string>({
-  title,
-  names,
-  value,
-  onBack,
-  onPick,
-}: {
-  title: string;
-  names: Readonly<Partial<Record<T, string>>>;
-  value: T;
-  onBack: () => void;
-  onPick: (value: T) => void;
-}): React.JSX.Element {
-  return (
-    <PanelPage title={title} onBack={onBack}>
-      <PanelRows label={title}>
-        {(Object.keys(names) as T[]).map((name) => (
-          <PanelRow
-            key={name}
-            label={names[name]!}
-            checked={name === value}
-            onPress={() => onPick(name)}
-          />
-        ))}
-      </PanelRows>
-    </PanelPage>
-  );
 }

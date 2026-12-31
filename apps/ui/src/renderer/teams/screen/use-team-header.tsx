@@ -1,9 +1,10 @@
-import { MessagesSquare, MoreHorizontal, Sparkles } from 'lucide-react';
+import { MessagesSquare, MoreHorizontal, Pencil, Sparkles } from 'lucide-react';
 
 import { ActionMenu } from '../../components/action-menu';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../components/ui/utils';
 import type { OpenTeamFilePart } from './use-open-team-file';
+import type { TeamBackEntriesPart } from './use-team-back-entries';
 import type { TeamChatsPart } from './use-team-chats';
 import type { TeamLibraryActionsPart } from './use-team-library-actions';
 import type { TeamLoadingPart } from './use-team-loading';
@@ -16,6 +17,9 @@ export function useTeamHeader({
   loadingParts,
   chatParts,
   libraryParts,
+  projectName,
+  baseReturns,
+  backParts,
   team,
 }: {
   teamFile: OpenTeamFilePart;
@@ -23,10 +27,16 @@ export function useTeamHeader({
   loadingParts: TeamLoadingPart;
   chatParts: TeamChatsPart;
   libraryParts: TeamLibraryActionsPart;
+  /** The one project the team runs in. */
+  projectName: string | null;
+  /** Whether that project goes back to the team it follows once it is deleted. */
+  baseReturns: () => boolean;
+  backParts: TeamBackEntriesPart;
   team: NonNullable<OpenTeamFilePart['team']>;
 }) {
   const { activeSlug } = teamFile;
   const {
+    basedOn,
     baseName,
     chatAwaiting,
     moreRef,
@@ -34,13 +44,15 @@ export function useTeamHeader({
     teamDelete,
     setMoreOpen,
     setBasedDialog,
+    setPlaceAsked,
     setIndependentAsked,
     setPreviewOpen,
     setRenameOpen,
   } = pageState;
   const { changeChat, narrow, setError } = loadingParts;
   const { builderActions } = chatParts;
-  const { openOwnOrBase, exportTeam } = libraryParts;
+  const { openOwnOrBase, exportTeam, goToTeam } = libraryParts;
+  const { openSection } = backParts;
 
   const improveLabel =
     baseName === null
@@ -58,7 +70,13 @@ export function useTeamHeader({
         'gap-1.5 px-2.5',
         touch ? 'w-auto flex-auto text-[13px]' : 'rounded-control',
       )}
-      onClick={() => openOwnOrBase('analyze')}>
+      onClick={() => {
+        if (basedOn === null) {
+          openSection('improvements');
+        } else {
+          void goToTeam(basedOn, 'improvements');
+        }
+      }}>
       <Sparkles className="shrink-0" />
       <span className={touch ? undefined : '@max-[720px]/page-header:sr-only'}>
         Improve from past chats
@@ -100,6 +118,19 @@ export function useTeamHeader({
       ) : null}
     </Button>
   );
+  /** Beside the name on the page; in the header on a phone, whose header names the team. */
+  const editButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label="Edit name and description"
+      title="Edit name and description"
+      className="shrink-0"
+      onClick={() => setRenameOpen(true)}>
+      <Pencil aria-hidden className="size-[14px] max-sm:size-[18px]" />
+    </Button>
+  );
   const headerActions = (
     <>
       {activeSlug && !narrow ? (
@@ -108,6 +139,7 @@ export function useTeamHeader({
           {chatButton(false)}
         </>
       ) : null}
+      {activeSlug && narrow && basedOn === null ? editButton : null}
       {builderActions.length > 0 ? (
         <span className="relative inline-flex">
           <Button
@@ -143,13 +175,16 @@ export function useTeamHeader({
               } else if (value === 'based') {
                 setError(null);
                 setBasedDialog(true);
+              } else if (value === 'rename') {
+                setRenameOpen(true);
+              } else if (value === 'place') {
+                setError(null);
+                setPlaceAsked(true);
               } else if (value === 'independent') {
                 setError(null);
                 setIndependentAsked(true);
               } else if (value === 'preview') {
                 setPreviewOpen(true);
-              } else if (value === 'rename') {
-                setRenameOpen(true);
               } else if (value === 'versions') {
                 openOwnOrBase('versions');
               } else if (value === 'delete' && activeSlug !== null) {
@@ -158,6 +193,8 @@ export function useTeamHeader({
                   slug: activeSlug,
                   name: team.name,
                   basedOn: baseName,
+                  project: basedOn === null ? null : projectName,
+                  baseReturns: baseReturns(),
                 });
               }
             }}
@@ -174,7 +211,7 @@ export function useTeamHeader({
     </>
   );
 
-  return { improveButton, chatButton, headerActions };
+  return { improveButton, chatButton, editButton, headerActions };
 }
 
 export type TeamHeaderPart = ReturnType<typeof useTeamHeader>;

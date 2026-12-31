@@ -123,6 +123,7 @@ const REMOTE_ACCESS_OFF: RemoteAccessState = {
   hostUrl: null,
   addressUrl: null,
   pairingCode: null,
+  pairingKey: null,
   pairingCodeExpiresAt: null,
   devices: [],
   unavailableReason: null,
@@ -315,6 +316,7 @@ export function createPreloadStub(
     },
     onUpdateState: () => noSubscription('onUpdateState'),
     onWindowFullScreen: () => noSubscription('onWindowFullScreen'),
+    onWindowClosed: () => noSubscription('onWindowClosed'),
     getSearchModelState: () => {
       note('getSearchModelState');
       return Promise.resolve(IDLE_SEARCH_MODEL);
@@ -388,6 +390,10 @@ export function createPreloadStub(
       return Promise.resolve();
     },
 
+    readProjectCode: () => {
+      note('readProjectCode');
+      return Promise.resolve({ place: 'no-repository' });
+    },
     getGitInfo: () => {
       note('getGitInfo');
       return Promise.resolve(NO_GIT);
@@ -403,19 +409,17 @@ export function createPreloadStub(
       // Null for the reason `getGitStamp` is all null: the fixture's folder is not a repository.
       return Promise.resolve(null);
     },
-    getChangesSince: () => {
-      note('getChangesSince');
-      // The reason a non-repository gives, so the view shows its own explained
-      // empty state rather than an unexplained blank list.
-      return Promise.resolve({
-        changes: [],
-        truncated: false,
-        unavailableReason: 'Not a git repository.',
-        movedOffStart: false,
-        upstreamBase: null,
-        baseSha: null,
-        pullRequest: null,
-      });
+    getThreadChanges: () => {
+      note('getThreadChanges');
+      return Promise.resolve([]);
+    },
+    getChangeTexts: () => {
+      note('getChangeTexts');
+      return Promise.resolve([]);
+    },
+    getChangesBase: () => {
+      note('getChangesBase');
+      return Promise.resolve(null);
     },
     readFileLines: () => {
       note('readFileLines');
@@ -463,6 +467,7 @@ export function createPreloadStub(
           mainBranch: true,
           workingThreads: [],
           changedFiles: 0,
+          existing: null,
         },
       });
     },
@@ -704,6 +709,10 @@ export function createPreloadStub(
     },
     revokeRemoteDevice: (): Promise<RemoteAccessState> => {
       note('revokeRemoteDevice');
+      return Promise.resolve(REMOTE_ACCESS_OFF);
+    },
+    removeOldRemoteDevices: (): Promise<RemoteAccessState> => {
+      note('removeOldRemoteDevices');
       return Promise.resolve(REMOTE_ACCESS_OFF);
     },
     startRemoteTunnel: (): Promise<RemoteAccessState> => {

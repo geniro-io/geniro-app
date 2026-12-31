@@ -24,6 +24,12 @@ import {
   switchBranch,
 } from './git-info';
 
+vi.mock('./code-account-env', async (importOriginal) =>
+  (await import('./__tests__/fake-code-accounts')).fakeCodeAccounts(
+    importOriginal,
+  ),
+);
+
 /**
  * Driven against REAL repositories, not a mocked `execFile`. The behaviour
  * under test is git's own — which argument forms resolve a branch, when a

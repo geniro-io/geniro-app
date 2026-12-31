@@ -17,6 +17,7 @@ import { detailField, detailOf } from '../../../utils/error-detail';
 import {
   type LibraryEntry,
   namesOf,
+  standInsOf,
 } from '../../agent-library/utils/library-scope';
 import { clipCardText } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -31,14 +32,18 @@ import {
   TeamChangesSchema,
   type TeamOverlayMemberSettings,
   type TeamOverlaySnapshot,
+  type TeamSummary,
   type TeamWire,
 } from '../teams.types';
 import { firstLineOf } from '../utils/config-dir-redaction';
+import { type OverlayView, overlayView } from '../utils/overlay-view';
 import type { BuilderOverlayRef } from '../utils/team-chat-instructions';
+import { shownTeamNames } from '../utils/team-names';
 import {
   changedMember,
   changesText,
-  overlayDiffText,
+  sameChanges,
+  teamFileDiff,
 } from '../utils/team-overlay';
 import { placeEdit } from '../utils/team-placing';
 import { blockScopeOf, ledTeam } from '../utils/team-resolve';
@@ -70,6 +75,7 @@ export type PreparedOverlayChange =
       current: StoredChanges | null;
       effective: Team;
       diffText: string;
+      view: OverlayView | null;
       /** The based team it changes; null when the project has none yet. */
       child: { slug: string; name: string } | null;
     }
@@ -92,6 +98,7 @@ export interface OwnChange {
   overlay: TeamChanges;
   baseHash: string;
   diffText: string;
+  view: OverlayView | null;
 }
 
 export interface WrittenOverlay {
@@ -327,7 +334,11 @@ export class TeamOverlayService
       overlay: next,
       current,
       effective,
-      diffText: overlayDiffText(child.slug, current?.overlay ?? {}, next),
+      diffText:
+        place.child === null || current === null
+          ? await this.newFileDiff(files, place.base, projectId, next, team)
+          : this.fileDiff(files, place.child.id, current.overlay, next, team),
+      view: viewOf(current?.overlay ?? {}, next, effectiveOf),
       child:
         place.child === null
           ? null
@@ -383,17 +394,72 @@ export class TeamOverlayService
     if (changes === null) {
       return null;
     }
+    const place = {
+      slug: child.id,
+      name: child.name,
+      projectId: child.projectId,
+    };
+    const effectiveOf = (own: TeamChanges): Team =>
+      this.store.previewChanges(files, place, { slug, team: before }, own);
     try {
-      this.store.previewChanges(
-        files,
-        { slug: child.id, name: child.name, projectId: child.projectId },
-        { slug, team: before },
-        changes,
-      );
+      effectiveOf(changes);
     } catch {
       return null;
     }
-    return ownChange(child, current, changes);
+    return ownChange(
+      child,
+      current,
+      changes,
+      this.fileDiff(files, child.id, current.overlay, changes, before),
+      effectiveOf,
+    );
+  }
+
+  /** The diff of a based team's own file as {@link writeOverlay} leaves it; empty when nothing it says changes. */
+  private fileDiff(
+    files: TeamFiles,
+    slug: string,
+    before: TeamChanges,
+    after: TeamChanges,
+    base: Team,
+  ): string {
+    return sameChanges(before, after)
+      ? ''
+      : teamFileDiff(
+          this.store.previewFile(
+            files,
+            slug,
+            this.store.changesOf(files, slug)!,
+            after,
+            base,
+          ),
+        );
+  }
+
+  /** The same for a project with no team of its own yet, whose file the write makes. */
+  private async newFileDiff(
+    files: TeamFiles,
+    base: LibraryEntry,
+    projectId: string,
+    changes: TeamChanges,
+    team: Team,
+  ): Promise<string> {
+    if (sameChanges({}, changes)) {
+      return '';
+    }
+    const { name, wanted } = projectTeamNames(
+      base.id,
+      base.name,
+      (await this.requireProject(projectId)).name,
+    );
+    return teamFileDiff(
+      await this.store.previewNewFile(
+        files,
+        { name, basedOn: base.id, projectId, changes },
+        wanted,
+        team,
+      ),
+    );
   }
 
   /** An edit of the based team `slug` as it runs, put where each part lives. */
@@ -432,7 +498,25 @@ export class TeamOverlayService
     return {
       base: base.id,
       team: placed.base,
-      own: ownChange(child, current, placed.changes),
+      own: ownChange(
+        child,
+        current,
+        placed.changes,
+        this.fileDiff(
+          files,
+          child.id,
+          current.overlay,
+          placed.changes,
+          placed.base,
+        ),
+        (own) =>
+          this.store.previewChanges(
+            files,
+            place,
+            { slug: base.id, team: placed.base },
+            own,
+          ),
+      ),
     };
   }
 
@@ -488,8 +572,8 @@ export class TeamOverlayService
   }
 
   /**
-   * A new team based on `slug`. The first one of a project that works on
-   * `slug` becomes that project's worker.
+   * A new team based on `slug`. A project that works on `slug` goes on with
+   * the one that stood in for it there already, else with the new one.
    */
   async createFor(
     slug: string,
@@ -501,25 +585,33 @@ export class TeamOverlayService
       input.projectId === null
         ? null
         : await this.requireProject(input.projectId);
-    const name =
-      input.name ?? [base.team.name, project?.name].filter(Boolean).join(' · ');
+    const derived =
+      project === null
+        ? null
+        : projectTeamNames(slug, base.team.name, project.name);
+    const works =
+      project?.teamSlug === slug
+        ? standInsOf(
+            this.store.entriesOf(await this.store.files()),
+            slug,
+            project.id,
+          )
+        : [];
     const made = await this.store.createBased(
       {
-        name,
+        name: input.name ?? derived?.name ?? base.team.name,
         basedOn: slug,
         projectId: input.projectId,
         ...(input.changes === undefined ? {} : { changes: input.changes }),
       },
-      input.name === undefined && project !== null
-        ? `${slug}-${slugifyTeamName(project.name)}`.slice(
-            0,
-            TEAM_SLUG_MAX_LENGTH,
-          )
-        : undefined,
+      input.name === undefined ? derived?.wanted : undefined,
       baseToCome,
     );
     if (project?.teamSlug === slug) {
-      await this.setWorker(project.id, made.slug);
+      await this.setWorker(
+        project.id,
+        works.length === 1 ? works[0]!.id : made.slug,
+      );
     }
     return made;
   }
@@ -776,6 +868,19 @@ export class TeamOverlayService
     };
   }
 
+  /** Every team of the library that loads, with what each is called where its project is said already. */
+  async list(): Promise<TeamSummary[]> {
+    const teams = await this.store.list();
+    const shown = shownTeamNames(
+      teams,
+      await this.projects.listAll(this.em.fork()),
+    );
+    return teams.map((team) => ({
+      ...team,
+      shownName: shown.get(team.slug) ?? team.name,
+    }));
+  }
+
   /** The team the name `slug` means in `projectId`, and the base a run of it is filed under. */
   async teamHere(
     slug: string,
@@ -976,8 +1081,12 @@ export class TeamOverlayService
       ) {
         throw error;
       }
+      const missing =
+        error.errorCode === 'AGENT_NOT_FOUND'
+          ? `: ${error.message.charAt(0).toLowerCase()}${error.message.slice(1)} in the library`
+          : '';
       throw new BaseException(error.errorCode, 400, {
-        description: `Team “${clipCardText(entry.name, SENTENCE_NAME_MAX)}” can’t be put together.`,
+        description: `Team “${clipCardText(entry.name, SENTENCE_NAME_MAX)}” can’t be put together${missing}.`,
         fields: [
           detailField(
             `${underHome(this.store.locate(entry.id).path)}\n${firstLineOf(error.message)}`,
@@ -1008,10 +1117,27 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** What a project's first team based on `slug` is called, and the slug it asks for. */
+function projectTeamNames(
+  slug: string,
+  baseName: string,
+  projectName: string,
+): { name: string; wanted: string } {
+  return {
+    name: [baseName, projectName].filter(Boolean).join(' · '),
+    wanted: `${slug}-${slugifyTeamName(projectName)}`.slice(
+      0,
+      TEAM_SLUG_MAX_LENGTH,
+    ),
+  };
+}
+
 function ownChange(
   child: LibraryEntry,
   current: StoredChanges,
   overlay: TeamChanges,
+  diffText: string,
+  effectiveOf: (changes: TeamChanges) => Team,
 ): OwnChange {
   return {
     child: child.id,
@@ -1019,8 +1145,25 @@ function ownChange(
     projectId: child.projectId,
     overlay,
     baseHash: current.hash,
-    diffText: overlayDiffText(child.id, current.overlay, overlay),
+    diffText,
+    view: viewOf(current.overlay, overlay, effectiveOf),
   };
+}
+
+/** Null when the team cannot be put together on one side: the card then shows the difference as text. */
+function viewOf(
+  before: TeamChanges,
+  after: TeamChanges,
+  effectiveOf: (changes: TeamChanges) => Team,
+): OverlayView | null {
+  try {
+    return overlayView(
+      { changes: before, team: effectiveOf(before) },
+      { changes: after, team: effectiveOf(after) },
+    );
+  } catch {
+    return null;
+  }
 }
 
 /** How much of a name the refusal's sentence keeps, so it stays two lines on a phone. */

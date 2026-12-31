@@ -14,6 +14,7 @@ import { ProcessRegistry } from './v1/agents/services/process-registry';
 import { AppSettingsModule } from './v1/app-settings/app-settings.module';
 import { AuthModule } from './v1/auth/auth.module';
 import { BackgroundJobsModule } from './v1/background-jobs/background-jobs.module';
+import { CodeAccountsModule } from './v1/code-accounts/code-accounts.module';
 import { CommandCenterModule } from './v1/command-center/command-center.module';
 import { DiagnosticsModule } from './v1/diagnostics/diagnostics.module';
 import { EmbeddingsModule } from './v1/embeddings/embeddings.module';
@@ -32,6 +33,7 @@ import { PullRequestsModule } from './v1/pull-requests/pull-requests.module';
 import { RunsModule } from './v1/runs/runs.module';
 import { SchedulesModule } from './v1/schedules/schedules.module';
 import { SharesModule } from './v1/shares/shares.module';
+import { SlackModule } from './v1/slack/slack.module';
 import { SpeechModule } from './v1/speech/speech.module';
 import { StatsModule } from './v1/stats/stats.module';
 import { StorageModule } from './v1/storage/storage.module';
@@ -39,6 +41,7 @@ import { SuggestedRepliesModule } from './v1/suggested-replies/suggested-replies
 import { SystemAnalysisModule } from './v1/system-analysis/system-analysis.module';
 import { TasksModule } from './v1/tasks/tasks.module';
 import { TeamsModule } from './v1/teams/teams.module';
+import { TriggersModule } from './v1/triggers/triggers.module';
 
 export interface AppModuleOptions {
   runtime: RuntimeInfo;
@@ -67,12 +70,15 @@ export class AppModule {
         NotificationsModule,
         HandoffModule,
         AuthModule,
+        CodeAccountsModule,
         StatsModule,
         ProjectsModule,
         TasksModule,
         CommandCenterModule,
         PullRequestsModule,
         SchedulesModule,
+        TriggersModule,
+        SlackModule,
         SharesModule,
         SpeechModule,
         MemoryModule,

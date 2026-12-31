@@ -10,6 +10,7 @@ import {
   groupingOf,
 } from './board-display';
 import { type RowState, RowStateMark, rowStateWords } from './board-state';
+import { dueDateView, shortDay } from './due-date';
 import { doneWords } from './epic-look';
 import { PriorityGlyph } from './priority-glyph';
 import { taskIdentifier } from './task-identifier';
@@ -117,6 +118,17 @@ export const TaskRow = memo(function TaskRow({
   const { has, state } = shownOf(display, rowState);
   const identifier = has('id') ? taskIdentifier(taskKey, task.number) : null;
   const quiet = isClosed(task.status);
+  const created = has('created') ? shortDay(task.createdAt) : null;
+  const createdMark =
+    created === null ? null : (
+      <span
+        data-slot="row-created"
+        title={`Created ${created}`}
+        className="min-w-[46px] shrink-0 text-right text-[12.5px] whitespace-nowrap text-hint tabular-nums max-sm:text-[13px]">
+        {created}
+      </span>
+    );
+  const due = has('due') ? dueDateView(task.dueDate, undefined, quiet) : null;
   const glyphs = (
     <>
       {by === 'status' ? null : <StatusGlyph status={task.status} />}
@@ -127,7 +139,13 @@ export const TaskRow = memo(function TaskRow({
     type: 'button' as const,
     'data-task-id': task.id,
     'data-board-row': true,
-    'aria-label': taskWords(task, taskKey, rowState, project),
+    'aria-label': [
+      taskWords(task, taskKey, rowState, project),
+      due === null ? null : `due ${due.label}${due.overdue ? ', overdue' : ''}`,
+      created === null ? null : `created ${created}`,
+    ]
+      .filter((part) => part !== null)
+      .join(' — '),
     onClick: () => onOpen(task.id),
     onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) =>
       onKeyDown?.(event, task.id),
@@ -149,7 +167,7 @@ export const TaskRow = memo(function TaskRow({
             {task.title}
           </span>
         </span>
-        <span className="flex w-full min-w-0 items-center gap-[8px] text-[13px] whitespace-nowrap text-muted-foreground empty:hidden">
+        <span className="flex w-full min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px] text-[13px] whitespace-nowrap text-muted-foreground empty:hidden">
           {has('priority') ? (
             <PriorityGlyph priority={task.priority} showNone />
           ) : null}
@@ -162,17 +180,16 @@ export const TaskRow = memo(function TaskRow({
             <RowStateMark state={state} taskKey={taskKey} />
           )}
           {project !== null ? (
-            <ProjectPill
-              project={project}
-              className="min-w-[40px] shrink-[100]"
-            />
+            <ProjectPill project={project} />
           ) : has('labels') && task.labels[0] !== undefined ? (
-            <LabelPill
-              label={task.labels[0]}
-              className="min-w-[40px] shrink-[100]"
-            />
+            <LabelPill label={task.labels[0]} />
           ) : null}
-          {has('due') ? <DueMark task={task} className="ml-auto" /> : null}
+          {created !== null || (has('due') && task.dueDate !== null) ? (
+            <span className="ml-auto flex shrink-0 items-center gap-[8px]">
+              {has('due') ? <DueMark task={task} withIcon /> : null}
+              {createdMark}
+            </span>
+          ) : null}
         </span>
       </button>
     );
@@ -193,7 +210,8 @@ export const TaskRow = memo(function TaskRow({
       }
       onDragEnd={onDragEnd}
       className={cn(
-        'flex h-[40px] w-full min-w-0 cursor-pointer items-center gap-[10px] px-[16px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55',
+        'flex h-[40px] w-full min-w-0 cursor-pointer items-center gap-[10px] rounded-control pr-[12px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55',
+        by === 'none' ? 'pl-[12px]' : 'pl-[34px]',
         selected && 'bg-accent',
         dragging && 'opacity-40',
       )}>
@@ -219,11 +237,11 @@ export const TaskRow = memo(function TaskRow({
         </span>
         <EpicProgress task={task} />
       </span>
-      <span className="flex min-w-0 shrink-0 items-center gap-[6px]">
+      <span className="flex min-w-0 items-center gap-[6px]">
         {has('labels') ? (
           <span
             className={cn(
-              'flex min-w-0',
+              'flex min-w-0 shrink-0',
               project === null
                 ? '@max-[560px]/board:hidden'
                 : '@max-[760px]/board:hidden',
@@ -241,11 +259,21 @@ export const TaskRow = memo(function TaskRow({
             }
           />
         ) : null}
-        {project === null ? null : <ProjectPill project={project} />}
-        <RowStateMark state={state} taskKey={taskKey} />
+        {project === null ? null : (
+          <ProjectPill
+            project={project}
+            className="min-w-[40px] shrink-[100]"
+          />
+        )}
+        {state === null ? null : (
+          <span className="flex shrink-0">
+            <RowStateMark state={state} taskKey={taskKey} />
+          </span>
+        )}
         {has('due') ? (
-          <DueMark task={task} className="min-w-[46px] text-right" />
+          <DueMark task={task} withIcon className="min-w-[46px] justify-end" />
         ) : null}
+        {createdMark}
       </span>
     </button>
   );

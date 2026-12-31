@@ -370,6 +370,59 @@ describe('keepTypedFieldInView', () => {
     expect(body.scrollTop).toBe(0);
   });
 
+  it('brings a chat field cut by the keyboard into sight whole, with its buttons and clear of the header', () => {
+    const field = typedField();
+    field.style.scrollMarginBottom = '48px';
+    const pane = surfaceWith(field, false);
+    pane.setAttribute('data-chat-page', '');
+    pane.style.scrollPaddingTop = '56px';
+    placeAt(field, 380, 96);
+    focusWithCaret(field, 'end');
+
+    keepTypedFieldInView();
+    expect(pane.scrollTop).toBe(380 + 96 + 48 - 450);
+
+    placeAt(field, 60, 96);
+    keepTypedFieldInView();
+    expect(pane.scrollTop).toBe(380 + 96 + 48 - 450 + (60 - (50 + 56)));
+  });
+
+  it('keeps the buttons of a chat field over the keyboard as its text takes another line', () => {
+    stubDevice({ touch: true, phone: true });
+    let grow = (): void => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          grow = callback;
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.stubGlobal('visualViewport', new FakeViewport());
+    const field = typedField();
+    const pane = surfaceWith(field, false);
+    pane.setAttribute('data-chat-page', '');
+    placeAt(field, 400, 24);
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Probe />);
+    });
+    act(() => {
+      field.focus();
+    });
+    expect(pane.scrollTop).toBe(0);
+
+    placeAt(field, 400, 72);
+    grow();
+
+    expect(pane.scrollTop).toBe(400 + 72 - 450);
+    act(() => {
+      root!.unmount();
+    });
+  });
+
   it('runs after every change it publishes, once the surface has been laid out again', () => {
     stubDevice({ touch: true, phone: true });
     const frames: FrameRequestCallback[] = [];
@@ -409,10 +462,13 @@ describe('the app’s page while a chat’s field is typed in', () => {
     const { className, style } = useVisiblePage(0);
     return (
       <main className={className} style={style}>
-        <textarea data-slot="composer-field" />
-        <div data-slot="pinned-request-cards">
-          <textarea aria-label="Answer" />
-        </div>
+        <section data-chat-page="">
+          <textarea data-slot="composer-field" />
+          <textarea aria-label="Edit queued message 1" />
+          <div data-slot="pinned-request-cards">
+            <textarea aria-label="Answer" />
+          </div>
+        </section>
         <input aria-label="Search" />
         <div data-visible-viewport="">
           <textarea data-slot="composer-field" aria-label="In a dialog" />
@@ -449,7 +505,11 @@ describe('the app’s page while a chat’s field is typed in', () => {
     });
   }
 
-  it.each(['[data-slot="composer-field"]', '[aria-label="Answer"]'])(
+  it.each([
+    '[data-slot="composer-field"]',
+    '[aria-label="Answer"]',
+    '[aria-label="Edit queued message 1"]',
+  ])(
     'stands over the visible part once the keyboard has its room: %s',
     (selector) => {
       const viewport = openPage();
@@ -463,6 +523,19 @@ describe('the app’s page while a chat’s field is typed in', () => {
       expect(placed()).toBe(false);
     },
   );
+
+  it('takes a swipe itself under the keyboard, so iOS scrolls the messages and never its document', () => {
+    typeIn(openPage(), '[data-slot="composer-field"]');
+
+    const classes = page().className.split(' ');
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'max-sm:overflow-y-auto',
+        'max-sm:overscroll-none',
+        'max-sm:after:h-[calc(100%+1px)]',
+      ]),
+    );
+  });
 
   it.each(['[aria-label="Search"]', '[aria-label="In a dialog"]'])(
     'stays as it is for a field of another page or of a dialog: %s',

@@ -75,6 +75,7 @@ export function Projects({
   onOpenTeam,
   onNewAgent,
   onOpenKnowledge,
+  onOpenCodeAccounts,
   onOpenThread,
   homeSignal = 0,
 }: {
@@ -94,6 +95,8 @@ export function Projects({
   onNewAgent: (projectId: string) => void;
   /** Open Knowledge with this project picked. */
   onOpenKnowledge: (projectId: string) => void;
+  /** Open Settings on the GitHub and GitLab accounts. */
+  onOpenCodeAccounts: () => void;
   /** Open a chat on the Chats screen — a project's own chat. */
   onOpenThread?: (runId: string) => void;
   /** Counts the presses of the page's own name, which close the open project. */
@@ -194,7 +197,7 @@ export function Projects({
         : [openId],
     [openId, projects],
   );
-  const queues = useProjectQueues(apis, client, queuedIds, openId);
+  const { queues } = useProjectQueues(apis, client, queuedIds, openId);
   const activity = useProjectActivity(
     apis,
     client,
@@ -426,6 +429,7 @@ export function Projects({
                   onOpenTeam={onOpenTeam}
                   onNewAgent={onNewAgent}
                   onOpenKnowledge={onOpenKnowledge}
+                  onOpenCodeAccounts={onOpenCodeAccounts}
                   onOpenThread={onOpenThread}
                   onBack={back}
                   onUp={goUp}

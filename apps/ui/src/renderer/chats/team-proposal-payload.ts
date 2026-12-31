@@ -67,6 +67,14 @@ export interface ProposalDiff {
   changedStages: ProposalDiffEntry[];
 }
 
+/** What a change of a based team does to the team its runs get: a summary, drawn over the file's whole `diffText`. */
+export interface ProposalOverlayView {
+  /** The based team after the change; its members' own texts and those of the blocks it keeps are left out. */
+  team: Team;
+  diff: ProposalDiff;
+  profiles: ProfileNames;
+}
+
 /** A replacement's change to the team one project runs in place of this one. */
 export interface ProposalOverlay {
   projectId: string;
@@ -77,6 +85,8 @@ export interface ProposalOverlay {
   baseHash: string | null;
   /** Unified diff of its YAML, before then after. */
   diffText: string;
+  /** Absent on a card raised before it was sent, and where the daemon could not sum the change up: `diffText` stands alone. */
+  view?: ProposalOverlayView;
   /** The based team's slug; absent where the project has none yet. */
   child?: string;
   /** Its name. */
@@ -477,9 +487,6 @@ export function teamFromLegacyGraph(value: Fields): Team | null {
   return {
     name: value.name,
     ...(isString(value.description) ? { description: value.description } : {}),
-    ...(typeof value.maxActiveTurns === 'number'
-      ? { maxActiveTurns: value.maxActiveTurns }
-      : {}),
     members,
     triggers:
       lead === undefined ? [] : [{ kind: 'first-message', member: lead }],
@@ -600,6 +607,16 @@ function readDiff(value: unknown): ProposalDiff | null {
   };
 }
 
+/** Read whole or not at all: a part dropped would hide what an approval writes. */
+function readOverlayView(value: unknown): ProposalOverlayView | null {
+  const raw = record(value);
+  const team = readTeam(raw?.team);
+  const diff = readDiff(raw?.diff);
+  return raw === null || team === null || diff === null
+    ? null
+    : { team, diff, profiles: readProfiles(raw.profiles) };
+}
+
 function readOverlay(value: unknown): ProposalOverlay | null {
   const raw = record(value);
   const document = record(raw?.overlay);
@@ -613,12 +630,14 @@ function readOverlay(value: unknown): ProposalOverlay | null {
   ) {
     return null;
   }
+  const view = readOverlayView(raw.view);
   return {
     projectId: raw.projectId,
     projectName: raw.projectName,
     overlay: document,
     baseHash: raw.baseHash,
     diffText: raw.diffText,
+    ...(view === null ? {} : { view }),
     ...(isString(raw.child) ? { child: raw.child } : {}),
     ...(isString(raw.name) ? { name: raw.name } : {}),
   };
@@ -860,6 +879,26 @@ export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
   };
 }
 
+/** What a `propose_team` card asks for, to follow "wants to". */
+export function teamAskWords(input: unknown): string {
+  const proposal = readTeamProposal(input);
+  if (proposal?.mode === 'create') {
+    return `add the team ${proposal.team.name}`;
+  }
+  if (proposal?.mode !== 'replace') {
+    return 'change a team';
+  }
+  const { replacesName, diff, overlay, project } = proposal;
+  if (diff?.identical === true && overlay === null && project !== null) {
+    return `change ${project.projectName}’s instructions`;
+  }
+  const onlyThere =
+    diff?.identical === true &&
+    overlay !== null &&
+    (project === null || project.projectId === overlay.projectId);
+  return `change ${replacesName}${onlyThere ? ` only in ${overlay.projectName}` : ''}`;
+}
+
 /** What became of an approval, or null when the verdict row carries none. */
 export function readProposalOutcome(raw: unknown): ProposalOutcome | null {
   const outcome = record(raw);
@@ -968,23 +1007,27 @@ export function proposalScanText(proposal: ParsedTeamProposal): string {
   // A quoted value arrives JSON-quoted and is drawn decoded (`shown`), so the
   // decoded form is scanned too: the quoted form hides a control character
   // behind its `\u` escape.
-  const diff =
+  const diffs =
     proposal.mode === 'create' || proposal.mode === 'replace'
-      ? proposal.diff
-      : null;
-  const quoted = [
-    ...(diff?.teamFields ?? []).flatMap(({ values }) =>
+      ? [
+          proposal.diff,
+          proposal.overlay?.view?.diff,
+          proposal.onlyHere?.view?.diff,
+        ].filter((diff) => diff !== null && diff !== undefined)
+      : [];
+  const quoted = diffs.flatMap((diff) => [
+    ...diff.teamFields.flatMap(({ values }) =>
       values === null ? [] : [values],
     ),
     ...[
-      ...(diff?.changedMembers ?? []),
-      ...(diff?.removedMembers ?? []),
-      ...(diff?.changedBlocks ?? []),
-      ...(diff?.removedBlocks ?? []),
-      ...(diff?.changedStages ?? []),
-      ...(diff?.removedStages ?? []),
+      ...diff.changedMembers,
+      ...diff.removedMembers,
+      ...diff.changedBlocks,
+      ...diff.removedBlocks,
+      ...diff.changedStages,
+      ...diff.removedStages,
     ].flatMap(({ fields }) => fields),
-  ];
+  ]);
   for (const { before, after } of quoted) {
     strings.push(shown(before), shown(after));
   }

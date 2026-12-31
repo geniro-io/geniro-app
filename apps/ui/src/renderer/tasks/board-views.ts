@@ -10,6 +10,7 @@ import { TASK_TYPE_META } from './task-types';
 export const ALL_VIEW = 'all';
 export const ACTIVE_VIEW = 'active';
 export const BACKLOG_VIEW = 'backlog';
+export const DEFAULT_VIEW = ALL_VIEW;
 
 export const VIEW_LABELS: Readonly<Record<string, string>> = {
   [ALL_VIEW]: 'All tasks',
@@ -194,7 +195,7 @@ export function shownWords(
     ...filter.labels,
   ];
   const words = parts.length < 3 ? parts.join(', ') : `${parts.length} filters`;
-  return viewId === ACTIVE_VIEW ? words : `${view} · ${words}`;
+  return viewId === DEFAULT_VIEW ? words : `${view} · ${words}`;
 }
 
 /** The name a filter suggests for itself, or none where another one already has it. */

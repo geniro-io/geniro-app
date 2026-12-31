@@ -121,6 +121,7 @@ import {
   type BrowserSink,
 } from '../../agents/services/browser.broker';
 import { ChatGrants } from '../../agents/services/chat-grants';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
   CommandEndWakeService,
@@ -232,6 +233,7 @@ import {
   readTeamDepartures,
   type RunJoinedAgent,
 } from '../../agents/utils/chat-team';
+import { codeAccountEnv } from '../../agents/utils/code-account-env';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
 import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
@@ -431,6 +433,7 @@ import {
   servedWorkedMs,
 } from '../../agents/utils/wall-worked';
 import { refuseWithheldCommand } from '../../agents/utils/withheld-commands';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -443,6 +446,7 @@ import {
   type RunStatus,
   type TaskRunPlace,
 } from '../../runs/runs.types';
+import type { TriggerSource } from '../../triggers/triggers.types';
 import {
   CALL_MODES,
   type CalleePoolPlan,
@@ -680,10 +684,14 @@ export interface StartTeamRunInput {
   agent?: { id: string; settings?: TeamOverlayMemberSettings };
   /** The autopilot or a schedule opened it, not the user. See `Run.startedUnattended`. */
   startedUnattended?: boolean;
+  /** The messenger its first message came from. */
+  startedFrom?: TriggerSource;
   /** Shared working folder every member runs in. */
   cwd: string;
   /** The user's task — seeds every member's prompt. */
   prompt: string;
+  /** What the user's row keeps when it must not hold `prompt` itself. */
+  storedPrompt?: string;
   /** Pictures pasted with the task, for the agents the trigger feeds. */
   images?: SendMessageImage[];
   /**
@@ -893,6 +901,8 @@ interface RunContext {
   cwd: string;
   /** The user's task — seeds every member's prompt. */
   seedPrompt: string;
+  /** {@link StartTeamRunInput.storedPrompt}, when this pass writes the seed row. */
+  storedSeed?: string;
   /** The member this pass starts and a message goes to: the run's lead as the pass begins. */
   lead: string | null;
   /** The run's snapshotted global instructions; every member composes it. */
@@ -1007,6 +1017,8 @@ interface ReviewDelivery {
 
 /** How a follow-up reaches a team run that is still being walked. */
 interface LiveRunControl {
+  /** Follow the user's limit of agents working at once, moved while the run is live. */
+  resizeTurnCap(): void;
   /**
    * Hand the message to the agents the trigger feeds. Null once the run has
    * finished, which leaves the caller to walk it again from the trigger.
@@ -1468,8 +1480,25 @@ export class TeamExecutorService
     @Optional() private readonly goals?: GoalsService,
     /** News of the thread's pull requests, drained at a lead's turn. Optional for the positional specs. */
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
+    /** The user's limit of agents working at once. Optional for the positional specs. */
+    @Optional() private readonly appSettings?: AppSettingsSnapshotService,
+    /** The GitHub account the run's project acts as. Optional for the positional specs. */
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
+    this.appSettings?.onValues(() => {
+      for (const run of this.liveRuns.values()) {
+        run.resizeTurnCap();
+      }
+    });
+  }
+
+  /** How many callee turns of one run work at once: `Settings.agentsAtOnce`, never above this machine's ceiling. */
+  private turnCap(): number {
+    return Math.min(
+      this.appSettings?.read()?.settings.agentsAtOnce ?? this.parallelism,
+      this.parallelism,
+    );
   }
 
   /**
@@ -1541,7 +1570,7 @@ export class TeamExecutorService
    * - Pass members: those past the cap stay queued, and each settling member
    *   re-enters schedule(), which launches them as slots free up.
    * - Callee turns: a gate SEPARATE from the pass's pool (`activeTurns`, at
-   *   most `Team.maxActiveTurns`), because a sync caller keeps its pass
+   *   most {@link turnCap}), because a sync caller keeps its pass
    *   slot while blocked on its callee, so one shared pool would deadlock
    *   sync callers (every slot held by a caller, none left for their callees).
    *
@@ -3037,6 +3066,7 @@ export class TeamExecutorService
           ? {}
           : { teamOrigin: AGENT_ORIGIN, agentId: alone.agentId }),
         startedUnattended: input.startedUnattended === true ? true : null,
+        startedFrom: input.startedFrom ?? null,
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).
@@ -3136,6 +3166,7 @@ export class TeamExecutorService
       {
         cwd,
         seedPrompt: input.prompt,
+        storedSeed: input.storedPrompt,
         lead,
         customInstructions: run.customInstructions,
         replyLanguage: run.replyLanguage,
@@ -3566,6 +3597,8 @@ export class TeamExecutorService
     resends?: readonly string[],
     /** {@link SendExtras.byPerson}; left out for a message of geniro's own. */
     byPerson?: boolean,
+    /** {@link SendExtras.ownTurn}. */
+    ownTurn?: boolean,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
@@ -3646,7 +3679,7 @@ export class TeamExecutorService
           backgroundWork,
           said.storedText,
           review,
-          { resends, ...byPersonActs },
+          { resends, ownTurn, ...byPersonActs },
         );
       },
       pressTrace,
@@ -3809,6 +3842,12 @@ export class TeamExecutorService
     extras?: SendExtras,
   ): Promise<ItemWire> {
     const driving = this.drivesStarting.get(run.id);
+    if (
+      extras?.ownTurn === true &&
+      (driving !== undefined || this.liveRuns.has(run.id))
+    ) {
+      throw runBusy('this team is working');
+    }
     if (driving !== undefined) {
       await driving.ready;
       if (driving.stopped) {
@@ -7639,16 +7678,12 @@ export class TeamExecutorService
      */
     const callsBySessionKey = new Map<string, Set<string>>();
     /**
-     * The run's cap on callee turns working at once (`Team.maxActiveTurns`,
-     * never above this machine's ceiling), at every call depth. Only a FRESH
-     * turn waits for room; see `utils/turn-semaphore.ts` for why a blocked
-     * turn stops counting and a resumed one or a wake never queues.
+     * The run's cap on callee turns working at once ({@link turnCap}), at
+     * every call depth. Only a FRESH turn waits for room; see
+     * `utils/turn-semaphore.ts` for why a blocked turn stops counting and a
+     * resumed one or a wake never queues.
      */
-    const turnCap = Math.min(
-      team.maxActiveTurns ?? this.parallelism,
-      this.parallelism,
-    );
-    const activeTurns = createTurnSemaphore(turnCap);
+    const activeTurns = createTurnSemaphore(this.turnCap());
     /** Each counted callee turn's slot, by the conversation it speaks in. */
     const turnSlots = new Map<string, TurnSlot>();
     /**
@@ -9266,6 +9301,7 @@ export class TeamExecutorService
           // Already decided from this member's adapter — the registry never
           // re-derives it (`PendingApproval.question`).
           question: isQuestion,
+          agentCall: true,
           respond: (allow, answer, pickedOptionId) => {
             openCards.delete(cardId);
             // A gateway grant is Geniro's to keep, not the CLI's.
@@ -9717,6 +9753,8 @@ export class TeamExecutorService
             configDir: node.configDir ?? null,
             cwd: turnCwd,
             mcp: adapter.getConfig().mcp,
+            isOff: (name) =>
+              this.mcpGateway?.isOffEverywhere(node.agent, name) ?? false,
           },
           this.agentMcp,
           (message) => this.logger.warn(message),
@@ -9736,6 +9774,15 @@ export class TeamExecutorService
               ...(callContext ? { callId: callContext.callId } : {}),
             }),
         );
+      }
+      const codeAccount =
+        (await preparing(
+          Promise.resolve(this.codeAccounts?.startTurn(runId, caller)),
+        )) ?? null;
+      const accountWarning =
+        this.codeAccounts?.warningFor(runId, codeAccount) ?? null;
+      if (accountWarning !== null) {
+        await this.noteOnRun(runId, node.id, accountWarning);
       }
       const port = this.runtime.port;
       const gateway =
@@ -9880,9 +9927,18 @@ export class TeamExecutorService
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
         env:
-          commitTeam === null
+          commitTeam === null && codeAccount === null
             ? undefined
-            : this.commitAttribution?.envFor(commitIdentity, commitTeam, node),
+            : {
+                ...(commitTeam === null
+                  ? {}
+                  : this.commitAttribution?.envFor(
+                      commitIdentity,
+                      commitTeam,
+                      node,
+                    )),
+                ...codeAccountEnv(codeAccount),
+              },
         geniroTools,
         codeModeBridges: this.geniroToolsMode?.bridges,
         // This member's own CLI's slice, the user's current switches first (the
@@ -9917,6 +9973,9 @@ export class TeamExecutorService
         // …and the CLI's own copies of the servers moved into Geniro, while
         // Geniro's copy is ready (D13, D19).
         ...(mcpDisabled.length > 0 ? { mcpDisabled } : {}),
+        ...(gateway?.accountConnectionsOff
+          ? { accountConnectionsOff: true }
+          : {}),
         ...(mcpGateway.length > 0 ? { mcpGateway } : {}),
         ...(callContext === undefined
           ? {}
@@ -13333,6 +13392,7 @@ export class TeamExecutorService
           const queued = new AbortController();
           queuedStarts.set(callId, queued);
           const working = activeTurns.active();
+          const cap = this.turnCap();
           enqueue(async () => {
             // TWIN PARSER: `apps/ui/src/renderer/chats/transcript-groups.ts`
             // reads `queuedCall` onto the call block, which then draws a call
@@ -13342,8 +13402,8 @@ export class TeamExecutorService
             await persistItem(callee.id, 'system', null, {
               callId,
               severity: 'info',
-              queuedCall: { cap: turnCap },
-              message: `Queued — ${working} agent turn(s) of this run are already working, at its cap of ${turnCap}. ${callee.name ?? callee.id} starts as soon as one of them finishes or waits.`,
+              queuedCall: { cap },
+              message: `Queued — ${working} agent turn(s) of this run are already working, at its cap of ${cap}. ${callee.name ?? callee.id} starts as soon as one of them finishes or waits.`,
             }).catch(() => {});
           });
           this.callBroker.noteCalleeQueued(runId, callId, true);
@@ -14932,12 +14992,16 @@ export class TeamExecutorService
           null,
           'message',
           'user',
-          messagePayload({ text: seedPrompt }, run.seedAttachments),
+          messagePayload(
+            { text: seedPrompt, storedText: run.storedSeed },
+            run.seedAttachments,
+          ),
           run.seedMessageId,
         );
       });
     }
     liveControl = {
+      resizeTurnCap: () => activeTurns.resize(this.turnCap()),
       deliver: deliverFollowUp,
       deliverToCall,
       joinThreadMessage,

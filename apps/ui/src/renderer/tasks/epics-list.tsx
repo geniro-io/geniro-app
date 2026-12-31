@@ -83,7 +83,7 @@ export function EpicsList({
         const held = epics.filter((epic) => groupOf(epic) === name);
         return held.length === 0 ? null : (
           <section key={name} aria-label={`${name}, ${held.length}`}>
-            <h2 className="sticky top-0 z-[2] flex h-[34px] items-center gap-[8px] rounded-card bg-background px-[10px] text-[13px] font-semibold max-sm:h-[40px] max-sm:px-[12px] max-sm:text-[15px]">
+            <h2 className="sticky top-0 z-[2] flex h-[34px] items-center gap-[8px] rounded-card bg-background px-[12px] text-[13px] font-semibold max-sm:h-[40px] max-sm:text-[15px]">
               {name}
               <span className="font-normal text-hint tabular-nums">
                 {held.length}
@@ -163,7 +163,7 @@ function EpicRow({
   return (
     <button
       {...shared}
-      className="grid min-h-[56px] w-full min-w-0 cursor-pointer grid-cols-[22px_minmax(0,1fr)_minmax(0,auto)_132px] items-center gap-[12px] rounded-card px-[10px] py-[8px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55">
+      className="grid min-h-[56px] w-full min-w-0 cursor-pointer grid-cols-[22px_minmax(0,1fr)_minmax(0,auto)_132px] items-center gap-[12px] rounded-card px-[12px] py-[8px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55">
       <EpicRing epic={epic} size={20} />
       <span className="flex min-w-0 flex-col">
         <span title={epic.title} className="truncate text-[14px] font-medium">

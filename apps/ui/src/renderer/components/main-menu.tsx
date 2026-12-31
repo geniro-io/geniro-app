@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { onTipsDismissed, useReportOverlayOpen } from './browser-occlusion';
+import { useReportOverlayOpen } from './browser-occlusion';
 import { MenuToggle, NavMenu } from './nav-menu';
 import {
   type AppView,
@@ -15,19 +15,8 @@ import { showInTopLayer, TOP_LAYER_PANEL } from './ui/top-layer';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 import { useFocusOverSwap } from './use-main-menu';
-import { type Point, pointOf, usePointerGrace } from './use-pointer-grace';
-
-/** How long the mouse lies still on the rail before the menu opens. */
-export const OPEN_REST_MS = 400;
-/** A hand holding the mouse still moves it by less than this. */
-const STILL_PX = 4;
 
 interface Opened {
-  by: 'mouse' | 'touch' | 'key';
-  /** The section whose tile opened it. */
-  tile: AppView | null;
-  /** Where the mouse lay still on the tile: until it moves, that tile is what it points at. */
-  aimedFrom: Point | null;
   /** The item that takes the keyboard from the rail under the menu. */
   focus: string | null;
   /** The rail's own place in the window, which the menu covers. */
@@ -44,9 +33,6 @@ function boxOf(element: HTMLElement): Box {
   const { left, top, height } = element.getBoundingClientRect();
   return { left, top, height };
 }
-
-const movedFrom = (a: Point, b: Point): number =>
-  Math.hypot(a.x - b.x, a.y - b.y);
 
 function tileAt(target: EventTarget): AppView | null {
   const name =
@@ -74,9 +60,8 @@ type DrawnMenuProps = MainMenuProps & {
 };
 
 /**
- * The rail, and the whole menu over the page while it is wanted: once the mouse
- * lies still on the rail, on a tap, or on →. A mouse that passes or presses a
- * tile opens nothing.
+ * The rail, and the whole menu over the page while it is wanted: on a tap, or
+ * on →. A mouse opens nothing: it lights a tile and presses it.
  */
 function RailMenu({
   view,
@@ -91,47 +76,24 @@ function RailMenu({
   const [opened, setOpened] = useState<Opened | null>(null);
   const rail = useRef<HTMLDivElement | null>(null);
   const menu = useRef<HTMLDivElement | null>(null);
-  const rest = useRef<{
-    at: Point;
-    timer: ReturnType<typeof setTimeout>;
-  } | null>(null);
-  const grace = usePointerGrace();
-  const mouse = useRef<Point | null>(null);
-  /** Set where the mouse pressed a tile or closed the menu: it opens none until it leaves the rail. */
-  const quietAt = useRef<Point | null>(null);
   const touched = useRef(false);
-  const aimedPress = useRef(false);
   /** The tile that takes the keyboard back once the menu is gone. */
   const refocus = useRef<string | null>(null);
 
-  const stopRest = useLatestCallback((): void => {
-    clearTimeout(rest.current?.timer);
-    rest.current = null;
+  const open = useLatestCallback((): void => {
+    if (rail.current === null) {
+      return;
+    }
+    const held = rail.current.contains(document.activeElement)
+      ? document.activeElement?.closest<HTMLElement>('[data-nav]')
+      : null;
+    setOpened({
+      focus: held?.dataset.nav ?? null,
+      box: boxOf(rail.current),
+    });
   }, []);
 
-  const open = useLatestCallback(
-    (by: Opened['by'], tile: AppView | null): void => {
-      const aimedFrom = tile === null ? null : (rest.current?.at ?? null);
-      stopRest();
-      if (rail.current === null) {
-        return;
-      }
-      const held = rail.current.contains(document.activeElement)
-        ? document.activeElement?.closest<HTMLElement>('[data-nav]')
-        : null;
-      setOpened({
-        by,
-        tile,
-        aimedFrom,
-        focus: by === 'key' ? tile : (held?.dataset.nav ?? null),
-        box: boxOf(rail.current),
-      });
-    },
-    [stopRest],
-  );
-
   const close = useLatestCallback((): void => {
-    grace.stop();
     const held = document.activeElement?.closest<HTMLElement>(
       '[data-nav], [data-nav-fold]',
     );
@@ -139,19 +101,12 @@ function RailMenu({
     if (name !== undefined && menu.current?.contains(held ?? null)) {
       refocus.current = name === 'toggle' ? name : sectionOf(name as AppView);
     }
-    const box = rail.current?.getBoundingClientRect();
-    const at = mouse.current;
-    quietAt.current =
-      box !== undefined && at !== null && at.x < box.right ? at : null;
     setOpened(null);
-  }, [grace]);
+  }, []);
 
   const isOpen = opened !== null;
-  const openedBy = opened?.by;
   const openedFocus = opened?.focus ?? null;
-  const aimedFrom = opened?.aimedFrom ?? null;
-  const aimedAt = aimedFrom === null ? null : (opened?.tile ?? null);
-  useReportOverlayOpen(isOpen, openedBy === 'mouse' ? 'tip' : 'overlay');
+  useReportOverlayOpen(isOpen);
   useLayoutEffect(() => {
     const focusIn = (host: HTMLElement | null, name: string | null): void =>
       name === null
@@ -198,53 +153,6 @@ function RailMenu({
       place.disconnect();
     };
   }, [isOpen, close]);
-  // Read off the pointer's place: a menu that came up under a mouse lying still
-  // gets no enter, and so no leave once the mouse goes.
-  useEffect(() => {
-    if (openedBy !== 'mouse') {
-      return;
-    }
-    const dropAim = (): void =>
-      setOpened((current) =>
-        current === null || current.aimedFrom === null
-          ? current
-          : { ...current, aimedFrom: null },
-      );
-    const leave = (): void => {
-      dropAim();
-      mouse.current = null;
-      grace.away(close);
-    };
-    const follow = (event: PointerEvent): void => {
-      if (event.pointerType !== 'mouse') {
-        return;
-      }
-      if (menu.current?.contains(event.target as Node)) {
-        const at = pointOf(event);
-        mouse.current = at;
-        if (aimedFrom !== null && movedFrom(aimedFrom, at) >= STILL_PX) {
-          dropAim();
-        }
-        grace.stop();
-      } else {
-        leave();
-      }
-    };
-    const page = document.documentElement;
-    // The in-app browser's page keeps the keyboard under a menu opened by mouse.
-    const dropKeys = onTipsDismissed(close);
-    document.addEventListener('pointermove', follow);
-    // A frame takes the moves over it, and is entered all the same.
-    document.addEventListener('pointerover', follow);
-    page.addEventListener('pointerleave', leave);
-    return () => {
-      dropKeys();
-      document.removeEventListener('pointermove', follow);
-      document.removeEventListener('pointerover', follow);
-      page.removeEventListener('pointerleave', leave);
-    };
-  }, [openedBy, aimedFrom, close, grace]);
-  useEffect(() => stopRest, [stopRest]);
 
   const go = (next: AppView): void => {
     close();
@@ -266,67 +174,25 @@ function RailMenu({
         ref={rail}
         className="flex"
         inert={isOpen}
-        onPointerEnter={(event) => {
-          const from = quietAt.current;
-          if (from !== null && movedFrom(from, pointOf(event)) >= STILL_PX) {
-            quietAt.current = null;
-          }
-        }}
-        onPointerMove={(event) => {
-          if (event.pointerType !== 'mouse') {
-            return;
-          }
-          const at = pointOf(event);
-          mouse.current = at;
-          if (event.buttons !== 0 || quietAt.current !== null || isOpen) {
-            stopRest();
-            return;
-          }
-          if (
-            rest.current !== null &&
-            movedFrom(rest.current.at, at) < STILL_PX
-          ) {
-            return;
-          }
-          stopRest();
-          const tile = tileAt(event.target);
-          rest.current = {
-            at,
-            timer: setTimeout(() => open('mouse', tile), OPEN_REST_MS),
-          };
-        }}
-        onPointerLeave={() => {
-          stopRest();
-          if (!isOpen) {
-            mouse.current = null;
-            quietAt.current = null;
-          }
-        }}
         onPointerDownCapture={(event) => {
-          stopRest();
           touched.current = event.pointerType !== 'mouse';
-          if (!touched.current) {
-            quietAt.current = pointOf(event);
-          }
         }}
         onClickCapture={(event) => {
-          const tile = tileAt(event.target);
-          if (touched.current && tile !== null) {
+          if (touched.current && tileAt(event.target) !== null) {
             event.preventDefault();
             event.stopPropagation();
-            open('touch', tile);
+            open();
           }
           touched.current = false;
         }}
         onKeyDown={(event) => {
-          const tile = tileAt(event.target);
           if (
             event.key === 'ArrowRight' &&
-            tile !== null &&
+            tileAt(event.target) !== null &&
             !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
           ) {
             event.preventDefault();
-            open('key', tile);
+            open();
           }
         }}>
         <NavRail
@@ -348,19 +214,6 @@ function RailMenu({
             TOP_LAYER_PANEL,
             'fixed z-50 flex animate-menu-over-in overflow-visible border-0 bg-window shadow-panel-lg',
           )}
-          onPointerDownCapture={(event) => {
-            aimedPress.current =
-              event.pointerType === 'mouse' &&
-              aimedFrom !== null &&
-              movedFrom(aimedFrom, pointOf(event)) < STILL_PX;
-          }}
-          onClickCapture={(event) => {
-            if (aimedAt !== null && event.detail !== 0 && aimedPress.current) {
-              event.preventDefault();
-              event.stopPropagation();
-              go(aimedAt);
-            }
-          }}
           onBlur={(event) => {
             if (
               event.relatedTarget !== null &&
@@ -372,7 +225,6 @@ function RailMenu({
           <NavMenu
             label="Main menu"
             view={view}
-            aimedAt={aimedAt}
             onNavigate={go}
             counts={counts}
             details={details}

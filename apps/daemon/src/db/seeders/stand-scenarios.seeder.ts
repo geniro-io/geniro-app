@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
@@ -36,6 +37,7 @@ import {
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
 import { KEPT_AS_REPORT } from '../../v1/agents/utils/keep-as-report';
+import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import { pullRequestOutcomeKey } from '../../v1/agents/utils/pull-request-capture';
 import { STAGE_REMINDER_ROW } from '../../v1/agents/utils/thread-answer';
 import {
@@ -81,6 +83,7 @@ import {
   ARTIFACT_LOOK_PAGES,
 } from './artifact-looks-pages';
 import { writeChangesRepo } from './fixture-changes-repo';
+import { writeManyChangesRepo } from './fixture-many-changes-repo';
 import {
   finishReadme,
   README_RELEASE_RUN_ID,
@@ -112,6 +115,15 @@ import {
   writeFinishedThread,
   writeFlaggedThread,
 } from './stand-seed-helpers';
+import {
+  improvementTeams,
+  writeTeamImprovements,
+} from './stand-team-improvements';
+import {
+  RESULTS_TEAM,
+  RESULTS_TEAM_ID,
+  writeTeamResults,
+} from './stand-team-results';
 import {
   clearFixtureRuns,
   delegate,
@@ -164,6 +176,13 @@ export const ARTIFACT_LOOKS_RUN_ID = '5eed0000-0000-4000-8000-000000000008';
 /** The thread of goals the user confirms, whose picture and page are stored only under a UUID run. */
 export const GOALS_CONFIRM_RUN_ID = '5eed0000-0000-4000-8000-000000000009';
 
+/** The thread of many heavy pictures, whose attachments are stored only under a UUID run. */
+export const PICTURE_THREAD_RUN_ID = '5eed0000-0000-4000-8000-00000000000f';
+
+/** The tall questions, each with a page attached: UUIDs for the same reason. */
+const TALL_PICTURES_RUN_ID = '5eed0000-0000-4000-8000-000000000010';
+const TALL_WORDS_RUN_ID = '5eed0000-0000-4000-8000-000000000011';
+
 const GOALS_CONFIRM_PICTURE = '5eed0000-0000-4000-8000-00000000a009.png';
 
 /** The fixture runs whose ids are UUIDs, cleared and stamped by name beside the prefix. */
@@ -177,6 +196,9 @@ export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   README_RELEASE_RUN_ID,
   ARTIFACT_LOOKS_RUN_ID,
   GOALS_CONFIRM_RUN_ID,
+  PICTURE_THREAD_RUN_ID,
+  TALL_PICTURES_RUN_ID,
+  TALL_WORDS_RUN_ID,
 ];
 
 /** Rows keyed by a run the stand scenarios write: the prefix's, and every UUID fixture run's. */
@@ -192,6 +214,7 @@ export const STAND_SCENARIO_NAMES = [
   'waiting-questions',
   'long-transcript',
   'long-rich-chat',
+  'picture-thread',
   'waterfall-figures',
   'large-team-transcript',
   'busy-team-thread',
@@ -209,13 +232,16 @@ export const STAND_SCENARIO_NAMES = [
   'crowded-threads',
   'pinned-cards',
   'question-above-page',
+  'tall-cards',
   'artifact-looks',
   'file-links',
   'long-lists',
   'agent-authored',
   'team-analysis-runs',
   'changes-by-pr',
+  'many-changes',
   'saved-agents',
+  'team-results',
   'plugins',
   'readme',
 ] as const;
@@ -224,11 +250,15 @@ export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
 /**
  * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
- * the analysis team's runs would crowd the chat list, and the plugins stand above every composer.
+ * the analysis team's runs would crowd the chat list, `many-changes` writes a repository of
+ * thousands of files, the results team's spend would fill the Usage page, and the plugins
+ * stand above every composer.
  */
 const NOT_IN_ALL: readonly StandScenarioName[] = [
   'readme',
   'team-analysis-runs',
+  'many-changes',
+  'team-results',
   'plugins',
 ];
 
@@ -243,8 +273,7 @@ export type StandScenariosContext = {
 /**
  * The scenarios `GENIRO_SEED_SCENARIOS` names, in the order they are known.
  *
- * Unset or blank means none. `all` means every scenario but `readme` and
- * `team-analysis-runs`. Anything unknown throws before a row is written, so a
+ * Unset or blank means none. `all` means every scenario but {@link NOT_IN_ALL}. Anything unknown throws before a row is written, so a
  * typo never leaves a half-seeded profile.
  */
 export function standScenariosFrom(
@@ -360,6 +389,23 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       context.scenarios.includes('agent-authored')
     ) {
       await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
+    }
+    if (context.scenarios.includes('team-analysis-runs')) {
+      await writeTeamImprovements(em, {
+        slug: ANALYSIS_TEAM_ID,
+        team: ANALYSIS_TEAM,
+        cwd,
+        readRuns: Array.from({ length: 20 }, (_, n) =>
+          fixtureId(analysisRunId(n)),
+        ),
+      });
+      for (const { slug, team } of improvementTeams(ANALYSIS_TEAM)) {
+        await saveLibraryTeam(context.teamsDir, slug, team);
+      }
+    }
+    if (context.scenarios.includes('team-results')) {
+      await writeTeamResults(em);
+      await saveLibraryTeam(context.teamsDir, RESULTS_TEAM_ID, RESULTS_TEAM);
     }
     if (context.scenarios.includes('plugins')) {
       await savePlugins(userDataDir);
@@ -484,6 +530,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-questions': writeWaitingQuestions,
   'long-transcript': writeLongTranscript,
   'long-rich-chat': writeLongRichChat,
+  'picture-thread': writePictureThread,
   'waterfall-figures': writeWaterfallFigures,
   'team-analysis-runs': writeTeamAnalysisRuns,
   'large-team-transcript': writeLargeTeamTranscript,
@@ -501,13 +548,16 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'unsent-answers': writeUnsentAnswers,
   'crowded-threads': writeCrowdedThreads,
   'saved-agents': writeSavedAgents,
+  'team-results': () => undefined,
   'pinned-cards': writePinnedCards,
   'question-above-page': writeQuestionAbovePage,
+  'tall-cards': writeTallCards,
   'artifact-looks': writeArtifactLooks,
   'file-links': writeFileLinks,
   'long-lists': writeLongLists,
   'agent-authored': writeAgentAuthored,
   'changes-by-pr': writeChangesByPullRequest,
+  'many-changes': writeManyChanges,
   plugins: writePluginThreads,
   readme: writeReadme,
 };
@@ -1447,6 +1497,8 @@ export const STAND_STUB_PROMPTS = {
   /** Reports while a background command still runs; the release file ends it. */
   leftCommandTeamMember: 'stand:left-command-team-member',
   finishedTeamMember: 'stand:finished-team-member',
+  /** A turn that starts a real server with `nohup … &` and ends: the process outlives it with no command on record. */
+  detachedServer: 'stand:detached-server',
   failingTeamMember: 'stand:failing-team-member',
   /** A lead whose default profile is out of its usage limit: it answers only once moved to another profile or to haiku. */
   usageLimit: 'stand:usage-limit',
@@ -1499,6 +1551,7 @@ const STAND_BACKGROUND_COMMANDS = [
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
 const { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { spawn } = require('node:child_process');
 const { dirname, join } = require('node:path');
 const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
@@ -1830,6 +1883,20 @@ const finishedMemberTurn = () => {
   turn.release();
   return turn;
 };
+const detachedServerTurn = () => {
+  const turn = holdingMessages(['Bash']);
+  const server = join(dirname(LOG_FILE), 'dev-server.js');
+  writeFileSync(server, "require('node:http').createServer((_, reply) => reply.end('ok')).listen(0, '127.0.0.1'); setTimeout(() => process.exit(0), " + LIMIT_MS + ');');
+  send(initLine(['Bash']));
+  const toolUseId = newId('toolu');
+  send(assistantLine([{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: 'nohup node dev-server.js >/dev/null 2>&1 &', description: 'Start the dev server' } }], null, 'stand-stub', usage, 'tool_use'));
+  spawn('/bin/sh', ['-c', 'nohup "$0" "$1" >/dev/null 2>&1 &', process.execPath, server], { detached: true, stdio: 'ignore' }).on('exit', () => {
+    send(toolResultLine(null, toolUseId, '', false));
+    say('The dev server is up.');
+    turn.release();
+  });
+  return turn;
+};
 const failingMemberTurn = () => {
   send(initLine(['Bash']));
   send(assistantLine([{ type: 'text', text: 'Reading the old exports.' }], null, 'stand-stub', usage, null));
@@ -2035,6 +2102,7 @@ const BEHAVIOURS = {
   askingTeamMember: askingMemberTurn,
   leftCommandTeamMember: backgroundMemberTurn(false),
   finishedTeamMember: finishedMemberTurn,
+  detachedServer: detachedServerTurn,
   usageLimit: usageLimitTurn,
   failingTeamMember: failingMemberTurn,
 };
@@ -3656,6 +3724,67 @@ function writeChangesByPullRequest(
   });
 }
 
+const MANY_MERGED = [
+  1382, 1381, 1380, 1378, 1374, 1373, 1369, 1368, 1367, 1366, 1364, 1363, 1362,
+  1361,
+];
+
+/**
+ * A thread whose agents worked in eleven worktrees of one repository, with the
+ * public geniro-app's pull requests read from the user's own `gh`: three held
+ * by a worktree and fourteen merged ones, for how the changes chip counts and
+ * the review screen opens.
+ */
+function writeManyChanges(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const folder = standProjectFolder(userDataDir, 'many-changes');
+  const { startSha, worktrees } = writeManyChangesRepo(folder, {
+    open: [
+      'feat/suggested-replies-run-settings',
+      'fix/monitors-in-the-shelf',
+      'fix/review-comment-placement',
+    ],
+    merged: 'fix/phone-header-and-composer-hint',
+  });
+  writeChat(em, {
+    id: 'stand-many-changes',
+    title: 'Many changes in many worktrees',
+    minutesAgo: 60,
+    cwd: folder,
+    pullRequests: [...MANY_MERGED, 1256, 1379, 1383].map(geniroPullRequest),
+    extra: { startSha },
+    items: [
+      say('Move every handler, then review each part in a copy of its own.'),
+      ...worktrees.flatMap((path, index): SeedItem[] => [
+        {
+          kind: 'tool_call',
+          payload: {
+            id: `stand-many-changes-${index}`,
+            name: 'Bash',
+            input: { command: `git worktree add ${path}` },
+          },
+        },
+        {
+          kind: 'tool_result',
+          payload: {
+            id: `stand-many-changes-${index}`,
+            name: 'Bash',
+            result: 'Preparing worktree',
+            isError: false,
+          },
+        },
+      ]),
+      reply(
+        'The large branch is split over its copies; three parts are in review.',
+      ),
+      turnComplete(),
+    ],
+  });
+}
+
 /** Rounds of the long command center feed: each is about five rows and four cards. */
 const COMMAND_CENTER_FEED_ROUNDS = 50;
 
@@ -3816,6 +3945,117 @@ function writeLongRichChat(em: EntityManager, cwd: string): void {
   });
 }
 
+/** Pixel sizes the pictures of {@link writePictureThread} take in turn: wide, low, tall, small. */
+const PICTURE_SIZES: readonly (readonly [number, number])[] = [
+  [1200, 750],
+  [1600, 300],
+  [600, 1200],
+  [240, 120],
+];
+
+const PICTURE_ROUNDS = 30;
+const PICTURE_BYTES = 250 * 1024;
+
+/**
+ * A chat of `PICTURE_ROUNDS` rounds, each answered with a picture as heavy as a real
+ * screenshot; every third also takes a browser screenshot, every fifth starts
+ * with two attached pictures, every tenth ends on a gallery of twelve. For
+ * weighing what opening a thread reads.
+ */
+function writePictureThread(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  const runId = PICTURE_THREAD_RUN_ID;
+  const folder = join(userDataDir, 'attachments', runId);
+  mkdirSync(folder, { recursive: true });
+  let written = 0;
+  const picture = (name?: string): string => {
+    const [width, height] = PICTURE_SIZES[written % PICTURE_SIZES.length]!;
+    written += 1;
+    const path = join(folder, name ?? `shot-${written}.png`);
+    writeFileSync(path, syntheticScreenshot(width, height, PICTURE_BYTES));
+    return path;
+  };
+  const attached = (round: number, nth: number) => {
+    const id = `5eed0000-0000-4000-8000-0000000b${String(round * 10 + nth).padStart(4, '0')}.png`;
+    picture(id);
+    return { id, mediaType: 'image/png' };
+  };
+  const items: SeedItem[] = [];
+  for (let round = 1; round <= PICTURE_ROUNDS; round += 1) {
+    items.push(
+      round % 5 === 0
+        ? {
+            kind: 'message',
+            role: 'user',
+            payload: {
+              text: `Compare these two with round ${round}.`,
+              images: [attached(round, 1), attached(round, 2)],
+            },
+          }
+        : say(`Show me round ${round}.`),
+    );
+    if (round % 3 === 0) {
+      const callId = `stand-picture-${round}`;
+      items.push(
+        {
+          kind: 'tool_call',
+          payload: {
+            id: callId,
+            name: 'mcp__geniro__browser_screenshot',
+            input: { tab: 't1' },
+          },
+        },
+        {
+          kind: 'tool_result',
+          payload: {
+            id: callId,
+            name: 'mcp__geniro__browser_screenshot',
+            result: `Saved screenshot: ${picture()}`,
+            isError: false,
+          },
+        },
+      );
+    }
+    items.push(
+      reply(
+        [
+          `Round ${round} as it stands now.`,
+          `![Round ${round}](${picture()})`,
+          'The header keeps its height, the two buttons share one line and the note under them wraps as agreed. Nothing else on the page moved.',
+        ].join('\n\n'),
+      ),
+    );
+    if (round % 10 === 0) {
+      items.push(
+        gallery(
+          `Rounds up to ${round}`,
+          Array.from({ length: 12 }, (_, nth) => ({
+            path: picture(),
+            caption: `Screen ${nth + 1}`,
+          })),
+        ),
+      );
+    }
+    items.push(turnComplete());
+  }
+  items.push(
+    say('Is that all of them?'),
+    reply('That is every round. Which one should ship?'),
+    turnComplete(),
+  );
+  writeChat(em, {
+    id: 'stand-picture-thread',
+    runId,
+    title: 'Screens — every round',
+    minutesAgo: 9,
+    cwd,
+    items,
+  });
+}
+
 /** A chat several hundred rows deep, whose last message fits one screen. */
 function writeLongTranscript(em: EntityManager, cwd: string): void {
   const items: SeedItem[] = [
@@ -3940,6 +4180,124 @@ function writeQuestionAbovePage(em: EntityManager, cwd: string): void {
 
 /** More rows than the largest transcript page a phone reads (250). */
 const QUESTION_TAIL_STEPS = 150;
+
+/**
+ * Three chats whose waiting card is taller than a phone's screen, each under a
+ * conversation that scrolls too: a question with pictures and two more after
+ * it, a long question and a long plan, all answerable after a boot. Each
+ * question has a page attached.
+ */
+function writeTallCards(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  const history = Array.from({ length: 12 }, (_, index) => [
+    say(`Check screen ${index + 1}.`),
+    reply(`Screen ${index + 1} is clean.`),
+  ]).flat();
+  const writeTall = (
+    id: string,
+    title: string,
+    cards: SeedItem[],
+    pendingQuestion: string | null | undefined,
+    runId?: string,
+  ): void =>
+    writeChat(em, {
+      id,
+      runId,
+      title,
+      minutesAgo: 2,
+      cwd,
+      items: [...history, ...cards],
+      extra: { pendingQuestion },
+    });
+  const ask = (
+    id: string,
+    runId: string,
+    title: string,
+    questions: HostQuestion[],
+  ): void => {
+    const requestId = fixtureId(`${id}-question`);
+    const page = {
+      artifactId: `${id}-plan`,
+      title: 'Plan — the team page and the checkout, one step at a time',
+      version: 1,
+    };
+    writeTall(
+      id,
+      title,
+      [
+        pageRow(
+          page.artifactId,
+          page.title,
+          'What changes, in order.',
+          writeSeededPage(
+            userDataDir,
+            runId,
+            page.artifactId,
+            ARTIFACT_LOOK_PAGES.journal,
+            'plan',
+          ),
+          'plan',
+        ),
+        questionCardItem(requestId, questions, [{ kind: 'artifact', ...page }]),
+      ],
+      waitingQuestionExtra(requestId, questions).pendingQuestion,
+      runId,
+    );
+  };
+  const pictures = join(userDataDir, 'attachments', TALL_PICTURES_RUN_ID);
+  const picture = (name: string): string =>
+    `![${name}](${writeScreenshotFile(pictures, `${name}.png`)})`;
+  const options = ['Compact', 'Roomy', 'As it is now'].map((label) => ({
+    label,
+    description:
+      'The list keeps one row a team, and a project shows only what differs in it.',
+  }));
+  ask(
+    'stand-tall-pictures',
+    TALL_PICTURES_RUN_ID,
+    'Tall question with pictures',
+    [
+      {
+        header: 'Layout',
+        question: `Which layout should the team page take?\n\n${picture('compact')}\n\n${picture('roomy')}`,
+        options,
+      },
+      { header: 'Name', question: 'How should it be called?', options },
+      { header: 'Order', question: 'What goes first?', options },
+    ],
+  );
+  const points = Array.from(
+    { length: 6 },
+    (_, index) =>
+      `Point ${index + 1}. The checkout keeps the cart for a day, so what is chosen here decides what a returning customer sees first.`,
+  );
+  ask('stand-tall-words', TALL_WORDS_RUN_ID, 'Tall question of words', [
+    {
+      header: 'Checkout',
+      question: ['Which plan should the checkout follow?', ...points].join(
+        '\n\n',
+      ),
+      options,
+    },
+  ]);
+  const plan = {
+    title: 'Move the checkout to one page',
+    steps: Array.from({ length: 14 }, (_, index) => ({
+      title: `Move part ${index + 1} of the checkout`,
+      detail: 'Keep the old address working and the totals the same.',
+    })),
+  };
+  const planId = fixtureId('stand-tall-plan-request');
+  writeTall(
+    'stand-tall-plan',
+    'Tall plan',
+    [approvalRequest(planId, HOST_PLAN_TOOL, plan)],
+    serializePendingQuestion({ kind: 'plan', requestId: planId, ...plan }),
+  );
+}
 
 /** The release card's knowledge document beside one repository instruction. */
 function pinnedRecommendations(): SeedItem {
@@ -4555,7 +4913,7 @@ function writePoolFigures(em: EntityManager, cwd: string): void {
 
 const ANALYSIS_TEAM_ID = 'stand-analysis-team';
 
-const ANALYSIS_TEAM = TeamSchema.parse({
+export const ANALYSIS_TEAM = TeamSchema.parse({
   name: 'Analysis team',
   members: [
     {
@@ -4573,11 +4931,15 @@ const ANALYSIS_TEAM = TeamSchema.parse({
 /** A run every hour for 140 hours, so a week's period holds more runs than any limit reads. */
 const ANALYSIS_RUN_COUNT = 140;
 
+function analysisRunId(n: number): string {
+  return `stand-analysis-run-${String(n).padStart(3, '0')}`;
+}
+
 /** Team runs spread over the last week, for the run-limit count of an analysis. */
 function writeTeamAnalysisRuns(em: EntityManager, cwd: string): void {
   for (let n = 0; n < ANALYSIS_RUN_COUNT; n += 1) {
     writeChat(em, {
-      id: `${STAND_PREFIX}analysis-run-${String(n).padStart(3, '0')}`,
+      id: analysisRunId(n),
       title: `Analysis team run ${n + 1}`,
       minutesAgo: 60 + n * 60,
       cwd,
@@ -8034,8 +8396,12 @@ function doubleChargeCards(): SeedItem[] {
   ];
 }
 
-/** A solid PNG of a sign-in page, synthetic and small. */
-function syntheticScreenshot(width: number, height: number): Buffer {
+/** A solid PNG of a sign-in page, synthetic and small; `weight` adds bytes no compression takes back. */
+function syntheticScreenshot(
+  width: number,
+  height: number,
+  weight = 0,
+): Buffer {
   const stride = width * 3 + 1;
   const raw = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y += 1) {
@@ -8056,6 +8422,7 @@ function syntheticScreenshot(width: number, height: number): Buffer {
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     pngChunk('IHDR', header),
     pngChunk('IDAT', deflateSync(raw)),
+    ...(weight === 0 ? [] : [pngChunk('gnRo', randomBytes(weight))]),
     pngChunk('IEND', Buffer.alloc(0)),
   ]);
 }

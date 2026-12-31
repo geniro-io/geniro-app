@@ -24,6 +24,7 @@ import type { MetricsBroker } from '../../agents/services/metrics.broker';
 import type { MilestoneBroker } from '../../agents/services/milestone.broker';
 import type { MonitorBroker } from '../../agents/services/monitor.broker';
 import type { NotifyBroker } from '../../agents/services/notify.broker';
+import type { OutsideReplyBroker } from '../../agents/services/outside-reply.broker';
 import type { PlanBroker } from '../../agents/services/plan.broker';
 import type { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import type { ProjectChatBroker } from '../../agents/services/project-chat.broker';
@@ -121,6 +122,7 @@ import { NoteThreadTool } from './note-thread/note-thread.tool';
 import { NotifyUserTool } from './notify-user/notify-user.tool';
 import { PlanEpicTool } from './plan-epic/plan-epic.tool';
 import { PluginItemTool } from './plugin-item/plugin-item.tool';
+import { PostReplyTool } from './post-reply/post-reply.tool';
 import { ProposeLessonsTool } from './propose-lessons/propose-lessons.tool';
 import { ProposePlanTool } from './propose-plan/propose-plan.tool';
 import { ProposeScheduleTool } from './propose-schedule/propose-schedule.tool';
@@ -202,6 +204,8 @@ export interface McpToolDeps {
   taskLinks: TaskLinkBroker;
   /** Optional for the positional specs. */
   epics?: EpicToolsBroker;
+  /** Optional for the positional specs. */
+  outsideReplies?: OutsideReplyBroker;
   history: GlobalChatSearchService;
   memory: MemoryService;
   knowledge: KnowledgeService;
@@ -295,6 +299,9 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new AnswerReviewCommentTool(deps.reviewComments),
     new FlagIssueTool(deps.flags),
     new AskUserQuestionTool(deps.questions, deps.questionPages),
+    ...(deps.outsideReplies === undefined
+      ? []
+      : [new PostReplyTool(deps.outsideReplies)]),
     new ShowChartTool(deps.charts),
     new ShowMetricsTool(deps.metrics),
     new ShowComparisonTool(deps.comparisons),

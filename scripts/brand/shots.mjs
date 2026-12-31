@@ -21,7 +21,6 @@ const proc = (
   ppid,
   depth,
   name,
-  args,
   cpuPercent,
   mb,
   elapsedSeconds,
@@ -32,7 +31,6 @@ const proc = (
   depth,
   link,
   name,
-  args,
   cpuPercent,
   rssBytes: Math.round(mb * MB),
   elapsedSeconds,
@@ -41,65 +39,16 @@ const proc = (
 /** One thread's processes: the CLI, two MCP servers it started, and a dev server an agent left running. */
 function threadProcesses(now) {
   const processes = [
-    proc(
-      70755,
-      70700,
-      0,
-      'claude',
-      'claude -p --output-format stream-json',
-      0.1,
-      195.2,
-      1260,
-      'root',
-    ),
-    proc(
-      70790,
-      70755,
-      1,
-      'npx',
-      'npx -y @modelcontextprotocol/server-github',
-      0,
-      41.3,
-      1250,
-    ),
-    proc(
-      70801,
-      70790,
-      2,
-      'github-mcp-server',
-      'github-mcp-server stdio',
-      0,
-      48.9,
-      1248,
-    ),
-    proc(70802, 70801, 3, 'node', 'node dist/index.js', 0, 38.8, 1248),
-    proc(70791, 70755, 1, 'npx', 'npx -y @playwright/mcp', 0, 31.6, 1250),
-    proc(
-      70811,
-      70791,
-      2,
-      'playwright-mcp',
-      'playwright-mcp --headless',
-      0,
-      34.1,
-      1247,
-    ),
-    proc(70812, 70811, 3, 'node', 'node cli.js', 0, 28.4, 1247),
+    proc(70755, 70700, 0, 'claude', 0.1, 195.2, 1260, 'root'),
+    proc(70790, 70755, 1, 'npx', 0, 41.3, 1250),
+    proc(70801, 70790, 2, 'github-mcp-server', 0, 48.9, 1248),
+    proc(70802, 70801, 3, 'index.js', 0, 38.8, 1248),
+    proc(70791, 70755, 1, 'npx', 0, 31.6, 1250),
+    proc(70811, 70791, 2, 'playwright-mcp', 0, 34.1, 1247),
+    proc(70812, 70811, 3, 'cli.js', 0, 28.4, 1247),
   ];
   const sum = (list, key) => list.reduce((total, p) => total + p[key], 0);
-  const detached = [
-    proc(
-      71440,
-      1,
-      0,
-      'node',
-      'node server.mjs --port 5173',
-      0,
-      42.5,
-      1080,
-      'group',
-    ),
-  ];
+  const detached = [proc(71440, 1, 0, 'server.mjs', 0, 42.5, 1080, 'group')];
   return {
     sampledAt: now.toISOString(),
     trees: [
@@ -117,6 +66,9 @@ function threadProcesses(now) {
     ],
     detached,
     monitors: [],
+    commands: [],
+    places: [{ pid: 71440, folder: '/Users/sam/code/acme-web', ports: [5173] }],
+    onArchive: 'ended',
     processes: processes.length + detached.length,
     cpuPercent: sum([...processes, ...detached], 'cpuPercent'),
     rssBytes: sum([...processes, ...detached], 'rssBytes'),
@@ -267,7 +219,9 @@ async function maskRemoteAccess({ evaluate }) {
     `(document.querySelector('main').innerText.match(/\\.local:(\\d+)/) ?? [])[1] ?? null`,
   );
   if (!port) throw new Error('remote access shows no .local link');
-  const { d, dimension } = qrSymbol(`http://${SYNTHETIC_HOST}:${port}`);
+  const { d, dimension } = qrSymbol(
+    `http://${SYNTHETIC_HOST}:${port}/#pair=${'geniro'.repeat(4).slice(0, 22)}`,
+  );
   await evaluate(`(() => {
     const main = document.querySelector('main');
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);

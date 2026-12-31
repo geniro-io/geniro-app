@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  type MockInstance,
   onTestFinished,
   vi,
 } from 'vitest';
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => {
     createRoot: vi.fn(() => ({ render: vi.fn(), unmount: vi.fn() })),
     remote: false,
     pairing: 'paired',
+    pairingAnswer: null as Promise<string> | null,
     pairingLost: null as (() => void) | null,
   };
 });
@@ -52,7 +54,7 @@ vi.mock('./styles/global.css', () => ({}));
 vi.mock('./remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<typeof remoteSessionModule>()),
   isRemoteRuntime: () => mocks.remote,
-  readPairing: () => Promise.resolve(mocks.pairing),
+  readPairing: () => mocks.pairingAnswer ?? Promise.resolve(mocks.pairing),
 }));
 vi.mock('./remote/install-remote-bridge', () => ({
   installRemoteBridge: () => undefined,
@@ -62,15 +64,29 @@ vi.mock('./remote/install-remote-bridge', () => ({
   },
 }));
 
-function containsType(node: unknown, type: unknown): boolean {
+interface RenderedElement {
+  type: unknown;
+  props: { children?: unknown; scannedKey?: unknown };
+}
+
+function elementOf(node: unknown, type: unknown): RenderedElement | null {
   if (Array.isArray(node)) {
-    return node.some((child) => containsType(child, type));
+    return node.reduce<RenderedElement | null>(
+      (found, child) => found ?? elementOf(child, type),
+      null,
+    );
   }
   if (node === null || typeof node !== 'object' || !('props' in node)) {
-    return false;
+    return null;
   }
-  const element = node as { type: unknown; props: { children?: unknown } };
-  return element.type === type || containsType(element.props.children, type);
+  const element = node as RenderedElement;
+  return element.type === type
+    ? element
+    : elementOf(element.props.children, type);
+}
+
+function containsType(node: unknown, type: unknown): boolean {
+  return elementOf(node, type) !== null;
 }
 
 function stubMatchMedia(dark: boolean): void {
@@ -92,7 +108,10 @@ beforeAll(async () => {
   await import('./App');
 });
 
+let listen: MockInstance<typeof window.addEventListener>;
+
 beforeEach(() => {
+  listen = vi.spyOn(window, 'addEventListener');
   stubMatchMedia(false);
   setThemePreference(DEFAULT_THEME_PREFERENCE);
   delete document.documentElement.dataset.theme;
@@ -108,6 +127,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const [type, listener] of listen.mock.calls) {
+    window.removeEventListener(type, listener);
+  }
+  listen.mockRestore();
   vi.unstubAllGlobals();
   window.location.hash = '';
   mocks.browserWindowApp.mockClear();
@@ -253,6 +276,85 @@ describe('startRenderer', () => {
     expect(containsType(render.mock.calls.at(-1)?.[0], PairingScreen)).toBe(
       true,
     );
+  });
+
+  describe('a scanned key', () => {
+    const start = async (pairing: string): Promise<() => unknown> => {
+      mocks.remote = true;
+      mocks.pairing = pairing;
+      mocks.getSettings.mockReturnValue(new Promise(() => {}));
+      const render = vi.fn();
+      mocks.createRoot.mockImplementation(() => ({ render, unmount: vi.fn() }));
+      onTestFinished(() => {
+        mocks.remote = false;
+        mocks.pairing = 'paired';
+      });
+      startRenderer();
+      expect(window.location.href).not.toContain('pair');
+      await vi.waitFor(() => expect(render).toHaveBeenCalled());
+      return () =>
+        elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props
+          .scannedKey;
+    };
+
+    it('leaves the address before anything reads it, and signs in an unpaired phone', async () => {
+      window.location.hash = '#pair=first-scan';
+      const shown = await start('unpaired');
+      expect(shown()).toBe('first-scan');
+    });
+
+    it('waits for a Mac that has not said yet whether the phone is signed in', async () => {
+      const { promise, resolve } = Promise.withResolvers<string>();
+      mocks.remote = true;
+      mocks.pairingAnswer = promise;
+      const render = vi.fn();
+      mocks.createRoot.mockImplementation(() => ({ render, unmount: vi.fn() }));
+      onTestFinished(() => {
+        mocks.remote = false;
+        mocks.pairingAnswer = null;
+      });
+      startRenderer();
+
+      window.location.hash = '#pair=second-scan';
+      await vi.waitFor(() =>
+        expect(window.location.href).not.toContain('pair'),
+      );
+      expect(render).not.toHaveBeenCalled();
+      resolve('unpaired');
+
+      await vi.waitFor(() => expect(render).toHaveBeenCalled());
+      expect(
+        elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props
+          .scannedKey,
+      ).toBe('second-scan');
+    });
+
+    it('works on the pairing screen that is open already', async () => {
+      const shown = await start('unpaired');
+      expect(shown()).toBeNull();
+
+      window.location.hash = '#pair=second-scan';
+
+      await vi.waitFor(() => expect(shown()).toBe('second-scan'));
+      expect(window.location.href).not.toContain('pair');
+    });
+
+    it('is dropped by a phone that is paired', async () => {
+      window.location.hash = '#pair=first-scan';
+      const shown = await start('paired');
+      mocks.pairingLost?.();
+      expect(shown()).toBeNull();
+    });
+
+    it('leaves the page a paired phone has open where it is', async () => {
+      const open = await start('paired');
+      window.history.replaceState(null, '', '#/chats/run-1');
+      window.location.hash = '#pair=second-scan';
+      await vi.waitFor(() =>
+        expect(window.location.hash).toBe('#/chats/run-1'),
+      );
+      expect(open()).toBeUndefined();
+    });
   });
 
   for (const { pairing, screen, asksForCode } of [

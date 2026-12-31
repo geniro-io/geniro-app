@@ -241,7 +241,7 @@ describe('readSettings', () => {
     expect(readSettings().commitAttribution).toEqual({
       mode: 'coauthor',
       nameTemplate: '{name} ({team})',
-      addressTemplate: '{member}.{team}@agents.geniro.invalid',
+      addressTemplate: '{member}.{team}@agents.geniro.io',
       agentTrailer: false,
     });
 
@@ -410,6 +410,21 @@ describe('readSettings', () => {
 
       const settings = readSettings();
       expect(settings.keptSessionLimit).toBeNull();
+      expect(settings.onboardingComplete).toBe(true);
+    }
+  });
+
+  it('sets no limit of agents working at once by default, keeps a stored one, and a bad one costs only that key', () => {
+    expect(readSettings().agentsAtOnce).toBeNull();
+
+    writeRaw({ agentsAtOnce: 1 });
+    expect(readSettings().agentsAtOnce).toBe(1);
+
+    for (const agentsAtOnce of [0, 65, 2.5, '3']) {
+      writeRaw({ agentsAtOnce, onboardingComplete: true });
+
+      const settings = readSettings();
+      expect(settings.agentsAtOnce).toBeNull();
       expect(settings.onboardingComplete).toBe(true);
     }
   });
@@ -940,6 +955,33 @@ describe('sharing settings', () => {
 });
 
 describe('suggested replies settings', () => {
+  it('keep a chosen writer saved before it had run settings, and the ones picked since', () => {
+    const chosen = {
+      agent: 'claude',
+      model: 'haiku',
+      modelName: 'Haiku 5.5',
+      configDir: '/work',
+    };
+    writeRaw({
+      suggestedReplies: { enabled: true, writer: 'chosen', chosen },
+    });
+    expect(readSettings().suggestedReplies.chosen).toEqual({
+      ...chosen,
+      effort: null,
+      modelParameters: {},
+    });
+
+    const tuned = {
+      ...chosen,
+      effort: 'high',
+      modelParameters: { fastMode: 'on' },
+    };
+    writeRaw({
+      suggestedReplies: { enabled: true, writer: 'chosen', chosen: tuned },
+    });
+    expect(readSettings().suggestedReplies.chosen).toEqual(tuned);
+  });
+
   it('keep the choices they can read beside one they cannot', () => {
     const chosen = { agent: 'claude', model: 'haiku', configDir: null };
     writeRaw({
@@ -948,7 +990,12 @@ describe('suggested replies settings', () => {
     expect(readSettings().suggestedReplies).toEqual({
       enabled: null,
       writer: 'chosen',
-      chosen: { ...chosen, modelName: null },
+      chosen: {
+        ...chosen,
+        modelName: null,
+        effort: null,
+        modelParameters: {},
+      },
     });
     writeRaw({
       suggestedReplies: { enabled: false, writer: 'newest', chosen: 'haiku' },

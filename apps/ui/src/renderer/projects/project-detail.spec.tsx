@@ -89,6 +89,7 @@ function page(
           onOpenTeam={vi.fn()}
           onNewAgent={vi.fn()}
           onOpenKnowledge={vi.fn()}
+          onOpenCodeAccounts={vi.fn()}
           onBack={vi.fn()}
           onUp={vi.fn()}
           onRequestDelete={vi.fn()}
@@ -1026,7 +1027,7 @@ describe('ProjectDetail · who does the work', () => {
     expect(document.body.querySelector('[role^="menuitem"]')).not.toBeNull();
   });
 
-  it('offers a team of the project’s own at the end of Change, only under a shared team', async () => {
+  it('offers to set the team up for the project at the end of Change, only under a shared team', async () => {
     await draw(
       page(
         aProject({ id: 'p1', teamSlug: 'review-crew' }),
@@ -1042,13 +1043,15 @@ describe('ProjectDetail · who does the work', () => {
     );
     await act(async () =>
       [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-        .find((item) => item.textContent === 'Make a team for this project…')!
+        .find(
+          (item) => item.textContent === 'Set up the team for this project…',
+        )!
         .click(),
     );
 
     expect(
       document.body.querySelector('[role="dialog"]')?.textContent,
-    ).toContain('New team based on Review crew');
+    ).toContain('Set up Review crew for');
   });
 });
 

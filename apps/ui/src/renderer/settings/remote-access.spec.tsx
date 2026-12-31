@@ -2,10 +2,19 @@
 import * as QRCode from 'qrcode';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { REMOTE_ACCESS_SETTINGS } from './catalog/remote-access';
 import {
   REMOTE_ACCESS_ANSWER_MS,
   REMOTE_ACCESS_POLL_MS,
@@ -35,6 +44,8 @@ function qrPathFor(value: string): string {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const KEY = 'q'.repeat(22);
+
 const OFF: RemoteAccessState = {
   enabled: false,
   listening: false,
@@ -42,6 +53,7 @@ const OFF: RemoteAccessState = {
   hostUrl: null,
   addressUrl: null,
   pairingCode: null,
+  pairingKey: null,
   pairingCodeExpiresAt: null,
   devices: [],
   unavailableReason: null,
@@ -61,13 +73,13 @@ const LISTENING: RemoteAccessState = {
   hostUrl: 'http://geniro-mac.local:47616',
   addressUrl: 'http://192.168.1.42:47616',
   pairingCode: '482917',
+  pairingKey: KEY,
   // Ahead of the clock, as main always answers — it mints a fresh code on any
   // read past the expiry — so the page's expiry re-read is not due mid-test.
   pairingCodeExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
   devices: [
     {
       id: 'device-1',
-      tokenHash: 'hash-1',
       label: 'iPhone — Safari',
       pairedAt: '2026-09-20T12:00:00.000Z',
       lastSeenAt: '2026-09-21T11:00:00.000Z',
@@ -82,6 +94,7 @@ const geniro = {
   updateSettings: vi.fn(),
   regenerateRemotePairingCode: vi.fn(),
   revokeRemoteDevice: vi.fn(),
+  removeOldRemoteDevices: vi.fn(),
   startRemoteTunnel: vi.fn(),
   stopRemoteTunnel: vi.fn(),
 };
@@ -161,8 +174,8 @@ describe('RemoteAccess', () => {
     expect(qr.getAttribute('aria-label')).toBe(
       'Scan to open Geniro on your phone',
     );
-    const primaryPath = qrPathFor('http://geniro-mac.local:47616');
-    const fallbackPath = qrPathFor('http://192.168.1.42:47616');
+    const primaryPath = qrPathFor(`http://geniro-mac.local:47616/#pair=${KEY}`);
+    const fallbackPath = qrPathFor(`http://192.168.1.42:47616/#pair=${KEY}`);
     expect(qr.querySelector('path')!.getAttribute('d')).toBe(primaryPath);
     expect(qr.querySelector('path')!.getAttribute('d')).not.toBe(fallbackPath);
     expect(container.textContent).toContain('482 917');
@@ -259,6 +272,7 @@ describe('RemoteAccess', () => {
     const REDACTED = {
       ...LISTENING,
       pairingCode: null,
+      pairingKey: null,
       pairingCodeExpiresAt: null,
     };
     geniro.getRemoteAccess.mockResolvedValue(REDACTED);
@@ -288,6 +302,7 @@ describe('RemoteAccess', () => {
     geniro.getRemoteAccess.mockResolvedValue({
       ...LISTENING,
       pairingCode: null,
+      pairingKey: null,
       pairingCodeExpiresAt: null,
     });
     await mount();
@@ -430,6 +445,81 @@ describe('RemoteAccess — the paired devices', () => {
     expect(container.textContent).not.toContain('482 917');
     expect(container.textContent).not.toContain('482917');
     expect(container.querySelector('svg[role="img"]')).toBeNull();
+  });
+});
+
+describe('RemoteAccess — the old devices', () => {
+  const DAY_MS = 24 * 60 * 60_000;
+  const used = (id: string, days: number) => ({
+    id,
+    label: `Phone ${id}`,
+    pairedAt: new Date(Date.now() - 30 * DAY_MS).toISOString(),
+    lastSeenAt: new Date(Date.now() - days * DAY_MS).toISOString(),
+  });
+  const WITH_OLD: RemoteAccessState = {
+    ...LISTENING,
+    devices: [used('a', 1), used('b', 8), used('c', 20)],
+  };
+  const removeOld = (): HTMLButtonElement | undefined =>
+    [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Remove old…',
+    );
+
+  it('lists what was not used for a week, and removes exactly that once confirmed', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
+    geniro.removeOldRemoteDevices.mockResolvedValue({
+      ...LISTENING,
+      devices: [used('a', 1)],
+    });
+    await mount();
+    await act(async () => removeOld()!.click());
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Phone b');
+    expect(dialog.textContent).toContain('Phone c');
+    expect(dialog.textContent).not.toContain('Phone a');
+    expect(geniro.removeOldRemoteDevices).not.toHaveBeenCalled();
+    await act(async () =>
+      [...dialog.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Remove')!
+        .click(),
+    );
+
+    expect(geniro.removeOldRemoteDevices).toHaveBeenCalledWith(['b', 'c']);
+    expect(removeOld()).toBeUndefined();
+  });
+
+  it('takes the question back when another device turns old under it', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
+    await mount();
+    await act(async () => removeOld()!.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...LISTENING,
+      devices: [...WITH_OLD.devices, used('d', 7)],
+    });
+    await act(async () => window.dispatchEvent(new Event('focus')));
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]')).toBeNull(),
+    );
+    expect(geniro.removeOldRemoteDevices).not.toHaveBeenCalled();
+  });
+
+  it('is not offered on a paired device, nor with nothing old', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
+    await mount({ remote: true });
+    expect(removeOld()).toBeUndefined();
+    await act(async () => root?.unmount());
+    container.remove();
+
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...LISTENING,
+      devices: [used('a', 1)],
+    });
+    await mount();
+    expect(removeOld()).toBeUndefined();
   });
 });
 
@@ -611,7 +701,8 @@ describe('RemoteAccess — the public address', () => {
       provider: 'cloudflared',
       url: null,
       error: null,
-      detail: 'lookup argotunnel.com on 100.95.0.253:53: i/o timeout',
+      detail:
+        'cloudflared: lookup argotunnel.com on 100.95.0.253:53: i/o timeout',
       unchecked: false,
     },
   };
@@ -619,7 +710,7 @@ describe('RemoteAccess — the public address', () => {
   /** The panel's one button, whichever of its states it is in. */
   function tunnelButton(): HTMLButtonElement {
     const button = [...container.querySelectorAll('button')].find((el) =>
-      /Get a link|Close the link|Cancel/.test(el.textContent ?? ''),
+      /Get a link|Close the link|Cancel|Try again/.test(el.textContent ?? ''),
     );
     if (!button) {
       throw new Error('expected the tunnel button to be rendered');
@@ -662,8 +753,30 @@ describe('RemoteAccess — the public address', () => {
     )!;
     // Pins WHICH url is encoded — the tunnel's, never the `.local` one.
     expect(publicQr.querySelector('path')!.getAttribute('d')).toBe(
-      qrPathFor('https://keyword-portsmouth.trycloudflare.com'),
+      qrPathFor(`https://keyword-portsmouth.trycloudflare.com/#pair=${KEY}`),
     );
+  });
+
+  it('shows and copies every address without the key the codes carry', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(OPEN);
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await mount();
+    for (const button of container.querySelectorAll('button')) {
+      if (button.getAttribute('aria-label')?.startsWith('Copy')) {
+        await act(async () => button.click());
+      }
+    }
+
+    expect(writeText.mock.calls.flat()).toEqual([
+      LISTENING.hostUrl,
+      LISTENING.addressUrl,
+      OPEN.tunnel.url,
+    ]);
+    expect(container.innerHTML).not.toContain(KEY);
   });
 
   it('warns, beside the address, when this Mac could not verify it', async () => {
@@ -696,7 +809,7 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
-  it('shows the tunnel client’s own words when it refuses', async () => {
+  it('shows the tunnel client’s own words when it refuses, and tries again on the press', async () => {
     geniro.getRemoteAccess.mockResolvedValue({
       ...LISTENING,
       tunnel: {
@@ -713,6 +826,112 @@ describe('RemoteAccess — the public address', () => {
     // The failure the user can act on is the CLIENT's, not a generic one —
     // an expired authtoken names its own fix.
     expect(container.textContent).toContain('authentication failed');
+
+    geniro.startRemoteTunnel.mockResolvedValue(OPEN);
+    expect(tunnelButton().textContent).toBe('Try again');
+    await act(async () => tunnelButton().click());
+    expect(geniro.startRemoteTunnel).toHaveBeenCalledOnce();
+  });
+
+  it.each([{ remote: false }, { remote: true }])(
+    'stands below every other control, with a refusal under its own row, so neither moves one (remote: $remote)',
+    async ({ remote }) => {
+      geniro.getRemoteAccess.mockResolvedValue({
+        ...LISTENING,
+        tunnel: {
+          ...CONNECTING.tunnel,
+          status: 'error',
+          error: 'cloudflared stopped (exit 1): a long reason.',
+          detail: null,
+        },
+      } satisfies RemoteAccessState);
+      await mount({ remote });
+
+      const row = container.querySelector(
+        `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
+      )!;
+      const after = [...container.querySelectorAll('button')].filter(
+        (button) =>
+          !row.contains(button) &&
+          (row.compareDocumentPosition(button) &
+            Node.DOCUMENT_POSITION_FOLLOWING) !==
+            0,
+      );
+      expect(after).toEqual([]);
+      expect(row.textContent).not.toContain('a long reason');
+      expect(container.textContent).toContain(
+        'cloudflared stopped (exit 1): a long reason.',
+      );
+    },
+  );
+
+  it('gives a paired device no press the Mac would refuse, and says where the link is made', async () => {
+    const said = async (state: RemoteAccessState): Promise<string> => {
+      geniro.getRemoteAccess.mockResolvedValue(state);
+      await mount({ remote: true });
+      expect(() => tunnelButton()).toThrow();
+      const row = container.querySelector(
+        `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
+      );
+      const text = row?.textContent ?? '';
+      await act(async () => root?.unmount());
+      root = null;
+      container.remove();
+      return text;
+    };
+
+    expect(await said(LISTENING)).toContain(
+      'Get a link in Geniro on your Mac.',
+    );
+    expect(await said(CONNECTING)).toContain('lookup argotunnel.com');
+    expect(await said(OPEN)).toContain('Close it in Geniro on your Mac.');
+    expect(
+      await said({
+        ...LISTENING,
+        tunnel: {
+          ...CONNECTING.tunnel,
+          status: 'error',
+          error: 'Cloudflare did not publish the link.',
+          detail: null,
+        },
+      }),
+    ).toContain('Get a link in Geniro on your Mac.');
+  });
+
+  it('says why the second client was no help, below the row, while the wait goes on', async () => {
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...CONNECTING,
+      tunnel: {
+        ...CONNECTING.tunnel,
+        error: 'ngrok could not start: authentication failed',
+      },
+    } satisfies RemoteAccessState);
+    await mount();
+
+    const row = container.querySelector(
+      `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
+    )!;
+    expect(row.textContent).not.toContain('authentication failed');
+    const refusal = container.querySelector(
+      '[data-slot="tunnel-backup-failed"]',
+    );
+    expect(refusal?.textContent).toBe(
+      'ngrok could not start: authentication failed',
+    );
+    expect(refusal?.classList).toContain('text-attention');
+    expect(tunnelButton().textContent).toBe('Cancel');
+  });
+
+  it('says beside an open address what its client told Geniro to say', async () => {
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...OPEN,
+      tunnel: { ...OPEN.tunnel, detail: 'Runs through your ngrok account.' },
+    } satisfies RemoteAccessState);
+    await mount();
+
+    expect(
+      container.querySelector('[data-slot="tunnel-note"]')?.textContent,
+    ).toBe('Runs through your ngrok account.');
   });
 
   it('cancels a wait through the closing channel', async () => {
@@ -751,6 +970,17 @@ describe('RemoteAccess — the public address', () => {
         await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS * 3);
       });
       expect(geniro.getRemoteAccess.mock.calls.length).toBeGreaterThan(before);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_WINDOW_MS);
+      });
+      geniro.getRemoteAccess.mockResolvedValue(OPEN);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
+      });
+      expect(container.textContent).toContain(
+        'keyword-portsmouth.trycloudflare.com',
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -770,7 +1000,6 @@ describe('RemoteAccess — staying current without a press', () => {
       ...LISTENING.devices,
       {
         id: 'device-2',
-        tokenHash: 'hash-2',
         label: 'Pixel — Chrome',
         pairedAt: '2026-09-21T11:30:00.000Z',
         lastSeenAt: '2026-09-21T11:30:00.000Z',
@@ -810,6 +1039,55 @@ describe('RemoteAccess — staying current without a press', () => {
 
     expect(container.textContent).toContain('730 512');
     expect(container.textContent).toContain('Pixel — Chrome');
+  });
+
+  it('takes back a failed read once the Mac answers again, however long that took', async () => {
+    vi.useFakeTimers();
+    try {
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      await mount({ remote: true });
+      const error = (): string | undefined =>
+        container.querySelector('[data-slot="remote-access-error"]')
+          ?.textContent ?? undefined;
+
+      geniro.getRemoteAccess.mockRejectedValue(new Error('Failed to fetch'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_WINDOW_MS);
+      });
+      expect(error()).toBeDefined();
+
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
+      });
+      expect(error()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the reason a press was refused through the reads that follow', async () => {
+    vi.useFakeTimers();
+    try {
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      geniro.regenerateRemotePairingCode.mockRejectedValue(
+        new Error('refused'),
+      );
+      await mount();
+      const press = [...container.querySelectorAll('button')].find(
+        (el) => el.textContent === 'New number',
+      )!;
+      await act(async () => press.click());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_MS);
+      });
+      expect(
+        container.querySelector('[data-slot="remote-access-error"]')
+          ?.textContent,
+      ).toContain('refused');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('polls while visible, so a phone that pairs shows up with no focus change', async () => {

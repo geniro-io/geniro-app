@@ -143,8 +143,11 @@ export function WorkingAgentTitle({
 /** Who was called, for how long, where the call stands and who asked: the face holds both lines. */
 export function WorkingAgentHead({
   row,
+  facts = true,
 }: {
   row: WorkingAgentRow;
+  /** False where the conversation under it says what the agent waits for. */
+  facts?: boolean;
 }): React.JSX.Element {
   return (
     <span
@@ -171,10 +174,12 @@ export function WorkingAgentHead({
           <WorkingAgentElapsed row={row} />
         </span>
         <WorkingAgentStateLine row={row} />
-        <StandingFacts
-          standing={row.standing}
-          className="text-[12px] max-sm:text-[13px]"
-        />
+        {facts ? (
+          <StandingFacts
+            standing={row.standing}
+            className="text-[12px] max-sm:text-[13px]"
+          />
+        ) : null}
       </span>
     </span>
   );

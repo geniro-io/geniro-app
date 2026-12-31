@@ -76,6 +76,7 @@ const CURSOR_IDENTITY: AgentIdentityCapability = {
   callerEscalatesQuestions: false,
   lightModel: null,
   answersOneOff: false,
+  oneOffParameters: [],
 };
 
 let seq = 0;
@@ -1284,17 +1285,31 @@ describe('CallBlock', () => {
       expect(strip()?.querySelectorAll('button:disabled')).toHaveLength(2);
     });
 
-    it('stops the call, and shows the daemon’s refusal with both presses back', async () => {
+    it('asks before it stops the call, and shows the daemon’s refusal with both presses back', async () => {
       const settleStall = vi.fn(() =>
         Promise.reject(new Error('this agent is working again')),
       );
       draw(stalledRows(), settleStall);
+      const dialog = (): HTMLElement | null =>
+        document.querySelector('[role="dialog"]');
+      const answer = async (word: string): Promise<void> => {
+        await act(async () =>
+          [...dialog()!.querySelectorAll('button')]
+            .find((each) => each.textContent === word)!
+            .click(),
+        );
+      };
       await act(async () => button('Stop call')!.click());
-      expect(settleStall).toHaveBeenLastCalledWith(
-        { runId: 'run-1', memberId: 'poet', callId: 'call-1' },
-        'stop',
-      );
-      expect(strip()?.textContent).toContain('this agent is working again');
+      expect(dialog()?.textContent).toContain('Stop Poet’s call?');
+      await answer('Cancel');
+      expect(settleStall).not.toHaveBeenCalled();
+
+      await act(async () => button('Stop call')!.click());
+      await answer('Stop call');
+      expect(settleStall.mock.calls).toEqual([
+        [{ runId: 'run-1', memberId: 'poet', callId: 'call-1' }, 'stop'],
+      ]);
+      expect(dialog()?.textContent).toContain('this agent is working again');
       expect(strip()?.querySelectorAll('button:disabled')).toHaveLength(0);
     });
   });

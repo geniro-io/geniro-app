@@ -3,6 +3,195 @@
 /**
  * 
  * @export
+ * @interface AccountConnection
+ */
+export interface AccountConnection {
+    /**
+     * As the agent app names it; what a switch sends
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    name: string;
+    /**
+     * The same name without the account before it
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    label: string;
+    /**
+     * Switched off by itself for every agent
+     * @type {boolean}
+     * @memberof AccountConnection
+     */
+    off: boolean;
+    /**
+     * Health as the CLI reported it; `pending` is a configured but unapproved server, `loading` one the CLI was still dialling when it answered, `disabled` one switched off in the CLI’s own config, `needs_auth` an OAuth server nobody has signed in to yet
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    status: AccountConnectionStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    detail: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AccountConnectionStatusEnum = {
+    Connected: 'connected',
+    Failed: 'failed',
+    Pending: 'pending',
+    Loading: 'loading',
+    Disabled: 'disabled',
+    NeedsAuth: 'needs_auth',
+    Unknown: 'unknown'
+} as const;
+export type AccountConnectionStatusEnum = typeof AccountConnectionStatusEnum[keyof typeof AccountConnectionStatusEnum];
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionGroup
+ */
+export interface AccountConnectionGroup {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionGroup
+     */
+    agent: AgentKind;
+    /**
+     * The account in the user’s words
+     * @type {string}
+     * @memberof AccountConnectionGroup
+     */
+    account: string;
+    /**
+     * The account’s connections share one switch, so there is one entry and no switch for all
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    single: boolean;
+    /**
+     * Every connection is off for every agent, one connected later included
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    allOff: boolean;
+    /**
+     * 
+     * @type {Array<AccountConnection>}
+     * @memberof AccountConnectionGroup
+     */
+    connections: Array<AccountConnection>;
+    /**
+     * Whether a turn or a listing has said what is connected; false, the list may miss some
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    read: boolean;
+    /**
+     * The agent app is still being asked; ask again
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    pending: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionGroup
+     */
+    unavailableReason: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionSwitchDto
+ */
+export interface AccountConnectionSwitchDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionSwitchDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionSwitchDto
+     */
+    name: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AccountConnectionSwitchDto
+     */
+    off: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionsDto
+ */
+export interface AccountConnectionsDto {
+    /**
+     * The record of what is off cannot be read, so every one is off until a switch writes a new one
+     * @type {boolean}
+     * @memberof AccountConnectionsDto
+     */
+    unreadable: boolean;
+    /**
+     * One entry per installed agent app whose account brings connections Geniro can keep off
+     * @type {Array<AccountConnectionGroup>}
+     * @memberof AccountConnectionsDto
+     */
+    accounts: Array<AccountConnectionGroup>;
+    /**
+     * Installed agent apps, by name, whose own connections Geniro can neither list nor switch off
+     * @type {Array<string>}
+     * @memberof AccountConnectionsDto
+     */
+    notSwitchable: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface AccountConnectionsOff
+ */
+export interface AccountConnectionsOff {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionsOff
+     */
+    agent: AgentKind;
+    /**
+     * The connections switched off by themselves
+     * @type {Array<string>}
+     * @memberof AccountConnectionsOff
+     */
+    names: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionsOff
+     */
+    allPrefix: string | null;
+}
+
+
+/**
+ * 
+ * @export
  * @interface AccountReading
  */
 export interface AccountReading {
@@ -913,6 +1102,12 @@ export interface AgentIdentityCapability {
      * @memberof AgentIdentityCapability
      */
     answersOneOff: boolean;
+    /**
+     * The model parameter ids such a question passes to this CLI; a surface that sets one up offers no other parameter
+     * @type {Array<string>}
+     * @memberof AgentIdentityCapability
+     */
+    oneOffParameters: Array<string>;
 }
 
 
@@ -1275,12 +1470,30 @@ export interface AgentMcpListingDto {
      */
     interactiveOnlyNote: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof AgentMcpListingDto
+     */
+    toggleReach?: AgentMcpListingDtoToggleReachEnum | null;
+    /**
      * The installed plugins behind that gap, each server copyable into the config the turns read
      * @type {Array<AgentMcpPlugin>}
      * @memberof AgentMcpListingDto
      */
     plugins: Array<AgentMcpPlugin>;
 }
+
+
+/**
+ * @export
+ */
+export const AgentMcpListingDtoToggleReachEnum = {
+    Folder: 'folder',
+    Repository: 'repository',
+    Everywhere: 'everywhere'
+} as const;
+export type AgentMcpListingDtoToggleReachEnum = typeof AgentMcpListingDtoToggleReachEnum[keyof typeof AgentMcpListingDtoToggleReachEnum];
+
 /**
  * 
  * @export
@@ -2533,6 +2746,12 @@ export interface AppSettingsSnapshotDtoSettings {
      * @memberof AppSettingsSnapshotDtoSettings
      */
     keptSessionLimit: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    agentsAtOnce: number | null;
     /**
      * 
      * @type {AppSettingsSnapshotDtoSettingsSemanticSearch}
@@ -3839,6 +4058,12 @@ export interface CancelledDto {
  */
 export interface CapabilitiesDto {
     /**
+     * The home folder of the Mac the daemon runs on, symlinks resolved: what a typed `~` stands for on every device
+     * @type {string}
+     * @memberof CapabilitiesDto
+     */
+    homeFolder: string;
+    /**
      * Every registered CLI, in registration order, with how the UI names it
      * @type {Array<AgentIdentityCapability>}
      * @memberof CapabilitiesDto
@@ -4038,6 +4263,43 @@ export interface ChatDeletedDto {
      * @memberof ChatDeletedDto
      */
     deleted: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ChatEndings
+ */
+export interface ChatEndings {
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    done: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    partial: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    failed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    abandoned: number;
+    /**
+     * no outcome recorded and no goals to tell it
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    none: number;
 }
 /**
  * 
@@ -4729,6 +4991,12 @@ export interface ChatSearchThread {
      */
     taskIdentifier: string | null;
     /**
+     * 
+     * @type {TriggerSource}
+     * @memberof ChatSearchThread
+     */
+    startedFrom: TriggerSource | null;
+    /**
      * Pull requests this run opened, as captured from the agent output, and those its CLI recorded it touching; oldest first
      * @type {Array<DisplayedPullRequest>}
      * @memberof ChatSearchThread
@@ -5157,6 +5425,151 @@ export interface CloseRunGoalDtoGoalSeen {
 /**
  * 
  * @export
+ * @interface CodeAccessDto
+ */
+export interface CodeAccessDto {
+    /**
+     * 
+     * @type {Array<CodeAccessDtoAccountsInner>}
+     * @memberof CodeAccessDto
+     */
+    accounts: Array<CodeAccessDtoAccountsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface CodeAccessDtoAccountsInner
+ */
+export interface CodeAccessDtoAccountsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeAccessDtoAccountsInner
+     */
+    login: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeAccessDtoAccountsInner
+     */
+    push: CodeAccessDtoAccountsInnerPushEnum;
+}
+
+
+/**
+ * @export
+ */
+export const CodeAccessDtoAccountsInnerPushEnum = {
+    Yes: 'yes',
+    No: 'no',
+    Unread: 'unread'
+} as const;
+export type CodeAccessDtoAccountsInnerPushEnum = typeof CodeAccessDtoAccountsInnerPushEnum[keyof typeof CodeAccessDtoAccountsInnerPushEnum];
+
+/**
+ * 
+ * @export
+ * @interface CodeAccountsDto
+ */
+export interface CodeAccountsDto {
+    /**
+     * 
+     * @type {CodeAccountsDtoGithub}
+     * @memberof CodeAccountsDto
+     */
+    github: CodeAccountsDtoGithub;
+    /**
+     * 
+     * @type {CodeAccountsDtoGitlab}
+     * @memberof CodeAccountsDto
+     */
+    gitlab: CodeAccountsDtoGitlab;
+}
+/**
+ * 
+ * @export
+ * @interface CodeAccountsDtoGithub
+ */
+export interface CodeAccountsDtoGithub {
+    /**
+     * 
+     * @type {CodeTool}
+     * @memberof CodeAccountsDtoGithub
+     */
+    tool: CodeTool;
+    /**
+     * 
+     * @type {Array<GithubAccount>}
+     * @memberof CodeAccountsDtoGithub
+     */
+    accounts: Array<GithubAccount> | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeAccountsDtoGithub
+     */
+    defaultLogin: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeAccountsDtoGithub
+     */
+    defaultUnread: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface CodeAccountsDtoGitlab
+ */
+export interface CodeAccountsDtoGitlab {
+    /**
+     * 
+     * @type {CodeTool}
+     * @memberof CodeAccountsDtoGitlab
+     */
+    tool: CodeTool;
+    /**
+     * 
+     * @type {Array<GitlabServer>}
+     * @memberof CodeAccountsDtoGitlab
+     */
+    servers: Array<GitlabServer> | null;
+}
+/**
+ * 
+ * @export
+ * @interface CodeActionResultDto
+ */
+export interface CodeActionResultDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeActionResultDto
+     */
+    ok: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeActionResultDto
+     */
+    message: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface CodeDefaultAccountDto
+ */
+export interface CodeDefaultAccountDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeDefaultAccountDto
+     */
+    github: string | null;
+}
+/**
+ * 
+ * @export
  * @interface CodeModeBridges
  */
 export interface CodeModeBridges {
@@ -5179,6 +5592,132 @@ export interface CodeModeBridges {
      */
     edits?: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface CodeSignInSessionDto
+ */
+export interface CodeSignInSessionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    host: CodeSignInSessionDtoHostEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    server: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    status: CodeSignInSessionDtoStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    code: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    message: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeSignInSessionDto
+     */
+    needsToken: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const CodeSignInSessionDtoHostEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type CodeSignInSessionDtoHostEnum = typeof CodeSignInSessionDtoHostEnum[keyof typeof CodeSignInSessionDtoHostEnum];
+
+/**
+ * @export
+ */
+export const CodeSignInSessionDtoStatusEnum = {
+    Waiting: 'waiting',
+    Done: 'done',
+    Cancelled: 'cancelled',
+    TimedOut: 'timed-out',
+    Failed: 'failed'
+} as const;
+export type CodeSignInSessionDtoStatusEnum = typeof CodeSignInSessionDtoStatusEnum[keyof typeof CodeSignInSessionDtoStatusEnum];
+
+/**
+ * 
+ * @export
+ * @interface CodeSignOutDto
+ */
+export interface CodeSignOutDto {
+    /**
+     * 
+     * @type {CodeSignOutDtoTarget}
+     * @memberof CodeSignOutDto
+     */
+    target: CodeSignOutDtoTarget;
+}
+/**
+ * @type CodeSignOutDtoTarget
+ * 
+ * @export
+ */
+export type CodeSignOutDtoTarget = CodeSignOutDtoTargetOneOf | StartCodeSignInDtoTargetOneOf1;
+/**
+ * 
+ * @export
+ * @interface CodeSignOutDtoTargetOneOf
+ */
+export interface CodeSignOutDtoTargetOneOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignOutDtoTargetOneOf
+     */
+    host: CodeSignOutDtoTargetOneOfHostEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignOutDtoTargetOneOf
+     */
+    login: string;
+}
+
+
+/**
+ * @export
+ */
+export const CodeSignOutDtoTargetOneOfHostEnum = {
+    Github: 'github'
+} as const;
+export type CodeSignOutDtoTargetOneOfHostEnum = typeof CodeSignOutDtoTargetOneOfHostEnum[keyof typeof CodeSignOutDtoTargetOneOfHostEnum];
+
 
 /**
  * 
@@ -5193,6 +5732,81 @@ export const CodeStampNote = {
 } as const;
 export type CodeStampNote = typeof CodeStampNote[keyof typeof CodeStampNote];
 
+/**
+ * 
+ * @export
+ * @interface CodeTokenSignInDto
+ */
+export interface CodeTokenSignInDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeTokenSignInDto
+     */
+    server: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeTokenSignInDto
+     */
+    token: string;
+}
+/**
+ * 
+ * @export
+ * @interface CodeTool
+ */
+export interface CodeTool {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeTool
+     */
+    state: CodeToolStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeTool
+     */
+    canInstall: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeTool
+     */
+    installing: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeTool
+     */
+    installError: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const CodeToolStateEnum = {
+    Ready: 'ready',
+    Missing: 'missing',
+    Outdated: 'outdated'
+} as const;
+export type CodeToolStateEnum = typeof CodeToolStateEnum[keyof typeof CodeToolStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface CodeToolInstallDto
+ */
+export interface CodeToolInstallDto {
+    /**
+     * 
+     * @type {CodeTool}
+     * @memberof CodeToolInstallDto
+     */
+    tool: CodeTool;
+}
 /**
  * 
  * @export
@@ -5675,6 +6289,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     scheduleId: string | null;
+    /**
+     * 
+     * @type {TriggerSource}
+     * @memberof CommandCenterCardRun
+     */
+    startedFrom: TriggerSource | null;
     /**
      * 
      * @type {RunProjectRef}
@@ -7372,12 +7992,6 @@ export interface CreateTeamOfAgentsDtoOwnTeamDefinition {
      */
     description?: string;
     /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
-     */
-    maxActiveTurns?: number;
-    /**
      * 
      * @type {Array<InstructionBlock>}
      * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
@@ -7453,6 +8067,51 @@ export interface CreateTeamOfAgentsDtoTeamMemberRef {
      */
     changes?: TeamOverlayMember;
 }
+/**
+ * 
+ * @export
+ * @interface CreateTriggerDto
+ */
+export interface CreateTriggerDto {
+    /**
+     * 
+     * @type {TriggerSource}
+     * @memberof CreateTriggerDto
+     */
+    source: TriggerSource;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDto
+     */
+    teamSlug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDto
+     */
+    place: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDto
+     */
+    placeName: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CreateTriggerDto
+     */
+    enabled?: boolean;
+}
+
+
 /**
  * 
  * @export
@@ -8361,6 +9020,68 @@ export interface DueScheduleFiresDto {
      * @memberof DueScheduleFiresDto
      */
     anyEnabled: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface DueTriggerStart
+ */
+export interface DueTriggerStart {
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    startId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    triggerId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    folder: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    branch: string;
+}
+/**
+ * 
+ * @export
+ * @interface DueTriggerStartsDto
+ */
+export interface DueTriggerStartsDto {
+    /**
+     * 
+     * @type {Array<DueTriggerStart>}
+     * @memberof DueTriggerStartsDto
+     */
+    starts: Array<DueTriggerStart>;
+    /**
+     * Whether a message can still come in: Electron main holds the daemon open while it can
+     * @type {boolean}
+     * @memberof DueTriggerStartsDto
+     */
+    listening: boolean;
 }
 /**
  * 
@@ -9422,6 +10143,32 @@ export interface FinishedTasksDto {
 /**
  * 
  * @export
+ * @interface FinishedTriggerWorktreesDto
+ */
+export interface FinishedTriggerWorktreesDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedTriggerWorktreesDto
+     */
+    finished: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface FinishedTriggerWorktreesQueryDto
+ */
+export interface FinishedTriggerWorktreesQueryDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedTriggerWorktreesQueryDto
+     */
+    startIds: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface ForgetAllMemoriesDto
  */
 export interface ForgetAllMemoriesDto {
@@ -9962,6 +10709,92 @@ export const GeniroToolsMode = {
     Classic: 'classic'
 } as const;
 export type GeniroToolsMode = typeof GeniroToolsMode[keyof typeof GeniroToolsMode];
+
+/**
+ * 
+ * @export
+ * @interface GithubAccount
+ */
+export interface GithubAccount {
+    /**
+     * 
+     * @type {string}
+     * @memberof GithubAccount
+     */
+    login: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof GithubAccount
+     */
+    active: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof GithubAccount
+     */
+    state: GithubAccountStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof GithubAccount
+     */
+    inFile: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof GithubAccount
+     */
+    workflowScope: boolean | null;
+}
+
+
+/**
+ * @export
+ */
+export const GithubAccountStateEnum = {
+    SignedIn: 'signed-in',
+    SignedOut: 'signed-out',
+    Unread: 'unread'
+} as const;
+export type GithubAccountStateEnum = typeof GithubAccountStateEnum[keyof typeof GithubAccountStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface GitlabServer
+ */
+export interface GitlabServer {
+    /**
+     * 
+     * @type {string}
+     * @memberof GitlabServer
+     */
+    host: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GitlabServer
+     */
+    login: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof GitlabServer
+     */
+    state: GitlabServerStateEnum;
+}
+
+
+/**
+ * @export
+ */
+export const GitlabServerStateEnum = {
+    SignedIn: 'signed-in',
+    SignedOut: 'signed-out',
+    Unread: 'unread'
+} as const;
+export type GitlabServerStateEnum = typeof GitlabServerStateEnum[keyof typeof GitlabServerStateEnum];
 
 /**
  * 
@@ -10775,6 +11608,185 @@ export const ImportMemoriesDtoRowsInnerTypeEnum = {
 } as const;
 export type ImportMemoriesDtoRowsInnerTypeEnum = typeof ImportMemoriesDtoRowsInnerTypeEnum[keyof typeof ImportMemoriesDtoRowsInnerTypeEnum];
 
+/**
+ * 
+ * @export
+ * @interface ImprovementCost
+ */
+export interface ImprovementCost {
+    /**
+     * all the chats with an accepted pull request ever cost
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    usd: number;
+    /**
+     * their accepted pull requests
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    accepted: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    value: number | null;
+    /**
+     * part of the cost is an estimate
+     * @type {boolean}
+     * @memberof ImprovementCost
+     */
+    estimated: boolean;
+    /**
+     * too few to say anything: the figure is not shown
+     * @type {boolean}
+     * @memberof ImprovementCost
+     */
+    few: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementMeasures
+ */
+export interface ImprovementMeasures {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementMeasures
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    proven: ImprovementShare;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementShare
+ */
+export interface ImprovementShare {
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    part: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    whole: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    value: number | null;
+    /**
+     * too few to say anything: the figure is not shown
+     * @type {boolean}
+     * @memberof ImprovementShare
+     */
+    few: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementWeek
+ */
+export interface ImprovementWeek {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementWeek
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    proven: ImprovementShare;
+    /**
+     * its first day in the period
+     * @type {string}
+     * @memberof ImprovementWeek
+     */
+    week: string;
+    /**
+     * false while the week still runs
+     * @type {boolean}
+     * @memberof ImprovementWeek
+     */
+    over: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementWindow
+ */
+export interface ImprovementWindow {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementWindow
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    proven: ImprovementShare;
+    /**
+     * chats started in it
+     * @type {number}
+     * @memberof ImprovementWindow
+     */
+    chats: number;
+}
 /**
  * 
  * @export
@@ -13976,7 +14988,8 @@ export const LibraryPlaceKindEnum = {
     Project: 'project',
     Task: 'task',
     Schedule: 'schedule',
-    RunConfig: 'run-config'
+    RunConfig: 'run-config',
+    Trigger: 'trigger'
 } as const;
 export type LibraryPlaceKindEnum = typeof LibraryPlaceKindEnum[keyof typeof LibraryPlaceKindEnum];
 
@@ -14294,6 +15307,50 @@ export interface LocalImageDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface LocalImageSize
+ */
+export interface LocalImageSize {
+    /**
+     * the reference exactly as the agent wrote it
+     * @type {string}
+     * @memberof LocalImageSize
+     */
+    path: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalImageSize
+     */
+    width: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalImageSize
+     */
+    height: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalImageSize
+     */
+    refusal: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface LocalImageSizesDto
+ */
+export interface LocalImageSizesDto {
+    /**
+     * 
+     * @type {Array<LocalImageSize>}
+     * @memberof LocalImageSizesDto
+     */
+    images: Array<LocalImageSize>;
+}
 /**
  * 
  * @export
@@ -14997,6 +16054,12 @@ export interface McpRegistryListDto {
      * @memberof McpRegistryListDto
      */
     redirectUri: string | null;
+    /**
+     * What is off for every agent, one entry per agent app whose account connections Geniro can keep off
+     * @type {Array<AccountConnectionsOff>}
+     * @memberof McpRegistryListDto
+     */
+    accountConnections: Array<AccountConnectionsOff>;
 }
 /**
  * 
@@ -21475,6 +22538,12 @@ export interface ProjectDto {
      * @type {string}
      * @memberof ProjectDto
      */
+    githubAccount: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectDto
+     */
     createdAt: string;
     /**
      * 
@@ -21624,6 +22693,12 @@ export interface ProjectForFolderDtoProject {
      * @memberof ProjectForFolderDtoProject
      */
     commitAttribution: CommitAttributionMode | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectForFolderDtoProject
+     */
+    githubAccount: string | null;
     /**
      * 
      * @type {string}
@@ -22080,6 +23155,19 @@ export interface QueuedTask {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface ReadLocalImageSizesDto
+ */
+export interface ReadLocalImageSizesDto {
+    /**
+     * image references as the agent wrote them
+     * @type {Array<string>}
+     * @memberof ReadLocalImageSizesDto
+     */
+    paths: Array<string>;
+}
 /**
  * 
  * @export
@@ -22869,6 +23957,143 @@ export interface ResetWakesCancelledDto {
 /**
  * 
  * @export
+ * @interface ResolveCodeAccountsDto
+ */
+export interface ResolveCodeAccountsDto {
+    /**
+     * 
+     * @type {ResolveCodeAccountsDtoTarget}
+     * @memberof ResolveCodeAccountsDto
+     */
+    target: ResolveCodeAccountsDtoTarget;
+}
+/**
+ * @type ResolveCodeAccountsDtoTarget
+ * 
+ * @export
+ */
+export type ResolveCodeAccountsDtoTarget = ResolveCodeAccountsDtoTargetOneOf | ResolveCodeAccountsDtoTargetOneOf1;
+/**
+ * 
+ * @export
+ * @interface ResolveCodeAccountsDtoTargetOneOf
+ */
+export interface ResolveCodeAccountsDtoTargetOneOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf
+     */
+    kind: ResolveCodeAccountsDtoTargetOneOfKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf
+     */
+    as: ResolveCodeAccountsDtoTargetOneOfAsEnum;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf
+     */
+    urls: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const ResolveCodeAccountsDtoTargetOneOfKindEnum = {
+    PullRequests: 'pull-requests'
+} as const;
+export type ResolveCodeAccountsDtoTargetOneOfKindEnum = typeof ResolveCodeAccountsDtoTargetOneOfKindEnum[keyof typeof ResolveCodeAccountsDtoTargetOneOfKindEnum];
+
+/**
+ * @export
+ */
+export const ResolveCodeAccountsDtoTargetOneOfAsEnum = {
+    Project: 'project',
+    Merge: 'merge',
+    Author: 'author'
+} as const;
+export type ResolveCodeAccountsDtoTargetOneOfAsEnum = typeof ResolveCodeAccountsDtoTargetOneOfAsEnum[keyof typeof ResolveCodeAccountsDtoTargetOneOfAsEnum];
+
+/**
+ * 
+ * @export
+ * @interface ResolveCodeAccountsDtoTargetOneOf1
+ */
+export interface ResolveCodeAccountsDtoTargetOneOf1 {
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf1
+     */
+    kind: ResolveCodeAccountsDtoTargetOneOf1KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf1
+     */
+    folder: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf1
+     */
+    taskId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolveCodeAccountsDtoTargetOneOf1
+     */
+    projectId?: string;
+}
+
+
+/**
+ * @export
+ */
+export const ResolveCodeAccountsDtoTargetOneOf1KindEnum = {
+    Folder: 'folder'
+} as const;
+export type ResolveCodeAccountsDtoTargetOneOf1KindEnum = typeof ResolveCodeAccountsDtoTargetOneOf1KindEnum[keyof typeof ResolveCodeAccountsDtoTargetOneOf1KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface ResolvedCodeAccountsDto
+ */
+export interface ResolvedCodeAccountsDto {
+    /**
+     * 
+     * @type {Array<ResolvedCodeAccountsDtoAccountsInner>}
+     * @memberof ResolvedCodeAccountsDto
+     */
+    accounts: Array<ResolvedCodeAccountsDtoAccountsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ResolvedCodeAccountsDtoAccountsInner
+ */
+export interface ResolvedCodeAccountsDtoAccountsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof ResolvedCodeAccountsDtoAccountsInner
+     */
+    login: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof ResolvedCodeAccountsDtoAccountsInner
+     */
+    env: { [key: string]: string; } | null;
+}
+/**
+ * 
+ * @export
  * @interface ResourceAlert
  */
 export interface ResourceAlert {
@@ -23609,6 +24834,31 @@ export type RunCallsWait = typeof RunCallsWait[keyof typeof RunCallsWait];
 /**
  * 
  * @export
+ * @interface RunCommandProcesses
+ */
+export interface RunCommandProcesses {
+    /**
+     * the tool call that started the command
+     * @type {string}
+     * @memberof RunCommandProcesses
+     */
+    callId: string;
+    /**
+     * every process a Stop of the command ends, depth-first; one listed under several commands is matched to each of them
+     * @type {Array<RunProcess>}
+     * @memberof RunCommandProcesses
+     */
+    processes: Array<RunProcess>;
+    /**
+     * of `processes`, those known to be this command’s and no other’s, by which it is named
+     * @type {Array<number>}
+     * @memberof RunCommandProcesses
+     */
+    ownPids: Array<number>;
+}
+/**
+ * 
+ * @export
  * @interface RunDelegateState
  */
 export interface RunDelegateState {
@@ -24043,6 +25293,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     scheduleId: string | null;
+    /**
+     * 
+     * @type {TriggerSource}
+     * @memberof RunDto
+     */
+    startedFrom: TriggerSource | null;
     /**
      * 
      * @type {RunProjectRef}
@@ -24773,12 +26029,6 @@ export interface RunMonitor {
      * @type {string}
      * @memberof RunMonitor
      */
-    command: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof RunMonitor
-     */
     startedAt: string;
     /**
      * when its timeout stops it, ISO-8601
@@ -24810,6 +26060,12 @@ export interface RunMonitor {
      * @memberof RunMonitor
      */
     rssBytes: number;
+    /**
+     * `description` again, never the command: a page left open since before an update still reads this field
+     * @type {string}
+     * @memberof RunMonitor
+     */
+    command?: string;
 }
 /**
  * 
@@ -24950,12 +26206,6 @@ export interface RunProcess {
      */
     name: string;
     /**
-     * 
-     * @type {string}
-     * @memberof RunProcess
-     */
-    args: string;
-    /**
      * the OS's own decayed CPU figure for this process, as `ps` reports it — percent of ONE core, so it can exceed 100
      * @type {number}
      * @memberof RunProcess
@@ -24973,6 +26223,12 @@ export interface RunProcess {
      * @memberof RunProcess
      */
     elapsedSeconds: number | null;
+    /**
+     * `name` again, never the command line: a page left open since before an update still reads this field
+     * @type {string}
+     * @memberof RunProcess
+     */
+    args?: string;
 }
 
 
@@ -24986,6 +26242,31 @@ export const RunProcessLinkEnum = {
 } as const;
 export type RunProcessLinkEnum = typeof RunProcessLinkEnum[keyof typeof RunProcessLinkEnum];
 
+/**
+ * 
+ * @export
+ * @interface RunProcessPlace
+ */
+export interface RunProcessPlace {
+    /**
+     * 
+     * @type {number}
+     * @memberof RunProcessPlace
+     */
+    pid: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunProcessPlace
+     */
+    folder: string | null;
+    /**
+     * the TCP ports it listens on
+     * @type {Array<number>}
+     * @memberof RunProcessPlace
+     */
+    ports: Array<number>;
+}
 /**
  * 
  * @export
@@ -25080,6 +26361,24 @@ export interface RunProcessesDto {
      */
     monitors: Array<RunMonitor>;
     /**
+     * what archiving the run does to `detached`: `ended` stops them all; `kept` leaves them running, since more matched than one run can own; `unread` means they could not be read, so `detached` may miss some
+     * @type {string}
+     * @memberof RunProcessesDto
+     */
+    onArchive: RunProcessesDtoOnArchiveEnum;
+    /**
+     * where each process listed runs; a process that could not be read is left out
+     * @type {Array<RunProcessPlace>}
+     * @memberof RunProcessesDto
+     */
+    places: Array<RunProcessPlace>;
+    /**
+     * 
+     * @type {Array<RunCommandProcesses>}
+     * @memberof RunProcessesDto
+     */
+    commands: Array<RunCommandProcesses> | null;
+    /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}
      * @memberof RunProcessesDto
@@ -25104,6 +26403,18 @@ export interface RunProcessesDto {
      */
     unavailableReason: string | null;
 }
+
+
+/**
+ * @export
+ */
+export const RunProcessesDtoOnArchiveEnum = {
+    Ended: 'ended',
+    Kept: 'kept',
+    Unread: 'unread'
+} as const;
+export type RunProcessesDtoOnArchiveEnum = typeof RunProcessesDtoOnArchiveEnum[keyof typeof RunProcessesDtoOnArchiveEnum];
+
 /**
  * 
  * @export
@@ -26412,6 +27723,25 @@ export interface SaveSavedAgentDto {
 /**
  * 
  * @export
+ * @interface SaveSlackTokensDto
+ */
+export interface SaveSlackTokensDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SaveSlackTokensDto
+     */
+    appToken: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SaveSlackTokensDto
+     */
+    botToken: string;
+}
+/**
+ * 
+ * @export
  * @interface SaveSurfaceDraftsDto
  */
 export interface SaveSurfaceDraftsDto {
@@ -26484,12 +27814,6 @@ export interface SaveTeamDefinitionDtoOwnTeamDefinition {
      * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
      */
     description?: string;
-    /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
-     */
-    maxActiveTurns?: number;
     /**
      * 
      * @type {Array<InstructionBlock>}
@@ -28792,6 +30116,251 @@ export interface ShellOutputDto {
 /**
  * 
  * @export
+ * @interface SlackChannel
+ */
+export interface SlackChannel {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackChannel
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackChannel
+     */
+    name: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SlackChannel
+     */
+    isPrivate: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SlackChannelsDto
+ */
+export interface SlackChannelsDto {
+    /**
+     * 
+     * @type {Array<SlackChannel>}
+     * @memberof SlackChannelsDto
+     */
+    channels: Array<SlackChannel>;
+}
+/**
+ * 
+ * @export
+ * @interface SlackCodeDto
+ */
+export interface SlackCodeDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCodeDto
+     */
+    code: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackSetup
+ */
+export interface SlackSetup {
+    /**
+     * `command` waits for the code Slack shows, `approval` for an admin of the workspace; `unrevoked` holds everything back until Slack says that its tool is signed out
+     * @type {SlackSetupPhase}
+     * @memberof SlackSetup
+     */
+    phase: SlackSetupPhase;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackSetup
+     */
+    command: string | null;
+    /**
+     * The app is made in Slack
+     * @type {boolean}
+     * @memberof SlackSetup
+     */
+    created: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackSetup
+     */
+    problem: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackSetup
+     */
+    appUrl: string | null;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackSetupPhase = {
+    Installing: 'installing',
+    Command: 'command',
+    Finishing: 'finishing',
+    Approval: 'approval',
+    Failed: 'failed',
+    Unrevoked: 'unrevoked'
+} as const;
+export type SlackSetupPhase = typeof SlackSetupPhase[keyof typeof SlackSetupPhase];
+
+
+/**
+ * 
+ * @export
+ */
+export const SlackState = {
+    None: 'none',
+    Connecting: 'connecting',
+    Connected: 'connected',
+    Offline: 'offline',
+    Failed: 'failed'
+} as const;
+export type SlackState = typeof SlackState[keyof typeof SlackState];
+
+/**
+ * 
+ * @export
+ * @interface SlackStatusDto
+ */
+export interface SlackStatusDto {
+    /**
+     * `offline` is tried again by itself, `failed` waits for the user
+     * @type {SlackState}
+     * @memberof SlackStatusDto
+     */
+    state: SlackState;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDto
+     */
+    problem: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SlackStatusDto
+     */
+    sharedWithAnother: boolean;
+    /**
+     * 
+     * @type {SlackStatusDtoWorkspace}
+     * @memberof SlackStatusDto
+     */
+    workspace: SlackStatusDtoWorkspace | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDto
+     */
+    botName: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDto
+     */
+    botUserId: string | null;
+    /**
+     * 
+     * @type {SlackStatusDtoOwner}
+     * @memberof SlackStatusDto
+     */
+    owner: SlackStatusDtoOwner | null;
+    /**
+     * 
+     * @type {SlackStatusDtoCode}
+     * @memberof SlackStatusDto
+     */
+    code: SlackStatusDtoCode | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDto
+     */
+    createAppUrl: string;
+    /**
+     * 
+     * @type {SlackSetup}
+     * @memberof SlackStatusDto
+     */
+    setup: SlackSetup | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SlackStatusDtoCode
+ */
+export interface SlackStatusDtoCode {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoCode
+     */
+    value: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoCode
+     */
+    expiresAt: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackStatusDtoOwner
+ */
+export interface SlackStatusDtoOwner {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoOwner
+     */
+    userId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoOwner
+     */
+    boundAt: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackStatusDtoWorkspace
+ */
+export interface SlackStatusDtoWorkspace {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoWorkspace
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoWorkspace
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
  * @interface SpeechConfigAckDto
  */
 export interface SpeechConfigAckDto {
@@ -29283,6 +30852,77 @@ export interface StalledCallSettledDto {
      */
     callId: string;
 }
+/**
+ * 
+ * @export
+ * @interface StartCodeSignInDto
+ */
+export interface StartCodeSignInDto {
+    /**
+     * 
+     * @type {StartCodeSignInDtoTarget}
+     * @memberof StartCodeSignInDto
+     */
+    target: StartCodeSignInDtoTarget;
+}
+/**
+ * @type StartCodeSignInDtoTarget
+ * 
+ * @export
+ */
+export type StartCodeSignInDtoTarget = StartCodeSignInDtoTargetOneOf | StartCodeSignInDtoTargetOneOf1;
+/**
+ * 
+ * @export
+ * @interface StartCodeSignInDtoTargetOneOf
+ */
+export interface StartCodeSignInDtoTargetOneOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartCodeSignInDtoTargetOneOf
+     */
+    host: StartCodeSignInDtoTargetOneOfHostEnum;
+}
+
+
+/**
+ * @export
+ */
+export const StartCodeSignInDtoTargetOneOfHostEnum = {
+    Github: 'github'
+} as const;
+export type StartCodeSignInDtoTargetOneOfHostEnum = typeof StartCodeSignInDtoTargetOneOfHostEnum[keyof typeof StartCodeSignInDtoTargetOneOfHostEnum];
+
+/**
+ * 
+ * @export
+ * @interface StartCodeSignInDtoTargetOneOf1
+ */
+export interface StartCodeSignInDtoTargetOneOf1 {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartCodeSignInDtoTargetOneOf1
+     */
+    host: StartCodeSignInDtoTargetOneOf1HostEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartCodeSignInDtoTargetOneOf1
+     */
+    server: string;
+}
+
+
+/**
+ * @export
+ */
+export const StartCodeSignInDtoTargetOneOf1HostEnum = {
+    Gitlab: 'gitlab'
+} as const;
+export type StartCodeSignInDtoTargetOneOf1HostEnum = typeof StartCodeSignInDtoTargetOneOf1HostEnum[keyof typeof StartCodeSignInDtoTargetOneOf1HostEnum];
+
 /**
  * 
  * @export
@@ -29984,6 +31624,49 @@ export interface StartThreadRunDto {
 /**
  * 
  * @export
+ * @interface StartTriggerRunDto
+ */
+export interface StartTriggerRunDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTriggerRunDto
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof StartTriggerRunDto
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTriggerRunDto
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTriggerRunDto
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof StartTriggerRunDto
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTriggerRunDto
+     */
+    branch: string | null;
+}
+/**
+ * 
+ * @export
  * @interface StopDetachedProcessesDto
  */
 export interface StopDetachedProcessesDto {
@@ -30358,10 +32041,10 @@ export interface SuggestedRepliesConfigAckDto {
     writer: SuggestedRepliesConfigAckDtoWriterEnum | null;
     /**
      * 
-     * @type {SuggestedRepliesConfigDtoChosen}
+     * @type {SuggestedRepliesConfigAckDtoChosen}
      * @memberof SuggestedRepliesConfigAckDto
      */
-    chosen: SuggestedRepliesConfigDtoChosen | null;
+    chosen: SuggestedRepliesConfigAckDtoChosen | null;
 }
 
 
@@ -30374,6 +32057,45 @@ export const SuggestedRepliesConfigAckDtoWriterEnum = {
     Light: 'light'
 } as const;
 export type SuggestedRepliesConfigAckDtoWriterEnum = typeof SuggestedRepliesConfigAckDtoWriterEnum[keyof typeof SuggestedRepliesConfigAckDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigAckDtoChosen
+ */
+export interface SuggestedRepliesConfigAckDtoChosen {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    modelParameters: { [key: string]: string; };
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    configDir: string | null;
+}
+
 
 /**
  * 
@@ -30430,6 +32152,18 @@ export interface SuggestedRepliesConfigDtoChosen {
      * @memberof SuggestedRepliesConfigDtoChosen
      */
     model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    effort?: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    modelParameters?: { [key: string]: string; };
     /**
      * 
      * @type {string}
@@ -30565,6 +32299,7 @@ export const SuggestedReplyDtoReasonEnum = {
     UnsupportedAgent: 'unsupported_agent',
     NearLimit: 'near_limit',
     Capped: 'capped',
+    Busy: 'busy',
     Resting: 'resting',
     LowChance: 'low_chance',
     Nothing: 'nothing'
@@ -31648,6 +33383,31 @@ export interface TaskDtoStartRequest {
 /**
  * 
  * @export
+ * @interface TaskExistingFolder
+ */
+export interface TaskExistingFolder {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    folder: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    worktreeOf: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    branch: string | null;
+}
+/**
+ * 
+ * @export
  * @interface TaskFile
  */
 export interface TaskFile {
@@ -31936,6 +33696,12 @@ export interface TaskWorkplaceDto {
      * @memberof TaskWorkplaceDto
      */
     workingThreads: Array<WorkingThread>;
+    /**
+     * 
+     * @type {TaskExistingFolder}
+     * @memberof TaskWorkplaceDto
+     */
+    existing: TaskExistingFolder | null;
 }
 
 
@@ -31969,12 +33735,6 @@ export interface Team {
      * @memberof Team
      */
     description?: string;
-    /**
-     * Cap on callee turns working at once across the run; omitted = the machine ceiling
-     * @type {number}
-     * @memberof Team
-     */
-    maxActiveTurns?: number;
     /**
      * 
      * @type {Array<TeamMember>}
@@ -32307,6 +34067,86 @@ export interface TeamDeletedDto {
 /**
  * 
  * @export
+ * @interface TeamDifferences
+ */
+export interface TeamDifferences {
+    /**
+     * How many other accounts its agents work on, among those that kept their app
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    accounts: number;
+    /**
+     * Agents that run on another app, by that app
+     * @type {Array<AgentCount>}
+     * @memberof TeamDifferences
+     */
+    apps: Array<AgentCount>;
+    /**
+     * Agents that run another model of the same app
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    models: number;
+    /**
+     * 
+     * @type {TeamDifferencesBackups}
+     * @memberof TeamDifferences
+     */
+    backups: TeamDifferencesBackups | null;
+    /**
+     * Agents with another setting, or a text of their own here
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    otherwise: number;
+    /**
+     * Names of the agents only here
+     * @type {Array<string>}
+     * @memberof TeamDifferences
+     */
+    added: Array<string>;
+    /**
+     * Names of the agents left out here
+     * @type {Array<string>}
+     * @memberof TeamDifferences
+     */
+    leftOut: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamDifferences
+     */
+    lead: string | null;
+    /**
+     * Instruction blocks written, changed or turned off here
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    instructions: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamDifferencesBackups
+ */
+export interface TeamDifferencesBackups {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamDifferencesBackups
+     */
+    fewest: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamDifferencesBackups
+     */
+    most: number;
+}
+/**
+ * 
+ * @export
  * @interface TeamFiguresDto
  */
 export interface TeamFiguresDto {
@@ -32317,7 +34157,7 @@ export interface TeamFiguresDto {
      */
     slug: string;
     /**
-     * every thread row of the team
+     * thread rows of the team that started in it
      * @type {number}
      * @memberof TeamFiguresDto
      */
@@ -32334,6 +34174,12 @@ export interface TeamFiguresDto {
      * @memberof TeamFiguresDto
      */
     workedMs: number | null;
+    /**
+     * on the card of its newest analysis, not answered yet
+     * @type {number}
+     * @memberof TeamFiguresDto
+     */
+    waitingSuggestions: number;
 }
 /**
  * 
@@ -32395,6 +34241,12 @@ export interface TeamFileDto {
      * @memberof TeamFileDto
      */
     changes: TeamChanges | null;
+    /**
+     * 
+     * @type {TeamDifferences}
+     * @memberof TeamFileDto
+     */
+    differences: TeamDifferences | null;
     /**
      * 
      * @type {TeamFileDtoUnder}
@@ -32499,6 +34351,308 @@ export interface TeamHealthDto {
      * @memberof TeamHealthDto
      */
     members: Array<MemberHealth>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsApplied
+ */
+export interface TeamImprovementsApplied {
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamImprovementsApplied
+     */
+    day: string;
+    /**
+     * the analyses they came from, newest first, deleted ones last
+     * @type {Array<TeamImprovementsAppliedChatsInner>}
+     * @memberof TeamImprovementsApplied
+     */
+    chats: Array<TeamImprovementsAppliedChatsInner>;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    applied: number;
+    /**
+     * suggestions on the same cards
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    offered: number;
+    /**
+     * filed as tasks beside those
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    tasks: number;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TeamImprovementsApplied
+     */
+    titles: Array<string>;
+    /**
+     * chats started since the day before it, 30 days at most
+     * @type {ImprovementWindow}
+     * @memberof TeamImprovementsApplied
+     */
+    before: ImprovementWindow;
+    /**
+     * chats started until the next day, 30 days at most
+     * @type {ImprovementWindow}
+     * @memberof TeamImprovementsApplied
+     */
+    after: ImprovementWindow;
+    /**
+     * false when either side has too few chats
+     * @type {boolean}
+     * @memberof TeamImprovementsApplied
+     */
+    enough: boolean;
+    /**
+     * chats started now still count after it
+     * @type {boolean}
+     * @memberof TeamImprovementsApplied
+     */
+    open: boolean;
+    /**
+     * recorded versions of the team the chats after it ran
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    versions: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsAppliedChatsInner
+ */
+export interface TeamImprovementsAppliedChatsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    runId: string;
+    /**
+     * deleted since
+     * @type {boolean}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    gone: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    archivedAt: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDto
+ */
+export interface TeamImprovementsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    slug: string;
+    /**
+     * 
+     * @type {TeamImprovementsDtoBase}
+     * @memberof TeamImprovementsDto
+     */
+    base: TeamImprovementsDtoBase | null;
+    /**
+     * the first day covered, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    from: string;
+    /**
+     * the last day covered
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    to: string;
+    /**
+     * false for a team with no chat at all
+     * @type {boolean}
+     * @memberof TeamImprovementsDto
+     */
+    everRan: boolean;
+    /**
+     * 
+     * @type {ImprovementMeasures}
+     * @memberof TeamImprovementsDto
+     */
+    now: ImprovementMeasures;
+    /**
+     * 
+     * @type {ImprovementMeasures}
+     * @memberof TeamImprovementsDto
+     */
+    previous: ImprovementMeasures | null;
+    /**
+     * 
+     * @type {Array<ImprovementWeek>}
+     * @memberof TeamImprovementsDto
+     */
+    weeks: Array<ImprovementWeek>;
+    /**
+     * 
+     * @type {TeamImprovementsDtoAnalysis}
+     * @memberof TeamImprovementsDto
+     */
+    analysis: TeamImprovementsDtoAnalysis;
+    /**
+     * 
+     * @type {Array<TeamImprovementsDtoSuggestionsInner>}
+     * @memberof TeamImprovementsDto
+     */
+    suggestions: Array<TeamImprovementsDtoSuggestionsInner>;
+    /**
+     * 
+     * @type {TeamImprovementsDtoSince}
+     * @memberof TeamImprovementsDto
+     */
+    since: TeamImprovementsDtoSince;
+    /**
+     * newest first
+     * @type {Array<TeamImprovementsApplied>}
+     * @memberof TeamImprovementsDto
+     */
+    applied: Array<TeamImprovementsApplied>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoAnalysis
+ */
+export interface TeamImprovementsDtoAnalysis {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    state: TeamImprovementsDtoAnalysisStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    archivedAt: string | null;
+    /**
+     * chats it was started on
+     * @type {number}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    chats: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    at: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const TeamImprovementsDtoAnalysisStateEnum = {
+    None: 'none',
+    Running: 'running',
+    Waiting: 'waiting',
+    Idle: 'idle'
+} as const;
+export type TeamImprovementsDtoAnalysisStateEnum = typeof TeamImprovementsDtoAnalysisStateEnum[keyof typeof TeamImprovementsDtoAnalysisStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoBase
+ */
+export interface TeamImprovementsDtoBase {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoBase
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoBase
+     */
+    name: string;
+}
+/**
+ * what the team did after the newest card, or ever
+ * @export
+ * @interface TeamImprovementsDtoSince
+ */
+export interface TeamImprovementsDtoSince {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSince
+     */
+    at: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamImprovementsDtoSince
+     */
+    chats: number;
+    /**
+     * their pull requests sent back
+     * @type {number}
+     * @memberof TeamImprovementsDtoSince
+     */
+    sentBack: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoSuggestionsInner
+ */
+export interface TeamImprovementsDtoSuggestionsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    itemId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    target: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    expected: string | null;
 }
 /**
  * 
@@ -33118,6 +35272,495 @@ export interface TeamRemovedDtoKnowledgeRenamedInner {
 /**
  * 
  * @export
+ * @interface TeamResultsDay
+ */
+export interface TeamResultsDay {
+    /**
+     * YYYY-MM-DD, the machine’s local day; a week’s first one
+     * @type {string}
+     * @memberof TeamResultsDay
+     */
+    day: string;
+    /**
+     * chats that started then
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    runs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    estimatedCostUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    workedMs: number | null;
+    /**
+     * turns recorded with no member are in the totals only
+     * @type {Array<TeamResultsDayByMemberInner>}
+     * @memberof TeamResultsDay
+     */
+    byMember: Array<TeamResultsDayByMemberInner>;
+    /**
+     * of the chats that started then
+     * @type {ChatEndings}
+     * @memberof TeamResultsDay
+     */
+    endings: ChatEndings;
+    /**
+     * 
+     * @type {TeamResultsDayOutcomes}
+     * @memberof TeamResultsDay
+     */
+    outcomes: TeamResultsDayOutcomes;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDayByMemberInner
+ */
+export interface TeamResultsDayByMemberInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    workedMs: number | null;
+}
+/**
+ * pull requests by the day of their newest outcome
+ * @export
+ * @interface TeamResultsDayOutcomes
+ */
+export interface TeamResultsDayOutcomes {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    accepted: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    changesRequested: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    notYet: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    notNeeded: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDto
+ */
+export interface TeamResultsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    slug: string;
+    /**
+     * the first day covered, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    from: string;
+    /**
+     * the last day covered
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    to: string;
+    /**
+     * what one entry of days covers
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    step: TeamResultsDtoStepEnum;
+    /**
+     * false for a team with no chat at all
+     * @type {boolean}
+     * @memberof TeamResultsDto
+     */
+    everRan: boolean;
+    /**
+     * false when nothing this reply counts happened in the period, an older chat’s work included
+     * @type {boolean}
+     * @memberof TeamResultsDto
+     */
+    active: boolean;
+    /**
+     * chats that started in the period
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    runs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    estimatedCostUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    workedMs: number | null;
+    /**
+     * the part of workedMs geniro measured by the clock (`wall_turns`), which a deleted run takes with it
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    measuredWorkedMs: number;
+    /**
+     * 
+     * @type {TeamResultsDtoPerChat}
+     * @memberof TeamResultsDto
+     */
+    perChat: TeamResultsDtoPerChat;
+    /**
+     * 
+     * @type {TeamResultsDtoPrevious}
+     * @memberof TeamResultsDto
+     */
+    previous: TeamResultsDtoPrevious | null;
+    /**
+     * 
+     * @type {ChatEndings}
+     * @memberof TeamResultsDto
+     */
+    endings: ChatEndings;
+    /**
+     * 
+     * @type {GoalFigures}
+     * @memberof TeamResultsDto
+     */
+    goals: GoalFigures;
+    /**
+     * 
+     * @type {TeamStatsOutcomes}
+     * @memberof TeamResultsDto
+     */
+    outcomes: TeamStatsOutcomes;
+    /**
+     * 
+     * @type {Array<TeamResultsStage>}
+     * @memberof TeamResultsDto
+     */
+    stages: Array<TeamResultsStage>;
+    /**
+     * one row per caller and callee, most calls first
+     * @type {Array<MemberCall>}
+     * @memberof TeamResultsDto
+     */
+    calls: Array<MemberCall>;
+    /**
+     * finished calls of every tool still in the tool journal, which keeps them only as long as the user set
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    toolCalls: number;
+    /**
+     * oldest first, quiet ones included
+     * @type {Array<TeamResultsDay>}
+     * @memberof TeamResultsDto
+     */
+    days: Array<TeamResultsDay>;
+    /**
+     * most expensive first
+     * @type {Array<TeamResultsMember>}
+     * @memberof TeamResultsDto
+     */
+    byMember: Array<TeamResultsMember>;
+    /**
+     * each member’s newest analysis, whatever the period
+     * @type {Array<TeamResultsDtoScoresInner>}
+     * @memberof TeamResultsDto
+     */
+    scores: Array<TeamResultsDtoScoresInner>;
+    /**
+     * every member by all it ever spent, most first: an order no period changes
+     * @type {Array<string>}
+     * @memberof TeamResultsDto
+     */
+    spenders: Array<string>;
+    /**
+     * 
+     * @type {TeamResultsDtoCountedSince}
+     * @memberof TeamResultsDto
+     */
+    countedSince: TeamResultsDtoCountedSince;
+}
+
+
+/**
+ * @export
+ */
+export const TeamResultsDtoStepEnum = {
+    Day: 'day',
+    Week: 'week'
+} as const;
+export type TeamResultsDtoStepEnum = typeof TeamResultsDtoStepEnum[keyof typeof TeamResultsDtoStepEnum];
+
+/**
+ * the first day this app holds each for, of any team; what happened before is not counted. Null with none
+ * @export
+ * @interface TeamResultsDtoCountedSince
+ */
+export interface TeamResultsDtoCountedSince {
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    pullRequests: string | null;
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    goals: string | null;
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    commits: string | null;
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    toolCalls: string | null;
+}
+/**
+ * all that the chats started in the period cost and worked, whenever they did, over the chats that reported it
+ * @export
+ * @interface TeamResultsDtoPerChat
+ */
+export interface TeamResultsDtoPerChat {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPerChat
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPerChat
+     */
+    workedMs: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDtoPrevious
+ */
+export interface TeamResultsDtoPrevious {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPrevious
+     */
+    runs: number;
+    /**
+     * 
+     * @type {TeamResultsDtoPerChat}
+     * @memberof TeamResultsDtoPrevious
+     */
+    perChat: TeamResultsDtoPerChat;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPrevious
+     */
+    firstTimeShare: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDtoScoresInner
+ */
+export interface TeamResultsDtoScoresInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    quality: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    filedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    summary: string;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsMember
+ */
+export interface TeamResultsMember {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsMember
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    workedMs: number | null;
+    /**
+     * the part of workedMs geniro measured by the clock
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    measuredWorkedMs: number;
+    /**
+     * commits marked as this member’s that the desktop app read in its runs’ folders, a deleted run’s included
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    commits: number;
+    /**
+     * chats of the period it worked in that the ledgers watched
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    measuredRuns: number;
+    /**
+     * of those, the ones where none of its work failed or was redone
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    cleanRuns: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsStage
+ */
+export interface TeamResultsStage {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsStage
+     */
+    stageId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    completed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    skipped: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    reopened: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    avgMs: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    reopenedShare: number | null;
+}
+/**
+ * 
+ * @export
  * @interface TeamStage
  */
 export interface TeamStage {
@@ -33220,7 +35863,19 @@ export interface TeamStatsDto {
      */
     slug: string;
     /**
-     * every thread row of the team
+     * the first day covered, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamStatsDto
+     */
+    from: string;
+    /**
+     * the last day covered
+     * @type {string}
+     * @memberof TeamStatsDto
+     */
+    to: string;
+    /**
+     * thread rows of the team that started in it
      * @type {number}
      * @memberof TeamStatsDto
      */
@@ -33414,6 +36069,18 @@ export interface TeamStatsOutcomes {
      * @memberof TeamStatsOutcomes
      */
     notNeeded: number;
+    /**
+     * sent back at least once, those accepted since included
+     * @type {number}
+     * @memberof TeamStatsOutcomes
+     */
+    sentBackOnce: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamStatsOutcomes
+     */
+    firstTimeShare: number | null;
 }
 /**
  * 
@@ -33487,6 +36154,18 @@ export interface TeamSummaryDto {
      * @memberof TeamSummaryDto
      */
     insteadOf: string | null;
+    /**
+     * What it is called where its project is said already: the name of the team it follows, unless it has one of its own
+     * @type {string}
+     * @memberof TeamSummaryDto
+     */
+    shownName: string;
+    /**
+     * 
+     * @type {TeamDifferences}
+     * @memberof TeamSummaryDto
+     */
+    differences: TeamDifferences | null;
 }
 /**
  * 
@@ -34343,6 +37022,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
     scheduleId: string | null;
     /**
      * 
+     * @type {TriggerSource}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    startedFrom: TriggerSource | null;
+    /**
+     * 
      * @type {RunProjectRef}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
@@ -35161,6 +37846,143 @@ export type TranscribeSpeechDtoLanguageEnum = typeof TranscribeSpeechDtoLanguage
 /**
  * 
  * @export
+ * @interface Trigger
+ */
+export interface Trigger {
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    id: string;
+    /**
+     * 
+     * @type {TriggerSource}
+     * @memberof Trigger
+     */
+    source: TriggerSource;
+    /**
+     * The team it belongs to
+     * @type {TriggerTeam}
+     * @memberof Trigger
+     */
+    team: TriggerTeam;
+    /**
+     * 
+     * @type {TriggerTeam}
+     * @memberof Trigger
+     */
+    runs: TriggerTeam | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    problem: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    projectId: string;
+    /**
+     * The channel it listens in, or `direct` for direct messages
+     * @type {string}
+     * @memberof Trigger
+     */
+    place: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    placeName: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof Trigger
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    createdAt: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface TriggerRunStartedDto
+ */
+export interface TriggerRunStartedDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TriggerRunStartedDto
+     */
+    runId: string;
+}
+
+/**
+ * 
+ * @export
+ */
+export const TriggerSource = {
+    Slack: 'slack'
+} as const;
+export type TriggerSource = typeof TriggerSource[keyof typeof TriggerSource];
+
+/**
+ * 
+ * @export
+ * @interface TriggerStartFailedDto
+ */
+export interface TriggerStartFailedDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TriggerStartFailedDto
+     */
+    reason: string;
+}
+/**
+ * 
+ * @export
+ * @interface TriggerTeam
+ */
+export interface TriggerTeam {
+    /**
+     * 
+     * @type {string}
+     * @memberof TriggerTeam
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TriggerTeam
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
+ * @interface TriggersDto
+ */
+export interface TriggersDto {
+    /**
+     * 
+     * @type {Array<Trigger>}
+     * @memberof TriggersDto
+     */
+    triggers: Array<Trigger>;
+}
+/**
+ * 
+ * @export
  * @interface TrustFolderDto
  */
 export interface TrustFolderDto {
@@ -35536,6 +38358,18 @@ export interface UnreadableTeamDto {
      * @memberof UnreadableTeamDto
      */
     updatedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    basedOn: string | null;
 }
 /**
  * 
@@ -35836,6 +38670,12 @@ export interface UpdateProjectDto {
     commitAttribution?: CommitAttributionMode | null;
     /**
      * 
+     * @type {string}
+     * @memberof UpdateProjectDto
+     */
+    githubAccount?: string | null;
+    /**
+     * 
      * @type {boolean}
      * @memberof UpdateProjectDto
      */
@@ -36092,6 +38932,37 @@ export interface UpdateTaskDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface UpdateTriggerDto
+ */
+export interface UpdateTriggerDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTriggerDto
+     */
+    projectId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTriggerDto
+     */
+    place?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTriggerDto
+     */
+    placeName?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UpdateTriggerDto
+     */
+    enabled?: boolean;
+}
 /**
  * 
  * @export

@@ -47,19 +47,31 @@ export const TUNNEL_URL_WAIT_MS = 45_000;
 export const TUNNEL_CONNECT_WAIT_MS = 5 * 60_000;
 
 /**
- * How often a cloudflared address that has printed its URL is checked for
- * answering through the public address. Its name reached Cloudflare's
- * nameservers 0.6–20.3 s after the URL line over five quick tunnels, and the
- * edge served it within a second after that.
+ * How long a connected client is kept while the provider has not published its
+ * name. Cloudflare publishes quick tunnel names late at busy hours: users
+ * measured 2–22 min in December 2026 (cloudflare/cloudflared#1835), this
+ * project 4 min 8 s. A new client starts that wait over.
+ */
+export const TUNNEL_PUBLISH_WAIT_MS = 30 * 60_000;
+
+/**
+ * How long after a press the first client may go without an address that
+ * answers before the next installed one is started beside it. Quick tunnel
+ * names used to be published within 20.3 s of the URL line; ngrok answers in
+ * 1–2.4 s.
+ */
+export const TUNNEL_BACKUP_AFTER_MS = 25_000;
+
+/**
+ * How often a printed address is checked for answering through the public
+ * route.
  */
 export const TUNNEL_PUBLIC_PROBE_INTERVAL_MS = 1_000;
 
 /**
- * How long after its URL line a connected cloudflared address is shown, with a
- * warning, when this Mac has only ever been unable to check it (a network that
- * intercepts DNS or TLS). Above the 20.3 s the slowest of five measured quick
- * tunnels took to reach Cloudflare's nameservers; nothing publishes the real
- * figure.
+ * How long this Mac must have been unable to check a connected client's
+ * address (a network that intercepts DNS or TLS) before it is shown with a
+ * warning: since its URL line, or since the checks stopped running.
  */
 export const TUNNEL_UNCHECKED_SHOW_AFTER_MS = 30_000;
 
@@ -168,3 +180,21 @@ export const PAIRING_MAX_TRACKED_ADDRESSES = 256;
  * that settings page, for as long as the app runs.
  */
 export const PAIRING_CODE_TTL_MS = 10 * 60_000;
+
+/** The size of the QR code's one-time key: 128 bits. */
+export const PAIRING_KEY_BYTES = 16;
+
+/** How long after pairing a device may say that it is one already listed. */
+export const PAIRING_SAME_DEVICE_MS = 5 * 60_000;
+
+/** How many listed devices that question offers. */
+export const PAIRING_SAME_DEVICE_OFFERED = 3;
+
+/**
+ * How many sign-ins on public links one device keeps, the least recently used
+ * going first: each new link adds one. Those at home are not counted.
+ */
+export const DEVICE_MAX_PUBLIC_SIGN_INS = 20;
+
+/** How often a device in use has that written down: requests come by the dozen. */
+export const DEVICE_USED_EVERY_MS = 60_000;

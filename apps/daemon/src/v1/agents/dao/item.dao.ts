@@ -4354,6 +4354,30 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * The foreground commands of every conversation with a turn open: a chat's,
+   * and each team conversation whose newest status row says running.
+   */
+  async openToolCallsOf(
+    run: { id: string; teamId?: string | null },
+    em: EntityManager,
+  ): Promise<Item[]> {
+    if ((run.teamId ?? null) === null) {
+      // A chat's turn is open from its last ending on, whatever the run row
+      // says — a cancelled chat still answers off-turn.
+      return this.openTurnToolCalls(
+        run.id,
+        { memberId: null, inCall: null },
+        em,
+      );
+    }
+    const rows: Item[] = [];
+    for (const conversation of await this.runningConversations(run.id, em)) {
+      rows.push(...(await this.openTurnToolCalls(run.id, conversation, em)));
+    }
+    return rows.sort((a, b) => a.seq - b.seq);
+  }
+
+  /**
    * The tool calls a conversation's OPEN turn has made and not had answered —
    * the commands it is running in the foreground right now, whatever page of
    * the transcript a client holds. A conversation is a member and the call it

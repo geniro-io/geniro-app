@@ -184,6 +184,42 @@ describe('DailyChartCard', () => {
     ).toContain('group-focus/col:block');
   });
 
+  it('is one Tab stop, at the newest day, and goes from day to day with the arrows, Home and End', () => {
+    const el = render(
+      <DailyChartCard
+        days={days([{ cost: 2 }, { cost: 3 }, { cost: 4 }])}
+        metric="cost"
+        onMetric={() => undefined}
+        linesMeasured={false}
+      />,
+    );
+    const columns = [
+      ...el.querySelectorAll<HTMLElement>('[data-slot="daily-column"]'),
+    ];
+    const stops = (): number[] => columns.map((column) => column.tabIndex);
+    const key = (name: string, init: KeyboardEventInit = {}): number => {
+      act(() => {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: name, bubbles: true, ...init }),
+        );
+      });
+      return columns.indexOf(document.activeElement as HTMLElement);
+    };
+    expect(stops()).toEqual([-1, -1, 0]);
+
+    act(() => columns[2]!.focus());
+    expect(key('ArrowRight')).toBe(2);
+    expect(key('ArrowLeft')).toBe(1);
+    expect(stops()).toEqual([-1, 0, -1]);
+    expect(key('ArrowLeft', { metaKey: true })).toBe(1);
+    expect(key('Home')).toBe(0);
+    expect(key('End')).toBe(2);
+    expect(columns[2]!.getAttribute('aria-label')).toContain(
+      columns[2]!.querySelector('[data-slot="daily-tip"] b')!.textContent,
+    );
+    expect(columns[2]!.getAttribute('aria-label')).toContain('$4.00');
+  });
+
   it('offers Per day and Total on Spent, and names the unit of a chart that has neither', () => {
     const spent = draw([{ cost: 1 }]);
     expect(

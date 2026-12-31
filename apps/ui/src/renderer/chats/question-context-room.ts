@@ -14,7 +14,7 @@ const CARD_BODY = '[data-slot="transcript-card-body"]';
 const PANEL = '[data-slot="question-card-panel"]';
 const OPTION = '[data-slot="option-list"] > button';
 const FIELD = 'input:not([type="file"]), textarea';
-const PAGES = '[data-slot="question-context-pages"]';
+const PAGES = '[data-slot="question-attachments"]';
 
 /** The most of a long block the draft gives way for; the rest of it scrolls. */
 const CONTEXT_KEPT_PX = 160;
@@ -110,10 +110,16 @@ function leastHeight(region: HTMLElement): number {
 /**
  * Lays the block out in `room` pixels, or `spare` when the card gives up
  * everything but two options. It gives way in turn: its pages and toggle share
- * a row, then the answer field leaves the view, then the pages stand alone,
- * then nothing — never a cut-off sliver, never a toggle with no room to open.
+ * a row, then the answer field leaves the view, then the pages stand alone, or
+ * nothing with no page — never a cut-off sliver, never a toggle with no room to
+ * open. The pages, and messages the reader opened from the card's head, never
+ * leave: the card scrolls.
  */
 function fit(region: HTMLElement, room: number, spare: number): void {
+  if (region.dataset.asked !== undefined) {
+    region.style.maxHeight = `${Math.max(room, CONTEXT_KEPT_PX)}px`;
+    return;
+  }
   const unread =
     region.querySelector(MESSAGES) === null ? MESSAGES_LEAST_PX : 0;
   region.dataset.tight = '';
@@ -128,16 +134,14 @@ function fit(region: HTMLElement, room: number, spare: number): void {
     region.style.maxHeight = `${height}px`;
     return;
   }
-  region.dataset.pagesOnly = '';
-  const pages =
-    region.querySelector(PAGES) === null ? null : leastHeight(region);
-  if (pages !== null && spare >= pages) {
-    region.style.maxHeight = `${room >= pages ? room : spare}px`;
+  if (region.querySelector(PAGES) === null) {
+    region.style.maxHeight = '';
+    region.dataset.away = '';
     return;
   }
-  delete region.dataset.pagesOnly;
-  region.style.maxHeight = '';
-  region.dataset.away = '';
+  region.dataset.pagesOnly = '';
+  const pages = leastHeight(region);
+  region.style.maxHeight = `${room >= pages ? room : Math.max(spare, pages)}px`;
 }
 
 function reset(region: HTMLElement): void {

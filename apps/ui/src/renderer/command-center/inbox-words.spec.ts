@@ -72,6 +72,7 @@ describe('threadNeedsOf', () => {
       action: null,
       word: 'Answer',
       text: 'Which colour do you want?',
+      still: null,
     });
   });
 
@@ -81,7 +82,14 @@ describe('threadNeedsOf', () => {
     expect([...needs]).toEqual([
       [
         'a',
-        { count: 1, kind: 'approval', action: null, word: 'Allow', text: 'ls' },
+        {
+          count: 1,
+          kind: 'approval',
+          action: null,
+          word: 'Allow',
+          text: 'ls',
+          still: null,
+        },
       ],
       [
         'd',
@@ -91,6 +99,7 @@ describe('threadNeedsOf', () => {
           action: null,
           word: 'Decide',
           text: 'Add the ship label.',
+          still: null,
         },
       ],
       [
@@ -101,6 +110,7 @@ describe('threadNeedsOf', () => {
           action: null,
           word: 'Try again',
           text: 'Timed out',
+          still: null,
         },
       ],
     ]);
@@ -112,6 +122,22 @@ describe('threadNeedsOf', () => {
 });
 
 describe('inboxWaitsOf', () => {
+  it('names a chat the board does not hold, such as a project’s own, by its request', () => {
+    const asked: AttentionCard = {
+      key: 'request:project-chat:q-1',
+      at: null,
+      kind: 'question',
+      request: questionRequest('project-chat', 'q-1', {
+        title: 'Project: orbit',
+      }),
+    };
+
+    expect(inboxWaitsOf([asked], new Map(), null)[0]?.title).toBe(
+      'Project: orbit',
+    );
+    expect(inboxStackOf([asked], new Map())?.title).toBe('Project: orbit');
+  });
+
   it('lists what the number counts, and sends to the card what no other chat answers', () => {
     const waits = inboxWaitsOf(
       [
@@ -134,7 +160,7 @@ describe('inboxWaitsOf', () => {
       waits.map(({ kind, chatRunId, title }) => [kind, chatRunId, title]),
     ).toEqual([
       ['question', 't1', 'Billing export'],
-      ['question', null, 'Untitled chat'],
+      ['question', null, 'Thread manager'],
       ['item', null, 'My to-dos'],
     ]);
   });
@@ -200,5 +226,52 @@ describe('inboxStackOf', () => {
   it('shows the edges of as many cards as are behind, up to three, and nothing for no card', () => {
     expect([1, 2, 3, 7, 8, 40].map(edgesUnder)).toEqual([0, 1, 2, 2, 3, 3]);
     expect(inboxStackOf([], identities)).toBeNull();
+  });
+});
+
+describe('a decision whose thread is still working', () => {
+  const identities = new Map([['w', bareThreadIdentity('Integrate slack')]]);
+  const working = (
+    over: Record<string, unknown>,
+    column: 'working' | 'done' = 'working',
+  ): AttentionCard => {
+    const card = boardCard('w', {
+      column,
+      status: 'running',
+      flag: { message: 'Try the build.', seq: 4 },
+    });
+    return {
+      key: 'finished:w',
+      at: null,
+      kind: 'decision',
+      card: { ...card, run: { ...card.run, ...over } },
+    };
+  };
+  const marksOf = (card: AttentionCard) => [
+    threadNeedsOf([card]).get('w')?.still?.words ?? null,
+    inboxStackOf([card], identities)?.still?.words ?? null,
+    inboxWaitsOf([card], identities, null)[0]?.still?.words ?? null,
+  ];
+
+  it('is marked on the thread row, the stack card and the title bar row', () => {
+    expect(marksOf(working({}))).toEqual([
+      'Still working',
+      'Still working',
+      'Still working',
+    ]);
+  });
+
+  it('is not marked once the thread finished', () => {
+    expect(marksOf(working({ status: 'completed' }, 'done'))).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('is never marked on a question or an approval, which hold the work up', () => {
+    for (const card of [question('w', 'q-1'), approval('w')]) {
+      expect(marksOf(card)).toEqual([null, null, null]);
+    }
   });
 });

@@ -207,8 +207,7 @@ function patchById<T extends { id: string }>(
 type TopLevelPatch = (doc: Document, root: YAMLMap, team: Team) => void;
 
 function patchScalar(
-  key:
-    'name' | 'description' | 'maxActiveTurns' | 'lessons' | 'commitAttribution',
+  key: 'name' | 'description' | 'lessons' | 'commitAttribution',
 ): TopLevelPatch {
   return (_doc, root, team) => setOrDelete(root, key, team[key]);
 }
@@ -216,7 +215,6 @@ function patchScalar(
 const MERGED_TOP_LEVEL_PATCHES = {
   name: patchScalar('name'),
   description: patchScalar('description'),
-  maxActiveTurns: patchScalar('maxActiveTurns'),
   lessons: patchScalar('lessons'),
   commitAttribution: patchScalar('commitAttribution'),
   members: (doc, root, team) =>
@@ -257,7 +255,8 @@ export function serializeTeamYaml(
   for (const patch of Object.values(MERGED_TOP_LEVEL_PATCHES)) {
     patch(doc, root, team);
   }
-  // Teams lost their `mode`; a file written before keeps the key until its next save.
+  // Teams lost these two; a file written before keeps the keys until its next save.
   root.delete('mode');
+  root.delete('maxActiveTurns');
   return doc.toString();
 }

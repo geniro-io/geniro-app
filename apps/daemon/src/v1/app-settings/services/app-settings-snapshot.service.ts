@@ -17,9 +17,11 @@ import type {
 export class AppSettingsSnapshotService {
   private snapshot: AppSettingsSnapshot | null = null;
   private readonly listeners = new Set<() => void>();
+  private readonly valueListeners = new Set<() => void>();
 
   replace(snapshot: AppSettingsSnapshot): void {
     this.snapshot = snapshot;
+    this.tellValues();
   }
 
   read(): AppSettingsSnapshot | null {
@@ -34,6 +36,18 @@ export class AppSettingsSnapshotService {
       revision,
       settings: { ...this.snapshot.settings, ...values },
     };
+    this.tellValues();
+  }
+
+  /** Told once this copy holds new values, which {@link onChanged} does not wait for. */
+  onValues(listener: () => void): void {
+    this.valueListeners.add(listener);
+  }
+
+  private tellValues(): void {
+    for (const listener of this.valueListeners) {
+      listener();
+    }
   }
 
   onChanged(listener: () => void): () => void {

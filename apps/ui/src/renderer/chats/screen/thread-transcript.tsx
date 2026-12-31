@@ -34,6 +34,11 @@ import {
   TRANSCRIPT_SCROLL_CLASS,
   TranscriptRow,
 } from '../transcript-row';
+import { useDockFade } from '../use-dock-fade';
+import {
+  PANELS_NO_ROOM_CLASS,
+  TRANSCRIPT_NO_ROOM_CLASS,
+} from '../use-room-over-keyboard';
 import { WaitingMessagesStrip } from '../waiting-messages-strip';
 import type { ChatsScreen } from './chats-screen';
 import type { CallRevealPart } from './use-call-reveal';
@@ -176,7 +181,9 @@ export function ThreadTranscript({
     processes;
   const { openSubagentDetail } = threadWork;
   const { docked, dockShown, renderSignInsCard } = signInParts;
-  const { standingFlag, activeDecision, decisionShown } = threadNotices;
+  const dockLeft = useDockFade(docked, activeRunId);
+  const { standingFlag, activeDecision, activeStill, decisionShown } =
+    threadNotices;
   const { pluginStrip, composerLine, composerShelf } = shelf;
   const { composerAlert } = threadComposer;
   return (
@@ -228,6 +235,11 @@ export function ThreadTranscript({
           className={cn(
             TRANSCRIPT_SCROLL_CLASS,
             'flex min-h-[40px] flex-1 flex-col gap-2.5 py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto',
+            // Room for Latest, or it covers a field typed in at the foot.
+            'max-sm:scroll-pb-[56px]',
+            // A search typed over a phone's keyboard keeps the messages and the queue's chips, and the message box goes under it.
+            'max-sm:has-[~[data-slot=composer-lines]_[data-slot=queue-pause]]:[--queue-chips:44px] max-sm:[[data-searching]>&]:min-h-[max(40px,calc(var(--visible-viewport-height,0px)-106px-var(--queue-chips,0px)))]',
+            TRANSCRIPT_NO_ROOM_CLASS,
             'has-[~[data-slot=pinned-request]>[data-answering]]:min-h-0 has-[~[data-slot=pinned-request]>[data-answering]]:py-0',
           )}>
           {/* A chat opens on its newest 1,000 items, so a long one
@@ -464,7 +476,10 @@ export function ThreadTranscript({
         <div
           data-slot="composer-lines"
           style={DOCK_COLUMN_GUTTER}
-          className="flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-request-open]]:[&_[data-slot=composer-shelf]]:hidden">
+          className={cn(
+            'flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-request-open]]:[&_[data-slot=composer-shelf]:not(:has([data-slot=running-monitors]))]:hidden',
+            PANELS_NO_ROOM_CLASS,
+          )}>
           {activeRun !== null && activeDecision !== null && decisionShown ? (
             <EpicThreadAsk
               runId={activeRun.id}
@@ -472,6 +487,7 @@ export function ThreadTranscript({
               fallback={
                 <DecisionStrip
                   needsYou={activeDecision.text}
+                  still={activeStill}
                   onDismiss={
                     onDismissDecision === undefined
                       ? undefined
@@ -531,6 +547,7 @@ export function ThreadTranscript({
               askerOf={dockAskerOf}
               reveal={dockReveal}
               onRevealed={dockRevealed}
+              onLeave={dockLeft}
             />
           </ComposerPicturesContext.Provider>
         ) : null}

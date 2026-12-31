@@ -24,6 +24,7 @@ const CLAUDE: AgentIdentityCapability = {
   callerEscalatesQuestions: false,
   lightModel: null,
   answersOneOff: false,
+  oneOffParameters: [],
 };
 
 const LONG_ANSWER = [

@@ -3,7 +3,16 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
@@ -61,6 +70,10 @@ describe('TeamStatsService (in-memory sqlite)', () => {
   let service: TeamStatsService;
   let liveChats: Set<string>;
   let followedAnalyses: Set<string>;
+  let teamAnalyses: Map<
+    string,
+    Awaited<ReturnType<RunDao['teamAnalysisFacts']>>
+  >;
   let changeLog: TeamChangeLogRecord[];
   let versionTable: TeamVersionsWire | Error;
 
@@ -117,6 +130,8 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         existingIds: (ids: readonly string[]) =>
           Promise.resolve(new Set(ids.filter((id) => liveChats.has(id)))),
         followedTeamAnalyses: () => Promise.resolve(followedAnalyses),
+        teamAnalysisFacts: (slug: string) =>
+          Promise.resolve(teamAnalyses.get(slug) ?? []),
       } as unknown as RunDao,
       {
         read: () =>
@@ -132,11 +147,13 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       {
         baseSlugOf: (slug: string) =>
           Promise.resolve(slug === 'dev-team-p1' ? 'dev-team' : null),
+        nameOf: () => Promise.resolve('Dev Team'),
       } as unknown as TeamStoreService,
     );
     changeLog = [];
     liveChats = new Set();
     followedAnalyses = new Set();
+    teamAnalyses = new Map();
     versionTable = {
       currentVersion: 'v2',
       versions: [
@@ -434,6 +451,8 @@ describe('TeamStatsService (in-memory sqlite)', () => {
   it('reads a team with no runs as zeros and nulls', async () => {
     expect(await service.read('nobody')).toEqual({
       slug: 'nobody',
+      from: expect.any(String),
+      to: expect.any(String),
       runs: 0,
       costUsd: null,
       estimatedCostUsd: null,
@@ -446,6 +465,8 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         changesRequested: 0,
         notYet: 0,
         notNeeded: 0,
+        sentBackOnce: 0,
+        firstTimeShare: null,
       },
       days: [],
       byMember: [],
@@ -700,8 +721,9 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       runs: 2,
       costUsd: 9,
       workedMs: 61_000,
+      waitingSuggestions: 0,
     });
-    expect(figures).toEqual({
+    expect(figures).toMatchObject({
       slug: stats.slug,
       runs: stats.runs,
       costUsd: stats.costUsd,
@@ -715,6 +737,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       runs: 0,
       costUsd: null,
       workedMs: null,
+      waitingSuggestions: 0,
     });
   });
 
@@ -810,6 +833,8 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       changesRequested: 1,
       notYet: 1,
       notNeeded: 1,
+      sentBackOnce: 1,
+      firstTimeShare: null,
     });
   });
 
@@ -1323,6 +1348,760 @@ describe('TeamStatsService (in-memory sqlite)', () => {
     expect(await service.figures('dev-team-p1')).toMatchObject({
       runs: 1,
       costUsd: 4,
+    });
+  });
+
+  describe('results over a period', () => {
+    const at = (day: number, hour = 12, month = 9): Date =>
+      new Date(2026, month, day, hour);
+    const iso = (date: Date): string => date.toISOString();
+    const NOW = at(30, 18);
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const sum = (values: readonly (number | null)[]): number =>
+      values.reduce<number>((total, value) => total + (value ?? 0), 0);
+
+    async function call(
+      runId: string,
+      seq: number,
+      occurredAt: Date,
+      ok = true,
+    ): Promise<void> {
+      await new MetricLedgerDao(orm.em.fork()).insertCall({
+        runId,
+        seq,
+        callId: `call-${seq}`,
+        occurredAt,
+        teamSlug: 'dev-team',
+        caller: 'lead',
+        callee: 'dev',
+        durationMs: 1_000,
+        costUsd: 1,
+        turns: 1,
+        ok,
+      });
+    }
+
+    it('files money under the day it was spent and a chat under the day it began', async () => {
+      await teamRun('before', 'dev-team', at(1));
+      await teamRun('within', 'dev-team', at(25));
+      await turn('before', { occurredAt: at(1), costUsd: 1 });
+      await turn('before', { occurredAt: at(26), costUsd: 10 });
+      await turn('within', { occurredAt: at(27), costUsd: 100 });
+
+      const results = await service.results('dev-team', 7);
+
+      expect(results.runs).toBe(1);
+      expect(results.costUsd).toBe(110);
+      expect(results.perChat.costUsd).toBe(100);
+      expect(
+        results.days.map((day) => [day.day, day.runs, day.costUsd]),
+      ).toEqual([
+        ['2026-10-24', 0, 0],
+        ['2026-10-25', 1, 0],
+        ['2026-10-26', 0, 10],
+        ['2026-10-27', 0, 100],
+        ['2026-10-28', 0, 0],
+        ['2026-10-29', 0, 0],
+        ['2026-10-30', 0, 0],
+      ]);
+    });
+
+    it('adds up: the columns and the agents’ shares come to the period’s totals, and the whole history to the full read', async () => {
+      await teamRun('r1', 'dev-team', at(2));
+      await teamRun('r2', 'dev-team', at(20));
+      for (const [runId, memberId, day] of [
+        ['r1', 'lead', 2],
+        ['r1', 'dev', 3],
+        ['r1', null, 21],
+        ['r2', 'dev', 22],
+        ['r2', 'lead', 23],
+      ] as const) {
+        await turn(runId, { memberId, occurredAt: at(day), costUsd: day });
+      }
+
+      const month = await service.results('dev-team', 11);
+      const all = await service.results('dev-team');
+      const full = await service.read('dev-team');
+
+      for (const results of [month, all]) {
+        expect(sum(results.days.map((day) => day.costUsd))).toBe(
+          results.costUsd,
+        );
+        expect(sum(results.days.map((day) => day.workedMs))).toBe(
+          results.workedMs,
+        );
+        expect(sum(results.days.map((day) => day.runs))).toBe(results.runs);
+        for (const { memberId, costUsd } of results.byMember) {
+          expect(
+            sum(
+              results.days.flatMap((day) =>
+                day.byMember
+                  .filter((part) => part.memberId === memberId)
+                  .map((part) => part.costUsd),
+              ),
+            ),
+          ).toBe(costUsd);
+        }
+      }
+      expect(month.costUsd).toBe(66);
+      expect([all.runs, all.costUsd, all.turns, all.workedMs]).toEqual([
+        full.runs,
+        full.costUsd,
+        full.turns,
+        full.workedMs,
+      ]);
+      expect([all.previous, all.from, all.to]).toEqual([
+        null,
+        '2026-10-02',
+        '2026-10-30',
+      ]);
+    });
+
+    it('leaves a day whose replies reported no cost unmeasured, and a quiet one at nothing', async () => {
+      await teamRun('r1', 'dev-team', at(28));
+      await turn('r1', { occurredAt: at(28), costUsd: null, durationMs: null });
+
+      const { days, costUsd } = await service.results('dev-team', 3);
+
+      expect(costUsd).toBeNull();
+      expect(days.map((day) => [day.costUsd, day.workedMs])).toEqual([
+        [null, null],
+        [0, 0],
+        [0, 0],
+      ]);
+    });
+
+    it('compares with as much of the period before, and with nothing the team is too young for', async () => {
+      await teamRun('old', 'dev-team', at(10));
+      await turn('old', { occurredAt: at(10), costUsd: 1 });
+      await teamRun('early', 'dev-team', at(17));
+      await turn('early', { occurredAt: at(17), costUsd: 4 });
+      await turn('early', { occurredAt: at(29), costUsd: 6 });
+      await teamRun('late-that-day', 'dev-team', at(23, 20));
+      await teamRun('now', 'dev-team', at(25));
+      await turn('now', { occurredAt: at(25), costUsd: 2 });
+
+      const week = await service.results('dev-team', 7);
+      const month = await service.results('dev-team', 30);
+
+      expect(week.previous).toMatchObject({
+        runs: 1,
+        perChat: { costUsd: 10 },
+      });
+      expect(week.perChat.costUsd).toBe(2);
+      expect(month.previous).toBeNull();
+    });
+
+    it('tells a pull request accepted at once from one sent back first', async () => {
+      await teamRun('r1', 'dev-team', at(20));
+      for (const [prNumber, acceptance, rounds] of [
+        [1, 'accepted', 0],
+        [2, 'accepted', 0],
+        [3, 'accepted', 2],
+        [4, 'changes_requested', 1],
+        [5, 'not_needed', 0],
+        [6, 'not_yet', 0],
+      ] as const) {
+        await activityDao.upsertRunOutcome({
+          ...outcome('r1', prNumber, acceptance, at(21)),
+          changesRequestedRounds: rounds,
+        });
+      }
+
+      const { outcomes, days } = await service.results('dev-team', 11);
+
+      expect(outcomes).toEqual({
+        total: 6,
+        accepted: 3,
+        changesRequested: 1,
+        notYet: 1,
+        notNeeded: 1,
+        sentBackOnce: 2,
+        firstTimeShare: 0.5,
+      });
+      expect(days[1]?.outcomes).toEqual({
+        accepted: 3,
+        changesRequested: 1,
+        notYet: 1,
+        notNeeded: 1,
+      });
+    });
+
+    it('counts how each chat of the period ended, one with no outcome among them', async () => {
+      const ledger = new MetricLedgerDao(orm.em.fork());
+      for (const [index, kind] of (
+        ['success', 'partial', null, 'failed'] as const
+      ).entries()) {
+        await teamRun(`r${index}`, 'dev-team', at(29));
+        if (kind !== null) {
+          await ledger.upsertThreadOutcome({
+            runId: `r${index}`,
+            seq: 1,
+            occurredAt: at(30),
+            teamSlug: 'dev-team',
+            memberId: null,
+            kind,
+          });
+        }
+      }
+
+      const results = await service.results('dev-team', 2);
+
+      const ended = { done: 1, partial: 1, failed: 1, abandoned: 0, none: 1 };
+      expect(results.endings).toEqual(ended);
+      expect(results.days[0]?.endings).toEqual(ended);
+    });
+
+    it('counts the calls, stages, tools and commits of the period alone, and an agent’s errors in it', async () => {
+      await teamRuns(['r1']);
+      await activityDao.markMetricsMeasured('r1');
+      const ledger = new MetricLedgerDao(orm.em.fork());
+      await call('r1', 1, at(2), false);
+      await call('r1', 2, at(25));
+      for (const [seq, day] of [
+        [10, 2],
+        [11, 25],
+      ] as const) {
+        await ledger.insertStage({
+          runId: 'r1',
+          seq,
+          occurredAt: at(day),
+          teamSlug: 'dev-team',
+          memberId: null,
+          lead: null,
+          stageId: 'build',
+          action: 'complete',
+          enteredAt: null,
+          durationMs: day * 1_000,
+        });
+        await ledger.insertToolCall({
+          runId: 'r1',
+          seq: seq + 10,
+          occurredAt: at(day),
+          teamSlug: 'dev-team',
+          memberId: 'dev',
+          agentKind: 'claude',
+          tool: 'Bash',
+          mcpServer: null,
+          ok: true,
+          durationMs: 10,
+        });
+      }
+      await new MemberCommitDao(orm.em.fork()).record(
+        [2, 25].map((day) => ({
+          runId: 'r1',
+          teamSlug: 'dev-team',
+          memberId: 'dev',
+          sha: String(day).padStart(40, '0'),
+          committedAt: at(day),
+        })),
+      );
+
+      const week = await service.results('dev-team', 7);
+      const all = await service.results('dev-team');
+      const panel = await service.read('dev-team', 7);
+
+      expect(week.calls).toMatchObject([{ calls: 1, failed: 0 }]);
+      expect(week.stages).toMatchObject([{ completed: 1, avgMs: 25_000 }]);
+      expect(week.toolCalls).toBe(1);
+      expect(week.byMember.find((row) => row.memberId === 'dev')).toMatchObject(
+        { commits: 1, measuredRuns: 1, cleanRuns: 1 },
+      );
+      expect(all.toolCalls).toBe(2);
+      expect(all.byMember.find((row) => row.memberId === 'dev')).toMatchObject({
+        commits: 2,
+        measuredRuns: 1,
+        cleanRuns: 0,
+      });
+      expect(week.countedSince.commits).toBe('2026-10-02');
+      expect(panel.metrics.toolCalls).toBe(1);
+      expect(
+        panel.byMember.find((row) => row.memberId === 'dev'),
+      ).toMatchObject({
+        commits: 1,
+        work: { callsAnswered: 1, callsFailed: 0, toolCalls: 1 },
+      });
+    });
+
+    it('gives a based team its own share alone, its tools too', async () => {
+      await teamRun('base-run', 'dev-team', at(20));
+      await turn('base-run', { occurredAt: at(20), costUsd: 1 });
+      await activityDao.stampThreadVersion('child-run', at(25), {
+        slug: 'dev-team',
+        child: 'dev-team-p1',
+        version: 'v1',
+        inferred: false,
+      });
+      await turn('child-run', { occurredAt: at(25), costUsd: 4 });
+      const ledger = new MetricLedgerDao(orm.em.fork());
+      for (const [seq, runId] of ['base-run', 'child-run'].entries()) {
+        await ledger.insertToolCall({
+          runId,
+          seq,
+          occurredAt: at(26),
+          teamSlug: 'dev-team',
+          memberId: 'lead',
+          agentKind: 'claude',
+          tool: 'Bash',
+          mcpServer: null,
+          ok: true,
+          durationMs: 10,
+        });
+      }
+
+      expect(await service.results('dev-team-p1')).toMatchObject({
+        slug: 'dev-team-p1',
+        from: '2026-10-25',
+        runs: 1,
+        costUsd: 4,
+        toolCalls: 1,
+      });
+      expect(await service.results('dev-team')).toMatchObject({
+        runs: 2,
+        costUsd: 5,
+        toolCalls: 2,
+      });
+    });
+
+    it('orders the agents by all they ever spent, whatever the period, and draws a long one by weeks from Monday', async () => {
+      await teamRun('r1', 'dev-team', at(1, 12, 5));
+      await turn('r1', {
+        memberId: 'once-dear',
+        occurredAt: at(1, 12, 5),
+        costUsd: 50,
+      });
+      await turn('r1', { memberId: 'dev', occurredAt: at(29), costUsd: 5 });
+
+      const week = await service.results('dev-team', 7);
+      const all = await service.results('dev-team');
+
+      expect(week.byMember.map((row) => row.memberId)[0]).toBe('dev');
+      expect(week.spenders).toEqual(['once-dear', 'dev']);
+      expect([week.step, all.step]).toEqual(['day', 'week']);
+      expect(all.days.slice(0, 2).map((day) => day.day)).toEqual([
+        '2026-06-01',
+        '2026-06-08',
+      ]);
+      expect(all.days.at(-1)).toMatchObject({ day: '2026-10-26', costUsd: 5 });
+    });
+
+    it('answers a team with no chats as never run, with no columns', async () => {
+      expect(await service.results('nobody', 30)).toMatchObject({
+        everRan: false,
+        runs: 0,
+        costUsd: null,
+        days: [],
+        byMember: [],
+        previous: null,
+      });
+    });
+
+    it('counts a pull request two chats recorded once, by its newest result, and a send-back in either', async () => {
+      await teamRun('r1', 'dev-team', at(10));
+      await teamRun('r2', 'dev-team', at(28));
+      await activityDao.upsertRunOutcome(
+        outcome('r1', 1, 'changes_requested', at(11)),
+      );
+      await activityDao.upsertRunOutcome({
+        ...outcome('r2', 1, 'accepted', at(29)),
+        prOwner: 'O',
+        changesRequestedRounds: 0,
+      });
+
+      const all = await service.results('dev-team');
+      const days = Object.fromEntries(
+        all.days.map((day) => [day.day, day.outcomes]),
+      );
+
+      expect(all.outcomes).toEqual({
+        total: 1,
+        accepted: 1,
+        changesRequested: 0,
+        notYet: 0,
+        notNeeded: 0,
+        sentBackOnce: 1,
+        firstTimeShare: 0,
+      });
+      expect(days['2026-10-11']?.changesRequested).toBe(0);
+      expect(days['2026-10-29']?.accepted).toBe(1);
+      expect((await service.read('dev-team')).outcomes).toEqual(all.outcomes);
+    });
+
+    it('counts a pull request two chats recorded once on Improvements too, as Results does', async () => {
+      await teamRun('r1', 'dev-team', at(10));
+      await teamRun('r2', 'dev-team', at(28));
+      await activityDao.upsertRunOutcome(
+        outcome('r1', 1, 'changes_requested', at(11)),
+      );
+      for (const prNumber of [1, 2, 3]) {
+        await activityDao.upsertRunOutcome({
+          ...outcome('r2', prNumber, 'accepted', at(29)),
+          changesRequestedRounds: 0,
+        });
+      }
+
+      const { sentBack } = (await service.improvements('dev-team', 11)).now;
+      const { outcomes } = await service.results('dev-team', 11);
+
+      expect(sentBack).toMatchObject({ part: 1, whole: 3 });
+      expect(sentBack.value).toBeCloseTo(1 - outcomes.firstTimeShare!);
+    });
+
+    it('gives a based team its own chats’ figures under what was suggested to its base', async () => {
+      await teamRun('base-run', 'dev-team', at(28));
+      await activityDao.stampThreadVersion('child-run', at(27), {
+        slug: 'dev-team',
+        child: 'dev-team-p1',
+        version: 'v1',
+        inferred: false,
+      });
+      for (const [prNumber, runId] of ['base-run', 'child-run'].entries()) {
+        await activityDao.upsertRunOutcome({
+          ...outcome(runId, prNumber + 1, 'accepted', at(28)),
+          changesRequestedRounds: 0,
+        });
+      }
+      const waiting = {
+        slug: 'dev-team',
+        chatRunId: 'analysis',
+        chatKind: 'analysis' as const,
+        cardSeq: 5,
+        filedAt: at(26),
+        libraryVersion: 'v1',
+        itemId: 'W-1',
+        target: 'team',
+        territory: 'process',
+        kind: 'instructions',
+        location: 'reviewer',
+        title: 'Review the diff once',
+        change: 'x',
+        rootCause: 'y',
+        minutesSaved: 5,
+        costSavedUsd: null,
+        expectedOutcome: null,
+        confidence: 3,
+        risk: 'low',
+      };
+      const recommendations = new TeamRecommendationDao(orm.em.fork());
+      await recommendations.file([
+        waiting,
+        { ...waiting, chatRunId: 'older', itemId: 'W-9', filedAt: at(20) },
+      ]);
+      await recommendations.markSelected('older', 5, ['W-9'], at(20));
+      await recommendations.markOutcome(
+        'older',
+        5,
+        { itemId: 'W-9', outcome: 'applied', note: null },
+        { seq: 9, at: at(20) },
+      );
+      teamAnalyses.set('dev-team', [
+        {
+          id: 'analysis',
+          createdAt: at(26),
+          status: 'completed',
+          archivedAt: null,
+          analysisRuns: null,
+        },
+      ]);
+
+      const child = await service.improvements('dev-team-p1');
+
+      expect(child).toMatchObject({
+        base: { slug: 'dev-team', name: 'Dev Team' },
+        analysis: { state: 'waiting', runId: 'analysis' },
+        suggestions: [{ itemId: 'W-1', title: 'Review the diff once' }],
+        since: { chats: 1 },
+        applied: [{ day: '2026-10-20', after: { chats: 1 } }],
+      });
+      expect(child.now.sentBack.whole).toBe(1);
+      expect(await service.figures('dev-team-p1')).toMatchObject({
+        runs: 1,
+        waitingSuggestions: 1,
+      });
+      expect(await service.improvements('dev-team')).toMatchObject({
+        base: null,
+        now: { sentBack: { whole: 2 } },
+        since: { chats: 2 },
+      });
+
+      const waitingBeside = async (started: Date) => {
+        const chatRunId = `gone-${started.getTime()}`;
+        await activityDao.insertThreadOnce(chatRunId, started);
+        await recommendations.file([
+          { ...waiting, chatRunId, filedAt: at(29) },
+        ]);
+        return (await service.figures('dev-team')).waitingSuggestions;
+      };
+      expect(await waitingBeside(at(25))).toBe(1);
+      expect(await waitingBeside(at(27))).toBe(0);
+    });
+
+    it('says a period is active when only an old chat’s tool finished in it, and quiet when nothing did', async () => {
+      await teamRun('old', 'dev-team', at(2));
+      await new MetricLedgerDao(orm.em.fork()).insertToolCall({
+        runId: 'old',
+        seq: 1,
+        occurredAt: at(30),
+        teamSlug: 'dev-team',
+        memberId: 'dev',
+        agentKind: 'claude',
+        tool: 'Bash',
+        mcpServer: null,
+        ok: true,
+        durationMs: 10,
+      });
+
+      expect(await service.results('dev-team', 1)).toMatchObject({
+        active: true,
+        runs: 0,
+        turns: 0,
+        toolCalls: 1,
+      });
+      vi.setSystemTime(at(31, 9));
+      expect((await service.results('dev-team', 1)).active).toBe(false);
+    });
+
+    it('counts a bill the account dates by its day from that day’s morning on, in the total, the column and the share alike', async () => {
+      vi.setSystemTime(at(30, 9));
+      await teamRun('r1', 'dev-team', at(30, 8));
+      await turn('r1', {
+        seq: POLLED_SPEND_SEQ,
+        memberId: 'cursor',
+        agentKind: 'cursor-agent',
+        occurredAt: at(30, 12),
+        costUsd: 7,
+        durationMs: null,
+      });
+
+      for (const days of [1, 30, undefined]) {
+        const results = await service.results('dev-team', days);
+        expect(results.costUsd).toBe(7);
+        expect(results.perChat.costUsd).toBe(7);
+        expect(results.days.at(-1)).toMatchObject({
+          day: '2026-10-30',
+          costUsd: 7,
+          byMember: [{ memberId: 'cursor', costUsd: 7 }],
+        });
+        expect(results.byMember).toMatchObject([
+          { memberId: 'cursor', costUsd: 7 },
+        ]);
+      }
+      expect((await service.read('dev-team', 1)).costUsd).toBe(7);
+    });
+
+    it('says since when tool calls are held, the older ones deleted from the journal', async () => {
+      await teamRun('old', 'dev-team', at(1));
+      await new MetricLedgerDao(orm.em.fork()).insertToolCall({
+        runId: 'old',
+        seq: 1,
+        occurredAt: at(20),
+        teamSlug: 'dev-team',
+        memberId: 'dev',
+        agentKind: 'claude',
+        tool: 'Bash',
+        mcpServer: null,
+        ok: true,
+        durationMs: 10,
+      });
+
+      expect(await service.results('dev-team')).toMatchObject({
+        toolCalls: 1,
+        from: '2026-10-01',
+        countedSince: { toolCalls: '2026-10-20' },
+      });
+    });
+
+    it('keeps the day pull requests began to be counted when the only one gets a newer result', async () => {
+      vi.setSystemTime(at(12));
+      await teamRun('r1', 'dev-team', at(10));
+      await activityDao.upsertRunOutcome(outcome('r1', 1, 'not_yet', at(12)));
+      vi.setSystemTime(NOW);
+      await activityDao.upsertRunOutcome({
+        ...outcome('r1', 1, 'accepted', at(29)),
+        sourceSeq: 9,
+      });
+
+      const { countedSince } = await service.results('dev-team');
+
+      expect(countedSince.pullRequests).toBe('2026-10-12');
+    });
+
+    it('keeps an agent’s last score in a period it did nothing in', async () => {
+      await teamRun('r1', 'dev-team', at(2));
+      await turn('r1', { memberId: 'qa', occurredAt: at(2) });
+      await turn('r1', { memberId: 'dev', occurredAt: at(29) });
+      await insertAll(MemberAssessmentRecord, [
+        Object.assign(new MemberAssessmentRecord(), {
+          slug: 'dev-team',
+          chatRunId: 'analysis',
+          chatKind: 'analysis' as const,
+          cardSeq: 1,
+          filedAt: at(3),
+          runs: 1,
+          runIds: '["r1"]',
+          memberId: 'qa',
+          usefulness: 4,
+          quality: 4,
+          verdict: 'keep' as const,
+          summary: 'Careful',
+          evidence: '[]',
+          items: '[]',
+          judgeAgent: 'codex' as const,
+        }),
+      ]);
+
+      const week = await service.results('dev-team', 7);
+
+      expect(week.byMember.map((row) => row.memberId)).toEqual(['dev']);
+      expect(week.scores).toEqual([
+        {
+          memberId: 'qa',
+          quality: 4,
+          filedAt: iso(at(3)),
+          summary: 'Careful',
+        },
+      ]);
+    });
+
+    describe('a completion reopened in another period', () => {
+      beforeEach(async () => {
+        await new TeamVersionDao(orm.em.fork()).register(
+          'dev-team',
+          'v1',
+          canonicalGraphJson(
+            canonicalGraphOf(
+              teamOf([member('dev')], {
+                stages: [
+                  {
+                    id: 'build',
+                    title: 'Build',
+                    goal: 'Built',
+                    responsible: ['dev'],
+                  },
+                ],
+              }),
+            ),
+          ),
+          at(1),
+        );
+        await teamRun('r1', 'dev-team', at(28));
+        await activityDao.markMetricsMeasured('r1');
+        const ledger = new MetricLedgerDao(orm.em.fork());
+        for (const [seq, action, when] of [
+          [1, 'complete', at(29)],
+          [2, 'reopen', at(29, 13)],
+          [3, 'complete', at(29, 14)],
+          [4, 'reopen', at(30, 9)],
+          [5, 'complete', at(30, 10)],
+        ] as const) {
+          await ledger.insertStage({
+            runId: 'r1',
+            seq,
+            occurredAt: when,
+            teamSlug: 'dev-team',
+            memberId: null,
+            lead: null,
+            stageId: 'build',
+            action,
+            enteredAt: null,
+            durationMs: null,
+          });
+        }
+      });
+
+      it('is a share of the completions of the period, whenever they were undone', async () => {
+        const shares = await Promise.all(
+          [1, 2].map(async (days) => {
+            const results = await service.results('dev-team', days);
+            return [
+              results.stages[0]?.completed,
+              results.stages[0]?.reopenedShare,
+            ];
+          }),
+        );
+        expect(shares).toEqual([
+          [1, 0],
+          [3, 2 / 3],
+        ]);
+      });
+
+      it('is the same share on Improvements', async () => {
+        const { now } = await service.improvements('dev-team', 2);
+        expect(now.reopened).toMatchObject({
+          part: 2,
+          whole: 3,
+          value: (await service.results('dev-team', 2)).stages[0]
+            ?.reopenedShare,
+        });
+      });
+
+      it('is counted the same way for the agent responsible', async () => {
+        const workOf = async (days: number) =>
+          (await service.read('dev-team', days)).byMember.find(
+            (row) => row.memberId === 'dev',
+          )?.work;
+        expect(await workOf(1)).toMatchObject({
+          stagesCompleted: 1,
+          completionsReopened: 0,
+        });
+        expect(await workOf(2)).toMatchObject({
+          stagesCompleted: 3,
+          completionsReopened: 2,
+        });
+      });
+    });
+
+    it('agrees on No errors with the full read where an agent has a finished tool and no reply yet', async () => {
+      const ledger = new MetricLedgerDao(orm.em.fork());
+      await teamRun('failed', 'dev-team', at(29));
+      await teamRun('working', 'dev-team', at(29));
+      await activityDao.markMetricsMeasured('failed');
+      await activityDao.markMetricsMeasured('working');
+      await call('failed', 1, at(29), false);
+      await ledger.insertToolCall({
+        runId: 'working',
+        seq: 2,
+        occurredAt: at(30),
+        teamSlug: 'dev-team',
+        memberId: 'dev',
+        agentKind: 'claude',
+        tool: 'Bash',
+        mcpServer: null,
+        ok: true,
+        durationMs: 10,
+      });
+
+      const light = await service.results('dev-team', 7);
+      const full = await service.read('dev-team', 7);
+
+      const measured = { measuredRuns: 1, cleanRuns: 0 };
+      expect(
+        light.byMember.find((row) => row.memberId === 'dev'),
+      ).toMatchObject(measured);
+      expect(
+        full.byMember.find((row) => row.memberId === 'dev')?.work,
+      ).toMatchObject({ ...measured, toolCalls: 1 });
+    });
+
+    it('counts every chat of a long history, not a batch of them', async () => {
+      const runIds = Array.from(
+        { length: ID_BATCH + 10 },
+        (_, i) => `run-${i}`,
+      );
+      await teamRuns(runIds);
+      await turns(runIds.map((runId) => [runId, { costUsd: 1 }] as const));
+
+      const all = await service.results('dev-team');
+
+      expect([all.runs, all.costUsd]).toEqual([runIds.length, runIds.length]);
+      expect(sum(all.days.map((day) => day.costUsd))).toBe(runIds.length);
     });
   });
 

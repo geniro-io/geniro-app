@@ -74,7 +74,7 @@ export function LibraryHeader({
               'flex shrink-0 items-center gap-[4px]',
               narrow
                 ? 'h-[52px] pr-[6px] pl-[16px]'
-                : 'h-page-header border-b border-border pr-[14px] pl-[20px]',
+                : 'h-page-header pr-[14px] pl-[20px]',
             )}>
             <SearchField
               query={search.query}
@@ -93,7 +93,7 @@ export function LibraryHeader({
               Cancel
             </Button>
           </div>
-          {narrow ? <SectionTabs view={view} /> : null}
+          <SectionTabs view={view} />
         </>
       ) : (
         <SectionHeader

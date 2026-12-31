@@ -86,6 +86,7 @@ import { TimeField } from '../components/ui/time-field';
 import { cn } from '../components/ui/utils';
 import { UnreadPicture } from '../components/unread-picture';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { type NearRead, useNearRead } from '../components/use-near-read';
 import {
   type RetriedRead,
   useRetriedRead,
@@ -481,9 +482,9 @@ function IconView({
   return <Glyph className="size-5 shrink-0" aria-hidden="true" />;
 }
 
-function useMediaImage(file: string | null): RetriedRead<string> {
+function useMediaImage(file: string | null): NearRead<string> {
   const render = useContext(RenderContext);
-  return useRetriedRead({
+  return useNearRead({
     id: file,
     source: render?.state.readMedia ?? null,
     read: async (readMedia, name) => {
@@ -539,7 +540,7 @@ function ImageView({
 }): React.JSX.Element | null {
   const render = useContext(RenderContext);
   const file = storedFile(component.url);
-  const { value: src, failed, busy, retry } = useMediaImage(file);
+  const { value: src, failed, busy, retry, ref } = useMediaImage(file);
   const source =
     file === null ? null : (render?.surface.media[file]?.source ?? null);
   const variant = str(component.variant, 'mediumFeature');
@@ -557,7 +558,10 @@ function ImageView({
   }
   if (src === null) {
     return (
-      <div className={cn('rounded-md bg-muted', IMAGE_VARIANT[variant])} />
+      <div
+        ref={ref}
+        className={cn('rounded-md bg-muted', IMAGE_VARIANT[variant])}
+      />
     );
   }
   return (
@@ -581,13 +585,16 @@ function MediaView({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const file = storedFile(component.url);
-  const poster = useMediaImage(storedFile(component.posterUrl)).value;
+  const { value: poster, ref: posterRef } = useMediaImage(
+    storedFile(component.posterUrl),
+  );
   const { src, failed, busy, unasked, retry } = usePlayable(file, open);
   const video = component.component === 'Video';
   const word = video ? 'video' : 'sound';
   if (!open || src === null) {
     return (
       <button
+        ref={posterRef}
         type="button"
         data-slot="a2ui-media-play"
         disabled={file === null}

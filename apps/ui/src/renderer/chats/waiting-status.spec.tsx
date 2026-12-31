@@ -70,11 +70,15 @@ const wait = (key: string, chatRunId: string | null): InboxWait => ({
   title: key,
   line: `${key} line`,
   at: null,
+  still: null,
 });
 
 const TWO: InboxViewOverrides = {
   ...needs(2),
-  waits: [wait('request:t1:q1', 't1'), wait('item:i1', null)],
+  waits: [
+    { ...wait('request:t1:q1', 't1'), startedFrom: 'slack' },
+    wait('item:i1', null),
+  ],
 };
 
 describe('WaitingStatus', () => {
@@ -105,7 +109,11 @@ describe('WaitingStatus', () => {
     expect(button(view)?.getAttribute('title')).toBeNull();
 
     act(() => button(view)?.click());
-    expect(rows()).toHaveLength(2);
+    expect(
+      rows().map(
+        (row) => row.querySelector('[data-slot="source-mark"]') !== null,
+      ),
+    ).toEqual([true, false]);
     act(() => rows()[0]!.click());
     expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('t1');
     expect(rows()).toHaveLength(0);
@@ -176,5 +184,29 @@ describe('WaitingStatus', () => {
     );
     act(() => phone.click());
     expect(onJump).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WaitingStatus on a thread that is still working', () => {
+  it('says so before what is to be decided', () => {
+    const view = render({
+      ...needs(1),
+      waits: [
+        {
+          ...wait('finished:t1', 't1'),
+          kind: 'decision',
+          line: 'Try the build.',
+          still: {
+            status: 'running',
+            words: 'Still working',
+            short: 'Still working',
+          },
+        },
+      ],
+    });
+
+    act(() => button(view)?.click());
+
+    expect(rows()[0]?.textContent).toContain('Still working · Try the build.');
   });
 });

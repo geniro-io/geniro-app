@@ -444,7 +444,8 @@ function BackupTools({
           <McpDialogButton
             variant="chip"
             chipNamesItself={false}
-            title={`Connections — backup ${number}`}
+            title="Connections"
+            whose={`backup ${number}`}
             open={mcpOpen}
             onOpenChange={setMcpOpen}
             listing={withNodeSwitches(
@@ -459,6 +460,7 @@ function BackupTools({
                 ? nodeMcpHint(configDir !== null)
                 : projectMemberMcpHint(configDir !== null)
             }
+            switches={{ of: 'agent' }}
             onSetEnabled={(server, enabled) =>
               onChange({
                 ...member,
@@ -499,6 +501,7 @@ function BackupTools({
           allowed={member.mcpAllowed}
           listing={mcp.listing}
           disabled={member.mcpDisabled}
+          accountConnections={registry?.accountConnections}
           capability={allowListCapability}
           onChange={(mcpAllowed) => onChange({ ...member, mcpAllowed })}
         />

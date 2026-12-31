@@ -51,11 +51,13 @@ import { PluginEventBus } from '../../plugins/services/plugin-events.bus';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ScheduleEventBus } from '../../schedules/services/schedule-events.bus';
 import { ShareEventBus } from '../../shares/services/share-events.bus';
+import { TeamAnalysisEventBus } from '../../stats/services/team-analysis-events.bus';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
 import { SuggestedReplyWriterService } from '../../suggested-replies/services/suggested-reply-writer.service';
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TeamLibraryEventBus } from '../../teams/services/team-library-events.bus';
+import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import { WsPresenceService } from '../services/ws-presence.service';
 
 /**
@@ -201,6 +203,7 @@ export class NotificationsGateway
   private lessonsSubscription?: Subscription;
   private backgroundJobsSubscription?: Subscription;
   private systemAnalysesSubscription?: Subscription;
+  private teamAnalysesSubscription?: Subscription;
   private knowledgeSubscription?: Subscription;
   private pluginsSubscription?: Subscription;
   private mcpRegistrySubscription?: Subscription;
@@ -212,6 +215,7 @@ export class NotificationsGateway
   private userItemsSubscription?: Subscription;
   private projectSubscription?: Subscription;
   private scheduleSubscription?: Subscription;
+  private triggerSubscription?: Subscription;
   private teamLibrarySubscription?: Subscription;
   private agentLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
@@ -260,6 +264,8 @@ export class NotificationsGateway
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
     @Optional() private readonly agentLibrary?: AgentLibraryEventBus,
     @Optional() private readonly suggestedReplies?: SuggestedReplyWriterService,
+    @Optional() private readonly triggers?: TriggerEventBus,
+    @Optional() private readonly teamAnalyses?: TeamAnalysisEventBus,
   ) {}
 
   afterInit(server: Server): void {
@@ -537,6 +543,21 @@ export class NotificationsGateway
             `system analysis event bus errored: ${String(err)}`,
           ),
       });
+    // No payload: a client re-reads what waits on the team it shows.
+    //
+    // TWIN PARSER: `onTeamAnalysesChanged` in
+    // apps/ui/src/renderer/daemon-client.ts listens for this event name.
+    this.teamAnalysesSubscription = this.teamAnalyses
+      ?.allChanges()
+      .subscribe(() => {
+        try {
+          server.emit('team_analyses_changed', {});
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast team_analyses_changed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      });
     // A knowledge write goes to EVERY client, as a memory write does; the
     // event names the document and its place, never its text.
     this.knowledgeSubscription = this.knowledge.allChanges().subscribe({
@@ -652,6 +673,19 @@ export class NotificationsGateway
       },
       error: (err: unknown) =>
         this.logger.error(`schedule event bus errored: ${String(err)}`),
+    });
+    this.triggerSubscription = this.triggers?.allChanges().subscribe({
+      next: (change) => {
+        try {
+          server.emit('triggers_changed', change);
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast triggers_changed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      error: (err: unknown) =>
+        this.logger.error(`trigger event bus errored: ${String(err)}`),
     });
     // A DESTROYED run goes to every client, and it is the one announcement
     // whose absence a client cannot recover from on its own.
@@ -834,6 +868,7 @@ export class NotificationsGateway
     this.activityTimeSubscription?.unsubscribe();
     this.taskSubscription?.unsubscribe();
     this.scheduleSubscription?.unsubscribe();
+    this.triggerSubscription?.unsubscribe();
     this.teamLibrarySubscription?.unsubscribe();
     this.agentLibrarySubscription?.unsubscribe();
     this.shareSubscription?.unsubscribe();
@@ -841,6 +876,7 @@ export class NotificationsGateway
     this.lessonsSubscription?.unsubscribe();
     this.backgroundJobsSubscription?.unsubscribe();
     this.systemAnalysesSubscription?.unsubscribe();
+    this.teamAnalysesSubscription?.unsubscribe();
     this.knowledgeSubscription?.unsubscribe();
     this.pluginsSubscription?.unsubscribe();
     this.mcpRegistrySubscription?.unsubscribe();

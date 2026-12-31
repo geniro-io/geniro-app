@@ -43,6 +43,7 @@ import type { SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild, spawnAnswering } from '../__tests__/fake-group-child';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import type {
+  AccountConnectionsOff,
   AdapterConfig,
   AgentEvent,
   AgentMcpAllowedServer,
@@ -563,6 +564,28 @@ describe('ClaudeAdapter', () => {
         CLAUDE_CONFIG_DIR_ENV
       ],
     ).toBe('/profiles/work');
+  });
+
+  it('keeps what is off for every agent out of the listing, which starts what it lists', async () => {
+    const settingsOf = async (accountsOff: AccountConnectionsOff) => {
+      const { groupSpawnFn, captured } = fakeListing(
+        'No MCP servers configured\n',
+      );
+      await new ClaudeAdapter({ groupSpawnFn }).listMcpServers({
+        cwd: '/proj',
+        accountsOff,
+      });
+      const [flag, settings, ...rest] = captured.args!;
+      expect([flag, ...rest]).toEqual(['--settings', 'mcp', 'list']);
+      return JSON.parse(settings!) as Record<string, unknown>;
+    };
+
+    expect(
+      await settingsOf({ all: false, names: ['claude.ai Gmail'] }),
+    ).toMatchObject({ deniedMcpServers: [{ serverName: 'claude.ai Gmail' }] });
+    expect(await settingsOf({ all: true, names: [] })).toMatchObject({
+      disableClaudeAiConnectors: true,
+    });
   });
 
   it('leaves the config-dir env off a listing that names none', async () => {
@@ -3511,7 +3534,7 @@ describe('ClaudeAdapter — fast mode', () => {
     expect(await ids(null)).toEqual([CLAUDE_CODE_MODE_PARAMETER_ID]);
   });
 
-  it('sets fast mode only when the turn asked for it, and refuses other sessions on every turn', () => {
+  it('sets fast mode only as the turn chose it, and refuses other sessions on every turn', () => {
     const on = fakeSpawn();
     new ClaudeAdapter({ spawn: on.spawn, waitForMcpServers: false }).start(
       {
@@ -3541,6 +3564,7 @@ describe('ClaudeAdapter — fast mode', () => {
     );
     expect(settingsOf(off.captured.args!)).toEqual({
       crossSessionInbound: 'refuse',
+      fastMode: false,
     });
 
     const unset = fakeSpawn();
@@ -3934,6 +3958,31 @@ describe('ClaudeAdapter — fast mode', () => {
     );
     expect(open.captured.args).not.toContain('--tools');
     expect(open.captured.args).not.toContain('--strict-mcp-config');
+  });
+
+  it('respawns the kept process when every account connection is switched off, so the next reply runs without them', async () => {
+    const { spawn, captured, child } = fakeSpawn();
+    const input: AgentTurnInput = {
+      prompt: 'first',
+      cwd: '/proj',
+      approvalMode: 'ask',
+      allowUserQuestions: true,
+    };
+    const adapter = new ClaudeAdapter({ spawn, waitForMcpServers: false });
+    const session = adapter.startSession(input, { runScoped: true });
+    const turn = session.startTurn(input, () => {});
+    child.stdout.emitData(
+      '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"sess-1"}\n',
+    );
+    await turn?.done;
+
+    const without = { ...input, accountConnectionsOff: true };
+    expect(session.startTurn(without, () => {})).toBeNull();
+    adapter.start(without, () => {});
+    const args = captured.args!;
+    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toMatchObject({
+      disableClaudeAiConnectors: true,
+    });
   });
 
   it('respawns the kept process when the switched-off servers change, not when only their order does', async () => {

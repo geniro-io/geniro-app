@@ -635,19 +635,6 @@ export const TeamSchema = z
   .object({
     name: z.string().min(1).describe('Human-readable team name'),
     description: z.string().optional(),
-    /**
-     * How many callee turns of one run may be working at once, at every call
-     * depth. Omitted = the machine's ceiling (`CapabilitiesWire`'s
-     * `maxActiveTurnsCeiling`); a value above it runs at the ceiling.
-     */
-    maxActiveTurns: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe(
-        'Cap on callee turns working at once across the run; omitted = the machine ceiling',
-      ),
     members: z.array(TeamMemberSchema),
     triggers: z
       .array(TeamTriggerSchema)
@@ -993,6 +980,50 @@ export type LegacyTeamGraph = z.infer<typeof LegacyTeamGraphSchema>;
 export type LegacyAgentNode = z.infer<typeof LegacyAgentNodeSchema>;
 export type LegacyStage = z.infer<typeof LegacyStageSchema>;
 
+const AgentCountSchema = z
+  .object({ kind: AgentKindSchema, count: z.number().int() })
+  .meta({ id: 'AgentCount' });
+
+/** What a team based on another runs differently from it, counted for a line in a list. */
+export const TeamDifferencesSchema = z
+  .object({
+    accounts: z
+      .number()
+      .int()
+      .describe(
+        'How many other accounts its agents work on, among those that kept their app',
+      ),
+    apps: z
+      .array(AgentCountSchema)
+      .describe('Agents that run on another app, by that app'),
+    models: z
+      .number()
+      .int()
+      .describe('Agents that run another model of the same app'),
+    backups: z
+      .object({ fewest: z.number().int(), most: z.number().int() })
+      .nullable()
+      .describe(
+        'How many backups the agents with other backups have; null when none has',
+      ),
+    otherwise: z
+      .number()
+      .int()
+      .describe('Agents with another setting, or a text of their own here'),
+    added: z.array(z.string()).describe('Names of the agents only here'),
+    leftOut: z.array(z.string()).describe('Names of the agents left out here'),
+    lead: z
+      .string()
+      .nullable()
+      .describe('Who takes the first message here, when that differs'),
+    instructions: z
+      .number()
+      .int()
+      .describe('Instruction blocks written, changed or turned off here'),
+  })
+  .meta({ id: 'TeamDifferences' });
+export type TeamDifferences = z.infer<typeof TeamDifferencesSchema>;
+
 /**
  * A team as listed over the wire: `slug` is the library file name without
  * the `.team.yaml` suffix and is the stable id the UI runs/edits by. The
@@ -1011,11 +1042,7 @@ export const TeamSummarySchema = z.object({
    * `TEAM_AGENT_KINDS` so the card badges keep a stable order.
    */
   agentCounts: z
-    .array(
-      z
-        .object({ kind: AgentKindSchema, count: z.number().int() })
-        .meta({ id: 'AgentCount' }),
-    )
+    .array(AgentCountSchema)
     .describe('Per-agent-kind member counts, only kinds present, stable order'),
   portrait: z
     .array(
@@ -1035,8 +1062,19 @@ export const TeamSummarySchema = z.object({
     .describe('The one project it lives in; null = every project'),
   basedOn: z.string().nullable().describe('Slug of the team it is based on'),
   insteadOf: z.string().nullable(),
+  shownName: z
+    .string()
+    .describe(
+      'What it is called where its project is said already: the name of the team it follows, unless it has one of its own',
+    ),
+  differences: TeamDifferencesSchema.nullable().describe(
+    'What it runs differently from the team it is based on; null for a team of its own',
+  ),
 });
 export type TeamSummary = z.infer<typeof TeamSummarySchema>;
+
+/** A team as its files say it, before anything knows the projects' names. */
+export type StoredTeamSummary = Omit<TeamSummary, 'shownName'>;
 
 /** A library file that does not load as a team; the list of teams leaves it out. */
 export const UnreadableTeamSchema = z.object({
@@ -1052,6 +1090,14 @@ export const UnreadableTeamSchema = z.object({
     ),
   reason: z.string().describe('Why it does not load'),
   updatedAt: z.string().describe('Last write of the file, ISO-8601'),
+  projectId: z
+    .string()
+    .nullable()
+    .describe('The project the file names, as far as it can still be told'),
+  basedOn: z
+    .string()
+    .nullable()
+    .describe('The team the file follows, as far as it can still be told'),
 });
 export type UnreadableTeam = z.infer<typeof UnreadableTeamSchema>;
 
@@ -1102,6 +1148,9 @@ export const TeamWireSchema = z.object({
   changes: TeamChangesSchema.nullable().describe(
     'Everything a team based on another keeps of its own; null for a team of its own',
   ),
+  differences: TeamDifferencesSchema.nullable().describe(
+    'What `changes` come to, counted; null for a team of its own',
+  ),
   under: z
     .object({
       name: z
@@ -1144,6 +1193,11 @@ export const TEAM_SUMMARY_MAX = 200;
 /** How long an agent's `reason` for a proposal card may be. */
 export const TEAM_REASON_MAX = 1000;
 
+/** What a library card calls each CLI profile folder its team, or the team it replaces, names. */
+const ProposalProfilesSchema = z
+  .array(z.object({ configDir: z.string(), name: z.string() }))
+  .optional();
+
 /** The overlay half of a builder chat's card: the whole new document, pinned to the file's version. */
 export const TeamProposalOverlaySchema = z.object({
   projectId: z.string(),
@@ -1151,8 +1205,22 @@ export const TeamProposalOverlaySchema = z.object({
   overlay: TeamChangesSchema,
   /** The hash of the based team's own file when the card was raised; null = the project had none. */
   baseHash: z.string().nullable(),
-  /** Unified diff of what the based team changes, before → after. */
+  /** Unified diff of the based team's own file as the approval leaves it, or of the one it makes. */
   diffText: z.string(),
+  /**
+   * The same change summed up by what the based team's runs get. The card
+   * draws `diffText` beside it, or alone where this is absent.
+   */
+  view: z
+    .object({
+      /** The based team after the change, without its members' own texts or those of the blocks it keeps. */
+      team: TeamSchema,
+      diff: z.custom<TeamDiff>(
+        (value) => typeof value === 'object' && value !== null,
+      ),
+      profiles: ProposalProfilesSchema,
+    })
+    .optional(),
   /** The based team it writes; absent = the project has none yet, and the approval makes it. */
   child: z.string().optional(),
   /** That team's name. */
@@ -1175,11 +1243,6 @@ export const TeamProposalProjectSchema = z.object({
   diffText: z.string(),
 });
 export type TeamProposalProject = z.infer<typeof TeamProposalProjectSchema>;
-
-/** What a library card calls each CLI profile folder its team, or the team it replaces, names. */
-const ProposalProfilesSchema = z
-  .array(z.object({ configDir: z.string(), name: z.string() }))
-  .optional();
 
 const TeamProposalBaseSchema = z.object({
   team: TeamSchema,
@@ -2703,6 +2766,11 @@ export const AgentIdentityCapabilitySchema = z
       .describe(
         'Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks',
       ),
+    oneOffParameters: z
+      .array(z.string())
+      .describe(
+        'The model parameter ids such a question passes to this CLI; a surface that sets one up offers no other parameter',
+      ),
   })
   .meta({ id: 'AgentIdentityCapability' });
 export type AgentIdentityCapability = z.infer<
@@ -2780,6 +2848,11 @@ export type AgentWithheldCommandsCapability = z.infer<
 
 /** GET /v1/capabilities — machine-level feature availability the builder reads. */
 export const CapabilitiesWireSchema = z.object({
+  homeFolder: z
+    .string()
+    .describe(
+      'The home folder of the Mac the daemon runs on, symlinks resolved: what a typed `~` stands for on every device',
+    ),
   agents: z
     .array(AgentIdentityCapabilitySchema)
     .describe(
@@ -2853,8 +2926,8 @@ export const CapabilitiesWireSchema = z.object({
       'Per-CLI note on background work, composed right after the host preamble, one entry per known agent',
     ),
   /**
-   * The most callee turns one run works at once on this machine — what an
-   * unset `Team.maxActiveTurns` means, and what a higher one is lowered to.
+   * The most callee turns one run works at once on this machine — what no
+   * `Settings.agentsAtOnce` means, and what a higher one is lowered to.
    */
   maxActiveTurnsCeiling: z
     .number()
@@ -3359,7 +3432,7 @@ export interface RunCallCapability {
   readonly messageTargets: ReadonlySet<string>;
   /**
    * Spawn one callee turn; resolves once the turn fully settles. A fresh turn
-   * waits for room under the run's active-turn cap (`Team.maxActiveTurns`)
+   * waits for room under the run's active-turn cap (`Settings.agentsAtOnce`)
    * at any call depth; `options.wake` — geniro continuing a conversation to
    * deliver what its running calls owe it — starts at once.
    * `resumeSessionId` continues a prior callee CLI session (a thread

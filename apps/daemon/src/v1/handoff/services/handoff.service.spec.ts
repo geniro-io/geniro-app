@@ -6,7 +6,12 @@ import type {
 } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
+import {
+  chosenAccount,
+  unreadableAccount,
+} from '../../code-accounts/__tests__/chosen-account';
 import { AgentKind } from '../../runs/runs.types';
 import { HandoffService } from './handoff.service';
 
@@ -29,6 +34,7 @@ function build(
     callRows?: { kind: string; payload: unknown }[];
     nodeRows?: { memberId: string; payload: string }[];
     turnFolders?: Pick<TurnFolderService, 'folderFor'>;
+    codeAccounts?: CodeAccountService;
   } = {},
 ) {
   const live = new Set(overrides.live ?? []);
@@ -107,6 +113,7 @@ function build(
       rowsOfView: () => Promise.resolve(overrides.callRows ?? []),
     } as never,
     overrides.turnFolders as TurnFolderService | undefined,
+    overrides.codeAccounts,
   );
   return { service, handoffTarget, adapterFor };
 }
@@ -297,6 +304,23 @@ describe('HandoffService', () => {
 
     expect(asked).toEqual(['/deleted/worktree']);
     expect(target).toMatchObject({ kind: 'command', cwd: process.cwd() });
+  });
+
+  it('goes on in Terminal as the project’s GitHub account, or not at all when that cannot be told', async () => {
+    const chosen = await build({
+      codeAccounts: chosenAccount(),
+    }).service.resolve({ runId: 'run-1' });
+    expect(chosen).toMatchObject({
+      env: { GH_CONFIG_DIR: '/data/work', GH_TOKEN: '' },
+      display: expect.stringContaining('GH_CONFIG_DIR=/data/work'),
+    });
+    const unread = await build({
+      codeAccounts: unreadableAccount(),
+    }).service.resolve({ runId: 'run-1' });
+    expect(unread).toMatchObject({
+      kind: 'unavailable',
+      unavailableReason: 'nothing was started',
+    });
   });
 
   it('carries a pasteable line built from the same command it returns', async () => {

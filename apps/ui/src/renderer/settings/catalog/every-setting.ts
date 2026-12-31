@@ -5,6 +5,7 @@ import { FAST_ACTIONS_SETTINGS } from './fast-actions';
 import { GENERAL_SETTINGS } from './general';
 import { GIT_COMMITS_SETTINGS } from './git-commits';
 import { INSTRUCTIONS_SETTINGS } from './instructions';
+import { INTEGRATIONS_SETTINGS } from './integrations';
 import { KNOWLEDGE_SETTINGS } from './knowledge';
 import { MEMORY_SETTINGS } from './memory';
 import { NOTIFICATIONS_SETTINGS } from './notifications';
@@ -43,6 +44,7 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   KNOWLEDGE_SETTINGS,
   SEARCH_SETTINGS,
   REMOTE_ACCESS_SETTINGS,
+  INTEGRATIONS_SETTINGS,
   SHARING_SETTINGS,
   ELSEWHERE,
 ];

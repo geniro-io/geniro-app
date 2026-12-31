@@ -371,7 +371,10 @@ describe('TeamLedgerService (in-memory sqlite)', () => {
       await created('new-run');
       changeLog.recordMigration.mockClear();
 
-      const edited: Team = { ...graph, maxActiveTurns: 2 };
+      const edited: Team = {
+        ...graph,
+        members: [...graph.members, member('ops')],
+      };
       await teamRun('edited-run', {
         snapshot: teamSnapshotOf(edited),
         createdAt: new Date('2026-10-03T10:00:00.000Z'),

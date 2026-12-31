@@ -16,6 +16,7 @@ paths:
 - A floating panel is placed in two commits and the first is unplaced: a new correction in the placement effect must skip it, or it freezes a measurement of a panel that was never there.
 - A submenu shifts up before it shrinks, and never covers the panel that holds its row. Where neither side fits (a phone) it is laid over that panel with a back row and opens on a press or Enter only, never on hover.
 - On a phone-width window a `viewport` popover spans the window; a caller never adds its own phone width.
+- A long list over a working chat scrolls in a box of its own: the popover takes `contentScrolls` and its content holds a `min-h-0 overflow-y-auto` box without rounded corners. Chromium starts a scroll clipped by rounded corners only once the main thread answers, and a chat with agents at work redraws all the time. A wheel listener that may cancel (`passive: false`) holds every scroll under it the same way: attach it only while it has something to turn.
 - A clipping scroller provides `MenuAnchorContext` as `viewport`, so menus inside go `fixed`.
 - Inside a CSS `zoom` a `fixed` panel undoes it (`counterZoomStyle`).
 
@@ -50,6 +51,6 @@ paths:
 
 ## Tab bar
 
-- Dialogs and sheets end above it and lay their scrim over it with `pointer-events: none`: a tab press still reaches it and closes the layers. "Leave without saving?" closes by itself once no window holds typed text, and takes a Back as Keep editing.
+- Dialogs and sheets end above it and lay their scrim over it with `pointer-events: none`: a tab press still reaches it and closes the layers. "Leave without saving?" closes by itself once no window holds typed text, and takes a Back as Keep editing. A field or a card that sends its words says whether it holds any (`holdsWords`), so nothing is asked once they are sent, skipped or erased; any other field counts from the first letter typed until its window closes.
 - A surface holding a chat's field, a dismissible dialog, a bottom sheet and a phone page give the keyboard the bar's height only as the window shrinks, and take the bar back only once the window has its height again (`useHeldTabBar`: `null` in sight, else the px not yet given back). Moving it at the focus, or all at once past a threshold, moves the field and moves it back. A size limit follows the same figure, never the focus: the bottom sheet's cap grows by `--keyboard-taken`.
 - What scrolls a card to its field waits for the keyboard after a tap that raises one (`focusBringsKeyboard`), as the block above a question does.

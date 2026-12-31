@@ -159,6 +159,21 @@ const storageApi = vi.hoisted(() => ({
   getStorageUsage: vi.fn(() => new Promise<never>(() => {})),
   getStorageJob: vi.fn(() => new Promise<never>(() => {})),
 }));
+const slackApi = vi.hoisted(() => ({
+  slackStatus: vi.fn(async () => ({
+    state: 'connected',
+    problem: null,
+    sharedWithAnother: false,
+    workspace: { id: 'T1', name: 'Acme' },
+    botName: 'geniro',
+    owner: null,
+    code: null,
+    createAppUrl: 'https://api.slack.com/apps',
+  })),
+}));
+const triggersApi = vi.hoisted(() => ({
+  listTriggers: vi.fn(async () => ({ triggers: [] })),
+}));
 const GIB = 1024 ** 3;
 const agentsApi = vi.hoisted(() => ({
   readAgentMcpConfig: vi.fn(),
@@ -202,6 +217,8 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     suggestedReplies: suggestedRepliesApi,
     shares: sharesApi,
     storage: storageApi,
+    slack: slackApi,
+    triggers: triggersApi,
   })),
 }));
 
@@ -2573,7 +2590,7 @@ describe('Settings — sections', () => {
       ),
     ].map((button) => button.dataset.section);
 
-  it('lists the sixteen sections in the nav’s order', async () => {
+  it('lists the seventeen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
@@ -2591,6 +2608,7 @@ describe('Settings — sections', () => {
       'memory',
       'knowledge',
       'remote-access',
+      'integrations',
       'sharing',
     ]);
   });
@@ -2974,6 +2992,45 @@ describe('Settings appearance section', () => {
       )?.textContent,
     ).toBe('4');
   });
+
+  it.each([false, true])(
+    'sets how many called agents work at once, and takes the limit off again (paired device: %s)',
+    async (remote) => {
+      runtime.remote = remote;
+      geniro.getSettings.mockResolvedValue({ ...settings, agentsAtOnce: 2 });
+      capabilitiesApi.getCapabilities.mockResolvedValue({
+        ...(agentOptionsCaps() as object),
+        maxActiveTurnsCeiling: 4,
+      } as Awaited<ReturnType<typeof capabilitiesApi.getCapabilities>>);
+      try {
+        await mount('agents');
+        const limit = container.querySelector<HTMLElement>(
+          '[aria-label="Agents at the same time"]',
+        )!;
+        expect(limit.textContent).toBe('2');
+        const pick = async (label: string) => {
+          await act(async () => limit.click());
+          const option = [
+            ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+          ].find((one) => one.textContent?.startsWith(label));
+          await act(async () => option!.click());
+        };
+
+        await pick('3');
+        expect(geniro.updateSettings).toHaveBeenCalledWith({ agentsAtOnce: 3 });
+        await pick('No limit');
+        expect(geniro.updateSettings).toHaveBeenLastCalledWith({
+          agentsAtOnce: null,
+        });
+        expect(limit.textContent).toBe('No limit');
+      } finally {
+        runtime.remote = false;
+        capabilitiesApi.getCapabilities
+          .mockReset()
+          .mockRejectedValue(new Error('not in this spec'));
+      }
+    },
+  );
 
   it('leaves the session limit off a paired device, where the daemon will not answer it', async () => {
     runtime.remote = true;
@@ -3705,6 +3762,7 @@ describe('Settings — every catalog row is drawn on its screen', () => {
     hostUrl: 'http://geniro-mac.local:47616',
     addressUrl: 'http://192.168.1.42:47616',
     pairingCode: '482917',
+    pairingKey: null,
     pairingCodeExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
     devices: [],
     unavailableReason: null,
@@ -3816,6 +3874,7 @@ describe('Settings — addresses, paired devices and search by name', () => {
     Element.prototype.scrollIntoView = vi.fn();
     sharesApi.listShares.mockClear();
     storageApi.getStorageUsage.mockClear();
+    slackApi.slackStatus.mockClear();
     window.location.hash = '';
   });
 
@@ -3920,6 +3979,7 @@ describe('Settings — addresses, paired devices and search by name', () => {
     ['General', 'general.theme'],
     ['Usage', 'usage.usage'],
     ['Stats', 'usage.usage'],
+    ['GitHub and GitLab', 'integrations.github'],
   ])('finds %s by search', async (query, id) => {
     await mountShell();
 
@@ -3932,7 +3992,12 @@ describe('Settings — addresses, paired devices and search by name', () => {
     const nav = container.querySelector('nav[aria-label="Settings sections"]')!;
 
     expect(await search('speech model')).toEqual([]);
-    expect(nav.textContent).toContain('You set this up in Geniro on your Mac.');
+    expect(nav.textContent).toContain('on your Mac, in Settings → Voice');
+
+    expect(await search('slack')).toEqual([]);
+    expect(nav.textContent).toContain(
+      'on your Mac, in Settings → Integrations',
+    );
 
     expect(await search('zzzz')).toEqual([]);
     expect(nav.textContent).toContain('No setting matches.');
@@ -4024,6 +4089,7 @@ describe('Settings — addresses, paired devices and search by name', () => {
       ).toBe(MAC_ONLY_SECTIONS_TEXT);
       expect(sharesApi.listShares).not.toHaveBeenCalled();
       expect(storageApi.getStorageUsage).not.toHaveBeenCalled();
+      expect(slackApi.slackStatus).not.toHaveBeenCalled();
     },
   );
 

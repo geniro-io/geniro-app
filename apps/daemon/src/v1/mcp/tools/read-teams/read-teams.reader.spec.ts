@@ -26,6 +26,7 @@ const wireOf = (slug: string, hash: string, team: Team): TeamWire => ({
   uses: {},
   memberChanges: {},
   changes: null,
+  differences: null,
   under: {
     name: null,
     lead: null,
@@ -85,6 +86,7 @@ describe('read_teams result text', () => {
         projectId: null,
         basedOn: null,
         insteadOf: null,
+        differences: null,
       },
     ]);
 

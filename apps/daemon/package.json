@@ -56,6 +56,7 @@
     "socket.io": "^4.8.4",
     "sqlite-vec": "0.1.9",
     "transcribe-cpp": "0.6.0",
+    "ws": "^8.21.3",
     "yaml": "^2.9.1",
     "zod": "~4.4.3"
   },
@@ -67,6 +68,7 @@
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
     "@types/proper-lockfile": "^4.1.4",
+    "@types/ws": "^8.18.1",
     "kysely": "0.29.10",
     "socket.io-client": "^4.8.4",
     "tsconfig-paths": "^4.2.0",

@@ -128,12 +128,15 @@ const PARTS: [
           projectColor: null,
           options: [],
           urgent: true,
+          still: null,
           behind: [],
         },
         counts: { needsYou: 1, questions: 1 },
       })}
       filter="all"
       hidden={false}
+      managerActive={false}
+      onOpenManager={() => undefined}
     />,
   ],
   [

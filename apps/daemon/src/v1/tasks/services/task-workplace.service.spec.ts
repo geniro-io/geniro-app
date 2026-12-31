@@ -3,10 +3,11 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import {
   defineConfig,
@@ -22,10 +23,12 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { RunDao } from '../../agents/dao/run.dao';
+import type * as repositoryRoot from '../../agents/utils/repository-root';
 import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -35,6 +38,20 @@ import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import { TaskWorkplaceService } from './task-workplace.service';
+
+/** What happens on the disk once a folder's branch was read. */
+const disk = vi.hoisted(() => ({ onceRead: (_folder: string): void => {} }));
+vi.mock('../../agents/utils/repository-root', async (importOriginal) => {
+  const actual = await importOriginal<typeof repositoryRoot>();
+  return {
+    ...actual,
+    checkoutStateOf: async (folder: string) => {
+      const state = await actual.checkoutStateOf(folder);
+      disk.onceRead(folder);
+      return state;
+    },
+  };
+});
 
 describe('TaskWorkplaceService', () => {
   let orm: MikroORM;
@@ -117,6 +134,18 @@ describe('TaskWorkplaceService', () => {
     });
     await em.flush();
     return run.id;
+  };
+
+  /** A worktree of `repo` at `tree`, laid out as `git worktree add` writes it. */
+  const linkTree = (tree: string, head: string): string => {
+    const gitdir = join(repo, '.git', 'worktrees', basename(tree));
+    mkdirSync(tree, { recursive: true });
+    mkdirSync(gitdir, { recursive: true });
+    writeFileSync(join(tree, '.git'), `gitdir: ${gitdir}\n`);
+    writeFileSync(join(gitdir, 'commondir'), '../..\n');
+    writeFileSync(join(gitdir, 'gitdir'), `${join(tree, '.git')}\n`);
+    writeFileSync(join(gitdir, 'HEAD'), head);
+    return tree;
   };
 
   it('gives a project and a card nobody set the worktree they always had', async () => {
@@ -241,6 +270,137 @@ describe('TaskWorkplaceService', () => {
     );
 
     expect(await service.read(card.id)).toMatchObject({ place: 'thread' });
+  });
+
+  it('names the copy a card already has, on the branch it is on now', async () => {
+    const card = await cardIn();
+    const copy = linkTree(
+      join(worktrees, card.id),
+      'ref: refs/heads/agent/moved-here\n',
+    );
+
+    expect(await service.read(card.id)).toMatchObject({
+      place: 'worktree',
+      folder: repo,
+      existing: { folder: copy, worktreeOf: repo, branch: 'agent/moved-here' },
+    });
+  });
+
+  it('names the copy by its real path, as the thread that worked there does', async () => {
+    const alias = join(root, 'alias');
+    symlinkSync(worktrees, alias);
+    const card = await cardIn();
+    const copy = linkTree(
+      join(worktrees, card.id),
+      'ref: refs/heads/geniro/task\n',
+    );
+
+    expect(
+      await new TaskWorkplaceService(
+        em,
+        taskDao,
+        projectDao,
+        runDao,
+        live.liveWork,
+        alias,
+      ).read(card.id),
+    ).toMatchObject({ existing: { folder: copy } });
+  });
+
+  it('names no copy when it is removed while it is read', async () => {
+    const card = await cardIn();
+    const copy = linkTree(
+      join(worktrees, card.id),
+      'ref: refs/heads/geniro/task\n',
+    );
+    disk.onceRead = (folder) => {
+      if (folder === copy) {
+        rmSync(copy, { recursive: true });
+      }
+    };
+    try {
+      expect(await service.read(card.id)).toMatchObject({
+        place: 'worktree',
+        existing: null,
+      });
+    } finally {
+      disk.onceRead = () => {};
+    }
+  });
+
+  it('names no copy where the next run cuts a new one, or works in the folder itself', async () => {
+    const card = await cardIn();
+    expect(await service.read(card.id)).toMatchObject({
+      place: 'worktree',
+      existing: null,
+    });
+
+    const inFolder = await cardIn({ createWorktree: false });
+    expect(await service.read(inFolder.id)).toMatchObject({
+      place: 'checkout',
+      existing: null,
+    });
+  });
+
+  it('names no copy a run would not continue: a plain folder in another repository, or a detached HEAD', async () => {
+    mkdirSync(join(worktrees, '.git'));
+    writeFileSync(
+      join(worktrees, '.git', 'HEAD'),
+      'ref: refs/heads/somebody-else\n',
+    );
+    const card = await cardIn();
+    mkdirSync(join(worktrees, card.id));
+    expect(await service.read(card.id)).toMatchObject({ existing: null });
+
+    const detached = await cardIn();
+    linkTree(join(worktrees, detached.id), `${'a'.repeat(40)}\n`);
+    expect(await service.read(detached.id)).toMatchObject({ existing: null });
+  });
+
+  const attachedTo = async (cwd: string | undefined): Promise<string> => {
+    const runId = await thread({ cwd, status: 'completed' });
+    const card = await cardIn({}, { runId, runAttachedAt: new Date() });
+    return card.id;
+  };
+
+  it('names the folder an attached thread works in, not the card’s', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(join(elsewhere, '.git'), { recursive: true });
+    writeFileSync(join(elsewhere, '.git', 'HEAD'), 'ref: refs/heads/theirs\n');
+
+    expect(await service.read(await attachedTo(elsewhere))).toMatchObject({
+      place: 'thread',
+      folder: repo,
+      existing: { folder: elsewhere, worktreeOf: null, branch: 'theirs' },
+    });
+  });
+
+  it('names the repository an attached thread’s copy was cut from', async () => {
+    const theirs = linkTree(
+      join(worktrees, 'another-card'),
+      'ref: refs/heads/geniro/task-another-card\n',
+    );
+
+    expect(await service.read(await attachedTo(theirs))).toMatchObject({
+      existing: {
+        folder: theirs,
+        worktreeOf: repo,
+        branch: 'geniro/task-another-card',
+      },
+    });
+  });
+
+  it('names no folder for an attached thread whose folder is gone, since its next turn moves', async () => {
+    expect(
+      await service.read(await attachedTo(join(repo, 'gone'))),
+    ).toMatchObject({ place: 'thread', existing: null });
+  });
+
+  it('names no folder for an attached thread that has none', async () => {
+    expect(await service.read(await attachedTo(undefined))).toMatchObject({
+      place: 'thread',
+      existing: null,
+    });
   });
 
   it('refuses an unknown card', async () => {

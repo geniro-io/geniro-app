@@ -20,17 +20,19 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 - [**🗂 Folders, colours & groups**](fast-actions-and-tidy-threads.md): Every chat runs in a folder and branch you pick. Colour your threads, file them into groups and keep notes on them.
 - [**🦙 Local models**](local-models.md): Run tool-capable Ollama models through Claude Code or Codex, offline if you want to.
 - [**🔌 Accounts & MCP**](bring-your-own-agents.md): Named profiles for several accounts on one CLI. Keep MCP servers in Geniro once for every agent, on a page of their own in the main menu, or add, edit and toggle each CLI's own. Use skills and slash commands right in the composer.
+- [**🐙 GitHub and GitLab accounts**](github-and-gitlab.md): Sign in to GitHub and GitLab inside the app, with several GitHub accounts side by side, so agents can push code and open pull requests.
 - [**📱 Phone**](your-phone.md): Pair your phone on Wi-Fi and follow or steer live sessions from the couch, or from anywhere through your own tunnel.
 - **⌨️ Terminal**: In-app terminal tabs. Or reopen a conversation in your own terminal with its model, profile and session.
 - [**🆕 Updates and What's new**](updates.md): Pick the Stable or Beta update channel. Restart into a downloaded update from a small card, now or later. After a stable update, Geniro shows the main news of every release you skipped once, with pictures and a press to every change. The full changelog, with search and a jump to any version, is in Settings → What's new, and works offline.
 - [**🔍 Review changes**](review-changes.md): Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting, grouped by pull request in a tree you can fold. (More on its page.)
 - [**⌨️ Keyboard shortcuts**](keyboard-shortcuts.md): The same keys as Claude Code: ⌘N for a new thread, ⌘W to close one, ⇧⌘] and ⇧⌘[ to move between them, ⌘B for the chats or settings list, or the menu, ⌘J for the terminal, Esc to stop the agent. ⌘/ lists them all.
 - **🧭 Look around Geniro**: Help → Look around Geniro opens a short tour over the app: each main feature as a scene on sample data, with an example and where to find it. After the update that brings it, it opens once by itself.
-- [**🎓 Learn by doing**](learn-by-doing.md): The last of setup's three steps offers **Learn by doing**, already picked, beside **Start a chat**, **Make a team** and **Look around**. **Help → Practice with sample items** and **Settings → General → Practice with sample items** start it any time, and a profile that finished setup before the practice existed is offered it once, on a small card (**Not now** hides it for good). (More on its page.)
+- [**🎓 Learn by doing**](learn-by-doing.md): The last of setup's four steps offers **Learn by doing**, already picked, beside **Start a chat**, **Make a team** and **Look around**. **Help → Practice with sample items** and **Settings → General → Practice with sample items** start it any time, and a profile that finished setup before the practice existed is offered it once, on a small card (**Not now** hides it for good). (More on its page.)
 
 ## And more
 
 - [Scheduled tasks](scheduled-tasks.md): A project's prompt that runs by itself.
+- [Slack](slack.md): Start a team with a message in Slack, and answer it there.
 - [Browser](browser.md): A browser beside every chat, for your preview stands and any other page.
 - [Plugins](plugins.md): Ask an agent for a block that shows something from your Mac, such as "last prod deploys", as a plain list or with a page of its own; or for one that checks something on the days you pick and writes to you what to do.
 - [Goals and outcomes](goals-and-outcomes.md): Every chat and team run can say what it set out to do and whether it did it.

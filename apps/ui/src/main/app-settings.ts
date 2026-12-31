@@ -20,6 +20,7 @@ export const APP_SETTINGS_MASK = {
   lessons: true,
   keptSessionIdleMinutes: true,
   keptSessionLimit: true,
+  agentsAtOnce: true,
   semanticSearch: true,
   commitAttribution: true,
 } as const satisfies Partial<Record<keyof Settings, true>>;

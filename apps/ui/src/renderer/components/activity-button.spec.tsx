@@ -158,13 +158,18 @@ describe('ActivityButton', () => {
     const handlers = mount({
       store: inboxStoreOf({
         working: [
-          chat('a'),
+          chat('a', { startedFrom: 'slack' }),
           chat('b', { status: 'monitoring', text: 'Waiting on a monitor' }),
         ],
       }),
       jobs: NO_JOBS,
     });
 
+    expect(
+      chatRows().map(
+        (row) => row.querySelector('[data-slot="source-mark"]') !== null,
+      ),
+    ).toEqual([true, false]);
     expect(document.body.textContent).not.toContain('Nothing is running');
     expect(chatRows().map((row) => row.textContent)).toEqual([
       'Chat aWorking',
@@ -207,14 +212,25 @@ describe('ActivityButton', () => {
     expect(chatRows()).toHaveLength(9);
   });
 
-  it('says on the trigger how many cards wait for a slot, and lights no mark for one that cannot start', () => {
+  it('says on the trigger how many cards wait for a slot, and marks it only when a paused autopilot holds them', () => {
     mount({ open: false, slots: waitingSlots(7) });
     expect(query(trigger)?.getAttribute('aria-label')).toBe(
       'Activity — 2 running or queued, 7 tasks waiting',
     );
+    expect(query('[data-slot="activity-held"]')).toBeNull();
+
+    document.body.innerHTML = '';
+    const stopped = slotsProject('acme-api', { autopilotFailureStreak: 3 });
+    mount({
+      open: false,
+      slots: {
+        projects: [stopped],
+        queues: new Map([[stopped.id, slotsQueue(stopped.id, { waiting: 1 })]]),
+      },
+    });
     expect(
       query('[data-slot="activity-held"]')?.getAttribute('data-tone'),
-    ).toBe('info');
+    ).toBe('attention');
 
     document.body.innerHTML = '';
     const web = slotsProject('acme-web');

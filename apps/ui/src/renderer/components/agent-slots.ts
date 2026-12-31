@@ -37,7 +37,7 @@ export interface ManualSlots {
 
 export type SlotsEntry = ArmedSlots | ManualSlots;
 
-/** What marks the Activity glyph: cards wait for a slot, or a paused autopilot holds them. */
+/** Whether cards wait for a slot or a paused autopilot holds them; only the second marks the Activity glyph. */
 export type HeldTone = 'none' | 'info' | 'attention';
 
 export interface AgentSlots {

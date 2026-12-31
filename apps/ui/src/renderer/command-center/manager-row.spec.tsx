@@ -61,6 +61,7 @@ describe('ManagerRow', () => {
         action: null,
         word: 'Answer',
         text: 'Which release first?',
+        still: null,
       },
     });
 

@@ -30,10 +30,12 @@ import {
   hasControlCharacters,
   ItemWireSchema,
   LocalFileWireSchema,
+  LocalImageSizesWireSchema,
   LocalImageWireSchema,
   MAX_ANALYSED_RUNS,
   MAX_ANSWER_LENGTH,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_LOCAL_IMAGE_SIZES,
   MAX_OPTION_ID_LENGTH,
   MAX_RUN_NOTES_LENGTH,
   PressTraceSchema,
@@ -672,6 +674,8 @@ export const listChatsQuerySchema = z
      * client takes in a row it was never handed.
      */
     runId: z.string().min(1).max(200).optional(),
+    /** Only the runs whose folder is exactly this one. */
+    cwd: z.string().min(1).max(4096).optional(),
     /**
      * `true` lists the system chats too — analyses, team builder chats and
      * project chats, for the Chats screen's System section. Absent or `false`
@@ -868,6 +872,21 @@ export class LocalImageQueryDto extends createZodDto(
  */
 export class LocalImageDto extends createZodDto(LocalImageWireSchema) {}
 
+/** The markdown image references whose pixel sizes a transcript asks for. */
+export class ReadLocalImageSizesDto extends createZodDto(
+  z.object({
+    paths: z
+      .array(z.string().max(4096))
+      .min(1)
+      .max(MAX_LOCAL_IMAGE_SIZES)
+      .describe('image references as the agent wrote them'),
+  }),
+) {}
+
+export class LocalImageSizesDto extends createZodDto(
+  LocalImageSizesWireSchema,
+) {}
+
 /** Which local file the viewer reads, and how. */
 export const LocalFileQuerySchema = z.object({
   path: z
@@ -949,6 +968,13 @@ export class ShellKillQueryDto extends createZodDto(
       .string()
       .describe(
         'the id of the tool call that started the command, as the CLI spelled it',
+      ),
+    listed: z
+      .string()
+      .regex(/^\d+(,\d+)*$/)
+      .optional()
+      .describe(
+        'the pids the user was shown before the press, comma-separated: a Stop that would end any other, bar what they started, ends nothing',
       ),
   }),
 ) {}
@@ -1122,6 +1148,16 @@ export class RunWaterfallDto extends createZodDto(RunWaterfallWireSchema) {}
 
 /** What a run has running right now — see `RunProcessesWireSchema`. */
 export class RunProcessesDto extends createZodDto(RunProcessesWireSchema) {}
+export class ReadRunProcessesQueryDto extends createZodDto(
+  z.object({
+    fresh: z
+      .stringbool()
+      .optional()
+      .describe(
+        'true reads the process table anew; without it a reading a few seconds old may be served',
+      ),
+  }),
+) {}
 
 export class StopDetachedProcessesDto extends createZodDto(
   StopDetachedProcessesSchema,
@@ -1136,9 +1172,10 @@ export class StoppedDetachedProcessesDto extends createZodDto(
 export class AppProcessesDto extends createZodDto(AppProcessesWireSchema) {}
 
 /**
- * How many folders one named-paths ask may carry. TWIN: the renderer's
- * `CANDIDATES_PER_ASK` (`chats/use-run-work-folders.ts`) batches by it; the
- * generated client does not carry the bound.
+ * How many folders one named-paths ask may carry. TWIN: the app's
+ * `CANDIDATES_PER_ASK` (`main/thread-changes.ts` and the renderer's
+ * `chats/use-run-work-folders.ts`) batches by it; the generated client does
+ * not carry the bound.
  */
 export const MAX_NAMED_PATHS_PER_ASK = 64;
 

@@ -19,6 +19,7 @@ import type {
   TaskWorktreeSettleResult,
   WorktreeRemoval,
 } from '../shared/contracts';
+import type { WorkOwner } from './code-account-env';
 import { gitFailureLine } from './git-failure';
 import {
   gitReadEnv,
@@ -26,6 +27,7 @@ import {
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
+import { isTriggerStart } from './trigger-conductor';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
 import { readWorktreeEntries } from './worktree-list';
@@ -56,7 +58,7 @@ export interface TaskWorktreeRecord {
   createdAt: string;
 }
 
-/** The worktree of one scheduled fire, keyed by the fire rather than a task. */
+/** The worktree of one scheduled fire, or of one chat a message started (`isTriggerStart`), keyed by the fire rather than a task. */
 export interface FireWorktreeRecord {
   owner: 'schedule-fire';
   fireId: string;
@@ -71,6 +73,13 @@ export type WorktreeRecord = TaskWorktreeRecord | FireWorktreeRecord;
 
 function isFireRecord(record: WorktreeRecord): record is FireWorktreeRecord {
   return 'owner' in record;
+}
+
+export interface TaskWorktreeInput {
+  taskId: string;
+  folder: string;
+  /** Whose work it is, where `taskId` is no card. */
+  owner?: WorkOwner;
 }
 
 export interface PreparedWorktree {
@@ -582,13 +591,20 @@ async function addWorktree(
     branch,
     reuseBranch,
     log,
-  }: { path: string; branch: string; reuseBranch: boolean; log: WorktreeLog },
+    owner,
+  }: {
+    path: string;
+    branch: string;
+    reuseBranch: boolean;
+    log: WorktreeLog;
+    owner: WorkOwner;
+  },
 ): Promise<void> {
   if (reuseBranch) {
     await git(folder, ['worktree', 'add', path, branch]);
     return;
   }
-  const base = await serverBaseOf(folder, log);
+  const base = await serverBaseOf(folder, log, owner);
   await git(folder, [
     ...['worktree', 'add', '-b', branch, path],
     ...(base === null ? [] : [base]),
@@ -635,10 +651,7 @@ async function addWorktree(
  * clean-up ever reaches the user's folder.
  */
 export async function prepareWorktree(
-  input: {
-    taskId: string;
-    folder: string;
-  },
+  input: TaskWorktreeInput,
   options: PrepareWorktreeOptions = {},
 ): Promise<PreparedWorktree> {
   return inWorktreeTurn(taskWorktreePath(input.taskId), () =>
@@ -647,7 +660,7 @@ export async function prepareWorktree(
 }
 
 async function prepareTaskWorktree(
-  input: { taskId: string; folder: string },
+  input: TaskWorktreeInput,
   options: PrepareWorktreeOptions,
 ): Promise<PreparedWorktree> {
   const real = realDirectoryOf(input.folder);
@@ -721,7 +734,13 @@ async function prepareTaskWorktree(
     await releaseBranchFromMissingWorktree(input.folder, branch);
   }
   const log = options.log ?? logToConsole;
-  await addWorktree(input.folder, { path, branch, reuseBranch, log });
+  await addWorktree(input.folder, {
+    path,
+    branch,
+    reuseBranch,
+    log,
+    owner: input.owner ?? { taskId: input.taskId },
+  });
 
   remember({
     taskId: input.taskId,
@@ -771,13 +790,14 @@ export async function prepareFireWorktree(
     scheduleId: string;
     folder: string;
     branch: string;
+    projectId?: string;
   },
   options: PrepareWorktreeOptions = {},
 ): Promise<PreparedWorktree> {
   const real = realDirectoryOf(input.folder);
   if (real === null) {
     throw new Error(
-      `the folder ${input.folder} does not exist — set the project's folder to the folder the schedule works in`,
+      `the folder ${input.folder} does not exist — set the project's folder to the folder the agent works in`,
     );
   }
   if (!isInRepository(real)) {
@@ -796,7 +816,7 @@ export async function prepareFireWorktree(
     }
     if (readdirSync(path).length !== 0) {
       throw new Error(
-        `a directory already exists at ${path} and is not this scheduled run's separate copy — clear it before the run is retried`,
+        `a directory already exists at ${path} and is not this run's separate copy — clear it before the run is retried`,
       );
     }
     rmSync(path, { recursive: true, force: true });
@@ -810,7 +830,13 @@ export async function prepareFireWorktree(
     await releaseBranchFromMissingWorktree(input.folder, branch);
   }
   const log = options.log ?? logToConsole;
-  await addWorktree(input.folder, { path, branch, reuseBranch, log });
+  await addWorktree(input.folder, {
+    path,
+    branch,
+    reuseBranch,
+    log,
+    owner: { projectId: input.projectId },
+  });
   remember({
     owner: 'schedule-fire',
     fireId: input.fireId,
@@ -1066,7 +1092,7 @@ async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
  */
 function rescueCommitMessage(record: WorktreeRecord): string {
   return isFireRecord(record)
-    ? `chore(geniro): unfinished work from scheduled run ${record.fireId}`
+    ? `chore(geniro): unfinished work from ${isTriggerStart(record.fireId) ? 'chat' : 'scheduled run'} ${record.fireId}`
     : `chore(geniro): unfinished work from task ${record.taskId}`;
 }
 
@@ -1304,7 +1330,7 @@ async function removeStandingWorktree(
       return {
         removed: false,
         reason: fire
-          ? 'the app could not ask whether its scheduled run is finished'
+          ? `the app could not ask whether its ${isTriggerStart(id) ? 'chat' : 'scheduled run'} is finished`
           : 'the app could not ask whether its card is finished',
       };
     }
@@ -1312,7 +1338,9 @@ async function removeStandingWorktree(
       return {
         removed: false,
         reason: fire
-          ? 'its scheduled run is still working'
+          ? isTriggerStart(id)
+            ? 'its chat still works there — archive or delete the chat first'
+            : 'its scheduled run is still working'
           : 'its card is still open — finish or delete the card first',
       };
     }

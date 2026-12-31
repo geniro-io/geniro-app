@@ -14,6 +14,7 @@ import {
   type MemberRegistryGroup,
   memberServers,
 } from './mcp-section';
+import { type McpSwitches, McpSwitchScope } from './mcp-switch-scope';
 import { Button } from './ui/button';
 import { chipVariants } from './ui/chip';
 import { Dialog } from './ui/dialog';
@@ -43,6 +44,7 @@ import { cn } from './ui/utils';
  */
 export function McpDialogButton({
   title,
+  whose,
   variant = 'icon',
   chipNamesItself = true,
   open,
@@ -59,11 +61,14 @@ export function McpDialogButton({
   loginPanel,
   onAddPluginServer,
   configActions,
+  switches,
   header,
+  listKey,
   className,
 }: {
-  /** Names the dialog, so several openable ones stay tellable apart. */
   title: string;
+  /** Whose connections these are, after the title: under it on a phone, where the header's buttons leave no room beside it. */
+  whose?: string;
   /** `icon` for a control row, `chip` beside other chips, `none` when the caller's own control opens it. */
   variant?: 'icon' | 'chip' | 'none';
   /**
@@ -128,13 +133,18 @@ export function McpDialogButton({
    * {@link onRefresh}, since the daemon has dropped its cached readings.
    */
   configActions?: McpConfigActions;
+  /** What a switch in the window changes, said above the rows; absent where they have none. */
+  switches?: McpSwitches;
   /**
    * Drawn above the listing inside the dialog — an agent POOL's member switch,
    * which decides whose servers the listing below is.
    */
   header?: React.ReactNode;
+  /** Whose servers the listing is, where the window switches between several. */
+  listKey?: string;
   className?: string;
 }): React.JSX.Element {
+  const fullTitle = whose === undefined ? title : `${title} — ${whose}`;
   const count = memberServers(listing, registry)?.length ?? 0;
   // The Add dialog opens OVER this one rather than replacing it: closing it
   // lands the reader back on the listing, which is where a new server shows.
@@ -150,6 +160,13 @@ export function McpDialogButton({
           } finally {
             setPluginAdds((count) => count - 1);
           }
+        };
+  const openConnections =
+    registry?.accountConnections === undefined
+      ? undefined
+      : (): void => {
+          onOpenChange(false);
+          window.location.hash = '#/mcp';
         };
   const toggle = (event: React.MouseEvent): void => {
     // The trigger sits inside rows that a later change could make activatable
@@ -210,7 +227,21 @@ export function McpDialogButton({
         closeHeld={pluginAdds > 0}
         title={
           <span className="flex min-w-0 items-center gap-[8px]">
-            <span className="min-w-0 truncate">{title}</span>
+            <span
+              title={fullTitle}
+              className="min-w-0 truncate max-sm:-ml-[2px] max-sm:flex max-sm:flex-col">
+              <span className="max-sm:truncate">{title}</span>
+              {whose === undefined ? null : (
+                <>
+                  <span className="max-sm:sr-only"> — </span>
+                  <span
+                    data-slot="mcp-dialog-whose"
+                    className="max-sm:truncate max-sm:text-[13px] max-sm:leading-[18px] max-sm:font-normal max-sm:text-muted-foreground">
+                    {whose}
+                  </span>
+                </>
+              )}
+            </span>
             <McpListingActions
               loading={loading}
               onRefresh={onRefresh}
@@ -229,12 +260,20 @@ export function McpDialogButton({
         }
         className="max-w-lg">
         {header}
+        {switches === undefined || onSetEnabled === undefined ? null : (
+          <McpSwitchScope
+            switches={switches}
+            onOpenConnections={openConnections}
+          />
+        )}
         <McpSection
+          listKey={listKey}
           listing={listing}
           loading={loading}
           hint={hint}
           registry={registry}
           onRefresh={onRefresh}
+          onOpenConnections={openConnections}
           onSetEnabled={onSetEnabled}
           onSignIn={onSignIn}
           onAddPluginServer={addPluginServer}
@@ -247,7 +286,7 @@ export function McpDialogButton({
           // The dialog IS the section's chrome here, so the card-band edges (a
           // top rule, the card's own padding) would draw a stray line across a
           // panel that is already bounded.
-          className="border-t-0"
+          className="border-t-0 max-sm:px-0"
         />
       </Dialog>
       {configActions === undefined ? null : (
@@ -255,7 +294,7 @@ export function McpDialogButton({
           open={open && changeMode !== null}
           initialMode={changeMode ?? 'add'}
           onClose={() => setChangeMode(null)}
-          title={`${title} · add or edit`}
+          title={`${fullTitle} · add or edit`}
           actions={configActions}
           onChanged={() => onRefresh?.()}
         />

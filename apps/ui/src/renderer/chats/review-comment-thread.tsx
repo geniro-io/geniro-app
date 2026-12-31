@@ -192,6 +192,7 @@ export function ReviewCommentThread({
   comment,
   outdated,
   outsideDiff = false,
+  filesUnread = false,
   apart = false,
   readOnly = false,
   onEdit,
@@ -202,6 +203,8 @@ export function ReviewCommentThread({
   outdated: boolean;
   /** Its lines are in no hunk. */
   outsideDiff?: boolean;
+  /** Its file could not be read just now, so nothing tells whether it still fits. */
+  filesUnread?: boolean;
   apart?: boolean;
   readOnly?: boolean;
   onEdit: (body: string) => Promise<void>;
@@ -270,7 +273,9 @@ export function ReviewCommentThread({
         <span className="tabular-nums text-foreground">#{comment.number}</span>
         <span>You</span>
         <Tag>{draft ? 'Draft' : resolved ? 'Resolved' : 'Sent'}</Tag>
-        {outdated ? (
+        {filesUnread ? (
+          <Tag>Its files were not read</Tag>
+        ) : outdated ? (
           <Tag>Outdated</Tag>
         ) : outsideDiff ? (
           <Tag>Outside the diff</Tag>

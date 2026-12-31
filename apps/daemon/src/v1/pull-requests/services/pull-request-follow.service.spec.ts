@@ -16,6 +16,7 @@ import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.r
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -142,6 +143,10 @@ describe('PullRequestFollowService', () => {
       { inCallOf: async () => null } as unknown as ItemCallIndexService,
       new ItemSeqAllocator(em, new ItemDao(em)),
       { settle: async () => [] } as unknown as MergeAskService,
+      {
+        loginOfWork: async () => 'ada',
+        isUsable: async (login: string) => login === 'grace',
+      } as unknown as CodeAccountService,
     );
     service.onModuleInit();
   }
@@ -441,6 +446,20 @@ describe('PullRequestFollowService', () => {
       errorCode: 'RUN_FROM_ANOTHER_PROFILE',
     });
     expect(await orm.em.fork().count(Item)).toBe(0);
+  });
+
+  it('goes on following as the author GitHub names, when that account works here', async () => {
+    await thread('chat', [1, 2]);
+    expect(await followOf(1)).toMatchObject({ account: 'ada' });
+    await report([
+      [1, red({ author: 'grace' })],
+      [2, red({ author: 'a-stranger' })],
+    ]);
+    expect(await followOf(1)).toMatchObject({
+      account: 'grace',
+      phase: 'watching',
+    });
+    expect(await followOf(2)).not.toMatchObject({ phase: 'watching' });
   });
 
   it('never follows another profile’s thread', async () => {

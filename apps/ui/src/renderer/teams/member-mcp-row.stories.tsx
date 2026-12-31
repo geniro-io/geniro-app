@@ -43,7 +43,7 @@ const meta = {
   title: 'Teams/MemberMcpRow',
   component: MemberMcpRow,
   args: {
-    title: 'Connections — Ada',
+    whose: 'Ada',
     mcp: {
       listing: LISTING,
       invalidConfigDir: null,

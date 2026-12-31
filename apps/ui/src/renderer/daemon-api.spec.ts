@@ -3,7 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../shared/contracts';
 import { requestAgentVocabulary } from './chats/agent-vocabulary-request';
 import {
+  SEND_TIMED_OUT,
+  SEND_UNREACHABLE,
+  sendFailureOf,
+} from './chats/send-failure';
+import {
   createDaemonApis,
+  daemonAnswerLost,
   daemonErrorCode,
   daemonErrorDetail,
   daemonErrorStatus,
@@ -131,6 +137,25 @@ describe('createDaemonApis', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it.each([204, 205, 304])(
+    'reads a %i by its status, though Chromium gives it a body',
+    async (status) => {
+      const answer = new Response('');
+      Object.defineProperties(answer, {
+        status: { value: status },
+        ok: { value: status < 300 },
+      });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer));
+      expect(answer.body).not.toBeNull();
+
+      await expect(
+        createDaemonApis(handle)
+          .schedules.deleteSchedule({ scheduleId: 's1' })
+          .then(() => status, daemonErrorStatus),
+      ).resolves.toBe(status);
+    },
+  );
+
   it('builds a new client for a new launch token', () => {
     expect(createDaemonApis({ ...handle, token: 'next' })).not.toBe(
       createDaemonApis(handle),
@@ -239,6 +264,21 @@ describe('createDaemonApis', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       'http://127.0.0.1:8123/v1/chats/r1/items?afterSeq=7',
     );
+  });
+
+  it('reads rows in one request, pictures in them or not: only a page about to be drawn asks for their sizes', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          items: [{ kind: 'message', payload: { text: '![a](/tmp/a.png)' } }],
+          anchors: [],
+        }),
+    });
+
+    await createDaemonApis(handle).chats.listRunItems({ runId: 'r1' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('throws the uniform error shape with the response detail', async () => {
@@ -447,6 +487,136 @@ describe('describeDaemonError on a Mac-only action a paired phone pressed', () =
     });
 
     expect(describeDaemonError(err)).toBe('That can only be done on your Mac.');
+  });
+});
+
+describe('a message whose answer is lost on a slow link', () => {
+  /** WebKit's word for a request its own timeout cut, where Chromium says `TimeoutError`. */
+  const webkitAbort = () => new DOMException('Fetch is aborted', 'AbortError');
+
+  function cutBody(signal: AbortSignal): ReadableStream<Uint8Array> {
+    return new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(webkitAbort()));
+      },
+    });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    [
+      'before its headers',
+      (signal: AbortSignal) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(webkitAbort()));
+        }),
+    ],
+    [
+      'after its headers, in the body',
+      (signal: AbortSignal) =>
+        Promise.resolve(
+          new Response(cutBody(signal), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+    ],
+  ])(
+    'reads as timed out, never as “Fetch is aborted”, when an iPhone gives up %s',
+    async (_when, answer) => {
+      const clock = new AbortController();
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_url: string, init: RequestInit) => answer(init.signal!)),
+      );
+
+      const sent = createDaemonApis(handle)
+        .chats.sendChatMessage({
+          runId: 'r1',
+          sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+        })
+        .catch((caught: unknown) => caught);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+      clock.abort(new DOMException('signal timed out', 'TimeoutError'));
+      const err = await sent;
+
+      expect(daemonAnswerLost(err)).toBe(true);
+      expect(sendFailureOf(err).message).toBe(SEND_TIMED_OUT.box);
+    },
+  );
+
+  it.each([
+    ['the phone’s gateway', 502, 'daemon unreachable'],
+    ['a dropped socket', 502, ''],
+    ['a tunnel', 504, '<html>gateway timeout</html>'],
+  ])(
+    'says Geniro could not be reached when %s answers in the daemon’s place',
+    async (_who, status, body) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => Promise.resolve(new Response(body, { status }))),
+      );
+
+      const err = await createDaemonApis(handle)
+        .chats.sendChatMessage({
+          runId: 'r1',
+          sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(daemonAnswerLost(err)).toBe(true);
+      expect(sendFailureOf(err).message).toBe(SEND_UNREACHABLE.box);
+    },
+  );
+
+  it('takes an answer the daemon confirmed with no content as sent, once', async () => {
+    const fetchMock = vi.fn(() => {
+      const confirmed = new Response(null, { status: 204 });
+      Object.defineProperties(confirmed, {
+        body: { value: new ReadableStream() },
+        arrayBuffer: { value: () => Promise.resolve(new ArrayBuffer(0)) },
+      });
+      return Promise.resolve(confirmed);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createDaemonApis(handle).chats.answerWithImages({
+      runId: 'r1',
+      requestId: 'q1',
+      answerWithImagesDto: { answer: 'UTC', images: [] },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads as lost when the connection drops in the body', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start: (controller) =>
+                controller.error(new TypeError('Load failed')),
+            }),
+            { status: 201, headers: { 'content-type': 'application/json' } },
+          ),
+        ),
+      ),
+    );
+
+    const err = await createDaemonApis(handle)
+      .chats.sendChatMessage({
+        runId: 'r1',
+        sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(daemonAnswerLost(err)).toBe(true);
   });
 });
 
@@ -698,7 +868,7 @@ describe('daemonErrorDetail', () => {
 });
 
 describe('describeSaveFailure', () => {
-  const tail = 'Your edits are kept; press Retry to try again.';
+  const tail = 'Your edits are kept; try again.';
 
   it.each([
     ['EACCES', 'Geniro has no permission to write its file'],

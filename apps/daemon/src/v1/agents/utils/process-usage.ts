@@ -1,7 +1,9 @@
-import { basename } from 'node:path';
+import { statSync } from 'node:fs';
+import { basename, isAbsolute, join } from 'node:path';
 
 import type { RunProcess } from '../chat.types';
 import type { ProcessRow } from './process-descendants';
+import type { ProcessPlace } from './process-places';
 import { runPs } from './run-ps';
 
 /** One row of the process table, with what it costs. */
@@ -19,22 +21,13 @@ export interface ProcessUsageRow extends ProcessRow {
   comm: string | null;
 }
 
-/**
- * Executables that RUN something else, so the process is named after what
- * they run: `node /usr/local/bin/codegraph serve` is codegraph, not node.
- */
-const INTERPRETERS = new Set([
-  'node',
-  'bun',
-  'deno',
-  'python',
-  'python3',
-  'ruby',
-  'perl',
-]);
+/** Programs that RUN a script, by which the process is then named. */
+const INTERPRETER = /^(?:node|bun|deno|python[\d.]*|ruby|perl)$/i;
 
-/** Flags by which an interpreter runs code from argv instead of a script. */
-const INLINE_CODE_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c']);
+/** What a package runner titles its own process, `npm exec …`, in place of the `node` it is. */
+const RETITLED = new Set(['npm', 'npx', 'pnpm', 'pnpx', 'yarn']);
+
+const UNNAMED = 'unnamed program';
 
 /**
  * The whole process table with CPU and memory, or null when `ps` could not be
@@ -154,46 +147,64 @@ export function parseElapsed(etime: string): number | null {
 }
 
 /**
- * What a process IS, in one word: the executable, or the script an
- * interpreter is running.
+ * What a process IS, in one word: the file it was started from, or the script
+ * an interpreter runs. What `ps` prints is the process's own to rewrite, and
+ * any argument can be a secret, so `args` only picks among what is known
+ * without it: a word of the executable's own path (`cursor-agent` runs on a
+ * `node` in its folder), a package runner, or a script that is the first word
+ * after the interpreter and a file on disk.
  */
 export function processName(
   row: Pick<ProcessUsageRow, 'args' | 'comm'>,
+  place: Pick<ProcessPlace, 'executable' | 'folder'> | undefined,
+  isFile: (path: string) => boolean = isFileOnDisk,
 ): string {
-  // argv[0] is the executable path when it was spawned by path, and that path
-  // can hold spaces — so it is matched against `comm` rather than split. Only
-  // a PATH: a process that retitled itself (`npm exec …`) reports the title
-  // as its comm, and the title's last word is not what the process is.
-  const byComm =
-    row.comm !== null &&
-    row.comm.startsWith('/') &&
-    row.args.startsWith(row.comm);
-  const argv0 = byComm
-    ? (row.comm as string)
-    : (row.args.split(/\s+/)[0] ?? '');
-  const exe = basename(argv0) || argv0;
-  const tokens = row.args.slice(argv0.length).trim().split(/\s+/);
-  const scriptAt = interpretedScriptAt(exe, tokens);
-  const script = scriptAt === -1 ? undefined : tokens[scriptAt];
-  return script === undefined ? exe : basename(script) || script;
+  const executable = place?.executable ?? null;
+  if (executable === null) {
+    return UNNAMED;
+  }
+  const program = basename(executable);
+  // An executable's path can hold spaces, so it is matched against `comm` rather than split.
+  const argv0 =
+    row.comm?.startsWith('/') === true && row.args.startsWith(row.comm)
+      ? row.comm
+      : (row.args.split(/\s/)[0] ?? '');
+  const called = basename(argv0);
+  if (
+    called !== '' &&
+    !INTERPRETER.test(called) &&
+    (executable.split('/').includes(called) ||
+      (INTERPRETER.test(program) && RETITLED.has(called)))
+  ) {
+    return called;
+  }
+  // `comm` is argv[0] alone; a process that wrote itself a title has all of it there.
+  if (
+    !INTERPRETER.test(program) ||
+    !INTERPRETER.test(called) ||
+    row.comm !== argv0
+  ) {
+    return program;
+  }
+  const script = row.args.slice(argv0.length).trim().split(/\s+/)[0] ?? '';
+  if (script === '' || script.startsWith('-')) {
+    return program;
+  }
+  const folder = place?.folder ?? null;
+  const path = isAbsolute(script)
+    ? script
+    : folder === null
+      ? null
+      : join(folder, script);
+  return path !== null && isFile(path) ? basename(path) : program;
 }
 
-/**
- * Where, in the arguments after the executable, the script an interpreter
- * runs is — or -1 for an executable that is no interpreter, or one running
- * inline code: `node -e <code>`'s first word is source text, not a program.
- */
-function interpretedScriptAt(exe: string, args: readonly string[]): number {
-  if (!INTERPRETERS.has(exe)) {
-    return -1;
+function isFileOnDisk(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
   }
-  const scriptAt = args.findIndex(
-    (token) => token !== '' && !token.startsWith('-'),
-  );
-  const inline = args
-    .slice(0, scriptAt === -1 ? args.length : scriptAt)
-    .some((token) => INLINE_CODE_FLAGS.has(token));
-  return inline ? -1 : scriptAt;
 }
 
 /**

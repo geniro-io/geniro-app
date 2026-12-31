@@ -161,9 +161,9 @@ export function runAccountsOf(
 /**
  * The rows with the run's own sign-in under way kept on — an account's, or a
  * CLI's own MCP server's — while it runs or after it failed, so its panel
- * stays under its row. A sign-in that worked keeps no row: the card follows
- * the daemon's answer. A sign-in of an account the run does not run on adds
- * nothing.
+ * stays under its row. A sign-in that worked or was cancelled keeps no row: the
+ * card follows the daemon's answer. A sign-in of an account the run does not
+ * run on adds nothing.
  */
 export function withSignInUnderWay(
   rows: readonly SignInRow[],
@@ -175,7 +175,11 @@ export function withSignInUnderWay(
   } | null,
   accounts: readonly RunAccount[],
 ): SignInRow[] {
-  if (target === null || target.status === 'succeeded') {
+  if (
+    target === null ||
+    target.status === 'succeeded' ||
+    target.status === 'cancelled'
+  ) {
     return [...rows];
   }
   const key = accountKeyOf({ agent: target.kind, configDir: target.configDir });

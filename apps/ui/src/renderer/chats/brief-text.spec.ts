@@ -80,6 +80,15 @@ describe('plainMarkdownText — code fences', () => {
 });
 
 describe('plainPreview — the sidebar row', () => {
+  it('removes the marks of a bold phrase that holds code, and leaves marks inside code', () => {
+    expect(
+      plainPreview('**#1381 merged into `develop`.** The next beta has it.'),
+    ).toBe('#1381 merged into develop. The next beta has it.');
+    expect(
+      plainPreview('`a`**b**, *it `q`* and `**x**` in `src/**/*.ts`'),
+    ).toBe('ab, it q and **x** in src/**/*.ts');
+  });
+
   it('reads as one plain line: no bold markers, bullets or image syntax', () => {
     // The row printed the raw message and let CSS collapse it.
     expect(

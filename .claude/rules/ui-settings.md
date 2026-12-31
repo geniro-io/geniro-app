@@ -8,6 +8,9 @@ paths:
   - "apps/ui/src/renderer/components/lessons-*"
   - "apps/ui/src/renderer/chats/lesson*"
   - "apps/ui/src/renderer/use-cli-*"
+  - "apps/ui/src/renderer/code-accounts/**"
+  - "apps/ui/src/renderer/tasks/run-task-sign-in*"
+  - "apps/daemon/src/v1/code-accounts/**"
   - "apps/ui/src/main/app-storage*"
   - "apps/ui/src/renderer/use-share-sign-in*"
   - "apps/ui/src/renderer/components/cli-login-progress*"
@@ -21,9 +24,9 @@ paths:
 
 ## The screen
 
-- Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). Usage is one of them and draws `stats/Stats.tsx`, a page with a header of its own. A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own, and no group in it repeats the page's title.
+- Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). Usage is one of them and draws `stats/Stats.tsx`, a page with a header of its own. A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own, and no group in it repeats the page's title. Integrations alone explains itself, in its first group (user decision 2026-12-30). It holds a group for each outside service, Slack before GitHub and GitLab: `gh` and `glab` answer late and their lists grow, so nothing to press stands under a list still being read, and the accounts are drawn once Slack's own reads are through. Opened by a link on another page, it scrolls to the service that link is about (`opensAt`) and leads back there from its header, whatever it shows; no other section has that arrow on a desktop.
 - A row is its name, at most one short line (`description`) and its control. `help` draws a "?" and is for what one line cannot say; `why` is onboarding's alone; a renamed row keeps its former name in `words`, so search still finds it; `within` tells apart a label that could be any setting's. All of it lives once, in `settings/catalog/<section>.ts`, and the row spreads `settingRow(entry)`. A row hidden on a paired device is `desktopOnly`.
-- A row a paired device can only read shows its value and "On your Mac" (`OnYourMacValue`) in place of the control; the sections only the Mac can change are one line of the phone's list, and their addresses still open it.
+- A row a paired device can only read shows its value and "On your Mac" (`OnYourMacValue`) in place of the control; the sections only the Mac can change are one line of the phone's list, and their addresses still open it. Integrations is not one of them: a phone works with the GitHub and GitLab accounts there, and Slack is a row that says so and asks the daemon nothing.
 - What a page announces stands in `PageBanner`, above the scrolled rows; on Usage at the foot of the scroll, so no figure moves. A row that opens something is a `PressRow`; a row's ⋯ is `ActionMenu`, a menu on the Mac and a bottom sheet on a phone.
 - Search opens a row wherever it hides: a section that folds rows passes them to `useFoundSetting`, which unfolds them before the row is highlighted.
 - Memory, Lessons and Knowledge read and write their nested object through `useNestedSetting`: one field a write, read again on `onSettingsChanged`, so a phone and the Mac never put back each other's values.
@@ -47,6 +50,14 @@ paths:
 - `starting` is set synchronously before the await and cleared in `finally`; buttons are disabled meanwhile, because a second press invalidates the first challenge.
 - A login macOS refuses to read is `loggedIn: null`, "Sign-in unavailable": no Sign in button, no sign-in notice. On `sign_ins_changed` screens read again over the last detection and probe nothing; an ended sign-in is read again then too, and its panel goes once the account works (`overtakenBy`).
 - A server sign-in settles when the daemon sees it connect; the renderer never polls the listing.
+
+### GitHub and GitLab
+
+- The logins are `gh`'s and `glab`'s own, listed by the daemon (`v1/code-accounts`) and never stored. `code-accounts/use-code-accounts.ts` reads them and `use-code-sign-in.ts` is the one controller of a sign-in, for setup's code step, Settings → Integrations and **Run task** alike; the code is drawn by `components/device-code-panel.tsx`. The browser opens on the user's press, on the device they hold.
+- Only an answer that names the login says signed out. No network or no answer reads "Couldn't check" over the logins last known, with no Sign in.
+- A sign-in leaves the account `gh` works as where it stood, unless GitHub is known to refuse that one (user decision 2026-12-30), ends when its screen goes away or the window is closed (on macOS that only hides it: `onWindowClosed`), never when it loses focus, and is joined, never doubled, by a second press. When `gh` would not go back, the sign-in ends with a line that says so.
+- **Use by default** never touches `gh`'s own active account: the choice is Geniro's (`daemon-run-processes.md` → _GitHub account_). Choosing the account `gh` itself uses stores none, so the default follows Terminal again. A chosen default that is signed out keeps its row, with **Stop using by default**. It and **Sign out…** name the projects they change.
+- **Run task** (user decision 2026-12-30) warns only of a missing login or CLI at the host of the folder's repository, or, at GitHub, of an account GitHub says cannot push there, always with one press: a menu of the accounts that can, even of a single one, since the row cannot hold every login whole, or **Add account** where none can. It is silent about a host neither CLI knows and an access that was not read, and never holds the run. On a paired device, in a folder no thread works in, one plain line says that this could not be checked there: the accounts alone never tell which one a repository needs.
 
 ## Agents and MCP
 

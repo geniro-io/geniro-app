@@ -13,6 +13,7 @@ import { Spinner } from '../components/ui/spinner';
 import { useUnread } from '../components/use-retried-read';
 import { useSecondNow } from '../components/use-second-tick';
 import { formatElapsed } from './live-row';
+import { CommandStopButton, ProcessPlaceLines } from './process-place';
 import { RUN_STATUS_META } from './run-status';
 import { RUN_STATUS_OF_SHELL, type ShellRun } from './shell-activity';
 
@@ -204,9 +205,11 @@ export function ShellOutputDialog({
             className="size-[14px] shrink-0 text-muted-foreground"
           />
           <span className="min-w-0 truncate font-mono text-[13px] font-medium text-foreground max-sm:flex-1 max-sm:basis-0">
-            {shell.command}
+            {shell.byProcess?.programs ?? shell.command}
           </span>
-          <CopyButton text={shell.command} label="Copy the command" />
+          {shell.byProcess !== undefined ? null : (
+            <CopyButton text={shell.command} label="Copy the command" />
+          )}
           <span
             aria-hidden="true"
             className="hidden h-0 basis-full max-sm:block"
@@ -225,7 +228,17 @@ export function ShellOutputDialog({
               </span>
             )}
           </span>
-          {live && onStop !== undefined ? (
+          {live && onStop !== undefined && shell.stops !== undefined ? (
+            <CommandStopButton
+              className="ml-auto shrink-0 text-destructive"
+              stops={shell.stops}
+              target={[
+                shell.description ?? 'No description',
+                `running for ${formatElapsed(now - Date.parse(shell.startedAt))}`,
+              ].join(' · ')}
+              onStop={stop}
+            />
+          ) : live && onStop !== undefined ? (
             <Button
               type="button"
               variant="ghost"
@@ -240,6 +253,7 @@ export function ShellOutputDialog({
       }
       className="w-full max-w-[640px]">
       <div ref={bodyRef} className="flex min-w-0 flex-col gap-[8px]">
+        {shell.byProcess ? <ProcessPlaceLines place={shell.byProcess} /> : null}
         {shell.description === null ? null : (
           <p className="m-0 text-[12px] text-muted-foreground">
             {shell.description}

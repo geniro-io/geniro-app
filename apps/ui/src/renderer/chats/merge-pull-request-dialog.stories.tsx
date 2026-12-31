@@ -32,6 +32,7 @@ const INFO: PullRequestInfo = {
 };
 
 const FACTS: PullRequestMergeFacts = {
+  account: null,
   headSha: SHA,
   title: INFO.title,
   head: 'fix/idempotency-key',
@@ -60,6 +61,7 @@ function Asked({
   gitlab = false,
   working = false,
   skipReview = false,
+  account,
   refuses,
 }: {
   /** Null keeps it reading. */
@@ -68,6 +70,8 @@ function Asked({
   working?: boolean;
   /** The row offered Merge without review. */
   skipReview?: boolean;
+  /** The account the row was read as. */
+  account?: string;
   refuses?: string;
 }): React.JSX.Element {
   useState(() => {
@@ -96,7 +100,11 @@ function Asked({
     <div className="h-[420px]">
       <MergePullRequestDialog
         pullRequest={url}
-        info={skipReview ? { ...INFO, landing: REVIEW_MISSING } : INFO}
+        info={{
+          ...INFO,
+          ...(skipReview ? { landing: REVIEW_MISSING } : {}),
+          ...(account === undefined ? {} : { account }),
+        }}
         working={working}
         merge={() =>
           Promise.resolve(
@@ -125,6 +133,13 @@ type Story = StoryObj<typeof meta>;
 export const Ready: Story = {};
 
 export const Reading: Story = { args: { reading: null } };
+
+export const AsAChosenAccount: Story = {
+  args: {
+    account: 'alex-rivera',
+    reading: { ...FACTS, account: 'alex-rivera' },
+  },
+};
 
 export const WithoutReview: Story = {
   args: {

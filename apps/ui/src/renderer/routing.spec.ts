@@ -31,6 +31,11 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'teams', slug: 'dev-team' },
   },
   {
+    label: 'the triggers of a team',
+    hash: '#/teams/dev-team/triggers',
+    route: { view: 'teams', slug: 'dev-team', section: 'triggers' },
+  },
+  {
     label: 'the team library with nothing open',
     hash: '#/teams',
     route: { view: 'teams', slug: null },
@@ -59,6 +64,21 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     label: 'the task board with nothing open',
     hash: '#/tasks',
     route: { view: 'tasks', projectId: null },
+  },
+  {
+    label: 'one task',
+    hash: '#/tasks/proj-9/t-1',
+    route: { view: 'tasks', projectId: 'proj-9', taskId: 't-1' },
+  },
+  {
+    label: 'the initiatives page',
+    hash: '#/initiatives',
+    route: { view: 'initiatives' },
+  },
+  {
+    label: 'one initiative',
+    hash: '#/initiatives/proj-9/e-1',
+    route: { view: 'initiatives', projectId: 'proj-9', taskId: 'e-1' },
   },
   {
     label: 'the scheduled list',
@@ -146,6 +166,13 @@ describe('parseRoute', () => {
     });
   });
 
+  it('opens Integrations from a link to the GitHub and GitLab section it was', () => {
+    expect(parseRoute('#/settings/code-accounts')).toEqual({
+      view: 'settings',
+      section: 'integrations',
+    });
+  });
+
   it('opens Knowledge and search from a link to the Search section it was', () => {
     expect(parseRoute('#/settings/search')).toEqual({
       view: 'settings',
@@ -165,6 +192,11 @@ describe('parseRoute', () => {
         projectId: 'proj-9',
       });
     }
+  });
+
+  it('answers null for a task address with a malformed id, and for a half-written initiative one', () => {
+    expect(parseRoute('#/tasks/proj-9/%')).toBeNull();
+    expect(parseRoute('#/initiatives/proj-9')).toBeNull();
   });
 
   it('answers null for a project section it does not know', () => {

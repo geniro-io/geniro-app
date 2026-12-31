@@ -105,6 +105,7 @@ function setup(
     attribution,
     reaper,
     monitors,
+    { stopTargets: async () => [] },
   );
   const controller = Object.create(ChatController.prototype) as ChatController;
   Object.assign(controller, { processes: service });

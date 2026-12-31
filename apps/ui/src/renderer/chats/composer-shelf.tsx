@@ -6,8 +6,9 @@ import {
   GitCompare,
   GitPullRequest,
   NotebookPen,
+  TriangleAlert,
 } from 'lucide-react';
-import { useContext, useRef } from 'react';
+import { useContext, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import {
@@ -43,6 +44,7 @@ import {
   PullRequestListFixHeader,
 } from './pull-request-entry';
 import {
+  FAILING_CHECKS_WORD,
   failingChecks,
   PullRequestChipFace,
   pullRequestChipLabel,
@@ -61,10 +63,15 @@ import {
   type ThreadStatusReading,
 } from './run-status';
 import {
+  isSettledPullRequest,
+  SettledPullRequestsToggle,
+} from './settled-pull-requests';
+import {
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_COUNTER_TRIGGER_CLASS,
   SHELF_FIRST_TO_GO_CLASS,
   SHELF_LABEL_CLASS,
+  SHELF_LAST_TO_GO_CLASS,
   shelfChip,
 } from './shelf-chip';
 import { ShelfCompactProvider, useShelfFit } from './shelf-fit';
@@ -90,7 +97,7 @@ import { isActiveTeamNote, teamNoteCount } from './team-note-count';
 import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 import { teamNoteSubjectLabels } from './team-note-subject';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
-import type { ChangesReading } from './use-changes-source';
+import { type ChangesReading, fileCountText } from './use-changes-source';
 import { useMinuteNow } from './use-minute-clock';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
@@ -112,9 +119,10 @@ const SHELF_SCROLLER_CLASS =
 
 /**
  * The row of chips directly above the composer: what the chat produced that is
- * worth a press at any time — its steps, its changes, its pull requests — and,
- * at its end, the agents a team works through. What else a chat has stands in its Details, and what asks for something now on a
- * line of its own (`ComposerLine`).
+ * worth a press at any time — its steps, its changes, its pull requests — the
+ * monitors it has running, and, at its end, the agents a team works through.
+ * What else a chat has stands in its Details, and what asks for something now
+ * on a line of its own (`ComposerLine`).
  *
  * Its height is RESERVED even when it holds nothing. The transcript above is
  * pinned to its tail, so a row appearing or vanishing would move every line in
@@ -123,8 +131,9 @@ const SHELF_SCROLLER_CLASS =
  *
  * When the chips do not fit with their words, the pull requests' one drops its
  * words first; if that is not enough, every one folds to its glyph and figure
- * (`useShelfFit`). Glyphs that still do not fit scroll sideways, with an arrow
- * on each side that has more; a phone swipes instead.
+ * (`useShelfFit`), and then the changes' one drops its figure. Glyphs that still
+ * do not fit scroll sideways, with an arrow on each side that has more; a phone
+ * swipes instead.
  */
 export function ComposerShelf({
   children,
@@ -433,18 +442,22 @@ const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
 
 /** How big the chat's changes are: their lines, or the files alone where not every line is counted. */
 export function ChangesFigures({
-  reading: { summary, partial },
+  reading,
 }: {
   reading: ChangesReading;
 }): React.JSX.Element | null {
-  if (summary === null) {
-    return null;
+  const { summary, partial, approximate, merged } = reading;
+  if (summary === null || (summary.files === 0 && merged !== null)) {
+    return merged === null ? null : (
+      <span className="shrink-0 text-muted-foreground tabular-nums">
+        {merged}
+      </span>
+    );
   }
   const { files, added, removed } = summary;
-  return partial || linesPhrase(added, removed) === null ? (
+  return partial || approximate || linesPhrase(added, removed) === null ? (
     <span className="shrink-0 text-muted-foreground tabular-nums">
-      {files}
-      {partial ? '+' : ''} {files === 1 ? 'file' : 'files'}
+      {fileCountText(files, reading)}
     </span>
   ) : (
     <DiffFigures added={added} removed={removed} />
@@ -489,16 +502,17 @@ export function FolderChangesChip({
   const note = reading?.note ?? null;
   if (
     reading === null ||
-    (note === null && (figures === null || figures.files === 0))
+    (note === null &&
+      reading.merged === null &&
+      (figures === null || figures.files === 0))
   ) {
     return null;
   }
-  const floor = reading.partial;
   const lines =
     figures === null ? null : linesPhrase(figures.added, figures.removed);
   const parts =
     reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
-  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
+  const label = `${changesSentence(figures, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"
@@ -513,7 +527,13 @@ export function FolderChangesChip({
       })}>
       <FileDiff aria-hidden="true" className="size-3.5 shrink-0" />
       <span className={cn('shrink-0', SHELF_LABEL_CLASS)}>Changes</span>
-      <ChangesFigures reading={reading} />
+      <span
+        className={cn(
+          'flex shrink-0 items-center empty:hidden',
+          SHELF_LAST_TO_GO_CLASS,
+        )}>
+        <ChangesFigures reading={reading} />
+      </span>
       <span className={cn('empty:hidden', SHELF_LABEL_CLASS)}>
         <ReviewCommentsMark
           counts={comments}
@@ -527,14 +547,25 @@ export function FolderChangesChip({
 
 function changesSentence(
   figures: ChangesSummary | null,
-  floor: boolean,
   reading: ChangesReading,
 ): string {
   const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
+  if (figures === null && reading.pullRequests === 0 && reading.partial) {
+    return 'This chat’s changes are not counted';
+  }
+  if (reading.merged !== null && (figures === null || figures.files === 0)) {
+    return `Nothing changed outside this chat’s merged ${reading.noun}s`;
+  }
   if (figures === null) {
     return `The changes of this chat’s ${requests} are not counted`;
   }
-  const count = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
+  const { partial, approximate } = reading;
+  const lead = approximate ? 'About ' : partial ? 'At least ' : '';
+  const files = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
+  const count =
+    partial && approximate
+      ? `The total is unknown: ${files} read so far,`
+      : `${lead}${files}`;
   if (reading.pullRequests > 0) {
     const where =
       reading.folders > 0
@@ -542,11 +573,9 @@ function changesSentence(
         : reading.pullRequests === 1
           ? `in this chat’s ${requests}`
           : `in this chat’s ${reading.pullRequests} ${requests}`;
-    return `${floor ? 'At least ' : ''}${count} changed ${where}`;
+    return `${count} changed ${where}`;
   }
-  return floor
-    ? `More than ${figures.files} files changed since this chat started, and the line counts cover only those`
-    : `${count} changed since this chat started`;
+  return `${count} changed since this chat started`;
 }
 
 function linesPhrase(
@@ -584,11 +613,65 @@ function openFirst(
   ];
 }
 
+/**
+ * A list of pull requests with the settled ones behind one line, shut each time
+ * the list opens.
+ */
+function FoldedPullRequests({
+  results,
+  className,
+  children,
+}: {
+  results: readonly PullRequestRefResult[];
+  className: string;
+  children: (result: PullRequestRefResult) => React.ReactNode;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const rows = openFirst(results);
+  const settled = rows.filter(isSettledPullRequest);
+  return (
+    <div className={className}>
+      {rows.filter((row) => !settled.includes(row)).map(children)}
+      {settled.length === 0 ? null : (
+        <div>
+          <SettledPullRequestsToggle
+            settled={settled}
+            open={open}
+            onToggle={() => setOpen((wasOpen) => !wasOpen)}
+            className="h-[30px] w-full justify-start gap-[7px] rounded-md px-2 text-[12.5px] font-normal focus-outline-inset hover:text-foreground max-sm:h-touch [&>svg]:mx-px"
+          />
+        </div>
+      )}
+      {open ? settled.map(children) : null}
+    </div>
+  );
+}
+
+const MAX_TROUBLES_NAMED = 3;
+const NO_CALLS: ReadonlySet<PullRequestRefResult> = new Set();
+
+function troublesPhrase(troubles: readonly string[]): string {
+  const named = troubles.slice(0, MAX_TROUBLES_NAMED).join(', ');
+  const rest = troubles.length - MAX_TROUBLES_NAMED;
+  return rest > 0 ? `${named} and ${rest} more` : named;
+}
+
+const checksTrouble = (result: PullRequestRefResult): string | null =>
+  failingChecks(result) ? FAILING_CHECKS_WORD : null;
+
+const hostTrouble = (result: PullRequestRefResult): string | null =>
+  checksTrouble(result) ??
+  (result.pullRequest?.state === 'open' &&
+  result.pullRequest.landing?.conflict === true
+    ? 'conflict'
+    : null);
+
 function PullRequestListChip({
   results,
   onOpen,
   face,
-  tone = results.some(failingChecks) ? 'destructive' : 'neutral',
+  calls = NO_CALLS,
+  troubleOf = hostTrouble,
   children,
 }: {
   results: readonly PullRequestRefResult[];
@@ -596,7 +679,10 @@ function PullRequestListChip({
   onOpen?: () => void;
   /** What the chip draws and says in place of the count: one pull request's own. */
   face?: { trigger: React.ReactNode; label: string };
-  tone?: 'neutral' | 'attention' | 'destructive';
+  /** The ones that wait for the user: named first, and the mark takes the attention tone. */
+  calls?: ReadonlySet<PullRequestRefResult>;
+  /** What is wrong with one of them, in a word or two; the chip then carries the warning mark and names it. */
+  troubleOf?: (result: PullRequestRefResult) => string | null;
   children: (close: () => void, showRepo: boolean) => React.ReactNode;
 }): React.JSX.Element {
   const reportOpen = useLatestCallback((opened: boolean): void => {
@@ -610,42 +696,70 @@ function PullRequestListChip({
   const summary = open === 0 ? count : `${count} · ${open} open`;
   const showRepo =
     new Set(results.map((row) => pullRequestRepositoryKey(row.ref))).size > 1;
+  const named = [
+    ...results.filter((row) => calls.has(row)),
+    ...results.filter((row) => !calls.has(row)),
+  ].flatMap((row) => {
+    const word = troubleOf(row);
+    return word === null
+      ? []
+      : [
+          face === undefined
+            ? `${pullRequestLabel(row.ref, showRepo)} ${word}`
+            : word,
+        ];
+  });
+  const troubles = [...new Set(named)];
+  const troubled = troubles.length > 0;
+  const trouble = troublesPhrase(troubles);
+  const name = face?.label ?? summary;
+  const title =
+    face?.label ?? `Pull requests · ${open} open of ${results.length}`;
   return (
     <HoverPopover
       slot={face === undefined ? 'thread-pull-requests' : 'pull-request-chip'}
       openOn="click"
       onOpenChange={reportOpen}
-      label={`${face?.label ?? summary} — show the list`}
-      title={face?.label ?? `Pull requests · ${open} open of ${results.length}`}
+      label={`${troubled ? `${name} · ${trouble}` : name} — show the list`}
+      title={troubled ? `${title}\n${trouble}` : title}
       panelLabel="Pull requests"
       sheetTitle={summary}
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={shelfChip({
-        role: 'counter',
-        tone,
-        className: 'shrink-0',
-      })}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[24rem] max-w-[calc(100vw-2rem)] p-1.5"
       trigger={
-        face?.trigger ?? (
-          <>
-            <GitPullRequest
+        <>
+          {face?.trigger ?? (
+            <>
+              <GitPullRequest
+                aria-hidden="true"
+                className={cn(
+                  'size-3.5 shrink-0',
+                  open > 0 ? 'text-info' : 'text-muted-foreground',
+                )}
+              />
+              <span className="tabular-nums">
+                {results.length}
+                <span className={SHELF_FIRST_TO_GO_CLASS}>
+                  {count.slice(String(results.length).length)}
+                </span>
+              </span>
+            </>
+          )}
+          {troubled ? (
+            <TriangleAlert
               aria-hidden="true"
+              data-slot="pull-request-trouble"
+              data-shelf-needs-user=""
               className={cn(
-                'size-3.5 shrink-0',
-                open > 0 ? 'text-info' : 'text-muted-foreground',
+                'size-3.5 shrink-0 in-data-shelf-compact:-ml-[3px] in-data-shelf-compact:size-[12px]!',
+                calls.size > 0 ? 'text-attention' : 'text-destructive',
               )}
             />
-            <span className="tabular-nums">
-              {results.length}
-              <span className={SHELF_FIRST_TO_GO_CLASS}>
-                {count.slice(String(results.length).length)}
-              </span>
-            </span>
-          </>
-        )
+          ) : null}
+        </>
       }>
       {(close) => (
         <div
@@ -736,8 +850,10 @@ export function ThreadPullRequestChips({
                       )}
                     </span>
                   </SectionLabel>
-                  <div className="flex flex-col gap-0.5">
-                    {openFirst(group.results).map((result) =>
+                  <FoldedPullRequests
+                    results={group.results}
+                    className="flex flex-col gap-0.5">
+                    {(result) =>
                       onReview === undefined ? (
                         <PullRequestListRow
                           key={result.ref.url}
@@ -772,9 +888,9 @@ export function ThreadPullRequestChips({
                             />
                           </Button>
                         </div>
-                      ),
-                    )}
-                  </div>
+                      )
+                    }
+                  </FoldedPullRequests>
                 </section>
               );
             })}
@@ -794,18 +910,24 @@ export function ThreadPullRequestChips({
       ? null
       : (lineOfResult(result, fixing, now)?.chip ?? null),
   );
-  const tone = chips.some((chip) => chip?.tone === 'attention')
-    ? 'attention'
-    : chips.some((chip) => chip?.tone === 'destructive') ||
-        results.some(failingChecks)
-      ? 'destructive'
-      : 'neutral';
+  const troubleOf = (result: PullRequestRefResult): string | null => {
+    const chip = chips[results.indexOf(result)] ?? null;
+    if (chip === null || chip.tone === 'neutral') {
+      return checksTrouble(result);
+    }
+    return chip.reason === undefined
+      ? chip.word
+      : `${chip.word}: ${chip.reason}`;
+  };
   const single = results.length === 1;
   return (
     <PullRequestListChip
       results={results}
       onOpen={onOpen}
-      tone={tone}
+      calls={
+        new Set(results.filter((_, at) => chips[at]?.tone === 'attention'))
+      }
+      troubleOf={troubleOf}
       face={
         single
           ? {
@@ -825,14 +947,15 @@ export function ThreadPullRequestChips({
           {fixing === undefined ? null : (
             <PullRequestListFixHeader results={results} fixing={fixing} />
           )}
-          <div
+          <FoldedPullRequests
+            results={results}
             className={cn(
               'flex flex-col sm:overflow-y-auto sm:overscroll-contain',
               fixing === undefined
                 ? 'gap-0.5 sm:max-h-80'
                 : 'divide-y divide-border sm:max-h-[26rem]',
             )}>
-            {openFirst(results).map((result) =>
+            {(result) =>
               fixing === undefined ? (
                 <PullRequestListRow
                   key={result.ref.url}
@@ -848,9 +971,9 @@ export function ThreadPullRequestChips({
                   outcome={outcomeOf(result)}
                   fixing={fixing}
                 />
-              ),
-            )}
-          </div>
+              )
+            }
+          </FoldedPullRequests>
           <div className="mt-1 border-t border-border/60 pt-1">
             <Button
               type="button"
@@ -887,6 +1010,7 @@ export function RunningShellChips({
   leftRunningOf,
   onOpen,
   onKill,
+  panelAlign = 'end',
 }: {
   shells: readonly ShellRun[];
   /**
@@ -900,6 +1024,7 @@ export function RunningShellChips({
   onOpen: (shell: ShellRun) => void;
   /** Stop one — see {@link ShellRows}. */
   onKill?: (shell: ShellRun) => void | Promise<void>;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   // The rows cover the whole run — the daemon's own list fills in a command the
   // loaded window started before — so the count is the rows'.
@@ -919,7 +1044,7 @@ export function RunningShellChips({
       panelLabel="Shells"
       sheetTitle={`Terminals · ${count} running`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
@@ -1015,7 +1140,7 @@ export function RunningMonitorChips({
       panelLabel="Watching"
       sheetTitle={`Watching · ${count} running`}
       side="top"
-      align="end"
+      align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName={cn(
@@ -1029,7 +1154,7 @@ export function RunningMonitorChips({
           <span className="text-muted-foreground tabular-nums">{count}</span>
         </>
       }>
-      <div className={cn(phone && 'px-[12px]')}>
+      <div className={cn(phone && 'px-[12px] pt-[5px]')}>
         {phone ? null : (
           <ShelfPanelHeader title="Watching" summary={`${count} running`} />
         )}
@@ -1079,6 +1204,7 @@ export function RunningSubagentChips({
   threads,
   groups,
   onOpen,
+  panelAlign = 'end',
 }: {
   /**
    * How many delegates are working — the FIGURE, and what decides whether the
@@ -1100,6 +1226,7 @@ export function RunningSubagentChips({
    */
   groups?: readonly AgentSubagentGroup[];
   onOpen?: (subagentId: string) => void;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   // The threads cover the whole run — the daemon's own list fills in a delegate
@@ -1117,7 +1244,7 @@ export function RunningSubagentChips({
       panelLabel="Helpers"
       sheetTitle={`Helpers · ${count} working`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       // Bounded and scrolling, as it was in the header: a delegating turn can
@@ -1224,10 +1351,8 @@ export function TaskListChip({
       // bound of its own — three agents' blocks stack past the top of the
       // window otherwise. Flat, the single block already bounds itself and a
       // second scroller over it would be one nested inside another.
-      panelClassName={cn(
-        'w-[20rem]',
-        groups && 'max-h-[26rem] overflow-y-auto',
-      )}
+      panelClassName={cn('w-[20rem]', groups && 'max-h-[26rem]')}
+      contentScrolls
       trigger={
         <>
           <TaskIcon className="size-3.5" />
@@ -1257,7 +1382,11 @@ export function TaskListChip({
           {groups === undefined ? (
             <TaskScrollRows tasks={tasks} live={live} />
           ) : (
-            <TaskGroupRows groups={groups} live={live} />
+            <div
+              data-slot="task-groups-scroller"
+              className="-mx-2.5 min-h-0 overflow-y-auto px-2.5">
+              <TaskGroupRows groups={groups} live={live} />
+            </div>
           )}
         </>
       )}
@@ -1279,12 +1408,14 @@ export function TeamNotesChip({
   notes,
   agentName,
   onOpen,
+  panelAlign = 'end',
 }: {
   /** Newest first, as the daemon lists them. */
   notes: readonly TeamNote[];
   agentName: (memberId: string) => string;
   /** Open the notes popup, on one note or on none. */
   onOpen: (seq: number | null) => void;
+  panelAlign?: 'start' | 'end';
 }): React.JSX.Element | null {
   const now = useMinuteNow();
   const phone = useNarrowViewport();
@@ -1303,7 +1434,7 @@ export function TeamNotesChip({
       panelLabel="Team notes"
       sheetTitle={`Team notes · ${count.words}`}
       side="top"
-      align="end"
+      align={panelAlign}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[22rem]"

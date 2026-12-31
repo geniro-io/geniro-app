@@ -8,6 +8,7 @@ import { cn } from '../components/ui/utils';
 import { projectPlace } from '../knowledge/knowledge-text';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { SectionsBoundary } from '../sections-boundary';
+import { INTEGRATIONS_SETTINGS } from '../settings/catalog/integrations';
 import {
   AgentsPage,
   Knowledge,
@@ -92,6 +93,7 @@ export function ShellPages({
     setTaskWaits,
     boardProjectRequest,
     setBoardProjectRequest,
+    setShownTask,
     scheduledScrollRef,
     scheduleRequest,
     setScheduleRequest,
@@ -124,6 +126,8 @@ export function ShellPages({
     memoryConflictsRequest,
     setMemoryConflictsRequest,
     settingsSectionOpen,
+    settingOpensAt,
+    setSettingOpensAt,
   } = windowState;
   const {
     cameFrom,
@@ -131,6 +135,7 @@ export function ShellPages({
     setShownTeamSlug,
     noteShownCard,
     noteProjectPart,
+    noteTeamSection,
     settingsBack,
   } = wayAround;
   const {
@@ -223,9 +228,9 @@ export function ShellPages({
                 }}
                 onOpenKnowledge={openKnowledge}
                 onOpenMemory={openMemory}
-                onOpenTeam={(slug) => {
+                onOpenTeam={(slug, section) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug, section });
                   setView('teams');
                 }}
                 onOpenAgent={(agentId) => {
@@ -280,7 +285,7 @@ export function ShellPages({
                 }}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
               />
@@ -298,9 +303,13 @@ export function ShellPages({
                 openRequest={teamRequest}
                 onOpenRequestHandled={() => setTeamRequest(null)}
                 onTeamShown={setShownTeamSlug}
+                onSectionShown={noteTeamSection}
                 onOpenSettings={(section) => {
                   noteJump('settings', section);
                   setSettingsSection(section);
+                  if (section === 'integrations') {
+                    setSettingOpensAt(INTEGRATIONS_SETTINGS.slack);
+                  }
                   setSettingsSectionOpen(true);
                   setView('settings');
                 }}
@@ -316,6 +325,11 @@ export function ShellPages({
                   setView('agents');
                 }}
                 onOpenKnowledge={openKnowledge}
+                onOpenSchedule={(scheduleId) => {
+                  noteJump('scheduled', scheduleId);
+                  setScheduleRequest({ scheduleId });
+                  setView('scheduled');
+                }}
                 onOpenThread={openThreadFromPage}
               />
             ) : null}
@@ -355,6 +369,7 @@ export function ShellPages({
                   setView('projects');
                 }}
                 onCardShown={noteShownCard}
+                onAddressChange={setShownTask}
                 onCardLink={(taskId) => noteJump('tasks', taskId)}
               />
             ) : null}
@@ -400,13 +415,20 @@ export function ShellPages({
                 }}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
                 onNewAgent={(projectId) => {
                   noteJump('agents', null);
                   setNewAgentRequest(projectId);
                   setView('agents');
+                }}
+                onOpenCodeAccounts={() => {
+                  noteJump('settings', 'integrations');
+                  setSettingsSection('integrations');
+                  setSettingOpensAt(INTEGRATIONS_SETTINGS.github);
+                  setSettingsSectionOpen(true);
+                  setView('settings');
                 }}
                 onOpenKnowledge={(projectId) => {
                   setKnowledgeRequest({
@@ -476,6 +498,7 @@ export function ShellPages({
             <SectionPage view="settings">
               <Settings
                 handle={handle}
+                active={view === 'settings'}
                 client={client}
                 memoryFocus={settingsSection === 'memory' ? memoryFocus : null}
                 onMemoryFocusDone={() => setMemoryFocus(null)}
@@ -487,6 +510,8 @@ export function ShellPages({
                 suggestedReplies={suggestedReplies}
                 onOpenThread={openThreadFromPage}
                 section={settingsSection}
+                opensAt={settingOpensAt}
+                onOpenedAt={() => setSettingOpensAt(null)}
                 onSectionChange={setSettingsSection}
                 onAddMcpByHand={addMcpByHand}
                 onOpenKnowledge={() => openKnowledge({})}

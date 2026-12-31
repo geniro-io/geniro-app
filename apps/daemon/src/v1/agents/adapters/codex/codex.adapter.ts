@@ -72,6 +72,7 @@ import { matchSessions } from '../utils/session-search.utils';
 import {
   CODEX_ACCOUNT_ENV_KEYS,
   CODEX_APP_SERVER_ARGS,
+  CODEX_APPS_SERVER_NAME,
   CODEX_AUTO_COMPACT_KEY,
   CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
@@ -108,6 +109,7 @@ import {
   CODEX_REASONING_EFFORT_KEY,
   CODEX_SCRIPT_PERMISSION_RULES_REASON,
   CODEX_SCRIPT_SHELL_REFUSAL,
+  CODEX_SERVICE_TIER_KEY,
   CODEX_SESSION_SEARCH_PAGE,
   CODEX_SHELL_TOOL_FEATURE_KEY,
   CODEX_SYSTEM_PROMPT_FILE_KEY,
@@ -144,6 +146,7 @@ import {
   readCodexSkills,
 } from './utils/codex-items.utils';
 import {
+  codexAppsOffConfig,
   CodexMcpListing,
   codexMcpServerKey,
   codexMcpToggleTarget,
@@ -176,6 +179,8 @@ import {
 import {
   codexModelParameterListing,
   codexServiceTierArgs,
+  codexServiceTierOf,
+  priceAtServiceTier,
 } from './utils/codex-service-tier.utils';
 import { carryCodexSession } from './utils/codex-session-carry.utils';
 import {
@@ -315,6 +320,7 @@ export class CodexAdapter extends AgentAdapter {
       ],
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: null,
+      oneOffParameters: [CODEX_SERVICE_TIER_KEY],
       agentStepUnavailableReason: agentStepUnmeasured('Codex'),
       options: [],
       resumeOnlyUnavailableReason: null,
@@ -352,6 +358,10 @@ export class CodexAdapter extends AgentAdapter {
         allowListUnavailableReason:
           'Codex’s account apps cannot be limited per member yet',
         accountConnectorPrefix: null,
+        accountConnections: {
+          account: 'ChatGPT',
+          single: { server: CODEX_APPS_SERVER_NAME, label: 'Apps in ChatGPT' },
+        },
         interactiveOnlyNote: null,
         userDisabledReason:
           'switched off in Codex’s own config (`enabled = false` under its entry)',
@@ -759,6 +769,9 @@ export class CodexAdapter extends AgentAdapter {
       ...(input.readOnly === true
         ? { [CODEX_SHELL_TOOL_FEATURE_KEY]: false }
         : {}),
+      // Set here as well as from codex's own config: the Apps need nothing read
+      // to be switched off, so a refused read never leaves them on.
+      ...codexAppsOffConfig(input.mcpDisabled),
       [CODEX_USER_INPUT_TOOLS_KEY]: false,
     };
     return {
@@ -897,7 +910,10 @@ export class CodexAdapter extends AgentAdapter {
         readCodexExecAnswer(
           stdout ?? said,
           model,
-          this.listPriceOf(model),
+          priceAtServiceTier(
+            this.listPriceOf(model),
+            codexServiceTierOf(input.modelParameters),
+          ),
           (message) => this.plainFailureFrom(message),
         ),
       );
@@ -1135,6 +1151,7 @@ export class CodexAdapter extends AgentAdapter {
       this.clientVersion,
       input.cwd,
       serverName,
+      codexAppsOffConfig(input.accountsOff?.names),
     );
     let stdout: string | null;
     try {

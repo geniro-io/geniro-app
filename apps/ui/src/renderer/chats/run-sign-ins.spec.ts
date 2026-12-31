@@ -268,7 +268,7 @@ describe('withSignInUnderWay', () => {
     ]);
   });
 
-  it('keeps a failed sign-in on the card with its row, and drops one that worked', () => {
+  it('keeps a failed sign-in on the card with its row, and drops one that worked or was cancelled', () => {
     for (const server of [null, 'linear']) {
       const target = {
         kind: 'cursor-agent' as const,
@@ -278,9 +278,11 @@ describe('withSignInUnderWay', () => {
       expect(
         withSignInUnderWay([], { ...target, status: 'failed' }, accounts),
       ).toHaveLength(1);
-      expect(
-        withSignInUnderWay([], { ...target, status: 'succeeded' }, accounts),
-      ).toEqual([]);
+      for (const status of ['succeeded', 'cancelled'] as const) {
+        expect(withSignInUnderWay([], { ...target, status }, accounts)).toEqual(
+          [],
+        );
+      }
     }
   });
 });

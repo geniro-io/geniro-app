@@ -276,6 +276,7 @@ export function useMemberRegistryServers(
           scope,
           servers: list.servers,
           projectDisabled: list.projectDisabled,
+          accountConnections: list.accountConnections,
           unavailableReason: null,
         });
       }
@@ -329,6 +330,7 @@ export function useMemberRegistryServers(
     ? {
         servers: answered.servers,
         projectDisabled: answered.projectDisabled ?? [],
+        accountConnections: answered.accountConnections,
         unavailableReason: answered.unavailableReason,
         turnOnEverywhere,
       }

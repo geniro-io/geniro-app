@@ -220,7 +220,8 @@ export type DictatedLook =
   /** At the end of the text's line while a recording fits there too, else in a row under the text. */
   | 'line';
 
-const BOX_CLASS =
+/** A field's frame and focus, drawn by the box that holds the field and what stands with it. */
+export const FIELD_BOX_CLASS =
   'bg-card shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[inset_0_0_0_1.5px_var(--muted-foreground)] has-[textarea[aria-invalid=true]]:shadow-[inset_0_0_0_1.5px_var(--destructive)]';
 
 const LOOK_CLASS: Record<
@@ -327,7 +328,7 @@ export function DictatedField({
       <FieldDictationNotice view={view} />
       <div
         data-slot="dictated-field"
-        className={cn(BOX_CLASS, classes.box, boxClassName)}>
+        className={cn(FIELD_BOX_CLASS, classes.box, boxClassName)}>
         <div
           ref={text}
           className={cn(classes.text, staysBelow && 'basis-full')}>

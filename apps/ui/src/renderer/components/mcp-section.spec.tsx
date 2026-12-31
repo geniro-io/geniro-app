@@ -109,7 +109,7 @@ function copyOf(
   scope: CliCopy['copy']['scope'] = 'user',
 ): CliCopy {
   return {
-    server: aRegistryServer({ name }),
+    server: aRegistryServer({ name, cliCopyOff: !on }),
     copy: { cli: 'cursor-agent', profile: null, scope, folder: null, name },
     on,
   };
@@ -135,6 +135,82 @@ function countOf(el: HTMLElement, group: string): string | null {
     null
   );
 }
+
+describe('McpSection — off for every agent', () => {
+  const windowOf = (
+    accountConnections: { names: string[]; allPrefix: string | null },
+    copies: ReadonlyMap<string, CliCopy> = new Map(),
+  ) => {
+    const onSetEnabled = vi.fn();
+    const onOpenConnections = vi.fn();
+    const el = render({
+      listing: listing(
+        { name: 'claude.ai Gmail', status: 'needs_auth' },
+        { name: 'claude.ai Slack' },
+        { name: 'codegraph' },
+      ),
+      loading: false,
+      onSetEnabled,
+      onSignIn: vi.fn(),
+      onOpenConnections,
+      registry: registryWith(copies, {
+        accountConnections: { agent: 'claude', ...accountConnections },
+        onSetCopy: vi.fn(),
+      }),
+    });
+    return { el, onSetEnabled, onOpenConnections };
+  };
+  const switchOf = (el: HTMLElement, name: string): HTMLButtonElement | null =>
+    rowOf(el, name).querySelector('[role="switch"]');
+
+  it('changes nothing for every agent from one agent’s window, and leads to the page that does', () => {
+    const { el, onSetEnabled, onOpenConnections } = windowOf({
+      names: ['claude.ai Gmail'],
+      allPrefix: null,
+    });
+    const row = rowOf(el, 'claude.ai Gmail');
+    expect(row.dataset.bucket).toBe('off');
+    expect(row.textContent).toContain('Off for every agent');
+    expect(buttonNamed(row, 'Sign in')).toBeUndefined();
+    expect(switchOf(el, 'claude.ai Gmail')).toBeNull();
+    expect(switchOf(el, 'claude.ai Slack')?.getAttribute('aria-checked')).toBe(
+      'true',
+    );
+
+    press(buttonNamed(row, 'Change'));
+
+    expect(onOpenConnections).toHaveBeenCalledOnce();
+    expect(onSetEnabled).not.toHaveBeenCalled();
+  });
+
+  it('offers a switch for none while the whole account is off, and leaves the agent app’s own servers alone', () => {
+    const { el } = windowOf({ names: [], allPrefix: 'claude.ai ' });
+
+    expect(switchOf(el, 'claude.ai Gmail')).toBeNull();
+    expect(switchOf(el, 'claude.ai Slack')).toBeNull();
+    expect(switchOf(el, 'codegraph')?.disabled).toBe(false);
+    expect(buttonNamed(rowOf(el, 'codegraph'), 'Change')).toBeUndefined();
+    expect(countOf(el, 'Off')).toBe('2');
+  });
+
+  it.each([true, false])(
+    'says it over a Geniro copy too, whose switch would not bring it back (copy on: %s)',
+    (on) => {
+      const { el } = windowOf(
+        { names: ['claude.ai Slack'], allPrefix: null },
+        new Map([
+          ['claude.ai Slack', copyOf('claude.ai Slack', on, 'connector')],
+        ]),
+      );
+      const row = openRow(el, 'claude.ai Slack');
+
+      expect(row.textContent).toContain('Off for every agent');
+      expect(row.textContent).not.toContain('twice');
+      expect(row.textContent).not.toContain('Geniro’s copy runs');
+      expect(switchOf(el, 'claude.ai Slack')).toBeNull();
+    },
+  );
+});
 
 describe('McpSection — the counts', () => {
   it('counts a Geniro server that failed to connect as needing the user, unless the member has it switched off', () => {
@@ -494,6 +570,53 @@ describe('McpSection — a CLI copy of a Geniro server', () => {
     ).not.toBeNull();
   });
 
+  it.each([
+    [
+      'runs',
+      { status: 'ready' as const, cliCopyOff: true },
+      'Geniro’s copy runs',
+      'off',
+    ],
+    [
+      'waits for a sign-in',
+      { status: 'needs_sign_in' as const, cliCopyOff: false },
+      'On for now',
+      'working',
+    ],
+    [
+      'was not reached yet',
+      { status: 'ready' as const, cliCopyOff: false },
+      'On for now',
+      'working',
+    ],
+    [
+      'is off',
+      { status: 'disabled' as const, cliCopyOff: false },
+      'Off',
+      'off',
+    ],
+  ])(
+    'says Geniro’s runs instead only when it does: Geniro’s %s',
+    (_how, geniros, word, bucket) => {
+      const copy = copyOf('wispr', false);
+      const el = render({
+        listing: listing({ name: 'wispr' }),
+        loading: false,
+        onSetEnabled: vi.fn(),
+        registry: registryWith(
+          new Map([
+            ['wispr', { ...copy, server: { ...copy.server, ...geniros } }],
+          ]),
+        ),
+      });
+      const row = rowOf(el, 'wispr');
+      expect(
+        row.querySelector('[data-slot="mcp-status-word"]')?.textContent,
+      ).toContain(word);
+      expect(row.dataset.bucket).toBe(bucket);
+    },
+  );
+
   it('forgets the link of a copy made by hand, and offers no such button on a copy Move made', () => {
     const onUnlinkCopy = vi.fn();
     const hand = copyOf('claude.ai Slack', false, 'connector');
@@ -614,5 +737,147 @@ describe('McpSection — before and without an answer', () => {
     });
     expect(el.querySelector('[aria-label="Refresh MCP servers"]')).toBeNull();
     expect(el.querySelector('[data-slot="mcp-add-server"]')).toBeNull();
+  });
+});
+
+function rerender(props: Parameters<typeof McpSection>[0]): void {
+  act(() => {
+    root!.render(<McpSection {...props} />);
+  });
+}
+
+function namesIn(el: HTMLElement, group: string): string[] {
+  return [
+    ...el.querySelectorAll(`[data-group="${group}"] [data-slot="mcp-row"]`),
+  ].map((row) => row.getAttribute('data-mcp-server') ?? '');
+}
+
+const headOf = (el: HTMLElement, group: string): string =>
+  el.querySelector(`[data-group="${group}"] > span`)?.textContent ?? '';
+
+const switchOf = (el: HTMLElement, name: string): HTMLButtonElement =>
+  rowOf(el, name).querySelector<HTMLButtonElement>('[role="switch"]')!;
+
+describe('McpSection — a row switched while the list is open', () => {
+  const bad = { name: 'bad', status: 'failed' as const };
+  const good = { name: 'good' };
+
+  it('stays in its group drawn off, and stays there switched on again', () => {
+    const onSetEnabled = vi.fn();
+    const el = render({
+      listing: listing(bad, good),
+      loading: false,
+      onSetEnabled,
+    });
+    const pressed = switchOf(el, 'bad');
+    press(pressed);
+    rerender({
+      listing: listing({ ...bad, disabled: true }, good),
+      loading: false,
+      onSetEnabled,
+    });
+
+    expect(namesIn(el, 'Needs you')).toEqual(['bad']);
+    expect(namesIn(el, 'Off')).toEqual([]);
+    expect(switchOf(el, 'bad')).toBe(pressed);
+    expect(pressed.getAttribute('aria-checked')).toBe('false');
+    expect(rowOf(el, 'bad').textContent).toContain('Off');
+    expect(headOf(el, 'Needs you')).toBe('Changed just now1');
+
+    press(pressed);
+    rerender({
+      listing: listing(bad, good),
+      loading: false,
+      onSetEnabled,
+    });
+    expect(namesIn(el, 'Needs you')).toEqual(['bad']);
+    expect(headOf(el, 'Needs you')).toContain('Needs you1');
+  });
+
+  it('counts the rows under each heading, a switched one with the group it stays in', () => {
+    const el = render({
+      listing: listing(bad, good, { name: 'other' }),
+      loading: false,
+      onSetEnabled: vi.fn(),
+    });
+    expect([countOf(el, 'Needs you'), countOf(el, 'On')]).toEqual(['1', '2']);
+    press(switchOf(el, 'bad'));
+    press(switchOf(el, 'good'));
+    rerender({
+      listing: listing(
+        { ...bad, disabled: true },
+        { ...good, disabled: true },
+        { name: 'other' },
+      ),
+      loading: false,
+      onSetEnabled: vi.fn(),
+    });
+
+    expect(namesIn(el, 'Needs you')).toEqual(['bad']);
+    expect(namesIn(el, 'On')).toEqual(['good', 'other']);
+    expect([countOf(el, 'Needs you'), countOf(el, 'On')]).toEqual(['1', '2']);
+    expect(headOf(el, 'Needs you')).toBe('Changed just now1');
+  });
+
+  it('lets a row move that nobody touched', () => {
+    const el = render({
+      listing: listing(good),
+      loading: false,
+      onSetEnabled: vi.fn(),
+    });
+    rerender({
+      listing: listing({ ...good, status: 'failed' as const }),
+      loading: false,
+      onSetEnabled: vi.fn(),
+    });
+
+    expect(namesIn(el, 'Needs you')).toEqual(['good']);
+  });
+
+  const many = Array.from({ length: SEARCH_FROM }, (_, index) => ({
+    name: 'srv-' + String(index).padStart(2, '0'),
+    status: index === 0 ? ('failed' as const) : ('connected' as const),
+  }));
+  const offFirst = many.map((server, index) =>
+    index === 0 ? { ...server, disabled: true } : server,
+  );
+  const tab = (el: HTMLElement, name: string): HTMLButtonElement =>
+    [...el.querySelectorAll('button')].find((button) =>
+      button.textContent?.startsWith(name),
+    )!;
+
+  it('does not vanish from the filter it was switched on, and is filed anew by the next one', () => {
+    const el = render({
+      listing: listing(...many),
+      loading: false,
+      onSetEnabled: vi.fn(),
+    });
+    press(tab(el, 'Needs you'));
+    press(switchOf(el, 'srv-00'));
+    rerender({
+      listing: listing(...offFirst),
+      loading: false,
+      onSetEnabled: vi.fn(),
+    });
+
+    expect(rows(el)).toEqual(['srv-00']);
+    expect(tab(el, 'Needs you').textContent).toBe('Needs you0');
+
+    press(tab(el, 'All'));
+    expect(namesIn(el, 'Off')).toEqual(['srv-00']);
+    expect(namesIn(el, 'Needs you')).toEqual([]);
+  });
+
+  it('forgets the places when the list is another account’s', () => {
+    const props = { loading: false, onSetEnabled: vi.fn() };
+    const el = render({ ...props, listKey: '1', listing: listing(bad) });
+    press(switchOf(el, 'bad'));
+    rerender({
+      ...props,
+      listKey: '2',
+      listing: listing({ ...bad, disabled: true }),
+    });
+
+    expect(namesIn(el, 'Off')).toEqual(['bad']);
   });
 });

@@ -56,6 +56,7 @@ const THREAD: ChatSearchThread = {
   workerName: null,
   chatTeamSize: null,
   taskIdentifier: 'GEN-12',
+  startedFrom: 'slack',
   pullRequests: [
     {
       owner: 'acme',
@@ -162,6 +163,9 @@ describe('GlobalChatSearchDialog', () => {
     expect(text).toContain('Billing');
     expect(text).toContain('проверка платежей прошла');
     expect(document.querySelector('[aria-label="archived"]')).not.toBeNull();
+    expect(
+      document.querySelector('[aria-label="Started from Slack"]'),
+    ).not.toBeNull();
     expect(text).toContain('1 match');
     expect(text).toContain('add a word to narrow it');
   });

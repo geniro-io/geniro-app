@@ -46,7 +46,6 @@ function devTeam(): Team {
   return {
     name: 'Dev Team',
     description: 'Builds and checks',
-    maxActiveTurns: 5,
     members: NAMES.map((name, at) => ({
       id: IDS[at]!,
       name,

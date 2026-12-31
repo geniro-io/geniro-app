@@ -336,7 +336,7 @@ describe('versions no run has stamped', () => {
   });
 
   it('shows the library team before its first run, first, diffed against the newest recorded version', () => {
-    const v3: Team = { ...v2, maxActiveTurns: 4 };
+    const v3: Team = { ...v2, members: [...v2.members, member('ops')] };
     const edited = {
       version: teamVersionOf(v3),
       graph: canonicalGraphJson(canonicalGraphOf(v3)),

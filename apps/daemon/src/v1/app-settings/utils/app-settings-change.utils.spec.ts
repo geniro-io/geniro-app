@@ -61,11 +61,12 @@ const base: AppSettingsValues = {
   commitAttribution: {
     mode: 'coauthor',
     nameTemplate: '{name} ({team})',
-    addressTemplate: '{member}.{team}@agents.geniro.invalid',
+    addressTemplate: '{member}.{team}@agents.geniro.io',
     agentTrailer: false,
   },
   keptSessionIdleMinutes: 60,
   keptSessionLimit: null,
+  agentsAtOnce: null,
 };
 
 const dirs = configDirsOf(base);
@@ -369,6 +370,17 @@ describe('planSettingsChange', () => {
     });
 
     expect(input.notices ?? []).toEqual([]);
+  });
+
+  it('plans the limit of agents working at once, and refuses one below a single agent', () => {
+    expect(planSettingsChange(base, { agentsAtOnce: 2 }, dirs)).toMatchObject({
+      ok: true,
+      changed: ['agentsAtOnce'],
+    });
+    expect(planSettingsChange(base, { agentsAtOnce: 0 }, dirs)).toMatchObject({
+      ok: false,
+      code: 'INVALID_SETTINGS',
+    });
   });
 
   it('refuses a value the settings schema does not hold, before any card', () => {

@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
-import { QuestionContextMessages } from './question-context-messages';
+import {
+  QuestionContextFold,
+  QuestionContextMessages,
+  QuestionContextToggle,
+  useQuestionContext,
+} from './question-context-messages';
 import { capRegion } from './question-context-room';
 import { ThreadContextReaderContext } from './thread-question-context';
 
@@ -105,6 +110,21 @@ function layOut({
   );
 }
 
+/** The block of a card whose head holds the toggle, its messages folded. */
+function HeadToggled(): React.JSX.Element | null {
+  const context = useQuestionContext({
+    threadRunId: 'thread-1',
+    threadRequestId: 'r',
+    folded: true,
+  });
+  return context === null ? null : (
+    <>
+      <QuestionContextToggle context={context} />
+      <QuestionContextFold context={context} attachments={PAGE} />
+    </>
+  );
+}
+
 /** The ends of a question's options and of its own-answer field, down the page. */
 interface Answers {
   options?: number[];
@@ -115,7 +135,13 @@ async function draw(
   scroller: string | null,
   { options = [], field }: Answers = {},
   card?: React.ReactNode,
-  folded = false,
+  block: React.ReactNode = (
+    <QuestionContextMessages
+      threadRunId="thread-1"
+      threadRequestId="r"
+      attachments={PAGE}
+    />
+  ),
 ): Promise<HTMLElement> {
   const asked = card ?? (
     <div data-slot="question-card-panel">
@@ -135,12 +161,7 @@ async function draw(
   const body = (
     <ThreadContextReaderContext.Provider
       value={stubThreadContextReader(() => Promise.resolve([]))}>
-      <QuestionContextMessages
-        threadRunId="thread-1"
-        threadRequestId="r"
-        attachments={PAGE}
-        folded={folded}
-      />
+      {block}
       <div>
         {asked}
         <div data-slot="transcript-card-footer" />
@@ -380,14 +401,67 @@ describe('the block above a question in a card that scrolls', () => {
     ).toContain('group-data-[pages-only]/region:hidden');
   });
 
-  it('is put away whole when not even its pages fit, never cut to a sliver', async () => {
+  it.each([
+    ['the Needs you card', undefined],
+    ['the manager’s card', <HeadToggled key="head" />],
+  ])(
+    'keeps its pages whole on %s where not even they fit, and lets the card scroll',
+    async (_where, block) => {
+      layOut({ scroller: 240, least: LEAST });
+
+      const region = await draw(
+        'pinned-request-cards',
+        ANSWERS,
+        undefined,
+        block,
+      );
+
+      expect(region.dataset.away).toBeUndefined();
+      expect(region.style.maxHeight).toBe('46px');
+      expect(region.textContent).toContain('Plan');
+    },
+  );
+
+  it('is put away whole when it has no page and its messages have no room, never cut to a sliver', async () => {
     layOut({ scroller: 240, least: LEAST });
 
-    const region = await draw('pinned-request-cards', ANSWERS);
+    const region = await draw(
+      'pinned-request-cards',
+      ANSWERS,
+      undefined,
+      <QuestionContextMessages
+        threadRunId="thread-1"
+        threadRequestId="r"
+        attachments={{ attachments: [] }}
+      />,
+    );
 
     expect(region.dataset.away).toBe('');
     expect(region.style.maxHeight).toBe('');
     expect(region.className).toContain('data-[away]:hidden');
+  });
+
+  it('keeps the messages the reader opened from the head readable where they have no room, and lets the card scroll', async () => {
+    layOut({ scroller: 240, least: LEAST });
+    const region = await draw(
+      'pinned-request-cards',
+      ANSWERS,
+      undefined,
+      <HeadToggled />,
+    );
+    expect(region.style.maxHeight).toBe('46px');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="thread-question-show-context"]',
+        )!
+        .click();
+      await Promise.resolve();
+    });
+
+    expect(region.dataset.away).toBeUndefined();
+    expect(region.style.maxHeight).toBe('160px');
   });
 
   it('leaves the card scrolled where it was, though measuring shortens it', async () => {

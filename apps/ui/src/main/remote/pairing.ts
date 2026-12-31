@@ -3,6 +3,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { PAIRING_CODE_LENGTH } from '../../shared/remote';
 import {
   PAIRING_CODE_TTL_MS,
+  PAIRING_KEY_BYTES,
   PAIRING_LOCKOUT_MS,
   PAIRING_MAX_ATTEMPTS,
   PAIRING_MAX_GLOBAL_ATTEMPTS,
@@ -40,10 +41,11 @@ function codesMatch(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-/** The 6-digit pairing code, its lockout, and the tokens a paired device gets. */
+/** The 6-digit pairing code, the QR code's key, their lockout, and the tokens a paired device gets. */
 export class Pairing {
   private readonly clock: () => number;
   private codeValue: string | null = null;
+  private keyValue: string | null = null;
   private codeIssuedAt: number | null = null;
   private readonly attempts = new Map<string, AttemptState>();
   private globalAttempts = 0;
@@ -66,7 +68,29 @@ export class Pairing {
     return this.codeValue;
   }
 
-  /** Forces a new code regardless of the current one's age. */
+  /** The key the Mac's QR code carries: as old as the live code, and replaced together with it. */
+  currentKey(): string {
+    this.currentCode();
+    if (this.keyValue === null) {
+      throw new Error('a pairing code was minted without its key');
+    }
+    return this.keyValue;
+  }
+
+  /**
+   * Whether `key` is the live one; an accepted key is spent, and the code with
+   * it. A wrong key counts as no attempt: 128 bits are not guessed, and
+   * counting it would let a stale QR code lock the digits.
+   */
+  redeemKey(key: string): boolean {
+    if (!codesMatch(key, this.currentKey())) {
+      return false;
+    }
+    this.rotate();
+    return true;
+  }
+
+  /** Forces a new code, and a new key, regardless of the current one's age. */
   rotate(): string {
     return this.mintCode();
   }
@@ -185,6 +209,7 @@ export class Pairing {
       .toString()
       .padStart(PAIRING_CODE_LENGTH, '0');
     this.codeValue = code;
+    this.keyValue = randomBytes(PAIRING_KEY_BYTES).toString('base64url');
     this.codeIssuedAt = this.clock();
     return code;
   }

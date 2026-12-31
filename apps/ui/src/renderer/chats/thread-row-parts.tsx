@@ -30,12 +30,12 @@ export function canRetryRun(
 }
 
 /**
- * Who runs a thread, by name: the based team or saved agent the daemon names,
- * else the saved team (its slug once that team is deleted). Null for a chat,
- * whose team lives only in it.
+ * Who runs a thread, by name: the saved agent the daemon names, or the saved
+ * team as the library names it now, else as it was named at the start (its slug
+ * for one that was not). Null for a chat, whose team lives only in it.
  */
 export function workerLabelOf(
-  run: Pick<RunDto, 'teamId' | 'teamOrigin' | 'workerName'>,
+  run: Pick<RunDto, 'teamId' | 'teamChild' | 'teamOrigin' | 'workerName'>,
   teamNames: ReadonlyMap<string, string>,
 ): string | null {
   if (!run.teamId || run.teamOrigin === 'chat') {
@@ -43,7 +43,9 @@ export function workerLabelOf(
   }
   return run.teamOrigin === 'agent'
     ? (run.workerName ?? null)
-    : (run.workerName ?? teamNames.get(run.teamId) ?? run.teamId);
+    : (teamNames.get(run.teamChild ?? run.teamId) ??
+        run.workerName ??
+        run.teamId);
 }
 
 /**
@@ -53,7 +55,7 @@ export function workerLabelOf(
 export function runLabel(
   run: Pick<
     RunDto,
-    'title' | 'teamId' | 'teamOrigin' | 'workerName' | 'agentKind'
+    'title' | 'teamId' | 'teamChild' | 'teamOrigin' | 'workerName' | 'agentKind'
   >,
   teamNames: ReadonlyMap<string, string>,
   identities: readonly AgentIdentityCapability[],
@@ -105,7 +107,11 @@ export function RunStatusGlyph({
 }): React.JSX.Element {
   const meta = RUN_STATUS_META[status];
   return (
-    <span role="img" aria-label={meta.label} title={meta.label}>
+    <span
+      role="img"
+      aria-label={meta.label}
+      title={meta.label}
+      className="flex">
       <RunStatusIcon status={status} className="size-[12px]" />
     </span>
   );

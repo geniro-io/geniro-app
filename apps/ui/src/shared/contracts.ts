@@ -301,8 +301,16 @@ export const MAX_KEPT_SESSION_IDLE_MINUTES = 180;
 export const MIN_KEPT_SESSION_LIMIT = 2;
 export const MAX_KEPT_SESSION_LIMIT = 64;
 
+/** TWIN: `MAX_AGENTS_AT_ONCE` in `apps/daemon/src/v1/app-settings/app-settings.types.ts`. */
+export const MAX_AGENTS_AT_ONCE = 64;
+
 /** The onboarding steps, in the order they are walked. */
-export const ONBOARDING_STEP_IDS = ['agents', 'settings', 'start'] as const;
+export const ONBOARDING_STEP_IDS = [
+  'agents',
+  'code',
+  'settings',
+  'start',
+] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
 
 export const ONBOARDING_ROUTES = [
@@ -571,6 +579,8 @@ export interface SuggestedRepliesSettings {
     model: string | null;
     /** What the agent's list called the model when it was picked, for when the list drops it; null when it had no name but its id. */
     modelName: string | null;
+    effort: string | null;
+    modelParameters: Record<string, string>;
     configDir: string | null;
   } | null;
 }
@@ -1013,6 +1023,13 @@ export interface Settings {
    */
   keptSessionLimit: number | null;
   /**
+   * How many called agents of one chat work at the same time, whichever team
+   * runs it, or null for no limit but what this Mac runs. The daemon reads it
+   * from its copy of the settings (`app-settings-push.ts`), at once in chats
+   * already at work too.
+   */
+  agentsAtOnce: number | null;
+  /**
    * Whether geniro sends failed checks and conflicts of the pull requests its
    * threads open back to their agents. `offSince` is when it was last switched
    * off and `followSince` when this Geniro first ran; both are main's alone.
@@ -1335,6 +1352,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastSeenChangelogVersion: null,
   keptSessionIdleMinutes: DEFAULT_KEPT_SESSION_IDLE_MINUTES,
   keptSessionLimit: null,
+  agentsAtOnce: null,
   pullRequests: DEFAULT_PULL_REQUEST_FIXES,
   preventSleepWhileWorking: true,
   agentOptions: {},
@@ -1939,7 +1957,8 @@ export interface GitInfo {
    * and names by the task's id, so that folder's name says nothing about which
    * repository it belongs to: REPORTED as a chat header reading
    * `794addc7-273d-4924-8…`, which looked like the agent had been given the
-   * wrong directory. This is what lets the header name the repository.
+   * wrong directory. This is what lets the header name the repository. A
+   * paired device gets that checkout's name alone, never its path.
    */
   worktreeOf: string | null;
 }
@@ -1999,23 +2018,28 @@ export interface GitChange {
    */
   oldPath: string | null;
   /**
-   * The unified diff for this file, or null when there is none to show — an
-   * untracked file past the per-read body budget, or a diff git could not
-   * produce. Null is "no body", never "no change".
+   * The unified diff for this file, or null when there is none to show: too
+   * much for one read, or the host sent none. Absent on a folder's file, whose
+   * text is read when it is drawn ({@link GeniroApi.getChangeTexts}).
    */
-  diff: string | null;
+  diff?: string | null;
   /**
-   * Lines this file's diff adds and removes, counted from the RAW body before
-   * it was capped for display.
+   * Lines this file's diff adds and removes, counted over the whole of it
+   * before it was capped for display.
    *
-   * Both are null together, and null means NOT MEASURED rather than zero —
-   * there was no body to count (an untracked file past the budget), or the body
-   * is binary and has no lines to speak of. A renderer must draw nothing for a
+   * Both are null together, and null means NOT MEASURED rather than zero: an
+   * untracked file past the budget, or a binary one, which has no lines to
+   * speak of. A renderer must draw nothing for a
    * null rather than a `+0 −0`, which would assert a file changed by nothing.
    */
   added: number | null;
   removed: number | null;
-  stamp?: string;
+  /** Its lines are null because it has none, so a total without them is whole. */
+  binary?: true;
+  /** Tells this text of the file from another; absent where `diff` is given. */
+  hash?: string;
+  /** How many lines the diff has, for the room it takes before it is read. */
+  lines?: number;
 }
 
 /**
@@ -2029,7 +2053,11 @@ export interface GitChanges {
   changes: GitChange[];
   /** More files changed than one read returns — the list is real but short. */
   truncated: boolean;
+  /** The files past a short list, counted; their lines are null unless every one's are known. */
+  rest?: { files: number; added: number | null; removed: number | null };
   unavailableReason: string | null;
+  /** git gave no answer this time (a timeout, a lock): an earlier reading still stands. */
+  failed?: true;
   /**
    * The checkout no longer descends from the chat's starting commit — a branch
    * switched, a pull request checked out — so `changes` is measured against
@@ -2041,11 +2069,18 @@ export interface GitChanges {
    * What `changes` is measured against INSTEAD of the start, when the checkout
    * shares newer history with the remote than the start — upstream work pulled
    * in, or the chat's own commits merged: the newest commit HEAD shares with
-   * the folder's pull request's base branch, else the default remote branch, so
-   * everything already there is left out. Null when the start itself is the
+   * the folder's pull request's base branch, else the default remote branch, or
+   * with work the thread counts elsewhere (a pull request of its own, a folder
+   * read before this one), so everything already there is left out. Null when the start itself is the
    * base — nothing newer shared, no remote to ask, or `movedOffStart`.
    */
   upstreamBase: GitUpstreamBase | null;
+  /**
+   * The head branches of ended pull requests whose files `changes` may hold
+   * again: the commit one ended at is not on this Mac, so nothing tells what it
+   * brought in from what came after. Absent when there is none.
+   */
+  mayRepeat?: readonly string[];
   /**
    * The full sha of the commit `changes` is measured against: the start, the
    * upstream base, the fork point or HEAD. Null when the list could not be read.
@@ -2105,7 +2140,7 @@ export const FILE_LINES_MAX_BYTES = 4 * 1024 * 1024;
 
 /** One line range of a file of a changed folder, 1-based and inclusive. */
 export interface ReadFileLinesRequest {
-  /** A folder of the repository, as {@link GeniroApi.getChangesSince} takes it. */
+  /** A folder of the repository, as {@link GeniroApi.getThreadChanges} names it. */
   dir: string;
   /** Repository-root-relative, as {@link GitChange.path} names it. */
   path: string;
@@ -2144,7 +2179,42 @@ export interface ChangesPullRequest {
   /** Absent when gh did not report it; the branch name then decides alone. */
   headRefOid?: string;
   baseRefName: string;
+  /** Absent for an open one. A folder is read for an open one only; what any of them holds is not counted again. */
+  state?: PullRequestState;
 }
+
+/** One read of everything a thread changed: main finds its folders and its start. */
+export interface ThreadChangesRequest {
+  runId: string;
+  /** The thread's pull requests, as their hosts answered. */
+  pullRequests: readonly ChangesPullRequest[];
+}
+
+/** One of the thread's folders and what it holds; the thread's own comes first. */
+export interface ThreadFolderChanges {
+  folder: string;
+  result: GitChanges;
+}
+
+/** Which files of a folder that {@link GeniroApi.getThreadChanges} listed to read the text of. */
+export interface ChangeTextRequest {
+  runId: string;
+  folder: string;
+  files: readonly { path: string; status: GitChangeStatus; hash: string }[];
+}
+
+/** The most files one {@link GeniroApi.getChangeTexts} call reads. */
+export const CHANGE_TEXTS_MAX = 40;
+
+/**
+ * One file's text: `diff` null is too much to show. `unread` when there is none:
+ * the file is no longer the one listed, git did not answer, or the answer was full.
+ */
+export type ChangeText = Pick<GitChange, 'path' | 'status'> &
+  (
+    | { diff: string | null; unread?: undefined }
+    | { diff?: undefined; unread: 'changed' | 'failed' | 'later' }
+  );
 
 /**
  * The lines a {@link GitChanges} listing adds and removes, summed over its files.
@@ -2200,6 +2270,13 @@ export interface TaskStartPlace {
   }[];
   /** Files of that checkout with uncommitted changes, untracked ones included; null when git could not say. */
   changedFiles: number | null;
+  /** The folder the card's next run already has: its standing copy, or its attached thread's; null where a run cuts a new copy, works in `folder` itself, or the thread's folder is gone. */
+  existing: {
+    folder: string;
+    /** The repository `folder` is a linked worktree of. */
+    worktreeOf: string | null;
+    branch: string | null;
+  } | null;
 }
 
 /** {@link TaskStartPlace}, or the sentence saying why it could not be read. */
@@ -2317,6 +2394,8 @@ export interface PullRequestInfo {
   headRepositoryOwner: string | null;
   /** GitHub login of whoever opened it. */
   author: string;
+  /** The GitHub account it was read as; absent where `gh` decides, and on GitLab. */
+  account?: string;
   url: string;
   updatedAt: string;
   /**
@@ -2377,6 +2456,8 @@ export type PullRequestMergeMethod =
 
 /** What the merge dialog states and asks, read afresh as it opens. */
 export interface PullRequestMergeFacts {
+  /** The GitHub account it is merged as; null where `gh` decides, and on GitLab. */
+  account: string | null;
   /** The commit the dialog is about: nothing newer is ever merged from it. */
   headSha: string;
   title: string;
@@ -2407,6 +2488,8 @@ export interface PullRequestMergeRequest {
   ref: PullRequestRef;
   /** The thread whose row was pressed: the merge is written into it. */
   runId: string;
+  /** The account the dialog showed: once the project uses another, nothing is merged. */
+  account: string | null;
   /** The commit and the target branch the dialog showed: a host may change either on its own. */
   headSha: string;
   base: string;
@@ -2512,6 +2595,19 @@ export interface PullRequestAccess {
   path?: string;
   command: string[] | null;
 }
+
+/** Where a project's folder keeps its code; `local` is a repository with no server behind it. */
+export type ProjectCode =
+  | { place: 'unread' | 'no-repository' | 'local' }
+  | {
+      place: 'host';
+      /** Null for a remote address that names no host. */
+      host: string | null;
+      /** `owner/name` on github.com, the one host geniro asks about a repository by its name. */
+      repository: string | null;
+      /** The address holds a password of its own: git uses it, whatever account is chosen. */
+      ownLogin: boolean;
+    };
 
 /**
  * What GitHub could say about one {@link PullRequestRef}.
@@ -2909,6 +3005,8 @@ export interface GeniroApi {
   onUpdateState(listener: (state: UpdateState) => void): () => void;
   /** Whether the window is in macOS full screen, where the window buttons are hidden; sent on every change and on each load. */
   onWindowFullScreen(listener: (fullScreen: boolean) => void): () => void;
+  /** The user closed the window, which on macOS only hides it: what waits for them there ends. Never sent for a lost focus. */
+  onWindowClosed(listener: () => void): () => void;
   /** The search-model state (the switch's download, index and update), for a screen that just mounted. */
   getSearchModelState(): Promise<SearchModelState>;
   /** Subscribe to search-model state changes. */
@@ -2943,7 +3041,16 @@ export interface GeniroApi {
   askMicrophoneAccess(): Promise<MicrophoneAccess>;
   /** Open the macOS Microphone privacy pane. */
   openMicrophoneSettings(): Promise<void>;
-  /** Read a folder's git state (repo? branch? branches? dirty?). */
+  /**
+   * Read where a project's code lives; `onBranch` when work goes on in `dir` on
+   * its checked-out branch. A paired device may ask only of a thread's folder.
+   */
+  readProjectCode(dir: string, onBranch?: boolean): Promise<ProjectCode>;
+  /**
+   * Read a folder's git state (repo? branch? branches? dirty?). A paired device
+   * may ask only of a thread's folder, and hears nothing of the repository's
+   * other branches and working copies.
+   */
   getGitInfo(dir: string): Promise<GitInfo>;
   /**
    * Read where a folder stands right now — the commit and the dirty flag a new
@@ -2957,23 +3064,25 @@ export interface GeniroApi {
    */
   getGitHead(dir: string): Promise<GitHead | null>;
   /**
-   * Read what a folder holds now that it did not at `sha` — the chat's own
-   * starting commit ({@link GitStamp}).
+   * What a thread's folders hold now that they did not at its starting commit:
+   * its own folder and the worktrees its agents made and worked in, each commit
+   * and pull request counted in one of them. The files come without their text.
    *
    * READ-ONLY, and the view built on it offers no revert: it says what happened,
    * and undoing any of it is the user's own git, where they can see what they
-   * are undoing.
-   *
-   * `workFolder` marks a worktree one of the thread's agents made, measured
-   * from where its history meets `sha` when it does not descend from it.
-   * `pullRequests` are the thread's open ones; the one `dir` is on sets the base.
+   * are undoing. Throws when the thread's folders could not all be found.
    */
-  getChangesSince(
-    dir: string,
-    sha: string,
-    workFolder?: boolean,
-    pullRequests?: readonly ChangesPullRequest[],
-  ): Promise<GitChanges>;
+  getThreadChanges(
+    request: ThreadChangesRequest,
+  ): Promise<ThreadFolderChanges[]>;
+  /**
+   * The text of the files being drawn, at most {@link CHANGE_TEXTS_MAX} a call,
+   * in the order asked. Only a file {@link getThreadChanges} listed for that
+   * thread, and only while it is still the one listed.
+   */
+  getChangeTexts(request: ChangeTextRequest): Promise<ChangeText[]>;
+  /** The commit a thread's work folder starts from, without reading its changes. Desktop only. */
+  getChangesBase(dir: string, sha: string): Promise<string | null>;
   /**
    * Lines `from`..`to` of one changed file: the working copy, or the file at
    * a commit. Read-only, and desktop only — a paired device sees the diff
@@ -2986,6 +3095,7 @@ export interface GeniroApi {
    * cannot answer. Candidates only: which of them a thread worked in is the
    * daemon's answer from the thread's own transcript. Only worktrees made
    * since `startedAtMs` (the thread's start), never geniro's own task ones.
+   * Desktop only.
    */
   listWorktrees(dir: string, startedAtMs: number): Promise<string[]>;
   /**
@@ -3198,10 +3308,15 @@ export interface GeniroApi {
   ): Promise<PullRequestChanges[]>;
   /**
    * The commits a folder holds past `baseSha` (the base its changes are
-   * measured against), newest first, at most {@link COMMITS_MAX}. Read-only;
-   * never rejects.
+   * measured against), newest first, at most {@link COMMITS_MAX}. Read-only.
+   * A paired device must name the thread the folder is of, and is refused any
+   * other folder; the Mac's own window need not and never rejects.
    */
-  listCommits(dir: string, baseSha: string): Promise<CommitList>;
+  listCommits(
+    dir: string,
+    baseSha: string,
+    runId?: string,
+  ): Promise<CommitList>;
   /** A hosted pull request's commits, one entry per ref, in order; never rejects. */
   getPullRequestCommits(
     refs: readonly PullRequestRef[],
@@ -3335,9 +3450,13 @@ export interface GeniroApi {
    * WebContents that asked, which is why this is safe to allow remotely.
    */
   revokeRemoteDevice(deviceId: string): Promise<RemoteAccessState>;
+  /** Revoke those of the named devices nobody has used for {@link REMOTE_DEVICE_OLD_AFTER_MS}. The Mac's own window only. */
+  removeOldRemoteDevices(
+    deviceIds: readonly string[],
+  ): Promise<RemoteAccessState>;
   /**
    * Open a PUBLIC address for the LAN gateway, by starting a tunnel client
-   * (cloudflared, else ngrok) the user has installed on this machine.
+   * (cloudflared, then ngrok) the user has installed on this machine.
    *
    * geniro runs no relay of its own and the daemon still binds `127.0.0.1`:
    * this starts a child process that forwards a public name to the gateway
@@ -3531,6 +3650,7 @@ export const IPC = {
   openUpdateLog: 'geniro:openUpdateLog',
   onUpdateState: 'geniro:onUpdateState',
   onWindowFullScreen: 'geniro:onWindowFullScreen',
+  onWindowClosed: 'geniro:onWindowClosed',
   getSearchModelState: 'geniro:getSearchModelState',
   onSearchModelState: 'geniro:onSearchModelState',
   setSearchByMeaning: 'geniro:setSearchByMeaning',
@@ -3548,10 +3668,13 @@ export const IPC = {
   deleteSpeechModel: 'geniro:deleteSpeechModel',
   askMicrophoneAccess: 'geniro:askMicrophoneAccess',
   openMicrophoneSettings: 'geniro:openMicrophoneSettings',
+  readProjectCode: 'geniro:readProjectCode',
   getGitInfo: 'geniro:getGitInfo',
   getGitStamp: 'geniro:getGitStamp',
   getGitHead: 'geniro:getGitHead',
-  getChangesSince: 'geniro:getChangesSince',
+  getThreadChanges: 'geniro:getThreadChanges',
+  getChangeTexts: 'geniro:getChangeTexts',
+  getChangesBase: 'geniro:getChangesBase',
   readFileLines: 'geniro:readFileLines',
   listWorktrees: 'geniro:listWorktrees',
   getChangesTotals: 'geniro:getChangesTotals',
@@ -3605,6 +3728,7 @@ export const IPC = {
   getRemoteAccess: 'geniro:getRemoteAccess',
   regenerateRemotePairingCode: 'geniro:regenerateRemotePairingCode',
   revokeRemoteDevice: 'geniro:revokeRemoteDevice',
+  removeOldRemoteDevices: 'geniro:removeOldRemoteDevices',
   startRemoteTunnel: 'geniro:startRemoteTunnel',
   stopRemoteTunnel: 'geniro:stopRemoteTunnel',
   browserState: 'geniro:browserState',

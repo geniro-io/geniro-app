@@ -16,9 +16,12 @@ import {
   callStanding,
   callStandingsOf,
   commandsLeftByCall,
+  commandsWait,
   leadingStanding,
   ownStanding,
   standingsSummary,
+  standingTail,
+  standingWithoutCommand,
 } from './agent-standing';
 import { memberCallWaits } from './call-waits';
 import { runRowStatus, threadStatusPhrase, threadWaitsOf } from './run-status';
@@ -136,14 +139,32 @@ describe('a thread and an agent in the same state say the same words', () => {
       }),
     ],
     [
-      'Waiting on a command',
+      '1 command running',
       { shellsOpen: 1 },
       agentStanding({ status: 'completed', waits: [wait('commands', '', 1)] }),
     ],
     [
-      'Waiting on 3 commands',
+      '3 commands running',
       { shellsOpen: 3 },
+      agentStanding({ status: 'completed', waits: [wait('commands', '', 3)] }),
+    ],
+    [
+      'Waiting on 3 commands',
+      {
+        status: 'running',
+        holdingFor: 3,
+        holdingUnit: 'command',
+        shellsOpen: 3,
+      },
       agentStanding({ status: 'held', waits: [wait('commands', '', 3)] }),
+    ],
+    [
+      'On a monitor',
+      { shellsOpen: 1, monitorsOpen: 1 },
+      agentStanding({
+        status: 'completed',
+        waits: [wait('commands', 'pnpm dev', 1), wait('monitor', 'The deploy')],
+      }),
     ],
     [
       'Waiting on 2 helpers',
@@ -231,6 +252,37 @@ describe('agentStanding', () => {
       since: 5,
     });
   });
+
+  it('says what an agent waits for or fell silent in without the command, beside the words that quote it', () => {
+    const plain = (standing: AgentStanding): string | null =>
+      standingWithoutCommand(standing).what;
+    const commands = commandsWait([
+      shell({ command: 'node dev.js --token=s3cr3t' }),
+    ]);
+
+    expect(
+      plain(agentStanding({ status: 'completed', waits: [commands] })),
+    ).toBeNull();
+    expect(
+      plain(
+        agentStanding({
+          status: 'running',
+          waits: [wait('call', 'Reviewer'), commands],
+        }),
+      ),
+    ).toBe('Reviewer, 1 command');
+    expect(
+      plain(
+        agentStanding({
+          status: 'stalled',
+          stalledIn: 'running `node dev.js --token=s3cr3t`',
+        }),
+      ),
+    ).toBe('no output, while running a tool');
+    expect(
+      plain(agentStanding({ status: 'stalled', stalledIn: 'running Read' })),
+    ).toBe('no output, while running Read');
+  });
 });
 
 describe('callStanding', () => {
@@ -239,11 +291,12 @@ describe('callStanding', () => {
     waitsFor: [wait('commands', '1 command', 1)],
   };
 
-  it('says a call that has returned still waits on the command it left running, and done once that ended', () => {
+  it('says a call that has returned left a command running, and done once that ended', () => {
     expect(
       callStanding(block({ status: 'completed', daemonWait: left })),
     ).toMatchObject({
-      words: 'Waiting on a command',
+      words: '1 command running',
+      leftRunning: true,
       waiting: true,
       since: Date.parse(SINCE),
     });
@@ -265,6 +318,41 @@ describe('callStanding', () => {
         block({ status: 'completed', calleeWorking: true, daemonWait: left }),
       ).words,
     ).toBe('Working');
+  });
+});
+
+describe('standingTail', () => {
+  it.each([
+    [{ status: 'running' as const }, null],
+    [
+      { status: 'held' as const, waits: [wait('monitor', 'CI')] },
+      'On a monitor: “CI”',
+    ],
+    [
+      { status: 'held' as const, waits: [wait('call', 'Reviewer')] },
+      'Waiting for agents: Reviewer',
+    ],
+    [
+      { status: 'held' as const, waits: [wait('commands', '', 2)] },
+      'Waiting on 2 commands',
+    ],
+    [
+      { status: 'held' as const, waits: [wait('sub-agents', '', 2)] },
+      'Waiting on 2 helpers',
+    ],
+  ])('ends the conversation on what the agent does: %j', (reading, text) => {
+    expect(standingTail(agentStanding(reading))?.wait).toBe(text);
+  });
+
+  it.each([
+    { status: 'completed' as const },
+    { status: 'completed' as const, waits: [wait('commands', '', 1)] },
+    { status: 'held' as const, waits: [wait('user-question', '')] },
+    { status: 'held' as const, waits: [wait('approval', '')] },
+    { status: 'queued' as const },
+    { status: 'stalled' as const },
+  ])('draws no row once nothing of its turn is out: %j', (reading) => {
+    expect(standingTail(agentStanding(reading))).toBeNull();
   });
 });
 
@@ -361,7 +449,7 @@ describe('ownStanding', () => {
           shell({ memberId: 'tony' }),
         ],
       }).words,
-    ).toBe('Waiting on a command');
+    ).toBe('1 command running');
   });
 
   it('says what it needs of the user before anything it has out', () => {
@@ -390,7 +478,7 @@ describe('commandsLeftByCall', () => {
         waits: left.get('call-3')?.waitsFor,
       }),
     ).toMatchObject({
-      words: 'Waiting on 2 commands',
+      words: '2 commands running',
       what: 'pnpm dev, pnpm dev',
     });
   });
@@ -428,6 +516,18 @@ describe('a member over several conversations', () => {
         askingStanding('question'),
       ]),
     ).toBe('1 working · 1 needs your answer · 1 stalled · 1 waiting · 1 done');
+  });
+
+  it('counts an agent that only left commands running apart from a waiting one', () => {
+    expect(
+      standingsSummary([
+        onMonitor,
+        agentStanding({
+          status: 'completed',
+          waits: [wait('commands', '', 1)],
+        }),
+      ]),
+    ).toBe('1 waiting · 1 with commands running');
   });
 });
 

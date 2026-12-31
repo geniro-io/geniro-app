@@ -252,37 +252,66 @@ describe('useMemberFixes', () => {
     const { fixOf, openMemberMcp } = mount(apis);
     act(() =>
       fixOf(
-        problem({
-          kind: 'mcp_failed',
-          agent: 'codex',
-          configDir: '/p/work',
-          server: 'linear',
-        }),
+        problem({ kind: 'mcp_needs_auth', agent: 'codex', server: 'linear' }),
       )!.run(),
     );
-    expect(openMemberMcp).toHaveBeenCalledWith({
-      memberId: 'ada',
-      agent: 'codex',
-      configDir: '/p/work',
-      server: null,
-    });
+    expect(openMemberMcp).toHaveBeenCalledWith('ada');
   });
 
-  it('starts a named server’s sign-in in the member’s own window', () => {
-    const apis = { agents: {}, cliAuth: {} } as unknown as DaemonApis;
-    const { fixOf, openMemberMcp } = mount(apis);
-    const fix = fixOf(
-      problem({ kind: 'mcp_needs_auth', agent: 'claude', server: 'figma' }),
-    );
-    expect(fix?.label).toBe('Sign in to figma');
-    act(() => fix!.run());
-    expect(openMemberMcp).toHaveBeenCalledWith({
-      memberId: 'ada',
-      agent: 'claude',
-      configDir: null,
-      server: 'figma',
-    });
-  });
+  it.each(['mcp_needs_auth', 'mcp_duplicate'] as const)(
+    'opens a pool member’s Connections for %s without signing in, which only the row’s Sign in starts',
+    async (kind) => {
+      const startMcpLogin = vi.fn(() =>
+        Promise.resolve({
+          id: 's1',
+          status: 'waiting',
+          url: null,
+          message: null,
+        }),
+      );
+      const listAgentMcpServers = vi.fn(() =>
+        Promise.resolve({
+          servers: [{ ...(mcpRow('sentry') as object), status: 'needs_auth' }],
+          unavailableReason: null,
+          interactiveOnlyNote: null,
+          plugins: [],
+          pending: false,
+        }),
+      );
+      const { fixOf } = mount({
+        agents: { listAgentMcpServers },
+        cliAuth: { startMcpLogin },
+      } as unknown as DaemonApis);
+      const fix = fixOf(
+        problem({
+          kind,
+          agent: 'claude',
+          configDir: '/p/spare',
+          server: 'sentry',
+          poolMember: 2,
+        }),
+      );
+      act(() => fix!.run());
+      const signIn = await vi.waitFor(() => {
+        const found = document.querySelector<HTMLButtonElement>(
+          'button[title="Sign in to sentry"]',
+        );
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      expect(startMcpLogin).not.toHaveBeenCalled();
+
+      await act(async () => signIn.click());
+
+      expect(startMcpLogin).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          agent: 'claude',
+          server: 'sentry',
+          configDir: '/p/spare',
+        }),
+      );
+    },
+  );
 
   it('keeps a pool member’s dialog on its current switches as a team edit changes them', async () => {
     const listAgentMcpServers = vi.fn(() =>

@@ -99,6 +99,20 @@ describe('maskWhile', () => {
     expect(redactSecrets('item seq=4821')).toBe('item seq=4821');
   });
 
+  it('masks until the work it was given settles, and not after', async () => {
+    let finish = (): void => undefined;
+    const work = maskWhile(['4821'], 'secret answer', async () => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return redactSecrets('4821');
+    });
+    expect(redactSecrets('4821')).not.toContain('4821');
+    finish();
+    expect(await work).not.toContain('4821');
+    expect(redactSecrets('4821')).toBe('4821');
+  });
+
   it('takes its values back off when the write throws', () => {
     expect(() =>
       maskWhile(['4821'], 'secret answer', () => {

@@ -8,6 +8,7 @@ import {
   CLAUDE_DENIED_MCP_SERVER_NAME_FIELD,
   CLAUDE_DENIED_MCP_SERVERS_KEY,
   CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY,
+  CLAUDE_DISABLE_CONNECTORS_KEY,
   CLAUDE_ENABLED_PLUGINS_KEY,
   CLAUDE_FAST_MODE_PARAMETER_ID,
   CLAUDE_HOOKS_SETTING_KEY,
@@ -15,7 +16,7 @@ import {
   CLAUDE_SETTINGS_FLAG,
 } from '../claude.const';
 import { codeModeEnv } from './claude-code-mode.utils';
-import { wantsFastMode } from './claude-fast-mode.utils';
+import { chosenFastMode } from './claude-fast-mode.utils';
 
 /** What one turn hands the CLI's settings layer. */
 export interface ClaudeTurnSettings {
@@ -41,6 +42,8 @@ export interface ClaudeTurnSettings {
    * written, and allows nothing.
    */
   allowedMcpServers?: readonly ClaudeAllowedMcpServer[];
+  /** No claude.ai connector at all (`CLAUDE_DISABLE_CONNECTORS_KEY`). */
+  accountConnectorsOff?: boolean;
   blockEveryTool?: boolean;
   /** The plugins this process runs without (`answeringPluginsOn`). */
   pluginsOff?: readonly string[];
@@ -64,8 +67,9 @@ export function claudeSettingsArgs(settings: ClaudeTurnSettings): string[] {
   const value: Record<string, unknown> = {
     [CLAUDE_CROSS_SESSION_INBOUND_KEY]: CLAUDE_CROSS_SESSION_INBOUND_REFUSE,
   };
-  if (wantsFastMode(settings.modelParameters)) {
-    value[CLAUDE_FAST_MODE_PARAMETER_ID] = true;
+  const fastMode = chosenFastMode(settings.modelParameters);
+  if (fastMode !== null) {
+    value[CLAUDE_FAST_MODE_PARAMETER_ID] = fastMode;
   }
   const language = settings.replyLanguage?.trim();
   if (language) {
@@ -90,6 +94,9 @@ export function claudeSettingsArgs(settings: ClaudeTurnSettings): string[] {
           ? { [CLAUDE_ALLOWED_MCP_SERVER_NAME_FIELD]: entry.serverName }
           : { [CLAUDE_ALLOWED_MCP_SERVER_URL_FIELD]: entry.serverUrl },
     );
+  }
+  if (settings.accountConnectorsOff === true) {
+    value[CLAUDE_DISABLE_CONNECTORS_KEY] = true;
   }
   if (settings.pluginsOff && settings.pluginsOff.length > 0) {
     value[CLAUDE_ENABLED_PLUGINS_KEY] = Object.fromEntries(

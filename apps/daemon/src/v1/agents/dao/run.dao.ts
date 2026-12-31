@@ -83,6 +83,15 @@ interface AnalysisFactsDatabase {
   };
 }
 
+const PROJECT_COLUMNS = [
+  'id',
+  'projectId',
+  'projectSource',
+  'taskId',
+  'cwd',
+] as const;
+type RunProjectRow = Pick<Run, (typeof PROJECT_COLUMNS)[number]>;
+
 @Injectable()
 export class RunDao extends BaseDao<Run> {
   constructor(em: EntityManager) {
@@ -358,10 +367,13 @@ export class RunDao extends BaseDao<Run> {
     page: RunListPage,
     txEm?: EntityManager,
   ): Promise<Run[]> {
-    const { before, byActivity, runId, runIds, limit, active } = page;
+    const { before, byActivity, runId, cwd, runIds, limit, active } = page;
     const narrowed: FilterQuery<Run>[] = [where];
     if (runId !== undefined) {
       narrowed.push({ id: runId });
+    }
+    if (cwd !== undefined) {
+      narrowed.push({ cwd });
     }
     if (runIds !== undefined) {
       if (runIds.length === 0) {
@@ -584,6 +596,32 @@ export class RunDao extends BaseDao<Run> {
     return this.getRepo(txEm).find(
       { analysisTeamSlug: slug },
       { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
+    );
+  }
+
+  async isTeamAnalysis(id: string, txEm?: EntityManager): Promise<boolean> {
+    return (
+      (await this.getRepo(txEm).count({
+        id,
+        analysisTeamSlug: { $ne: null },
+      })) > 0
+    );
+  }
+
+  /** What a list of a team's analyses needs of each, newest first, archived ones included. */
+  async teamAnalysisFacts(
+    slug: string,
+    txEm?: EntityManager,
+  ): Promise<
+    Pick<Run, 'id' | 'createdAt' | 'status' | 'archivedAt' | 'analysisRuns'>[]
+  > {
+    return this.getRepo(txEm).find(
+      { analysisTeamSlug: slug },
+      {
+        fields: ['id', 'createdAt', 'status', 'archivedAt', 'analysisRuns'],
+        orderBy: { createdAt: 'desc' },
+        disableIdentityMap: true,
+      },
     );
   }
 
@@ -1560,6 +1598,36 @@ export class RunDao extends BaseDao<Run> {
       },
     );
     return pullRequestsByRun(rows);
+  }
+
+  /** The threads that opened the GitHub pull request at `path` (`owner/name/pull/12`), archived ones too. */
+  async openersOfPullRequest(
+    path: string,
+    txEm?: EntityManager,
+  ): Promise<RunProjectRow[]> {
+    const address = `github.com/${path}"`.toLowerCase();
+    const rows = await this.getRepo(txEm).find(
+      { pullRequests: { $like: `%${address}%` } },
+      {
+        fields: [...PROJECT_COLUMNS, 'pullRequests'],
+        disableIdentityMap: true,
+      },
+    );
+    // A `_` in a repository's name matches any character in the search above.
+    return rows.filter(({ pullRequests }) =>
+      pullRequests?.toLowerCase().includes(address),
+    );
+  }
+
+  /** What a run's project is read from, without the team copies beside it. */
+  async projectColumnsOf(
+    id: string,
+    txEm?: EntityManager,
+  ): Promise<RunProjectRow | null> {
+    return this.getRepo(txEm).findOne(
+      { id },
+      { fields: PROJECT_COLUMNS, disableIdentityMap: true },
+    );
   }
 
   async boardFactsOf(

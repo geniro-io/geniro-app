@@ -1,3 +1,5 @@
+import { basename } from 'node:path';
+
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { NotFoundException } from '@packages/common';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -11,6 +13,7 @@ import type { ProcessUsageRow } from '../utils/process-usage';
 import {
   RUN_ID_ENV,
   RUN_OWNER_ENV,
+  RUN_PROCESS_CAP,
   type ScannedProcess,
 } from '../utils/run-process-scan';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
@@ -86,8 +89,14 @@ function build(
     keptLimit?: number | null;
     /** Monitors the registry reports running. */
     monitors?: MonitorSnapshot[];
+    /** What a Stop of each running command would end, by the call that started it. */
+    stops?: Record<string, number[]>;
   } = {},
-): { service: RunProcessesService; listUsage: ReturnType<typeof vi.fn> } {
+): {
+  service: RunProcessesService;
+  listUsage: ReturnType<typeof vi.fn>;
+  stopTargets: ReturnType<typeof vi.fn>;
+} {
   const em = { fork: () => em } as unknown as EntityManager;
   const runs = options.runs ?? [
     { id: 'run-1', title: 'Fix the parser', archivedAt: null },
@@ -106,6 +115,15 @@ function build(
     config: { limit: options.keptLimit ?? null, automaticLimit: 8 },
   } as unknown as AgentSessionRegistry;
   const listUsage = vi.fn(() => Promise.resolve(rows));
+  const stopTargets = vi.fn(() =>
+    Promise.resolve(
+      Object.entries(options.stops ?? {}).map(([callId, pids]) => ({
+        callId,
+        pids,
+        ownPids: pids,
+      })),
+    ),
+  );
   return {
     service: new RunProcessesService(
       em,
@@ -127,9 +145,30 @@ function build(
           (options.monitors ?? []).filter((m) => m.owner.runId === runId),
         listAll: () => options.monitors ?? [],
       } as unknown as MonitorRegistry,
-      { listUsage, selfPid: DAEMON },
+      { stopTargets },
+      {
+        listUsage,
+        readPlaces: (pids) =>
+          Promise.resolve(
+            new Map(
+              pids.map((pid) => {
+                const args = rows?.find((r) => r.pid === pid)?.args ?? '';
+                return [
+                  pid,
+                  {
+                    folder: `/p/${pid}`,
+                    ports: [5180],
+                    executable: `/usr/bin/${basename(args.split(' ')[0] ?? '')}`,
+                  },
+                ];
+              }),
+            ),
+          ),
+        selfPid: DAEMON,
+      },
     ),
     listUsage,
+    stopTargets,
   };
 }
 
@@ -234,6 +273,42 @@ describe('RunProcessesService', () => {
     expect(reading.rssBytes).toBe(10_000);
   });
 
+  it('says what archiving does to them: ends them, or leaves all when more matched than a run can own', async () => {
+    const left = (count: number): Promise<{ onArchive: string }> => {
+      const rows = Array.from({ length: count }, (_, i) =>
+        row(1_000 + i, 1, 1_000 + i),
+      );
+      return build([], rows, true, {
+        tags: Object.fromEntries(rows.map(({ pid }) => [pid, 'run-1'])),
+      }).service.read('run-1');
+    };
+    expect((await left(RUN_PROCESS_CAP)).onArchive).toBe('ended');
+    expect((await left(RUN_PROCESS_CAP + 1)).onArchive).toBe('kept');
+  });
+
+  it('says what was left running is unread when only the environment scan failed', async () => {
+    const { service } = build([], [row(500, 1, 500)], true, {
+      scanFails: true,
+      tags: { 500: 'run-1' },
+    });
+    expect(await service.read('run-1')).toMatchObject({
+      detached: [],
+      onArchive: 'unread',
+    });
+  });
+
+  it('reads the table anew when asked, so a server detached a moment ago is there', async () => {
+    const rows = [row(100, DAEMON, 100)];
+    const { service } = build([], rows, true, { tags: { 500: 'run-1' } });
+    await service.read('run-1');
+    rows.push(row(500, 1, 500));
+
+    expect((await service.read('run-1')).detached).toEqual([]);
+    expect(
+      (await service.read('run-1', true)).detached.map((p) => p.pid),
+    ).toEqual([500]);
+  });
+
   it('never lists a process twice: what a CLI tree holds is not detached', async () => {
     const { service } = build(
       [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
@@ -317,17 +392,114 @@ describe('RunProcessesService', () => {
     expect((await service.read('run-1')).trees).toEqual([]);
   });
 
-  it('masks a registered secret in a command line before it leaves the daemon', async () => {
-    onTestFinished(clearSecrets);
-    registerSecret('s3cr3t-token-value', 'test token');
+  it.each([
+    '--conditions s3cr3t sync.js',
+    '-W s3cr3t.py sync.js',
+    'sync.js --token=s3cr3t',
+    'sync.js --api-key s3cr3t',
+    'sync.js s3cr3t',
+    '- s3cr3t',
+    '/opt/s3cr3t/sync.js',
+  ])(
+    'lets no argument of any process out of the daemon: %s',
+    async (argument) => {
+      const { service } = build(
+        [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
+        [
+          row(100, DAEMON, 100, { args: `claude ${argument}` }),
+          row(101, 100, 101, { args: `python3 ${argument}` }),
+          row(500, 1, 500, { args: `node ${argument}` }),
+          row(700, DAEMON, 700, { args: `/bin/sh -c gh ${argument}` }),
+        ],
+        true,
+        {
+          tags: { 500: 'run-1' },
+          monitors: [{ ...monitorOf(700), command: `gh ${argument}` }],
+        },
+      );
+      const reading = await service.read('run-1');
+      expect(reading.processes).toBe(4);
+      expect(JSON.stringify(reading)).not.toContain('s3cr3t');
+    },
+  );
+
+  it('says where each process runs in every reading', async () => {
+    const { service } = build([], [row(500, 1, 500)], true, {
+      tags: { 500: 'run-1' },
+    });
+    expect((await service.read('run-1')).places).toEqual([
+      { pid: 500, folder: '/p/500', ports: [5180] },
+    ]);
+  });
+
+  it('lists under each command what its Stop would end, one matched to two commands under both', async () => {
     const { service } = build(
       [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
-      [row(100, 1, 100, { args: 'mcp-server --token s3cr3t-token-value' })],
+      [
+        row(100, DAEMON, 100),
+        row(101, 100, 101, { args: '/bin/zsh -c node dev.js' }),
+        row(102, 101, 101, { args: 'node dev.js --token=s3cr3t' }),
+        row(700, 1, 700),
+      ],
+      true,
+      { stops: { shop: [102, 101], admin: [102, 700], ended: [999] } },
     );
+    const { commands, places } = await service.read('run-1');
+    expect(
+      commands?.map(({ callId, processes }) => [
+        callId,
+        processes.map(({ pid, name, depth }) => [pid, name, depth]),
+      ]),
+    ).toEqual([
+      [
+        'shop',
+        [
+          [101, 'zsh', 0],
+          [102, 'node', 1],
+        ],
+      ],
+      [
+        'admin',
+        [
+          [102, 'node', 0],
+          [700, expect.any(String), 0],
+        ],
+      ],
+    ]);
+    expect(places.map(({ pid }) => pid)).toContain(700);
+  });
+
+  it('answers null for the commands it could not find processes for, beside what it could read', async () => {
+    const { service, stopTargets } = build([], [row(700, 1, 700)], true, {
+      tags: { 700: 'run-1' },
+    });
+    stopTargets.mockResolvedValue(null);
     const reading = await service.read('run-1');
-    expect(reading.trees[0]?.processes[0]?.args).not.toContain(
-      's3cr3t-token-value',
+    expect(reading.commands).toBeNull();
+    expect(reading.detached.map(({ pid }) => pid)).toEqual([700]);
+  });
+
+  it('finds what a Stop would end from a fresh reading when asked for one', async () => {
+    const { service, stopTargets } = build([], [row(700, 1, 700)]);
+    await service.read('run-1');
+    expect(stopTargets).toHaveBeenLastCalledWith({ id: 'run-1' }, 'readout');
+    await service.read('run-1', true);
+    expect(stopTargets).toHaveBeenLastCalledWith({ id: 'run-1' }, 'fresh');
+  });
+
+  it('answers the fields an older page reads with the name and the description', async () => {
+    const { service } = build(
+      [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
+      [
+        row(100, DAEMON, 100, { args: 'node dev.js --token=s3cr3t' }),
+        row(700, DAEMON, 700),
+      ],
+      true,
+      { monitors: [monitorOf(700)] },
     );
+    const { trees, monitors } = await service.read('run-1');
+    expect(trees[0]?.processes[0]?.args).toBe('node');
+    expect(monitors[0]?.command).toBe(monitors[0]?.description);
   });
 
   it("shows a script's shell with the command the agent wrote, without the options geniro sets before it", async () => {
@@ -335,10 +507,6 @@ describe('RunProcessesService', () => {
     const { service } = build(
       [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
       [row(100, 1, 100, { args, rssBytes: 9_000 })],
-    );
-    const reading = await service.read('run-1');
-    expect(reading.trees[0]?.processes[0]?.args).toBe(
-      '/bin/zsh -c make; make test',
     );
     const [sample] = (await service.sampleThreads()) ?? [];
     expect(sample?.heaviest?.label).toBe('/bin/zsh -c make; make test');
@@ -557,7 +725,7 @@ describe('RunProcessesService — the resource watch’s sample', () => {
         rssBytes: 92_000,
         heaviest: {
           pid: 101,
-          name: 'read_log.py',
+          name: 'python3',
           label: 'python3 read_log.py --token ‹test key redacted› api.log',
           rssBytes: 90_000,
           memberId: 'middle',

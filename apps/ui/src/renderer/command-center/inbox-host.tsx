@@ -665,6 +665,9 @@ export function InboxHost({
     const onBoard = new Set(boardRunIds.split(','));
     return (runId) => (onBoard.has(runId) ? () => askArchive(runId) : null);
   }, [boardRunIds, askArchive]);
+  const forgetArchived = useLatestCallback((runId: string): void => {
+    setArchived((current) => (current?.runId === runId ? null : current));
+  }, []);
   const undoArchive = useLatestCallback(
     (runId: string, restore: ArchivedThread | null = null): void => {
       inAppNotice.dismiss(`unarchive:${runId}`);
@@ -674,7 +677,7 @@ export function InboxHost({
           pinnedPosition: restore?.pinnedPosition ?? undefined,
         })
         .then(() => {
-          setArchived(null);
+          forgetArchived(runId);
           rawBoard.reload();
         })
         .catch((err: unknown) => {
@@ -719,11 +722,11 @@ export function InboxHost({
         onAction: () => undoArchive(archived.runId, archived),
       },
       onClose: () => {
-        setArchived(null);
+        forgetArchived(archived.runId);
         setUndoError(null);
       },
     });
-  }, [inAppNotice, archived, undoError, undoArchive]);
+  }, [inAppNotice, archived, undoError, undoArchive, forgetArchived]);
 
   const sendReply = useLatestCallback(
     async (

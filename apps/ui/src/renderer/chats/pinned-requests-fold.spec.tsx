@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
@@ -225,5 +226,72 @@ describe('PinnedRequests sharing the column with the message box', () => {
 
     press('[data-slot="pinned-request-fold"]');
     expect(open()).toBe(false);
+  });
+});
+
+describe('pulling a waiting card down', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const cardsBox = (): HTMLElement =>
+    container.querySelector<HTMLElement>('[data-slot="pinned-request-cards"]')!;
+
+  const draw = (scrolled: number): void => {
+    act(() => {
+      root.render(
+        <PinnedRequests
+          requests={[question]}
+          renderCard={() => <p>Which colour?</p>}
+          askerOf={() => null}
+        />,
+      );
+    });
+    const box = cardsBox();
+    box.style.overflowY = 'auto';
+    Object.defineProperties(box, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 500 },
+    });
+    box.scrollTop = scrolled;
+  };
+
+  const pull = (to: { x: number; y: number }): void => {
+    const touch = (type: string, x: number, y: number): void => {
+      const event = new Event(type, { bubbles: true });
+      const points = [{ clientX: x, clientY: y }];
+      Object.defineProperties(event, {
+        touches: { value: type === 'touchend' ? [] : points },
+        changedTouches: { value: points },
+      });
+      container.querySelector('p')!.dispatchEvent(event);
+    };
+    act(() => {
+      touch('touchstart', 100, 100);
+      touch('touchend', 100 + to.x, 100 + to.y);
+    });
+  };
+
+  it('folds a card at its top on a phone, so the conversation can be read, and its line brings it back', () => {
+    stubPhoneViewport();
+    draw(0);
+
+    pull({ x: 10, y: 120 });
+    expect(cardsBox().hidden).toBe(true);
+
+    act(() => toggle().click());
+    expect(cardsBox().hidden).toBe(false);
+  });
+
+  it.each([
+    ['a card scrolled away from its top', 200, { x: 0, y: 120 }],
+    ['a pull up', 0, { x: 0, y: -120 }],
+    ['a drag sideways', 0, { x: 200, y: 120 }],
+  ])('leaves the card open for %s', (_, scrolled, to) => {
+    stubPhoneViewport();
+    draw(scrolled);
+
+    pull(to);
+    expect(cardsBox().hidden).toBe(false);
   });
 });

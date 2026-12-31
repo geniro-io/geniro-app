@@ -36,6 +36,7 @@ function moveThroughItems(
 export function ActionMenu({
   open,
   title,
+  wrapTitle = false,
   groups,
   triggerRef,
   align = 'end',
@@ -47,6 +48,8 @@ export function ActionMenu({
   open: boolean;
   /** What the actions are for, the sheet's title. */
   title: string;
+  /** Shows the whole title on a phone, for names that may differ only at their end. */
+  wrapTitle?: boolean | undefined;
   groups: MenuGroup[];
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   /** The menu's edge at its trigger; the sheet has none. */
@@ -88,7 +91,13 @@ export function ActionMenu({
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={title}
+      title={
+        wrapTitle ? (
+          <span className="wrap-anywhere whitespace-normal">{title}</span>
+        ) : (
+          title
+        )
+      }
       onKeyDown={(event) => moveThroughItems(menuRef.current, event)}
       className={searching ? 'h-[85dvh]' : undefined}>
       {searching ? (
@@ -146,14 +155,22 @@ export function ActionMenu({
                     {item.icon}
                   </span>
                 )}
-                <span
-                  className={cn(
-                    'flex min-w-0 flex-1 flex-col gap-[1px]',
-                    item.disabled && 'opacity-45',
-                  )}>
-                  <span className="break-words">{item.label}</span>
+                <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
+                  <span
+                    className={cn(
+                      'break-words',
+                      item.disabled && 'opacity-45',
+                    )}>
+                    {item.label}
+                  </span>
                   {item.subLabel === undefined ? null : (
-                    <span className="text-[13px] break-words text-muted-foreground">
+                    <span
+                      className={cn(
+                        'text-[13px] break-words',
+                        item.subTone === 'attention'
+                          ? 'text-attention'
+                          : 'text-muted-foreground',
+                      )}>
                       {item.subLabel}
                     </span>
                   )}

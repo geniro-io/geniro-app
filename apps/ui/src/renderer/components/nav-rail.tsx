@@ -163,8 +163,8 @@ export type NavCounts = Partial<Record<AppView, number>>;
 export type NavDetails = Partial<Record<AppView, string>>;
 
 /**
- * One row of the navigation: a section or a page of one. What waits stands in
- * a column of its own, before the place of the fold chevron.
+ * One row of the navigation: a section or a page of one. What waits stands
+ * before the fold chevron, or at the row's end where there is none.
  */
 export function NavRow({
   item,
@@ -172,7 +172,6 @@ export function NavRow({
   current = false,
   leads = false,
   nested = false,
-  aimedAt = null,
   count = 0,
   detail,
   onSelect,
@@ -186,8 +185,6 @@ export function NavRow({
   leads?: boolean;
   /** A page under its section. */
   nested?: boolean;
-  /** The view the mouse points at though it lies elsewhere: its row alone reads as hovered. */
-  aimedAt?: AppView | null;
   count?: number;
   detail?: string;
   onSelect: (view: AppView) => void;
@@ -198,11 +195,7 @@ export function NavRow({
     <div
       className={cn(
         'relative flex h-[30px] shrink-0 items-center rounded-control transition-colors duration-fast ease-standard',
-        current
-          ? 'bg-foreground/10'
-          : aimedAt === null
-            ? 'is-hover:bg-foreground/5'
-            : aimedAt === item.view && 'bg-foreground/5',
+        current ? 'bg-foreground/10' : 'is-hover:bg-foreground/5',
       )}>
       <button
         type="button"
@@ -215,7 +208,7 @@ export function NavRow({
         className={cn(
           'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control text-left text-[13px] focus-outline-inset',
           nested ? 'pl-[20px]' : 'pl-[8px]',
-          fold === undefined ? 'pr-[28px]' : 'pr-[2px]',
+          fold === undefined ? 'pr-[8px]' : 'pr-[2px]',
           current || leads
             ? 'font-medium text-foreground'
             : 'text-muted-foreground',

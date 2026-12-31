@@ -13,18 +13,14 @@ import type { AgentSlotsReading } from '../use-agent-slots';
 import type { AppProcessesState } from '../use-app-processes';
 import type { BackgroundJobHistory } from '../use-background-jobs';
 import { ActivityMac, type UsageMetric } from './activity-mac';
-import {
-  type AgentSlots,
-  agentSlotsOf,
-  type HeldTone,
-  keptSlotsOf,
-} from './agent-slots';
+import { type AgentSlots, agentSlotsOf, keptSlotsOf } from './agent-slots';
 import { AgentsAtWork, AgentsOnStandby } from './agent-slots-section';
 import { BackgroundJobRow } from './background-job-row';
 import { useLiveValueFact } from './live-value';
 import { DataState, LoadFailed, LoadingState } from './load-state';
 import { formatCpu, formatGigabytes } from './process-figures';
 import { ShowAllButton, useShowAll } from './show-all';
+import { SourceMark } from './source-mark';
 import { TITLE_BAR_CONTROL } from './title-bar';
 import { Button } from './ui/button';
 import { Popover } from './ui/popover';
@@ -49,11 +45,6 @@ const CHATS_SHOWN = 6;
 const workingOf = (view: InboxView): readonly WorkingChat[] | null =>
   view.working;
 const failureOf = (view: InboxView): string | null => view.failure;
-
-const HELD_DOT_CLASS: Record<Exclude<HeldTone, 'none'>, string> = {
-  info: 'bg-info',
-  attention: 'bg-attention',
-};
 
 export interface ActivityJobs {
   data: BackgroundJobListDto | null;
@@ -97,9 +88,9 @@ function atWorkValue(slots: AgentSlots | null): string | undefined {
  * The title bar's one view of what geniro is doing: the chats at work and the
  * background jobs running now, then a page each for what this Mac spends, the project slots, the agent
  * apps kept open between turns and the jobs that have finished. The trigger is a
- * spinner and the count of what it lists while anything runs, a glyph otherwise, with a dot
- * while autopilot cards wait for a slot — the info colour — or attention while a
- * paused autopilot holds them.
+ * spinner and the count of what it lists while anything runs, a glyph otherwise, with an
+ * attention dot while a paused autopilot holds cards. Cards that only wait for
+ * a slot are named in its label and panel.
  *
  * The process reading is taken only while the panel is open and the finished
  * list only while its page is: the owner reads on `open` and `page`.
@@ -234,15 +225,12 @@ export function ActivityButton({
             </span>
           </>
         )}
-        {tone === 'none' ? null : (
+        {tone !== 'attention' ? null : (
           <span
             aria-hidden="true"
             data-slot="activity-held"
             data-tone={tone}
-            className={cn(
-              'absolute top-[1px] right-[1px] size-[6px] rounded-full',
-              HELD_DOT_CLASS[tone],
-            )}
+            className="absolute top-[1px] right-[1px] size-[6px] rounded-full bg-attention"
           />
         )}
       </button>
@@ -375,6 +363,7 @@ function WorkingChatRow({
       <span className="min-w-0 flex-1 truncate font-medium text-foreground">
         {chat.title}
       </span>
+      {chat.startedFrom ? <SourceMark source={chat.startedFrom} /> : null}
       <span className="max-w-[45%] shrink-0 truncate text-muted-foreground">
         {chat.text}
       </span>

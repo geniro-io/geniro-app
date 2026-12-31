@@ -36,6 +36,24 @@ describe('AppSettingsSnapshotPush', () => {
     expect(JSON.parse(String(init.body))).toEqual(snapshot);
   });
 
+  it('carries the limit of agents working at once, which the daemon reads from this copy', async () => {
+    const fetchImpl = answering(200);
+    const push = new AppSettingsSnapshotPush(vi.fn(), fetchImpl);
+
+    await push.push(
+      handle,
+      appSettingsSnapshotOf({ ...DEFAULT_SETTINGS, agentsAtOnce: 2 }),
+    );
+
+    const [, init] = vi.mocked(fetchImpl).mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      settings: { agentsAtOnce: 2 },
+    });
+  });
+
   it('pushes after a write only when the snapshot changed', async () => {
     const fetchImpl = answering(200);
     const push = new AppSettingsSnapshotPush(vi.fn(), fetchImpl);

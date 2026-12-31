@@ -64,7 +64,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Folded: rest the mouse on the rail, press → on a tile, or tap one. */
+/** Folded: press → on a tile, or tap one. */
 export const Folded: Story = {};
 
 /** Folded, over the page and kept open beside it, in both themes. A press beside the menu closes the one over the page. */

@@ -1,13 +1,23 @@
 // @vitest-environment jsdom
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { expectAskedAnew } from '../__tests__/changed-question';
 import { emptyRunState } from '../__tests__/run-state';
 import {
   type ArchiveChatLessonsEnum,
+  type RunProcess,
+  type RunProcessesDto,
   type TaskDto,
   TaskStatus,
   type ThreadLessonEstimateDto,
@@ -139,7 +149,7 @@ describe('archiveProcessesOf', () => {
       shells: [
         {
           id: 'toolu_02',
-          command: 'pnpm dev --port 5176',
+          command: 'TOKEN=s3cr3t pnpm dev --port 5176',
           memberId: 'handyman',
           callId: null,
           startedAt: 0,
@@ -160,7 +170,7 @@ describe('archiveProcessesOf', () => {
 
     expect(archiveProcessesOf(state, owners)).toEqual([
       { kind: 'subagent', name: 'Map the archive flow', owner: 'Tony Stark' },
-      { kind: 'command', name: 'pnpm dev --port 5176', owner: 'Groot' },
+      { kind: 'command', name: null, callId: 'toolu_02', owner: 'Groot' },
       { kind: 'monitor', name: 'CI on #681', owner: 'reviewer' },
     ]);
   });
@@ -192,7 +202,7 @@ describe('archiveProcessesOf', () => {
 
 describe('stillRunningLines — named background processes', () => {
   const processes: ArchiveProcess[] = [
-    { kind: 'command', name: 'pnpm dev --port 5176', owner: 'Groot' },
+    { kind: 'command', name: 'vite.js, port 5176, pid 502', owner: 'Groot' },
     { kind: 'monitor', name: 'CI on #681', owner: null },
   ];
 
@@ -200,7 +210,7 @@ describe('stillRunningLines — named background processes', () => {
     expect(
       stillRunningLines(SETTLED_TEAM_WITH_BACKGROUND, null, processes),
     ).toEqual([
-      'Command by Groot: pnpm dev --port 5176',
+      'Command by Groot: vite.js, port 5176, pid 502',
       'Monitor: CI on #681',
       '1 more monitor',
     ]);
@@ -725,7 +735,7 @@ describe('useArchiveThread — background processes', () => {
 
     expect(readRunState).toHaveBeenCalledWith({ runId: 'run-1' });
     expect(items()).toEqual([
-      'Command by Groot: sleep 600',
+      'Command by Groot: its process is not known',
       'Monitor by Tony Stark: Wait for the release file',
     ]);
   });
@@ -739,6 +749,26 @@ describe('useArchiveThread — background processes', () => {
     await openDialog();
 
     expect(items()).toEqual(['1 background command', '1 monitor']);
+  });
+
+  it('holds the archive until the commands it stops are named', async () => {
+    let answer: (state: unknown) => void = () => undefined;
+    render(
+      FINISHED_TEAM,
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    );
+    await openDialog();
+    expect(button('Stop & archive').disabled).toBe(true);
+
+    await act(async () => answer(STATE));
+
+    expect(items()[0]).toBe('Command by Groot: its process is not known');
+    expect(button('Stop & archive').disabled).toBe(false);
   });
 
   it('drops a run state answer that lands after the dialog closed', async () => {
@@ -759,6 +789,302 @@ describe('useArchiveThread — background processes', () => {
     });
 
     expect(items()).toEqual(['1 background command', '1 monitor']);
+  });
+});
+
+describe('useArchiveThread — processes left running', () => {
+  const proc = (pid: number, over: Partial<RunProcess> = {}): RunProcess => ({
+    pid,
+    ppid: 1,
+    depth: 0,
+    link: 'root',
+    name: `server-${pid}.js`,
+    cpuPercent: 0,
+    rssBytes: 1,
+    elapsedSeconds: 60,
+    ...over,
+  });
+  const reading = (over: Partial<RunProcessesDto> = {}): RunProcessesDto => ({
+    sampledAt: '2026-12-30T12:00:00.000Z',
+    trees: [],
+    detached: [],
+    monitors: [],
+    onArchive: 'ended',
+    places: [],
+    commands: [],
+    processes: 0,
+    cpuPercent: 0,
+    rssBytes: 0,
+    unavailableReason: null,
+    ...over,
+  });
+  const servers = (count: number): RunProcess[] =>
+    Array.from({ length: count }, (_, index) => proc(500 + index));
+
+  async function open(
+    readRunProcesses: () => Promise<RunProcessesDto>,
+    target: ArchiveTarget = SETTLED,
+    readRunState: () => Promise<unknown> = () =>
+      Promise.reject(new Error('gone')),
+  ): Promise<Archive> {
+    const archive = vi.fn<Archive>(() => Promise.resolve());
+    act(() => {
+      root.render(
+        <Harness
+          lessonsApi={
+            {
+              estimateLessons: () =>
+                Promise.resolve({ ...LESSONS, signals: 0 }),
+            } as unknown as DaemonApis['lessons']
+          }
+          chatsApi={
+            {
+              readRunProcesses,
+              readRunState,
+            } as unknown as DaemonApis['chats']
+          }
+          archive={archive}
+          target={target}
+        />,
+      );
+    });
+    await openDialog();
+    return archive;
+  }
+
+  const items = (): string[] =>
+    [
+      ...document.body.querySelectorAll(
+        '[data-slot="archive-still-running"] li',
+      ),
+    ].map((item) => item.textContent ?? '');
+  const note = (): string | null =>
+    document.body.querySelector('[data-slot="archive-left-running"]')
+      ?.textContent ?? null;
+
+  it('names a dev server a finished chat left running by its programs, folder and port, and says it does not start again', async () => {
+    const readRunProcesses = vi.fn(() =>
+      Promise.resolve(
+        reading({
+          detached: [
+            proc(500, { name: 'zsh' }),
+            proc(501, { name: 'pnpm', ppid: 500, depth: 1, link: 'child' }),
+            proc(502, { name: 'vite.js', ppid: 501, depth: 2, link: 'child' }),
+          ],
+          places: [
+            { pid: 501, folder: '/Users/me/projects/shop', ports: [] },
+            { pid: 502, folder: '/Users/me/projects/shop/web', ports: [5180] },
+          ],
+        }),
+      ),
+    );
+    await open(readRunProcesses);
+
+    expect(readRunProcesses).toHaveBeenCalledExactlyOnceWith({
+      runId: 'run-1',
+      fresh: 'true',
+    });
+    expect(items()).toEqual([
+      'Process: vite.js in /Users/me/projects/shop/web, port 5180, pid 502',
+    ]);
+    expect(document.body.textContent).toContain(
+      'Its processes end. You can bring the chat back from the archive, but what was running does not start again.',
+    );
+    expect(note()).toBeNull();
+  });
+
+  it('names what only the process group of the agent app still holds, never its own servers', async () => {
+    await open(() =>
+      Promise.resolve(
+        reading({
+          trees: [
+            {
+              sessionKey: 'run-1',
+              memberId: null,
+              conversationId: null,
+              agentKind: 'claude',
+              cwd: '/p',
+              rootPid: 100,
+              processes: [
+                proc(100, { name: 'claude' }),
+                proc(101, { depth: 1, link: 'child' }),
+                proc(102, { depth: 1, link: 'group', name: 'vite.js' }),
+              ],
+              cpuPercent: 0,
+              rssBytes: 3,
+            },
+          ],
+        }),
+      ),
+    );
+
+    expect(items()).toEqual(['Process: vite.js, pid 102']);
+  });
+
+  it('names a command by the process it runs in, once, and shows its text nowhere', async () => {
+    const shell = (id: string): Record<string, unknown> => ({
+      id,
+      command: `TOKEN=s3cr3t node ${id}.js --password hunter2`,
+      memberId: null,
+      callId: null,
+      startedAt: 0,
+    });
+    const dev = proc(500, { name: 'dev.js' });
+    const twin = proc(501, { name: 'twin.js' });
+    await open(
+      () =>
+        Promise.resolve(
+          reading({
+            detached: [dev, twin],
+            places: [{ pid: 500, folder: '/p/shop', ports: [5180] }],
+            commands: [
+              { callId: 'dev', processes: [dev], ownPids: [500] },
+              { callId: 'alike', processes: [twin], ownPids: [] },
+            ],
+          }),
+        ),
+      { ...SETTLED, work: { ...IDLE, commands: 2 } },
+      () =>
+        Promise.resolve({
+          ...emptyRunState(),
+          shells: [shell('dev'), shell('alike')],
+        }),
+    );
+
+    expect(items()).toEqual([
+      'Command: dev.js in /p/shop, port 5180, pid 500',
+      'Command: its process is not known',
+      'Process: twin.js, pid 501',
+    ]);
+    expect(document.body.innerHTML).not.toMatch(/s3cr3t|hunter2|--password/);
+  });
+
+  it('names every process it ends, however many', async () => {
+    await open(() => Promise.resolve(reading({ detached: servers(11) })));
+
+    expect(items()).toEqual(
+      servers(11).map(({ pid }) => `Process: server-${pid}.js, pid ${pid}`),
+    );
+  });
+
+  it('puts no press inside a list that may scroll, so keyboard focus stays on the buttons in sight', async () => {
+    await open(() => Promise.resolve(reading({ detached: servers(11) })));
+
+    expect(
+      [...document.body.querySelectorAll('[role="dialog"] button')].map(
+        (item) => item.getAttribute('aria-label') ?? item.textContent,
+      ),
+    ).toEqual(['Close', 'Cancel', 'Archive']);
+  });
+
+  it('holds Archive until it can name what it ends', async () => {
+    let answer: (value: RunProcessesDto) => void = () => undefined;
+    const archive = await open(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await press('Archive');
+    expect(archive).not.toHaveBeenCalled();
+
+    await act(async () => answer(reading({ detached: servers(1) })));
+    expect(items()).toEqual(['Process: server-500.js, pid 500']);
+    await press('Archive');
+
+    expect(archive).toHaveBeenCalledOnce();
+  });
+
+  it('lets Archive go ahead when the reading never comes, saying so, and still names what a late one holds', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    let answer: (value: RunProcessesDto) => void = () => undefined;
+    await open(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    expect(button('Archive').disabled).toBe(true);
+
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(button('Archive').disabled).toBe(false);
+    expect(note()).toBe(
+      'Could not check for processes left running; any will end',
+    );
+
+    await act(async () => answer(reading({ detached: servers(1) })));
+    expect(items()).toEqual(['Process: server-500.js, pid 500']);
+  });
+
+  it('speaks only of other processes under work it already lists', async () => {
+    await open(() => Promise.resolve(reading()), {
+      ...SETTLED,
+      work: { ...IDLE, monitors: 1 },
+    });
+
+    expect(items()).toEqual(['1 monitor']);
+    expect(note()).toBe('Found no other processes left running');
+  });
+
+  it('says it is checking, then that it found none', async () => {
+    let answer: (value: RunProcessesDto) => void = () => undefined;
+    await open(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    expect(note()).toBe('Checking what is still running…');
+
+    await act(async () => answer(reading()));
+
+    expect(note()).toBe('Found no processes left running');
+    expect(items()).toEqual([]);
+  });
+
+  it.each([
+    ['the daemon could not read them', () => reading({ onArchive: 'unread' })],
+    [
+      'the request failed',
+      () => {
+        throw new Error('gone');
+      },
+    ],
+  ])('says the list may be incomplete when %s', async (_why, read) => {
+    await open(async () => read());
+
+    expect(note()).toBe(
+      'Could not check for processes left running; any will end',
+    );
+    expect(button('Archive').disabled).toBe(false);
+  });
+
+  it('never says an archive ends more processes than it would stop', async () => {
+    await open(() =>
+      Promise.resolve(reading({ detached: servers(3), onArchive: 'kept' })),
+    );
+
+    expect(items()).toEqual([]);
+    expect(note()).toContain('will not end them');
+    expect(document.body.textContent).not.toContain('Its processes end');
+  });
+
+  it('asks a finished team run anew once it finds one: the press meant for a harmless archive does not stop it', async () => {
+    let answer: (value: RunProcessesDto) => void = () => undefined;
+    await open(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      { ...SETTLED, isTeam: true },
+    );
+    button('Archive').focus();
+
+    await act(async () => answer(reading({ detached: servers(1) })));
+
+    expect(button('Stop & archive')).toBeTruthy();
+    expect(document.activeElement?.textContent?.trim()).toBe('Cancel');
   });
 });
 

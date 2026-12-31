@@ -58,6 +58,7 @@ import { SessionContextReadingDao } from './dao/session-context-reading.dao';
 import { ThreadMessageDao } from './dao/thread-message.dao';
 import { UiSurfaceDao } from './dao/ui-surface.dao';
 import { WallTurnDao } from './dao/wall-turn.dao';
+import { AccountConnections } from './services/account-connections.service';
 import { AccountSignIns } from './services/account-sign-ins.service';
 import { ActionBroker } from './services/action.broker';
 import { ActionCommandRegistry } from './services/action-command.registry';
@@ -110,6 +111,7 @@ import { ChatTitleService } from './services/chat-title.service';
 import { ChatUploadStoreService } from './services/chat-upload-store.service';
 import { ChatWaterfallService } from './services/chat-waterfall.service';
 import { CliSessionsService } from './services/cli-sessions.service';
+import { CodeAccountService } from './services/code-account.service';
 import { CodeModeBroker } from './services/code-mode.broker';
 import { CodeStampService } from './services/code-stamp.service';
 import { CommandCenterBroker } from './services/command-center.broker';
@@ -169,6 +171,7 @@ import { MonitorStopNotes } from './services/monitor-stop-notes.service';
 import { NotifyBroker } from './services/notify.broker';
 import { OllamaService } from './services/ollama.service';
 import { OneShotAskService } from './services/one-shot-ask.service';
+import { OutsideReplyBroker } from './services/outside-reply.broker';
 import { PartialStreamService } from './services/partial-stream.service';
 import { PayloadRefsSweepService } from './services/payload-refs-sweep.service';
 import { PlanBroker } from './services/plan.broker';
@@ -300,6 +303,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   providers: [
     DesktopOnlyGuard,
+    CodeAccountService,
     CommitAttributionService,
     AgentOptionsService,
     GeniroToolsModeService,
@@ -341,6 +345,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         attribution: RunProcessAttribution,
         reaper: RunProcessReaper,
         monitors: MonitorRegistry,
+        shells: ChatShellsService,
       ) =>
         new RunProcessesService(
           em,
@@ -349,6 +354,7 @@ import { defaultSpawn } from './utils/spawn-cli';
           attribution,
           reaper,
           monitors,
+          shells,
         ),
       inject: [
         EntityManager,
@@ -357,6 +363,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         RunProcessAttribution,
         RunProcessReaper,
         MonitorRegistry,
+        ChatShellsService,
       ],
     },
     PullRequestCaptureService,
@@ -381,6 +388,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterOpsBroker,
     TaskLinkBroker,
     EpicToolsBroker,
+    OutsideReplyBroker,
     ChartBroker,
     CodeModeBroker,
     ComparisonBroker,
@@ -488,6 +496,12 @@ import { defaultSpawn } from './utils/spawn-cli';
     { provide: SkillHarvestStore, useFactory: () => new SkillHarvestStore() },
     { provide: McpHarvestStore, useFactory: () => new McpHarvestStore() },
     {
+      provide: AccountConnections,
+      useFactory: (adapters: AgentAdapterRegistry) =>
+        new AccountConnections(adapters),
+      inject: [AgentAdapterRegistry],
+    },
+    {
       provide: AttachmentStoreService,
       useFactory: () => new AttachmentStoreService(),
     },
@@ -540,14 +554,18 @@ import { defaultSpawn } from './utils/spawn-cli';
         versions: AgentVersionService,
         harvest: McpHarvestStore,
         sessions: AgentSessionRegistry,
+        accounts: AccountConnections,
       ) =>
-        new AgentMcpService(adapters, processes, versions, harvest, sessions),
+        new AgentMcpService(adapters, processes, versions, harvest, sessions, {
+          accounts,
+        }),
       inject: [
         AgentAdapterRegistry,
         ProcessRegistry,
         AgentVersionService,
         McpHarvestStore,
         AgentSessionRegistry,
+        AccountConnections,
       ],
     },
     {
@@ -703,13 +721,23 @@ import { defaultSpawn } from './utils/spawn-cli';
         monitors: MonitorRegistry,
         reaper: RunProcessReaper,
         bus: ResourceAlertEventBus,
-      ) => new ResourceWatchService(processes, sessions, monitors, reaper, bus),
+        shells: ChatShellsService,
+      ) =>
+        new ResourceWatchService(
+          processes,
+          sessions,
+          monitors,
+          reaper,
+          bus,
+          shells,
+        ),
       inject: [
         RunProcessesService,
         AgentSessionRegistry,
         MonitorRegistry,
         RunProcessReaper,
         ResourceAlertEventBus,
+        ChatShellsService,
       ],
     },
     {
@@ -840,6 +868,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
   ],
   exports: [
+    CodeAccountService,
     CommitAttributionService,
     ScriptWaits,
     RunScripts,
@@ -959,6 +988,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterOpsBroker,
     TaskLinkBroker,
     EpicToolsBroker,
+    OutsideReplyBroker,
     // And the store behind it: a TEAM member publishes a page too, and the
     // executor is the turn that persists that row.
     ArtifactStoreService,
@@ -998,6 +1028,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // reset service rather than the store alone, because every in-memory mirror
     // of the store is consulted before it (`CacheResetService.forgetAgent`).
     CacheResetService,
+    AccountConnections,
     AccountSignIns,
     SavedLoginService,
     // Exported for the team executor's own run delete: one teardown serves

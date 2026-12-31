@@ -11,10 +11,14 @@ import { agentTeamIdOf } from '../chats/agent-team-id';
 import { proofCount } from '../chats/goal-state';
 import {
   isWorkingFilterStatus,
+  leftCommandsOf,
+  monitoringPhrase,
   runRowStatus,
   type RunStatusKind,
   threadStatusPhrase,
+  threadStatusShortPhrase,
   threadWaitsOf,
+  waitsOnScript,
 } from '../chats/run-status';
 import { isTeamThread, threadAgentLabel } from '../chats/thread-row-parts';
 import {
@@ -63,6 +67,66 @@ export function threadStatusOf(
   card: Pick<BoardThread, 'run' | 'held'>,
 ): RunStatusKind {
   return card.held === true ? 'needs-input' : runRowStatus(card.run);
+}
+
+/** What a thread the board holds as working still does, so a decision on it can wait. */
+export interface StillWorking {
+  status: RunStatusKind;
+  /** "Still working", or what it waits on as its header says it. */
+  words: string;
+  /** The same for a narrow card. */
+  short: string;
+}
+
+/** A finished turn whose only work out is a command it did not start after asking. */
+function leftCommandOnly(run: BoardThread['run']): boolean {
+  if (
+    run.status !== 'completed' ||
+    (run.shellsOpen ?? 0) === 0 ||
+    (run.holdingFor ?? 0) > 0 ||
+    (run.subagentsOut ?? 0) > 0 ||
+    (run.monitorsOpen ?? 0) > 0 ||
+    waitsOnScript(run)
+  ) {
+    return false;
+  }
+  const askedAt = run.flag?.at ?? run.outcome?.at;
+  const startedAt = run.newestShellOpenedAt;
+  return !(askedAt && startedAt && Date.parse(startedAt) > Date.parse(askedAt));
+}
+
+/** Null for a thread that stopped, asks the user, or only left a command behind its finish. */
+export function stillWorkingOf(
+  card: Pick<BoardThread, 'run' | 'held' | 'column'>,
+): StillWorking | null {
+  const status = threadStatusOf(card);
+  if (
+    card.column !== 'working' ||
+    !isWorkingFilterStatus(status) ||
+    leftCommandOnly(card.run)
+  ) {
+    return null;
+  }
+  const reading = {
+    ...threadWaitsOf(card.run),
+    status,
+    activity: card.run.activity,
+  };
+  const phrase = threadStatusPhrase(reading);
+  if (status === 'monitoring') {
+    const words = `Waiting ${monitoringPhrase(card.run.monitorsOpen ?? 1)}`;
+    return { status, words, short: phrase };
+  }
+  if (leftCommandsOf(reading) > 0) {
+    return { status, words: phrase, short: phrase };
+  }
+  return phrase.startsWith('Waiting')
+    ? {
+        status,
+        words: phrase,
+        short: threadStatusShortPhrase(reading) ?? 'Waiting',
+      }
+    : { status, words: 'Still working', short: 'Still working' };
 }
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -224,7 +288,7 @@ export function teamFacesOf(
     teams.map((team) => [
       team.slug,
       {
-        name: team.name,
+        name: team.shownName,
         people: team.portrait.map((member) => ({
           key: member.id,
           name: member.name,
@@ -265,14 +329,18 @@ function agentLabelOf(
   teams: ReadonlyMap<string, TeamFace>,
 ): string | null {
   const { run } = card;
-  if (run.workerName) {
-    return run.workerName;
+  const key = faceKeyOf(run);
+  const team =
+    run.teamOrigin === 'agent' || key === null ? null : teams.get(key);
+  const named = team?.name ?? run.workerName;
+  if (named) {
+    return named;
   }
   if (run.teamId && run.teamOrigin === 'chat') {
     return threadAgentLabel(null, true, null, identities, run.chatTeamSize);
   }
   if (run.teamId && run.teamOrigin !== 'agent') {
-    return teams.get(run.teamId)?.name ?? run.teamId;
+    return run.teamId;
   }
   return run.agentKind === null || run.agentKind === undefined
     ? null
@@ -379,6 +447,7 @@ export function threadIdentityOf(
       run.project === null || run.project === undefined
         ? null
         : (projectColors.get(run.project.id) ?? null),
+    startedFrom: run.startedFrom,
   };
 }
 
@@ -418,9 +487,17 @@ export function threadIdentitiesOf(
 export function workingChatsOf(
   identities: ReadonlyMap<string, ThreadIdentity>,
 ): WorkingChat[] {
-  return [...identities].flatMap(([runId, { title, status }]) =>
+  return [...identities].flatMap(([runId, { title, status, startedFrom }]) =>
     status?.attention === 'working' && status.glyph
-      ? [{ runId, title, status: status.glyph, text: status.text }]
+      ? [
+          {
+            runId,
+            title,
+            status: status.glyph,
+            text: status.text,
+            startedFrom: startedFrom ?? null,
+          },
+        ]
       : [],
   );
 }

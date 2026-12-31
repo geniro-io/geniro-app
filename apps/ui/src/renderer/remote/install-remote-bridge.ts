@@ -41,6 +41,13 @@ export class RemoteChannelDeniedError extends Error {
  */
 async function callBridge(channel: string, args: unknown[]): Promise<unknown> {
   const request: RemoteBridgeRequest = { channel, args };
+  const answerLost = (err: unknown): never => {
+    const cause = err instanceof Error ? err : new Error(String(err));
+    throw new FetchError(
+      cause,
+      `remote bridge call '${channel}' failed (no answer): ${cause.message}`,
+    );
+  };
   const response = await fetch(REMOTE_ROUTE_BRIDGE, {
     method: 'POST',
     credentials: 'same-origin',
@@ -49,19 +56,18 @@ async function callBridge(channel: string, args: unknown[]): Promise<unknown> {
       [REMOTE_CSRF_HEADER]: '1',
     },
     body: JSON.stringify(request),
-  }).catch((err: unknown) => {
-    const cause = err instanceof Error ? err : new Error(String(err));
-    throw new FetchError(
-      cause,
-      `remote bridge call '${channel}' failed (no answer): ${cause.message}`,
-    );
-  });
+  }).catch(answerLost);
   if (!response.ok) {
     throw new Error(
       `remote bridge call '${channel}' failed with HTTP ${response.status}`,
     );
   }
-  const reply = (await response.json()) as RemoteBridgeResponse;
+  const reply = (await response.json().catch((err: unknown) => {
+    if (err instanceof SyntaxError) {
+      throw err;
+    }
+    return answerLost(err);
+  })) as RemoteBridgeResponse;
   if (reply.refusal) {
     throw new RemoteChannelDeniedError(reply.refusal);
   }
@@ -482,6 +488,7 @@ export function installRemoteBridge(): void {
       invoke(IPC.openUpdateLog) as ReturnType<GeniroApi['openUpdateLog']>,
     onUpdateState: () => noSubscription(),
     onWindowFullScreen: () => noSubscription(),
+    onWindowClosed: () => noSubscription(),
     getSearchModelState: () =>
       invoke(IPC.getSearchModelState) as ReturnType<
         GeniroApi['getSearchModelState']
@@ -544,19 +551,28 @@ export function installRemoteBridge(): void {
       invoke(IPC.openMicrophoneSettings) as ReturnType<
         GeniroApi['openMicrophoneSettings']
       >,
+    readProjectCode: (dir, onBranch = false) =>
+      invoke(IPC.readProjectCode, [dir, onBranch]) as ReturnType<
+        GeniroApi['readProjectCode']
+      >,
     getGitInfo: (dir) =>
       invoke(IPC.getGitInfo, [dir]) as ReturnType<GeniroApi['getGitInfo']>,
     getGitStamp: (dir) =>
       invoke(IPC.getGitStamp, [dir]) as ReturnType<GeniroApi['getGitStamp']>,
     getGitHead: (dir) =>
       invoke(IPC.getGitHead, [dir]) as ReturnType<GeniroApi['getGitHead']>,
-    getChangesSince: (dir, sha, workFolder, pullRequests) =>
-      invoke(IPC.getChangesSince, [
-        dir,
-        sha,
-        workFolder,
-        pullRequests,
-      ]) as ReturnType<GeniroApi['getChangesSince']>,
+    getThreadChanges: (request) =>
+      invoke(IPC.getThreadChanges, [request]) as ReturnType<
+        GeniroApi['getThreadChanges']
+      >,
+    getChangeTexts: (request) =>
+      invoke(IPC.getChangeTexts, [request]) as ReturnType<
+        GeniroApi['getChangeTexts']
+      >,
+    getChangesBase: (dir, sha) =>
+      invoke(IPC.getChangesBase, [dir, sha]) as ReturnType<
+        GeniroApi['getChangesBase']
+      >,
     listWorktrees: (dir, startedAtMs) =>
       invoke(IPC.listWorktrees, [dir, startedAtMs]) as ReturnType<
         GeniroApi['listWorktrees']
@@ -585,8 +601,8 @@ export function installRemoteBridge(): void {
       invoke(IPC.getPullRequestChanges, [refs]) as ReturnType<
         GeniroApi['getPullRequestChanges']
       >,
-    listCommits: (dir, baseSha) =>
-      invoke(IPC.listCommits, [dir, baseSha]) as ReturnType<
+    listCommits: (dir, baseSha, runId) =>
+      invoke(IPC.listCommits, [dir, baseSha, runId]) as ReturnType<
         GeniroApi['listCommits']
       >,
     getPullRequestCommits: (refs) =>
@@ -728,6 +744,10 @@ export function installRemoteBridge(): void {
     revokeRemoteDevice: (deviceId) =>
       invoke(IPC.revokeRemoteDevice, [deviceId]) as ReturnType<
         GeniroApi['revokeRemoteDevice']
+      >,
+    removeOldRemoteDevices: (deviceIds) =>
+      invoke(IPC.removeOldRemoteDevices, [deviceIds]) as ReturnType<
+        GeniroApi['removeOldRemoteDevices']
       >,
     // Proxied like every other channel rather than refused here, and that is
     // deliberate: both are `denyRemotely` in `ipc.ts`, so the REGISTRY is what

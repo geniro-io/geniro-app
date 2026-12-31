@@ -32,6 +32,11 @@ allowBuilds:
   node-pty: true # native addon; ships an N-API prebuild, ABI-stable — deliberately NOT in rebuild:native (postinstall only restores spawn-helper's exec bit)
   onnxruntime-node: false # ships its N-API prebuilds in the package; the postinstall only fetches GPU/CUDA extras
 
+# Vitest's watchdog sets `process.title`, which under Electron-as-node on macOS
+# puts an "exec" icon in the Dock on every test run.
+patchedDependencies:
+  vitest@5.1.2: patches/vitest@5.1.2.patch
+
 # Force a single fastify so NestJS (platform-fastify) and our direct dep share
 # one copy — otherwise the @fastify/websocket type augmentation doesn't unify.
 overrides:

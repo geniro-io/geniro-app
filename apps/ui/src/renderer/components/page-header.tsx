@@ -79,9 +79,12 @@ export function PageHeader({
   actionsGiveWay = false,
   column,
   onBack,
+  backLabel,
   cameFrom = null,
+  keptParents = [],
   phoneSub,
   wrapTitle = false,
+  underlined = true,
 }: {
   title: string;
   /** Drawn just before the title, on its line: a project's colour dot. */
@@ -103,18 +106,24 @@ export function PageHeader({
   column: string;
   /** Back to the nearest parent, drawn as a ‹; a lone or first parent given by name alone is this press too. */
   onBack?: () => void;
+  /** Where onBack goes, when that is not the nearest parent. */
+  backLabel?: string;
   /** The page a link was pressed on, where onBack goes; the path names it in place of the parents. */
   cameFrom?: Pick<WayBack, 'label' | 'page'> | null;
+  /** Parents the path names even after `cameFrom`, for a title that says too little without them. */
+  keptParents?: readonly PageHeaderParent[];
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
   /** With `phoneSub`, a phone shows a long title whole on lines of its own, the band growing with it. */
   wrapTitle?: boolean;
+  /** False where a row under the header draws the hairline instead. */
+  underlined?: boolean;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const path: readonly PageHeaderParent[] =
     cameFrom === null || onBack === undefined
       ? parents
-      : [{ label: cameFrom.page, onPress: onBack }];
+      : [{ label: cameFrom.page, onPress: onBack }, ...keptParents];
   const pathGivesWay =
     actionsGiveWay && cameFrom !== null && '@max-[800px]/page-header:hidden';
   const stacked = phoneSub !== undefined && narrow;
@@ -163,6 +172,7 @@ export function PageHeader({
       <HeaderBack
         label={
           cameFrom?.label ??
+          backLabel ??
           (parents.length === 0
             ? 'the list'
             : labelOfParent(parents[parents.length - 1]!))
@@ -244,7 +254,8 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        '@container/page-header relative overflow-hidden border-b border-border [scrollbar-gutter:stable]',
+        '@container/page-header relative overflow-hidden [scrollbar-gutter:stable]',
+        underlined && 'border-b border-border',
         wraps
           ? 'min-h-[60px] shrink-0'
           : stacked

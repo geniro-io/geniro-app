@@ -372,8 +372,7 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
     scope: LedgerScope,
     txEm?: EntityManager,
   ): Promise<ToolCallTally[]> {
-    let query = this.db(txEm)
-      .selectFrom('tool_call_events')
+    const query = this.toolCallsIn(scope, txEm)
       .select((eb) => [
         'run_id',
         'member_id',
@@ -386,17 +385,7 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
         eb.fn.count<number>('duration_ms').as('timed_calls'),
         eb.fn.sum<number | null>('duration_ms').as('timed_ms'),
       ])
-      .where('deleted_at', 'is', null)
       .groupBy(['run_id', 'member_id', 'tool', 'mcp_server']);
-    if (scope.teamSlug !== undefined) {
-      query = query.where('team_slug', '=', scope.teamSlug);
-    }
-    if (scope.from !== undefined) {
-      query = query.where('occurred_at', '>=', scope.from.getTime());
-    }
-    if (scope.to !== undefined) {
-      query = query.where('occurred_at', '<', scope.to.getTime());
-    }
     return (await readOffThread(txEm ?? this.em, query)).map((row) => ({
       runId: row.run_id,
       memberId: row.member_id,
@@ -407,6 +396,58 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
       timedCalls: Number(row.timed_calls),
       timedMs: Number(row.timed_ms ?? 0),
     }));
+  }
+
+  /**
+   * How many tool calls a scope finished, or the runs of one based team in it:
+   * a bare count, which the index answers in a fraction of the time one by run
+   * or tool takes.
+   */
+  async toolCallCount(
+    scope: LedgerScope & { teamSlug: string; child: string | null },
+    txEm?: EntityManager,
+  ): Promise<number> {
+    let query = this.toolCallsIn(scope, txEm).select((eb) =>
+      eb.fn.countAll<number>().as('calls'),
+    );
+    if (scope.child !== null) {
+      query = query.where('run_id', 'in', (eb) =>
+        eb
+          .selectFrom('usage_activity')
+          .select('usage_activity.run_id')
+          .where('usage_activity.kind', '=', 'thread')
+          .where('usage_activity.team_slug', '=', scope.teamSlug)
+          .where('usage_activity.team_child', '=', scope.child),
+      );
+    }
+    const [row] = await readOffThread(txEm ?? this.em, query);
+    return Number(row?.calls ?? 0);
+  }
+
+  /** When the oldest tool call still in the journal finished, of any team; null while it holds none. */
+  async earliestToolCallAt(txEm?: EntityManager): Promise<Date | null> {
+    const row = await this.toolCallsIn({}, txEm)
+      .select('occurred_at')
+      .orderBy('occurred_at', 'asc')
+      .limit(1)
+      .executeTakeFirst();
+    return row === undefined ? null : new Date(Number(row.occurred_at));
+  }
+
+  private toolCallsIn(scope: LedgerScope, txEm?: EntityManager) {
+    let query = this.db(txEm)
+      .selectFrom('tool_call_events')
+      .where('deleted_at', 'is', null);
+    if (scope.teamSlug !== undefined) {
+      query = query.where('team_slug', '=', scope.teamSlug);
+    }
+    if (scope.from !== undefined) {
+      query = query.where('occurred_at', '>=', scope.from.getTime());
+    }
+    if (scope.to !== undefined) {
+      query = query.where('occurred_at', '<', scope.to.getTime());
+    }
+    return query;
   }
 
   /** The failed tool calls of `[from, to)`: which run, its result row, which tool on which server. */

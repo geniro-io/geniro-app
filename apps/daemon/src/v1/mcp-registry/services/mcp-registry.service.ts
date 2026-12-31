@@ -11,6 +11,7 @@ import {
 } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { AccountConnections } from '../../agents/services/account-connections.service';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type {
@@ -75,6 +76,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     private readonly projectBus: ProjectEventBus,
     private readonly runtime: McpServerRuntime,
     private readonly oauth: McpOAuthService,
+    private readonly accounts: AccountConnections,
   ) {}
 
   onModuleInit(): void {
@@ -110,6 +112,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           ? []
           : await this.projects.mcpRegistryDisabled(projectId),
       redirectUri: this.oauth.redirectUriIfReady(),
+      accountConnections: this.accounts.offByAgent(),
     };
   }
 

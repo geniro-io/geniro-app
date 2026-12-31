@@ -159,6 +159,10 @@ import {
 } from './run-status';
 import { RunWaterfallPopup } from './run-waterfall';
 import type { WaterfallPeople } from './run-waterfall-people';
+import {
+  isSettledPullRequest,
+  SettledPullRequestsToggle,
+} from './settled-pull-requests';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
 import { orderSubagents, SubagentFacts, SubagentRows } from './subagent-list';
@@ -1938,17 +1942,6 @@ function AgentFigures({
   );
 }
 
-/**
- * Whether this row is OVER — merged or closed-unmerged, the two states that
- * share one fold. Each row's own status word tells them apart, and a separate
- * heading would give abandoned work its own block on a panel whose subject is
- * what is still in flight.
- */
-function isSettled(result: PullRequestRefResult): boolean {
-  const state = result.pullRequest?.state;
-  return state === 'merged' || state === 'closed';
-}
-
 function ThreadPullRequestList({
   results,
   showRepo,
@@ -2034,8 +2027,10 @@ export function ThreadPullRequestsSection({
   // not a state, and folding it away would hide the thread's newest pull
   // request on a machine that is merely logged out.
   const folds = results.length > SETTLED_FOLD_AT;
-  const open = folds ? results.filter((row) => !isSettled(row)) : results;
-  const settled = folds ? results.filter(isSettled) : [];
+  const open = folds
+    ? results.filter((row) => !isSettledPullRequest(row))
+    : results;
+  const settled = folds ? results.filter(isSettledPullRequest) : [];
   const [settledOpen, setSettledOpen] = useThreadFlag(
     THREAD_PULL_REQUESTS_SETTLED_FLAG,
     false,
@@ -2057,16 +2052,11 @@ export function ThreadPullRequestsSection({
       ) : null}
       {settled.length > 0 ? (
         <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={settledOpen}
-            className="w-fit gap-1 px-1 text-xs max-sm:text-[13px] text-muted-foreground"
-            onClick={() => setSettledOpen((wasOpen) => !wasOpen)}>
-            <FoldChevron open={settledOpen} className="size-3" />
-            Merged &amp; closed · {settled.length}
-          </Button>
+          <SettledPullRequestsToggle
+            settled={settled}
+            open={settledOpen}
+            onToggle={() => setSettledOpen((wasOpen) => !wasOpen)}
+          />
           {settledOpen ? (
             <ThreadPullRequestList
               results={settled}
@@ -2214,11 +2204,9 @@ export function connectionsFigure(
     return null;
   }
   const scope = { agent: member.agent, configDir: member.configDir };
-  const servers = memberServers(
-    mcpByScope?.get(mcpScopeKey(scope)),
-    mcpRegistryFor?.(scope),
-  );
-  if (servers === null) {
+  const listing = mcpByScope?.get(mcpScopeKey(scope));
+  const servers = memberServers(listing, mcpRegistryFor?.(scope));
+  if (listing === undefined || servers === null) {
     return null;
   }
   const off = servers.filter((server) => !server.on).length;
@@ -2280,9 +2268,11 @@ export function AgentConnections({
     return null;
   }
   const scope = { agent: member.agent, configDir: member.configDir };
+  const listing = mcpByScope.get(mcpScopeKey(scope));
   return (
     <McpDialogButton
-      title={`Connections — ${agent.name}`}
+      title="Connections"
+      whose={agent.name}
       variant="none"
       open={open}
       onOpenChange={(next) => {
@@ -2304,8 +2294,14 @@ export function AgentConnections({
           />
         ) : undefined
       }
-      listing={mcpByScope.get(mcpScopeKey(scope))}
+      listKey={String(slot)}
+      listing={listing}
       registry={mcpRegistryFor?.(scope)}
+      switches={{
+        of: 'app',
+        app: agentShortName(identities, member.agent),
+        reach: listing?.toggleReach ?? null,
+      }}
       loading={mcpLoading}
       onRefresh={onRefreshMcp}
       onSetEnabled={

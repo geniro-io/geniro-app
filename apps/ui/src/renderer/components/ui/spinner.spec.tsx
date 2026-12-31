@@ -119,6 +119,22 @@ function webpAnimation(file: Buffer): { loops: number; frames: WebpFrame[] } {
   return { loops, frames };
 }
 
+describe('the spinner on an iPhone', () => {
+  it('turns by a transform the compositor runs, not by the picture that stops while the page works', () => {
+    const ios = cssBlock(GLOBAL_CSS, '@supports (-webkit-touch-callout: none)');
+    expect(cssBlock(ios, '.spinner-frames {')).toMatch(/mask:\s*none/);
+    const arc = cssBlock(ios, '.spinner-frames > svg {');
+    expect(arc).toMatch(/visibility:\s*visible/);
+    expect(arc).toMatch(/animation:\s*spin 1s linear infinite/);
+  });
+
+  it('draws the arc as large as the spinner, whatever size a button gives the icons inside it', () => {
+    const arc = cssBlock(GLOBAL_CSS, '.spinner-frames > svg {');
+    expect(arc).toMatch(/width:\s*100%/);
+    expect(arc).toMatch(/height:\s*100%/);
+  });
+});
+
 describe("the frames spinner's picture", () => {
   it('turns once a second, forever, in 24 frames that each differ from the one before', () => {
     const { loops, frames } = webpAnimation(readFileSync(FRAMES));

@@ -40,6 +40,7 @@ import {
   takeSuggestionKey,
 } from './suggested-reply';
 import type { StagedAttachment } from './use-attachments';
+import { GIVES_ROOM_CLASS } from './use-room-over-keyboard';
 
 type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
 
@@ -48,8 +49,8 @@ type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
  * The composer's four shapes: the new-chat box and a thread's box share one
  * look, the phone's new-chat page docks one round line at the bottom, + and
  * Send on either side of its field, and a phone's thread and a small window
- * keep one line until something is typed, when the field takes the card's
- * width and its controls a row under it.
+ * keep one line until something is typed (on a phone, or attached), when the
+ * field takes the card's width and its controls a row under it.
  */
 export type ComposerLook = 'start' | 'thread' | 'dock' | 'line';
 
@@ -86,6 +87,10 @@ export const FIELD_CLASS: Record<ComposerLook, string> = {
   dock: 'min-h-[36px] min-w-0 flex-1 px-[8px] py-[6px] text-[16px]/[24px]',
   line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] not-placeholder-shown:order-first not-placeholder-shown:basis-full not-placeholder-shown:px-[6px] max-sm:text-[16px]/[24px]',
 };
+
+/** A phone's one-line card with something attached: the field stands on its own row, as for typed text. */
+const LINE_FIELD_OWN_ROW_CLASS =
+  'max-sm:order-first max-sm:basis-full max-sm:px-[6px]';
 
 /** While a one-line card is dictated into, its empty field gives the row its place and keeps the focus. */
 const LINE_FIELD_YIELDS_CLASS =
@@ -148,6 +153,7 @@ export function MessageComposer({
   const root = useRef<HTMLDivElement>(null);
   const storeEmpty = useComposerTextFact(text ?? NO_TEXT, (now) => now === '');
   const empty = text === undefined ? textareaProps.value === '' : storeEmpty;
+  const staged = look === 'line' && attachments.length > 0;
   const voice = useComposerDictation(dictated, root, empty);
   const phase = voice?.phase ?? null;
   const suggestionId = useId();
@@ -180,6 +186,9 @@ export function MessageComposer({
       COMPOSER_TEXTAREA_GROWTH,
       FIELD_RESET_CLASS,
       FIELD_CLASS[look],
+      // Brought into sight over a phone's keyboard, its buttons come with it.
+      'max-sm:scroll-mb-[80px]',
+      staged && LINE_FIELD_OWN_ROW_CLASS,
       look === 'line' && phase !== null && LINE_FIELD_YIELDS_CLASS,
       look === 'dock' && phase !== null && DOCK_FIELD_ABOVE_CLASS,
       suggestion !== null && 'placeholder:text-transparent',
@@ -316,7 +325,7 @@ export function MessageComposer({
       <div
         data-slot="composer-card"
         data-look={look}
-        data-empty={empty || undefined}
+        data-empty={(empty && !staged) || undefined}
         className={cn(
           CARD_FOCUS_CLASS,
           CARD_CLASS[look],
@@ -327,7 +336,8 @@ export function MessageComposer({
             {queued === undefined ? null : (
               <div
                 data-slot="composer-queue"
-                className={COMPOSER_QUEUE_CLASS.line}>
+                data-gives-room=""
+                className={cn(COMPOSER_QUEUE_CLASS.line, GIVES_ROOM_CLASS)}>
                 {queued}
               </div>
             )}
@@ -347,7 +357,7 @@ export function MessageComposer({
                   ? 'contents'
                   : 'flex min-w-0 shrink-0 items-center gap-[2px]',
                 look === 'line' &&
-                  !empty &&
+                  (!empty || staged) &&
                   'max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:justify-end max-sm:[&>*]:min-w-0',
                 phase !== null && 'hidden',
               )}>
@@ -366,7 +376,8 @@ export function MessageComposer({
             {queued === undefined ? null : (
               <div
                 data-slot="composer-queue"
-                className={COMPOSER_QUEUE_CLASS.card}>
+                data-gives-room=""
+                className={cn(COMPOSER_QUEUE_CLASS.card, GIVES_ROOM_CLASS)}>
                 {queued}
               </div>
             )}

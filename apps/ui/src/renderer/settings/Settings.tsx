@@ -51,6 +51,7 @@ import { CHANGELOG } from '../changelog/changelog-data';
 import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
+import { useWayBack } from '../components/came-from';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
@@ -112,6 +113,7 @@ import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, loginBesideAccount, useCliLogin } from '../use-cli-login';
+import { AgentsAtOnceSelect } from './agents-at-once-select';
 import { AGENTS_SETTINGS, SCRIPT_RIGHTS_HELP } from './catalog/agents';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { GENERAL_SETTINGS } from './catalog/general';
@@ -133,6 +135,7 @@ import {
 } from './fast-actions';
 import { FoundSettingContext } from './found-setting';
 import { GitCommits } from './git-commits';
+import { IntegrationsSettings } from './integrations';
 import { Knowledge } from './knowledge';
 import { MacOnlySections } from './mac-only-sections';
 import { Memory } from './memory';
@@ -434,8 +437,11 @@ function InstructionsGroup({
  */
 export function Settings({
   handle,
+  active = true,
   section = 'general',
   onSectionChange,
+  opensAt = null,
+  onOpenedAt,
   onAddMcpByHand,
   sectionOpen = false,
   onSectionOpenChange,
@@ -465,6 +471,8 @@ export function Settings({
   /** Settings → Knowledge and search's Your documents row: the Knowledge page. */
   onOpenKnowledge?: () => void;
   handle: DaemonHandle | null;
+  /** False while another page of the app is on show and this one is kept off screen. */
+  active?: boolean;
   /** The live socket, for the panes that follow the daemon's announcements. */
   client?: DaemonClient | null;
   /** An entry's handle Settings → Memory opens on, as a transcript row asks. */
@@ -483,6 +491,9 @@ export function Settings({
    */
   section?: SettingsSection;
   onSectionChange?: (next: SettingsSection) => void;
+  /** The setting of that pane another screen opened Settings for: scrolled to and tinted once, as a search result is. */
+  opensAt?: CatalogEntry | null;
+  onOpenedAt?: () => void;
   /** Opens Add server on the Connections page for a CLI server the move window could not copy. */
   onAddMcpByHand?: (server: McpDiscoveredServer) => void;
   /**
@@ -568,10 +579,15 @@ export function Settings({
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [bannerSlot, setBannerSlot] = useState<HTMLElement | null>(null);
-  const [found, setFound] = useState<CatalogEntry | null>(null);
+  const [found, setFound] = useState<CatalogEntry | null>(opensAt);
+  useEffect(() => onOpenedAt?.(), [onOpenedAt]);
   /** The page Memory opens inside itself. */
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const lessonsShown = section === 'memory' && lessonsOpen;
+  const wayBack = useWayBack(
+    'settings',
+    section === 'integrations' ? section : null,
+  );
   const memoryScroll = useRef(0);
   const closeLessons = usePhoneBackEntry(
     SETTINGS_PAGE_BACK_OWNER,
@@ -714,6 +730,7 @@ export function Settings({
     DEFAULT_KEPT_SESSION_IDLE_MINUTES,
   );
   const [keptSessionLimit, setKeptSessionLimit] = useState<number | null>(null);
+  const [agentsAtOnce, setAgentsAtOnce] = useState<number | null>(null);
   const [keptSessionFigures, setKeptSessionFigures] =
     useState<KeptSessionConfigStateDto | null>(null);
   const [preventSleepWhileWorking, setPreventSleepWhileWorking] = useState(
@@ -933,6 +950,9 @@ export function Settings({
       }
       if (free('keptSessionLimit')) {
         setKeptSessionLimit(s.keptSessionLimit);
+      }
+      if (free('agentsAtOnce')) {
+        setAgentsAtOnce(s.agentsAtOnce);
       }
       if (free('resourceAlerts')) {
         setResourceAlerts((held) => keepIfSame(held, s.resourceAlerts));
@@ -1463,6 +1483,14 @@ export function Settings({
     [persist],
   );
 
+  const onAgentsAtOnceChange = useLatestCallback(
+    (limit: number | null): void => {
+      setAgentsAtOnce(limit);
+      void persist({ agentsAtOnce: limit });
+    },
+    [persist],
+  );
+
   const onKeptSessionIdleChange = useLatestCallback(
     (minutes: number): void => {
       setKeptSessionIdleMinutes(minutes);
@@ -1621,11 +1649,12 @@ export function Settings({
                 values={navValues}
                 query={searchQuery}
                 resultsOf={searchResultsOf}
-                onMacOnly={(text) =>
-                  remote &&
-                  searchSettings(SETTINGS_CATALOG, text, false).some(
-                    (entry) => entry.desktopOnly,
-                  )
+                macOnlySectionsOf={(text) =>
+                  remote
+                    ? searchSettings(SETTINGS_CATALOG, text, false)
+                        .filter((entry) => entry.desktopOnly)
+                        .map((entry) => entry.section)
+                    : []
                 }
                 onPick={pickSetting}
                 resultCount={(entry) =>
@@ -1663,6 +1692,8 @@ export function Settings({
                 <PageHeader
                   title={pageTitle}
                   edgeLead={listToggle}
+                  onBack={lessonsShown ? undefined : wayBack?.go}
+                  cameFrom={wayBack}
                   parents={
                     lessonsShown
                       ? [{ label: SECTION_LABEL.memory, onPress: closeLessons }]
@@ -1964,6 +1995,16 @@ export function Settings({
                               )}
                             </SettingsPanelRow>
                           )}
+                          <SettingsPanelRow
+                            {...settingRow(AGENTS_SETTINGS.agentsAtOnce)}>
+                            <AgentsAtOnceSelect
+                              value={agentsAtOnce}
+                              ceiling={
+                                capabilities?.maxActiveTurnsCeiling ?? null
+                              }
+                              onChange={onAgentsAtOnceChange}
+                            />
+                          </SettingsPanelRow>
                         </SettingsPanel>
                       </SettingsGroup>
                       <SettingsGroup
@@ -2390,6 +2431,12 @@ export function Settings({
                     />
                   ) : section === 'sharing' ? (
                     <Sharing api={apis?.shares ?? null} />
+                  ) : section === 'integrations' ? (
+                    <IntegrationsSettings
+                      apis={apis}
+                      client={client}
+                      active={active}
+                    />
                   ) : section === 'storage' ? (
                     <Storage
                       api={apis?.storage ?? null}

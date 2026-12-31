@@ -7,6 +7,7 @@ apis/BackgroundJobsApi.ts
 apis/CapabilitiesApi.ts
 apis/ChatsApi.ts
 apis/CliAuthApi.ts
+apis/CodeAccountsApi.ts
 apis/CommandCenterApi.ts
 apis/DiagnosticsApi.ts
 apis/EmbeddingsApi.ts
@@ -24,6 +25,7 @@ apis/ProjectsApi.ts
 apis/PullRequestsApi.ts
 apis/SchedulesApi.ts
 apis/SharesApi.ts
+apis/SlackApi.ts
 apis/SpeechApi.ts
 apis/StatsApi.ts
 apis/StorageApi.ts
@@ -32,6 +34,7 @@ apis/SystemAnalysesApi.ts
 apis/TaskViewsApi.ts
 apis/TasksApi.ts
 apis/TeamsApi.ts
+apis/TriggersApi.ts
 apis/index.ts
 index.ts
 models/index.ts

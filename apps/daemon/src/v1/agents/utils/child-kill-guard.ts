@@ -9,6 +9,11 @@ import { join } from 'node:path';
 
 import { Logger } from '@nestjs/common';
 
+import {
+  CODE_ACCOUNT_BIN,
+  CODE_ACCOUNT_FOLDER_ENV,
+  codeAccountShellLines,
+} from './code-account-env';
 import { COMMIT_TRAILERS_ENV } from './commit-identity';
 import { MACOS_CORE_ROOTS } from './macos-system-roots';
 
@@ -290,6 +295,7 @@ function zshGuard(dir: string, kills: KillGuardKills): string {
   const bin = shellWord(join(dir, BIN_DIR));
   return [
     'unalias kill 2>/dev/null',
+    ...codeAccountShellLines(),
     `path=(${bin} ${'${path:#'}${bin}})`,
     killFunction(dir, kills),
     gitFunction(dir),
@@ -322,6 +328,7 @@ function bashEnv(dir: string, kills: KillGuardKills): string {
     `if [ -n "${'${'}${user}:-}" ] && [ -r "$${user}" ] && [ ! -e "${'${'}${user}%/*}/${KILL_GUARD_MARKER_FILE}" ]; then`,
     `  . "$${user}"`,
     'fi',
+    ...codeAccountShellLines(),
     `case "$PATH:" in ${bin}:*) ;; *) PATH=${bin}:"$PATH" ;; esac`,
     'unalias kill 2>/dev/null',
     killFunction(dir, kills),
@@ -483,11 +490,19 @@ function withBinFirst(
 /**
  * `env` with the installed guard's ZDOTDIR, BASH_ENV and PATH prefix, and
  * the user's own ZDOTDIR and BASH_ENV carried beside them; `env` itself when
- * no guard is installed or its files cannot be written.
+ * no guard is installed or its files cannot be written. The guard is also what
+ * holds a process to its project's GitHub account through the user's startup
+ * files, so without it such a process is not started.
  */
 export function withChildKillGuard(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const guard = presentGuard();
+  const account = env[CODE_ACCOUNT_FOLDER_ENV];
   if (guard === null) {
+    if (account !== undefined) {
+      throw new Error(
+        'Geniro could not hold it to the GitHub account of its project (its kill-guard folder cannot be written), so it was not started',
+      );
+    }
     return env;
   }
   const userZdotdir = userValue(
@@ -505,7 +520,12 @@ export function withChildKillGuard(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     ZDOTDIR: guard.dir,
     BASH_ENV: join(guard.dir, BASH_ENV_FILE),
   };
-  const path = withBinFirst(env.PATH, join(guard.dir, BIN_DIR));
+  const path = withBinFirst(
+    account === undefined
+      ? env.PATH
+      : withBinFirst(env.PATH, join(account, CODE_ACCOUNT_BIN)),
+    join(guard.dir, BIN_DIR),
+  );
   if (path === undefined) {
     delete result.PATH;
   } else {

@@ -1,7 +1,6 @@
 import { ScanSearch } from 'lucide-react';
 
 import { InboxStack } from '../../command-center/inbox-stack';
-import { ManagerRow } from '../../command-center/manager-row';
 import {
   UserItemsSection,
   WaitingSectionLabel,
@@ -109,14 +108,13 @@ export function ChatListSections({
         }
       }}>
       {inbox === null ? null : (
-        <>
-          <InboxStack store={inbox} filter={listFilter} hidden={cardsHidden} />
-          <ManagerRow
-            store={inbox}
-            active={managerShown}
-            onActivate={() => onManagerOpenChange?.(true)}
-          />
-        </>
+        <InboxStack
+          store={inbox}
+          filter={listFilter}
+          hidden={cardsHidden}
+          managerActive={managerShown}
+          onOpenManager={() => onManagerOpenChange?.(true)}
+        />
       )}
       {!runsLoaded && runs.length === 0 ? (
         <li>

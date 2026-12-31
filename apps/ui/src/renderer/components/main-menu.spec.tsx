@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import { anyOverlayOpen, dismissTips } from './browser-occlusion';
-import { MainMenu, OPEN_REST_MS } from './main-menu';
+import { anyOverlayOpen } from './browser-occlusion';
+import { MainMenu } from './main-menu';
 import type { AppView } from './nav-rail';
-import { POINTER_GRACE_MS } from './use-pointer-grace';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -48,15 +47,7 @@ const tile = (view: AppView): HTMLElement =>
 const row = (view: AppView): HTMLElement =>
   menu()!.querySelector<HTMLElement>(`[data-nav="${view}"]`)!;
 
-const wait = (ms: number): void =>
-  act(() => {
-    vi.advanceTimersByTime(ms);
-  });
-
 type Pointer = 'mouse' | 'touch';
-
-/** Where the mouse lies on the rail when the menu comes up. */
-const AT_REST = { clientX: 30, clientY: 150 };
 
 function point(
   target: Element,
@@ -75,23 +66,11 @@ function point(
   });
 }
 
-const move = (target: Element, clientX: number, clientY: number): void =>
-  point(target, 'pointermove', { clientX, clientY });
-
-function press(
-  target: Element,
-  pointerType: Pointer = 'mouse',
-  at: { clientX: number; clientY: number } = AT_REST,
-): void {
-  point(target, 'pointerdown', { pointerType, ...at });
+function press(target: Element, pointerType: Pointer = 'mouse'): void {
+  point(target, 'pointerdown', { pointerType });
   act(() => {
     target.dispatchEvent(
-      new MouseEvent('click', {
-        bubbles: true,
-        cancelable: true,
-        detail: 1,
-        ...at,
-      }),
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
     );
   });
 }
@@ -107,32 +86,35 @@ const key = (name: string): void =>
     );
   });
 
-function restOn(view: AppView): void {
-  move(tile(view), AT_REST.clientX, AT_REST.clientY);
-  wait(OPEN_REST_MS);
-}
-
 describe('MainMenu folded to the rail', () => {
   beforeEach(() => {
     localStorage.clear();
-    vi.useFakeTimers();
     mount();
   });
-  afterEach(() => {
-    vi.useRealTimers();
+
+  it('opens nothing for a mouse that rests on the rail, and a press on a tile goes to its section', () => {
+    vi.useFakeTimers();
+    try {
+      point(tile('projects'), 'pointerover');
+      point(tile('projects'), 'pointermove', { clientX: 30, clientY: 150 });
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(menu()).toBeNull();
+
+      press(tile('projects'));
+
+      expect(visited).toEqual(['projects']);
+      expect(menu()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('opens the whole menu once the mouse lies still on the rail, and not for one that crosses it', () => {
-    for (let step = 0; step < 20; step += 1) {
-      move(tile('tasks'), 60 - step * 3, 100 + step * 6);
-      wait(OPEN_REST_MS / 4);
-    }
-    expect(menu()).toBeNull();
-    point(tile('tasks'), 'pointerout', { relatedTarget: document.body });
-    wait(OPEN_REST_MS * 2);
-    expect(menu()).toBeNull();
-
-    restOn('tasks');
+  it('opens the whole menu on a tap, and has the in-app browser’s page step aside under it', () => {
+    expect(anyOverlayOpen()).toBe(false);
+    press(tile('tasks'), 'touch');
+    expect(anyOverlayOpen()).toBe(true);
     expect(
       [...menu()!.querySelectorAll<HTMLElement>('[data-nav]')].map(
         (item) => item.dataset.nav,
@@ -149,76 +131,12 @@ describe('MainMenu folded to the rail', () => {
       'mcp',
       'settings',
     ]);
-  });
-
-  it('has the in-app browser’s page step aside while it stands over the page', () => {
-    expect(anyOverlayOpen()).toBe(false);
-    restOn('tasks');
-    expect(anyOverlayOpen()).toBe(true);
+    act(() => row('tasks').focus());
     key('Escape');
     expect(anyOverlayOpen()).toBe(false);
   });
 
-  it('closes on a key pressed in the in-app browser’s page, which keeps the keyboard', () => {
-    restOn('tasks');
-    act(() => dismissTips());
-    expect(menu()).toBeNull();
-  });
-
-  it('goes to the section on a press of its tile and opens nothing over the page then', () => {
-    move(tile('projects'), 30, 150);
-    press(tile('projects'));
-    expect(visited).toEqual(['projects']);
-
-    move(tile('projects'), 40, 160);
-    wait(OPEN_REST_MS * 2);
-    expect(menu()).toBeNull();
-  });
-
-  it('takes a press for the tile the mouse rested on until the mouse moves, then for the row under it', () => {
-    const leaveRail = (): void =>
-      point(tile('projects'), 'pointerout', { relatedTarget: document.body });
-    restOn('projects');
-    wait(OPEN_REST_MS * 5);
-    press(row('scheduled'));
-    expect(visited).toEqual(['projects']);
-    expect(menu()).toBeNull();
-
-    leaveRail();
-    restOn('projects');
-    move(row('knowledge'), 90, 270);
-    move(row('scheduled'), AT_REST.clientX, AT_REST.clientY);
-    press(row('scheduled'));
-    expect(visited).toEqual(['projects', 'scheduled']);
-
-    leaveRail();
-    restOn('projects');
-    const fold = menu()!.querySelector('[data-nav-fold="agents"]')!;
-    press(fold, 'mouse', { clientX: 190, clientY: 206 });
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(visited).toEqual(['projects', 'scheduled']);
-  });
-
-  it('takes a tap on the menu the mouse opened for the row under the finger', () => {
-    restOn('projects');
-    press(row('scheduled'), 'touch');
-    expect(visited).toEqual(['scheduled']);
-  });
-
-  it('closes a moment after the mouse leaves, not when it comes back at once', () => {
-    restOn('tasks');
-    move(document.body, 400, 100);
-    wait(POINTER_GRACE_MS / 2);
-    move(row('teams'), 100, 100);
-    wait(POINTER_GRACE_MS * 2);
-    expect(menu()).not.toBeNull();
-
-    move(document.body, 400, 100);
-    wait(POINTER_GRACE_MS);
-    expect(menu()).toBeNull();
-  });
-
-  it('opens on a tap, goes to a page on the next one, and closes on a tap beside it', () => {
+  it('goes to a page on the next tap, and closes on a tap beside the menu', () => {
     press(tile('agents'), 'touch');
     expect(visited).toEqual([]);
     press(row('knowledge'), 'touch');

@@ -1,5 +1,5 @@
 /**
- * The run-wide cap on active callee turns (`Team.maxActiveTurns`). Callee
+ * The run-wide cap on active callee turns (`Settings.agentsAtOnce`). Callee
  * turns draw from their own gate, never from the pool members' own turns start in —
  * a sync caller blocked on its callee holds a slot there, so sharing one pool would
  * deadlock a full level of sync callers (every slot a caller, none left for
@@ -28,6 +28,11 @@ export interface TurnSemaphore {
   tryAcquire(): TurnSlot | null;
   /** A slot now, over the cap if need be — never queued. */
   admit(): TurnSlot;
+  /**
+   * Move the cap: a higher one starts the waiters it has room for at once, a
+   * lower one stops nobody and holds new turns back until enough have ended.
+   */
+  resize(slots: number): void;
   /** Turns counted against the cap right now. */
   active(): number;
   /** Fresh turns waiting to start. */
@@ -47,7 +52,8 @@ export interface TurnSlot {
   release(): void;
 }
 
-export function createTurnSemaphore(slots: number): TurnSemaphore {
+export function createTurnSemaphore(initialSlots: number): TurnSemaphore {
+  let slots = initialSlots;
   let active = 0;
   const waiters: ((slot: TurnSlot) => void)[] = [];
 
@@ -134,6 +140,10 @@ export function createTurnSemaphore(slots: number): TurnSemaphore {
     admit(): TurnSlot {
       active += 1;
       return makeSlot();
+    },
+    resize(next: number): void {
+      slots = next;
+      pump();
     },
     active: () => active,
     queued: () => waiters.length,

@@ -66,8 +66,10 @@ const step = (id: string, status: AgentTaskRow['status']): AgentTaskRow => ({
 const CHANGED: ChangesReading = {
   summary: { files: 3, added: 40, removed: 2 },
   partial: false,
+  approximate: false,
   note: null,
   parts: [],
+  merged: null,
   pullRequests: 0,
   folders: 1,
   noun: 'file',
@@ -120,6 +122,7 @@ const EVERYTHING: Partial<ThreadDetailsProps> = {
   pages: 2,
   card: { projectId: 'p1', taskId: 't1', identifier: 'AT-7' },
   scheduleId: 'nightly',
+  startedFrom: 'slack',
   helpers: '3 · 1 running',
   commands: [shell('s1', 'pnpm dev')],
   watching: 1,
@@ -160,6 +163,7 @@ describe('ThreadDetails', () => {
       'details-pages',
       'details-task',
       'details-schedule',
+      'details-source',
       'details-agents',
       'details-helpers',
       'details-goals',
@@ -172,6 +176,9 @@ describe('ThreadDetails', () => {
       'details-place',
       'details-plugin',
     ]);
+    expect(row(render(EVERYTHING), 'details-source')!.textContent).toBe(
+      'Started fromSlack',
+    );
     const bare = rowNames(render());
     expect(everything.filter((slot) => bare.includes(slot))).toEqual(bare);
   });
@@ -256,6 +263,29 @@ describe('ThreadDetails', () => {
     });
 
     expect(row(el, 'details-changes')!.textContent).toContain('Review waiting');
+  });
+
+  it('says the total is unknown, in words that fit the row, while a folder is unread and files may count twice', () => {
+    const el = mount(
+      <ThreadDetails
+        {...props({
+          changes: {
+            ...props().changes,
+            reading: {
+              ...CHANGED,
+              partial: true,
+              approximate: true,
+              note: 'Git gave no answer about large.',
+            },
+          },
+        })}
+      />,
+    );
+
+    expect(row(el, 'details-changes')!.textContent).toBe(
+      'ChangesTotal unknown',
+    );
+    expect(row(el, 'details-changes')!.title).toContain('about large');
   });
 
   it('says the time and cost', () => {

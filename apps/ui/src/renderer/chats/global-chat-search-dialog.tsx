@@ -22,6 +22,7 @@ import {
   SearchSnippet,
   useSearchQuery,
 } from '../components/search-panel';
+import { SourceMark } from '../components/source-mark';
 import { Button } from '../components/ui/button';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { Row, RowText } from '../components/ui/row';
@@ -121,7 +122,7 @@ export function GlobalChatSearchDialog({
   open: boolean;
   chatApi: ChatsApi;
   embeddingsApi: SearchApi | null;
-  /** Team slug → its name, as the chat list labels a team run. */
+  /** Team slug → its own name in full: a hit does not say its project. */
   teamNames: ReadonlyMap<string, string>;
   /** A thread's state as the chat list's row reads it. */
   statusOf: (run: ChatSearchThread) => RunStatusKind;
@@ -462,6 +463,7 @@ function SearchHitCard({
         {run?.taskIdentifier ? (
           <TaskIdentifierMark identifier={run.taskIdentifier} />
         ) : null}
+        {run?.startedFrom ? <SourceMark source={run.startedFrom} /> : null}
         {pullRequest ? <PullRequestBadge pullRequest={pullRequest} /> : null}
       </Row>
     </button>

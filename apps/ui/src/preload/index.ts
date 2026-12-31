@@ -209,6 +209,11 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onWindowFullScreen, handler);
     return () => ipcRenderer.removeListener(IPC.onWindowFullScreen, handler);
   },
+  onWindowClosed: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.onWindowClosed, handler);
+    return () => ipcRenderer.removeListener(IPC.onWindowClosed, handler);
+  },
   getSearchModelState: () =>
     ipcRenderer.invoke(IPC.getSearchModelState) as ReturnType<
       GeniroApi['getSearchModelState']
@@ -283,6 +288,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.openMicrophoneSettings) as ReturnType<
       GeniroApi['openMicrophoneSettings']
     >,
+  readProjectCode: (dir, onBranch) =>
+    ipcRenderer.invoke(IPC.readProjectCode, dir, onBranch) as ReturnType<
+      GeniroApi['readProjectCode']
+    >,
   getGitInfo: (dir) =>
     ipcRenderer.invoke(IPC.getGitInfo, dir) as ReturnType<
       GeniroApi['getGitInfo']
@@ -295,14 +304,18 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getGitHead, dir) as ReturnType<
       GeniroApi['getGitHead']
     >,
-  getChangesSince: (dir, sha, workFolder, pullRequests) =>
-    ipcRenderer.invoke(
-      IPC.getChangesSince,
-      dir,
-      sha,
-      workFolder,
-      pullRequests,
-    ) as ReturnType<GeniroApi['getChangesSince']>,
+  getThreadChanges: (request) =>
+    ipcRenderer.invoke(IPC.getThreadChanges, request) as ReturnType<
+      GeniroApi['getThreadChanges']
+    >,
+  getChangeTexts: (request) =>
+    ipcRenderer.invoke(IPC.getChangeTexts, request) as ReturnType<
+      GeniroApi['getChangeTexts']
+    >,
+  getChangesBase: (dir, sha) =>
+    ipcRenderer.invoke(IPC.getChangesBase, dir, sha) as ReturnType<
+      GeniroApi['getChangesBase']
+    >,
   readFileLines: (request) =>
     ipcRenderer.invoke(IPC.readFileLines, request) as ReturnType<
       GeniroApi['readFileLines']
@@ -331,8 +344,8 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getPullRequestChanges, refs) as ReturnType<
       GeniroApi['getPullRequestChanges']
     >,
-  listCommits: (dir, baseSha) =>
-    ipcRenderer.invoke(IPC.listCommits, dir, baseSha) as ReturnType<
+  listCommits: (dir, baseSha, runId) =>
+    ipcRenderer.invoke(IPC.listCommits, dir, baseSha, runId) as ReturnType<
       GeniroApi['listCommits']
     >,
   getPullRequestCommits: (refs) =>
@@ -524,6 +537,10 @@ const api: GeniroApi = {
   revokeRemoteDevice: (deviceId) =>
     ipcRenderer.invoke(IPC.revokeRemoteDevice, deviceId) as ReturnType<
       GeniroApi['revokeRemoteDevice']
+    >,
+  removeOldRemoteDevices: (deviceIds) =>
+    ipcRenderer.invoke(IPC.removeOldRemoteDevices, deviceIds) as ReturnType<
+      GeniroApi['removeOldRemoteDevices']
     >,
   startRemoteTunnel: () =>
     ipcRenderer.invoke(IPC.startRemoteTunnel) as ReturnType<

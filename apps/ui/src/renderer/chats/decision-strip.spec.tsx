@@ -40,3 +40,22 @@ describe('DecisionStrip', () => {
     ).toBe(false);
   });
 });
+
+describe('DecisionStrip on a thread that is still working', () => {
+  it('says the decision can wait, keeping what is to be decided', () => {
+    const el = render(
+      <DecisionStrip
+        needsYou="Try the build."
+        still={{
+          status: 'running',
+          words: 'Still working',
+          short: 'Still working',
+        }}
+      />,
+    );
+
+    expect(el.textContent).toContain('Still working — decide now or later');
+    expect(el.textContent).not.toContain('Needs your decision');
+    expect(el.textContent).toContain('Try the build.');
+  });
+});

@@ -1,0 +1,26 @@
+<!doctype html>
+<title>loading</title>
+<style>
+  .row {
+    container-type: inline-size;
+    display: inline-block;
+    content-visibility: auto;
+  }
+</style>
+<body>
+  <script>
+    const leaves = [0, 1, 2].map(() => {
+      const row = document.createElement('span');
+      row.className = 'row';
+      const leaf = document.createElement('span');
+      row.append(leaf);
+      document.body.append(row);
+      return leaf;
+    });
+    const read = () => leaves.forEach((leaf) => leaf.checkVisibility());
+    read();
+    document.body.style.fontSize = '14px';
+    read();
+    document.title = 'outcome: survived';
+  </script>
+</body>

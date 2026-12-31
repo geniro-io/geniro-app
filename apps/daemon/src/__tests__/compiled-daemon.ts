@@ -23,7 +23,16 @@ declare module 'vitest' {
 
 const REPO = join(__dirname, '..', '..', '..', '..');
 const DAEMON = join('apps', 'daemon');
-const SWC_CLI = join(REPO, 'node_modules', '@swc', 'cli', 'bin', 'swc.js');
+// Not `bin/swc.js`: its `process.title` puts a Dock icon up under Electron.
+const SWC_CLI = join(
+  REPO,
+  'node_modules',
+  '@swc',
+  'cli',
+  'lib',
+  'swc',
+  'bin.js',
+);
 
 /** One workspace compiled into `out` the way its own `build` script does, its dependencies linked from the repository. */
 async function compile(workspace: string, out: string): Promise<void> {

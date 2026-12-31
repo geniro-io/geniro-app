@@ -26,7 +26,7 @@ type DialogActions = Pick<
  * over them, or the daemon's refusal of its config directory.
  */
 export function MemberMcpRow({
-  title,
+  whose,
   mcp,
   mcpDisabled,
   registry,
@@ -38,7 +38,7 @@ export function MemberMcpRow({
   onOpenChange: onControlledOpenChange,
   ...actions
 }: {
-  title: string;
+  whose: string;
   mcp: NodeMcpState;
   mcpDisabled: readonly string[] | undefined;
   /** The member's Geniro servers; absent where the member has none to switch. */
@@ -66,7 +66,8 @@ export function MemberMcpRow({
             <McpDialogButton
               variant="chip"
               chipNamesItself={false}
-              title={title}
+              title="Connections"
+              whose={whose}
               open={open}
               onOpenChange={setOpen}
               listing={withNodeSwitches(
@@ -77,6 +78,7 @@ export function MemberMcpRow({
               registry={registry}
               loading={mcp.loading}
               hint={hint}
+              switches={{ of: 'agent' }}
               onRefresh={mcp.refresh}
               {...actions}
             />
@@ -86,6 +88,7 @@ export function MemberMcpRow({
               ariaLabel="Servers this agent loads"
               listing={mcp.listing}
               disabled={mcpDisabled}
+              accountConnections={registry?.accountConnections}
               {...allowList}
             />
           ) : null}

@@ -2,15 +2,27 @@ import { Clock, GripVertical, Pause, Pencil, Play, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { LiveTextarea } from '../components/live-text-fields';
-import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import {
+  type LiveValue,
+  useLiveValue,
+  useLiveValueFact,
+} from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import {
   DictatedActions,
   FIELD_KINDS,
   FieldDictationNotice,
   useFieldDictation,
 } from '../dictation/field-dictation';
+import {
+  closeEditors,
+  closeUnchangedEditors,
+  editorOf,
+  openEditor,
+  openEditors,
+} from './queued-edits';
 import { goesByItself } from './queued-message-store';
 import {
   SHELF_ACTION_CLASS,
@@ -38,13 +50,145 @@ export interface QueuedStripMessage {
   images: readonly unknown[];
   /** How many of its pictures a reload lost: the row says so, and waits to be sent by hand. */
   lostImages?: number;
+  /** Its first wording was already delivered: the row says so, and waits to be sent by hand. */
+  firstSent?: true;
 }
+
+/** `QueueSummary`'s `flowingNote` over a queue that only its open editor holds. */
+export const DUE_ONCE_EDITED_NOTE =
+  'the next goes out as soon as you save or cancel your edit';
 
 /** `postingIds` for a caller that never reports one — one instance, not one per render. */
 const NONE_POSTING: ReadonlySet<string> = new Set();
 
 /** `steerOutcomes` for a caller that has no Send-now outcomes to report. */
 const NO_OUTCOMES: SteerOutcomes = new Map();
+
+/**
+ * The editor of one queued message: a composer prompt, so it keeps its newlines
+ * and Enter adds one. A row whose words were changed is always drawn as this.
+ */
+function QueuedEditor({
+  owner,
+  id,
+  position,
+  words,
+  pressed,
+  waits,
+  onSave,
+  onCancel,
+}: {
+  owner: string;
+  id: string;
+  position: number;
+  words: LiveValue<string>;
+  /** Opened by a press on this row: it takes the caret and selects the text. */
+  pressed: boolean;
+  /** What becomes of the message, after its position. */
+  waits: string;
+  onSave: () => void;
+  onCancel: () => void;
+}): React.JSX.Element {
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  /** The whole text is selected because the editor opened so, not by the user. */
+  const openingSelection = useRef(false);
+  const voice = useFieldDictation({
+    id: `queue:${id}`,
+    root: editorRef,
+    empty: useLiveValueFact(words, (text) => text === ''),
+    rewrite: words.set,
+    isKept: () => editorOf(owner, id) === words,
+    appends: () => openingSelection.current,
+    kind: FIELD_KINDS.edit,
+  });
+  useEffect(() => {
+    if (pressed) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+      openingSelection.current = true;
+    }
+  }, [pressed]);
+  return (
+    <>
+      <span className="flex items-center gap-1.5">
+        <Clock aria-hidden="true" className="size-3 shrink-0" />
+        Editing message {position} — {waits}
+      </span>
+      <div ref={editorRef} className="flex flex-col gap-2">
+        <FieldDictationNotice view={voice} />
+        <LiveTextarea
+          ref={inputRef}
+          text={words}
+          rows={3}
+          aria-label={`Edit queued message ${position}`}
+          // Three lines to start, then a ceiling past which it scrolls rather
+          // than pushing the transcript off the screen.
+          className="max-h-48 min-h-24 scroll-mt-8 scroll-mb-12 resize-y text-sm leading-relaxed"
+          onPointerDown={({ button }) => {
+            if (button === 0) {
+              openingSelection.current = false;
+            }
+          }}
+          onSelect={({ currentTarget: field }) => {
+            if (
+              field.selectionStart > 0 ||
+              field.selectionEnd < field.value.length
+            ) {
+              openingSelection.current = false;
+            }
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key.toLowerCase() === 'a' &&
+              (event.metaKey || event.ctrlKey)
+            ) {
+              openingSelection.current = false;
+            }
+            // An Enter confirming an IME composition must not commit.
+            if (event.nativeEvent.isComposing) {
+              return;
+            }
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              onSave();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              onCancel();
+            }
+          }}
+        />
+        {/* Blur means nothing: it is how a user reads the transcript behind the
+            editor, and Cancel would fire it too. */}
+        <DictatedActions view={voice} className="gap-1.5">
+          {(microphone) => (
+            <>
+              <span className="mr-auto">⌘↵ to save · Esc to cancel</span>
+              {microphone}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-sends=""
+                aria-disabled={voice?.landed || undefined}
+                onClick={onSave}>
+                Save
+              </Button>
+            </>
+          )}
+        </DictatedActions>
+      </div>
+    </>
+  );
+}
 
 /**
  * The queue strip above the composer: what the user has written that the agent
@@ -77,6 +221,7 @@ const NO_OUTCOMES: SteerOutcomes = new Map();
  * one covering the other.
  */
 export function QueuedStrip({
+  owner,
   messages,
   paused,
   turnInFlight,
@@ -88,10 +233,13 @@ export function QueuedStrip({
   onReorder,
   onSteer,
   advancing = true,
+  dueOnceEdited = false,
   awaitsAnswer = false,
   postingIds = NONE_POSTING,
   failedId = null,
 }: {
+  /** Whose queue this is, as {@link openEditors} names it. Another owner's needs a strip of its own (`key`). */
+  owner: string;
   messages: readonly QueuedStripMessage[];
   /**
    * The queue is HELD: nothing leaves it until the user releases a message.
@@ -165,6 +313,8 @@ export function QueuedStrip({
    * caller whose queue moves on a schedule of its own.
    */
   advancing?: boolean;
+  /** The head's turn came while its editor was open: closing the editor sends it. */
+  dueOnceEdited?: boolean;
   /** A card waits on the user: the head goes out after its answer, turn running or not. */
   awaitsAnswer?: boolean;
   /**
@@ -177,22 +327,11 @@ export function QueuedStrip({
   /** The row whose send failed and stopped the queue: it says so and offers Retry. */
   failedId?: string | null;
 }): React.JSX.Element | null {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const draft = useOwnLiveValue('');
+  useLiveValue(openEditors());
+  /** The row whose Edit was pressed here last: its editor takes the caret. */
+  const [openedId, setOpenedId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [explainedId, setExplainedId] = useState<string | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const editorRef = useRef<HTMLDivElement>(null);
-  /** The whole text is selected because the editor opened so, not by the user. */
-  const openingSelection = useRef(false);
-  const voice = useFieldDictation({
-    id: editingId === null ? null : `queue:${editingId}`,
-    root: editorRef,
-    empty: useLiveValueFact(draft, (text) => text === ''),
-    rewrite: draft.set,
-    appends: () => openingSelection.current,
-    kind: FIELD_KINDS.edit,
-  });
   // The daemon's reason is about the MID-TURN channel, so it can only block a
   // press that would use one. With no turn running, Send-now is an ordinary
   // turn start.
@@ -210,39 +349,25 @@ export function QueuedStrip({
     }
   }, [steerBlocked]);
 
-  useEffect(() => {
-    if (editingId !== null) {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-      openingSelection.current = true;
-    }
-  }, [editingId]);
-
-  // The queue drains on its own, so the row being edited can be sent out from
-  // under the editor. Close when the entry itself leaves — keying on the id
-  // rather than on `messages.length` means an unrelated row being removed no
-  // longer throws away a draft the user is still typing.
-  const editingGone =
-    editingId !== null && !messages.some((message) => message.id === editingId);
-  useEffect(() => {
-    if (editingGone) {
-      setEditingId(null);
-    }
-  }, [editingGone]);
+  const closeUnchanged = useLatestCallback(
+    () => closeUnchangedEditors(owner, messages),
+    [],
+  );
+  useEffect(() => closeUnchanged, [closeUnchanged]);
 
   if (messages.length === 0) {
     return null;
   }
 
-  const commit = (id: string): void => {
-    const text = draft.get().trim();
+  const commit = (id: string, words: LiveValue<string>): void => {
+    const text = words.get().trim();
     // An empty edit is a cancel, not a delete: removal is its own control, and
     // silently dropping the entry here would destroy an attachment that rode
     // with it. The original text stays.
     if (text.length > 0) {
       onEdit(id, text);
     }
-    setEditingId(null);
+    closeEditors(owner, [id]);
   };
 
   const headId = messages.find(goesByItself)?.id;
@@ -254,7 +379,12 @@ export function QueuedStrip({
       role="group"
       aria-label="Queued messages"
       data-slot="queued-rows"
-      className="@container/queue flex min-w-0 flex-col">
+      className={cn(
+        '@container/queue flex min-w-0 flex-col',
+        // Several editors would leave the transcript no room; a phone scrolls the whole pane.
+        messages.filter(({ id }) => editorOf(owner, id) !== null).length > 1 &&
+          'pb-px sm:max-h-[50dvh] sm:overflow-y-auto',
+      )}>
       {messages.map((message, index) => {
         const imageCount = message.images.length;
         const lostCount = message.lostImages ?? 0;
@@ -271,7 +401,14 @@ export function QueuedStrip({
                   ? 'Remove it and attach the picture again.'
                   : 'Send it without, or remove it and write it again.'
               }`;
+        const firstSentNote = message.firstSent
+          ? 'Your first version was already delivered. Send now sends this one as a second message.'
+          : null;
+        const waitNote =
+          [firstSentNote, lostNote].filter((note) => note !== null).join(' ') ||
+          null;
         const position = index + 1;
+        const words = editorOf(owner, message.id);
         const isHead = message.id === headId;
         const rowWaits = waitsForUser || !goesByItself(message);
         // A POST in the air reads exactly as a Send-now in progress does —
@@ -309,7 +446,7 @@ export function QueuedStrip({
             // NOT while this row is being edited, for the reason `group-header`
             // records: a text field inside a draggable element cannot be
             // selected with the mouse, because the drag starts instead.
-            draggable={editingId !== message.id}
+            draggable={words === null}
             onDragStart={(event) => {
               // Firefox refuses to start a drag with no payload, and it is
               // never read back — the id is already in state below.
@@ -367,115 +504,26 @@ export function QueuedStrip({
               // and it was being asked for through a one-line slot barely
               // taller than its own border. That is the reported "some thin
               // line still left; it should be a proper text block".
-              editingId === message.id && 'flex flex-col gap-2 px-2 py-2',
+              words !== null && 'flex flex-col gap-2 px-2 py-2',
+              words !== null && index > 0 && 'border-t border-border',
             )}>
-            {editingId === message.id ? (
-              // A Textarea, not an Input: this value is a composer prompt, and
-              // `<input type=text>` applies HTML value sanitization, which
-              // strips the newlines out of a multi-line one. Not
-              // `ExpandableTextarea` either — its ⤢ opens a modal editor, which
-              // fights this strip's own close-when-the-row-drains behaviour,
-              // and it exposes no key handling to commit through.
-              <>
-                <span className="flex items-center gap-1.5">
-                  <Clock aria-hidden="true" className="size-3 shrink-0" />
-                  Editing message {position} —{' '}
-                  {rowWaits
+            {words !== null ? (
+              <QueuedEditor
+                owner={owner}
+                id={message.id}
+                position={position}
+                words={words}
+                pressed={openedId === message.id}
+                waits={
+                  rowWaits
                     ? 'it waits for you to send it'
-                    : awaitsAnswer
-                      ? 'it goes out after you answer the question'
-                      : 'it goes out when this turn ends'}
-                </span>
-                <div ref={editorRef} className="flex flex-col gap-2">
-                  <FieldDictationNotice view={voice} />
-                  <LiveTextarea
-                    ref={inputRef}
-                    text={draft}
-                    rows={3}
-                    aria-label={`Edit queued message ${position}`}
-                    // Sized like the composer it is a draft for, not like the row
-                    // it replaced: real leading, real padding, three lines to
-                    // start and a ceiling past which it scrolls rather than
-                    // pushing the transcript off the screen. `resize-y` because
-                    // the one thing a fixed block cannot know is how long THIS
-                    // message is.
-                    className="max-h-48 min-h-24 resize-y text-sm leading-relaxed"
-                    onPointerDown={({ button }) => {
-                      if (button === 0) {
-                        openingSelection.current = false;
-                      }
-                    }}
-                    onSelect={({ currentTarget: field }) => {
-                      if (
-                        field.selectionStart > 0 ||
-                        field.selectionEnd < field.value.length
-                      ) {
-                        openingSelection.current = false;
-                      }
-                    }}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key.toLowerCase() === 'a' &&
-                        (event.metaKey || event.ctrlKey)
-                      ) {
-                        openingSelection.current = false;
-                      }
-                      // One keystroke commits, so an Enter confirming an IME
-                      // composition must not fire on a half-composed word.
-                      if (event.nativeEvent.isComposing) {
-                        return;
-                      }
-                      // Enter inserts a newline here — the whole point of the
-                      // field — so committing moves to the modifier the composer
-                      // itself uses.
-                      if (
-                        event.key === 'Enter' &&
-                        (event.metaKey || event.ctrlKey)
-                      ) {
-                        event.preventDefault();
-                        commit(message.id);
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        setEditingId(null);
-                      }
-                    }}
-                  />
-                  {/* Committing on BLUR is gone with the one-line field, and the
-                    two changes belong together: a block this size is something
-                    a user clicks out of to read the transcript behind it, and
-                    silently saving on the way out is only tolerable while the
-                    edit is one line nobody can lose track of. With the buttons
-                    visible, blur has to mean nothing at all — Cancel would
-                    otherwise fire it and save the very draft it is discarding. */}
-                  <DictatedActions view={voice} className="gap-1.5">
-                    {(microphone) => (
-                      <>
-                        <span className="mr-auto">
-                          ⌘↵ to save · Esc to cancel
-                        </span>
-                        {microphone}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="text-muted-foreground"
-                          onClick={() => setEditingId(null)}>
-                          Cancel
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          data-sends=""
-                          aria-disabled={voice?.landed || undefined}
-                          onClick={() => commit(message.id)}>
-                          Save
-                        </Button>
-                      </>
-                    )}
-                  </DictatedActions>
-                </div>
-              </>
+                    : dueOnceEdited && isHead
+                      ? 'sends on Save or Cancel'
+                      : 'it waits while you edit'
+                }
+                onSave={() => commit(message.id, words)}
+                onCancel={() => closeEditors(owner, [message.id])}
+              />
             ) : (
               <>
                 {/* The border sits on this line rather than on the row, so it
@@ -686,8 +734,9 @@ export function QueuedStrip({
                       if (posting) {
                         return;
                       }
-                      draft.set(message.text);
-                      setEditingId(message.id);
+                      closeUnchanged();
+                      openEditor(owner, message);
+                      setOpenedId(message.id);
                     }}>
                     <Pencil className="size-3.5 shrink-0" />
                   </Button>
@@ -714,16 +763,16 @@ export function QueuedStrip({
                 </div>
                 {/* Below the controls rather than among them, so a row with no
                     reason keeps its one line at every width. */}
-                {(heldReason ?? blockedReason ?? lostNote) !== null ? (
+                {(heldReason ?? blockedReason ?? waitNote) !== null ? (
                   <p
                     data-slot="queued-refusal"
                     className={cn(
-                      'break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug',
+                      'break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug @max-[560px]/queue:pl-[30px]',
                       (heldReason ?? blockedReason) === null
                         ? 'text-warning'
                         : 'text-hint',
                     )}>
-                    {heldReason ?? blockedReason ?? lostNote}
+                    {heldReason ?? blockedReason ?? waitNote}
                   </p>
                 ) : null}
               </>

@@ -87,6 +87,28 @@ describe('installRemoteBridge', () => {
     expect(window.geniro).toBe(marker);
   });
 
+  it('says Geniro could not be reached when the connection drops in the middle of an answer', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          new ReadableStream({
+            start: (controller) =>
+              controller.error(new TypeError('Load failed')),
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    installRemoteBridge();
+
+    const err = await window.geniro
+      .getStatus()
+      .catch((caught: unknown) => caught);
+
+    expect(sendFailureOf(err).message).toBe(SEND_UNREACHABLE.box);
+  });
+
   it('installs a shim that posts {channel, args} and resolves the reply value', async () => {
     const fetchMock = vi
       .fn()
@@ -126,30 +148,6 @@ describe('installRemoteBridge', () => {
     expect(JSON.parse(init.body as string)).toEqual({
       channel: IPC.ensureDaemon,
       args: [],
-    });
-  });
-
-  it('forwards a changes read’s pull requests, the fourth argument, to the phone’s read', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(jsonResponse(200, { value: null }));
-    vi.stubGlobal('fetch', fetchMock);
-    const sha = 'a'.repeat(40);
-    const pullRequests = [
-      {
-        repository: 'acme/platform',
-        headRefName: 'feature/top',
-        baseRefName: 'feature/stack',
-      },
-    ];
-
-    installRemoteBridge();
-    await window.geniro.getChangesSince('/repo', sha, true, pullRequests);
-
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(init.body as string)).toEqual({
-      channel: IPC.getChangesSince,
-      args: ['/repo', sha, true, pullRequests],
     });
   });
 

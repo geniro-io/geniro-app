@@ -15,7 +15,6 @@ import type {
 import {
   daemonAnswerLost,
   daemonErrorCode,
-  daemonErrorStatus,
   describeDaemonError,
   PLUGIN_PRESS_TIMEOUT_MS,
   PLUGIN_RUN_TIMEOUT_MS,
@@ -56,14 +55,6 @@ const STALE_BLOCK_CODES: ReadonlySet<string> = new Set([
   'PLUGIN_BUTTON_NOT_FOUND',
   'PROJECT_NOT_FOUND',
 ]);
-
-/** Whether a press may still be running although its request failed: no answer came, or what stands before the daemon gave up on it. */
-function pressAnswerLost(err: unknown): boolean {
-  return (
-    daemonAnswerLost(err) ||
-    ((daemonErrorStatus(err) ?? 0) >= 502 && daemonErrorCode(err) === null)
-  );
-}
 
 /** A press that brought back no outcome: refused, or its answer lost. */
 export interface PressNote {
@@ -351,7 +342,7 @@ export class PluginRuns {
       });
       this.patch(slug, { answered });
     } catch (err) {
-      const lost = pressAnswerLost(err);
+      const lost = daemonAnswerLost(err);
       this.patch(slug, {
         note: {
           buttonId,

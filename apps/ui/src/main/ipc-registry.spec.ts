@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => {
     lastSeenChangelogVersion: null,
     keptSessionIdleMinutes: 60,
     keptSessionLimit: null,
+    agentsAtOnce: null,
     pullRequests: {
       autoFix: true,
       offSince: null,
@@ -125,7 +126,7 @@ const mocks = vi.hoisted(() => {
     commitAttribution: {
       mode: 'coauthor',
       nameTemplate: '{name} ({team})',
-      addressTemplate: '{member}.{team}@agents.geniro.invalid',
+      addressTemplate: '{member}.{team}@agents.geniro.io',
       agentTrailer: false,
     },
     resourceAlerts: {
@@ -271,6 +272,9 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'getGitHead',
   'getChangesTotals',
   'readFileLines',
+  // Reads of any folder, for the desktop window's commit figures.
+  'getChangesBase',
+  'listWorktrees',
   'terminalKill',
   'notify',
   'testNotification',
@@ -287,6 +291,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   // cookie, so a stolen phone cannot publish its owner's agents.
   'startRemoteTunnel',
   'stopRemoteTunnel',
+  'removeOldRemoteDevices',
 ];
 
 describe('the registry registerIpc builds', () => {

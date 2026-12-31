@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { AppView } from '../components/nav-rail';
-import { keepsHeldAddress } from '../components/use-phone-back-entry';
+import { useLatestCallback } from '../components/use-latest-callback';
+import {
+  keepsHeldAddress,
+  underPhonePage,
+} from '../components/use-phone-back-entry';
 import { formatRoute, parseRoute, type Route } from '../routing';
 import type { SettingsSection } from '../settings/Settings';
-import { viewOf } from './app-shared';
+import type { TaskAddress } from '../tasks/Tasks';
+import { teamRequestOf, viewOf } from './app-shared';
 import type { AppPagesPart } from './use-app-pages';
 import type { ShellDataPart } from './use-shell-data';
 import type { WayAroundPart } from './use-way-around';
 import type { WindowStatePart } from './use-window-state';
+
+/** Marks the entry a link to a card made, so a Back onto it is not read as the link again. */
+const LINKED_CARD = 'geniroLinkedCard';
 
 /** The item an address names, null for one that names a page alone. */
 function itemOf(route: Route): string | null {
@@ -27,9 +35,24 @@ function itemOf(route: Route): string | null {
       return route.documentId;
     case 'settings':
       return route.section;
+    case 'tasks':
+    case 'initiatives':
+      return route.taskId ?? null;
     default:
       return null;
   }
+}
+
+/** The board's page on the card it shows, else the page alone. */
+function boardRoute(
+  page: 'tasks' | 'initiatives',
+  shownTask: TaskAddress | null,
+): Route {
+  if (shownTask?.page === page) {
+    const { projectId, taskId } = shownTask;
+    return { view: page, projectId, taskId };
+  }
+  return page === 'tasks' ? { view: page, projectId: null } : { view: page };
 }
 
 /**
@@ -43,11 +66,11 @@ function itemOf(route: Route): string | null {
  * names a thread for one render and nothing afterwards — which is no address
  * at all for a link meant to be copied and sent.
  *
- * `teams`/`tasks` pick their own open item internally (the builder's
- * selection, the board's project), so from here they are addressed by view
- * alone. `projects` is addressed by the project its page reports on show, and
- * `settings` by its section only while that section is open, the list being the
- * bare view.
+ * `teams` picks its own open item internally (the builder's selection), so from
+ * here it is addressed by view alone. `tasks` and `initiatives` are addressed
+ * by the card the board reports on show, `projects` by the project its page
+ * reports on show, and `settings` by its section only while that section is
+ * open, the list being the bare view.
  */
 function currentRoute(
   view: AppView,
@@ -59,6 +82,7 @@ function currentRoute(
   mcpProjectId: string | null,
   managerOpen: boolean,
   shownAgentId: string | null,
+  shownTask: TaskAddress | null,
 ): Route {
   switch (view) {
     case 'chats':
@@ -70,9 +94,8 @@ function currentRoute(
     case 'teams':
       return { view: 'teams', slug: null };
     case 'tasks':
-      return { view: 'tasks', projectId: null };
     case 'initiatives':
-      return { view: 'initiatives' };
+      return boardRoute(view, shownTask);
     case 'scheduled':
       return { view: 'scheduled', scheduleId: shownScheduleId };
     case 'projects':
@@ -108,6 +131,7 @@ export function useAddressBar({
     mcpPlace,
     managerOpen,
     shownAgentId,
+    shownTask,
     setView,
     setManagerOpen,
     setThreadRequest,
@@ -122,7 +146,12 @@ export function useAddressBar({
   } = appPages;
   const { settingsSectionOpen, showFirstPage, setSettingsSectionOpen } =
     windowState;
-  const { noteJump } = wayAround;
+  const { noteJump, returnTo } = wayAround;
+  const isShown = useLatestCallback(
+    (projectId: string, taskId: string): boolean =>
+      shownTask?.projectId === projectId && shownTask.taskId === taskId,
+    [],
+  );
   const { inbox } = shellData;
 
   /**
@@ -151,6 +180,7 @@ export function useAddressBar({
         mcpPlace,
         managerOpen,
         shownAgentId,
+        shownTask,
       ),
     );
     if (hash !== window.location.hash) {
@@ -168,6 +198,7 @@ export function useAddressBar({
     mcpPlace,
     managerOpen,
     shownAgentId,
+    shownTask,
     settingsSection,
     settingsSectionOpen,
     linkArrivals,
@@ -199,7 +230,11 @@ export function useAddressBar({
       const linkedId = itemOf(route);
       // A followed link makes an entry with no state; a Back lands on one the phone's pages marked.
       if (linkedId !== null && !history.state) {
-        noteJump(viewOf(route.view), linkedId);
+        // Both pages of the board keep their way back under `tasks`.
+        noteJump(
+          route.view === 'initiatives' ? 'tasks' : viewOf(route.view),
+          linkedId,
+        );
       }
       setView(viewOf(route.view));
       if (route.view === 'command-center') {
@@ -231,10 +266,26 @@ export function useAddressBar({
         setAgentRequest(route.agentId);
       }
       if (route.view === 'teams' && route.slug !== null) {
-        setTeamRequest(route.slug);
+        setTeamRequest(teamRequestOf(route.slug, route.section));
       }
-      if (route.view === 'tasks' && route.projectId !== null) {
-        setBoardProjectRequest({ projectId: route.projectId });
+      if (route.view === 'tasks' || route.view === 'initiatives') {
+        if (route.taskId === undefined) {
+          if (route.projectId) {
+            setBoardProjectRequest({ projectId: route.projectId });
+          }
+        } else if (route.projectId) {
+          const { projectId, taskId } = route;
+          if (!history.state) {
+            setBoardProjectRequest({ projectId, taskId });
+            history.replaceState({ [LINKED_CARD]: true }, '');
+          } else if (
+            !underPhonePage() &&
+            !isShown(projectId, taskId) &&
+            !returnTo(route.view, projectId, taskId)
+          ) {
+            setBoardProjectRequest({ projectId, taskId });
+          }
+        }
       }
       if (route.view === 'settings') {
         if (route.section !== null) {

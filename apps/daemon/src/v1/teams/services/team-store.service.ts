@@ -50,13 +50,13 @@ import {
   type BasedTeamDefinition,
   type OwnTeamDefinition,
   SLUG_RE,
+  type StoredTeamSummary,
   type Team,
   TEAM_AGENT_KINDS,
   TEAM_PORTRAIT_SIZE,
   TEAM_SLUG_MAX_LENGTH,
   type TeamChanges,
   type TeamLocation,
-  type TeamSummary,
   type TeamWire,
   type UnreadableTeam,
 } from '../teams.types';
@@ -67,6 +67,7 @@ import {
   serializeOwnTeam,
   type TeamDocument,
 } from '../utils/team-definition';
+import { teamDifferencesOf } from '../utils/team-differences';
 import { teamFileHash } from '../utils/team-hash';
 import {
   TEAM_SCHEMA_FILE_NAME,
@@ -110,7 +111,7 @@ function agentCountsOf(team: Team): { kind: AgentKind; count: number }[] {
   });
 }
 
-function portraitOf(team: Team): TeamSummary['portrait'] {
+function portraitOf(team: Team): StoredTeamSummary['portrait'] {
   return team.members
     .slice(0, TEAM_PORTRAIT_SIZE)
     .map(({ id, name, avatar }) => ({ id, name, avatar }));
@@ -159,6 +160,20 @@ export interface BasedTeamFile {
   definition: BasedTeamDefinition;
   source: string;
   hash: string;
+}
+
+export interface NewBasedTeam {
+  name: string;
+  basedOn: string;
+  projectId: string | null;
+  changes?: TeamChanges;
+}
+
+/** One team file as a write would leave it; `before` is null for a file the write makes. */
+export interface TeamFilePreview {
+  slug: string;
+  before: string | null;
+  after: string;
 }
 
 export interface NewTeamPlace {
@@ -313,7 +328,7 @@ export class TeamStoreService {
   }
 
   /** Every team of the library that loads, newest-updated first. */
-  async list(): Promise<TeamSummary[]> {
+  async list(): Promise<StoredTeamSummary[]> {
     const { teams, unreadable } = await this.readLibrary();
     for (const { path, reason } of unreadable) {
       this.logger.warn(`skipping unreadable team ${path}: ${reason}`);
@@ -333,12 +348,13 @@ export class TeamStoreService {
   }
 
   private async readLibrary(): Promise<{
-    teams: TeamSummary[];
+    teams: StoredTeamSummary[];
     unreadable: UnreadableTeam[];
   }> {
     await mkdir(this.dir, { recursive: true });
     const files = await this.files();
-    const teams: TeamSummary[] = [];
+    const teams: StoredTeamSummary[] = [];
+    const entries = this.entriesOf(files);
     const unreadable: UnreadableTeam[] = [];
     for (const slug of await this.slugs()) {
       const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
@@ -359,10 +375,8 @@ export class TeamStoreService {
             `Rename “${slug}${TEAM_SUFFIX}” to use this team: its file name may hold only letters, digits, - and _, ${TEAM_SLUG_MAX_LENGTH} at most.`,
           );
         }
-        const { team, projectId, basedOn, insteadOf } = this.wireOf(
-          files,
-          slug,
-        );
+        const { team, projectId, basedOn, insteadOf, differences } =
+          this.wireOf(files, slug);
         teams.push({
           slug,
           name: team.name,
@@ -375,12 +389,14 @@ export class TeamStoreService {
           projectId,
           basedOn,
           insteadOf,
+          differences,
         });
       } catch (error) {
         const source = await readFile(path, 'utf8').catch(() => null);
         if (source === null) {
           continue;
         }
+        const stood = entries.find(({ id }) => id === slug);
         unreadable.push({
           slug,
           name: statedNameOf(source) ?? slug,
@@ -388,6 +404,8 @@ export class TeamStoreService {
           nameUsable,
           reason: messageOf(error),
           updatedAt,
+          projectId: stood?.projectId ?? null,
+          basedOn: stood?.basedOn ?? null,
         });
       }
     }
@@ -542,6 +560,7 @@ export class TeamStoreService {
               )
             : {},
         changes: null,
+        differences: null,
         under: {
           name: null,
           lead: null,
@@ -583,6 +602,11 @@ export class TeamStoreService {
       uses: resolved.uses,
       memberChanges: {},
       changes: resolved.changes,
+      differences: teamDifferencesOf(
+        base.team,
+        resolved.team,
+        resolved.changes,
+      ),
       under: {
         name: base.team.name,
         lead: triggerMemberId(base.team),
@@ -811,10 +835,7 @@ export class TeamStoreService {
 
   /** A team based on another, with nothing of its own yet unless `changes` says. */
   async createBased(
-    input: Pick<BasedTeamDefinition, 'name' | 'basedOn'> & {
-      projectId: string | null;
-      changes?: TeamChanges;
-    },
+    input: NewBasedTeam,
     /** A slug to take, or the next free one after it. */
     wanted?: string,
     baseToCome?: Team,
@@ -829,13 +850,13 @@ export class TeamStoreService {
         }),
       );
       const landed = await this.freeDerivedSlug(wanted ?? input.name);
-      const definition: BasedTeamDefinition = {
-        name: input.name,
-        ...(input.projectId === null ? {} : { project: input.projectId }),
-        basedOn: input.basedOn,
-        changes: input.changes ?? {},
-      };
-      return this.landBased(files, landed, definition, null, baseToCome);
+      return this.landBased(
+        files,
+        landed,
+        newBasedTeam(input),
+        null,
+        baseToCome,
+      );
     });
   }
 
@@ -1031,8 +1052,8 @@ export class TeamStoreService {
   }
 
   /**
-   * What a team based on `base` runs with `changes`, where `base` may be a
-   * version of that team nothing has saved yet; throws as a save would.
+   * What a team based on `base` runs once `changes` are saved, where `base`
+   * may be a version of that team nothing has saved yet; throws as a save would.
    */
   previewChanges(
     files: TeamFiles,
@@ -1047,10 +1068,48 @@ export class TeamStoreService {
       resolveBasedTeam(
         child,
         { team: base.team, uses: this.ownTeamOf(files, base.slug).uses },
-        changes,
+        this.asSaved(files, child.slug, base.team, changes),
         this.agentReader(files),
       ).team,
     );
+  }
+
+  /** The file {@link createBased} would make of the same input, over a `base` nothing may have saved yet. */
+  async previewNewFile(
+    files: TeamFiles,
+    input: NewBasedTeam,
+    wanted: string,
+    base: Team,
+  ): Promise<TeamFilePreview> {
+    const slug = await this.freeDerivedSlug(wanted);
+    return {
+      slug,
+      before: null,
+      after: serializeBasedTeam(
+        this.definitionAsSaved(files, slug, base, newBasedTeam(input)),
+      ),
+    };
+  }
+
+  /** The file {@link replaceChanges} would leave of `held`. */
+  previewFile(
+    files: TeamFiles,
+    slug: string,
+    held: BasedTeamFile,
+    changes: TeamChanges,
+    base: Team,
+  ): TeamFilePreview {
+    return {
+      slug,
+      before: held.source,
+      after: serializeBasedTeam(
+        this.definitionAsSaved(files, slug, base, {
+          ...held.definition,
+          changes,
+        }),
+        held.source,
+      ),
+    };
   }
 
   /**
@@ -1364,17 +1423,82 @@ export class TeamStoreService {
     );
   }
 
-  /** What a based team changes, by the ids its members run under; as written while it cannot be put together. */
-  private changesHere(files: TeamFiles, slug: string): TeamChanges {
+  /** What a based team changes and the saved agents behind it, by the ids its members run under; as written, with no agents, while it cannot be put together. */
+  private changesHere(
+    files: TeamFiles,
+    slug: string,
+  ): {
+    changes: TeamChanges;
+    uses: Record<string, string>;
+    baseUses: Record<string, string>;
+  } {
     const document = files.teams.get(slug)?.document;
     if (document?.kind !== 'based') {
-      return {};
+      return { changes: {}, uses: {}, baseUses: {} };
     }
     try {
-      return this.wireOf(files, slug).changes ?? {};
+      const { changes, uses, under } = this.wireOf(files, slug);
+      return { changes: changes ?? {}, uses, baseUses: under.uses };
     } catch {
-      return document.definition.changes;
+      return { changes: document.definition.changes, uses: {}, baseUses: {} };
     }
+  }
+
+  /** `changes` as the file of `slug` will hold them: each member's settings noted against the CLI it runs. */
+  private asSaved(
+    files: TeamFiles,
+    slug: string,
+    base: Team,
+    changes: TeamChanges,
+  ): TeamChanges {
+    if (changes.members === undefined) {
+      return changes;
+    }
+    const here = this.changesHere(files, slug);
+    const added = new Map(
+      (changes.add ?? []).map(({ id, uses }) => [id, uses]),
+    );
+    // A member is known by its saved agent: it may run under another id than the file's, and two agents may have had one id.
+    const runIdOf = (id: string): string => {
+      const agent = added.get(id) ?? here.baseUses[id];
+      return (
+        Object.keys(here.uses).find((other) => here.uses[other] === agent) ?? id
+      );
+    };
+    const cliOf = new Map(
+      base.members.map((member) => [member.id, member.agent]),
+    );
+    for (const ref of changes.add ?? []) {
+      if (!cliOf.has(ref.id)) {
+        cliOf.set(ref.id, this.agentReader(files)(ref.uses).agent);
+      }
+    }
+    return {
+      ...changes,
+      members: Object.fromEntries(
+        Object.entries(changes.members).map(([id, change]) => {
+          const cli = cliOf.get(id);
+          return [
+            id,
+            cli === undefined
+              ? change
+              : withForAgent(change, here.changes.members?.[runIdOf(id)], cli),
+          ];
+        }),
+      ),
+    };
+  }
+
+  private definitionAsSaved(
+    files: TeamFiles,
+    slug: string,
+    base: Team,
+    definition: BasedTeamDefinition,
+  ): BasedTeamDefinition {
+    return {
+      ...definition,
+      changes: this.asSaved(files, slug, base, definition.changes),
+    };
   }
 
   private landBased(
@@ -1384,39 +1508,13 @@ export class TeamStoreService {
     source: string | null,
     baseToCome?: Team,
   ): Promise<TeamWire> {
-    const before = this.changesHere(files, slug);
+    const before = this.changesHere(files, slug).changes;
     checkRepeatedBlocks(
       definition.changes.instructionBlocks ?? [],
       () => before.instructionBlocks ?? [],
     );
     const base = baseToCome ?? this.ownTeamOf(files, definition.basedOn).team;
-    const cliOf = new Map(
-      base.members.map((member) => [member.id, member.agent]),
-    );
-    for (const ref of definition.changes.add ?? []) {
-      if (!cliOf.has(ref.id)) {
-        cliOf.set(ref.id, this.agentReader(files)(ref.uses).agent);
-      }
-    }
-    const next: BasedTeamDefinition = {
-      ...definition,
-      changes: {
-        ...definition.changes,
-        members: Object.fromEntries(
-          Object.entries(definition.changes.members ?? {}).map(
-            ([id, change]) => {
-              const cli = cliOf.get(id);
-              return [
-                id,
-                cli === undefined
-                  ? change
-                  : withForAgent(change, before.members?.[id], cli),
-              ];
-            },
-          ),
-        ),
-      },
-    };
+    const next = this.definitionAsSaved(files, slug, base, definition);
     this.checkBased(files, slug, next);
     return this.land(slug, [
       { path: this.fileFor(slug), content: serializeBasedTeam(next, source) },
@@ -1689,6 +1787,15 @@ function extrasOf(
         }),
       )
     : {};
+}
+
+function newBasedTeam(input: NewBasedTeam): BasedTeamDefinition {
+  return {
+    name: input.name,
+    ...(input.projectId === null ? {} : { project: input.projectId }),
+    basedOn: input.basedOn,
+    changes: input.changes ?? {},
+  };
 }
 
 function hashOf(sources: readonly string[]): string {

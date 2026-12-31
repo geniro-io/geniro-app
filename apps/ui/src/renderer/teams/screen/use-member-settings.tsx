@@ -20,11 +20,7 @@ import {
   type InstructionDraftSource,
   useInstructionSizes,
 } from '../use-instruction-sizes';
-import {
-  type McpWindowParts,
-  type MemberMcpOpen,
-  useMemberFixes,
-} from '../use-member-fixes';
+import { type McpWindowParts, useMemberFixes } from '../use-member-fixes';
 import { useMemberMcpSignIn } from '../use-member-mcp-sign-in';
 import { useMemberProfileSources } from '../use-member-profile-sources';
 import { useMemberRegistryServers, useNodeMcp } from '../use-node-mcp';
@@ -92,16 +88,8 @@ export function useMemberSettings({
       ...(poolMember === null ? {} : { backup: { index: poolMember - 2 } }),
     });
   };
-  const openMemberMcp = ({
-    memberId,
-    agent,
-    configDir,
-    server,
-  }: MemberMcpOpen): void => {
+  const openMemberMcp = (memberId: string): void => {
     setSelection({ kind: 'member', id: memberId, mcpOpen: true });
-    if (server !== null) {
-      mcpSignIn.own.start(agent, server, configDir);
-    }
   };
   const connectorPrefixOf = (agent: CliKind): string | null =>
     allowListCapabilityOf(capabilities?.mcpAllowLists, agent)

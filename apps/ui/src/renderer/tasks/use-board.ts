@@ -277,6 +277,8 @@ export interface BoardApi {
    * `error`, over the cards already drawn.
    */
   tasksError: string | null;
+  /** Why the last read of the cards failed, also over cards read before; null once one answers. */
+  readError: string | null;
   /** Every project's cards, each project's in its manual order; empty until the first answer. */
   tasks: TaskDto[];
   /**
@@ -285,6 +287,9 @@ export interface BoardApi {
    * reason. A project whose queue was not read is left out.
    */
   queues: ReadonlyMap<string, ProjectQueueReading>;
+  /** Why the newest read of a project's queue failed, by its id. */
+  queueFailures: ReadonlyMap<string, string>;
+  retryQueue: (projectId: string) => void;
   /** A read is under way, or the board has not answered yet. */
   loading: boolean;
   /** The last failure, in the daemon's own words, until it is dismissed. */
@@ -377,6 +382,11 @@ export interface BoardApi {
   /** Re-read the board on view — the Retry of a first read that failed. */
   refreshTasks: () => void;
   /** Write a project's autopilot policy: switch, intake column, cap. */
+  /** The GitHub account a project's agents work under; answers what refused it, null once saved. */
+  chooseGithubAccount: (
+    projectId: string,
+    login: string,
+  ) => Promise<string | null>;
   updateAutopilot: (
     projectId: string,
     patch: {
@@ -401,8 +411,13 @@ export function useBoard(
   const [heldCards, setHeldCards] = useState<TaskDto[] | null>(null);
   const [reading, setReading] = useState(false);
   const [tasksError, setTasksError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const tasks = heldCards ?? NO_TASKS;
-  const queues = useProjectQueues(
+  const {
+    queues,
+    failures: queueFailures,
+    retry: retryQueue,
+  } = useProjectQueues(
     apis,
     client,
     projects.map((project) => project.id),
@@ -538,6 +553,7 @@ export function useBoard(
     if (!apis) {
       setHeldCards(null);
       setTasksError(null);
+      setReadError(null);
       setReading(false);
       return;
     }
@@ -559,6 +575,7 @@ export function useBoard(
           return;
         }
         setTasksError(null);
+        setReadError(null);
         settleFailure(['board'], null);
         setHeldCards(
           rows.map((row) => withEditsInFlight(row, editsInFlight.current)),
@@ -569,6 +586,7 @@ export function useBoard(
           return;
         }
         setReading(false);
+        setReadError(describeDaemonError(err));
         if (answeredBoard.current === null) {
           setTasksError(describeDaemonError(err));
         } else {
@@ -1241,6 +1259,27 @@ export function useBoard(
     setFailure(null);
   }, []);
 
+  const chooseGithubAccount = useLatestCallback(
+    async (projectId: string, login: string): Promise<string | null> => {
+      if (!apis) {
+        return null;
+      }
+      try {
+        const saved = await apis.projects.updateProject({
+          projectId,
+          updateProjectDto: { githubAccount: login },
+        });
+        setProjects((current) =>
+          current.map((row) => (row.id === saved.id ? saved : row)),
+        );
+        return null;
+      } catch (err: unknown) {
+        return describeDaemonError(err);
+      }
+    },
+    [apis],
+  );
+
   /** The conductor reads the project's row on its next tick, so there is nothing to tell it. */
   const updateAutopilot = useLatestCallback(
     async (projectId: string, patch: UpdateProjectDto): Promise<void> => {
@@ -1290,8 +1329,11 @@ export function useBoard(
     projectsLoaded,
     projectsError,
     tasksError,
+    readError,
     tasks,
     queues,
+    queueFailures,
+    retryQueue,
     loading:
       reading || (apis !== null && heldCards === null && tasksError === null),
     error: failure?.message ?? null,
@@ -1313,6 +1355,7 @@ export function useBoard(
     dismissError,
     refreshProjects,
     refreshTasks: reload,
+    chooseGithubAccount,
     updateAutopilot,
     rearmAutopilot,
   };

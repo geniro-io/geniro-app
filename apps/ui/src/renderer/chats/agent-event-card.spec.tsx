@@ -40,6 +40,7 @@ const CLAUDE: AgentIdentityCapability = {
   callerEscalatesQuestions: false,
   lightModel: null,
   answersOneOff: false,
+  oneOffParameters: [],
 };
 
 const stepLines = (count: number): string =>
@@ -901,7 +902,7 @@ describe('a Done card of a call whose agent works on after it returned', () => {
     expect(slotText(el, 'agent-event-status')).toBe('Working');
   });
 
-  it('says it waits on the command it left running', () => {
+  it('says the command it left running is running', () => {
     const el = doneCard(
       agentStanding({
         status: 'completed',
@@ -919,7 +920,7 @@ describe('a Done card of a call whose agent works on after it returned', () => {
     );
 
     expect(slotText(el, 'agent-event-label')).toBe('Working again');
-    expect(slotText(el, 'agent-event-status')).toBe('Waiting on a command');
+    expect(slotText(el, 'agent-event-status')).toBe('1 command running');
   });
 
   it('reads Done again once the agent has stopped', () => {

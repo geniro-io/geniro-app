@@ -19,8 +19,10 @@ import { Button } from '../components/ui/button';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useHeldPlaces } from '../components/use-held-places';
 import { useHomeSignal } from '../components/use-home-signal';
 import { type KeptScroll, useKeptScroll } from '../components/use-kept-scroll';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useMcpDismissed } from '../components/use-mcp-dismissed';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -51,6 +53,7 @@ import {
 } from '../settings/use-mcp-registry-controller';
 import { useProjectMcpSwitches } from '../settings/use-project-mcp-switches';
 import { ProjectDot } from '../teams/project-mark';
+import { AccountConnections, shownConnections } from './account-connections';
 import {
   groupsOf,
   needingYouIn,
@@ -60,11 +63,15 @@ import {
   projectViewOf,
 } from './mcp-groups';
 import { ConnectionsHeaderActions } from './mcp-header';
-import { useHeldPlaces } from './use-held-places';
+import {
+  type AccountConnectionsApi,
+  useAccountConnections,
+} from './use-account-connections';
 import type { McpOverviewProject, McpOverviewStore } from './use-mcp-overview';
 import { WorksIn } from './works-in';
 
 export type McpPageClient = McpPlaceToolsClient &
+  AccountConnectionsApi &
   Pick<McpRegistryApi, 'setProjectMcpRegistryDisabled'>;
 
 /** A list this short is read at a glance, so it offers no search. */
@@ -132,6 +139,7 @@ export function Mcp({
     refresh: store.refresh,
   });
   const { disabledIn } = switches;
+  const accounts = useAccountConnections({ api, client });
   const projects = useMemo(
     () =>
       stored.map((project) => ({
@@ -218,7 +226,27 @@ export function Mcp({
     needingYouIn(current, all),
     `${place ?? ''}\n${needle}`,
   );
-  const onTop = (server: McpRegistryServer): boolean => held.onTop(server.id);
+  const onTop = (server: McpRegistryServer): boolean =>
+    held.placeOf(server.id) ?? false;
+  const setEnabled = useLatestCallback(
+    (server: McpRegistryServer, enabled: boolean): void => {
+      held.hold(server.id);
+      actions.setEnabled(server, enabled);
+    },
+    [],
+  );
+  const heldActions = useMemo(
+    () => ({ ...actions, setEnabled }),
+    [actions, setEnabled],
+  );
+  const setInProject = (
+    projectId: string,
+    server: McpRegistryServer,
+    on: boolean,
+  ): void => {
+    held.hold(server.id);
+    switches.set(projectId, server.name, on);
+  };
   const fixed = (server: McpRegistryServer): boolean =>
     server.status === 'ready' && onTop(server);
   const groups = groupsOf(all.filter(matches), projects, onTop);
@@ -316,7 +344,7 @@ export function Mcp({
     fixed: fixed(server),
     remote,
     api,
-    actions,
+    actions: heldActions,
   });
   const listRow = (
     server: McpRegistryServer,
@@ -352,18 +380,28 @@ export function Mcp({
         tagged={false}
         onSwitch={(on) =>
           server.scope === 'global'
-            ? switches.set(current.id, server.name, on)
-            : actions.setEnabled(server, on)
+            ? setInProject(current.id, server, on)
+            : heldActions.setEnabled(server, on)
         }
         onTurnOnEverywhere={() => setTurningOn(server)}
         row={rowOf(server)}
       />
     );
 
-  const shownError = error ?? switches.error ?? controller.error;
+  const shownError =
+    error ?? switches.error ?? accounts.error ?? controller.error;
+  const accountGroups = current === null ? (accounts.list?.accounts ?? []) : [];
+  const accountCount = accountGroups.flatMap(
+    ({ connections }) => connections,
+  ).length;
   const noMatch =
     needle !== '' &&
-    (view === null ? !all.some(matches) : own.length + shared.length === 0);
+    (view === null
+      ? !all.some(matches) &&
+        !accounts.list?.accounts.some(
+          (account) => shownConnections(account, needle).length > 0,
+        )
+      : own.length + shared.length === 0);
   const words =
     current === null || view === null
       ? null
@@ -379,17 +417,30 @@ export function Mcp({
             needsYou(server),
         ).length;
 
-  const checkable = onScreen.length > 0 && api !== null;
-  const offersSearch = all.length >= SEARCH_FROM || search !== '';
+  const asksAccounts = accountGroups.some(({ single }) => !single);
+  const checkable = api !== null && (onScreen.length > 0 || asksAccounts);
+  const offersSearch =
+    all.length + accountCount >= SEARCH_FROM || search !== '';
   const searchUnder =
     offersSearch && narrowHeader && (searchOpen || search !== '');
+  const bringIn =
+    !remote && found !== null && found.ready + found.inGeniro === 0 ? (
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={tools.openMove === undefined}
+        onClick={tools.openMove}>
+        Bring in from your agent apps
+      </Button>
+    ) : undefined;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-clip">
       <SectionHeader
         view="mcp"
         actions={
-          servers === null || (remote && all.length === 0) ? null : (
+          servers === null ||
+          (remote && all.length + accountGroups.length === 0) ? null : (
             <ConnectionsHeaderActions
               search={
                 offersSearch
@@ -428,7 +479,14 @@ export function Mcp({
               onAdd={tools.openAdd}
               onBringIn={tools.openMove}
               onCheckAll={
-                checkable ? () => controller.recheck(onScreen) : undefined
+                checkable
+                  ? () => {
+                      controller.recheck(onScreen);
+                      if (asksAccounts) {
+                        accounts.ask();
+                      }
+                    }
+                  : undefined
               }
             />
           )
@@ -462,6 +520,7 @@ export function Mcp({
               onDismiss={() => {
                 setError(null);
                 switches.clearError();
+                accounts.clearError();
                 controller.setError(null);
               }}
             />
@@ -523,24 +582,23 @@ export function Mcp({
                   }>
                   The search looks at names and addresses.
                 </EmptyState>
+              ) : servers.length === 0 && accountGroups.length > 0 ? (
+                <div
+                  data-slot="mcp-none-in-geniro"
+                  className="flex min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[8px]">
+                  <p className="type-description min-w-0 flex-1 text-muted-foreground">
+                    {remote
+                      ? 'No connections in Geniro itself yet. Add the first one on your Mac.'
+                      : 'No connections in Geniro itself yet. Every agent can use what you add here.'}
+                  </p>
+                  {bringIn}
+                </div>
               ) : servers.length === 0 ? (
                 <EmptyState
                   icon={<Plug />}
                   heading="No connections yet"
                   className="py-[64px]"
-                  actions={
-                    !remote &&
-                    found !== null &&
-                    found.ready + found.inGeniro === 0 ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={tools.openMove === undefined}
-                        onClick={tools.openMove}>
-                        Bring in from your agent apps
-                      </Button>
-                    ) : undefined
-                  }>
+                  actions={bringIn}>
                   {remote
                     ? 'They give agents access to GitHub, Linear and other services. Add the first one in Geniro on your Mac.'
                     : 'Give your agents access to GitHub, Linear, a database or any other service. Every agent can use what you add here.'}
@@ -602,6 +660,15 @@ export function Mcp({
                   ))}
                 </>
               )}
+              {current !== null || noMatch || accounts.list === null ? null : (
+                <AccountConnections
+                  list={accounts.list}
+                  needle={needle}
+                  servers={all}
+                  set={accounts.set}
+                  ask={accounts.ask}
+                />
+              )}
               {discovered === null || (remote && current !== null) ? null : (
                 <McpCliBanner
                   discovered={discovered}
@@ -623,7 +690,7 @@ export function Mcp({
         </div>
       </div>
       <McpRegistryOverlays
-        controller={controller}
+        controller={{ ...controller, actions: heldActions }}
         api={api}
         remote={remote}
         scrim
@@ -641,9 +708,7 @@ export function Mcp({
               ),
             }))}
             error={switches.error}
-            onSwitch={(projectId, on) =>
-              switches.set(projectId, server.name, on)
-            }
+            onSwitch={(projectId, on) => setInProject(projectId, server, on)}
           />
         )}
       />
@@ -654,9 +719,9 @@ export function Mcp({
           scope={turningOn.scope === 'global' ? 'global' : 'project'}
           onCancel={() => setTurningOn(null)}
           onConfirm={() => {
-            actions.setEnabled(turningOn, true);
+            heldActions.setEnabled(turningOn, true);
             if (current.disabled.includes(turningOn.name)) {
-              switches.set(current.id, turningOn.name, true);
+              setInProject(current.id, turningOn, true);
             }
             setTurningOn(null);
           }}

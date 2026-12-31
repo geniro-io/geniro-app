@@ -19,15 +19,17 @@ import type { ProjectsRequest } from '../projects/Projects';
 import { parseRoute } from '../routing';
 import type { ScheduledRequest } from '../scheduled/Scheduled';
 import type { SettingsSection } from '../settings/Settings';
-import type { BoardRequest } from '../tasks/Tasks';
-import { viewOf } from './app-shared';
+import type { BoardRequest, TaskAddress } from '../tasks/Tasks';
+import type { TeamOpenRequest } from '../teams/screen/teams-screen';
+import { teamRequestOf, viewOf } from './app-shared';
 
-/** What this device kept while the Tasks section showed one project at a time. */
+/** What this device kept and no longer reads. */
 const RETIRED_KEYS = [
   'geniro:board:project',
   'geniro:board:project-folds',
   'geniro:scheduled:project',
   'geniro:column-hidden:tasks',
+  'geniro:task-detail:dialog',
 ];
 
 type Phase = 'loading' | 'onboarding' | 'ready';
@@ -48,8 +50,10 @@ export function useAppPages() {
   >(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
-  const [teamRequest, setTeamRequest] = useState<string | null>(() =>
-    initialRoute?.view === 'teams' ? initialRoute.slug : null,
+  const [teamRequest, setTeamRequest] = useState<TeamOpenRequest | null>(() =>
+    initialRoute?.view === 'teams' && initialRoute.slug !== null
+      ? teamRequestOf(initialRoute.slug, initialRoute.section)
+      : null,
   );
   const [view, setView] = useState<AppView>(() =>
     viewOf(initialRoute?.view ?? 'chats'),
@@ -148,10 +152,27 @@ export function useAppPages() {
   );
   const [boardProjectRequest, setBoardProjectRequest] =
     useState<BoardRequest | null>(() =>
-      initialRoute?.view === 'tasks' && initialRoute.projectId !== null
-        ? { projectId: initialRoute.projectId }
+      (initialRoute?.view === 'tasks' ||
+        initialRoute?.view === 'initiatives') &&
+      initialRoute.projectId
+        ? {
+            projectId: initialRoute.projectId,
+            taskId: initialRoute.taskId,
+          }
         : null,
     );
+  /** The card the board shows, for the address; seeded so a reload keeps it. */
+  const [shownTask, setShownTask] = useState<TaskAddress | null>(() =>
+    (initialRoute?.view === 'tasks' || initialRoute?.view === 'initiatives') &&
+    initialRoute.projectId &&
+    initialRoute.taskId !== undefined
+      ? {
+          page: initialRoute.view,
+          projectId: initialRoute.projectId,
+          taskId: initialRoute.taskId,
+        }
+      : null,
+  );
   /** Inbound and one-shot; `shownDocumentId` is its outbound twin. */
   const [knowledgeRequest, setKnowledgeRequest] =
     useState<KnowledgeRequest | null>(() =>
@@ -266,6 +287,8 @@ export function useAppPages() {
     chooseTaskProject,
     setTaskWaits,
     boardProjectRequest,
+    shownTask,
+    setShownTask,
     scheduledScrollRef,
     scheduleRequest,
     setShownScheduleId,

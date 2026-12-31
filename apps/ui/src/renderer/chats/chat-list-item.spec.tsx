@@ -687,7 +687,14 @@ describe('ChatListItem', () => {
       const container = await mount(
         <ChatListItem
           {...props({
-            need: { count: 1, kind: 'question', action: null, word, text },
+            need: {
+              count: 1,
+              kind: 'question',
+              action: null,
+              word,
+              text,
+              still: null,
+            },
           })}
         />,
       );
@@ -1031,22 +1038,112 @@ describe('ChatListItem — the state glyph stays in the slot; an unread row wear
 });
 
 describe('ChatListItem — a finish that waits on the user’s decision', () => {
-  it('keeps the live glyph and words of a thread on a monitor and puts the flag after them', async () => {
+  const need = {
+    count: 1,
+    kind: 'decision' as const,
+    action: null,
+    word: 'Merge',
+    text: 'Merge #214 once the checks pass.',
+    still: null,
+  };
+  const badgeOf = (el: HTMLElement): HTMLElement | null =>
+    el.querySelector('[data-slot="chat-row-flag"]');
+  const lineOf = (el: HTMLElement): string | null =>
+    el.querySelector('[data-slot="chat-row-sub"]')!.textContent;
+
+  it('keeps the live glyph of a thread on a monitor and names the decision before its line, the word said once after the wait too', async () => {
     const container = await mount(
       <ChatListItem
-        {...props({ status: 'monitoring', deciding: true, monitors: 1 })}
+        {...props({
+          status: 'monitoring',
+          deciding: true,
+          monitors: 1,
+          need: {
+            ...need,
+            still: {
+              status: 'monitoring',
+              words: 'Waiting on a monitor',
+              short: 'On a monitor',
+            },
+          },
+        })}
       />,
     );
     const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
+    const badge = badgeOf(container)!;
 
     expect(slot.getAttribute('data-status')).toBe('monitoring');
+    expect(badge.textContent).toBe('needs your decision: Merge');
+    expect(lineOf(container)).toBe(
+      'waiting on a monitor · #214 once the checks pass.',
+    );
+    expect(container.querySelectorAll('[data-status="deciding"]')).toHaveLength(
+      1,
+    );
+  });
+
+  it('draws a finished thread with its own glyph and the flag in the badge alone', async () => {
+    const container = await mount(
+      <ChatListItem {...props({ deciding: true, need })} />,
+    );
+    const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
+
+    expect(slot.getAttribute('data-status')).toBe('completed');
     expect(slot.querySelector('[data-status="deciding"]')).toBeNull();
-    const flag = container.querySelector('[data-slot="chat-row-flag"]')!;
-    expect(flag.querySelector('[data-status="deciding"]')).not.toBeNull();
-    expect(flag.getAttribute('aria-label')).toBe('needs your decision');
-    expect(
-      container.querySelector('[data-slot="chat-row-sub"]')!.textContent,
-    ).toContain('on a monitor');
+    expect(badgeOf(container)!.textContent).toContain('Merge');
+    expect(lineOf(container)).toBe('#214 once the checks pass.');
+  });
+
+  it.each([
+    ['Check .gitignore before merging.', '.gitignore before merging.'],
+    ['Check: the basket page', 'the basket page'],
+    ['Check-in notes are due', 'Check-in notes are due'],
+  ])(
+    'takes no more than the separator with the word the badge says, from %j',
+    async (text, line) => {
+      const container = await mount(
+        <ChatListItem
+          {...props({
+            deciding: true,
+            need: { ...need, word: 'Check', text },
+          })}
+        />,
+      );
+
+      expect(lineOf(container)).toBe(line);
+    },
+  );
+
+  it('says both that an answer did not go out and that a decision waits', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({
+          deciding: true,
+          need: {
+            ...need,
+            kind: 'unsent',
+            word: 'Send again',
+            text: 'Which colour?',
+          },
+        })}
+      />,
+    );
+
+    expect(badgeOf(container)!.textContent).toBe('needs your decision: Decide');
+    expect(lineOf(container)).toBe('Send again · Which colour?');
+  });
+
+  it('puts no badge on a thread that asks a question', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({
+          status: 'needs-input',
+          need: { ...need, kind: 'question', word: 'Answer' },
+        })}
+      />,
+    );
+
+    expect(badgeOf(container)).toBeNull();
   });
 });
 
@@ -1116,6 +1213,19 @@ describe('ChatListItem — its marks', () => {
 
       expect(row.getAttribute('data-practice-run')).toBe('run-1');
       expect(row.textContent).toContain('Sample');
+    });
+  });
+
+  describe('source mark', () => {
+    it('names the messenger the thread was started from, and stands on no other row', async () => {
+      const marked = await mount(
+        <ChatListItem {...props()} startedFrom="slack" />,
+      );
+      expect(
+        marked.querySelector('[role="img"][aria-label="Started from Slack"]'),
+      ).not.toBeNull();
+      const plain = await mount(<ChatListItem {...props()} />);
+      expect(plain.querySelector('[data-slot="source-mark"]')).toBeNull();
     });
   });
 
@@ -1220,5 +1330,41 @@ describe('ChatListItem — a finger held on a phone’s row', () => {
       vi.advanceTimersByTime(100);
     });
     expect(onActivate).not.toHaveBeenCalled();
+  });
+});
+
+describe('a row whose thread is still working on a decision', () => {
+  const need = {
+    count: 1,
+    kind: 'decision' as const,
+    action: null,
+    word: 'Decide',
+    text: 'Try the build.',
+  };
+  const line = (el: HTMLElement): string | null | undefined =>
+    el.querySelector('[data-slot="chat-row-sub"]')?.textContent;
+
+  it('says so before what is to be decided, and only then', async () => {
+    const working = await mount(
+      <ChatListItem
+        {...props({
+          status: 'running',
+          need: {
+            ...need,
+            still: {
+              status: 'running',
+              words: 'Still working',
+              short: 'Still working',
+            },
+          },
+        })}
+      />,
+    );
+    const finished = await mount(
+      <ChatListItem {...props({ need: { ...need, still: null } })} />,
+    );
+
+    expect(line(working)).toBe('Decide · still working · Try the build.');
+    expect(line(finished)).toBe('Decide · Try the build.');
   });
 });

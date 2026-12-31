@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type {
   TeamsApi,
@@ -12,11 +12,19 @@ import { teamLibraryWrites } from './team-write-signals';
 const NOT_READ: TeamSummaryDto[] = [];
 const lastLibrary = lastRead<TeamSummaryDto[]>();
 
+/** Each team under the name it goes by where its project is said already. */
+function asPicked(teams: readonly TeamSummaryDto[]): TeamSummaryDto[] {
+  return teams.map((team) => ({ ...team, name: team.shownName }));
+}
+
 /**
  * The team library as a screen's pickers draw it, read while `enabled` and
  * again on every library write and after a lost connection. A failed read keeps
  * the list already read; `loaded` stays false until one has succeeded, and
- * `failed` says the last one did not.
+ * `failed` says the last one did not. A team that follows another into a
+ * project is named by that other one ("Dev Team"), as the project stands beside
+ * it wherever it is picked; `fullNames` has each team's own name by slug, for a
+ * place that does not say the project.
  */
 export function useTeamLibrary(
   api: Pick<TeamsApi, 'listTeams'> | null,
@@ -24,7 +32,12 @@ export function useTeamLibrary(
     enabled = true,
     onFocus = false,
   }: { enabled?: boolean; onFocus?: boolean } = {},
-): { teams: TeamSummaryDto[]; loaded: boolean; failed: boolean } {
+): {
+  teams: TeamSummaryDto[];
+  fullNames: ReadonlyMap<string, string>;
+  loaded: boolean;
+  failed: boolean;
+} {
   const [read, setRead] = useState(() => lastLibrary.get(api));
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -61,7 +74,12 @@ export function useTeamLibrary(
       window.removeEventListener('focus', load);
     };
   }, [api, enabled, onFocus]);
-  return { teams: read ?? NOT_READ, loaded: read !== null, failed };
+  const teams = useMemo(() => asPicked(read ?? NOT_READ), [read]);
+  const fullNames = useMemo(
+    () => new Map((read ?? NOT_READ).map(({ slug, name }) => [slug, name])),
+    [read],
+  );
+  return { teams, fullNames, loaded: read !== null, failed };
 }
 
 /** The team files that do not load, which the library leaves out; null until a read has succeeded. */

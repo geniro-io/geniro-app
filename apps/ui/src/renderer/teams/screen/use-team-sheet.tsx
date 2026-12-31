@@ -24,7 +24,7 @@ import {
 } from '../node-mcp-switches';
 import { withoutStage } from '../stage-doc';
 import { StageSheet } from '../stage-sheet';
-import { addedHere, belowOf, layerOf, withLayer } from '../team-file';
+import { addedHere, belowOf, layerOf, whyStays, withLayer } from '../team-file';
 import {
   setsAnything,
   settingsAsleep,
@@ -64,7 +64,6 @@ export function useTeamSheet({
   bannerParts,
   outlineParts,
   opened,
-  team,
 }: {
   screen: TeamsScreen;
   teamFile: OpenTeamFilePart;
@@ -79,7 +78,6 @@ export function useTeamSheet({
   bannerParts: TeamBannerPart;
   outlineParts: TeamOutlinePart;
   opened: NonNullable<TeamPageStatePart['opened']>;
-  team: NonNullable<OpenTeamFilePart['team']>;
 }) {
   const { active, onOpenAgent } = screen;
   const { capabilities, teamStore, apis, openFileRef, capabilitiesLoading } =
@@ -88,20 +86,15 @@ export function useTeamSheet({
   const {
     memberSelection,
     teamStats,
+    resultsPeriod,
     setResultsShownFor,
     savedAgents,
     sheetView,
     setRemoving,
   } = teamFacts;
   const { narrow, setLeavePrompt } = loadingParts;
-  const {
-    teamHealth,
-    setSignInRefresh,
-    problems,
-    pendingTexts,
-    members,
-    flushTeam,
-  } = savingParts;
+  const { teamHealth, setSignInRefresh, problems, pendingTexts, flushTeam } =
+    savingParts;
   const {
     selected,
     patchSelected,
@@ -139,7 +132,7 @@ export function useTeamSheet({
     elsewhereNotice,
     compactSaveState,
   } = bannerParts;
-  const { memberOfTeam, kids } = outlineParts;
+  const { memberOfTeam, kids, placeName } = outlineParts;
 
   const memberAllowCapability =
     selected === null
@@ -167,7 +160,7 @@ export function useTeamSheet({
         }>
         {(open) => (
           <MemberMcpRow
-            title={`Connections — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
+            whose={memberLabels(open.members).get(selected.id) ?? selected.id}
             mcp={memberMcp}
             open={memberSelection?.mcpOpen === true}
             onOpenChange={(isOpen) => {
@@ -237,17 +230,19 @@ export function useTeamSheet({
       </LiveTeamPart>
     );
 
+  const wholeStats =
+    teamStats.data?.period === null ? teamStats.data.figures : null;
   const selectedStats =
     selected === null
       ? null
-      : (teamStats.data?.byMember.find((row) => row.memberId === selected.id) ??
+      : (wholeStats?.byMember.find((row) => row.memberId === selected.id) ??
         null);
   const sheetPerformance =
     selected === null ? null : (
       <MemberPerformance
         row={selectedStats}
-        teamCostUsd={teamStats.data?.costUsd ?? null}
-        answered={teamStats.data !== null}
+        teamCostUsd={wholeStats?.costUsd ?? null}
+        answered={wholeStats !== null}
         error={teamStats.error}
         onRetry={teamStats.reload}
       />
@@ -301,15 +296,8 @@ export function useTeamSheet({
             memberId={selection.id}
             memberOf={memberOfTeam(open)}
             active={active}
-            row={
-              teamStats.data?.byMember.find(
-                (row) => row.memberId === selection.id,
-              ) ?? null
-            }
-            teamCostUsd={teamStats.data?.costUsd ?? null}
-            answered={teamStats.data !== null}
-            error={teamStats.error}
-            onRetry={teamStats.reload}
+            read={teamStats}
+            period={resultsPeriod}
             onClose={narrow ? closeSheetForPhone : () => setSelection(null)}
           />
         )}
@@ -338,7 +326,7 @@ export function useTeamSheet({
             const file = openFileRef.current ?? opened;
             const ownLayer = layerOf(file).members?.[selected.id];
             const below = belowOf(file, selected.id);
-            const canRemove = members.length > 1;
+            const stays = whyStays(file, selected.id);
             const backups = committed.pool ?? [];
             const setBackups = (
               pool: TeamAgentPoolMember[] | undefined,
@@ -348,7 +336,7 @@ export function useTeamSheet({
                 member={committed}
                 person={{
                   name: person.name,
-                  job: `${person.job}${person.mark} in ${team.name}`,
+                  job: `${person.job}${person.mark} in ${placeName}`,
                 }}
                 inTeam={{
                   role: roleBeyond(committed.role, person.job),
@@ -361,7 +349,7 @@ export function useTeamSheet({
                     ) : (
                       <>
                         Changes here are for{' '}
-                        <b className="text-foreground">{team.name}</b>
+                        <b className="text-foreground">{placeName}</b>
                         {kids.length > 0
                           ? ' and the teams that follow it'
                           : ' only'}
@@ -526,12 +514,15 @@ export function useTeamSheet({
                   {
                     value: 'remove',
                     label: 'Take out of the team',
-                    disabled: selected.id === handlerKnown || !canRemove,
-                    ...(selected.id === handlerKnown
-                      ? { subLabel: 'Make another agent the lead first.' }
-                      : canRemove
-                        ? {}
-                        : { subLabel: 'A team keeps at least one agent.' }),
+                    disabled: stays !== null,
+                    ...(stays === null
+                      ? {}
+                      : {
+                          subLabel:
+                            stays === 'lead'
+                              ? 'Make another agent the lead first.'
+                              : 'A team keeps at least one agent.',
+                        }),
                   },
                 ]}
                 onMenu={(value) => {

@@ -45,6 +45,7 @@ import type * as daemonApiModule from '../daemon-api';
 import { DaemonClient } from '../daemon-client';
 import { PROJECT_MEANING } from '../projects/project-meaning';
 import { aProject, aTask } from './__tests__/fixtures';
+import type { TaskAddress } from './Tasks';
 import { descriptionDrafts } from './use-description-editor';
 import { titleDrafts } from './use-title-editor';
 
@@ -72,6 +73,7 @@ const mocks = vi.hoisted(() => ({
     { getCapabilities: () => Promise<unknown> } | undefined,
   pullRequests: undefined as
     { listPullRequestFollows: () => Promise<unknown> } | undefined,
+  chatRun: {},
 }));
 
 vi.mock('../daemon-api', async (importOriginal) => ({
@@ -98,7 +100,9 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     chats: {
       ...withHistoryPages({ listRunItems: mocks.listRunItems }),
       listChats: async ({ runId }: { runId?: string }) =>
-        runId === undefined ? [] : [{ id: runId, archivedAt: null }],
+        runId === undefined
+          ? []
+          : [{ id: runId, archivedAt: null, ...mocks.chatRun }],
       readChatTotals: async () => ({
         totals: {
           turns: 0,
@@ -232,6 +236,7 @@ const queueIdle = (): void => {
     running: 0,
     waiting: 0,
     eligible: [],
+    queued: [],
     blocked: [],
     working: [],
   });
@@ -295,6 +300,7 @@ beforeEach(() => {
 afterEach(() => {
   mocks.capabilities = undefined;
   mocks.pullRequests = undefined;
+  mocks.chatRun = {};
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
@@ -308,6 +314,7 @@ interface BoardOptions {
   projectRequest?: { projectId: string; taskId?: string };
   onProjectRequestHandled?: () => void;
   onOpenProjectPage?: (projectId: string) => void;
+  onAddressChange?: (address: TaskAddress | null) => void;
   cameFrom?: CameFrom;
   /** The project chosen for the section before the page opened. */
   chosen?: string;
@@ -460,6 +467,11 @@ const epicRow = (el: HTMLElement, title: string): HTMLElement =>
 const openDisplay = (el: HTMLElement): Promise<void> =>
   press(el.querySelector<HTMLElement>('[data-slot="display-button"]')!);
 
+const popupSwitch = (): HTMLElement =>
+  [...document.body.querySelectorAll('label')]
+    .find((node) => node.textContent === 'Open in a popup')!
+    .parentElement!.querySelector<HTMLElement>('[role="switch"]')!;
+
 const listed = (el: HTMLElement): (string | undefined)[] =>
   [...el.querySelectorAll<HTMLElement>('[data-task-id]')].map(
     (node) => node.dataset['taskId'],
@@ -598,7 +610,24 @@ describe('a project’s board', () => {
     expect(el.textContent).toContain('the database is busy');
   });
 
-  it('shows a project’s open tasks when another screen asks for them, whatever stood open', async () => {
+  it('lists every task by default, put-off and finished ones too', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ id: 'open' }),
+      card({ id: 'put-off', status: TaskStatus.Backlog }),
+      card({ id: 'finished', status: TaskStatus.Done }),
+    ]);
+    const el = await board();
+
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['open', 'put-off']);
+    expect(groupNames(el)).toEqual([
+      'To do, 1 task',
+      'Later, 1 task',
+      'Done, 1 task',
+    ]);
+  });
+
+  it('shows all of a project’s tasks when another screen asks for them, whatever stood open', async () => {
     mocks.listProjects.mockResolvedValue([project, other]);
     boards({
       p1: [card(), epicCard(EpicPhase.Draft)],
@@ -616,8 +645,8 @@ describe('a project’s board', () => {
 
     expect(buttonNamed('Plan it', el)).toBeUndefined();
     expect(projectShown(el)).toBe('Project: Other');
-    expect(shown(el)).toBe('Filter: Active');
-    expect(listed(el)).toEqual(['o1']);
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['o1', 'o2']);
   });
 
   it('starts a stopped autopilot again', async () => {
@@ -640,6 +669,25 @@ describe('a project’s board', () => {
     expect(mocks.rearmProjectAutopilot).toHaveBeenCalledWith({
       projectId: 'p1',
     });
+  });
+
+  it('says the waiting tasks could not be read, and reads them again on Retry', async () => {
+    mocks.readProjectQueue.mockRejectedValue(
+      new Error('daemon GET /v1/projects/p1/queue failed (503): busy'),
+    );
+    const el = await board();
+    await press(
+      el.querySelector<HTMLElement>('header [aria-label^="Autopilot"]')!,
+    );
+    const said = (): string =>
+      document.body.querySelector('[role="alert"]')?.textContent ?? '';
+    expect(said()).toContain('Couldn’t load the waiting tasks');
+
+    queueIdle();
+    await pressButton('Retry');
+
+    expect(said()).toBe('');
+    expect(document.body.textContent).toContain('No tasks are waiting');
   });
 
   it('says why a card the autopilot skips cannot start, on its row and its page', async () => {
@@ -677,10 +725,31 @@ describe('a project’s board', () => {
     const boardShown = (): boolean => cardNode(el).closest('[hidden]') === null;
     await press(cardNode(el));
     expect(boardShown()).toBe(false);
+    await backToList(el);
 
-    await pressButton('More actions', cardPage(el)!);
-    await pickRow('Open in a popup');
+    await openDisplay(el);
+    await press(popupSwitch());
+    await press(cardNode(el));
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(boardShown()).toBe(true);
+  });
+
+  it('opens a task as a page whatever was chosen before the switch moved to Display, and remembers the choice made there', async () => {
+    localStorage.setItem('geniro:task-detail:dialog', '1');
+    const dialog = (): Element | null =>
+      document.body.querySelector('[role="dialog"]');
+    const first = await board();
+    await press(cardNode(first));
+    expect(cardPage(first)).not.toBeNull();
+    expect(dialog()).toBeNull();
+    await backToList(first);
+
+    await openDisplay(first);
+    await press(popupSwitch());
+
+    const again = await board();
+    await press(cardNode(again));
+    expect(dialog()).not.toBeNull();
   });
 
   it('leads from a card whose thread asks something to that thread', async () => {
@@ -699,6 +768,7 @@ describe('a project’s board', () => {
               action: null,
               word: 'Answer',
               text: 'Which port?',
+              still: null,
             },
           ],
         ]),
@@ -979,7 +1049,7 @@ describe('the tasks of every project', () => {
     );
   });
 
-  it('are the open ones again once the project of a saved filter is left', async () => {
+  it('are all shown again once the project of a saved filter is left', async () => {
     mocks.listTaskViews.mockImplementation(
       async ({ projectId }: { projectId: string }) =>
         projectId === 'p2'
@@ -1000,8 +1070,8 @@ describe('the tasks of every project', () => {
 
     await chooseProject(el, 'All projects');
 
-    expect(shown(el)).toBe('Filter: Active');
-    expect(listed(el)).toEqual(['o-urgent', 'new', 'old', 'o-low']);
+    expect(shown(el)).toBe('Filter: All tasks');
+    expect(listed(el)).toEqual(['o-urgent', 'new', 'old', 'o-low', 'o-later']);
   });
 
   it('change only their status when dragged or moved, never their place in a project', async () => {
@@ -1023,7 +1093,7 @@ describe('the tasks of every project', () => {
     const el = await board({ chosen: 'deleted' });
 
     expect(projectShown(el)).toBe('Project: All projects');
-    expect(listed(el)).toHaveLength(4);
+    expect(listed(el)).toHaveLength(5);
   });
 
   it('are the only project’s own where there is one', async () => {
@@ -1109,18 +1179,73 @@ describe('a card of another project than the chosen one', () => {
     expect(listed(el)).toEqual(['t1']);
   });
 
+  /** The daemon's answer for a card that works in `folder` itself. */
+  const readsIn = (
+    folder: string,
+    place: 'checkout' | 'thread' = 'checkout',
+  ): void => {
+    window.geniro = createPreloadStub({
+      getTaskStartPlace: async () => ({
+        ok: true,
+        place: {
+          place,
+          folder,
+          repository: true,
+          branch: 'main',
+          mainBranch: true,
+          workingThreads: [],
+          changedFiles: 0,
+          existing: null,
+        },
+      }),
+    });
+  };
+  const placeShown = (): string =>
+    document.querySelector('[data-slot="run-task-place"]')!.textContent ?? '';
+
   it.each([
     ['its own project’s, with another chosen', 'p1'],
     ['its own project’s, with all of them listed', undefined],
   ])('says before a run the folder and the worker of %s', async (_, chosen) => {
+    readsIn('/tmp/other');
     const el = await board({ ...(chosen === undefined ? {} : { chosen }) });
     await ask({ projectId: 'p2', taskId: 'o1' });
     await pressButton('Run task', cardPage(el)!);
 
-    const run = document.querySelector('[data-slot="run-task"]')!;
-    expect(run.textContent).toContain('/tmp/other');
-    expect(run.textContent).not.toContain('/tmp/one');
-    expect(run.textContent).toContain('codex');
+    expect(placeShown()).toBe('project folder · main');
+    expect(
+      document.querySelector('[data-slot="run-task"]')!.textContent,
+    ).toContain('codex');
+  });
+
+  it('says before a run the card’s own folder, not its project’s', async () => {
+    boards({ p1: [card()], p2: [{ ...theirs, folder: '/tmp/search' }] });
+    readsIn('/tmp/search');
+    const el = await board();
+    await ask({ projectId: 'p2', taskId: 'o1' });
+    await pressButton('Run task', cardPage(el)!);
+
+    expect(placeShown()).toBe('search · main');
+  });
+
+  it('names before a run the agent of the chat the card is attached to, not the project’s team', async () => {
+    boards({ p1: [card({ runId: 'run-9', runAttached: true })], p2: [] });
+    mocks.chatRun = {
+      agentKind: 'claude',
+      teamId: null,
+      teamOrigin: null,
+      workerName: null,
+      agentId: null,
+      chatTeamSize: null,
+    };
+    readsIn('/tmp/one', 'thread');
+    const el = await board();
+    await ask({ projectId: 'p1', taskId: 't1' });
+    await pressButton('Run task', cardPage(el)!);
+
+    expect(
+      document.querySelector('[data-slot="run-task-who"]')!.textContent,
+    ).toContain('claude');
   });
 
   it('waits only for cards of its own project, and joins only its initiatives', async () => {
@@ -1435,13 +1560,211 @@ describe('a card another screen asks the board to open', () => {
     expect(buttonNamed('Plan it', el)).toBeDefined();
   });
 
-  it('opens nothing when the board loads without it', async () => {
+  it('says it is gone when the board loads without it, and goes back to the list', async () => {
+    const onAddressChange = vi.fn();
     const el = await board({
       projectRequest: { projectId: 'p1', taskId: 'gone' },
+      onAddressChange,
+    });
+    const gone = (): Element | null =>
+      el.querySelector('[data-slot="task-missing"]');
+
+    expect(gone()?.textContent).toContain('This task no longer exists');
+    expect(cardPage(el)).toBeNull();
+    expect(onAddressChange).toHaveBeenLastCalledWith({
+      page: 'tasks',
+      projectId: 'p1',
+      taskId: 'gone',
     });
 
-    expect(cardNode(el)).not.toBeNull();
+    await press(gone()!.querySelector<HTMLElement>('header button')!);
+    expect(gone()).toBeNull();
+    expect(cardNode(el).closest('[hidden]')).toBeNull();
+    expect(onAddressChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('does not call a task gone while the board could not be read', async () => {
+    mocks.reconcileTasks.mockRejectedValue(new Error('daemon away'));
+    const el = await board({
+      projectRequest: { projectId: 'p1', taskId: 't1' },
+    });
+
+    expect(el.querySelector('[data-slot="task-missing"]')).toBeNull();
+  });
+
+  it('brings an initiative’s task back over its initiative when a page of initiatives asks for it', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ parent: { id: 'e1', number: null, title: 'Guest payments' } }),
+      epicCard(EpicPhase.Draft),
+    ]);
+    const el = await board();
+    await turnTo('initiatives');
+    await ask({ projectId: 'p1', taskId: 't1' });
+    expect(cardPage(el)).not.toBeNull();
+
+    await backToList(el);
+
     expect(cardPage(el)).toBeNull();
+    expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e1' });
+    expect(buttonNamed('Plan it', el)).toBeDefined();
+  });
+
+  const absent = (el: HTMLElement): Element | null =>
+    el.querySelector('[data-slot="task-missing"]');
+
+  it.each([
+    ['the card once the board has it', 'new', [card(), card({ id: 'new' })]],
+    ['that it is gone once the board still lacks it', 'new', [card()]],
+  ])(
+    'offers Retry when the read that looks a card up fails, and then shows %s',
+    async (_what, taskId, rows) => {
+      const onAddressChange = vi.fn();
+      const el = await board({ onAddressChange });
+      mocks.reconcileTasks.mockRejectedValueOnce(new Error('daemon away'));
+
+      await ask({ projectId: 'p1', taskId });
+
+      expect(absent(el)?.textContent).toContain('Couldn’t load this task');
+      expect(absent(el)?.textContent).not.toContain('no longer exists');
+      expect(onAddressChange).toHaveBeenLastCalledWith({
+        page: 'tasks',
+        projectId: 'p1',
+        taskId,
+      });
+
+      mocks.reconcileTasks.mockResolvedValue(rows);
+      await pressButton('Retry', el);
+
+      if (rows.length > 1) {
+        expect(absent(el)).toBeNull();
+        expect(cardPage(el)).not.toBeNull();
+      } else {
+        expect(absent(el)?.textContent).toContain('This task no longer exists');
+      }
+    },
+  );
+
+  it.each([
+    ['another project', 'p2'],
+    ['no project at all', 'nowhere'],
+  ])(
+    'does not open a card for an address that names %s',
+    async (_what, projectId) => {
+      mocks.listProjects.mockResolvedValue([project, other]);
+      const onAddressChange = vi.fn();
+
+      const el = await board({
+        projectRequest: { projectId, taskId: 't1' },
+        onAddressChange,
+      });
+
+      expect(absent(el)?.textContent).toContain('This task no longer exists');
+      expect(cardPage(el)).toBeNull();
+      expect(onAddressChange).toHaveBeenLastCalledWith({
+        page: 'tasks',
+        projectId,
+        taskId: 't1',
+      });
+    },
+  );
+
+  /** Asks for a card the board lacks while its reread is held open. */
+  async function askAndHold(): Promise<() => Promise<void>> {
+    let answer: (rows: TaskDto[]) => void = () => undefined;
+    mocks.reconcileTasks.mockImplementationOnce(
+      () =>
+        new Promise<TaskDto[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await ask({ projectId: 'p1', taskId: 'late' });
+    return () => act(async () => answer([card(), card({ id: 'b' })]));
+  }
+
+  it.each([
+    [
+      'opening a card from the list',
+      async (el: HTMLElement) => press(cardNode(el)),
+      't1',
+    ],
+    [
+      'stepping to the next card',
+      async (el: HTMLElement) => pressButton('Next task', el),
+      'b',
+    ],
+  ])(
+    'drops the search for a card once the user moves on by %s',
+    async (_how, move, shownId) => {
+      boards({ p1: [card(), card({ id: 'b' })] });
+      const onAddressChange = vi.fn();
+      const el = await board({ onAddressChange });
+      if (shownId === 'b') {
+        await press(cardNode(el));
+      }
+      const release = await askAndHold();
+
+      await move(el);
+      await release();
+
+      expect(absent(el)).toBeNull();
+      expect(cardPage(el)).not.toBeNull();
+      expect(onAddressChange).toHaveBeenLastCalledWith({
+        page: 'tasks',
+        projectId: 'p1',
+        taskId: shownId,
+      });
+    },
+  );
+
+  it.each(['Other', 'All projects'])(
+    'drops the search for a card once the user picks %s in the project picker',
+    async (name) => {
+      mocks.listProjects.mockResolvedValue([project, other]);
+      boards({ p1: [card()], p2: [card({ id: 'o1', projectId: 'p2' })] });
+      const onAddressChange = vi.fn();
+      const el = await board({ onAddressChange });
+      await chooseProject(el, 'One');
+      const release = await askAndHold();
+
+      await chooseProject(el, name);
+      await release();
+
+      expect(absent(el)).toBeNull();
+      expect(cardPage(el)).toBeNull();
+      expect(projectShown(el)).toBe(`Project: ${name}`);
+      expect(onAddressChange).toHaveBeenLastCalledWith(null);
+    },
+  );
+
+  it.each([
+    ['turning to Initiatives', async () => turnTo('initiatives')],
+    [
+      'pressing the section again',
+      async (el: HTMLElement) => openPage(el, 'tasks'),
+    ],
+  ])('drops the search for a card on %s', async (_how, move) => {
+    boards({ p1: [card()] });
+    const onAddressChange = vi.fn();
+    const el = await board({ onAddressChange });
+    const release = await askAndHold();
+
+    await move(el);
+    await release();
+
+    expect(absent(el)).toBeNull();
+    expect(cardPage(el)).toBeNull();
+    expect(onAddressChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('calls a missing card an initiative or a task on the Initiatives page, which cannot tell', async () => {
+    const el = await board();
+    await turnTo('initiatives');
+
+    await ask({ projectId: 'p1', taskId: 'gone' });
+
+    expect(absent(el)?.textContent).toContain(
+      'This initiative or task no longer exists',
+    );
   });
 });
 
@@ -1597,6 +1920,46 @@ describe('how the tasks are displayed', () => {
     expect(cardNode(el).textContent).toContain('ui');
   });
 
+  it('dates every row by the day its task was created, until Created is put away', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ createdAt: '2025-01-05T12:00:00.000Z' }),
+    ]);
+    const el = await board();
+    const date = (): string | null | undefined =>
+      cardNode(el).querySelector('[data-slot="row-created"]')?.textContent;
+    const name = (): string | null => cardNode(el).getAttribute('aria-label');
+    expect(date()).toBe('Jan 5, 2025');
+    expect(name()).toContain('created Jan 5, 2025');
+
+    await openDisplay(el);
+    await pressButton('Created');
+
+    expect(date()).toBeUndefined();
+    expect(name()).not.toContain('created');
+  });
+
+  it('says the due date a row shows, overdue too, until Due date is put away', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ dueDate: '2025-03-01' })]);
+    const el = await board();
+    const name = (): string | null => cardNode(el).getAttribute('aria-label');
+    expect(name()).toContain('— due Mar 1, 2025, overdue —');
+
+    await openDisplay(el);
+    await pressButton('Due date');
+
+    expect(name()).not.toContain('— due');
+  });
+
+  it('puts a calendar on the due date of a row, and none on its creation date', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ dueDate: '2025-03-01' })]);
+    const row = cardNode(await board());
+
+    expect(
+      row.querySelector('[title^="Due "] svg.lucide-calendar-days'),
+    ).not.toBeNull();
+    expect(row.querySelector('[data-slot="row-created"] svg')).toBeNull();
+  });
+
   it('starts a task in the group of its type', async () => {
     mocks.reconcileTasks.mockResolvedValue([card({ type: TaskType.Bug })]);
     const el = await board();
@@ -1703,7 +2066,7 @@ describe('a saved filter of one project', () => {
       await chooseProject(el, 'Other');
 
       expect(listed(el)).toEqual(['theirs']);
-      expect(shown(el)).toBe('Filter: Active');
+      expect(shown(el)).toBe('Filter: All tasks');
     },
   );
 
@@ -2175,6 +2538,7 @@ describe('running a card', () => {
         mainBranch: false,
         workingThreads: [],
         changedFiles: 2,
+        existing: null,
       },
     }));
     const el = await board();
@@ -2304,6 +2668,30 @@ describe('on a phone', () => {
     expect(offers(filled)).toBe(1);
   });
 
+  it('holds no line under the title with every property put away, until Reset', async () => {
+    boards({ p1: [card({ createdAt: '2025-01-05T12:00:00.000Z' })] });
+    const el = await board();
+    const under = (): Element => cardNode(el).lastElementChild!;
+
+    await openDisplay(el);
+    for (const property of ['ID', 'Priority', 'Due date', 'Created']) {
+      await pressButton(property);
+    }
+    expect(under().childElementCount).toBe(0);
+
+    await pressButton('Reset');
+    expect(under().textContent).toContain('Jan 5, 2025');
+  });
+
+  it('gives a crowded row another line rather than cutting the project name', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({ p1: [card()], p2: [card({ id: 'far', projectId: 'p2' })] });
+    const pill = (await board()).querySelector('[data-slot="project-pill"]');
+
+    expect(pill?.parentElement?.classList).toContain('flex-wrap');
+    expect(pill?.className).not.toMatch(/shrink-\[/);
+  });
+
   it('reaches the other projects, the views and the filter', async () => {
     mocks.listProjects.mockResolvedValue([project, other]);
     boards({
@@ -2368,6 +2756,29 @@ describe('on a phone', () => {
       epicId: 'e1',
       revision: 3,
     });
+  });
+
+  it('offers no popup and opens a task as a page, whatever was chosen on a Mac', async () => {
+    localStorage.setItem('geniro:task-detail:popup', '1');
+    const el = await board();
+    await openDisplay(el);
+    expect(document.body.textContent).not.toContain('Open in a popup');
+    await afterPopstate(() => history.back());
+
+    await press(cardNode(el));
+    expect(cardPage(el)!.dataset['slot']).toBe('side-sheet');
+  });
+
+  it('closes the page of a task that is gone on the platform’s Back', async () => {
+    const el = await board({
+      projectRequest: { projectId: 'p1', taskId: 'gone' },
+    });
+    expect(el.querySelector('[data-slot="task-missing"]')).not.toBeNull();
+
+    await afterPopstate(() => history.back());
+
+    expect(el.querySelector('[data-slot="task-missing"]')).toBeNull();
+    expect(cardNode(el)).not.toBeNull();
   });
 
   it('closes the open card onto the board on the platform’s Back', async () => {

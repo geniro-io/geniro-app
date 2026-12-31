@@ -32,6 +32,12 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
     words: 'agents kept running at once use automatic memory',
     desktopOnly: true,
   },
+  agentsAtOnce: {
+    label: 'Agents at the same time',
+    description: 'How many called agents work at once in one chat.',
+    help: 'When an agent calls more teammates than this, the rest wait and start as others finish. The agent you write to is not counted, nor one that waits for an answer. The number applies to every team and to chats already at work; nobody is stopped when you lower it.\n\nAgents on standby, set on the Mac, is another number: finished agents kept open in all chats together, so that they answer at once.',
+    words: 'limit parallel concurrent agents at once no limit team',
+  },
   geniroTools: {
     label: 'Use Geniro’s tools',
     description: 'Scripts do several things in one step.',

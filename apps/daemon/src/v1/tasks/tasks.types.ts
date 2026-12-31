@@ -14,6 +14,7 @@ import {
   RunStatusSchema,
   TaskRunPlaceSchema,
 } from '../runs/runs.types';
+import type { TriggerSource } from '../triggers/triggers.types';
 
 /**
  * The board's columns, and the whole vocabulary a task's status may take.
@@ -245,6 +246,25 @@ export const WorkingThreadSchema = z
   .meta({ id: 'WorkingThread' });
 export type WorkingThread = z.infer<typeof WorkingThreadSchema>;
 
+export const TaskExistingFolderSchema = z
+  .object({
+    folder: z.string(),
+    worktreeOf: z
+      .string()
+      .nullable()
+      .describe(
+        'The repository the folder is a linked worktree of; null for any other folder',
+      ),
+    branch: z
+      .string()
+      .nullable()
+      .describe(
+        'What the folder has checked out now; null for a detached HEAD or a folder in no repository',
+      ),
+  })
+  .meta({ id: 'TaskExistingFolder' });
+export type TaskExistingFolder = z.infer<typeof TaskExistingFolderSchema>;
+
 /**
  * Where a card's next run works.
  *
@@ -283,6 +303,9 @@ export const TaskWorkplaceSchema = z.object({
     .describe(
       "The threads at work in that checkout right now, the card's own left out; always empty when the run gets a worktree or continues a thread",
     ),
+  existing: TaskExistingFolderSchema.nullable().describe(
+    "The folder the card's next run already has: its standing copy, or the folder of the thread it is attached to; null where a run cuts a new copy or works in the folder itself, and for an attached thread whose folder is gone",
+  ),
 });
 export type TaskWorkplaceWire = z.infer<typeof TaskWorkplaceSchema>;
 
@@ -763,13 +786,21 @@ export interface ProjectRunStart extends Pick<
   | 'startDirty'
 > {
   projectId: string;
+  /** The project's folder as the caller read it: refused once the project was pointed elsewhere. */
+  folder?: string;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
   worktree?: string;
+  /** The id the run takes; absent, it gets one of its own. */
+  runId?: string;
   title: string;
   prompt: string;
+  /** What the user's row keeps when it must not hold `prompt` itself. */
+  storedPrompt?: string;
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
   startedBy: TaskRunStarter;
+  /** The messenger the prompt was written in, for a team's run. */
+  startedFrom?: TriggerSource;
   /**
    * A schedule's run: it works in the fire's own worktree when main cut one
    * (`worktree`), is linked to its schedule, and opens with `firstRow`.

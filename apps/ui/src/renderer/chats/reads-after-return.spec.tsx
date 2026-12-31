@@ -19,7 +19,6 @@ import { useCommitReading } from './use-commit-list';
 import { useModelPrice } from './use-model-price';
 import { usePullRequestChanges } from './use-pull-request-changes';
 import { useRunWaterfall } from './use-run-waterfall';
-import { useRunWorkFolders } from './use-run-work-folders';
 import { useThreadLessons } from './use-thread-lessons';
 import { useThreadPullRequests } from './use-thread-pull-requests';
 import { useWorktreeOrigin } from './use-worktree-origin';
@@ -46,7 +45,6 @@ const chats = {
     eventsPartialReason: null,
   }),
   readRunWaterfall: answers({ turns: [] }),
-  readRunNamedPaths: answers({ named: ['/work/tree'] }),
   listRunItems: answers({ items: [], anchors: [] }),
 } as unknown as DaemonApis['chats'];
 const agents = {
@@ -75,7 +73,12 @@ const RUNS = [{ pullRequests: [{ url: REF.url }] }] as never;
 const REFS = [REF];
 const SCOPES = [{ agent: 'claude' as const, configDir: null }];
 const TARGETS = [{ kind: 'claude' as const, configDir: null }];
-const COMMITS = { kind: 'folder' as const, folder: '/repo', baseSha: 'abc' };
+const COMMITS = {
+  kind: 'folder' as const,
+  runId: 'r1',
+  folder: '/repo',
+  baseSha: 'abc',
+};
 const NO_CHANGES = {
   changes: [],
   truncated: false,
@@ -86,9 +89,8 @@ const NO_CHANGES = {
   pullRequest: null,
 };
 const bridge: Partial<GeniroApi> = {
-  listWorktrees: answers(['/work/tree']),
   getGitInfo: answers({ worktreeOf: '/repo' } as never),
-  getChangesSince: answers(NO_CHANGES),
+  getThreadChanges: answers([{ folder: '/repo', result: NO_CHANGES }]),
   getPullRequestsByRef: answers([
     { ref: REF, pullRequest: { title: 'Seven', state: 'open' } as never },
   ]),
@@ -122,13 +124,10 @@ const READS: Record<string, () => boolean> = {
       sourceRunId: 'r1',
       refreshKey: 0,
     }) === 'ready',
-  'the folders its agents worked in, mid-turn': () =>
-    useRunWorkFolders(chats, 'r1', '/repo', '2026-12-01T00:00:00Z', true)
-      .folders.length === 1,
   'the repository of its worktree': () => useWorktreeOrigin('/tree') !== null,
   'its changes': () => {
-    const { summary, error } = useChatChanges('/repo', 'abc');
-    return summary !== null && error === null;
+    const { settled, error } = useChatChanges('r1', '/repo', 'abc');
+    return settled && error === null;
   },
   'its pull requests': () =>
     useThreadPullRequests(RUNS).byKey.get('acme/app#7')?.pullRequest?.title ===

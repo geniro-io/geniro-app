@@ -109,6 +109,7 @@ import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-con
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
 import { FakeUnmeasuredContextStore } from '../../agents/services/__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
+import { AccountConnections } from '../../agents/services/account-connections.service';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { ActionBroker } from '../../agents/services/action.broker';
 import { ActionCommandRegistry } from '../../agents/services/action-command.registry';
@@ -128,6 +129,7 @@ import type { ChatService } from '../../agents/services/chat.service';
 import { ChatActionsService } from '../../agents/services/chat-actions.service';
 import { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
 import type { ChatUploadStoreService } from '../../agents/services/chat-upload-store.service';
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
   COMMAND_END_WAKE_BATCH_MS,
@@ -214,9 +216,15 @@ import {
   WALL_CLOCK_ROW_KINDS,
   type WallClockRow,
 } from '../../agents/utils/wall-worked';
+import type {
+  AppSettingsSnapshot,
+  AppSettingsValues,
+} from '../../app-settings/app-settings.types';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import { chosenAccount } from '../../code-accounts/__tests__/chosen-account';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { MemoryService } from '../../memory/services/memory.service';
@@ -1681,6 +1689,10 @@ function setup(
   opts: {
     /** How members mark their commits, when a test reads a turn's env. */
     commitAttribution?: CommitAttributionService;
+    /** The settings the app pushed, when a test limits or watches them. */
+    appSettings?: AppSettingsSnapshotService;
+    /** The GitHub account the run's project acts as, when a test chooses one. */
+    codeAccounts?: CodeAccountService;
     hostCallWaits?: HostCallWaits;
     goalChecks?: GoalCheckService;
     answerOutbox?: AnswerOutbox;
@@ -2358,6 +2370,10 @@ function setup(
     opts.hostCallWaits,
     opts.answerOutbox,
     opts.goalChecks,
+    undefined,
+    undefined,
+    opts.appSettings,
+    opts.codeAccounts,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -2421,6 +2437,20 @@ const DELEGATE_FIGURES: DelegateFigures = {
   costUsd: null,
   estimatedCostUsd: 0.02,
 };
+
+function settingsSnapshot(agentsAtOnce: number | null): AppSettingsSnapshot {
+  return {
+    revision: `limit-${agentsAtOnce}`,
+    settings: { agentsAtOnce } as AppSettingsValues,
+  };
+}
+
+/** The settings the app pushed, with this many called agents working at once. */
+function settingsWith(agentsAtOnce: number | null): AppSettingsSnapshotService {
+  const settings = new AppSettingsSnapshotService();
+  settings.replace(settingsSnapshot(agentsAtOnce));
+  return settings;
+}
 
 const LINEAR: Team = teamOf([member('a'), member('b', { name: 'Reviewer' })], {
   name: 'linear',
@@ -8695,6 +8725,47 @@ describe('TeamExecutorService — follow-up messages', () => {
     expect(hostTurnSettles).toEqual([]);
   });
 
+  it('keeps a message that asks for a turn of its own out of work begun by another, from its first moment to its end', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'something private',
+    });
+    const sendOwn = () =>
+      service.sendMessage(
+        run.id,
+        'and deploy it',
+        [],
+        'msg-1',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        true,
+        true,
+      );
+    await expect(sendOwn()).rejects.toMatchObject({ errorCode: 'RUN_BUSY' });
+    await drain();
+    await expect(sendOwn()).rejects.toMatchObject({ errorCode: 'RUN_BUSY' });
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+    expect(userTexts(itemDao, run.id)).toEqual(['something private']);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await sendOwn();
+    await drain();
+    expect(claude.starts).toHaveLength(2);
+    expect(userTexts(itemDao, run.id)).toEqual([
+      'something private',
+      'and deploy it',
+    ]);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
   it('refuses a review while the lead’s turn runs, and writes nothing', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({
@@ -8941,6 +9012,26 @@ describe('TeamExecutorService — follow-up messages', () => {
       text: 'look',
       images: [{ id: 'pic-0.png', mediaType: 'image/png' }],
     });
+  });
+
+  it('gives the lead a start’s whole prompt and keeps in the chat the words it was asked to keep, and where they came from', async () => {
+    const { service, claude, itemDao, runDao } = setup();
+    const { id } = await service.startRun({
+      slug: 'two',
+      team: LEAD_AND_PEER,
+      cwd: dir,
+      prompt: 'Asked in Slack.\n\nlook',
+      storedPrompt: 'look',
+      startedFrom: 'slack',
+    });
+    await drain();
+
+    expect(turnsOf(claude, 'role-a')[0]!.input.prompt).toContain(
+      'Asked in Slack.\n\nlook',
+    );
+    const [seed] = itemDao.items.filter(({ kind }) => kind === 'message');
+    expect(JSON.parse(seed!.payload)).toEqual({ text: 'look' });
+    expect(runDao.runs.get(id)!.startedFrom).toBe('slack');
   });
 
   it('refuses a follow-up to an archived run', async () => {
@@ -12227,9 +12318,13 @@ describe('TeamExecutorService — agent calls', () => {
     const MEMORY_BLOCK =
       '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';
 
-    async function callingHelper(memoryFails = false, team: Team = CALL_WF) {
+    async function callingHelper(
+      memoryFails = false,
+      agentsAtOnce: number | null = null,
+    ) {
       const briefs: string[] = [];
       const harness = setup(4870, {
+        appSettings: settingsWith(agentsAtOnce),
         memory: {
           runSnapshot: async () => ({
             nativeMemoryOff: false,
@@ -12249,7 +12344,7 @@ describe('TeamExecutorService — agent calls', () => {
       const { service, teamNotes } = harness;
       const run = await service.startRun({
         slug: 'c',
-        team,
+        team: CALL_WF,
         cwd: dir,
         prompt: 'go',
       });
@@ -12328,10 +12423,7 @@ describe('TeamExecutorService — agent calls', () => {
 
     /** `callingHelper` with at most `cap` callee turns at once, and its async call. */
     async function callingCapped(cap: number) {
-      const harness = await callingHelper(false, {
-        ...CALL_WF,
-        maxActiveTurns: cap,
-      });
+      const harness = await callingHelper(false, cap);
       const call = async (message: string) => {
         const answer = await harness.callBroker.callAgent(
           harness.run.id,
@@ -13839,16 +13931,18 @@ describe('TeamExecutorService — agent calls', () => {
   it.each([
     [2, 2],
     [10, 4],
+    [null, 4],
   ])(
-    'runs a fan-out at the team’s maxActiveTurns (%i), lowered to the machine ceiling — %i at once',
-    async (maxActiveTurns, running) => {
-      const { service, claude, callBroker } = setup();
+    'works a fan-out at the limit set in Settings (%s), lowered to the machine ceiling — %i at once',
+    async (agentsAtOnce, running) => {
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(agentsAtOnce),
+      });
       const ids = [1, 2, 3, 4, 5];
       const run = await service.startRun({
         slug: 'fanout',
         team: teamOf([member('orch'), ...ids.map((i) => member(`h${i}`))], {
           name: 'fanout',
-          maxActiveTurns,
         }),
         cwd: dir,
         prompt: 'go',
@@ -13869,13 +13963,61 @@ describe('TeamExecutorService — agent calls', () => {
     },
   );
 
+  it('starts the waiting calls once the limit is raised, and stops nobody when it is lowered', async () => {
+    const appSettings = settingsWith(1);
+    const { service, claude, callBroker } = setup(4870, { appSettings });
+    const ids = [1, 2, 3, 4];
+    const run = await service.startRun({
+      slug: 'fanout',
+      team: teamOf([member('orch'), ...ids.map((i) => member(`h${i}`))], {
+        name: 'fanout',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    for (const i of ids) {
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'why',
+        agent: `h${i}`,
+        message: `call ${i}`,
+        mode: 'async',
+      });
+    }
+    await drain();
+    const callees = () => claude.starts.slice(1);
+    expect(callees()).toHaveLength(1);
+
+    appSettings.replace(settingsSnapshot(3));
+    await drain();
+    expect(callees()).toHaveLength(3);
+
+    appSettings.replace(settingsSnapshot(1));
+    await drain();
+    expect(callees().map((turn) => turn.cancelled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    completeTurn(callees()[0]!, 'done');
+    await drain();
+    expect(callees()).toHaveLength(3);
+
+    appSettings.adopt('card', { agentsAtOnce: null });
+    await drain();
+    expect(callees()).toHaveLength(4);
+    await service.cancel(run.id);
+    await drain();
+  });
+
   it('takes a queued call out of the queue on the run’s Stop, even while no slot frees', async () => {
-    const { service, claude, callBroker } = setup();
+    const { service, claude, callBroker } = setup(4870, {
+      appSettings: settingsWith(1),
+    });
     const run = await service.startRun({
       slug: 'fanout',
       team: teamOf([member('orch'), member('h1'), member('h2')], {
         name: 'fanout',
-        maxActiveTurns: 1,
       }),
       cwd: dir,
       prompt: 'go',
@@ -15325,11 +15467,13 @@ describe('TeamExecutorService — agent calls', () => {
     });
 
     it('queues the cap’s next fresh callee turn at depth 2, and starts it once a turn waits or ends', async () => {
-      const { service, claude, callBroker, itemDao } = setup();
+      const { service, claude, callBroker, itemDao } = setup(4870, {
+        appSettings: settingsWith(2),
+      });
       const queuedNotes = vi.spyOn(callBroker, 'noteCalleeQueued');
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 2 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });
@@ -15403,10 +15547,12 @@ describe('TeamExecutorService — agent calls', () => {
     });
 
     it('stops counting a callee parked on its own question: a fresh call takes its slot', async () => {
-      const { service, claude, callBroker } = setup();
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(2),
+      });
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 2 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });
@@ -15463,10 +15609,12 @@ describe('TeamExecutorService — agent calls', () => {
       // One slot: the Engineer's. Its sync call must not keep the Researcher
       // from starting, and once the Researcher parks a question the Engineer
       // must come back to answer it rather than wait for a slot.
-      const { service, claude, callBroker } = setup();
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(1),
+      });
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 1 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });
@@ -19017,6 +19165,118 @@ describe('TeamExecutorService — agent calls', () => {
       ]);
       completeTurn(harness.claude.starts[0]!, 'done');
     });
+
+    it('starts a team member and the agent it calls without what is off for every agent', async () => {
+      const accounts = new AccountConnections(
+        new AgentAdapterRegistry([new ClaudeAdapter()]),
+        { file: join(dir, 'account-connections.json') },
+      );
+      accounts.set('claude', 'claude.ai Gmail', true);
+      accounts.set('claude', null, true);
+      const harness = setup(4870, {
+        mcpGateway: new McpGatewayDirectory(accounts),
+      });
+      const run = await harness.service.startRun({
+        slug: 'account-connections-off',
+        team: {
+          ...CALL_WF,
+          members: CALL_WF.members.map((node) => ({
+            ...node,
+            agent: 'claude' as const,
+            mcpDisabled: ['codegraph'],
+          })),
+        },
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      void harness.callBroker.callAgent(run.id, 'orch', {
+        title: 'part',
+        agent: 'helper',
+        message: 'part',
+      });
+      await drain();
+
+      expect(harness.claude.starts).toHaveLength(2);
+      for (const { input } of harness.claude.starts) {
+        expect(input.mcpDisabled).toEqual(['codegraph', 'claude.ai Gmail']);
+        expect(input.accountConnectionsOff).toBe(true);
+      }
+      completeTurn(harness.claude.starts[1]!, 'part done');
+      await drain();
+      completeTurn(harness.claude.starts[0]!, 'done');
+      await drain();
+    });
+
+    it.each([
+      [
+        'another agent app',
+        { agent: 'cursor-agent' as const },
+        'Error: RetriableError: [resource_exhausted] Error',
+      ],
+      [
+        'the same one on another account',
+        { agent: 'claude' as const },
+        "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      ],
+    ])(
+      'starts the backup that takes over from %s without what is off for every agent',
+      async (_from, primary, limit) => {
+        const accounts = new AccountConnections(
+          new AgentAdapterRegistry([new ClaudeAdapter()]),
+          { file: join(dir, 'account-connections.json') },
+        );
+        accounts.set('claude', 'claude.ai Gmail', true);
+        accounts.set('claude', null, true);
+        const { service, claude, cursor, callBroker } = setup(4870, {
+          mcpGateway: new McpGatewayDirectory(accounts),
+        });
+        const spent = primary.agent === 'claude' ? claude : cursor;
+        const run = await service.startRun({
+          slug: 'account-connections-backup',
+          team: {
+            ...ROOT_POOL_WF,
+            members: ROOT_POOL_WF.members.map((node) => ({
+              ...node,
+              ...primary,
+              pool: [{ agent: 'claude' as const, configDir: dir }],
+            })),
+          },
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        const spend = async (start: (typeof claude.starts)[number]) => {
+          start.emit({ type: 'error', message: limit });
+          start.finish();
+          await drain();
+        };
+        await spend(spent.starts[0]!);
+        callBroker.poolCooldowns.signedIn(primary.agent, null);
+        void callBroker.callAgent(run.id, 'orch', {
+          title: 'part',
+          agent: 'helper',
+          message: 'part',
+        });
+        await drain();
+        if (spent.starts.at(-1)!.input.configDir !== dir) {
+          await spend(spent.starts.at(-1)!);
+        }
+
+        const backups = claude.starts.filter(
+          ({ input }) => input.configDir === dir,
+        );
+        expect(backups).toHaveLength(2);
+        for (const { input } of backups) {
+          expect(input.mcpDisabled).toEqual(['claude.ai Gmail']);
+          expect(input.accountConnectionsOff).toBe(true);
+        }
+        completeTurn(backups[1]!, 'part done');
+        await drain();
+        completeTurn(backups[0]!, 'done');
+        await drain();
+      },
+    );
 
     it('holds the queue’s own send back only while every account the lead could run on is signed out', async () => {
       const signIns = new AccountSignIns();
@@ -35554,7 +35814,7 @@ describe('commit marking', () => {
 
     expect(claude.starts[0]!.input.env).toEqual({
       __GENIRO_COMMIT_TRAILERS:
-        'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <orch.dev-team@agents.geniro.invalid>',
+        'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <orch.dev-team@agents.geniro.io>',
     });
     expect(runDao.runs.get(run.id)?.commitIdentity).toContain('"coauthor"');
 
@@ -35569,7 +35829,21 @@ describe('commit marking', () => {
 
     expect(claude.starts[1]!.input.env).toEqual({
       __GENIRO_COMMIT_TRAILERS:
-        'Co-authored-by: Peter Parker (Dev Team) <helper.dev-team@agents.geniro.invalid>',
+        'Co-authored-by: Peter Parker (Dev Team) <helper.dev-team@agents.geniro.io>',
+    });
+  });
+
+  it("starts every member as the project's GitHub account beside its own commit identity", async () => {
+    const { service, claude } = setup(4870, {
+      commitAttribution: commitsOf('coauthor').service,
+      codeAccounts: chosenAccount(),
+    });
+    await service.startRun({ slug: 'dev-team', team, cwd: dir, prompt: 'go' });
+    await drain();
+    expect(claude.starts[0]!.input.env).toMatchObject({
+      __GENIRO_COMMIT_TRAILERS: expect.stringContaining('Tony Stark'),
+      GH_CONFIG_DIR: '/data/work',
+      GITHUB_TOKEN: '',
     });
   });
 
@@ -35587,7 +35861,7 @@ describe('commit marking', () => {
     await drain();
     expect(claude.starts.at(-1)!.input.env).toEqual({
       GIT_AUTHOR_NAME: 'Tony Stark · Senior Engineer (Dev Team)',
-      GIT_AUTHOR_EMAIL: 'orch.dev-team@agents.geniro.invalid',
+      GIT_AUTHOR_EMAIL: 'orch.dev-team@agents.geniro.io',
     });
   });
 });

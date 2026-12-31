@@ -30,6 +30,7 @@ const QUESTION: InboxStackView = {
   projectColor: null,
   options: ['Red', 'Blue'],
   urgent: true,
+  still: null,
   behind: ['decision'],
 };
 
@@ -53,10 +54,19 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function draw(store: InboxStore, filter = 'all'): HTMLElement {
+function draw(
+  store: InboxStore,
+  { filter = 'all', hidden = false, onOpenManager = vi.fn() } = {},
+): HTMLElement {
   return render(
     <ul>
-      <InboxStack store={store} filter={filter} hidden={false} />
+      <InboxStack
+        store={store}
+        filter={filter}
+        hidden={hidden}
+        managerActive={false}
+        onOpenManager={onOpenManager}
+      />
     </ul>,
   );
 }
@@ -65,6 +75,12 @@ function draw(store: InboxStore, filter = 'all'): HTMLElement {
 async function settle(): Promise<void> {
   await act(async () => undefined);
 }
+
+/** Past the turn in which the list takes the card's place. */
+const moved = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
 
 const slot = (el: ParentNode, name: string): HTMLElement | null =>
   el.querySelector<HTMLElement>(`[data-slot="${name}"]`);
@@ -115,7 +131,7 @@ describe('InboxStack', () => {
           ...WAITS,
           counts: { needsYou: 2, questions: 1, decisions: 1, later: 3 },
         }),
-        filter,
+        { filter },
       );
       const card = slot(el, 'inbox-stack-card')!.textContent;
 
@@ -139,14 +155,21 @@ describe('InboxStack', () => {
     expect(el.querySelector('[data-slot="count-badge"]')).toBeNull();
   });
 
-  it('holds a placeholder while it first loads only where cards stood last time', () => {
+  it('never looks like an empty Inbox before it was read, and holds the room its cards took last time', () => {
     const loading = (): HTMLElement => draw(inboxStoreOf({ loaded: false }));
+    const placeholder = (el: HTMLElement): Element | null =>
+      el.querySelector('[aria-label="Loading what needs you"]');
+    const roomForMore = (el: HTMLElement): boolean =>
+      slot(el, 'inbox-stack-deck')!.classList.contains('pb-[14px]');
 
-    expect(loading().querySelector('[role="status"]')).toBeNull();
+    const first = loading();
+    expect(placeholder(first)).not.toBeNull();
+    expect(roomForMore(first)).toBe(false);
+
     draw(inboxStoreOf(WAITS));
-    expect(
-      loading().querySelector('[role="status"]')?.getAttribute('aria-label'),
-    ).toBe('Loading what needs you');
+    const again = loading();
+    expect(placeholder(again)).not.toBeNull();
+    expect(roomForMore(again)).toBe(true);
   });
 
   it('says it did not load, with Retry, never as an empty Inbox', async () => {
@@ -163,7 +186,7 @@ describe('InboxStack', () => {
     );
     await press(el.querySelector<HTMLElement>('[role="alert"] button'));
     expect(retry).toHaveBeenCalledTimes(1);
-    expect(el.textContent).not.toContain('All clear');
+    expect(el.textContent).not.toContain('Nothing needs you');
   });
 
   it('says it did not load over the cards it does know, so a missing question is not taken for none', () => {
@@ -184,24 +207,119 @@ describe('InboxStack', () => {
     expect(slot(el, 'inbox-stack-count')).toBeNull();
   });
 
-  it('says All clear for a few seconds once the last card is dealt with, then gives its place back', async () => {
+  it('opens the manager from its head and the card from the card, each press its own', async () => {
+    const store = inboxStoreOf(WAITS);
+    const onOpenManager = vi.fn();
+    const el = draw(store, { onOpenManager });
+
+    await press(slot(el, 'manager-row')!.querySelector('button'));
+    expect(onOpenManager).toHaveBeenCalledTimes(1);
+    expect(store.opening.get()).toBeNull();
+
+    await press(slot(el, 'inbox-stack-open'));
+    expect(onOpenManager).toHaveBeenCalledTimes(1);
+    expect(store.opening.get()).toEqual({ key: QUESTION.key, option: null });
+  });
+
+  it('leaves the manager alone once the last card is dealt with, but only after the window it was dealt with in closed', async () => {
     vi.useFakeTimers();
     const store = inboxStoreOf(WAITS);
     const el = draw(store);
+    const pass = async (change: () => void): Promise<void> => {
+      await act(async () => {
+        change();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+    };
+
+    await pass(() => store.opening.set({ key: QUESTION.key, option: null }));
+    await pass(() => store.view.set(inboxViewOf()));
+    expect(slot(el, 'inbox-stack-card')).not.toBeNull();
+    expect(slot(el, 'inbox-stack-count')).toBeNull();
+
+    await pass(() => store.opening.set(null));
+    expect(slot(el, 'inbox-stack-card')).toBeNull();
+    expect(slot(el, 'manager-row')).not.toBeNull();
+  });
+
+  it('hands the keyboard to the manager when the card that held it is answered on another device', async () => {
+    const store = inboxStoreOf(WAITS);
+    const el = draw(store);
+    await act(moved);
+    slot(el, 'inbox-stack-open')!.focus();
 
     await act(async () => {
       store.view.set(inboxViewOf());
-      await vi.advanceTimersByTimeAsync(200);
+      await moved();
     });
-    expect(el.textContent).toContain('All clear');
 
-    // The place is given back a turn after the words' time is up.
+    expect(slot(el, 'inbox-stack-card')).toBeNull();
+    expect(document.activeElement).toBe(
+      slot(el, 'manager-row')!.querySelector('button'),
+    );
+  });
+
+  it('leaves the keyboard where the user moved it before the last card went', async () => {
+    const store = inboxStoreOf(WAITS);
+    const el = draw(store);
+    const field = document.createElement('input');
+    document.body.append(field);
+    const leaves = async (): Promise<void> => {
+      await act(async () => {
+        store.view.set(inboxViewOf());
+        await moved();
+      });
+      expect(slot(el, 'inbox-stack-card')).toBeNull();
+    };
+
+    slot(el, 'inbox-stack-open')!.focus();
+    field.focus();
+    await leaves();
+    expect(document.activeElement).toBe(field);
+
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3_000);
+      store.view.set(inboxViewOf(WAITS));
+      await moved();
     });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
-    });
-    expect(el.textContent).not.toContain('All clear');
+    slot(el, 'inbox-stack-open')!.focus();
+    await act(async () => slot(el, 'inbox-stack-open')!.blur());
+    await leaves();
+    expect(document.activeElement).toBe(document.body);
+    field.remove();
+  });
+
+  it('keeps the manager in the list while the cards are switched off', () => {
+    const el = draw(inboxStoreOf(WAITS), { hidden: true });
+
+    expect(slot(el, 'inbox-stack-card')).toBeNull();
+    expect(slot(el, 'manager-row')).not.toBeNull();
+  });
+});
+
+describe('InboxStack on a decision whose thread is still working', () => {
+  it('keeps the chat named and says it still works', () => {
+    const el = draw(
+      inboxStoreOf({
+        ...WAITS,
+        stack: {
+          ...QUESTION,
+          kind: 'decision',
+          options: [],
+          line: 'Try the build.',
+          still: {
+            status: 'monitoring',
+            words: 'Waiting on 2 monitors',
+            short: 'On 2 monitors',
+          },
+        },
+      }),
+    );
+
+    const card = slot(el, 'inbox-stack-card')!;
+    expect(card.textContent).toContain('Billing export');
+    expect(slot(card, 'inbox-stack-still')?.textContent).toBe('On 2 monitors');
+    expect(
+      slot(card, 'inbox-stack-open')?.getAttribute('aria-label'),
+    ).toContain('Waiting on 2 monitors — decide now or later');
   });
 });

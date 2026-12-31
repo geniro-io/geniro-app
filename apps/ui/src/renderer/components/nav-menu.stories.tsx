@@ -15,17 +15,14 @@ const COUNTS: NavCounts = {
 function Menu({
   start,
   foot = false,
-  aimedAt,
 }: {
   start: AppView;
   foot?: boolean;
-  aimedAt?: AppView;
 }): React.JSX.Element {
   const [view, setView] = useState(start);
   return (
     <NavMenu
       view={view}
-      aimedAt={aimedAt}
       onNavigate={setView}
       counts={COUNTS}
       details={{ knowledge: '4 documents to review' }}
@@ -47,13 +44,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** On a section's own page, on a page under it as a tablet's browser draws it, and with the mouse still at rest on the Projects tile of the rail. */
+/** On a section's own page, and on a page under it as a tablet's browser draws it. */
 export const Sheet: Story = {
   render: () => (
     <ThemePair className="flex h-[460px] gap-[24px]">
       <Menu start="tasks" />
       <Menu start="knowledge" foot />
-      <Menu start="chats" aimedAt="projects" />
     </ThemePair>
   ),
 };

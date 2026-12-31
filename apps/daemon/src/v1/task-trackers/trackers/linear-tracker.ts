@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { TrackerRead } from '../../mcp-registry/services/mcp-tracker-reads.service';
 import {
+  TrackerReadError,
   trackerReadErrorOf,
   TrackerToolError,
 } from '../../mcp-registry/utils/tracker-read-error';
@@ -14,9 +15,11 @@ import {
   isIssueKey,
   IssueKeySchema,
   issueLink,
+  labelsOf,
+  LISTED_TEXT_MAX,
+  nameOf,
   priorityOf,
   readAnswer,
-  statusNameOf,
   titleOf,
 } from './issue-text';
 import {
@@ -24,7 +27,7 @@ import {
   type IssueTracker,
   type TrackerIssue,
   type TrackerIssueReading,
-  type TrackerIssueText,
+  type TrackerStage,
 } from './issue-tracker';
 
 const HOST = 'linear.app';
@@ -39,6 +42,7 @@ const LISTED = {
   url: true,
   updatedAt: true,
 };
+/** An unknown field may fail the whole answer, so `project` and `assignee` wait for a proof that Linear's server knows them. */
 const RETRIEVED = {
   ...LISTED,
   description: true,
@@ -48,7 +52,7 @@ const RETRIEVED = {
   trashed: true,
 };
 
-const optionalText = z.string().nullish().catch(null);
+const optionalText = z.string().nullish().catch(undefined);
 const IssueSchema = z.object({
   id: z.string().min(1),
   identifier: IssueKeySchema,
@@ -69,7 +73,7 @@ const EntitySchema = IssueSchema.extend({
   labels: z
     .array(z.union([z.string(), z.object({ name: z.string() })]))
     .nullish()
-    .catch(null),
+    .catch(undefined),
 });
 const TrashedSchema = z.object({ id: z.string(), trashed: z.literal(true) });
 const EntitiesSchema = z.object({
@@ -86,6 +90,13 @@ const STATUS_KINDS: Readonly<Record<string, TaskTrackerStatus['kind']>> = {
   duplicate: 'canceled',
 };
 
+const STAGES: Readonly<Record<string, TrackerStage>> = {
+  started: 'started',
+  unstarted: 'todo',
+  backlog: 'backlog',
+  triage: 'triage',
+};
+
 const TYPES: Readonly<Record<string, TaskType>> = {
   bug: 'bug',
   feature: 'feature',
@@ -93,13 +104,14 @@ const TYPES: Readonly<Record<string, TaskType>> = {
 };
 
 export const linearTracker: IssueTracker = {
-  async list(read, query) {
+  async list(read, query, readTexts) {
     if (query !== null && (isIssueKey(query) || isIssueUrl(query))) {
-      const [found] = (await retrieve(read, [query])).values();
+      const [found] = (await retrieve(read, [query], LISTED_TEXT_MAX)).values();
       return {
         issues: found === undefined || found === 'missing' ? [] : [found],
         more: false,
         silentSites: [],
+        textFailures: [],
       };
     }
     const answer = await read({
@@ -120,32 +132,56 @@ export const linearTracker: IssueTracker = {
       needs: ['view', 'filter', 'limit'],
     });
     const { issues, page } = readAnswer(ListSchema, answer);
+    const listed = issues.slice(0, ISSUES_PER_PRESS).map(issueOf);
+    const whole = await readIssues(
+      readTexts(),
+      listed.map(({ id }) => id),
+      LISTED_TEXT_MAX,
+    );
     return {
-      issues: issues.slice(0, ISSUES_PER_PRESS).map(issueOf),
+      issues: listed.map((issue) => {
+        const found = whole.get(issue.id);
+        return found === undefined ||
+          found === 'missing' ||
+          found instanceof TrackerReadError
+          ? issue
+          : found;
+      }),
       more:
         issues.length > ISSUES_PER_PRESS ||
         (page?.hasMore ?? issues.length === ISSUES_PER_PRESS),
       silentSites: [],
+      textFailures: [...whole.values()].filter(
+        (found) => found instanceof TrackerReadError,
+      ),
     };
   },
 
-  async issues(read, ids) {
-    const batches = Array.from(
-      { length: Math.ceil(ids.length / ENTITIES_PER_CALL) },
-      (_, n) => ids.slice(n * ENTITIES_PER_CALL, (n + 1) * ENTITIES_PER_CALL),
-    );
-    const readBatch = async (
-      batch: readonly string[],
-    ): Promise<[string, TrackerIssueReading][]> => {
-      const found = await retrieve(read, batch).catch(trackerReadErrorOf);
-      return batch.map((id) => [
-        id,
-        found instanceof Map ? (found.get(id) ?? 'missing') : found,
-      ]);
-    };
-    return new Map((await Promise.all(batches.map(readBatch))).flat());
-  },
+  issues: (read, ids) => readIssues(read, ids),
 };
+
+async function readIssues(
+  read: TrackerRead,
+  ids: readonly string[],
+  textMax?: number,
+): Promise<Map<string, TrackerIssueReading>> {
+  const batches = Array.from(
+    { length: Math.ceil(ids.length / ENTITIES_PER_CALL) },
+    (_, n) => ids.slice(n * ENTITIES_PER_CALL, (n + 1) * ENTITIES_PER_CALL),
+  );
+  const readBatch = async (
+    batch: readonly string[],
+  ): Promise<[string, TrackerIssueReading][]> => {
+    const found = await retrieve(read, batch, textMax).catch(
+      trackerReadErrorOf,
+    );
+    return batch.map((id) => [
+      id,
+      found instanceof Map ? (found.get(id) ?? 'missing') : found,
+    ]);
+  };
+  return new Map((await Promise.all(batches.map(readBatch))).flat());
+}
 
 function isIssueUrl(text: string): boolean {
   const key = issueKeyOfRef(text);
@@ -156,7 +192,8 @@ function isIssueUrl(text: string): boolean {
 async function retrieve(
   read: TrackerRead,
   ids: readonly string[],
-): Promise<Map<string, TrackerIssueText | 'missing'>> {
+  textMax?: number,
+): Promise<Map<string, TrackerIssue | 'missing'>> {
   const answer = await read({
     tool: 'RetrieveEntities',
     args: {
@@ -176,7 +213,7 @@ async function retrieve(
   });
   return new Map(
     readAnswer(EntitiesSchema, answer).entities.map(
-      (entity): [string, TrackerIssueText | 'missing'] => {
+      (entity): [string, TrackerIssue | 'missing'] => {
         if ('trashed' in entity) {
           return [entity.id, 'missing'];
         }
@@ -185,10 +222,21 @@ async function retrieve(
           entity.id,
           {
             ...issue,
-            ...descriptionOf(entity.description ?? '', 'Linear', issue.url),
-            priority: priorityOf(entity.priority),
-            dueDate: dayOf(entity.dueDate),
-            type: typeOf(entity.labels ?? []),
+            ...(entity.description === undefined
+              ? {}
+              : descriptionOf(
+                  entity.description ?? '',
+                  'Linear',
+                  issue.url,
+                  textMax,
+                )),
+            ...typeAndLabels(entity.labels),
+            priority:
+              entity.priority === undefined
+                ? undefined
+                : priorityOf(entity.priority),
+            dueDate:
+              entity.dueDate === undefined ? undefined : dayOf(entity.dueDate),
           },
         ];
       },
@@ -204,22 +252,30 @@ function issueOf(raw: z.infer<typeof IssueSchema>): TrackerIssue {
     title: titleOf(raw.title),
     status: raw.status
       ? {
-          name: statusNameOf(raw.status),
+          name: nameOf(raw.status),
           kind: STATUS_KINDS[raw.statusType ?? ''] ?? 'unknown',
         }
       : null,
+    stage: STAGES[raw.statusType ?? ''] ?? null,
     updatedAt: instantOf(raw.updatedAt),
     site: null,
+    cut: false,
   };
 }
 
-function typeOf(labels: readonly (string | { name: string })[]): TaskType {
-  for (const label of labels) {
-    const type =
-      TYPES[(typeof label === 'string' ? label : label.name).toLowerCase()];
-    if (type !== undefined) {
-      return type;
-    }
+/** Linear has no type of its own: the first label that names one is it. */
+function typeAndLabels(
+  raw: readonly (string | { name: string })[] | null | undefined,
+): Pick<TrackerIssue, 'type' | 'labels'> {
+  if (raw === undefined) {
+    return {};
   }
-  return 'task';
+  const names = (raw ?? []).map((label) =>
+    typeof label === 'string' ? label : label.name,
+  );
+  const typed = names.find((name) => TYPES[name.toLowerCase()] !== undefined);
+  return {
+    type: typed === undefined ? 'task' : TYPES[typed.toLowerCase()],
+    labels: labelsOf(names.filter((name) => name !== typed)),
+  };
 }

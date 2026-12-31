@@ -42,6 +42,30 @@ export function linearIssue(
 const urlOf = (issue: FakeLinearIssue): string =>
   `https://linear.app/acme/issue/${issue.identifier}/slug`;
 
+/** The fields its server is known to have; it refuses a request that names any other. */
+const KNOWN_FIELDS: ReadonlySet<string> = new Set([
+  'identifier',
+  'title',
+  'status',
+  'statusType',
+  'url',
+  'updatedAt',
+  'description',
+  'priority',
+  'dueDate',
+  'labels',
+  'trashed',
+]);
+
+function selectedOf(select: unknown): string[] {
+  const names = Object.keys(select as Record<string, true>);
+  const unknown = names.find((name) => !KNOWN_FIELDS.has(name));
+  if (unknown !== undefined) {
+    throw new Error(`Unknown field "${unknown}" on Issue`);
+  }
+  return names;
+}
+
 /** The two reading tools of Linear's MCP server over `issues`, held to the arguments the real ones take. */
 export function fakeLinear(
   issues: FakeLinearIssue[],
@@ -58,7 +82,8 @@ export function fakeLinear(
         orderBy: z.enum(['manual', 'updatedAt']).optional(),
         select: z.record(z.string(), z.unknown()).optional(),
       }),
-      answer: ({ filter, limit }) => {
+      answer: ({ filter, limit, select }) => {
+        selectedOf(select);
         const asked = filter as {
           assignee?: unknown;
           title?: { $contains: string };
@@ -99,22 +124,29 @@ export function fakeLinear(
           .max(10),
         selectByType: z.record(z.string(), z.unknown()).optional(),
       }),
-      answer: ({ entities }) => ({
-        entities: (entities as { id: string }[]).flatMap(({ id }) =>
-          issues
-            .filter(
-              (issue) =>
-                issue.id === id ||
-                issue.identifier === id.toUpperCase() ||
-                urlOf(issue) === id,
-            )
-            .map(({ mine: _mine, ...issue }) => ({
-              entityName: 'Issue',
-              ...issue,
-              url: urlOf(issue as FakeLinearIssue),
-            })),
-        ),
-      }),
+      answer: ({ entities, selectByType }) => {
+        const selected = selectedOf((selectByType as { Issue: unknown }).Issue);
+        return {
+          entities: (entities as { id: string }[]).flatMap(({ id }) =>
+            issues
+              .filter(
+                (issue) =>
+                  issue.id === id ||
+                  issue.identifier === id.toUpperCase() ||
+                  urlOf(issue) === id,
+              )
+              .map((issue) => ({
+                entityName: 'Issue',
+                id: issue.id,
+                ...Object.fromEntries(
+                  Object.entries({ ...issue, url: urlOf(issue) }).filter(
+                    ([field]) => selected.includes(field),
+                  ),
+                ),
+              })),
+          ),
+        };
+      },
     },
   };
 }

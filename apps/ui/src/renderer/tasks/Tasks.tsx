@@ -19,6 +19,7 @@ import { AgentIdentityContext } from '../agent-identity';
 import { useSavedAgents } from '../agents/use-saved-agents';
 import {
   InstructionKind,
+  type IssueTrackerKind,
   type LabelInstructionDto,
   type McpRegistryServer,
   type ProjectDto,
@@ -259,6 +260,7 @@ export function Tasks({
   mcpServers = NO_SERVERS,
   mcpProjects = NO_MCP_PROJECTS,
   onOpenConnections,
+  onConnectTracker,
   remote = isRemoteRuntime(),
 }: {
   handle: DaemonHandle | null;
@@ -289,6 +291,8 @@ export function Tasks({
   mcpServers?: readonly McpRegistryServer[];
   mcpProjects?: readonly McpOverviewProject[];
   onOpenConnections?: () => void;
+  /** Opens Connections and starts connecting this tracker there. */
+  onConnectTracker?: (kind: IssueTrackerKind) => void;
   remote?: boolean;
 }): React.JSX.Element {
   const [apis, setApis] = useState<DaemonApis | null>(null);
@@ -1660,6 +1664,7 @@ export function Tasks({
       <TakeTasksDialog
         take={take}
         projects={projects}
+        colorOf={(projectId) => colors.get(projectId)}
         landsIn={landsInOf(projectById.get(take.projectId ?? '') ?? null)}
         identifierOf={(taskId) => {
           const card = cards.find((row) => row.id === taskId);
@@ -1679,7 +1684,11 @@ export function Tasks({
                 : `${tasksWord(count)} added`,
           });
         }}
+        onOpenTask={openTask}
         onOpenConnections={() => onOpenConnections?.()}
+        {...(remote || onConnectTracker === undefined
+          ? {}
+          : { onConnect: onConnectTracker })}
       />
       <NewProjectDialog
         open={newProjectOpen}

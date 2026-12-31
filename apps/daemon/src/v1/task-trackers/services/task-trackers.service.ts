@@ -33,14 +33,16 @@ import type {
 } from '../task-trackers.types';
 import type {
   IssueTracker,
+  TrackerIssue,
   TrackerIssueReading,
-  TrackerIssueText,
 } from '../trackers/issue-tracker';
 import { jiraTracker } from '../trackers/jira-tracker';
 import { linearTracker } from '../trackers/linear-tracker';
 
 /** How long one press may take, connecting included. The gateway and the renderer each wait a little longer (`LONG_POSTS`, `TRACKER_ROUTE_TIMEOUT_MS`). */
 const PRESS_DEADLINE_MS = 60_000;
+/** How long a list that is read waits for the texts of its issues. */
+const TEXTS_DEADLINE_MS = 15_000;
 const READS_AT_ONCE = 4;
 
 const TRACKERS: Readonly<Record<IssueTrackerKind, IssueTracker>> = {
@@ -54,6 +56,8 @@ interface Press {
   read: (
     connection: TrackerConnection,
     projectIds: readonly string[],
+    /** Gives up sooner than the press itself. */
+    withinMs?: number,
   ) => TrackerRead;
 }
 
@@ -65,7 +69,7 @@ interface LinkedCard {
   left: TrackerConnection[];
   failure: TrackerFailureCode | null;
   found: {
-    issue: TrackerIssueText | null;
+    issue: TrackerIssue | null;
     ref: TrackerConnectionRef;
   } | null;
 }
@@ -79,6 +83,7 @@ interface LinkedCard {
 export class TaskTrackersService {
   private readonly logger = new Logger(TaskTrackersService.name);
   pressDeadlineMs = PRESS_DEADLINE_MS;
+  textsDeadlineMs = TEXTS_DEADLINE_MS;
 
   constructor(
     private readonly em: EntityManager,
@@ -110,10 +115,12 @@ export class TaskTrackersService {
     const connection = await this.readable(projectId, ref);
     const { kind } = connection;
     return this.pressed(kind, 'list', async (press) => {
-      const list = await TRACKERS[kind].list(
+      const { textFailures, ...list } = await TRACKERS[kind].list(
         press.read(connection, [projectId]),
         query ?? null,
+        () => press.read(connection, [projectId], this.textsDeadlineMs),
       );
+      this.logFailures('list', kind, list.issues.length, textFailures);
       const em = this.em.fork();
       const projects = new Map(
         (await this.projectDao.listAll(em)).map((project) => [
@@ -126,7 +133,7 @@ export class TaskTrackersService {
       );
       return {
         ...list,
-        issues: list.issues.map((issue) => ({
+        issues: list.issues.map(({ cut: _, ...issue }) => ({
           ...issue,
           cards: cards
             .filter((card) => standsForIssue(card, { ...issue, kind }))
@@ -180,14 +187,14 @@ export class TaskTrackersService {
         ids,
       );
       const failed: TakenIssuesWire['failed'] = [];
-      const read: TrackerIssueText[] = [];
+      const read: TrackerIssue[] = [];
       for (const id of ids) {
         const reading = readings.get(id) ?? 'missing';
         const code = failureOf(reading);
         if (code !== null) {
           failed.push({ id, code });
         } else {
-          read.push(reading as TrackerIssueText);
+          read.push(reading as TrackerIssue);
         }
       }
       const { added, already } = await this.file(projectId, read, {
@@ -323,7 +330,7 @@ export class TaskTrackersService {
   /** The board is checked and the cards are filed in the project's own line, so two devices adding one issue at once make one card. */
   private async file(
     projectId: string,
-    issues: readonly TrackerIssueText[],
+    issues: readonly TrackerIssue[],
     from: { kind: IssueTrackerKind; readAt: string; ref: TrackerConnectionRef },
   ): Promise<Pick<TakenIssuesWire, 'added' | 'already'>> {
     const { kind, readAt, ref } = from;
@@ -422,7 +429,7 @@ export class TaskTrackersService {
   }
 
   private logFailures(
-    action: 'take' | 'refresh',
+    action: 'list' | 'take' | 'refresh',
     what: string,
     asked: number,
     failed: readonly { code: TrackerFailureCode }[],
@@ -442,9 +449,13 @@ export class TaskTrackersService {
     work: (press: Press) => Promise<T>,
   ): Promise<T> {
     const started = Date.now();
-    const signal = AbortSignal.timeout(this.pressDeadlineMs);
+    const deadline = AbortSignal.timeout(this.pressDeadlineMs);
     const slots = createTurnSemaphore(READS_AT_ONCE);
-    const read: Press['read'] = (connection, projectIds) => {
+    const read: Press['read'] = (connection, projectIds, withinMs) => {
+      const signal =
+        withinMs === undefined
+          ? deadline
+          : AbortSignal.any([deadline, AbortSignal.timeout(withinMs)]);
       const one = this.reads.reader(connection, projectIds, signal);
       return async (call) => {
         const slot = await slots.acquire(signal);

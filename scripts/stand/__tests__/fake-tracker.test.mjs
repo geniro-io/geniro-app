@@ -72,6 +72,17 @@ test('answers a tool only to a sign-in, ends it on revoke, and logs what was cal
     ['getJiraIssue'],
   );
 
+  await command('omit', 'jira', 'priority');
+  const bare = await (
+    await call(urls.jira, token, 'getJiraIssue', { issueIdOrKey: 'SHOP-88' })
+  ).json();
+  assert.equal('priority' in bare.result.structuredContent.data.fields, false);
+  await command('fail', 'getJiraIssue');
+  const failed = await (
+    await call(urls.jira, token, 'getJiraIssue', { issueIdOrKey: 'SHOP-88' })
+  ).json();
+  assert.equal(failed.result.isError, true);
+
   await command('revoke');
   assert.equal((await call(urls.jira, token, 'getJiraIssue')).status, 401);
 });

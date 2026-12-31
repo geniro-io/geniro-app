@@ -17,7 +17,9 @@ const USAGE = `usage: node scripts/stand/fake-tracker.mjs start [--many]
          text <key> <markdown>     change its description
          status <key> <name>       change its status
          trash <key>               delete it; trash <key> again brings it back
-         silence <linear|jira|off> answer no tool call of that tracker
+         silence <name|off>        answer no call of that tracker (linear, jira) or tool
+         fail <tool|off>           answer every call of that tool with an error
+         omit <linear|jira> <f,…>  leave these fields out of every answer; none brings them back
          revoke                    end every sign-in given so far
          log                       every tool call so far, one JSON object a line`;
 
@@ -30,17 +32,31 @@ const LINEAR_KINDS = {
 };
 const JIRA_KINDS = { 'To Do': 'new', 'In Progress': 'indeterminate', Done: 'done' };
 
+/** The day `days` from now, as a due date. */
+const inDays = (days) =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
 const LINEAR = [
-  ['ENG-142', 'Checkout loses the cart after sign-in', 'Todo', 'High', ['Bug']],
-  ['ENG-147', 'Show the delivery date in the cart', 'Backlog', 'Medium', ['Feature']],
-  ['ENG-151', 'Refund email goes out twice', 'In Progress', 'Urgent', ['Bug']],
+  ['ENG-142', 'Checkout loses the cart after sign-in', 'Todo', 'High', ['Bug', 'checkout']],
+  ['ENG-147', 'Show the delivery date in the cart', 'Backlog', 'Medium', ['Feature', 'delivery']],
+  ['ENG-151', 'Refund email goes out twice', 'In Progress', 'Urgent', ['Bug', 'payments'], { due: 0 }],
+  ['ENG-168', 'Catalogue filters reset after a page reload', 'In Progress', 'High', ['Bug', 'catalogue']],
+  ['ENG-155', 'Keep the chosen delivery slot for 15 minutes', 'Todo', 'High', ['Feature', 'delivery', 'checkout'], { due: 8 }],
   [
     'ENG-160',
     'Remember the last used address when the shopper opened the payment step in a second tab, came back to the first one and changed the country before paying',
     'Todo',
-    'Low',
-    [],
+    'Medium',
+    ['Improvement', 'checkout'],
   ],
+  ['ENG-172', 'Coupon field ignores spaces around the code', 'Todo', 'Medium', ['Bug', 'checkout'], { due: -3 }],
+  ['ENG-174', 'Gift card balance on the receipt', 'Todo', 'No priority', ['Feature'], { text: '' }],
+  ['ENG-139', 'Export orders to CSV', 'Backlog', 'Medium', ['Feature', 'admin']],
+  ['ENG-128', 'Drop the old address form', 'Backlog', 'Low', ['cleanup']],
+  ['ENG-117', 'Two-line product names on the packing slip', 'Backlog', 'Low', ['Improvement', 'invoices']],
+  ['ENG-181', 'Cart total jumps when a coupon is removed', 'In Progress', 'High', ['Bug', 'checkout']],
+  ['ENG-176', 'Share a cart by link', 'Todo', 'Medium', ['Feature', 'growth']],
+  ['ENG-163', 'Saved cart loses its notes', 'Todo', 'Low', ['Bug']],
   ['ENG-131', 'Empty state for saved carts', 'Backlog', 'Medium', []],
   ['ENG-119', 'Rounding of the discount', 'Todo', 'Medium', ['Bug']],
   ['ENG-120', 'Gift card balance on the receipt', 'Todo', 'Medium', []],
@@ -51,12 +67,12 @@ const LINEAR = [
   ['PLATFORMINFRA-10482', 'Move the image proxy to the new region', 'In Review', 'High', []],
 ];
 const JIRA = [
-  ['SHOP-88', 'Coupon field ignores spaces', 'To Do', 'High', 'Bug'],
+  ['SHOP-88', 'Coupon field ignores spaces', 'To Do', 'High', 'Bug', { labels: ['checkout'], due: 5 }],
   ['SHOP-91', 'Gift card balance on the receipt', 'To Do', 'Medium', 'Story'],
   ['SHOP-73', 'Slow search on the catalogue page', 'In Progress', 'Low', 'Task'],
 ];
 /** Issues of somebody else, which only a search finds. */
-const OTHERS = new Set(['ENG-120', 'ENG-121', 'ENG-122', 'ENG-125', 'PLATFORMINFRA-10482']);
+const OTHERS = new Set(['ENG-120', 'ENG-121', 'ENG-122', 'ENG-125', 'ENG-163', 'ENG-176', 'ENG-181', 'PLATFORMINFRA-10482']);
 
 /** The id a seeded card holds for an issue; twin of `linkedIssueId` in `stand-linked-tasks.ts`. */
 export function linearIdOf(key) {
@@ -64,7 +80,9 @@ export function linearIdOf(key) {
 }
 
 function textOf(key) {
-  return `**What happens.** The shopper reaches the payment step and ${key} shows up.\n\n1. Add two products to the cart\n2. Sign in on the payment step\n3. Look at the cart\n\nExpected: the cart is kept.`;
+  return key === 'ENG-151'
+    ? 'A shopper who gets a refund receives the confirmation email twice, a few seconds apart.\n\n**Steps**\n\n1. Open a paid order and press **Refund**\n2. Confirm the full amount\n3. Look at the shopper’s inbox\n\n**Expected:** one email for each refund.\n\nThe second one comes from the retry in `mailer`: it does not check that the first send went through. Seen 14 times since Monday’s release.\n\n- Orders paid by card only\n- Partial refunds are fine\n\n![The two emails](https://uploads.example.com/two-emails.png)'
+    : `**What happens.** The shopper reaches the payment step and ${key} shows up.\n\n1. Add two products to the cart\n2. Sign in on the payment step\n3. Look at the cart\n\nExpected: the cart is kept.`;
 }
 
 function minutesAgo(minutes) {
@@ -81,24 +99,29 @@ function issuesOf(many) {
       'Low',
       [],
     ]),
-  ].map(([key, title, status, priority, labels], n) => ({
+  ].map(([key, title, status, priority, labels, more = {}], n) => ({
     tracker: 'linear',
     id: linearIdOf(key),
     key,
     title,
-    text: textOf(key),
+    text: more.text ?? textOf(key),
+    dueDate: more.due === undefined ? null : inDays(more.due),
     status,
     priority,
     labels,
     updatedAt: minutesAgo(n * 37 + 5),
     trashed: key === 'ENG-122',
   }));
-  const jira = JIRA.map(([key, title, status, priority, type], n) => ({
+  const jira = JIRA.map(([key, title, status, priority, type, more = {}], n) => ({
     tracker: 'jira',
     id: String(10_000 + Number(key.split('-')[1])),
     key,
     title,
     text: textOf(key),
+    project: 'Acme shop',
+    assignee: more.assignee ?? 'Sam Doe',
+    labels: more.labels ?? [],
+    dueDate: more.due === undefined ? null : inDays(more.due),
     status,
     priority,
     type,
@@ -135,7 +158,10 @@ function jiraIssue(issue) {
       },
       priority: { name: issue.priority },
       issuetype: { name: issue.type },
-      duedate: null,
+      duedate: issue.dueDate,
+      labels: issue.labels,
+      project: { name: issue.project },
+      assignee: { displayName: issue.assignee },
       updated: issue.updatedAt,
     },
   };
@@ -148,7 +174,24 @@ const tool = (properties, required) => ({
   required,
 });
 
-function toolsOf(issues) {
+/** `fields` without the ones `omit` took out of this tracker's answers. */
+const without = (fields, omitted) =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([name]) => !omitted.has(name)),
+  );
+
+function toolsOf(issues, omitted) {
+  const jiraShown = (issue, fields) => {
+    const whole = jiraIssue(issue);
+    return {
+      ...whole,
+      fields: Object.fromEntries(
+        Object.entries(without(whole.fields, omitted.jira)).filter(
+          ([name]) => fields === undefined || fields.includes(name),
+        ),
+      ),
+    };
+  };
   const live = (tracker) =>
     issues.filter((issue) => issue.tracker === tracker && !issue.trashed);
   return {
@@ -179,7 +222,7 @@ function toolsOf(issues) {
       },
       RetrieveEntities: {
         inputSchema: tool(['entities', 'selectByType'], ['entities']),
-        answer: ({ entities }) => ({
+        answer: ({ entities, selectByType }) => ({
           entities: entities.flatMap(({ id }) =>
             issues
               .filter(
@@ -189,15 +232,29 @@ function toolsOf(issues) {
                     issue.key === id.toUpperCase() ||
                     id.startsWith(linearUrl(issue))),
               )
-              .map((issue) => ({
-                entityName: 'Issue',
-                ...linearIssue(issue),
-                description: issue.text,
-                priority: issue.priority,
-                dueDate: null,
-                labels: issue.labels,
-                trashed: issue.trashed,
-              })),
+              .map((issue) => {
+                const whole = without(
+                  {
+                    ...linearIssue(issue),
+                    description: issue.text,
+                    priority: issue.priority,
+                    dueDate: issue.dueDate,
+                    labels: issue.labels,
+                    trashed: issue.trashed,
+                  },
+                  omitted.linear,
+                );
+                const asked = selectByType?.Issue;
+                return {
+                  entityName: 'Issue',
+                  id: issue.id,
+                  ...Object.fromEntries(
+                    Object.entries(whole).filter(
+                      ([name]) => asked === undefined || name in asked,
+                    ),
+                  ),
+                };
+              }),
           ),
         }),
       },
@@ -215,11 +272,11 @@ function toolsOf(issues) {
           ['cloudId', 'jql', 'maxResults', 'fields', 'nextPageToken'],
           ['cloudId', 'jql'],
         ),
-        answer: ({ jql }) => {
+        answer: ({ jql, fields }) => {
           const words = /summary ~ "([^"]*)"/.exec(jql)?.[1] ?? '';
           const nodes = live('jira')
             .filter((issue) => issue.title.toLowerCase().includes(words))
-            .map(jiraIssue);
+            .map((issue) => jiraShown(issue, fields));
           return {
             issues: {
               nodes,
@@ -234,7 +291,7 @@ function toolsOf(issues) {
           ['cloudId', 'issueIdOrKey', 'fields', 'responseContentFormat'],
           ['cloudId', 'issueIdOrKey'],
         ),
-        answer: ({ issueIdOrKey }) => {
+        answer: ({ issueIdOrKey, fields }) => {
           const issue = live('jira').find(
             ({ id, key }) => id === issueIdOrKey || key === issueIdOrKey,
           );
@@ -243,7 +300,9 @@ function toolsOf(issues) {
               'Issue does not exist or you do not have permission to see it.',
             );
           }
-          return { data: { appliedContentFormat: 'markdown', ...jiraIssue(issue) } };
+          return {
+            data: { appliedContentFormat: 'markdown', ...jiraShown(issue, fields) },
+          };
         },
       },
     },
@@ -261,11 +320,13 @@ async function bodyOf(request) {
 /** Starts it on a free port; `log()` and `command()` are what the CLI's commands reach over HTTP. */
 export async function startFakeTracker({ many = false } = {}) {
   const issues = issuesOf(many);
-  const tools = toolsOf(issues);
+  const omitted = { linear: new Set(), jira: new Set() };
+  const tools = toolsOf(issues, omitted);
   const calls = [];
   const grants = new Map();
   let tokens = new Set();
   let silent = 'off';
+  let failing = 'off';
   let base = '';
 
   const json = (response, status, value, headers = {}) =>
@@ -294,6 +355,20 @@ export async function startFakeTracker({ many = false } = {}) {
       case 'silence':
         silent = args[0] ?? 'off';
         return { silent };
+      case 'fail':
+        failing = args[0] ?? 'off';
+        return { failing };
+      case 'omit': {
+        const [tracker, fields = 'none'] = args;
+        if (omitted[tracker] === undefined) {
+          throw new Error(`no tracker ${tracker}`);
+        }
+        omitted[tracker].clear();
+        if (fields !== 'none') {
+          fields.split(',').forEach((name) => omitted[tracker].add(name));
+        }
+        return { [tracker]: [...omitted[tracker]] };
+      }
       case 'revoke':
         tokens = new Set();
         return { revoked: true };
@@ -330,10 +405,13 @@ export async function startFakeTracker({ many = false } = {}) {
       case 'tools/call': {
         const { name, arguments: args = {} } = message.params;
         calls.push({ at: new Date().toISOString(), tracker, tool: name, args });
-        if (silent === tracker) {
+        if (silent === tracker || silent === name) {
           return undefined;
         }
         try {
+          if (failing === name) {
+            throw new Error('internal error');
+          }
           const data = tools[tracker][name].answer(args);
           return reply({
             content: [{ type: 'text', text: JSON.stringify(data) }],

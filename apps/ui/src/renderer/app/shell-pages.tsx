@@ -155,8 +155,15 @@ export function ShellPages({
     startPractice,
     continuePractice,
   } = practiceParts;
-  const { openView, mcpAddRequest, setMcpAddRequest, addMcpByHand } =
-    startParts;
+  const {
+    openView,
+    mcpAddRequest,
+    setMcpAddRequest,
+    addMcpByHand,
+    mcpConnectRequest,
+    setMcpConnectRequest,
+    connectTracker,
+  } = startParts;
   const { runOnboardingAgain, countWorking } = daemonParts;
   const {
     toggleFolderTerminal,
@@ -361,6 +368,7 @@ export function ShellPages({
                 mcpServers={mcpOverview.servers ?? undefined}
                 mcpProjects={mcpOverview.projects ?? undefined}
                 onOpenConnections={() => openView('mcp')}
+                onConnectTracker={connectTracker}
               />
             ) : null}
           </SectionPage>
@@ -480,6 +488,8 @@ export function ShellPages({
                 homeSignal={homeSignals.mcp ?? 0}
                 addRequest={mcpAddRequest}
                 onAddRequestDone={() => setMcpAddRequest(null)}
+                connectRequest={mcpConnectRequest}
+                onConnectRequestDone={() => setMcpConnectRequest(null)}
               />
             </SectionPage>
           ) : null}

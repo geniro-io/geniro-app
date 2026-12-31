@@ -113,6 +113,8 @@ export function Mcp({
   readProfiles = readCliProfileDirs,
   addRequest = null,
   onAddRequestDone,
+  connectRequest = null,
+  onConnectRequestDone,
   listPlace,
 }: {
   api: McpPageClient | null;
@@ -132,6 +134,9 @@ export function Mcp({
   /** Opens Add server filled in from elsewhere, e.g. a CLI server the move window could not copy. */
   addRequest?: McpAddInitial | null;
   onAddRequestDone?: () => void;
+  /** A tracker whose Connect was pressed on another page, connected here as its own row would be. */
+  connectRequest?: McpOverviewTracker['kind'] | null;
+  onConnectRequestDone?: () => void;
   /** The list as it was left; the shell holds it so a revisit keeps it. */
   listPlace: React.RefObject<McpListPlace>;
 }): React.JSX.Element {
@@ -365,6 +370,23 @@ export function Mcp({
       setConnecting(null);
     }
   };
+  const requested = useRef<McpOverviewTracker['kind'] | null>(null);
+  const answerConnect = useLatestCallback(
+    (kind: McpOverviewTracker['kind']): void => {
+      setSearch('');
+      onConnectRequestDone?.();
+      void connect(kind);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (connectRequest === null) {
+      requested.current = null;
+    } else if (api !== null && requested.current !== connectRequest) {
+      requested.current = connectRequest;
+      answerConnect(connectRequest);
+    }
+  }, [connectRequest, api, answerConnect]);
   const landed =
     connected === null
       ? undefined

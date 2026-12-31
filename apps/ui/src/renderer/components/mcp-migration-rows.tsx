@@ -30,6 +30,7 @@ import {
 } from './mcp-sign-in-panel';
 import { McpStatusWord } from './mcp-status-word';
 import { StatusDot } from './status-dot';
+import { trackerAt } from './tracker-kind';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Row, RowText } from './ui/row';
@@ -400,7 +401,11 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       <div
         data-slot="mcp-move-card-row"
         className={cn(ROW_CARD, props.dismissed && 'opacity-70')}>
-        <McpServerIcon name={server.name} size={28} />
+        <McpServerIcon
+          name={server.name}
+          tracker={trackerAt(server.target)}
+          size={28}
+        />
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <div className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[4px]">
             <RowText
@@ -692,7 +697,11 @@ export function MovedRow({
       <Row
         gap={2.5}
         className={ready ? 'max-sm:flex-wrap max-sm:gap-y-[6px]' : undefined}>
-        <McpServerIcon name={done.name} size={28} />
+        <McpServerIcon
+          name={done.name}
+          tracker={trackerAt(done.server.target)}
+          size={28}
+        />
         <RowText
           className={cn(
             'text-[13px] font-medium',

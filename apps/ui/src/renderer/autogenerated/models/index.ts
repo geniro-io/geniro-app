@@ -37854,6 +37854,12 @@ export interface TrackerIssueRow {
     status: TaskTrackerStatus | null;
     /**
      * 
+     * @type {TrackerStage}
+     * @memberof TrackerIssueRow
+     */
+    stage: TrackerStage | null;
+    /**
+     * 
      * @type {string}
      * @memberof TrackerIssueRow
      */
@@ -37865,12 +37871,56 @@ export interface TrackerIssueRow {
      */
     site: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    description?: string | null;
+    /**
+     * 
+     * @type {TaskPriority}
+     * @memberof TrackerIssueRow
+     */
+    priority?: TaskPriority;
+    /**
+     * 
+     * @type {TaskType}
+     * @memberof TrackerIssueRow
+     */
+    type?: TaskType;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TrackerIssueRow
+     */
+    labels?: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    dueDate?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    project?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    assignee?: string | null;
+    /**
      * The live cards of this issue, on every board
      * @type {Array<TrackerIssueCard>}
      * @memberof TrackerIssueRow
      */
     cards: Array<TrackerIssueCard>;
 }
+
+
 /**
  * 
  * @export
@@ -37927,6 +37977,19 @@ export interface TrackerIssuesRequestDto {
      */
     query?: string;
 }
+
+/**
+ * 
+ * @export
+ */
+export const TrackerStage = {
+    Started: 'started',
+    Todo: 'todo',
+    Backlog: 'backlog',
+    Triage: 'triage'
+} as const;
+export type TrackerStage = typeof TrackerStage[keyof typeof TrackerStage];
+
 /**
  * 
  * @export

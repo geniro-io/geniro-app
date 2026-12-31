@@ -225,6 +225,7 @@ interface PageOptions {
   place?: string | null;
   addRequest?: McpAddInitial | null;
   onAddRequestDone?: () => void;
+  connectRequest?: McpOverviewTracker['kind'] | null;
 }
 
 /** What the shell keeps of the list while another page is on show. */
@@ -239,6 +240,7 @@ function Shell({
   place: start = null,
   addRequest,
   onAddRequestDone,
+  connectRequest,
 }: PageOptions): React.JSX.Element {
   const store = useMcpOverview(api, client, true);
   const [place, setPlace] = useState<string | null>(start);
@@ -254,6 +256,7 @@ function Shell({
       readProfiles={readProfiles}
       addRequest={addRequest}
       onAddRequestDone={onAddRequestDone}
+      connectRequest={connectRequest}
       listPlace={listPlace}
     />
   );
@@ -2247,56 +2250,64 @@ describe('Issue trackers', () => {
     { kind: 'jira', title: 'Jira', added: false },
   ];
 
-  it('adds a tracker on Connect and opens its one sign-in in its own row, then offers the other tracker alone', async () => {
-    api.getMcpRegistryOverview.mockResolvedValue({
-      ...listOf(),
-      trackers: trackersOf(false),
-    });
-    api.connectIssueTracker.mockImplementation(async () => {
+  it.each([
+    ['on Connect', null],
+    ['asked for in the Take tasks window', 'linear' as const],
+  ])(
+    'adds a tracker %s and opens its one sign-in in its own row, then offers the other tracker alone',
+    async (_, connectRequest) => {
       api.getMcpRegistryOverview.mockResolvedValue({
-        ...listOf(
-          aServer({
-            id: 'global/linear',
-            name: 'linear',
-            signIn: 'oauth',
-            status: 'needs_sign_in',
-            tracker: 'linear',
-          }),
-        ),
-        trackers: trackersOf(true),
+        ...listOf(),
+        trackers: trackersOf(false),
       });
-      await Promise.all(
-        [...listeners].map((listener) =>
-          listener({ scope: 'global', reason: 'changed' }),
-        ),
-      );
-      return { name: 'linear' };
-    });
-    api.signInMcpRegistryServer.mockResolvedValue({
-      signInId: 's1',
-      authorizeUrl: 'https://auth.example.test/authorize',
-      redirectUri: 'http://127.0.0.1:47615/v1/mcp/oauth/callback',
-      clientRequired: null,
-    });
-    await renderPage();
-    await press(
-      document.querySelector<HTMLElement>('[aria-label="Connect Linear"]'),
-    );
-    await settle();
+      api.connectIssueTracker.mockImplementation(async () => {
+        api.getMcpRegistryOverview.mockResolvedValue({
+          ...listOf(
+            aServer({
+              id: 'global/linear',
+              name: 'linear',
+              signIn: 'oauth',
+              status: 'needs_sign_in',
+              tracker: 'linear',
+            }),
+          ),
+          trackers: trackersOf(true),
+        });
+        await Promise.all(
+          [...listeners].map((listener) =>
+            listener({ scope: 'global', reason: 'changed' }),
+          ),
+        );
+        return { name: 'linear' };
+      });
+      api.signInMcpRegistryServer.mockResolvedValue({
+        signInId: 's1',
+        authorizeUrl: 'https://auth.example.test/authorize',
+        redirectUri: 'http://127.0.0.1:47615/v1/mcp/oauth/callback',
+        clientRequired: null,
+      });
+      await renderPage({ connectRequest });
+      if (connectRequest === null) {
+        await press(
+          document.querySelector<HTMLElement>('[aria-label="Connect Linear"]'),
+        );
+      }
+      await settle();
 
-    expect(api.connectIssueTracker).toHaveBeenCalledExactlyOnceWith({
-      kind: 'linear',
-    });
-    expect(api.signInMcpRegistryServer).toHaveBeenCalledExactlyOnceWith({
-      scope: 'global',
-      name: 'linear',
-    });
-    expect(
-      [...document.querySelectorAll<HTMLElement>('[data-tracker]')].map(
-        (row) => row.dataset.tracker,
-      ),
-    ).toEqual(['jira']);
-  });
+      expect(api.connectIssueTracker).toHaveBeenCalledExactlyOnceWith({
+        kind: 'linear',
+      });
+      expect(api.signInMcpRegistryServer).toHaveBeenCalledExactlyOnceWith({
+        scope: 'global',
+        name: 'linear',
+      });
+      expect(
+        [...document.querySelectorAll<HTMLElement>('[data-tracker]')].map(
+          (row) => row.dataset.tracker,
+        ),
+      ).toEqual(['jira']);
+    },
+  );
 
   it('offers no Connect on a paired phone, which cannot sign in', async () => {
     api.getMcpRegistryOverview.mockResolvedValue({

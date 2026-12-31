@@ -173,6 +173,7 @@ function RegistryRow({
     <McpServerRow
       slot="mcp-registry-row"
       name={server.name}
+      tracker={server.tracker}
       tone={tone}
       word={word}
       note={note}

@@ -7,8 +7,12 @@ import {
 } from '../mcp-registry/services/mcp-tracker-reads.service';
 import { IssueTrackerKindSchema } from '../mcp-registry/utils/issue-trackers';
 import { TRACKER_READ_CODES } from '../mcp-registry/utils/tracker-read-error';
-import { TaskTrackerStatusSchema } from '../tasks/tasks.types';
-import { ISSUES_PER_PRESS } from './trackers/issue-tracker';
+import {
+  TaskPrioritySchema,
+  TaskTrackerStatusSchema,
+  TaskTypeSchema,
+} from '../tasks/tasks.types';
+import { ISSUES_PER_PRESS, TRACKER_STAGES } from './trackers/issue-tracker';
 
 export const TrackerConnectionRefSchema = z
   .object({
@@ -59,6 +63,11 @@ export const TrackerIssueCardSchema = z
   })
   .meta({ id: 'TrackerIssueCard' });
 
+export const TrackerStageSchema = z
+  .enum(TRACKER_STAGES)
+  .meta({ id: 'TrackerStage' });
+
+/** An optional field left out is one the tracker did not send. */
 export const TrackerIssueRowSchema = z
   .object({
     id: z.string(),
@@ -66,11 +75,27 @@ export const TrackerIssueRowSchema = z
     url: z.string().nullable(),
     title: z.string(),
     status: TaskTrackerStatusSchema.nullable(),
+    stage: TrackerStageSchema.nullable().describe(
+      'Where its status stands in the tracker; null when it is closed or not known',
+    ),
     updatedAt: z.iso.datetime().nullable(),
     site: z
       .string()
       .nullable()
       .describe('The Jira site it is on, when the sign-in sees several'),
+    description: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'Its text to read before taking it, shortened; null when it has none',
+      ),
+    priority: TaskPrioritySchema.optional(),
+    type: TaskTypeSchema.optional(),
+    labels: z.array(z.string()).optional(),
+    dueDate: z.string().nullable().optional().describe('YYYY-MM-DD'),
+    project: z.string().nullable().optional(),
+    assignee: z.string().nullable().optional(),
     cards: z
       .array(TrackerIssueCardSchema)
       .describe('The live cards of this issue, on every board'),

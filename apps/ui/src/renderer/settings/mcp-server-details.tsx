@@ -791,7 +791,9 @@ export function McpServerDetails({
         </span>
       }
       label={server.name}
-      lead={<McpServerIcon name={server.name} size={40} />}
+      lead={
+        <McpServerIcon name={server.name} tracker={server.tracker} size={40} />
+      }
       sub={
         <McpStatusWord
           tone={checking || busy.signingOut ? 'busy' : status.tone}

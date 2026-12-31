@@ -15,9 +15,11 @@ import {
   isIssueKey,
   IssueKeySchema,
   issueLink,
+  labelsOf,
+  LISTED_TEXT_MAX,
+  nameOf,
   priorityOf,
   readAnswer,
-  statusNameOf,
   textOfAdf,
   textOfHtml,
   titleOf,
@@ -27,7 +29,7 @@ import {
   type IssueTracker,
   type TrackerIssue,
   type TrackerIssueReading,
-  type TrackerIssueText,
+  type TrackerStage,
 } from './issue-tracker';
 
 /** How many sites of one sign-in a list is read from. */
@@ -35,13 +37,17 @@ const SITES_MAX = 5;
 /** The server gives at most this many issues a page, whatever it is asked for (atlassian-mcp-server #221, #225). */
 const REAL_PAGE = 5;
 const PAGES_MAX = 10;
-const LISTED = ['summary', 'status', 'updated'];
-const RETRIEVED = [
-  ...LISTED,
+const FIELDS = [
+  'summary',
+  'status',
+  'updated',
   'description',
   'priority',
   'issuetype',
   'duedate',
+  'labels',
+  'project',
+  'assignee',
 ];
 
 interface Site {
@@ -54,8 +60,8 @@ interface Site {
 }
 
 const idOf = z.union([z.string().min(1), z.number().transform(String)]);
-const optionalText = z.string().nullish().catch(null);
-const optionalName = z.object({ name: z.string() }).nullish().catch(null);
+const optionalText = z.string().nullish().catch(undefined);
+const optionalName = z.object({ name: z.string() }).nullish().catch(undefined);
 
 const SiteSchema = z.object({
   id: z.string().min(1),
@@ -79,6 +85,9 @@ const IssueSchema = z.object({
     priority: optionalName,
     issuetype: optionalName,
     duedate: optionalText,
+    labels: z.array(z.string()).nullish().catch(undefined),
+    project: optionalName,
+    assignee: z.object({ displayName: z.string() }).nullish().catch(undefined),
   }),
 });
 type RawIssue = z.infer<typeof IssueSchema>;
@@ -101,6 +110,11 @@ const STATUS_KINDS: Readonly<Record<string, TaskTrackerStatus['kind']>> = {
   done: 'done',
 };
 
+const STAGES: Readonly<Record<string, TrackerStage>> = {
+  new: 'todo',
+  indeterminate: 'started',
+};
+
 const TYPES: Readonly<Record<string, TaskType>> = {
   bug: 'bug',
   feature: 'feature',
@@ -109,7 +123,7 @@ const TYPES: Readonly<Record<string, TaskType>> = {
   improvement: 'improvement',
 };
 
-export const jiraTracker: IssueTracker = {
+export const jiraTracker = {
   async list(read, query) {
     const all = await sitesOf(read);
     const named = query === null ? null : issueKeyOfRef(query);
@@ -118,7 +132,7 @@ export const jiraTracker: IssueTracker = {
     }
     const jql = searchOf(query);
     if (jql === null) {
-      return { issues: [], more: false, silentSites: [] };
+      return { issues: [], more: false, silentSites: [], textFailures: [] };
     }
     const sites = all.slice(0, SITES_MAX);
     const share = Math.floor(ISSUES_PER_PRESS / sites.length);
@@ -134,6 +148,7 @@ export const jiraTracker: IssueTracker = {
         lists.silentSites.length > 0 ||
         lists.answers.some(({ more }) => more),
       silentSites: lists.silentSites,
+      textFailures: [],
     };
   },
 
@@ -154,12 +169,14 @@ export const jiraTracker: IssueTracker = {
         id,
         site === undefined
           ? 'missing'
-          : await retrieve(read, site, issueId, id).catch(trackerReadErrorOf),
+          : await retrieve(read, site, issueId, { expected: id }).catch(
+              trackerReadErrorOf,
+            ),
       ];
     };
     return new Map(await Promise.all(ids.map(readIssue)));
   },
-};
+} satisfies IssueTracker;
 
 /** The issue a key or a link names: on the link's own site, or on every site that has the key. */
 async function namedIssue(
@@ -173,12 +190,13 @@ async function namedIssue(
     .filter((site) => host === null || site.host === host)
     .slice(0, SITES_MAX);
   const { answers, silentSites } = await answersOf(sites, (site) =>
-    retrieve(read, site, key),
+    retrieve(read, site, key, { textMax: LISTED_TEXT_MAX }),
   );
   return {
     issues: answers.filter((answer) => answer !== 'missing'),
     more: silentSites.length > 0,
     silentSites,
+    textFailures: [],
   };
 }
 
@@ -199,7 +217,7 @@ async function answersOf<T>(
     answers,
     silentSites: sites
       .filter((_, n) => settled[n]?.status === 'rejected')
-      .map((site) => statusNameOf(site.name)),
+      .map((site) => nameOf(site.name)),
   };
 }
 
@@ -224,7 +242,7 @@ async function sitesOf(read: TrackerRead): Promise<Site[]> {
   return sites.map((site) => ({
     ...site,
     host: new URL(site.url).host,
-    label: sites.length > 1 ? statusNameOf(site.name) : null,
+    label: sites.length > 1 ? nameOf(site.name) : null,
   }));
 }
 
@@ -259,30 +277,32 @@ async function search(
   limit: number,
 ): Promise<{ issues: TrackerIssue[]; more: boolean }> {
   const page = async (maxResults: number, nextPageToken?: string) => {
-    const { issues } = readAnswer(
-      PageSchema,
-      await read({
-        tool: 'searchJiraIssuesUsingJql',
-        args: {
-          cloudId: site.id,
-          jql,
-          maxResults,
-          fields: LISTED,
-          ...(nextPageToken === undefined ? {} : { nextPageToken }),
-        },
-        needs: ['cloudId', 'jql', 'maxResults'],
-      }),
-    );
+    const answer = await read({
+      tool: 'searchJiraIssuesUsingJql',
+      args: {
+        cloudId: site.id,
+        jql,
+        maxResults,
+        fields: FIELDS,
+        responseContentFormat: 'markdown',
+        ...(nextPageToken === undefined ? {} : { nextPageToken }),
+      },
+      needs: ['cloudId', 'jql', 'maxResults'],
+    });
+    const { issues } = readAnswer(PageSchema, answer);
+    const format = recordOf(answer).appliedContentFormat;
     return {
-      nodes: issues.nodes,
+      nodes: issues.nodes.map((node) =>
+        issueOf(site, node, format, LISTED_TEXT_MAX),
+      ),
       cursor: issues.pageInfo?.endCursor ?? null,
       more:
         (issues.remainingCount ?? 0) > 0 ||
         issues.pageInfo?.hasNextPage === true,
     };
   };
-  const found = new Map<string, RawIssue>();
-  const keep = (nodes: readonly RawIssue[]): number => {
+  const found = new Map<string, TrackerIssue>();
+  const keep = (nodes: readonly TrackerIssue[]): number => {
     const before = found.size;
     for (const node of nodes) {
       found.set(node.id, found.get(node.id) ?? node);
@@ -304,7 +324,7 @@ async function search(
       cursor = last.cursor;
     }
   }
-  const issues = [...found.values()].map((issue) => issueOf(site, issue));
+  const issues = [...found.values()];
   return {
     issues: issues.slice(0, limit),
     more: last.more || issues.length > limit,
@@ -315,8 +335,8 @@ async function retrieve(
   read: TrackerRead,
   site: Site,
   issueIdOrKey: string,
-  expected: string | null = null,
-): Promise<TrackerIssueText | 'missing'> {
+  { expected, textMax }: { expected?: string; textMax?: number },
+): Promise<TrackerIssue | 'missing'> {
   let answer: unknown;
   try {
     answer = await read({
@@ -324,7 +344,7 @@ async function retrieve(
       args: {
         cloudId: site.id,
         issueIdOrKey,
-        fields: RETRIEVED,
+        fields: FIELDS,
         responseContentFormat: 'markdown',
       },
       needs: ['cloudId', 'issueIdOrKey'],
@@ -336,18 +356,11 @@ async function retrieve(
     throw error;
   }
   const { issue, format } = unwrapped(answer);
-  const raw = readAnswer(IssueSchema, issue);
-  const listed = issueOf(site, raw);
-  if (expected !== null && listed.id !== expected) {
+  const found = issueOf(site, readAnswer(IssueSchema, issue), format, textMax);
+  if (expected !== undefined && found.id !== expected) {
     throw new TrackerReadError('TRACKER_TOOLS_CHANGED');
   }
-  return {
-    ...listed,
-    ...textOf(raw.fields.description, format, listed.url),
-    priority: priorityOf(raw.fields.priority?.name),
-    dueDate: dayOf(raw.fields.duedate),
-    type: TYPES[raw.fields.issuetype?.name.toLowerCase() ?? ''] ?? 'task',
-  };
+  return found;
 }
 
 /** One issue comes in `data` (#275), as the only one of `issues.nodes` (#213), or as it is. */
@@ -365,7 +378,8 @@ function textOf(
   raw: unknown,
   format: unknown,
   url: string | null,
-): Pick<TrackerIssueText, 'description' | 'cut'> {
+  max: number | undefined,
+): Pick<TrackerIssue, 'description' | 'cut'> {
   if (raw === undefined) {
     // The server drops fields without a word (#256, #333).
     return { description: undefined, cut: false };
@@ -374,27 +388,45 @@ function textOf(
     return { description: null, cut: false };
   }
   if (typeof raw === 'string' && format !== 'html') {
-    return descriptionOf(raw, 'Jira', url);
+    return descriptionOf(raw, 'Jira', url, max);
   }
   const text = typeof raw === 'string' ? textOfHtml(raw) : textOfAdf(raw);
-  return { ...descriptionOf(text, 'Jira', url), cut: true };
+  return { ...descriptionOf(text, 'Jira', url, max), cut: true };
 }
 
-function issueOf(site: Site, { id, key, fields }: RawIssue): TrackerIssue {
+function issueOf(
+  site: Site,
+  { id, key, fields }: RawIssue,
+  format: unknown,
+  textMax: number | undefined,
+): TrackerIssue {
+  const url = issueLink(`https://${site.host}/browse/${key}`, site.host, key);
+  const { priority, issuetype, duedate, labels, project, assignee } = fields;
   return {
     id: `${site.id}:${id}`,
     key,
-    url: issueLink(`https://${site.host}/browse/${key}`, site.host, key),
+    url,
     title: titleOf(fields.summary),
     status: fields.status
       ? {
-          name: statusNameOf(fields.status.name),
+          name: nameOf(fields.status.name),
           kind:
             STATUS_KINDS[fields.status.statusCategory?.key ?? ''] ?? 'unknown',
         }
       : null,
+    stage: STAGES[fields.status?.statusCategory?.key ?? ''] ?? null,
     updatedAt: instantOf(fields.updated),
     site: site.label,
+    ...textOf(fields.description, format, url, textMax),
+    priority: priority === undefined ? undefined : priorityOf(priority?.name),
+    dueDate: duedate === undefined ? undefined : dayOf(duedate),
+    type:
+      issuetype === undefined
+        ? undefined
+        : (TYPES[issuetype?.name.toLowerCase() ?? ''] ?? 'task'),
+    labels: labels === undefined ? undefined : labelsOf(labels ?? []),
+    project: project ? nameOf(project.name) : project,
+    assignee: assignee ? nameOf(assignee.displayName) : assignee,
   };
 }
 

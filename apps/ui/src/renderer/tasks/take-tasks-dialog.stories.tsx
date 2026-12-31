@@ -15,6 +15,30 @@ export default meta;
 const WEB = { id: 'web', name: 'acme-web' };
 
 const ISSUES = [
+  anIssue('ENG-151', {
+    title: 'Refund email goes out twice',
+    status: { name: 'In Progress', kind: 'started' },
+    stage: 'started',
+    priority: 'urgent',
+    type: 'bug',
+    labels: ['payments'],
+    dueDate: '2026-12-31',
+    description:
+      'A shopper who gets a refund receives the confirmation email twice.\n\n**Steps**\n\n1. Open a paid order and press **Refund**\n2. Look at the shopper’s inbox\n\n**Expected:** one email for each refund.',
+  }),
+  anIssue('ENG-147', {
+    title: 'Show the delivery date in the cart',
+    priority: 'high',
+    type: 'feature',
+    labels: ['delivery'],
+  }),
+  anIssue('ENG-160', {
+    title:
+      'Remember the last used address when the shopper opened the payment step in a second tab, came back to the first one and changed the country before paying',
+    priority: 'medium',
+    type: 'improvement',
+    description: null,
+  }),
   anIssue('ENG-142', {
     title: 'Checkout loses the cart after sign-in',
     cards: [
@@ -26,11 +50,6 @@ const ISSUES = [
         linked: true,
       },
     ],
-  }),
-  anIssue('ENG-147', { title: 'Show the delivery date in the cart' }),
-  anIssue('ENG-151', {
-    title:
-      'Refund email goes out twice when the shopper opened the payment step in a second tab and came back to the first one',
   }),
 ];
 
@@ -84,9 +103,11 @@ function Window({
       <TakeTasksDialog
         take={take}
         projects={[WEB]}
+        colorOf={() => 'purple'}
         landsIn="Later"
         identifierOf={() => null}
         onAdded={nothing}
+        onOpenTask={nothing}
         onOpenConnections={nothing}
       />
     </div>
@@ -109,6 +130,29 @@ export const Empty: StoryObj = {
 /** After a change of the project: nothing is read until the press. */
 export const NotLoaded: StoryObj = {
   render: () => <Window own={null} />,
+};
+
+/** Nothing but the title, the status and the key came: no empty column, pill or dash stands for the rest. */
+export const FewFields: StoryObj = {
+  render: () => (
+    <Window
+      own={{
+        state: 'read',
+        answer: issuesOf(
+          ['ENG-73', 'ENG-88'].map((key) =>
+            anIssue(key, {
+              description: undefined,
+              priority: undefined,
+              type: undefined,
+              labels: undefined,
+              dueDate: undefined,
+              updatedAt: null,
+            }),
+          ),
+        ),
+      }}
+    />
+  ),
 };
 
 /** The same key on two sites of one Jira sign-in. */

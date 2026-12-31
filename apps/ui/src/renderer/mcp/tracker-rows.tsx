@@ -24,7 +24,7 @@ export function TrackerRows({
             data-slot="tracker-row"
             data-tracker={kind}
             className="flex min-h-[54px] min-w-0 items-center gap-[12px] px-[14px] py-[8px]">
-            <McpServerIcon name={kind} />
+            <McpServerIcon name={kind} tracker={kind} />
             <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
               <span className="truncate text-[13px] leading-[18px] font-medium">
                 {title}

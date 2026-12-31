@@ -163,7 +163,7 @@ export interface TrackerReading {
         Pick<CardTrackerState, 'status' | 'cut'> & {
           title: string;
           /** Undefined when the tracker did not say: the card keeps its own. */
-          description: string | null | undefined;
+          description?: string | null;
         })
     | null;
 }

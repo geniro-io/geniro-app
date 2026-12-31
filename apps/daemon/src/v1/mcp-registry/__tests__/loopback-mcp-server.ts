@@ -581,8 +581,8 @@ function offeredServer(
             ? { destructiveHint: true }
             : { readOnlyHint: writes !== true },
       },
-      (args) => {
-        const data = dataOf(args);
+      async (args) => {
+        const data = await dataOf(args);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(data) }],
           ...(offers.textAnswers === true || Array.isArray(data)

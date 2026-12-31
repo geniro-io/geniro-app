@@ -25,6 +25,9 @@ export function jiraIssue(
       priority: { name: 'High' },
       issuetype: { name: 'Bug' },
       duedate: null,
+      labels: [],
+      project: { name: 'Shop' },
+      assignee: { displayName: 'Sam Doe' },
       updated: `2026-12-01T10:00:${String(n % 60).padStart(2, '0')}.000+0000`,
       ...fields,
     },
@@ -90,6 +93,7 @@ export function fakeJira(
         jql: z.string(),
         maxResults: z.number().int().max(50).optional(),
         fields: z.array(z.string()).optional(),
+        responseContentFormat: z.enum(['markdown', 'adf']).optional(),
         nextPageToken: z.string().optional(),
       }),
       answer: ({ cloudId, jql, maxResults, fields, nextPageToken }) => {

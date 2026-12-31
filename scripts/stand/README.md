@@ -39,7 +39,7 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 ## Linear and Jira
 
 - `node scripts/stand/fake-tracker.mjs start` serves both on loopback, sign-in included, and prints `{"port","pid","env"}`; `--many` gives more issues than one list holds. Boot the stand with that `env` in `GENIRO_STAND_TRACKERS`, seed `linked-tasks`, and Connect opens the fake sign-in. A stand without it knows no tracker address but the real ones: press Connect on none.
-- Its other commands change what it answers: a renamed, deleted or silent issue tracker, sign-ins ended, and `log`, every tool call so far.
+- Its other commands change what it answers: an issue renamed, rewritten, moved or deleted, a tracker or one of its tools silent (`silence RetrieveEntities`) or failing (`fail`), fields left out (`omit jira status,labels`), sign-ins ended, and `log`, every tool call so far. Run it without arguments for the list.
 - `Connect` and Sign in open the Mac's browser: replace `window.open` first (`cdp.mjs <launch id> eval`) and load the address with `curl -L`.
 
 ## Seeds

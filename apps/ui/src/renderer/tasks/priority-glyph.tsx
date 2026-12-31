@@ -46,7 +46,7 @@ export function PriorityGlyph({
               ? 'bg-muted-foreground'
               : lit === 0
                 ? 'bg-muted-foreground/35'
-                : 'bg-accent',
+                : 'bg-muted-foreground/20',
           )}
         />
       ))}

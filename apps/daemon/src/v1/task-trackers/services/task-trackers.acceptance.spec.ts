@@ -931,6 +931,26 @@ describe('issues of a tracker on the board', () => {
     expect(await now(strangers)).toBe(told('ENG-147'));
   });
 
+  it('shows the text of every listed issue at the press that lists them, keeps none before Add, and lists them without it when it cannot be read', async () => {
+    const row = async () =>
+      (await list()).issues.find(({ key }) => key === 'ENG-142')!;
+
+    expect(await row()).toMatchObject({
+      description: 'Text of ENG-142',
+      priority: 'high',
+      type: 'bug',
+    });
+    expect(await board()).toEqual([]);
+
+    linearOffers.answers!.RetrieveEntities!.answer = () =>
+      new Promise(() => {});
+    service.textsDeadlineMs = 200;
+    const bare = await row();
+    expect(bare.title).toBe('Checkout loses the cart');
+    expect(bare).not.toHaveProperty('priority');
+    expect(bare).not.toHaveProperty('description');
+  });
+
   it('finds an issue by words, by key and by link, a closed one included', async () => {
     linearIssues.push(
       linearIssue('ENG-64', {

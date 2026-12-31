@@ -10,7 +10,10 @@ import {
 } from '../../tasks/tasks.types';
 import { issueKeyOfRef } from '../../tasks/utils/task-tracker';
 
-const STATUS_NAME_MAX = 80;
+const NAME_MAX = 80;
+const LABELS_MAX = 20;
+/** How much of an issue's text a list of fifty carries. */
+export const LISTED_TEXT_MAX = 4_000;
 const LINK_MAX = 500;
 const DAY = /^\d{4}-\d{2}-\d{2}/;
 
@@ -42,8 +45,15 @@ export function titleOf(raw: string): string {
     : `${withoutHalfCharacter(title.slice(0, TASK_TITLE_MAX - 1)).trimEnd()}…`;
 }
 
-export function statusNameOf(raw: string): string {
-  return lineOf(raw).slice(0, STATUS_NAME_MAX);
+/** A status, a label, a project, a person or a site as one short line. */
+export function nameOf(raw: string): string {
+  return withoutHalfCharacter(lineOf(raw).slice(0, NAME_MAX));
+}
+
+export function labelsOf(raw: readonly string[]): string[] {
+  return [...new Set(raw.map(nameOf))]
+    .filter((label) => label !== '')
+    .slice(0, LABELS_MAX);
 }
 
 /** A description as a card holds it; one too long ends with where the rest is. */
@@ -51,16 +61,15 @@ export function descriptionOf(
   raw: string,
   tracker: string,
   url: string | null,
+  max = TASK_DESCRIPTION_MAX,
 ): { description: string | null; cut: boolean } {
   const text = passive(withoutHiddenText(raw, true).trim());
-  if (text.length <= TASK_DESCRIPTION_MAX) {
+  if (text.length <= max) {
     return { description: text === '' ? null : text, cut: false };
   }
   const rest = `\n\nThe rest is in ${tracker}${url === null ? '.' : `: ${url}`}`;
   return {
-    description:
-      withoutHalfCharacter(text.slice(0, TASK_DESCRIPTION_MAX - rest.length)) +
-      rest,
+    description: withoutHalfCharacter(text.slice(0, max - rest.length)) + rest,
     cut: true,
   };
 }

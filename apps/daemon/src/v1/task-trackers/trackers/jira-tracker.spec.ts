@@ -180,6 +180,51 @@ describe('a list of Jira issues', () => {
     ]);
   });
 
+  it('brings what a person reads before taking one, and leaves out what the server dropped', async () => {
+    const issues = [
+      jiraIssue('SHOP-1', {
+        labels: ['payments'],
+        description: '![shot](/tmp/a.png)',
+        assignee: null,
+      }),
+    ];
+    const whole = reader([site({ issues })]);
+    const bare = reader([site({ issues })], {
+      drops: [
+        'description',
+        'priority',
+        'issuetype',
+        'duedate',
+        'labels',
+        'project',
+        'assignee',
+      ],
+    });
+
+    expect((await jiraTracker.list(whole.read, null)).issues[0]).toMatchObject({
+      stage: 'todo',
+      description: '! [shot] (/tmp/a.png)',
+      priority: 'high',
+      type: 'bug',
+      labels: ['payments'],
+      project: 'Shop',
+      assignee: null,
+      dueDate: null,
+    });
+    const [left] = (await jiraTracker.list(bare.read, null)).issues;
+    expect(JSON.parse(JSON.stringify(left))).toEqual({
+      id: 'cloud-1:10001',
+      key: 'SHOP-1',
+      url: 'https://acme.atlassian.net/browse/SHOP-1',
+      title: 'Issue SHOP-1',
+      status: { name: 'To Do', kind: 'open' },
+      stage: 'todo',
+      updatedAt: '2026-12-01T10:00:01.000Z',
+      site: null,
+      cut: false,
+    });
+  });
+
   it('opens the issue a link names on its own site only', async () => {
     const { read } = reader([
       site({ issues: issuesOf(2) }),
@@ -237,8 +282,8 @@ describe('one Jira issue', () => {
       ),
     ).toMatchObject({
       description: undefined,
-      type: 'task',
-      priority: 'none',
+      type: undefined,
+      priority: undefined,
       updatedAt: null,
     });
   });

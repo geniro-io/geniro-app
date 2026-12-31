@@ -138,6 +138,13 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
     };
   }
 
+  /** A server this Mac has chats on changed its own accounts: whoever listens asks again, and nothing is learned here. */
+  tellChanged(): void {
+    for (const listener of this.changeListeners) {
+      listener();
+    }
+  }
+
   signedIn(agent: AgentKind, configDir: string | null): void {
     this.workedOn(agent, configDir);
     this.tellSignedIn({ agent, configDir });

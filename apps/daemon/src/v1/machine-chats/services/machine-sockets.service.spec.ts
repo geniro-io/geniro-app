@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { MachineSync } from '../../machine-sync/services/machine-sync.service';
@@ -48,6 +49,7 @@ it('finds a server ready again after an update nobody announced', async () => {
     {} as HomeDoor,
     {} as ProfileIdentityService,
     { stop: () => undefined } as MachineOwnChats,
+    {} as AccountSignIns,
   );
   links.onChanged(() => sockets.sync());
   links.set({
@@ -100,6 +102,7 @@ it('takes back the words an agent was writing when the machine went quiet, once'
     {} as HomeDoor,
     {} as ProfileIdentityService,
     { stop: () => undefined } as MachineOwnChats,
+    {} as AccountSignIns,
   );
   links.onChanged(() => sockets.sync());
   links.set({
@@ -156,6 +159,7 @@ it('has the whole copy of a machine’s chats before it answers, and asks nothin
     {} as HomeDoor,
     {} as ProfileIdentityService,
     {} as MachineOwnChats,
+    {} as AccountSignIns,
   );
 
   await sockets.catchUp('dev');
@@ -184,4 +188,50 @@ it('has the whole copy of a machine’s chats before it answers, and asks nothin
   arrive();
   await caughtUp;
   expect(asked).toEqual(['first', 'second']);
+});
+
+it('passes a sign-in change of a server to this Mac’s windows, and learns nothing from it', () => {
+  const links = new MachineLinks();
+  const signIns = new AccountSignIns();
+  signIns.lapsedOn('claude', null);
+  const heldBefore = signIns.signedOut();
+  let told = 0;
+  signIns.onChanged(() => {
+    told += 1;
+  });
+  const sockets = new MachineSocketsService(
+    links,
+    {
+      json: async () => ({ format: MACHINE_EXCHANGE_FORMAT, agents: [] }),
+      credentials: () => ({}),
+    } as unknown as MachineClient,
+    new MachineRuns(),
+    {} as AgentEventBus,
+    {} as MachineCopiesService,
+    {} as MachineSync,
+    {} as HomeDoor,
+    {} as ProfileIdentityService,
+    { stop: () => undefined } as MachineOwnChats,
+    signIns,
+  );
+  links.onChanged(() => sockets.sync());
+  links.set({
+    machines: [
+      {
+        id: 'dev',
+        name: 'Dev server',
+        geniroId: 'g',
+        state: 'ready',
+        silentSince: null,
+        port: 48_200,
+        session: 'a-session-token-of-its-own',
+      },
+    ],
+  });
+
+  hears.get('sign_ins_changed')!();
+
+  expect(told).toBe(1);
+  expect(signIns.signedOut()).toEqual(heldBefore);
+  sockets.stop();
 });

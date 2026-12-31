@@ -6,6 +6,7 @@ import type {
   RunDeltaEvent,
   RunStatusEvent,
 } from '../../agents/chat.types';
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { MachineSync } from '../../machine-sync/services/machine-sync.service';
@@ -60,6 +61,7 @@ export class MachineSocketsService {
     private readonly door: HomeDoor,
     private readonly profile: ProfileIdentityService,
     private readonly own: MachineOwnChats,
+    private readonly signIns: AccountSignIns,
   ) {}
 
   /** Opens and drops connections to match the machines there are and the chats on them. */
@@ -238,6 +240,10 @@ export class MachineSocketsService {
       if (ofCopy(runId)) {
         this.bus.publishReviewCommentsChanged(runId);
       }
+    });
+    // A message held for a sign-in there goes out when the windows ask again.
+    socket.on('sign_ins_changed', () => {
+      this.signIns.tellChanged();
     });
     socket.on('runs_changed', ({ runs }: { runs: { id: string }[] }) => {
       for (const { id } of runs) {

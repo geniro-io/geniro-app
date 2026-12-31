@@ -30,6 +30,7 @@ import type { CommandCenterService } from './command-center.service';
 import type { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
 import { CommandCenterNotifyService } from './command-center-notify.service';
+import type { CommandCenterStartGroupsService } from './command-center-start-groups.service';
 import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const MANAGER = 'manager-1';
@@ -130,11 +131,14 @@ describe('CommandCenterNotifyService', () => {
     typeof vi.fn<(managerRunId: string) => Promise<RunWire[]>>
   >;
   let ownedManager: string | null;
+  /** Threads whose end one turn for the whole request tells. */
+  let toldWhole: Set<string>;
   let outbox: AnswerOutbox;
   let service: CommandCenterNotifyService;
 
   beforeEach(async () => {
     ownedManager = MANAGER;
+    toldWhole = new Set();
     changes = new Subject<CommandCenterChangedEvent>();
     boardThreads = new Set();
     db = await commandCenterDb();
@@ -218,6 +222,9 @@ describe('CommandCenterNotifyService', () => {
       new ManagerAnnouncementsService(db.em, itemDao),
       dismissalDao,
       outbox,
+      {
+        speaksFor: (runId: string) => Promise.resolve(toldWhole.has(runId)),
+      } as unknown as CommandCenterStartGroupsService,
     );
   }
 
@@ -856,6 +863,26 @@ describe('CommandCenterNotifyService', () => {
         ],
       },
     ]);
+  });
+
+  it('leaves the finish of a watched thread to the one turn for its whole request, and ends the watch', async () => {
+    await watched(THREAD);
+    toldWhole.add(THREAD);
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+
+    setThread({
+      id: THREAD,
+      status: 'completed',
+      outcome: { summary: 'Cache cleared' },
+    });
+    await service.review(THREAD);
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(await managerRows()).toHaveLength(1);
+    expect(
+      (await roster.activeEntry(MANAGER, THREAD, db.em.fork()))?.watch,
+    ).toBe(false);
   });
 
   it("wakes the manager once when a watched thread's card reaches Done", async () => {

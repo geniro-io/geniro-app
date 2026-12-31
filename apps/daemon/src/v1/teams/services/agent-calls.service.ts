@@ -10,7 +10,7 @@ import {
 
 import type { SavedAgentWire } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
-import { lookUp, namesOf } from '../../agent-library/utils/library-scope';
+import { lookUpNamed, namesOf } from '../../agent-library/utils/library-scope';
 import {
   type AgentStartHold,
   CARD_VERDICT_ROW,
@@ -35,6 +35,10 @@ import {
   readTeamDepartures,
   type RunJoinedAgent,
 } from '../../agents/utils/chat-team';
+import {
+  isCommandCenterChat,
+  speaksForUser,
+} from '../../agents/utils/host-command-center';
 import {
   asRecord,
   parseJsonColumn,
@@ -99,7 +103,8 @@ export interface ListedAgent {
   name: string;
   role: string;
   runs_on: string;
-  lives: 'every project' | 'this project';
+  /** 'every project', 'this project', or, to the manager, the project's name. */
+  lives: string;
   can_call: boolean;
   here: boolean;
 }
@@ -214,7 +219,13 @@ export class AgentCallsService implements OnModuleInit {
     if (run === null) {
       return refuse('RUN_NOT_ACTIVE', 'the chat is gone');
     }
-    const agents = await this.library.visibleIn(run.projectId);
+    const starts = speaksForUser(run);
+    const agents = isCommandCenterChat(run)
+      ? (await this.library.list()).agents
+      : await this.library.visibleIn(
+          starts ? run.editsProjectId : run.projectId,
+        );
+    const placeOf = await this.placesFor(run);
     const here = await this.membersHere(run);
     const callsAnyone = this.leads(run, here.team, caller);
     const wanted = query?.trim().toLowerCase();
@@ -234,14 +245,33 @@ export class AgentCallsService implements OnModuleInit {
           runs_on: [entry.agent.agent, entry.agent.model]
             .filter(Boolean)
             .join(' · '),
-          lives: entry.projectId === null ? 'every project' : 'this project',
+          lives: placeOf(entry.projectId),
           can_call:
-            here.gone.has(entry.id) || run.approval === 'plan'
+            starts || here.gone.has(entry.id) || run.approval === 'plan'
               ? false
               : callsAnyone || (isChatRun(run) && entry.callable),
           here: here.members.has(entry.id),
         })),
     };
+  }
+
+  /** Where an agent lives, as the asking chat reads it: the manager works for every project, so it is told which. */
+  private async placesFor(
+    run: Run,
+  ): Promise<(projectId: string | null) => string> {
+    const names = isCommandCenterChat(run)
+      ? new Map(
+          (await this.projects.listAll(this.em.fork())).map(
+            ({ id, name }) => [id, name] as const,
+          ),
+        )
+      : null;
+    return (projectId) =>
+      projectId === null
+        ? 'every project'
+        : names === null
+          ? 'this project'
+          : (names.get(projectId) ?? projectId);
   }
 
   /** `call_agent`: a member of the run through the broker, a saved agent into the run first. */
@@ -254,6 +284,12 @@ export class AgentCallsService implements OnModuleInit {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
       return refuse('RUN_NOT_ACTIVE', 'the chat is gone');
+    }
+    if (isCommandCenterChat(run)) {
+      return refuse(
+        'MANAGER_STARTS_CHATS',
+        `the command center manager calls no agents itself — start a thread worked by this one: start_thread with saved_agent "${request.agent}"`,
+      );
     }
     if (run.approval === 'plan') {
       return refuse(
@@ -603,43 +639,30 @@ export class AgentCallsService implements OnModuleInit {
     named: string,
   ): Promise<SavedAgentWire | Refusal> {
     const files = await this.library.files();
-    const entries = this.library.entriesOf(files);
-    const wanted = named.trim().toLowerCase();
-    const here = entries.filter(
-      ({ projectId }) => projectId === null || projectId === run.projectId,
-    );
-    const byId = here.filter(({ id }) => id.toLowerCase() === wanted);
-    const matches =
-      byId.length > 0
-        ? byId
-        : here.filter(({ name }) => name.toLowerCase() === wanted);
     const project =
       run.projectId === null
         ? null
         : await this.projects.getById(run.projectId, this.em.fork());
-    // A name leads where a start by it would: to the project's own agent in its place.
-    const reached = matches.map(({ id }) =>
-      lookUp(entries, id, run.projectId, project?.agentId ?? null),
+    const found = lookUpNamed(
+      this.library.entriesOf(files),
+      named,
+      run.projectId,
+      project?.agentId ?? null,
     );
-    const several = reached.find((found) => found.kind === 'several');
-    const ids = new Set(
-      reached.flatMap((found) => (found.kind === 'found' ? [found.id] : [])),
-    );
-    if (several !== undefined || ids.size > 1) {
+    if (found.kind === 'several') {
       return refuse(
         'UNKNOWN_AGENT',
-        `'${named}' could be any of ${several === undefined ? [...ids].join(', ') : namesOf(several.entries)} here — name one by its handle`,
+        `'${named}' could be any of ${found.entries.map(({ id }) => id).join(', ')} here — name one by its handle`,
       );
     }
-    const [id] = ids;
-    if (id === undefined) {
+    if (found.kind !== 'found') {
       return refuse(
         'UNKNOWN_AGENT',
         `there is no agent '${named}' here — list_agents names those there are`,
       );
     }
     try {
-      return this.library.wireOf(files, id);
+      return this.library.wireOf(files, found.id);
     } catch (error) {
       return refuse('AGENT_CANNOT_RUN', `${messageOf(error)} — tell the user`);
     }

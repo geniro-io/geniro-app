@@ -11,6 +11,10 @@ import {
   HOST_TELL_THREADS_TOOL,
   TELL_THREADS_MAX_TARGETS,
 } from '../../agents/chat.types';
+import {
+  HOST_CALL_AGENT_TOOL,
+  HOST_LIST_AGENTS_TOOL,
+} from '../../agents/utils/host-agent-calls';
 import type { RunAgentCopy } from '../../agents/utils/run-agent-copy';
 import type { RosterReason } from '../command-center.types';
 
@@ -85,7 +89,9 @@ export function composeManagerBrief(
     `- Reach threads with \`${HOST_TELL_THREADS_TOOL}\`: one call sends the same message to 1–${TELL_THREADS_MAX_TARGETS} of them, named by handle (t3). If any name is ambiguous or unknown nothing is sent, and the answer lists the candidates. Leave \`expect_reply\` on when you need an answer: each thread's first reply then reaches you even past your usual wake budget.`,
     `- Keep one note per thread with \`${HOST_NOTE_THREAD_TOOL}\` — why it matters, what it is waiting on, what you told it. Notes are part of this roster and survive compaction.`,
     `- When the user asks to be reminded of something, or something needs an action of theirs that no thread asks them for, put it on their list with \`${HOST_ADD_TODO_TOOL}\`; never a thread's own question or decision, which they already see. Close yours with \`${HOST_CLOSE_TODO_TOOL}\` once it no longer needs them.`,
-    `- Start a new thread with \`${HOST_START_THREAD_TOOL}\`: it runs in the project's folder like a normal chat, with a board card (and its own worktree and branch) only when the user asks for one in their own words. Outside \`auto\` the user approves it with a Start card first; once it starts it joins your roster, and you are told only if it fails to start.`,
+    `- Start a new thread with \`${HOST_START_THREAD_TOOL}\`: it runs in the project's folder like a normal chat, with a board card (and its own worktree and branch) only when the user asks for one in their own words. Outside \`auto\` the user approves every thread of one answer on one Start card, which they get once your turn has ended: ask for all of them in the same turn, then end it. You are not woken by their press; what started and what did not is at the end of your next message.`,
+    `- When the user names an agent ("ask Grace to…"), find it with \`${HOST_LIST_AGENTS_TOOL}\` and start the thread with its handle in \`saved_agent\`. When they name none, leave the project's own worker, or take an agent whose role plainly fits. You never call an agent yourself (\`${HOST_CALL_AGENT_TOOL}\` is not yours). Give a large task to one thread whole: that thread splits it when it needs to.`,
+    "- When every thread of a request of the user's that started two or more is back, you are woken once with their reports: write one answer in the user's language with the conclusion and what is left for them to decide. The user sees each thread's own result in its row, so do not retell it. Start and send nothing in that turn: propose it and wait.",
     `- Archive threads with \`${HOST_ARCHIVE_THREADS_TOOL}\` only when the user asks you to in their own words, naming which; when you cannot tell which threads they mean, ask back first. Never archive a thread because it looks finished or idle.`,
     `- Restore archived threads with \`${HOST_RESTORE_THREADS_TOOL}\` the same way: only when the user asks you to in their own words, naming which. It brings them back onto this roster and starts nothing in them.`,
     '- Coordinate merges, conflicts and hand-offs by talking to the threads involved; nothing watches pull requests for you.',

@@ -11,21 +11,30 @@ import type { Subscription } from 'rxjs';
 
 import {
   HOST_START_THREAD_TOOL,
+  HOST_THREAD_STARTS_CARD,
+  type StartRunsAs,
   type StartThreadAnswer,
   type StartThreadInput,
+  type ThreadStartsCardInput,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
-import { speaksForUser } from '../../agents/utils/host-command-center';
+import { UsersWordsService } from '../../agents/services/users-words.service';
+import {
+  speaksForUser,
+  startGroupsOf,
+} from '../../agents/utils/host-command-center';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
+import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
@@ -38,6 +47,8 @@ import { isUnattendedApproval } from '../../teams/utils/unattended';
 import type {
   CommandCenterStart,
   CommandCenterThreadStartState,
+  StartGroupWire,
+  StartGroupWork,
 } from '../command-center.types';
 import { START_FAILURE_MAX_CHARS } from '../command-center.types';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
@@ -46,27 +57,41 @@ import { managerWake } from '../utils/manager-wake';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
+import {
+  CommandCenterStartGroupsService,
+  type StartGroup,
+} from './command-center-start-groups.service';
+import { type StartTarget, StartWorkerService } from './start-worker.service';
+
+/** A request just made: neither started nor over. */
+const NOT_ENDED = { runId: null, ended: null, reason: null } as const;
+
+/** A request still waiting on the user, as its own row or board card holds it. */
+type LegacyRequest =
+  | { kind: 'card'; task: Task }
+  | { kind: 'thread'; row: CommandCenterThreadStart };
+
+function requestIdOf(request: LegacyRequest): string {
+  return request.kind === 'card' ? request.task.id : request.row.id;
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The card id of one cardless start request, derivable from its row. */
+/** The card id of one cardless start request of a build before groups. */
 function threadStartCardId(startId: string): string {
   return `command-center-start:thread:${startId}`;
 }
 
-/** What a cardless start's Start card is drawn from. */
-export interface ThreadStartCardInput {
-  startId: string;
-  title: string;
-  project: string;
-  brief: string;
-}
-
-/** The card id of one start request, derivable from the task's own columns. */
+/** The same for a request on a board card. */
 function startCardId(taskId: string, requestedAt: Date): string {
   return `command-center-start:${taskId}:${requestedAt.getTime()}`;
+}
+
+/** The card one group of starts waits on. */
+function groupCardId(groupId: string): string {
+  return `command-center-starts:${groupId}`;
 }
 
 function folded(text: string): string {
@@ -74,14 +99,16 @@ function folded(text: string): string {
 }
 
 /**
- * The manager's starts: `start_thread` files a backlog card and records a
- * start request on it; the user's Start (or a manager chat in `auto`)
- * approves it; Electron main's drain prepares the worktree and starts the run
- * with `startedBy: 'manager'`; once it has started it joins the manager's
- * roster, and the manager is woken only when it failed. The request lives on
- * the task row, so a restart loses nothing: the Start cards still waiting are
- * tracked again at boot, and a started thread not yet on the roster is put on
- * it then.
+ * The manager's starts: `start_thread` records a request, on a backlog card it
+ * files or on a row of its own, in the group of the turn it was asked in; when
+ * that turn has ended one Start card asks for all of them (a manager chat in
+ * `auto` approves at once); Electron main's drain prepares the worktree and
+ * starts each run with `startedBy: 'manager'`; once it has started it joins the
+ * manager's roster. The user's press starts no turn: what became of the
+ * requests is told to the chat's next one (`CommandCenterStartGroupsService`).
+ * Every request and group is a row, so a restart loses nothing: the cards still
+ * waiting are tracked again at boot, and a started thread not yet on the roster
+ * is put on it then.
  */
 @Injectable()
 export class CommandCenterStartsService
@@ -108,11 +135,19 @@ export class CommandCenterStartsService
     private readonly board: CommandCenterService,
     private readonly notices: RunNoticeWriter,
     private readonly workplaces: TaskWorkplaceService,
+    private readonly groups: CommandCenterStartGroupsService,
+    private readonly workers: StartWorkerService,
+    private readonly words: UsersWordsService,
+    private readonly approvals: ApprovalRegistry,
   ) {}
 
   private deletions: Subscription | null = null;
+  private stopHearingTurns: (() => void) | null = null;
 
   onModuleInit(): void {
+    this.stopHearingTurns = this.chats.onTurnSettled((runId) => {
+      void this.raiseWaiting(runId);
+    });
     this.subscription = this.taskEvents.allChanges().subscribe(() => {
       void this.reportStarted();
     });
@@ -132,6 +167,7 @@ export class CommandCenterStartsService
   onModuleDestroy(): void {
     this.subscription?.unsubscribe();
     this.deletions?.unsubscribe();
+    this.stopHearingTurns?.();
   }
 
   /**
@@ -172,30 +208,129 @@ export class CommandCenterStartsService
         reason: "a project's own chat starts threads in that project alone",
       };
     }
-    const watch = own === null && input.watch;
-    if (!input.card) {
-      return this.startWithoutCard(
-        managerRunId,
-        isUnattendedApproval(manager.approval),
-        project,
-        { ...input, watch },
-      );
+    const worker = await this.workers.find(project, input);
+    if (worker.status === 'refused') {
+      return worker;
     }
+    const watch = own === null && input.watch;
+    return this.groups.inLine(managerRunId, () =>
+      this.ask(manager, project, { ...input, watch }, worker),
+    );
+  }
+
+  /** File one request into its turn's group, and put the group's card up when no turn runs that could add to it. */
+  private async ask(
+    manager: Run,
+    project: Project,
+    input: StartThreadInput,
+    worker: { target: StartTarget; runsAs: StartRunsAs },
+  ): Promise<StartThreadAnswer> {
+    const inTurn = this.chats.hasTurn(manager.id);
+    const opener = inTurn
+      ? await this.itemDao.openTurnOpener(manager.id, this.em.fork())
+      : null;
+    // A turn that reports on finished threads starts nothing by itself, or
+    // each report could start the next (user decision).
+    const auto =
+      isUnattendedApproval(manager.approval) &&
+      startGroupsOf(opener).length === 0;
+    const { work, identifier } = input.card
+      ? await this.requestOnCard(manager.id, project, input, worker, auto)
+      : await this.requestAlone(manager.id, project, input, worker, auto);
+    const standing = await this.groups.openFor(manager.id, opener?.id ?? null);
+    const group =
+      standing === null
+        ? await this.groups.create({
+            managerRunId: manager.id,
+            turnKey: opener?.id ?? null,
+            askedByUser:
+              inTurn &&
+              (await this.words.saidInOpenTurn(manager.id)).length > 0,
+            works: [work],
+          })
+        : await this.groups.save(standing, {
+            works: [...standing.works, work],
+          });
+    this.events.publishChanged([manager.id], 'start');
+    if (!auto && !this.chats.hasTurn(manager.id)) {
+      const refusal = await this.raise(group);
+      if (refusal !== null) {
+        return {
+          status: 'refused',
+          code: 'CARD_NOT_SHOWN',
+          reason: refusal,
+          failure: 'internal',
+        };
+      }
+    }
+    const answer = {
+      status: auto ? ('starting' as const) : ('asked' as const),
+      groupId: group.id,
+      runsAs: worker.runsAs,
+    };
+    return input.card
+      ? { ...answer, taskId: work.id, identifier }
+      : { ...answer, startId: work.id };
+  }
+
+  private async requestAlone(
+    managerRunId: string,
+    project: Project,
+    input: StartThreadInput,
+    { target, runsAs }: { target: StartTarget; runsAs: StartRunsAs },
+    auto: boolean,
+  ): Promise<{ work: StartGroupWork; identifier: null }> {
+    const requestedAt = new Date();
+    const row = await this.threadStarts.create({
+      managerRunId,
+      projectId: project.id,
+      title: input.title,
+      brief: input.brief,
+      ...target,
+      note: input.note?.trim() ? input.note.trim() : null,
+      watch: input.watch,
+      requestedAt,
+      approvedAt: auto ? requestedAt : null,
+    });
+    return {
+      identifier: null,
+      work: {
+        kind: 'thread',
+        id: row.id,
+        title: input.title,
+        projectId: project.id,
+        runsAs,
+        requestedAt: requestedAt.toISOString(),
+        ...NOT_ENDED,
+      },
+    };
+  }
+
+  private async requestOnCard(
+    managerRunId: string,
+    project: Project,
+    input: StartThreadInput,
+    { target, runsAs }: { target: StartTarget; runsAs: StartRunsAs },
+    auto: boolean,
+  ): Promise<{ work: StartGroupWork; identifier: string | null }> {
+    const em = this.em.fork();
     const task = await this.tasks.create({
       projectId: project.id,
       title: input.title,
       description: input.brief,
       status: 'backlog',
-      ...(input.agent === undefined
+      // A card that names nobody goes on following its project's own worker.
+      ...(runsAs.byDefault
         ? {}
-        : { agentKind: input.agent as AgentKind }),
-      ...(input.team === undefined ? {} : { teamSlug: input.team }),
-      ...(input.saved_agent === undefined
-        ? {}
-        : { agentId: input.saved_agent }),
+        : {
+            ...(target.agentKind === null
+              ? {}
+              : { agentKind: target.agentKind }),
+            ...(target.teamSlug === null ? {} : { teamSlug: target.teamSlug }),
+            ...(target.agentId === null ? {} : { agentId: target.agentId }),
+          }),
     });
     const requestedAt = new Date();
-    const auto = isUnattendedApproval(manager.approval);
     await this.taskDao.setStartRequest(
       task.id,
       {
@@ -203,36 +338,247 @@ export class CommandCenterStartsService
         byRunId: managerRunId,
         approvedAt: auto ? requestedAt : null,
         note: input.note?.trim() ? input.note.trim() : null,
-        watch,
+        watch: input.watch,
       },
       em,
     );
     this.tasks.announceInPlace(task);
-    const identifier = taskIdentifier(project.taskKey, task.number);
-    if (auto) {
-      return { status: 'starting', taskId: task.id, identifier };
-    }
+    return {
+      identifier: taskIdentifier(project.taskKey, task.number),
+      work: {
+        kind: 'card',
+        id: task.id,
+        title: input.title,
+        projectId: project.id,
+        runsAs,
+        requestedAt: requestedAt.toISOString(),
+        ...NOT_ENDED,
+      },
+    };
+  }
+
+  /** Put up the card of every group of the chat that waits and has none, now that its turn has ended. */
+  private async raiseWaiting(managerRunId: string): Promise<void> {
     try {
-      await this.chats.raiseOwnedCard(
-        managerRunId,
-        startCardId(task.id, requestedAt),
-        this.cardOf(task.id, input.title, project.name, input.brief),
-        this.responderFor(managerRunId, task.id, input.title),
-      );
+      await this.groups.inLine(managerRunId, async () => {
+        for (const group of await this.groups.listOf(managerRunId)) {
+          if (group.cardId === null) {
+            await this.raise(group);
+          }
+        }
+      });
     } catch (error) {
       this.logger.error(
-        `run ${managerRunId} could not put a Start card on screen: ${messageOf(error)}`,
+        `run ${managerRunId}: its Start card was not put on screen: ${messageOf(error)}`,
       );
-      await this.taskDao.setStartRequest(task.id, null, em);
-      this.tasks.announceInPlace(task);
-      return {
-        status: 'refused',
-        code: 'CARD_NOT_SHOWN',
-        reason: `the card ${identifier ?? task.id} was filed in backlog, but its Start card could not be shown`,
-        failure: 'internal',
-      };
     }
-    return { status: 'card_shown', taskId: task.id, identifier };
+  }
+
+  /**
+   * Ask the user for what of the group still waits. A card that cannot be shown
+   * ends the requests with the reason, which their rows show: never a request
+   * nobody can answer. The reason, or null.
+   */
+  private async raise(group: StartGroup): Promise<string | null> {
+    const waiting = await this.groups.waitingIn(group);
+    if (waiting.length === 0) {
+      return null;
+    }
+    const cardId = groupCardId(group.id);
+    // Kept first: a restart then finds a card that is owed, never one it
+    // closes with the turn.
+    await this.groups.save(group, { cardId });
+    try {
+      await this.chats.raiseOwnedCard(
+        group.managerRunId,
+        cardId,
+        await this.cardFor(group, waiting),
+        this.responderFor(group.managerRunId, group.id),
+      );
+      return null;
+    } catch (error) {
+      this.logger.error(
+        `run ${group.managerRunId} could not put a Start card on screen: ${messageOf(error)}`,
+      );
+      const reason = 'the Start card could not be shown; nothing was started';
+      await this.end(group, waiting, 'failed', reason);
+      return reason;
+    }
+  }
+
+  private async cardFor(
+    group: StartGroup,
+    waiting: readonly StartGroupWork[],
+  ): Promise<{ toolName: string; input: ThreadStartsCardInput }> {
+    const { works } = await this.groups.wireOf(group.id);
+    const asked = new Set(waiting.map(({ id }) => id));
+    return {
+      toolName: HOST_THREAD_STARTS_CARD,
+      input: {
+        groupId: group.id,
+        works: works
+          .filter(({ id }) => asked.has(id))
+          .map(({ id, title, project, brief, runsAs, identifier }) => ({
+            workId: id,
+            title,
+            project,
+            brief,
+            runsAs,
+            ...(identifier === null ? {} : { identifier }),
+          })),
+      },
+    };
+  }
+
+  private responderFor(managerRunId: string, groupId: string) {
+    return (allow: boolean, answer?: string): void => {
+      this.carryOut(managerRunId, groupId, allow, answer).catch(
+        (error: unknown) => {
+          this.logger.error(
+            `run ${managerRunId} Start card verdict for ${groupId} not carried out: ${messageOf(error)}`,
+          );
+        },
+      );
+    };
+  }
+
+  /**
+   * Start, or Not now, for everything of the group that still waits. It starts
+   * no turn: the chat is told at its next one. Only a note does, which goes out
+   * as the user's own message.
+   */
+  private async carryOut(
+    managerRunId: string,
+    groupId: string,
+    allow: boolean,
+    answer: string | undefined,
+  ): Promise<void> {
+    await this.groups.inLine(managerRunId, async () => {
+      const group = await this.groups.read(groupId);
+      if (group === null) {
+        return;
+      }
+      const waiting = await this.groups.waitingIn(group);
+      const at = new Date();
+      if (allow) {
+        await this.em.fork().transactional(async (tx) => {
+          for (const work of waiting) {
+            await (work.kind === 'thread'
+              ? this.threadStarts.approve(work.id, at, tx)
+              : this.taskDao.approveStartRequest(
+                  work.id,
+                  at,
+                  tx,
+                  new Date(work.requestedAt),
+                ));
+          }
+          await this.groups.save(group, { answeredAt: at }, tx);
+        });
+        await this.announce(group.managerRunId, waiting);
+      } else {
+        await this.end(group, waiting, 'declined', null, at);
+      }
+    });
+    const cardId = groupCardId(groupId);
+    const note = answer?.trim() ?? '';
+    if (note === '') {
+      await this.chats.recordOwnedCardVerdict(managerRunId, cardId, allow, {});
+    } else {
+      await this.chats.deliverOwnedCardNote(managerRunId, cardId, allow, note);
+    }
+  }
+
+  /**
+   * End requests of the group that still wait, each only while it does: one
+   * approved from another device meanwhile is left alone.
+   */
+  private async end(
+    group: StartGroup,
+    waiting: readonly StartGroupWork[],
+    ended: 'declined' | 'failed',
+    reason: string | null,
+    answeredAt?: Date,
+  ): Promise<StartGroup> {
+    const at = new Date();
+    const next = await this.em.fork().transactional(async (tx) => {
+      const over = new Set<string>();
+      for (const work of waiting) {
+        const taken =
+          work.kind === 'card'
+            ? await this.taskDao.declineStartRequest(
+                work.id,
+                new Date(work.requestedAt),
+                tx,
+              )
+            : ended === 'declined'
+              ? await this.threadStarts.decline(work.id, at, tx)
+              : await this.threadStarts.fail(work.id, at, reason ?? '', tx);
+        if (taken) {
+          over.add(work.id);
+        }
+      }
+      return this.groups.save(
+        group,
+        {
+          works: group.works.map((work) =>
+            over.has(work.id) ? { ...work, ended, reason } : work,
+          ),
+          ...(answeredAt === undefined ? {} : { answeredAt }),
+        },
+        tx,
+      );
+    });
+    await this.announce(group.managerRunId, waiting);
+    return next;
+  }
+
+  private async announce(
+    managerRunId: string,
+    works: readonly StartGroupWork[],
+  ): Promise<void> {
+    this.events.publishChanged([managerRunId], 'start');
+    for (const { kind, id } of works) {
+      const task =
+        kind === 'card' ? await this.taskDao.getById(id, this.em.fork()) : null;
+      if (task !== null) {
+        this.tasks.announceInPlace(task);
+      }
+    }
+  }
+
+  /** The user took one thread off the Start card. The last one closes the card as Not now does. */
+  async declineOne(groupId: string, workId: string): Promise<StartGroupWire> {
+    const group = await this.groups.read(groupId);
+    if (group === null || !group.works.some(({ id }) => id === workId)) {
+      throw new NotFoundException(
+        'START_NOT_FOUND',
+        `no start ${workId} in group ${groupId}`,
+      );
+    }
+    const last = await this.groups.inLine(group.managerRunId, async () => {
+      const now = (await this.groups.read(groupId)) ?? group;
+      const waiting = await this.groups.waitingIn(now);
+      const work = waiting.find(({ id }) => id === workId);
+      if (work === undefined) {
+        throw new ConflictException(
+          'START_ANSWERED',
+          'this start was answered already',
+        );
+      }
+      if (waiting.length === 1 && now.cardId !== null) {
+        return now.cardId;
+      }
+      await this.end(now, [work], 'declined', null);
+      return null;
+    });
+    if (
+      last !== null &&
+      this.approvals.resolve(group.managerRunId, last, false)
+    ) {
+      // The responder's own turn in line, so the answer names what it did.
+      await this.groups.inLine(group.managerRunId, () => Promise.resolve());
+    }
+    return this.groups.wireOf(groupId);
   }
 
   /**
@@ -416,6 +762,7 @@ export class CommandCenterStartsService
       throw error;
     }
     await this.threadStarts.recordRun(startId, runId);
+    await this.groups.settle(row.managerRunId, startId, { runId });
     this.events.publishChanged([row.managerRunId], 'start');
     await this.reportThread({ ...row, runId });
     return this.threadStartState(startId);
@@ -447,24 +794,54 @@ export class CommandCenterStartsService
       });
       return;
     }
-    // Before the announce, so the card goes from Starting to its reason.
-    await this.notices.info(
-      managerRunId,
-      `Could not start "${task.title}": ${said.split('\n', 1)[0]}`,
-      { startFailed: { taskId, title: task.title, reason: said } },
-    );
-    this.tasks.announceInPlace(task);
-    this.wakes.publish(
-      managerWake(
+    if (
+      await this.groups.settle(managerRunId, taskId, {
+        ended: 'failed',
+        reason: said,
+      })
+    ) {
+      this.events.publishChanged([managerRunId], 'start');
+    } else {
+      // Before the announce, so the card goes from Starting to its reason.
+      await this.notices.info(
         managerRunId,
-        `start-failed:${taskId}`,
-        `[command center] The thread "${task.title}" (card ${taskId}) could not be started: ${said}. The card stays in backlog; tell the user, or try again with start_thread once the cause is fixed.`,
-        `Could not start "${task.title}"`,
-      ),
+        `Could not start "${task.title}": ${said.split('\n', 1)[0]}`,
+        { startFailed: { taskId, title: task.title, reason: said } },
+      );
+    }
+    this.tasks.announceInPlace(task);
+    await this.wakeForFailure(
+      managerRunId,
+      `start-failed:${taskId}`,
+      `[command center] The thread "${task.title}" (card ${taskId}) could not be started: ${said}. The card stays in backlog; tell the user, or try again with start_thread once the cause is fixed.`,
+      task.title,
     );
   }
 
-  private async threadFailed(startId: string, reason: string): Promise<void> {
+  /**
+   * A project's own chat is woken when a thread it asked for could not start.
+   * The manager is not: the row says why, and the turn for the whole request
+   * tells it (user decision).
+   */
+  private async wakeForFailure(
+    chatRunId: string,
+    key: string,
+    prompt: string,
+    title: string,
+  ): Promise<void> {
+    const chat = await this.runDao.getById(chatRunId, this.em.fork());
+    if (chat !== null && isProjectChat(chat)) {
+      this.wakes.publish(
+        managerWake(chatRunId, key, prompt, `Could not start "${title}"`),
+      );
+    }
+  }
+
+  private async threadFailed(
+    startId: string,
+    reason: string,
+    interrupted = false,
+  ): Promise<void> {
     const row = await this.threadStarts.read(startId);
     const said = reason.slice(0, START_FAILURE_MAX_CHARS);
     if (
@@ -473,132 +850,23 @@ export class CommandCenterStartsService
     ) {
       return;
     }
+    if (!row.fromPlugin) {
+      await this.groups.settle(row.managerRunId, startId, {
+        ended: 'failed',
+        reason: said,
+        ...(interrupted ? { interrupted } : {}),
+      });
+    }
     this.events.publishChanged([row.managerRunId], 'start');
     if (row.fromPlugin) {
       return;
     }
-    this.wakes.publish(
-      managerWake(
-        row.managerRunId,
-        `start-failed:${startId}`,
-        `[command center] The thread "${row.title}" could not be started: ${said}. Nothing was started; tell the user, or try again with start_thread once the cause is fixed.`,
-        `Could not start "${row.title}"`,
-      ),
+    await this.wakeForFailure(
+      row.managerRunId,
+      `start-failed:${startId}`,
+      `[command center] The thread "${row.title}" could not be started: ${said}. Nothing was started; tell the user, or try again with start_thread once the cause is fixed.`,
+      row.title,
     );
-  }
-
-  private async startWithoutCard(
-    managerRunId: string,
-    auto: boolean,
-    project: Project,
-    input: StartThreadInput,
-  ): Promise<StartThreadAnswer> {
-    const requestedAt = new Date();
-    const row = await this.threadStarts.create({
-      managerRunId,
-      projectId: project.id,
-      title: input.title,
-      brief: input.brief,
-      agentKind: input.agent ?? null,
-      teamSlug: input.team ?? null,
-      agentId: input.saved_agent ?? null,
-      note: input.note?.trim() ? input.note.trim() : null,
-      watch: input.watch,
-      requestedAt,
-      approvedAt: auto ? requestedAt : null,
-    });
-    this.events.publishChanged([managerRunId], 'start');
-    if (auto) {
-      return { status: 'starting', startId: row.id };
-    }
-    try {
-      await this.chats.raiseOwnedCard(
-        managerRunId,
-        threadStartCardId(row.id),
-        this.threadCardOf(row, project.name),
-        this.threadResponderFor(managerRunId, row.id, row.title),
-      );
-    } catch (error) {
-      this.logger.error(
-        `run ${managerRunId} could not put a Start card on screen: ${messageOf(error)}`,
-      );
-      await this.threadStarts.fail(
-        row.id,
-        new Date(),
-        'its Start card could not be shown',
-      );
-      this.events.publishChanged([managerRunId], 'start');
-      return {
-        status: 'refused',
-        code: 'CARD_NOT_SHOWN',
-        reason: 'the Start card could not be shown; nothing was started',
-        failure: 'internal',
-      };
-    }
-    return { status: 'card_shown', startId: row.id };
-  }
-
-  private threadCardOf(
-    row: Pick<CommandCenterThreadStart, 'id' | 'title' | 'brief'>,
-    project: string,
-  ): { toolName: string; input: ThreadStartCardInput } {
-    return {
-      toolName: HOST_START_THREAD_TOOL,
-      input: { startId: row.id, title: row.title, project, brief: row.brief },
-    };
-  }
-
-  private threadResponderFor(
-    managerRunId: string,
-    startId: string,
-    title: string,
-  ) {
-    return (allow: boolean, answer?: string): void => {
-      this.carryOutThreadVerdict(
-        managerRunId,
-        startId,
-        title,
-        allow,
-        answer,
-      ).catch((error: unknown) => {
-        this.logger.error(
-          `run ${managerRunId} Start card verdict for ${startId} not carried out: ${messageOf(error)}`,
-        );
-      });
-    };
-  }
-
-  private async carryOutThreadVerdict(
-    managerRunId: string,
-    startId: string,
-    title: string,
-    allow: boolean,
-    answer: string | undefined,
-  ): Promise<void> {
-    const now = new Date();
-    const carried = allow
-      ? await this.threadStarts.approve(startId, now)
-      : await this.threadStarts.decline(startId, now);
-    this.events.publishChanged([managerRunId], 'start');
-    const message = !carried
-      ? `[command center] The Start card for "${title}" was answered, but it no longer asks to start; nothing was started.`
-      : allow
-        ? `[command center] The user approved starting "${title}". It is starting now; you are told when it has.`
-        : `[command center] The user declined to start "${title}". Nothing was started.`;
-    const note = answer?.trim() ?? '';
-    try {
-      await this.chats.deliverOwnedCardVerdict(
-        managerRunId,
-        threadStartCardId(startId),
-        allow && carried,
-        note === '' ? message : `${message}\nThe user's note: ${note}`,
-        answer,
-      );
-    } catch (error) {
-      this.logger.error(
-        `run ${managerRunId} Start card verdict not delivered: ${messageOf(error)}`,
-      );
-    }
   }
 
   /** Put a started cardless thread on its manager's roster, once. */
@@ -632,71 +900,6 @@ export class CommandCenterStartsService
     return byName.length === 1 ? (byName[0] ?? null) : null;
   }
 
-  private cardOf(
-    taskId: string,
-    title: string,
-    project: string,
-    brief: string,
-  ): { toolName: string; input: unknown } {
-    return {
-      toolName: HOST_START_THREAD_TOOL,
-      input: { taskId, title, project, brief },
-    };
-  }
-
-  private responderFor(managerRunId: string, taskId: string, title: string) {
-    return (allow: boolean, answer?: string): void => {
-      this.carryOutVerdict(managerRunId, taskId, title, allow, answer).catch(
-        (error: unknown) => {
-          this.logger.error(
-            `run ${managerRunId} Start card verdict for ${taskId} not carried out: ${messageOf(error)}`,
-          );
-        },
-      );
-    };
-  }
-
-  private async carryOutVerdict(
-    managerRunId: string,
-    taskId: string,
-    title: string,
-    allow: boolean,
-    answer: string | undefined,
-  ): Promise<void> {
-    const em = this.em.fork();
-    const task = await this.taskDao.getById(taskId, em);
-    const requestedAt = task?.startRequestedAt ?? null;
-    let message: string;
-    if (task === null || requestedAt === null) {
-      message = `[command center] The Start card for "${title}" was answered, but its card is gone or no longer asks to start; nothing was started.`;
-    } else if (allow) {
-      await this.taskDao.approveStartRequest(taskId, new Date(), em);
-      this.tasks.announceInPlace(task);
-      message = `[command center] The user approved starting "${title}". It is starting now; you are told when it has.`;
-    } else {
-      await this.taskDao.setStartRequest(taskId, null, em);
-      await this.taskDao.clearStartRequester(taskId, em);
-      this.tasks.announceInPlace(task);
-      message = `[command center] The user declined to start "${title}". The card stays in backlog.`;
-    }
-    const note = answer?.trim() ?? '';
-    try {
-      await this.chats.deliverOwnedCardVerdict(
-        managerRunId,
-        requestedAt === null
-          ? `command-center-start:${taskId}`
-          : startCardId(taskId, requestedAt),
-        allow && requestedAt !== null,
-        note === '' ? message : `${message}\nThe user's note: ${note}`,
-        answer,
-      );
-    } catch (error) {
-      this.logger.error(
-        `run ${managerRunId} Start card verdict not delivered: ${messageOf(error)}`,
-      );
-    }
-  }
-
   /** Put each thread a manager asked for on its roster once it has started. */
   private async reportStarted(): Promise<void> {
     try {
@@ -719,6 +922,8 @@ export class CommandCenterStartsService
       return;
     }
     const em = this.em.fork();
+    // Before the claim, which clears the last trace of who asked for it.
+    await this.groups.settle(managerRunId, task.id, { runId: task.runId });
     if (!(await this.taskDao.claimStartReport(task.id, managerRunId, em))) {
       return;
     }
@@ -736,111 +941,206 @@ export class CommandCenterStartsService
     }
   }
 
-  /** Track every Start card still waiting again, and tell what a restart left untold. */
+  /** Put every Start card still waiting back, and tell what a restart left untold. */
   private async rehydrate(): Promise<void> {
     try {
       const em = this.em.fork();
-      for (const task of await this.taskDao.listPendingStartRequests(em)) {
-        const managerRunId = task.startRequestedByRunId;
-        const requestedAt = task.startRequestedAt;
-        if (
-          managerRunId === null ||
-          requestedAt === null ||
-          task.startRequestKind === 'analysis' ||
-          !(await this.board.ownsManager(managerRunId))
-        ) {
-          continue;
-        }
-        const cardId = startCardId(task.id, requestedAt);
-        const closed =
-          (
-            await this.itemDao.rowsByPayloadId(
-              managerRunId,
-              ['approval_verdict', 'unanswerable'],
-              [cardId],
-              undefined,
-              em,
-            )
-          ).length > 0;
-        if (closed) {
-          await this.taskDao.setStartRequest(task.id, null, em);
-          await this.taskDao.clearStartRequester(task.id, em);
-          this.tasks.announceInPlace(task);
-          continue;
-        }
-        const project = await this.projectDao.getById(task.projectId, em);
-        this.chats.trackOwnedCard(
-          managerRunId,
-          cardId,
-          this.cardOf(
-            task.id,
-            task.title,
-            project?.name ?? '',
-            task.description ?? '',
-          ),
-          this.responderFor(managerRunId, task.id, task.title),
+      const waiting = [
+        ...(await this.taskDao.listPendingStartRequests(em)).flatMap((task) =>
+          task.startRequestedByRunId === null ||
+          task.startRequestedAt === null ||
+          task.startRequestKind === 'analysis'
+            ? []
+            : [
+                {
+                  chatRunId: task.startRequestedByRunId,
+                  request: { kind: 'card' as const, task },
+                },
+              ],
+        ),
+        ...(await this.threadStarts.listWaiting()).map((row) => ({
+          chatRunId: row.managerRunId,
+          request: { kind: 'thread' as const, row },
+        })),
+      ];
+      const requests = await this.ownRequests(
+        waiting,
+        ({ chatRunId }) => chatRunId,
+      );
+      for (const chatRunId of new Set(
+        requests.map((entry) => entry.chatRunId),
+      )) {
+        await this.groups.inLine(chatRunId, async () => {
+          await this.putCardsBack(chatRunId);
+          await this.regroup(
+            chatRunId,
+            requests.flatMap((entry) =>
+              entry.chatRunId === chatRunId ? [entry.request] : [],
+            ),
+          );
+        });
+      }
+      for (const row of await this.ownRequests(
+        await this.threadStarts.listInterrupted(),
+        ({ managerRunId }) => managerRunId,
+      )) {
+        await this.threadFailed(
+          row.id,
+          'the app stopped while it was being started',
+          true,
         );
       }
-      await this.rehydrateThreadStarts();
+      for (const row of await this.threadStarts.listUnreported()) {
+        if (
+          row.runId !== null &&
+          (await this.board.ownsManager(row.managerRunId))
+        ) {
+          await this.reportThread({ ...row, runId: row.runId });
+        }
+      }
       await this.reportStarted();
     } catch (error) {
       this.logger.error(`Start card rehydration failed: ${messageOf(error)}`);
     }
   }
 
-  private async rehydrateThreadStarts(): Promise<void> {
-    const em = this.em.fork();
+  /**
+   * Requests of a build that raised one card for each: they join one group,
+   * whose card takes the place of theirs. The new card is written first, so a
+   * stop between the two leaves a request with a card, never with none.
+   */
+  private async regroup(
+    chatRunId: string,
+    requests: readonly LegacyRequest[],
+  ): Promise<void> {
+    const grouped = new Set(
+      (await this.groups.listOf(chatRunId)).flatMap(({ works }) =>
+        works.map(({ id }) => id),
+      ),
+    );
+    const alone = requests.filter(
+      (request) => !grouped.has(requestIdOf(request)),
+    );
+    if (alone.length === 0) {
+      return;
+    }
     const projects = new Map(
-      (await this.projectDao.listAll(em)).map((project) => [
+      (await this.projectDao.listAll(this.em.fork())).map((project) => [
         project.id,
         project,
       ]),
     );
-    for (const row of await this.threadStarts.listWaiting()) {
-      if (!(await this.board.ownsManager(row.managerRunId))) {
+    const works: StartGroupWork[] = [];
+    for (const request of alone) {
+      const asked = request.kind === 'card' ? request.task : request.row;
+      const project = projects.get(asked.projectId);
+      const requestedAt =
+        request.kind === 'card'
+          ? request.task.startRequestedAt!
+          : request.row.requestedAt;
+      works.push({
+        kind: request.kind,
+        id: asked.id,
+        title: asked.title,
+        projectId: asked.projectId,
+        runsAs: await this.workerOf(project, request),
+        requestedAt: requestedAt.toISOString(),
+        ...NOT_ENDED,
+      });
+    }
+    await this.raise(
+      await this.groups.create({
+        managerRunId: chatRunId,
+        turnKey: null,
+        askedByUser: false,
+        works,
+      }),
+    );
+    for (const request of alone) {
+      await this.chats.retireOwnedCard(
+        chatRunId,
+        request.kind === 'card'
+          ? startCardId(request.task.id, request.task.startRequestedAt!)
+          : threadStartCardId(request.row.id),
+        HOST_START_THREAD_TOOL,
+      );
+    }
+  }
+
+  private async workerOf(
+    project: Project | undefined,
+    request: LegacyRequest,
+  ): Promise<StartRunsAs> {
+    const { agentKind, teamSlug, agentId } =
+      request.kind === 'card' ? request.task : request.row;
+    const named = teamSlug ?? agentId ?? agentKind;
+    const worker =
+      project === undefined
+        ? null
+        : await this.workers.find(project, {
+            project: project.id,
+            title: '',
+            brief: '',
+            watch: false,
+            card: request.kind === 'card',
+            ...(teamSlug !== null
+              ? { team: teamSlug }
+              : agentId !== null
+                ? { saved_agent: agentId }
+                : agentKind !== null
+                  ? { agent: agentKind }
+                  : {}),
+          });
+    return worker?.status === 'found'
+      ? worker.runsAs
+      : {
+          kind:
+            teamSlug !== null ? 'team' : agentKind !== null ? 'cli' : 'agent',
+          id: named ?? '',
+          name: named ?? 'Project default',
+          byDefault: named === null,
+          model: null,
+          members: null,
+          approval: null,
+        };
+  }
+
+  /** The cards of the chat's groups after a restart: one that stands answers again, one never put up is put up. */
+  private async putCardsBack(chatRunId: string): Promise<void> {
+    for (const group of await this.groups.listOf(chatRunId)) {
+      if (group.answeredAt !== null) {
         continue;
       }
-      const cardId = threadStartCardId(row.id);
-      const closed =
-        (
-          await this.itemDao.rowsByPayloadId(
-            row.managerRunId,
-            ['approval_verdict', 'unanswerable'],
-            [cardId],
-            undefined,
-            em,
-          )
-        ).length > 0;
-      if (closed) {
-        await this.threadStarts.fail(
-          row.id,
-          new Date(),
+      const waiting = await this.groups.waitingIn(group);
+      if (waiting.length === 0) {
+        continue;
+      }
+      const rows =
+        group.cardId === null
+          ? []
+          : await this.itemDao.rowsByPayloadId(
+              chatRunId,
+              ['approval_request', 'approval_verdict', 'unanswerable'],
+              [group.cardId],
+              undefined,
+              this.em.fork(),
+            );
+      if (group.cardId === null || rows.length === 0) {
+        await this.raise(group);
+      } else if (rows.some(({ kind }) => kind !== 'approval_request')) {
+        await this.end(
+          group,
+          waiting,
+          'failed',
           'its Start card was closed before it was answered',
         );
-        continue;
-      }
-      this.chats.trackOwnedCard(
-        row.managerRunId,
-        cardId,
-        this.threadCardOf(row, projects.get(row.projectId)?.name ?? ''),
-        this.threadResponderFor(row.managerRunId, row.id, row.title),
-      );
-    }
-    for (const row of await this.threadStarts.listInterrupted()) {
-      if (!(await this.board.ownsManager(row.managerRunId))) {
-        continue;
-      }
-      await this.threadFailed(
-        row.id,
-        'the app stopped while it was being started',
-      );
-    }
-    for (const row of await this.threadStarts.listUnreported()) {
-      if (
-        row.runId !== null &&
-        (await this.board.ownsManager(row.managerRunId))
-      ) {
-        await this.reportThread({ ...row, runId: row.runId });
+      } else {
+        this.chats.trackOwnedCard(
+          chatRunId,
+          group.cardId,
+          await this.cardFor(group, waiting),
+          this.responderFor(chatRunId, group.id),
+        );
       }
     }
   }

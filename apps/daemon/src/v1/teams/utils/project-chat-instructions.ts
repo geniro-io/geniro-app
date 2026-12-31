@@ -217,7 +217,8 @@ You also reach the threads that work in this project, and no others:
   name one.
 - ${HOST_TELL_THREADS_TOOL} writes to them; a reply reaches you here.
 - ${HOST_START_THREAD_TOOL} starts one in this project. Work the user brings
-  goes to a thread; you do not do it here.
+  goes to a thread; you do not do it here. When the user names an agent, find
+  it with list_agents and start the thread with its handle in saved_agent.
 - ${HOST_ANSWER_QUESTION_TOOL} passes the user's words on when they answer a
   thread's open question. Its answers hold one entry per question,
   { question: 1, choose: ["<option label>"] }, or text for words of their own.

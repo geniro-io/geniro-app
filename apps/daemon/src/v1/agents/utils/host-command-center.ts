@@ -10,6 +10,7 @@ import {
   HOST_TELL_THREADS_TOOL,
 } from '../chat.types';
 import { isHostToolCall } from './host-tool';
+import { asArray, asRecord, parseJsonColumn } from './json-util';
 import { isProjectChat } from './project-chat';
 
 /**
@@ -20,6 +21,13 @@ export function speaksForUser(
   run: Pick<Run, 'commandCenter' | 'editsProjectId' | 'editsTeamSlug'>,
 ): boolean {
   return isCommandCenterChat(run) || isProjectChat(run);
+}
+
+/** The groups of started threads the turn this row opened reports on ({@link HostRowWire.startGroups}). */
+export function startGroupsOf(row: { payload: string } | null): string[] {
+  return asArray(
+    asRecord(parseJsonColumn(row?.payload ?? ''))?.startGroups,
+  ).filter((id): id is string => typeof id === 'string');
 }
 
 /** Whether a run is the command center's manager chat. */

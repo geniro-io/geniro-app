@@ -7493,6 +7493,36 @@ describe('ChatService', () => {
         ]);
       });
 
+      it('sends a note typed on a card as the user’s own message, alone in the thread though Geniro’s words go with it', async () => {
+        const { service, cursor, itemDao } = setup();
+        const run = await chat(service, cursor);
+        await service.sendMessage(run.id, 'meanwhile, rename the reviewer');
+        const turnsBefore = cursor.start.mock.calls.length;
+
+        await service.deliverOwnedCardVerdict(run.id, 'card-1', true, 'Saved');
+        await service.deliverOwnedCardNote(
+          run.id,
+          'card-2',
+          true,
+          'start with the tests',
+        );
+        await settle(cursor);
+        await vi.waitFor(() =>
+          expect(cursor.start.mock.calls.length).toBe(turnsBefore + 1),
+        );
+
+        const said = itemDao.items.findLast((item) => item.kind === 'message')!;
+        const payload = JSON.parse(said.payload) as Record<string, unknown>;
+        expect(payload).toMatchObject({
+          text: 'start with the tests',
+          typedAt: expect.any(String),
+        });
+        expect(payload).not.toHaveProperty('byGeniro');
+        expect(
+          (cursor.start.mock.calls.at(-1)![0] as AgentTurnInput).prompt,
+        ).toContain('Saved\n\nstart with the tests');
+      });
+
       it('releases a held verdict when the turn it waited behind fails to start', async () => {
         const { service, cursor } = setup();
         const run = await chat(service, cursor);
@@ -25254,6 +25284,7 @@ describe('ChatService — the command center manager', () => {
       statusSuffix: vi.fn(
         async () => '[command center] Thread status now:\n- t1 · working',
       ),
+      standingCardIds: vi.fn(async () => []),
     });
     const run = await service.createChat({
       agentKind: 'claude',

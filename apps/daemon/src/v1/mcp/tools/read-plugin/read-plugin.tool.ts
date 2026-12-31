@@ -53,7 +53,7 @@ export class ReadPluginTool extends BaseMcpTool {
     args: Record<string, unknown>,
     context: McpCallContext,
   ): Promise<McpToolResult> {
-    const { runId } = context;
+    const { runId, memberId } = context;
     const read = readReadPluginArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
@@ -67,9 +67,11 @@ export class ReadPluginTool extends BaseMcpTool {
     try {
       const { slug } = read.query;
       if (slug === undefined) {
-        return this.text(pluginListText(await this.proposals.listFor(runId)));
+        return this.text(
+          pluginListText(await this.proposals.listFor(runId, memberId)),
+        );
       }
-      const copy = await this.proposals.copyFor(runId, slug);
+      const copy = await this.proposals.copyFor(runId, slug, memberId);
       return copy === null
         ? this.text(
             `Not read: this chat shows no plugin ${slug}. Call read_plugin without a slug to list the ones it shows.`,

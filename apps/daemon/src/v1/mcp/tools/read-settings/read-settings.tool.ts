@@ -49,7 +49,7 @@ export class ReadSettingsTool extends BaseMcpTool {
     args: Record<string, unknown>,
     context: McpCallContext,
   ): Promise<McpToolResult> {
-    if (!this.isOffered(context)) {
+    if (!this.mayRun(context)) {
       return this.text(
         'Nothing read: this tool is offered in a chat, or to the lead of a team run in its own conversation, and no such turn is running here.',
         true,

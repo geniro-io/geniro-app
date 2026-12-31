@@ -502,9 +502,5 @@ describe('MCP servers on a machine', () => {
     await expect(
       server.mcp.agentTools.check(runId, { name: 'search', scope: 'global' }),
     ).resolves.toMatchObject({ ok: false, code: 'MCP_SERVER_NOT_FOUND' });
-    expect(server.mcp.agentTools.keptElsewhere(runId)).toMatchObject({
-      code: 'MCP_SERVERS_ON_THE_MAC',
-    });
-    expect(server.mcp.agentTools.keptElsewhere('its-own-chat')).toBeNull();
   });
 });

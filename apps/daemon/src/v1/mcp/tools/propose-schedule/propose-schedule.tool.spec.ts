@@ -155,6 +155,7 @@ describe('ProposeScheduleTool', () => {
       'run-1',
       expect.objectContaining({ action: 'create', repeat: daily }),
       undefined,
+      'agent',
     );
     expect(result.isError).toBe(false);
     expect(result.content[0]).toMatchObject({
@@ -197,6 +198,7 @@ describe('ProposeScheduleTool', () => {
       'run-1',
       expect.objectContaining({ action: 'create' }),
       { scriptCallId: 'x1#5' },
+      'agent',
     ]);
     expect(propose.mock.calls[1]![2]).toBeUndefined();
   });

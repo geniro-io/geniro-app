@@ -40,6 +40,7 @@ export class HomeToolsService implements OnModuleInit {
       caller: callerKey(memberId, conversationId),
       requestId: 0,
       remote: false,
+      offeredThere: true,
       whileCancellable: (call) => call(new AbortController().signal),
     });
   }

@@ -8,6 +8,8 @@ export interface CardRefusal {
   ok: false;
   code: string;
   message: string;
+  /** What the agent is answered with, where a code and a sentence do not say it. */
+  answer?: unknown;
 }
 
 /** A checked card: what its row shows, and all its write needs. */
@@ -54,7 +56,19 @@ export function notWrittenThere(
 export class HomeCards {
   private readonly keepers = new Map<HomeCardChannel, AnyKeeper>();
 
+  private readKept: (channel: HomeCardChannel) => Promise<unknown[]> = () =>
+    Promise.resolve([]);
+
   constructor(private readonly home: HomeAsks) {}
+
+  useKept(read: (channel: HomeCardChannel) => Promise<unknown[]>): void {
+    this.readKept = read;
+  }
+
+  /** The cards of chats on other machines that wait for their press here. */
+  kept<Card>(channel: HomeCardChannel): Promise<Card[]> {
+    return this.readKept(channel) as Promise<Card[]>;
+  }
 
   keeps<Args, Card, Outcome>(
     channel: HomeCardChannel,

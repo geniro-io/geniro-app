@@ -157,14 +157,17 @@ export class SaveProjectInstructionsTool extends BaseMcpTool {
     const { runId, memberId } = context;
     try {
       const answer = await this.waiting(context, (signal) =>
-        this.changes.saveForChat({ chatRunId: runId, ...change }, (card) =>
-          this.cards.propose(
-            runId,
-            memberId,
-            card,
-            signal,
-            rowOriginOf(context),
-          ),
+        this.changes.saveForChat(
+          { chatRunId: runId, ...change },
+          memberId,
+          (card) =>
+            this.cards.propose(
+              runId,
+              memberId,
+              card,
+              signal,
+              rowOriginOf(context),
+            ),
         ),
       );
       const result = projectInstructionsResultText(answer);

@@ -31,6 +31,7 @@ export class HomeCardsKeeper implements OnModuleInit {
   onModuleInit(): void {
     this.home.answers('cardPrepare', (runId, ask) => this.prepare(runId, ask));
     this.home.answers('cardWrite', (runId, ask) => this.write(runId, ask));
+    this.cards.useKept((channel) => this.kept.cardsOf(channel));
     this.bus.allDeleted().subscribe((runId) => {
       void this.kept.forget(runId).catch((error: unknown) => {
         this.logger.warn(

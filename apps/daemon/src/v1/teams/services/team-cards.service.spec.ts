@@ -32,6 +32,7 @@ import type { ResourceCardService } from '../../agents/services/resource-card.se
 import { QUESTION_ALREADY_STANDING } from '../../agents/utils/pending-question';
 import { readMemberQuestions } from '../../agents/utils/team-member-questions';
 import { serializeTeamProjectCard } from '../../agents/utils/team-project-card';
+import type { CardPress } from '../../machines/services/home-cards.service';
 import type { MemberQuestionCards } from '../teams.types';
 import type { StageWakeService } from './stage-wake.service';
 import { TeamCardsService } from './team-cards.service';
@@ -72,8 +73,8 @@ const PLUGIN = pluginProposal({ slug: 'deploys', name: 'Deploys' });
 
 function harness(
   write: (
-    runId: string,
     change: HostProjectInstructions,
+    press: CardPress,
   ) => Promise<HostProjectInstructionsOutcome> = () =>
     Promise.resolve({ status: 'saved', instructionsRevision: 3 }),
   profiles?: ProfileIdentityService,
@@ -209,7 +210,7 @@ function harness(
       useMemberQuestionCards,
     } as unknown as TeamExecutorService,
     { wakeLead } as unknown as StageWakeService,
-    { write: writeChange } as unknown as ProjectInstructionsChangeService,
+    { apply: writeChange } as unknown as ProjectInstructionsChangeService,
     { write: writePlugin } as unknown as PluginProposalBroker,
     questionAttachments,
     { write: writeResource } as unknown as ResourceCardService,
@@ -285,7 +286,10 @@ describe('TeamCardsService', () => {
     expect(approvals.resolve(RUN, requestId, true)).toBe(true);
     await settle(wakeLead);
 
-    expect(writeChange).toHaveBeenCalledWith(RUN, CHANGE);
+    expect(writeChange).toHaveBeenCalledWith(
+      CHANGE,
+      expect.objectContaining({ runId: RUN }),
+    );
     expect(runs.get(RUN)!.pendingTeamProjectCard).toBeNull();
     expect(rowsOf('approval_verdict')).toEqual([
       expect.objectContaining({
@@ -399,7 +403,10 @@ describe('TeamCardsService', () => {
     expect(approvals.resolve(RUN, 'card-1', true)).toBe(true);
     await settle(wakeLead);
 
-    expect(writeChange).toHaveBeenCalledWith(RUN, CHANGE);
+    expect(writeChange).toHaveBeenCalledWith(
+      CHANGE,
+      expect.objectContaining({ runId: RUN }),
+    );
   });
 
   it('puts no card of a run copied from another profile back at boot, and leaves its column as copied', async () => {
@@ -504,7 +511,7 @@ describe('TeamCardsService', () => {
 
   it('closes the column before it writes, and writes nothing when the column cannot be closed', async () => {
     let columnAtWrite: string | null | undefined;
-    const ok = harness((runId) => {
+    const ok = harness((_change, { runId }) => {
       columnAtWrite = ok.runs.get(runId)!.pendingTeamProjectCard;
       return Promise.resolve({ status: 'saved', instructionsRevision: 3 });
     });
@@ -549,7 +556,10 @@ describe('TeamCardsService', () => {
     approvals.resolve(RUN, request!.payload.id as string, true);
     await settle(wakeLead);
 
-    expect(writePlugin).toHaveBeenCalledWith(PLUGIN);
+    expect(writePlugin).toHaveBeenCalledWith(
+      PLUGIN,
+      expect.objectContaining({ runId: RUN }),
+    );
     expect(runs.get(RUN)!.pendingTeamProjectCard).toBeNull();
     expect(rowsOf('approval_verdict')[0]!.payload).toMatchObject({
       outcome: 'saved',

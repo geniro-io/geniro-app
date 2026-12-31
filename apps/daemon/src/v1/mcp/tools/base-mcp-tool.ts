@@ -39,6 +39,11 @@ export abstract class BaseMcpTool implements McpTool {
   /** Whether this asker is offered the tool right now. */
   protected abstract isOffered(context: McpListContext): boolean;
 
+  /** A call is not checked against the listing, so the gate is asked again. */
+  protected mayRun(context: McpCallContext): boolean {
+    return context.offeredThere === true || this.isOffered(context);
+  }
+
   /** The description a model reads — `<tool>.instructions.ts`. */
   protected abstract instructions(context: McpListContext): string;
 

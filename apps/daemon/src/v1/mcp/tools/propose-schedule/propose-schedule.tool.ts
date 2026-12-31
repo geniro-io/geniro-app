@@ -66,6 +66,7 @@ export class ProposeScheduleTool extends BaseMcpTool {
       context.runId,
       read.query,
       rowOriginOf(context),
+      context.memberId,
     );
     return this.answerTo(
       outcome,

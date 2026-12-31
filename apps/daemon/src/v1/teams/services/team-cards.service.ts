@@ -96,6 +96,7 @@ import {
   teamProjectCardId,
   teamProjectCardTool,
 } from '../../agents/utils/team-project-card';
+import type { CardPress } from '../../machines/services/home-cards.service';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import { StageWakeService } from './stage-wake.service';
@@ -505,8 +506,14 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       try {
         outcome =
           card.kind === 'project'
-            ? await this.changes.write(runId, card.change)
-            : await this.writePlugin(card.proposal);
+            ? await this.changes.apply(card.change, {
+                runId,
+                requestId: card.requestId,
+              })
+            : await this.writePlugin(card.proposal, {
+                runId,
+                requestId: card.requestId,
+              });
       } catch (error) {
         this.logger.error(
           `team run ${runId} could not write its ${leadCardNoun(card)}: ${error instanceof Error ? error.message : String(error)}`,
@@ -589,9 +596,10 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
 
   private writePlugin(
     proposal: HostPluginProposal,
+    press: CardPress,
   ): Promise<HostPluginOutcome> {
     return (
-      this.pluginCards?.write(proposal) ??
+      this.pluginCards?.write(proposal, press) ??
       Promise.resolve({
         status: 'stale',
         reason: 'this daemon cannot write plugins',

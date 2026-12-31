@@ -27,6 +27,7 @@ import { untilAborted, WaitAbortedError } from '../../../utils/until-aborted';
 import type { BrowserOp } from '../../browser/browser.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { MemoryService } from '../../memory/services/memory.service';
+import type { CardPress } from '../../machines/services/home-cards.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { placedFacts } from '../../projects/utils/placed-facts';
 import { Run } from '../../runs/entity/run.entity';
@@ -1733,7 +1734,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       }
       case 'project': {
         const outcome: HostProjectInstructionsOutcome = allow
-          ? await this.writeProjectInstructions(runId, snapshot.change)
+          ? await this.writeProjectInstructions(snapshot.change, {
+              runId,
+              requestId: snapshot.requestId,
+            })
           : { status: 'declined' };
         return {
           message: hostProjectInstructionsResultText(
@@ -1745,7 +1749,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       }
       case 'plugin': {
         const outcome: HostPluginOutcome = allow
-          ? await this.writePlugin(snapshot.proposal)
+          ? await this.writePlugin(snapshot.proposal, {
+              runId,
+              requestId: snapshot.requestId,
+            })
           : { status: 'declined' };
         return {
           message: hostPluginResultText(outcome),
@@ -1769,11 +1776,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
   /** A project-instructions card's Apply, written as the analysis or project chat that raised it. */
   private writeProjectInstructions(
-    runId: string,
     change: HostProjectInstructions,
+    press: CardPress,
   ): Promise<HostProjectInstructionsOutcome> {
     return (
-      this.projectInstructionWrites?.write(runId, change) ??
+      this.projectInstructionWrites?.apply(change, press) ??
       Promise.resolve({
         status: 'stale',
         reason: 'this daemon cannot write project instructions',
@@ -1799,9 +1806,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   /** A plugin card's Approve, through the writer `v1/plugins` installs. */
   private writePlugin(
     proposal: HostPluginProposal,
+    press: CardPress,
   ): Promise<HostPluginOutcome> {
     return (
-      this.pluginCards?.write(proposal) ??
+      this.pluginCards?.write(proposal, press) ??
       Promise.resolve({
         status: 'stale',
         reason: 'this daemon cannot write plugins',
@@ -9053,7 +9061,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           origin,
           what: 'a project-instructions card',
           outstanding: outstandingProjectChanges,
-          write: () => this.writeProjectInstructions(runId, change),
+          write: (press) =>
+            this.writeProjectInstructions(change, { runId, ...press }),
           verdictOf: projectInstructionsVerdict,
           declined: { status: 'declined' },
           unavailable: (reason) => ({ status: 'unavailable', reason }),
@@ -9079,7 +9088,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           origin,
           what: 'a plugin card',
           outstanding: outstandingPlugins,
-          write: () => this.writePlugin(proposal),
+          write: (press) => this.writePlugin(proposal, { runId, ...press }),
           verdictOf: pluginVerdict,
           declined: { status: 'declined' },
           unavailable: (reason) => ({ status: 'unavailable', reason }),

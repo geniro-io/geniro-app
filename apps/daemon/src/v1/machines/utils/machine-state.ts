@@ -46,6 +46,16 @@ export function readMachineState(stored: string | null): MachineState | null {
   }
 }
 
+/** The folder of this Geniro's own computer a chat stands for: where it works, or where one on another machine was started. */
+export function folderHere(run: {
+  cwd: string | null;
+  remoteState?: string | null;
+}): string | null {
+  return (
+    run.cwd ?? readMachineState(run.remoteState ?? null)?.source?.folder ?? null
+  );
+}
+
 export function machineOf(state: MachineState): RunMachine {
   return {
     id: state.machine.id,

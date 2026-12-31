@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -25,6 +26,8 @@ import {
   Gateway,
   LOCATION,
 } from './v1/machine-chats/__tests__/two-geniros';
+
+import { removePluginFolder } from './v1/plugins/utils/plugin-folder';
 
 /** The cards an agent on the user's server raises about what the Mac of its chat keeps: two real daemons and a way between them. */
 
@@ -105,6 +108,7 @@ afterAllDaemon(async () => {
   await gateway.close();
   door.close();
   await Promise.all([stopDaemon(mac.child), stopDaemon(server.child)]);
+  await removePluginFolder(join(root, 'mac', 'plugins'));
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -121,6 +125,18 @@ async function raised(
   tool: string,
   args: object,
 ): Promise<{ runId: string; card: Card['payload'] }> {
+  const runId = await chat(`TOOL ${tool} ${JSON.stringify(args)}`);
+  const card = await vi.waitFor(async () => {
+    const items = await itemsOf(runId);
+    const found = items.find(({ kind }) => kind === 'approval_request');
+    expect(found, JSON.stringify(items.at(1)?.payload)).toBeDefined();
+    return found!.payload;
+  });
+  expect(card.toolName).toBe(tool);
+  return { runId, card };
+}
+
+async function chat(text: string): Promise<string> {
   const runId = randomUUID();
   const started = await ask(mac, 'POST', '/v1/chats', {
     runId,
@@ -131,18 +147,11 @@ async function raised(
   });
   expect(started.status, JSON.stringify(started.body)).toBe(201);
   const sent = await ask(mac, 'POST', `/v1/chats/${runId}/messages`, {
-    text: `TOOL ${tool} ${JSON.stringify(args)}`,
+    text,
     clientMessageId: randomUUID(),
   });
   expect(sent.status, JSON.stringify(sent.body)).toBe(201);
-  const card = await vi.waitFor(async () => {
-    const items = await itemsOf(runId);
-    const found = items.find(({ kind }) => kind === 'approval_request');
-    expect(found, JSON.stringify(items.at(-1))).toBeDefined();
-    return found!.payload;
-  });
-  expect(card.toolName).toBe(tool);
-  return { runId, card };
+  return runId;
 }
 
 const press = (
@@ -166,6 +175,55 @@ const told = (runId: string): Promise<string> =>
     expect(items).toMatch(/Tool said: |approval_verdict.*You said: /);
     return items;
   });
+
+const windowOf = ({ info }: BootedDaemon): Socket =>
+  io(`http://${info.host}:${info.port}`, {
+    path: '/ws',
+    transports: ['websocket'],
+    auth: { token: info.token },
+  });
+
+/** Approves the card in a window and answers what the daemon said to it. */
+const verdictIn = (
+  window: Socket,
+  { runId, card }: { runId: string; card: { id: string } },
+): Promise<string> =>
+  new Promise((resolve) => {
+    window.on('verdict_ack', (ack: { status: string }) => resolve(ack.status));
+    window.on('connect', () =>
+      window.emit('verdict', { runId, requestId: card.id, allow: true }),
+    );
+  });
+
+const PIXEL =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+const SETTINGS = {
+  runConfigs: [],
+  fastActions: [],
+  configProfiles: [],
+  customInstructions: '',
+  replyLanguage: 'French',
+  theme: 'system',
+  commandCenterInstructions: '',
+  memory: { enabled: true, agentWrites: 'active', nativeMemoryOff: false },
+  knowledge: { enabled: true, agentWrites: 'review' },
+  lessons: { mode: 'off', reflector: null, checker: null },
+  keptSessionIdleMinutes: 60,
+  keptSessionLimit: null,
+  agentsAtOnce: null,
+  semanticSearch: {
+    enabled: false,
+    sources: { memory: true, knowledge: true, chats: true },
+    chatWindowDays: null,
+  },
+  commitAttribution: {
+    mode: 'off',
+    nameTemplate: '{member}',
+    addressTemplate: '{member}@example.com',
+    agentTrailer: true,
+  },
+};
 
 const groupsOf = async (of: BootedDaemon): Promise<string[]> =>
   (await ask(of, 'GET', '/v1/groups')).body.map(
@@ -227,5 +285,154 @@ describe('a card of an agent on the server about what this Mac keeps', () => {
     expect((await press(mac, asked)).status).toBe(204);
     expect(await told(asked.runId)).toContain('saved');
     expect(await groupsOf(mac)).toContain('Elsewhere');
+  });
+
+  it('changes a setting of this Mac, and hears of it from the window that wrote it', async () => {
+    const pushed = await ask(mac, 'PUT', '/v1/app-settings/snapshot', {
+      revision: 'r1',
+      settings: SETTINGS,
+    });
+    expect(pushed.status, JSON.stringify(pushed.body)).toBe(200);
+    const asked = await raised('save_settings', { replyLanguage: 'Greek' });
+    expect(asked.card.input.changes).toMatchObject([
+      { was: 'French', becomes: 'Greek' },
+    ]);
+    const window = windowOf(mac);
+    try {
+      const status = await verdictIn(window, asked);
+      expect(status).toBe('applied');
+      window.emit('card_report', {
+        runId: asked.runId,
+        requestId: asked.card.id,
+        outcome: 'saved',
+        revision: 'r2',
+      });
+      expect(await told(asked.runId)).toContain('saved');
+    } finally {
+      window.disconnect();
+    }
+  });
+
+  it('changes the instructions of a project of this Mac', async () => {
+    const asked = await raised('save_project_instructions', {
+      projectId: project,
+      blocks: [{ id: 'parcels', title: 'Parcels', text: 'Weigh them twice.' }],
+      baseRevision: 0,
+    });
+    expect((await press(mac, asked)).status).toBe(204);
+    expect(await told(asked.runId)).toContain('saved');
+    const { body } = await ask(mac, 'GET', `/v1/projects/${project}`);
+    expect(JSON.stringify(body.instructionBlocks)).toContain(
+      'Weigh them twice.',
+    );
+  });
+
+  it('puts a schedule on this Mac, in the project of the chat', async () => {
+    const asked = await raised('propose_schedule', {
+      action: 'create',
+      name: 'Weigh parcels',
+      prompt: 'Weigh every parcel',
+      repeat: { kind: 'daily', time: '09:00' },
+      agent: 'claude',
+    });
+    expect(asked.card.input).toMatchObject({ projectName: 'Shelf' });
+    expect((await press(mac, asked)).status).toBe(204);
+    expect(await told(asked.runId)).toContain('it was created');
+    const schedules = async (of: BootedDaemon) =>
+      JSON.stringify((await ask(of, 'GET', '/v1/schedules')).body);
+    expect(await schedules(mac)).toContain('Weigh parcels');
+    expect(await schedules(server)).not.toContain('Weigh parcels');
+  });
+
+  it('keeps a plugin on this Mac with the files of the folder the agent made it in, and hands them out to change', async () => {
+    const dir = join(root, 'there', 'weights');
+    mkdirSync(dir);
+    writeFileSync(
+      join(dir, 'plugin.yaml'),
+      [
+        'name: Weights',
+        'command: ./weigh.sh',
+        'folders: []',
+        'view:',
+        '  - id: root',
+        '    component: Text',
+        '    text: Weights',
+      ].join('\n'),
+    );
+    writeFileSync(join(dir, 'weigh.sh'), '#!/bin/sh\necho 7');
+    const asked = await raised('save_plugin', { dir });
+    expect((await press(mac, asked)).status).toBe(204);
+    expect(await told(asked.runId)).toMatch(/Tool said: .*[Ss]aved/);
+    const plugins = async (of: BootedDaemon) =>
+      JSON.stringify((await ask(of, 'GET', '/v1/plugins')).body);
+    expect(await plugins(mac)).toContain('Weights');
+    expect(await plugins(server)).not.toContain('Weights');
+
+    const reader = await chat('TOOL read_plugin {"slug":"weights"}');
+    const [, copy] = /(\/[^"\\ ]*geniro-plugin-weights-[A-Za-z0-9]+)/.exec(
+      await told(reader),
+    )!;
+    expect(copy!.startsWith(join(root, 'scratch'))).toBe(true);
+    expect(readFileSync(join(copy!, 'weigh.sh'), 'utf8')).toContain('echo 7');
+  });
+
+  it('puts a team with a picture in the library of this Mac', async () => {
+    const picture = join(root, 'there', 'grace.png');
+    writeFileSync(picture, Buffer.from(PIXEL, 'base64'));
+    const asked = await raised('propose_team', {
+      team: {
+        name: 'Weighers',
+        members: [
+          {
+            id: 'grace',
+            name: 'Grace',
+            agent: 'claude',
+            approval: 'ask',
+            role: 'Weighs',
+          },
+        ],
+        triggers: [{ id: 'first', kind: 'first-message', member: 'grace' }],
+        instructionBlocks: [],
+      },
+      pictures: { grace: picture },
+      summary: 'A team that weighs',
+    });
+    const [held] = asked.card.input.pictures as { id: string }[];
+    const cropped = await ask(mac, 'POST', '/v1/teams/avatars', {
+      data: PIXEL,
+      cropOf: held!.id,
+    });
+    expect(cropped.status, JSON.stringify(cropped.body)).toBe(201);
+    expect((await press(mac, asked)).status).toBe(204);
+    await vi.waitFor(async () =>
+      expect(
+        JSON.stringify((await ask(mac, 'GET', '/v1/teams')).body),
+      ).toContain('Weighers'),
+    );
+    expect(
+      JSON.stringify((await ask(server, 'GET', '/v1/teams')).body),
+    ).not.toContain('Weighers');
+  });
+
+  it('adds a connection to this Mac', async () => {
+    const asked = await raised('save_mcp_server', {
+      name: 'docs',
+      url: 'https://docs.example.com/mcp',
+      scope: 'global',
+    });
+    expect((await press(mac, asked)).status).toBe(204);
+    expect(await told(asked.runId)).toContain('saved');
+    expect(
+      JSON.stringify((await ask(mac, 'GET', '/v1/mcp-registry/servers')).body),
+    ).toContain('docs.example.com');
+  });
+
+  it.each([
+    ['read_settings', {}, 'French|Greek'],
+    ['list_schedules', { projectId: 'Shelf' }, 'project Shelf'],
+    ['read_teams', {}, 'Tool said: .*slug'],
+  ])('reads with %s what this Mac holds', async (tool, args, words) => {
+    const runId = await chat(`TOOL ${tool} ${JSON.stringify(args)}`);
+    expect(await told(runId)).toMatch(new RegExp(words));
   });
 });

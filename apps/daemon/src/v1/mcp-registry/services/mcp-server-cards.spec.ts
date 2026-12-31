@@ -41,12 +41,6 @@ const NEVER_APPROVED_NOTICE =
   'It was never approved: approving makes every line above run.';
 const SK_KEY = 'sk-' + 'a'.repeat(24);
 const CONTEXT = { runId: 'r1' };
-const ELSEWHERE = 'started-by-another-geniro';
-const REFUSED_ELSEWHERE = {
-  ok: false as const,
-  code: 'MCP_SERVERS_ON_THE_MAC',
-  message: 'kept there',
-};
 const PRESS = { runId: 'r1', requestId: 'q1' };
 
 type PreparedCard = Extract<ResourceCardPrepared, { ok: true }>['card'];
@@ -248,11 +242,7 @@ function harness({ stored = null, off = [], servers = [] }: Setup = {}) {
     ),
   };
   const resources = { register: vi.fn() };
-  const asAgent = {
-    ...agent,
-    keptElsewhere: (runId: string) =>
-      runId === ELSEWHERE ? REFUSED_ELSEWHERE : null,
-  } as unknown as McpAgentToolsService;
+  const asAgent = agent as unknown as McpAgentToolsService;
   const asRegistry = registry as unknown as McpRegistryService;
   const asStore = store as unknown as McpServerStoreService;
   const asResources = resources as unknown as ResourceCardService;
@@ -1156,16 +1146,4 @@ describe('MoveMcpServersCard', () => {
     });
     expect(h.registry.move).not.toHaveBeenCalled();
   });
-});
-
-it('changes no server for a chat whose servers another Geniro keeps', async () => {
-  const h = harness();
-  const context = { runId: ELSEWHERE };
-  const cards = [
-    h.save.prepare({ name: 'docs', command: 'npx' }, context),
-    h.remove.prepare({ name: 'docs' }, context),
-    h.sw.prepare({ name: 'docs', where: 'everywhere', on: false }, context),
-    h.move.prepare({ servers: [] }, context),
-  ];
-  expect(await Promise.all(cards)).toEqual(cards.map(() => REFUSED_ELSEWHERE));
 });

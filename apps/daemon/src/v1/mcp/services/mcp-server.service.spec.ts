@@ -5837,25 +5837,28 @@ describe('McpServerService — what the descriptions tell a model', () => {
     const noTeam = await call({ edits, ...account });
 
     expect(proposeOverlay.mock.calls).toEqual([
-      ['run-1', { projectId: 'p1', overlay, ...account }, undefined],
-      ['run-1', { projectId: 'p2', overlay, ...account }, undefined],
+      ['run-1', { projectId: 'p1', overlay, ...account }, undefined, 'agent'],
+      ['run-1', { projectId: 'p2', overlay, ...account }, undefined, 'agent'],
     ]);
     expect(proposeEdits.mock.calls).toEqual([
       [
         'run-1',
         { slug: 'billing', edits, projectId: null, ...account },
         undefined,
+        'agent',
       ],
       [
         'run-1',
         { slug: 'billing', edits, overlay, projectId: 'p1', ...account },
         undefined,
+        'agent',
       ],
     ]);
     expect(propose).toHaveBeenCalledWith(
       'run-1',
       { team: { name: 'New' } },
       undefined,
+      'agent',
     );
     expect(noTeam.isError).toBe(true);
     expect(noTeam.content[0]!.text).toContain('`replaces`');
@@ -6211,11 +6214,13 @@ describe('McpServerService — what the descriptions tell a model', () => {
           'run-1',
           { slug: 'team', projectId: null, edits, ...account },
           undefined,
+          'agent',
         ],
         [
           'run-1',
           { slug: 'team', projectId: null, edits, ...account },
           undefined,
+          'agent',
         ],
       ]);
       expect(proposals.proposeEdits).not.toHaveBeenCalled();
@@ -6237,6 +6242,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         'run-1',
         { slug: 'team', edits, overlay, projectId: 'p1', ...account },
         undefined,
+        'agent',
       );
       expect(proposals.proposeOverlay).not.toHaveBeenCalled();
     });
@@ -6252,16 +6258,19 @@ describe('McpServerService — what the descriptions tell a model', () => {
         'run-1',
         { slug: 'billing', projectId: null, edits, ...account },
         undefined,
+        'agent',
       );
       expect(proposals.proposeOverlay).toHaveBeenCalledWith(
         'run-1',
         { projectId: 'p2', overlay, ...account },
         undefined,
+        'agent',
       );
       expect(proposals.propose).toHaveBeenCalledWith(
         'run-1',
         { team: { name: 'x' }, replaces: 'other' },
         undefined,
+        'agent',
       );
       expect(proposals.proposeChange).not.toHaveBeenCalled();
     });
@@ -6273,6 +6282,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         'run-1',
         { slug: 'team', edits: [], overlay, projectId: 'p-bound', ...account },
         undefined,
+        'agent',
       );
 
       const shared = toolOf(null);
@@ -6359,6 +6369,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       'run-1',
       { team, replaces: 'team' },
       undefined,
+      'agent',
     );
     expect(result).toEqual({
       content: [
@@ -6531,6 +6542,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
           reason: 'asked',
         },
         undefined,
+        'agent',
       );
       expect(propose).not.toHaveBeenCalled();
       expect(result).toMatchObject({ isError: true });

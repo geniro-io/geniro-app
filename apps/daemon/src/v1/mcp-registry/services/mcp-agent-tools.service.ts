@@ -69,18 +69,6 @@ export class McpAgentToolsService {
     private readonly homes: RunHomes,
   ) {}
 
-  /** A chat another Geniro of the user's started works with the servers kept there; here they are only read. */
-  keptElsewhere(runId: string): McpAgentRefusal | null {
-    return this.homes.of(runId) === null
-      ? null
-      : {
-          ok: false,
-          code: 'MCP_SERVERS_ON_THE_MAC',
-          message:
-            "this chat's MCP servers are kept in Geniro on the user's Mac and come here from it: ask the user to change them there, in Settings → MCP servers. A change reaches this chat by itself",
-        };
-  }
-
   /** The lists a chat of another Geniro's has here, its project's own first. */
   private listsFromElsewhere(
     runId: string,

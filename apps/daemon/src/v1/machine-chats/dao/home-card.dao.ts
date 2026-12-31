@@ -48,6 +48,11 @@ export class HomeCardDao extends BaseDao<HomeCard> {
     });
   }
 
+  async cardsOf(channel: string): Promise<unknown[]> {
+    const rows = await this.getAll({ channel }, {}, this.em.fork());
+    return rows.map(({ card }) => JSON.parse(card) as unknown);
+  }
+
   async forget(runId: string): Promise<void> {
     await this.hardDelete({ runId }, this.em.fork());
   }

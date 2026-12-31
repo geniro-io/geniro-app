@@ -1568,7 +1568,7 @@ function setup(
     /** The analysis sink a turn installs, for the cases that drive an analysis chat. */
     analysisSink?: AnalysisReportsService['sinkFor'];
     /** What a project-instructions card's Apply writes. */
-    projectWrites?: Pick<ProjectInstructionsChangeService, 'write'>;
+    projectWrites?: Pick<ProjectInstructionsChangeService, 'apply'>;
     /** The save_plugin card broker, for a case that raises one. */
     pluginCards?: PluginProposalBroker;
     /** The resource tools' card broker and writes, for a case that raises one. */
@@ -6720,7 +6720,7 @@ describe('ChatService', () => {
         const ctx = setup({
           analysisSink: (turn) => ({ turn }) as never,
           projectWrites: {
-            write: async (runId, change) => {
+            apply: async (change, { runId }) => {
               writes.push({ runId, change });
               return { status: 'saved', instructionsRevision: 2 };
             },
@@ -12448,7 +12448,7 @@ describe('ChatService', () => {
     const { service, projectCards, approvals, itemDao, claude } = setup({
       analysisSink: (turn) => ({ turn }) as never,
       projectWrites: {
-        write: async (runId, change) => {
+        apply: async (change, { runId }) => {
           writes.push({ runId, change });
           return { status: 'saved', instructionsRevision: 4 };
         },

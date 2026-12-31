@@ -83,10 +83,6 @@ export class SaveMcpServerCard
     args: McpAgentSaveArgs,
     { runId }: { runId: string },
   ): Promise<ResourceCardPrepared> {
-    const elsewhere = this.agent.keptElsewhere(runId);
-    if (elsewhere !== null) {
-      return elsewhere;
-    }
     const list = await this.agent.listFor(runId, args);
     if (!list.ok) {
       return list;
@@ -280,10 +276,6 @@ export class DeleteMcpServerCard
     args: McpAgentPlaceArgs,
     { runId }: { runId: string },
   ): Promise<ResourceCardPrepared> {
-    const elsewhere = this.agent.keptElsewhere(runId);
-    if (elsewhere !== null) {
-      return elsewhere;
-    }
     const found = await this.agent.serverFor(runId, args);
     if (!found.ok) {
       return found;
@@ -404,10 +396,6 @@ export class SwitchMcpServerCard
     args: McpAgentSwitchArgs,
     { runId }: { runId: string },
   ): Promise<ResourceCardPrepared> {
-    const elsewhere = this.agent.keptElsewhere(runId);
-    if (elsewhere !== null) {
-      return elsewhere;
-    }
     const word = (on: boolean): string => (on ? 'On' : 'Off');
     if (args.where === 'everywhere') {
       const found = await this.agent.serverFor(runId, args);
@@ -600,10 +588,6 @@ export class MoveMcpServersCard
     args: McpAgentMoveArgs,
     { runId }: { runId: string },
   ): Promise<ResourceCardPrepared> {
-    const elsewhere = this.agent.keptElsewhere(runId);
-    if (elsewhere !== null) {
-      return elsewhere;
-    }
     const { candidates } = await this.discovery.candidates(
       this.agent.profiles(),
     );

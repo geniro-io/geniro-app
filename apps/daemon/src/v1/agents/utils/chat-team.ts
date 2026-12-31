@@ -71,8 +71,8 @@ export const PendingAgentCallSchema = z.object({
   hold: AgentStartHoldSchema.optional(),
   /** What the lead is told once this call begins: the user's note on Start, or what became of a call before it. */
   leadNote: z.string().optional(),
-  /** `leadNote` holds the user's note, which allows one change without a card. */
-  remark: z.boolean().optional(),
+  /** The user's note on Start, told to the lead with `leadNote`; it allows one change without a card. */
+  userNote: z.string().optional(),
   /** The user's own words that started this call without a card. */
   words: z.string().optional(),
 });

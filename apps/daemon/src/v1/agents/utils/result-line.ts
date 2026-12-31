@@ -62,7 +62,7 @@ export function resultLine(text: string): string | null {
   return said === null || said === '' ? null : cut(said);
 }
 
-/** How a settled call ended in one line, read off its `call_result` payload; null for one that was stopped. */
+/** How a settled call ended, read off its `call_result` payload: its report in one line, or its error with its code, which the clients word (`callErrorOf`). Null for one that was stopped. */
 export function callResultLine(
   payload: unknown,
   status: RunWorkStatus,
@@ -75,9 +75,5 @@ export function callResultLine(
     return report === null ? null : resultLine(report);
   }
   const error = payloadString(payload, 'error');
-  return error === null
-    ? null
-    : resultLine(
-        withoutCallerHints(error).replace(/^[A-Z_]+(?:\[[^\]]*\])?:\s*/, ''),
-      );
+  return error === null ? null : withoutCallerHints(error);
 }

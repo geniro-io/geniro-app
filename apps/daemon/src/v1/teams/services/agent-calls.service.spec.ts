@@ -215,7 +215,10 @@ describe('AgentCallsService', () => {
       { get: async () => ({ uses: {} }) } as never,
       {
         for: () => ({
-          getConfig: () => ({ hostToolCallUngatedReason: ungated }),
+          getConfig: () => ({
+            identity: { shortName: 'Claude' },
+            hostToolCallUngatedReason: ungated,
+          }),
         }),
       } as never,
       { ownId: async () => PROFILE } as never,
@@ -937,12 +940,15 @@ describe('AgentCallsService', () => {
       await addRun('c1');
 
       await service.acceptStarts('c1', [saved('scout')], {
-        leadNote: 'The user pressed Start and wrote: be short',
-        remark: true,
+        userNote: 'be short',
       });
 
       await vi.waitFor(() => expect(leadHears()).toHaveLength(1));
       expect(leadHears()[0]).toContain('be short');
+      // The feed shows the note on its card, never as a line of Geniro's.
+      expect(
+        JSON.stringify(executor.wakeConversation.mock.calls[0]![3]),
+      ).not.toContain('be short');
       const taken = executor.wakeConversation.mock.calls[0]![6] as () => void;
       taken();
       await vi.waitFor(() =>

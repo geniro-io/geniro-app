@@ -3,6 +3,7 @@ import { useId } from 'react';
 
 import { ThreadCardActions } from '../components/thread-card-actions';
 import {
+  noteLine,
   RECEIPT_LOOK,
   type ReceiptOutcome,
 } from '../components/transcript-card';
@@ -42,6 +43,7 @@ export function ThreadReceipt({
   name,
   line,
   lineTitle = line,
+  wrote = null,
   note,
   actions,
   onOpenChat,
@@ -55,6 +57,8 @@ export function ThreadReceipt({
   /** The question or the answer, left out while the card is open. */
   line?: string;
   lineTitle?: string;
+  /** What the user wrote beside the answer, left out while the card is open. */
+  wrote?: string | null;
   /** What became of an answer that did not reach the chat. */
   note?: React.ReactNode;
   /** Drawn before the way into the chat. */
@@ -67,6 +71,7 @@ export function ThreadReceipt({
   const { icon: Icon, className: tint } = OUTCOME_LOOK[outcome];
   const open = fold?.open === true;
   const said = line === undefined || line === '' ? null : line;
+  const written = noteLine(wrote);
   return (
     <div data-slot="receipt" className="relative min-w-0 rounded-card bg-card">
       {fold === undefined ? null : (
@@ -75,7 +80,7 @@ export function ThreadReceipt({
           type="button"
           data-slot={fold.slot}
           aria-expanded={fold.open}
-          aria-labelledby={`${id}-head ${id}-line`}
+          aria-labelledby={`${id}-head ${id}-line${written === null ? '' : ` ${id}-wrote`}`}
           onClick={fold.onToggle}
           className="absolute inset-0 cursor-pointer rounded-[inherit] transition-colors focus-outline-inset is-hover:bg-accent"
         />
@@ -136,6 +141,17 @@ export function ThreadReceipt({
               title={lineTitle}
               className="text-[12.5px] leading-5 text-muted-foreground">
               {said}
+            </RowText>
+          </Row>
+        )}
+        {written === null ? null : (
+          <Row className="pl-[22px]">
+            <RowText
+              id={`${id}-wrote`}
+              data-slot="receipt-note"
+              title={written}
+              className="text-[12.5px] leading-5 text-muted-foreground">
+              {written}
             </RowText>
           </Row>
         )}

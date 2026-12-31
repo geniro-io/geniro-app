@@ -414,12 +414,7 @@ export class AgentStartsService implements OnModuleInit {
           }),
         ),
         {
-          ...(note === ''
-            ? {}
-            : {
-                leadNote: `The user pressed Start and wrote: ${note}`,
-                remark: true,
-              }),
+          ...(note === '' ? {} : { userNote: note }),
           patch: {
             pendingTeamProposal: null,
             ...(proposal.words === null || run === null

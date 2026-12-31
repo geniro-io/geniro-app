@@ -480,6 +480,12 @@ export function receiptOutcome(verdict: boolean | null): ReceiptOutcome {
   return verdict === null ? 'closed' : verdict ? 'yes' : 'no';
 }
 
+/** The user's note as an answered card's one line quotes it; null when there is none. */
+export function noteLine(note: string | null | undefined): string | null {
+  const words = note?.replace(/\s+/g, ' ').trim() ?? '';
+  return words === '' ? null : `You wrote: “${words}”`;
+}
+
 /**
  * One line saying what the user answered — "You approved · pnpm db:migrate ·
  * 15:31" — with a glyph in the outcome's colour: the verdict at an answered
@@ -500,6 +506,7 @@ export function ReceiptRow({
   slot,
   title,
   toggleRef,
+  note = null,
 }: {
   outcome: ReceiptOutcome;
   /** "You approved", "You answered", "You declined". */
@@ -517,8 +524,11 @@ export function ReceiptRow({
   slot?: string;
   title?: string;
   toggleRef?: React.Ref<HTMLButtonElement>;
+  /** What the user wrote beside the answer: a line of its own, part of the press. */
+  note?: string | null;
 }): React.JSX.Element {
   const pressed = onToggle !== undefined;
+  const wrote = noteLine(note);
   const { icon: Glyph, className: tint } = RECEIPT_LOOK[outcome];
   const line = (
     <>
@@ -580,9 +590,25 @@ export function ReceiptRow({
           onClick={onToggle}
           className={cn(
             'flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline-inset max-sm:text-[13px]',
+            wrote !== null &&
+              'flex-col items-stretch justify-center gap-0 max-sm:py-[4px]',
             PHONE_TOUCH_ROW_CLASS,
           )}>
-          {line}
+          {wrote === null ? (
+            line
+          ) : (
+            <>
+              <span className="flex min-h-[24px] min-w-0 items-center gap-[8px]">
+                {line}
+              </span>
+              <span
+                data-slot="receipt-note"
+                title={wrote}
+                className="truncate pl-[22px] text-[12px] leading-[16px] max-sm:text-[13px] max-sm:leading-[18px]">
+                {wrote}
+              </span>
+            </>
+          )}
         </button>
       )}
       {open === true && children !== undefined ? (

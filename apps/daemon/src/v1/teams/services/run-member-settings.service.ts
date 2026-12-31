@@ -39,6 +39,7 @@ import {
 } from '../utils/run-member-settings';
 import { triggerMemberId } from '../utils/team-roster';
 import { runTeamHashOf } from '../utils/team-snapshot';
+import { shownNameOf } from './chat-team.service';
 import { RunTeamService } from './run-team.service';
 import { TeamExecutorService } from './team-executor.service';
 import { TeamHealthService } from './team-health.service';
@@ -179,6 +180,13 @@ export class RunMemberSettingsService {
     );
     return {
       ...copy,
+      team: {
+        ...copy.team,
+        members: copy.team.members.map((member) => ({
+          ...member,
+          name: shownNameOf(member, this.adapters),
+        })),
+      },
       leadTakesApproval:
         isChatRun(run) && !(await this.executor.worksForCard(run)),
     };

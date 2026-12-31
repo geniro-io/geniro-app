@@ -293,8 +293,7 @@ describe('AgentStartsService', () => {
     expect(calls.acceptStarts).toHaveBeenCalledTimes(1);
     expect(calls.acceptStarts.mock.calls[0]![1]).toHaveLength(2);
     expect(calls.acceptStarts.mock.calls[0]![2]).toMatchObject({
-      leadNote: 'The user pressed Start and wrote: be brief',
-      remark: true,
+      userNote: 'be brief',
       patch: { pendingTeamProposal: null },
     });
     expect(await suggest()).not.toMatchObject({ status: 'starting' });

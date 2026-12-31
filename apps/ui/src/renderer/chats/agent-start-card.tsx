@@ -280,6 +280,7 @@ export function AgentStartCard({
         outcome={passedBy ? null : verdict === true && failure === null}
         summary={settledSummary(verb, failure ?? names)}
         summaryWhole={failure !== null}
+        note={note}
         icon={
           members.length === 1 ? (
             <Bot aria-hidden="true" />

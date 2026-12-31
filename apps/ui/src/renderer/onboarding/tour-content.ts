@@ -94,7 +94,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     title: 'Agents on the fly',
     oneLiner: 'Any chat can call in other agents.',
     description:
-      'Ask a chat to split a big job, or let it suggest that. Unless the chat works without asking, one card shows who would do what and Start begins them all. Their results come back to the same chat, and nothing is saved to your library.',
+      'Ask a chat to split a big job, or let it suggest that. One card shows who would do what, and Start begins them all; in Don’t ask, agents you asked for start with no card. Their results come back to the same chat, and nothing is saved to your library.',
     example: '“Split the billing fix between three agents” → one card → Start.',
     where: [{ text: 'Any chat' }],
     animated: true,

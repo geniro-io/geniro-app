@@ -229,7 +229,10 @@ import type { SessionTranscriptsService } from './session-transcripts.service';
 import type { SkillHarvestStore } from './skill-harvest.store';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
-import type { ThreadAnswerService } from './thread-answer.service';
+import type {
+  ThreadAnswerService,
+  ThreadEnding,
+} from './thread-answer.service';
 import type { ThreadInboxService } from './thread-inbox.service';
 import type { TurnFolderService } from './turn-folder.service';
 import { UserQuestionBroker } from './user-question.broker';
@@ -25416,7 +25419,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       cwd: process.cwd(),
     });
 
-    expect(service.claimTurn(run.id)).toBe(true);
+    expect(await service.claimTurn(run.id)).toBe(true);
     await service.sendMessage(run.id, 'go').catch(() => undefined);
     await drain();
     expect(claude.handles).toHaveLength(0);
@@ -25425,6 +25428,76 @@ describe('ChatService — a chat on its way to becoming a team', () => {
     await service.sendMessage(run.id, 'go');
     await drain();
     expect(claude.handles).toHaveLength(1);
+  });
+
+  /** A chat whose turn is over, its ending held back from the run row until `write`. */
+  const endingUnwritten = async () => {
+    let write = (): void => undefined;
+    const held = new Promise<ThreadEnding>((resolve) => {
+      write = () => resolve({ text: 'Done.', quiet: false, answered: false });
+    });
+    const made = setup({ threadAnswers: { endingOf: () => held } });
+    const run = await made.service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await made.service.sendMessage(run.id, 'go');
+    await drain();
+    settle(made.claude);
+    await drain();
+    expect(made.registry.has(run.id)).toBe(false);
+    return { ...made, runId: run.id, write };
+  };
+
+  it('reads as working once a queued message starts its turn, though the last turn’s ending is still being written', async () => {
+    const { service, claude, runDao, runId, write } = await endingUnwritten();
+
+    const sent = service.sendMessage(runId, 'next', [], {
+      waitForAnswer: true,
+    });
+    await drain();
+    write();
+    await sent;
+    await drain();
+
+    expect(claude.handles).toHaveLength(2);
+    expect(runDao.runs.get(runId)!.status).toBe('running');
+  });
+
+  it('gives its slot to the agents it starts only once the last turn’s ending is written, so the ending never lands on their work', async () => {
+    const { service, runDao, runId, write } = await endingUnwritten();
+
+    const statusAtClaim = service
+      .claimTurn(runId)
+      .then((taken) => [taken, runDao.runs.get(runId)!.status]);
+    await drain();
+    write();
+
+    expect(await statusAtClaim).toEqual([true, 'completed']);
+  });
+
+  it('refuses a message whose chat started agents meanwhile, before it writes or starts anything', async () => {
+    const { service, claude, itemDao, runDao, registry, runId, write } =
+      await endingUnwritten();
+    const rows = itemDao.items.length;
+
+    const sent = service.sendMessage(runId, 'next', [], {
+      waitForAnswer: true,
+    });
+    const refused = expect(sent).rejects.toMatchObject({
+      errorCode: 'NOT_A_CHAT_RUN',
+    });
+    await drain();
+    runDao.runs.get(runId)!.teamId = `chat:${runId}`;
+    write();
+
+    await refused;
+    await drain();
+    expect(claude.handles).toHaveLength(1);
+    expect(registry.has(runId)).toBe(false);
+    expect(
+      itemDao.items.slice(rows).filter(({ kind }) => kind === 'message'),
+    ).toEqual([]);
   });
 
   it('leaves a held action to the next launch when the daemon is shutting down', async () => {

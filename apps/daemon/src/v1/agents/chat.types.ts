@@ -6322,7 +6322,7 @@ export const RunCallStateSchema = z
       .string()
       .nullable()
       .describe(
-        'how it ended in one plain line: its result, or why it failed; null while it is out, when it was stopped, and when it said nothing',
+        'how it ended: its result in one plain line, or, for a failed one, its error with its code, which the client words; null while it is out, when it was stopped, and when it said nothing',
       ),
     queued: z
       .boolean()
@@ -6388,7 +6388,10 @@ export const RunAgentRowSchema = z
     }).nullable(),
     awaiting: z.enum(['answer', 'approval']).nullable(),
     hold: AgentStartHoldSchema.nullable(),
-    line: z.string().nullable(),
+    line: z
+      .string()
+      .nullable()
+      .describe('as on `RunCallState`, or why a start never began'),
     startedAt: z.string().nullable(),
   })
   .meta({ id: 'RunAgentRow' });
@@ -8651,6 +8654,8 @@ export interface HostRowWire {
   pullRequestChecks?: PullRequestChecksRow[];
   /** The user merged one of the thread's pull requests from geniro. */
   pullRequestMerged?: PullRequestMergedRow;
+  /** The cards whose verdicts the turn tells: a note typed on one is the user's own words. */
+  verdictsOf?: readonly string[];
   callId?: string;
   /** The callee conversation the monitor belongs to — what a restart's note is owed to. */
   conversationId?: string;
@@ -8724,6 +8729,13 @@ export interface HostRowWire {
    */
   pluginStart?: { messageId: string; number: number };
 }
+
+/** The row of a turn that tells the agent a card's verdict: the card itself says what the user chose and wrote. */
+export const CARD_VERDICT_ROW: HostRowWire = {
+  severity: 'info',
+  message: 'Told the agent your answer on the card',
+  woke: true,
+};
 
 /** `reason` is the sentence on its first line, the text behind it on the rest. */
 export interface StartFailedRow {

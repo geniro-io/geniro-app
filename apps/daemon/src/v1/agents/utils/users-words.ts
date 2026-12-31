@@ -10,26 +10,55 @@ export function comparable(text: string): string {
     .trim();
 }
 
-const QUOTED_LINE = /^\s*>/;
+const QUOTED_LINE = /^\s*>(.*)$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
+const INDENTED = /^(?: {4}| {0,3}\t)/;
+/** A line that starts a block of its own, so it goes on no quote above it. */
+const OWN_BLOCK =
+  /^\s*(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|([-*_])(?:\s*\1){2,}\s*$)/;
+const CODE_SPAN =
+  /(?<![`\\])(`+)(?!`)(?:(?!\n[^\S\n]*\n)[\s\S])*?(?<!`)\1(?!`)/g;
 
-/** The text with its quoted lines and code blocks emptied: both repeat what somebody else wrote. */
+/** The text with its quotes and code emptied, read as Markdown draws them: both repeat what somebody else wrote. */
 export function withoutQuotes(text: string): string {
-  let open: string | null = null;
+  let fence: string | null = null;
+  let above: 'quote' | 'code' | 'blank' | 'words' = 'blank';
   return text
     .split('\n')
     .map((line) => {
-      const fence = FENCE.exec(line)?.[1] ?? null;
-      if (open !== null) {
-        if (fence?.startsWith(open)) {
-          open = null;
+      const marks = FENCE.exec(line)?.[1] ?? null;
+      if (fence !== null) {
+        if (marks?.startsWith(fence)) {
+          fence = null;
         }
         return '>';
       }
-      open = fence;
-      return fence !== null || QUOTED_LINE.test(line) ? '>' : line;
+      if (line.trim() === '') {
+        above = above === 'code' ? 'code' : 'blank';
+        return line;
+      }
+      const quoted = QUOTED_LINE.exec(line);
+      if (quoted !== null) {
+        above = quoted[1]?.trim() === '' ? 'blank' : 'quote';
+        return '>';
+      }
+      if (marks !== null) {
+        fence = marks;
+        above = 'blank';
+        return '>';
+      }
+      if (above !== 'words' && above !== 'quote' && INDENTED.test(line)) {
+        above = 'code';
+        return '>';
+      }
+      if (above === 'quote' && !OWN_BLOCK.test(line)) {
+        return '>';
+      }
+      above = 'words';
+      return line;
     })
-    .join('\n');
+    .join('\n')
+    .replace(CODE_SPAN, '>');
 }
 
 const EDGE_MARKS = /^["'.,!?;:\s]+|["'.,!?;:\s]+$/g;

@@ -25,7 +25,7 @@ import {
 import { failureCause } from '../strip-failure';
 import { attachEach, fileNameOf, uploadRefusal } from './attach-files';
 import type { NewTaskAttachments } from './new-task-dialog';
-import { createTaskOnce, type LostCreates } from './repeated-create';
+import { createTaskOnce, type RepeatedCreate } from './repeated-create';
 import {
   readAsBase64,
   referencesStagedImage,
@@ -311,13 +311,15 @@ export interface BoardApi {
   /**
    * Create a card, then write what the New task dialog STAGED for it — the
    * pictures pasted into its description and the files picked for it. Rejects
-   * when no card was made; `onCreated` runs as soon as one was, before the
-   * staged things are written.
+   * when no card was made, and with `DraftAlreadyCreated` when an earlier press
+   * of a draft changed since made one; `onCreated` runs as soon as one was,
+   * before the staged things are written.
    */
   createTask: (
     dto: CreateTaskDto,
     staged?: NewTaskAttachments,
     onCreated?: () => void,
+    repeat?: RepeatedCreate,
   ) => Promise<TaskDto>;
   /**
    * The card as saved; null when the edit was refused, `'changed'` when it was
@@ -743,8 +745,6 @@ export function useBoard(
     [apis],
   );
 
-  const lostCreates = useRef<LostCreates>(new Map());
-
   /**
    * Create a card, then write what the dialog staged for it.
    *
@@ -765,6 +765,7 @@ export function useBoard(
       dto: CreateTaskDto,
       staged: NewTaskAttachments = NOTHING_STAGED,
       onCreated?: () => void,
+      repeat: RepeatedCreate = { lost: [], choice: null },
     ): Promise<TaskDto> => {
       if (!apis) {
         throw new Error('not connected to the daemon');
@@ -774,7 +775,7 @@ export function useBoard(
       let task = await createTaskOnce(
         apis.tasks,
         { ...fields, ...(bare === '' ? {} : { description: bare }) },
-        lostCreates.current,
+        repeat,
       );
       const created = task;
       const keep = (answered: TaskDto): void => {
@@ -827,7 +828,7 @@ export function useBoard(
               taskId,
               updateTaskDto: {
                 description,
-                expectedDescription: created.description,
+                expectedDescription: bare,
               },
             }),
           );

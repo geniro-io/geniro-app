@@ -176,18 +176,30 @@ describe('TasksService (in-memory sqlite)', () => {
       });
     });
 
-    it('refuses it for another project, naming where the card is', async () => {
-      await press({});
-      const other = await projectDao.create({
-        name: 'Other',
-        folder: '/tmp/geniro-tasks-spec-other',
+    it('answers a changed draft with the card its first press made, and writes nothing', async () => {
+      const first = await press({});
+      const other = '5a0c1f0e-6f43-4b64-9a2c-3d1a3b0f7c22';
+
+      const changed = await press({
+        id: other,
+        earlierIds: [id],
+        title: 'Another task',
       });
 
-      await expect(press({ projectId: other.id })).rejects.toMatchObject({
-        errorCode: 'TASK_ALREADY_CREATED',
-        message: expect.stringContaining('Board'),
+      expect(changed).toEqual(first);
+      expect(await press({ id: other, title: 'Another task' })).toMatchObject({
+        id: other,
+        title: 'Another task',
       });
-      expect(await service.listForProject(other.id)).toEqual([]);
+      expect(await service.listForProject(projectId)).toHaveLength(2);
+    });
+
+    it('makes a changed draft whose earlier press never arrived', async () => {
+      expect(
+        await press({
+          earlierIds: ['5a0c1f0e-6f43-4b64-9a2c-3d1a3b0f7c22'],
+        }),
+      ).toMatchObject({ id, title: 'Once' });
     });
 
     it('makes the task again when its first card was deleted meanwhile', async () => {

@@ -133,6 +133,13 @@ export class CreateTaskDto extends createZodDto(
       .describe(
         'The id the card takes, chosen by the client; the same request sent again under it is answered with the card it made',
       ),
+    earlierIds: z
+      .array(z.uuid())
+      .max(100)
+      .optional()
+      .describe(
+        'Ids the same draft was sent under before it was changed; while a card one of them made stands, that card is the answer and nothing is made or written',
+      ),
   }),
 ) {}
 

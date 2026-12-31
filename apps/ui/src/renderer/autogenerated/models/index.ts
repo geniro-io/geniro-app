@@ -8320,6 +8320,12 @@ export interface CreateTaskDto {
      * @memberof CreateTaskDto
      */
     id?: string;
+    /**
+     * Ids the same draft was sent under before it was changed; while a card one of them made stands, that card is the answer and nothing is made or written
+     * @type {Array<string>}
+     * @memberof CreateTaskDto
+     */
+    earlierIds?: Array<string>;
 }
 
 

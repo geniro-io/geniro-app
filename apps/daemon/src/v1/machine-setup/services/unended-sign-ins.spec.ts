@@ -20,6 +20,8 @@ const was = { ...environment };
 let openAi: FakeOpenAi;
 let dataDir: string;
 let secretsFile: string;
+/** The owner's own sign-in on the server came to its end. */
+let signedInThere: (agent: 'codex') => Promise<void>;
 
 /** The server, as it is after each start: the record is read from its data folder. */
 function startedServer(): MachineLogins {
@@ -33,12 +35,21 @@ function startedServer(): MachineLogins {
     {
       all: () => new Map([['codex', { machineLogin: () => codex }]]),
     } as unknown as AgentAdapterRegistry,
-    { signedIn: vi.fn(), lapsedOn: vi.fn() } as unknown as AccountSignIns,
+    {
+      signedIn: vi.fn(),
+      lapsedOn: vi.fn(),
+      useGivenLogins: vi.fn(),
+    } as unknown as AccountSignIns,
     { changed: vi.fn() } as unknown as AccountChanges,
-    {} as CliAuthService,
+    {
+      onOwnSignIn: (told: typeof signedInThere) => {
+        signedInThere = told;
+      },
+    } as unknown as CliAuthService,
     new GithubMachineLogin(
       { place: { secretsFile }, windowless: true },
       new FakeGh().run,
+      async () => null,
     ),
     new UnendedSignIns(),
   );
@@ -106,6 +117,33 @@ describe('a sign-in whose end the vendor did not confirm', () => {
     expect(await restarted.unendedHere()).toEqual(recorded);
     await restarted.dismiss('codex');
     expect(await restarted.unendedHere()).toEqual([]);
+  });
+
+  it('is recorded when the owner’s own sign-in takes its place too, and told of when the last Mac goes', async () => {
+    const server = startedServer();
+    await server.onApplicationBootstrap();
+    await signIn(server);
+    openAi.revokeStatus = 500;
+    await signedInThere('codex');
+    expect(await server.unendedHere()).toMatchObject([{ id: 'codex' }]);
+    expect(
+      readFileSync(join(dataDir, 'unended-sign-ins.json'), 'utf8'),
+    ).not.toContain('token');
+    expect((await server.here()).logins).toContainEqual(
+      expect.objectContaining({ id: 'codex', standing: 'own' }),
+    );
+    expect(await server.forgetAll()).toEqual({
+      unconfirmed: ['codex'],
+      left: [],
+    });
+  });
+
+  it('is not recorded when the vendor ended the one an own sign-in replaced', async () => {
+    const server = startedServer();
+    await server.onApplicationBootstrap();
+    await signIn(server);
+    await signedInThere('codex');
+    expect(await server.unendedHere()).toEqual([]);
   });
 
   it('is recorded by no sign-out the vendor confirmed', async () => {

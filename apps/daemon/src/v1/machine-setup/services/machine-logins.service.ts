@@ -75,7 +75,11 @@ export class MachineLogins implements OnApplicationBootstrap {
     );
     this.auth.onOwnSignIn(async (agent) => {
       const known = this.shared().find((shared) => shared.agent === agent);
-      await known?.login.ownedHere();
+      const end = await known?.login.ownedHere();
+      // Nothing of it is kept to try again with, so its owner is told where to end it.
+      if (known !== undefined && (end === 'unconfirmed' || end === 'left')) {
+        await this.unended.add([known.login.id]);
+      }
     });
   }
 
@@ -177,7 +181,11 @@ export class MachineLogins implements OnApplicationBootstrap {
       }
     }
     await this.unended.add(forgotten.unconfirmed);
-    return forgotten;
+    // Those replaced by a sign-in of the owner's before are told of too.
+    return {
+      ...forgotten,
+      unconfirmed: this.unended.read().map(({ id }) => id),
+    };
   }
 
   /** The records, each with where its vendor lets the owner end it. */

@@ -240,15 +240,16 @@ export abstract class MachineLogin<Grant> {
     return null;
   }
 
-  /** The owner signed in on this machine itself: what the Mac gave would outrank that. */
-  async ownedHere(): Promise<void> {
+  /** The owner signed in on this machine itself: what the Mac gave would outrank that. Answers how the end of that went. */
+  async ownedHere(): Promise<LoginEnd> {
     if (!this.tools.windowless) {
-      return;
+      return 'nothing';
     }
-    await this.inOrder(async () => {
-      await this.takeAway();
+    return this.inOrder(async () => {
+      const end = await this.takeAway();
       this.kept = { by: 'owner' };
       await this.held.write(this.id, encoded(this.kept));
+      return end;
     });
   }
 

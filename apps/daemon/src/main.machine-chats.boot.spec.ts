@@ -246,6 +246,7 @@ beforeAllDaemon(async () => {
     'scratch',
     'reported',
     'other',
+    'program',
   ]) {
     mkdirSync(join(root, folder));
   }
@@ -1367,6 +1368,43 @@ describe('a chat of this Mac on the user’s server', () => {
       }),
     ).toMatchObject({ status: 400 });
     await program('run', 'POST', `${locked}/stop`);
+  });
+
+  it('starts one chat of a server agent however often a program asks under one key', async () => {
+    const projectId = await projectAt('program');
+    await agentNamed('Hedy', { location: LOCATION });
+    const number = randomUUID();
+    const begin = (message: string) =>
+      ask(
+        mac,
+        'POST',
+        '/api/v1/chats',
+        { agent: 'Hedy', project: projectId, message },
+        {
+          'idempotency-key': number,
+          'x-geniro-key': Buffer.from(
+            JSON.stringify({ id: KEY_ID, name: 'Nightly', right: 'run' }),
+          ).toString('base64url'),
+        },
+      );
+
+    const first = await begin('Hello');
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    await settled(first.body.id);
+    const again = await begin('Hello');
+
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.id).toBe(first.body.id);
+    await same(first.body.id);
+    expect(
+      rowsOf('server', 'items', first.body.id).filter(
+        (item) => (item as { role: string }).role === 'user',
+      ),
+    ).toHaveLength(1);
+    expect(await row(mac, first.body.id)).toMatchObject({
+      startedWith: 'Nightly',
+    });
+    expect((await begin('Another')).status).toBe(409);
   });
 
   it('delivers what a thread of this Mac says where the chat runs', async () => {

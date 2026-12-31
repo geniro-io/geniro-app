@@ -78,6 +78,10 @@ const extrasSchema = z.object({
   taskInstructions: z.string().optional(),
   startedUnattended: z.boolean().optional(),
   openingNote: z.string().optional(),
+  startedBy: z
+    .object({ keyId: z.string(), keyName: z.string(), digest: z.string() })
+    .optional()
+    .describe('The access key of a program that asked for the chat'),
 });
 
 export const MachineStartSchema = z.object({

@@ -314,7 +314,6 @@ export class MachineStartsService implements OnModuleInit {
     const link = this.links.require(machineId);
     const {
       given: _given,
-      startedBy: _startedBy,
       taskId: _taskId,
       taskIdentifier: _taskIdentifier,
       workplace: _workplace,

@@ -767,7 +767,7 @@ exit 1`,
           reason: 'signed-out',
           cli: 'gh',
           host: 'github.com',
-          command: ['gh', 'auth', 'login'],
+          command: null,
         },
       },
     ]);
@@ -862,6 +862,65 @@ echo "API rate limit exceeded" >&2; exit 1`,
     } finally {
       accounts.of = () => NO_ACCOUNT;
     }
+  });
+
+  it('reads every other repository though a large one never answers', async () => {
+    writeFileSync(headJson, answer([ghRow(1, 'OPEN', '2026-01-01T00:00:00Z')]));
+    installGhShim(
+      `printf '%s\\n' "$*" >> "${argsLog}"
+case "$*" in *name=large*) exit 1 ;; esac
+cat "${headJson}"`,
+    );
+
+    const results = await readPullRequestsByRef([
+      ...Array.from({ length: 25 }, (_, at) => ref('acme', 'large', at + 1)),
+      ref('acme', 'blog', 1),
+      ref('acme', 'site', 1),
+    ]);
+
+    expect(
+      results.slice(-3).map((row) => row.pullRequest?.state ?? row.unread),
+    ).toEqual(['failed', 'open', 'open']);
+    expect(ghCalls()).toHaveLength(5);
+  });
+
+  it('asks to sign in to the chosen account GitHub refuses the login of', async () => {
+    installGhShim(
+      `echo '{"message":"Bad credentials","status":"401"}'
+echo "gh: Bad credentials (HTTP 401)" >&2; exit 1`,
+    );
+    accounts.of = () => chosen('work');
+    try {
+      const [result] = await readPullRequestsByRef([ref('acme', 'app', 1)]);
+      expect(result).toMatchObject({
+        pullRequest: null,
+        access: { reason: 'signed-out', account: 'work' },
+      });
+    } finally {
+      accounts.of = () => NO_ACCOUNT;
+    }
+  });
+
+  it('gives a request GitHub left unanswered the newer reading asked for meanwhile', async () => {
+    const go = join(binDir, 'go');
+    writeFileSync(headJson, answer([ghRow(1, 'OPEN', '2026-01-01T00:00:00Z')]));
+    installGhShim(
+      `printf '%s\\n' "$*" >> "${argsLog}"
+[ -e "${go}" ] && { cat "${headJson}"; exit; }
+while [ ! -e "${go}" ]; do sleep 0.05; done
+exit 1`,
+    );
+    const ask = () => readPullRequestsByRef([ref('acme', 'platform', 1)]);
+
+    const desktop = ask();
+    await vi.waitFor(() => expect(ghCalls()).toHaveLength(1));
+    const phone = ask();
+    writeFileSync(go, '');
+
+    const [[first], [second]] = await Promise.all([desktop, phone]);
+    expect(first?.pullRequest?.state).toBe('open');
+    expect(second?.pullRequest?.state).toBe('open');
+    expect(ghCalls()).toHaveLength(2);
   });
 
   it('asks twice for twenty requests at once, and one made after a merge reads it as merged', async () => {

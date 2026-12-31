@@ -4,7 +4,11 @@ import {
 } from '../shared/contracts';
 import { mergeOfferOf } from '../shared/pull-request-offer';
 import type { PullRequestRef } from '../shared/pull-request-ref';
-import { objectOf } from './pull-request-fields';
+import {
+  GITHUB_SIGNED_OUT,
+  githubSignedOut,
+  objectOf,
+} from './pull-request-fields';
 import { parseJson } from './pull-request-files';
 import type { FollowedCheck } from './pull-request-follow-reader';
 import {
@@ -22,7 +26,6 @@ import {
   headChecksOf,
   landingSelection,
   readPullRequestRow,
-  SIGNED_OUT,
 } from './pull-requests-github';
 
 function mergeQuery(number: number): string {
@@ -288,7 +291,7 @@ export async function readGithubMerge(
     '-f',
     `name=${ref.repo}`,
   ]);
-  if (result.stdout.length === 0 && SIGNED_OUT.test(result.stderr)) {
+  if (githubSignedOut(result)) {
     return signedOut('gh');
   }
   const body = objectOf(parseJson(result.stdout));
@@ -408,7 +411,7 @@ export function githubMergeAnswer({ stderr, ended }: CliResult): MergeAnswer {
   if (ended === undefined) {
     return { kind: 'sent' };
   }
-  if (SIGNED_OUT.test(stderr)) {
+  if (GITHUB_SIGNED_OUT.test(stderr)) {
     return {
       kind: 'refused',
       reason: 'signed-out',

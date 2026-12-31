@@ -16,10 +16,14 @@ import swc from 'unplugin-swc';
  */
 export const SUITE_TIMEZONE = 'America/Los_Angeles';
 
-/** `__GENIRO_COMMIT_TRAILERS` empty: inside a Geniro agent shell a spec's own commits would get that agent as co-author. */
+/**
+ * `__GENIRO_COMMIT_TRAILERS` empty: inside a Geniro agent shell a spec's own commits would get that agent as co-author.
+ * `GIT_TEMPLATE_DIR` empty: a new repository gets none of git's sample files, most of what `git init` writes; a spec makes the `hooks` folder it needs.
+ */
 export const SUITE_ENV = {
   TZ: SUITE_TIMEZONE,
   __GENIRO_COMMIT_TRAILERS: '',
+  GIT_TEMPLATE_DIR: '',
 };
 
 /**

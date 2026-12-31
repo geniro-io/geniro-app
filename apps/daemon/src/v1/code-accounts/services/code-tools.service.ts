@@ -42,8 +42,26 @@ const STORED_LOGINS_ONLY = {
 /** What a `gh` too old to renew tokens says of the flag that stops it renewing them. */
 const UNKNOWN_FLAG = /unknown flag/iu;
 
-/** The first `gh` that reads an account's own token by its name rather than the active one's. */
+/** What a `gh` does with an account named to it, by its version. */
+export interface GhAbilities {
+  /** Reads an account's own token by its name rather than the active one's. */
+  knowsAccounts: boolean;
+  /**
+   * Takes the token its settings file holds for an account before the active
+   * account's in the Keychain, so a stand-in there keeps it off that one.
+   */
+  keepsToAccount: boolean;
+  /**
+   * How long it waits for the Keychain. It then says what it says of an account
+   * that is signed out, so only a sooner answer means that.
+   */
+  keychainWaitMs: number;
+}
+
 const GH_WITH_ACCOUNTS = [2, 75] as const;
+const GH_WAITS_A_MINUTE = [2, 97] as const;
+const SHORT_KEYCHAIN_WAIT_MS = 3_000;
+const GH_KEEPS_TO_ACCOUNT = [2, 103] as const;
 
 export type CodeToolRunOptions = Partial<
   Pick<
@@ -102,7 +120,7 @@ export class CodeToolsService {
       state:
         this.find(tool) === null
           ? 'missing'
-          : tool === 'gh' && (await this.ghKnowsAccounts()) === false
+          : tool === 'gh' && (await this.ghAbilities())?.knowsAccounts === false
             ? 'outdated'
             : 'ready',
       canInstall: this.find('brew') !== null,
@@ -162,18 +180,29 @@ export class CodeToolsService {
     this.installs.delete(tool);
   }
 
-  /** Whether `gh` reads an account's own token by its name; null when its version cannot be told. */
-  async ghKnowsAccounts(): Promise<boolean | null> {
+  /** Null when the version of `gh` cannot be told. */
+  async ghAbilities(): Promise<GhAbilities | null> {
     const { stdout } = await this.run('gh', ['--version']);
     const version = /\bversion (\d+)\.(\d+)/u.exec(stdout);
     if (version === null) {
       return null;
     }
     const [major, minor] = [Number(version[1]), Number(version[2])];
-    return (
-      major > GH_WITH_ACCOUNTS[0] ||
-      (major === GH_WITH_ACCOUNTS[0] && minor >= GH_WITH_ACCOUNTS[1])
-    );
+    const since = ([first, second]: readonly [number, number]): boolean =>
+      major > first || (major === first && minor >= second);
+    return {
+      knowsAccounts: since(GH_WITH_ACCOUNTS),
+      keepsToAccount: since(GH_KEEPS_TO_ACCOUNT),
+      keychainWaitMs: since(GH_WAITS_A_MINUTE)
+        ? 60_000
+        : SHORT_KEYCHAIN_WAIT_MS,
+    };
+  }
+
+  /** Whether `gh` answered after `tookMs` without giving up on the Keychain, so a missing login is truly missing. */
+  async ghStillWaited(tookMs: number): Promise<boolean> {
+    const abilities = await this.ghAbilities();
+    return tookMs < (abilities?.keychainWaitMs ?? SHORT_KEYCHAIN_WAIT_MS);
   }
 
   find(program: CodeToolName | 'brew'): string | null {

@@ -68,6 +68,24 @@ describe('PullRequestAccessNote', () => {
     expect(container.textContent).toContain('glab is not installed');
   });
 
+  it('signs in to GitHub inside Geniro, since gh in the terminal would make that account active everywhere', async () => {
+    const access: PullRequestAccess = {
+      reason: 'signed-out',
+      cli: 'gh',
+      host: 'github.com',
+      account: 'work',
+      command: null,
+    };
+    await mount(access);
+    const link = container.querySelector('a');
+    expect(link?.textContent).toBe('Sign in');
+    expect(link?.getAttribute('href')).toBe('#/settings/integrations/github');
+
+    runtime.remote = true;
+    await mount(access);
+    expect(container.querySelector('a')).toBeNull();
+  });
+
   it('has no button when no command helps', async () => {
     await mount({ ...GLAB_MISSING, command: null });
     expect(container.querySelector('button')).toBeNull();

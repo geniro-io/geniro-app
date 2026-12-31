@@ -218,7 +218,17 @@ function byAccount(
   return [...groups.values()];
 }
 
-async function askProviders<Answer>(
+/** A login that is missing is the chosen account's, whoever else is signed in. */
+function namingAccount<Answer extends { access?: PullRequestAccess }>(
+  answer: Answer,
+  login: string | null,
+): Answer {
+  return login === null || answer.access?.reason !== 'signed-out'
+    ? answer
+    : { ...answer, access: { ...answer.access, account: login } };
+}
+
+async function askProviders<Answer extends { access?: PullRequestAccess }>(
   refs: readonly PullRequestRef[],
   maxBuffer: number | undefined,
   ask: (
@@ -279,7 +289,7 @@ async function askProviders<Answer>(
       places.forEach((at, index) => {
         const answer = answers[index];
         if (answer !== undefined) {
-          outcomes[at] = { answer, login };
+          outcomes[at] = { answer: namingAccount(answer, login), login };
         }
       });
     }
@@ -290,16 +300,13 @@ async function askProviders<Answer>(
 interface Sweep {
   running: Promise<PullRequestRefResult[]>;
   /** One more after it, which everyone who asked meanwhile shares. */
-  next?: Promise<PullRequestRefResult[]>;
+  next?: Promise<Sweep>;
 }
 
 /** By the pull requests asked about. */
 const sweeps = new Map<string, Sweep>();
 
-function startSweep(
-  key: string,
-  refs: readonly PullRequestRef[],
-): Promise<PullRequestRefResult[]> {
+function startSweep(key: string, refs: readonly PullRequestRef[]): Sweep {
   const sweep: Sweep = { running: sweepPullRequests(refs) };
   sweeps.set(key, sweep);
   const done = (): void => {
@@ -308,7 +315,20 @@ function startSweep(
     }
   };
   void sweep.running.then(done, done);
-  return sweep.running;
+  return sweep;
+}
+
+/**
+ * What a sweep read. One a host left unanswered in part gives way to the sweep
+ * after it, if someone asked for that meanwhile: every screen then shows the
+ * same, newer reading.
+ */
+async function readingOf(sweep: Sweep): Promise<PullRequestRefResult[]> {
+  const results = await sweep.running;
+  return sweep.next !== undefined &&
+    results.some(({ unread }) => unread === 'failed')
+    ? (await sweep.next).running
+    : results;
 }
 
 /**
@@ -348,11 +368,11 @@ export function readPullRequestsByRef(
   const key = JSON.stringify(refs);
   const held = sweeps.get(key);
   if (held === undefined) {
-    return startSweep(key, refs);
+    return readingOf(startSweep(key, refs));
   }
-  const again = (): Promise<PullRequestRefResult[]> => startSweep(key, refs);
+  const again = (): Sweep => startSweep(key, refs);
   held.next ??= held.running.then(again, again);
-  return held.next;
+  return held.next.then(readingOf);
 }
 
 async function sweepPullRequests(

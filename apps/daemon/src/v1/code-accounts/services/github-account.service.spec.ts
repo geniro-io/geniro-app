@@ -70,6 +70,8 @@ let version: string;
 let ghPath: string | null;
 /** Which questions about a token `gh` leaves unanswered: of the Keychain alone, or of the user's own settings. */
 let unanswered: 'keychain' | 'settings' | null;
+/** How long `gh` waited for the Keychain before it said there is no token. */
+let gaveUpAfterMs: number | null;
 /** A `gh` from before tokens were renewed. */
 let oldFlags: boolean;
 let calls: ToolCall[];
@@ -87,6 +89,7 @@ beforeEach(async () => {
   ghPath = '/opt/tools/gh';
   oldFlags = false;
   unanswered = null;
+  gaveUpAfterMs = null;
   orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
@@ -118,9 +121,13 @@ beforeEach(async () => {
       if (oldFlags && line.endsWith('--no-refresh')) {
         return { code: 1, stderr: 'unknown flag: --no-refresh' };
       }
+      if (gaveUpAfterMs !== null) {
+        vi.setSystemTime(Date.now() + gaveUpAfterMs);
+      }
       const found =
-        signedIn.has(login) ||
-        (env?.GH_CONFIG_DIR === undefined && inFile.has(login));
+        gaveUpAfterMs === null &&
+        (signedIn.has(login) ||
+          (env?.GH_CONFIG_DIR === undefined && inFile.has(login)));
       return found
         ? {}
         : {
@@ -219,6 +226,28 @@ async function choose(projectId: string, login: string | null): Promise<void> {
 
 const hostsOf = (env: Record<string, string>): string =>
   readFileSync(join(env.GH_CONFIG_DIR ?? '', 'hosts.yml'), 'utf8');
+
+const STAND_IN = 'signed-out';
+
+/**
+ * Whose token `gh` sends when it is run past the account's own `gh`, in the
+ * order `gh` looks for one (`AuthConfig.ActiveToken` of cli/cli): its settings
+ * for the host, the account's in the Keychain, since 2.103 its settings for
+ * the account, and then the Keychain's for the host, the active account's.
+ */
+function sentPast(env: Record<string, string>, active: string): string {
+  const hosts = hostsOf(env);
+  const user = /^ {4}user: (.+)$/mu.exec(hosts)?.[1] ?? '';
+  const forAccount = /^ {12}oauth_token: (.+)$/mu.exec(hosts)?.[1];
+  return (
+    /^ {4}oauth_token: (.+)$/mu.exec(hosts)?.[1] ??
+    (signedIn.has(user) ? user : undefined) ??
+    (Number(/version 2\.(\d+)/u.exec(version)?.[1]) >= 103
+      ? forAccount
+      : undefined) ??
+    active
+  );
+}
 
 describe('which account an agent of a project acts as', () => {
   it('gives two projects at work at once each their own account', async () => {
@@ -363,9 +392,7 @@ describe('an account that cannot be used', () => {
       happens();
       const account = await accounts.ofRun(run);
       expect(account?.problem).toContain('arivera-acme');
-      expect(hostsOf(codeAccountEnv(account))).toContain(
-        'oauth_token: signed-out',
-      );
+      expect(sentPast(codeAccountEnv(account), 'alex-rivera')).toBe(STAND_IN);
       expect(accounts.warningFor(run, account)).toEqual({
         message: account?.problem,
         severity: 'warning',
@@ -425,6 +452,58 @@ describe('an account that cannot be used', () => {
     expect((await service.prepare('arivera-acme')).problem).toBeNull();
   });
 
+  const afterWaiting = async (ms: number, run: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      gaveUpAfterMs = ms;
+      return await accounts.ofRun(run);
+    } finally {
+      gaveUpAfterMs = null;
+      vi.useRealTimers();
+    }
+  };
+
+  it.each<[string, (run: string) => ReturnType<typeof accounts.ofRun>]>([
+    [
+      'does not answer',
+      async (run) => {
+        unanswered = 'keychain';
+        return accounts.ofRun(run);
+      },
+    ],
+    ['gives up waiting for the Keychain', (run) => afterWaiting(60_000, run)],
+  ])(
+    'stays in use while gh %s, and leaves its place to no other account',
+    async (_case, ask) => {
+      const run = await projectWith('storefront', 'arivera-acme');
+      const account = await ask(run);
+      expect(account?.problem).toContain('didn’t say');
+      const env = codeAccountEnv(account);
+      expect(sentPast(env, 'alex-rivera')).toBe('arivera-acme');
+      signedIn.delete('arivera-acme');
+      expect(sentPast(env, 'alex-rivera')).toBe(STAND_IN);
+    },
+  );
+
+  it('is called signed out by a gh that answered late but had not given up on the Keychain', async () => {
+    const run = await projectWith('storefront', 'arivera-acme');
+    await accounts.ofRun(run);
+    signedIn.delete('arivera-acme');
+    const account = await afterWaiting(4_000, run);
+    expect(account?.problem).toContain('signed out');
+    expect(sentPast(codeAccountEnv(account), 'alex-rivera')).toBe(STAND_IN);
+  });
+
+  it('is refused while an older gh does not say, since that one would go on to the active account', async () => {
+    version = 'gh version 2.96.0 (2026-07-02)';
+    const run = await projectWith('storefront', 'arivera-acme');
+    await accounts.ofRun(run);
+    signedIn.delete('arivera-acme');
+    const account = await afterWaiting(3_000, run);
+    expect(account?.problem).toContain('didn’t say');
+    expect(sentPast(codeAccountEnv(account), 'alex-rivera')).toBe(STAND_IN);
+  });
+
   it('works again once it is signed in again', async () => {
     const run = await projectWith('storefront', 'arivera-acme');
     signedIn.clear();
@@ -432,7 +511,9 @@ describe('an account that cannot be used', () => {
     signedIn.add('arivera-acme');
     const account = await accounts.ofRun(run);
     expect(account?.problem).toBeNull();
-    expect(hostsOf(codeAccountEnv(account))).not.toContain('oauth_token');
+    expect(sentPast(codeAccountEnv(account), 'alex-rivera')).toBe(
+      'arivera-acme',
+    );
   });
 
   it('starts nothing when the choice in Settings cannot be read, until one is made again', async () => {
@@ -466,9 +547,12 @@ describe("the account's folder", () => {
     for (const name of ['config.yml', 'hosts.yml', 'gitconfig', program]) {
       const path = join(folder, name);
       expect(statSync(path).mode & 0o777).toBe(
-        name === program ? 0o700 : 0o600,
+        // `gh` would take the stand-in out of its settings.
+        name === program ? 0o700 : name === 'hosts.yml' ? 0o400 : 0o600,
       );
-      expect(readFileSync(path, 'utf8')).not.toMatch(/oauth_token|gh[a-z]_/u);
+      expect(
+        readFileSync(path, 'utf8').replace(`oauth_token: ${STAND_IN}`, ''),
+      ).not.toMatch(/oauth_token|gh[a-z]_/u);
     }
     expect(
       calls
@@ -602,7 +686,13 @@ describe('whether an account may push', () => {
 describe('git under a chosen account', () => {
   function world(
     userConfig: string,
-    { answers = true, knowsNoRefresh = true } = {},
+    {
+      answers = true,
+      knowsNoRefresh = true,
+      silent = false,
+      waitedSeconds = 0,
+      keychainWaitMs = 60_000,
+    } = {},
   ) {
     const root = tempDir('code-account-git-');
     const gh = join(root, "Sam's tools", 'gh');
@@ -617,7 +707,10 @@ keychain='${keychain}'
 if [ "$2" = token ]; then
   if [ "$7" != --no-refresh ]; then echo renewed >> '${root}/renewed'
   elif ! ${knowsNoRefresh}; then echo 'unknown flag: --no-refresh' >&2; exit 1; fi
-  [ -e "$keychain/$6" ]; exit
+  ${silent} && exit 1
+  echo ${waitedSeconds} > '${root}/now'
+  [ ${waitedSeconds} = 0 ] && [ -e "$keychain/$6" ] || grep -q '^            oauth_token' "$GH_CONFIG_DIR/hosts.yml" 2>/dev/null || { echo 'no oauth token found for github.com' >&2; exit 1; }
+  exit
 fi
 [ "$3" = get ] && ${answers} || exit 0
 user=$(sed -n "s/^    user: //p" "$GH_CONFIG_DIR/hosts.yml")
@@ -629,16 +722,26 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
     const folder = join(root, 'Application Support', 'arivera-acme');
     mkdirSync(join(folder, 'bin'), { recursive: true });
     for (const [name, text] of Object.entries(
-      codeAccountFiles({ login: 'arivera-acme', folder }, { gh, usable: true }),
+      codeAccountFiles(
+        { login: 'arivera-acme', folder },
+        { gh, usable: true, keychainWaitMs },
+      ),
     )) {
       writeFileSync(join(folder, name), text, { mode: 0o700 });
     }
     writeFileSync(join(root, 'gitconfig'), userConfig);
+    mkdirSync(join(root, 'clock'));
+    writeFileSync(join(root, 'now'), '0');
+    writeFileSync(
+      join(root, 'clock', 'date'),
+      `#!/bin/sh\ncat '${root}/now'\n`,
+      { mode: 0o700 },
+    );
     const askpass = join(root, 'askpass');
     writeFileSync(askpass, '#!/bin/sh\necho somebody-else\n', { mode: 0o700 });
     const env = {
       HOME: root,
-      PATH: process.env.PATH,
+      PATH: `${join(root, 'clock')}:${process.env.PATH}`,
       GIT_ASKPASS: askpass,
       GIT_CONFIG_GLOBAL: join(root, 'gitconfig'),
       GIT_CONFIG_NOSYSTEM: '1',
@@ -682,6 +785,31 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
     expect(stdout).toBe('');
     expect(stderr).toContain('arivera-acme is signed out');
     expect(renewed()).toBe(false);
+  });
+
+  it.each([
+    ['does not say whether it holds a token', { silent: true }],
+    ['gives up waiting for the Keychain', { waitedSeconds: 60 }],
+    [
+      'gives up waiting sooner and knows no --no-refresh',
+      { waitedSeconds: 3, keychainWaitMs: 3_000, knowsNoRefresh: false },
+    ],
+  ])('is refused while gh %s, and not called signed out', (_case, how) => {
+    const { status, stdout, stderr } = world('', how).run(
+      ['credential', 'fill'],
+      'protocol=https\nhost=github.com\n\n',
+    );
+    expect(status).not.toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('did not say');
+  });
+
+  it('is called signed out by a gh that answered late but had not given up on the Keychain', () => {
+    const { stderr } = world('', { waitedSeconds: 4 }).run(
+      ['credential', 'fill'],
+      'protocol=https\nhost=github.com\n\n',
+    );
+    expect(stderr).toContain('arivera-acme is signed out');
   });
 
   it('asks a gh that knows no --no-refresh without it', () => {

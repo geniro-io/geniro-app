@@ -11,17 +11,21 @@ export function SlackOwnApp({
   onConnected,
   onNewApp,
   onCancel,
+  toolSignedIn = false,
 }: {
   api: Pick<SlackApi, 'connectSlack'>;
   onConnected: (status: SlackStatusDto) => void;
   /** Leads to a new app; absent where the tokens of the connected one are replaced. */
   onNewApp?: () => void;
   onCancel?: () => void;
+  /** Slack's own tool is not signed out yet: only the way to a new app ends that. */
+  toolSignedIn?: boolean;
 }): React.JSX.Element {
   const entry = useSlackTokens(api, onConnected);
   const { refusal } = entry;
   const its = onNewApp === undefined ? 'the' : 'its';
   const elsewhere = refusal?.code === 'SLACK_CONNECTED_ELSEWHERE';
+  const waits = toolSignedIn && refusal?.code === 'SLACK_TOOL_SIGNED_IN';
   return (
     <form
       data-slot={TOKENS_FORM_SLOT}
@@ -85,13 +89,19 @@ export function SlackOwnApp({
                 Make a new app
               </Button>
             ) : null}
-            <Button
-              type="submit"
-              size="sm"
-              busy={entry.busy}
-              disabled={!entry.ready}>
-              {refusal === null ? 'Connect' : 'Try again'}
-            </Button>
+            {waits && onNewApp !== undefined ? (
+              <Button type="button" size="sm" onClick={onNewApp}>
+                Go to Make a new app
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="sm"
+                busy={entry.busy}
+                disabled={!entry.ready}>
+                {refusal === null ? 'Connect' : 'Try again'}
+              </Button>
+            )}
           </>
         }>
         Geniro checks the app before it connects. Both tokens stay in the

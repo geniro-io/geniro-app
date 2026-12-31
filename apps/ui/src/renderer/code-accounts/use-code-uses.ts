@@ -53,7 +53,7 @@ export interface CodeUses {
   inheriting: string[];
 }
 
-/** Which projects use each login, read again when `active` and after a login changed. */
+/** Which projects use each login, read beside the logins, and again when `active` and after a login changed. */
 export function useCodeUses(
   api: Pick<ProjectsApi, 'listProjects'> | null,
   accounts: CodeAccountsDto | null,
@@ -61,7 +61,7 @@ export function useCodeUses(
 ): CodeUses {
   const [projects, setProjects] = useState<Placed[]>([]);
   useEffect(() => {
-    if (api === null || accounts === null || !active) {
+    if (api === null || !active) {
       return undefined;
     }
     let live = true;

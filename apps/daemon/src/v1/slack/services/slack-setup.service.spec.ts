@@ -237,7 +237,7 @@ describe('the setup through Slack’s command-line tool', () => {
     for (const tokens of [TOKENS, OTHER_TOKENS]) {
       await expect(built.connection.connect(tokens)).rejects.toMatchObject({
         code: 'SLACK_TOOL_SIGNED_IN',
-        message: expect.stringContaining('Try again under Make a new app'),
+        message: expect.stringContaining('Finish that under Make a new app'),
       });
     }
     built.setup.cancel();

@@ -478,6 +478,10 @@ import { changesPlanOf } from './chats/use-changes-source';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { ReviewController } from './chats/use-review-comments';
 import type { WaitReading } from './chats/waiting';
+import {
+  codeAccounts,
+  githubAccount,
+} from './code-accounts/__tests__/fake-code-api';
 import type { InboxStore } from './command-center/inbox-store';
 import type { ManagerPaneProps } from './command-center/manager-pane';
 import { CoveredAlertStrip } from './components/alert-strip';
@@ -5236,6 +5240,7 @@ describe('App — Settings → Integrations and the teams it starts', () => {
     hash: string,
     state: 'connected' | 'none',
     triggers: object[],
+    others: Record<string, unknown> = {},
   ): Promise<void> {
     history.replaceState(null, '', hash);
     runtimeOverride.remote = false;
@@ -5262,7 +5267,7 @@ describe('App — Settings → Integrations and the teams it starts', () => {
               }
             : pathname === '/v1/triggers'
               ? { triggers }
-              : null;
+              : (others[pathname] ?? null);
         return answer === null
           ? Promise.reject(new Error('not in this spec'))
           : Promise.resolve(Response.json(answer));
@@ -5272,7 +5277,16 @@ describe('App — Settings → Integrations and the teams it starts', () => {
     await flush();
   }
 
+  const { scrollIntoView } = Element.prototype;
+  let scrolledTo: (string | null)[];
+  beforeEach(() => {
+    scrolledTo = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.getAttribute('data-setting-id'));
+    };
+  });
   afterEach(() => {
+    Element.prototype.scrollIntoView = scrollIntoView;
     runtimeOverride.remote = null;
     vi.unstubAllGlobals();
   });
@@ -5291,6 +5305,7 @@ describe('App — Settings → Integrations and the teams it starts', () => {
           container.querySelector('[data-setting-id~="integrations.slack"]') !==
           null,
       );
+      await waitUntil(() => scrolledTo.includes('integrations.slack'));
       await press('Back to the team');
       expect(location.hash).toBe('#/teams');
       expect(
@@ -5299,6 +5314,30 @@ describe('App — Settings → Integrations and the teams it starts', () => {
       ).toBe('');
     });
   }
+
+  it('shows the GitHub accounts a project leads to, and leads back to the project', async () => {
+    await launch('#/projects/p1', 'none', [], {
+      '/v1/projects': [
+        aProject({ id: 'p1', name: 'One', githubAccount: 'alex-rivera' }),
+      ],
+      '/v1/code-accounts': codeAccounts({
+        github: { accounts: [githubAccount('alex-rivera')] },
+      }),
+    });
+    const row = (): HTMLButtonElement | null =>
+      container.querySelector('[data-slot="code-account-row"] button');
+    await waitUntil(() => row() !== null);
+    await act(async () => row()!.click());
+    const all = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"], button'),
+    ].find((item) => item.textContent?.trim() === 'All accounts');
+    await act(async () => all!.click());
+    await flush();
+    expect(location.hash).toBe('#/settings/integrations');
+    await waitUntil(() => scrolledTo.includes('integrations.github'));
+    await press('Back to the project');
+    expect(location.hash).toBe('#/projects/p1');
+  });
 
   it('leads back to the page of the team it was opened from, after a visit to another team', async () => {
     await launch('#/teams', 'connected', [FROM_DEV]);

@@ -35,6 +35,9 @@ const LEGACY_MCP_SECTION = 'mcp';
 /** Search by meaning's own section before it joined Knowledge. */
 const LEGACY_SEARCH_SECTION = 'search';
 
+/** The GitHub and GitLab accounts' own section before it joined Integrations. */
+const LEGACY_CODE_ACCOUNTS_SECTION = 'code-accounts';
+
 /** The statistics page before it became the Usage section of Settings. */
 const LEGACY_STATS_VIEW = 'stats';
 
@@ -183,6 +186,9 @@ function taskRoute(
 function sectionNamed(name: string): SettingsSection | null {
   if (name === LEGACY_SEARCH_SECTION) {
     return 'knowledge';
+  }
+  if (name === LEGACY_CODE_ACCOUNTS_SECTION) {
+    return 'integrations';
   }
   return SETTINGS_SECTIONS.find((section) => section === name) ?? null;
 }

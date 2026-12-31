@@ -38,7 +38,7 @@ import { AttentionBar } from '../components/attention-bar';
 import { CodeHostMark } from '../components/code-host-mark';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { RowActionsMenu } from '../components/row-actions-menu';
-import { SettingsGroup, SettingsGroups } from '../components/settings-group';
+import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel } from '../components/settings-panel';
 import { SIGN_IN_AGAIN, SIGN_OUT } from '../components/signed-in-menu';
 import { Button } from '../components/ui/button';
@@ -47,7 +47,7 @@ import { Skeleton } from '../components/ui/skeleton';
 import { Tag } from '../components/ui/tag';
 import { describeDaemonError } from '../daemon-api';
 import { macDialogRow } from '../remote/on-your-mac';
-import { CODE_ACCOUNTS_SETTINGS } from './catalog/code-accounts';
+import { INTEGRATIONS_SETTINGS } from './catalog/integrations';
 
 const HELP: Record<CodeHost, string> = {
   github:
@@ -56,7 +56,7 @@ const HELP: Record<CodeHost, string> = {
     'Agents open merge requests from the one account of each server; the address of a project’s repository decides which server. Git pushes with the login it already has on this Mac. Your logins stay where glab keeps them: Geniro stores none.',
 };
 
-/** Settings → GitHub and GitLab: the logins `gh` and `glab` keep, and signing in and out of them. */
+/** GitHub and GitLab in Settings → Integrations: the logins `gh` and `glab` keep, and signing in and out of them. */
 export function CodeAccountsSettings({
   api,
   projects,
@@ -72,7 +72,7 @@ export function CodeAccountsSettings({
   const signing = useCodeSignIn(api, code.refresh);
   const uses = useCodeUses(projects, code.accounts, active);
   return (
-    <SettingsGroups>
+    <>
       {(['github', 'gitlab'] as const).map((host) => (
         <CodeHostGroup
           key={host}
@@ -83,7 +83,7 @@ export function CodeAccountsSettings({
           uses={uses}
         />
       ))}
-    </SettingsGroups>
+    </>
   );
 }
 
@@ -116,7 +116,7 @@ function CodeHostGroup({
     <SettingsGroup
       title={CODE_HOST_NAME[host]}
       titleDot={<CodeHostMark host={host} />}
-      settingId={CODE_ACCOUNTS_SETTINGS[host].id}
+      settingId={INTEGRATIONS_SETTINGS[host].id}
       help={HELP[host]}
       actions={
         canAdd ? (

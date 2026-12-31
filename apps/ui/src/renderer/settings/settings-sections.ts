@@ -6,7 +6,6 @@ import {
   Bot,
   Brain,
   ChartColumn,
-  GitBranch,
   GitCommitHorizontal,
   HardDrive,
   Mic,
@@ -26,7 +25,6 @@ import {
  */
 export type SettingsSection =
   | 'agents'
-  | 'code-accounts'
   | 'instructions'
   | 'fast-actions'
   | 'plugins'
@@ -66,7 +64,6 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
     title: 'Agents',
     sections: [
       'agents',
-      'code-accounts',
       'instructions',
       'fast-actions',
       'plugins',
@@ -82,7 +79,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] =
 
 export const SECTION_LABEL: Record<SettingsSection, string> = {
   agents: 'Agent apps',
-  'code-accounts': 'GitHub and GitLab',
   instructions: 'Instructions',
   'fast-actions': 'Saved prompts',
   plugins: 'Plugins',
@@ -103,7 +99,6 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
 
 export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   agents: Bot,
-  'code-accounts': GitBranch,
   instructions: ScrollText,
   'fast-actions': Zap,
   plugins: Puzzle,
@@ -126,7 +121,6 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
 export const MAC_ONLY_SECTIONS: readonly SettingsSection[] = [
   'voice',
   'storage',
-  'integrations',
   'sharing',
 ];
 

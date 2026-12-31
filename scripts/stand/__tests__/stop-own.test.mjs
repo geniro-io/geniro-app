@@ -63,7 +63,11 @@ describe("stop.mjs takes only the stand's own processes", () => {
     git(repo, ['commit', '--allow-empty', '-q', '-m', 'init']);
     worktree = join(temp, 'wt');
     git(repo, ['worktree', 'add', '-q', worktree]);
-    profile = join(temp, 'geniro-stands', `${worktreeKey(worktree)}-slot0`);
+    profile = join(
+      temp,
+      'geniro-stands',
+      `${worktreeKey(worktree)}-slot0`,
+    );
     mkdirSync(profile, { recursive: true });
     writeFileSync(join(profile, 'geniro.db'), '');
     writeFileSync(join(temp, 'app.mjs'), RESTARTING_APP);
@@ -174,7 +178,11 @@ describe("stop.mjs takes only the stand's own processes", () => {
     const login = join(standHomeDir(profile), '.codex', 'auth.json');
     mkdirSync(join(standHomeDir(profile), '.codex'), { recursive: true });
     symlinkSync(join(temp, 'app.mjs'), login);
-    const otherApp = await orphan(process.execPath, ['-e', SLEEP], standEnv());
+    const otherApp = await orphan(
+      process.execPath,
+      ['-e', SLEEP],
+      standEnv(),
+    );
     const state = join(temp, 'geniro-stands', `${worktreeKey(other)}.json`);
     writeFileSync(
       state,

@@ -20,8 +20,8 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
-import { ChatGrants } from '../../agents/services/chat-grants';
 import { ChatService } from '../../agents/services/chat.service';
+import { ChatGrants } from '../../agents/services/chat-grants';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import { UsersWordsService } from '../../agents/services/users-words.service';
@@ -371,9 +371,7 @@ export class AgentCallsService implements OnModuleInit {
     run: Run,
     lead: TeamMember,
     named: string,
-  ): Promise<
-    { agentId: string; member: TeamMember; here: boolean } | Refusal
-  > {
+  ): Promise<{ agentId: string; member: TeamMember; here: boolean } | Refusal> {
     const found = await this.resolve(run, named);
     if ('status' in found) {
       return found;
@@ -1111,7 +1109,10 @@ export class AgentCallsService implements OnModuleInit {
       if (roster.ready.length === 0) {
         return roster;
       }
-      const team = { ...roster.team, name: namesOf(roster.team.members.slice(1)) };
+      const team = {
+        ...roster.team,
+        name: namesOf(roster.team.members.slice(1)),
+      };
       if (!(await this.executor.promoteChat(run.id, team, roster.joining))) {
         await this.holdBack(
           run.id,
@@ -1179,7 +1180,9 @@ export class AgentCallsService implements OnModuleInit {
       const present =
         call.agentId === null
           ? undefined
-          : roster.team.members.find(({ id }) => id === known.get(call.agentId!));
+          : roster.team.members.find(
+              ({ id }) => id === known.get(call.agentId!),
+            );
       if (present !== undefined) {
         roster.ready.push({ call, member: present });
         continue;
@@ -1234,9 +1237,7 @@ export class AgentCallsService implements OnModuleInit {
         },
       };
     } else {
-      const entry = await this.library
-        .get(call.agentId)
-        .catch(() => null);
+      const entry = await this.library.get(call.agentId).catch(() => null);
       if (entry === null) {
         return { reason: 'it was deleted before it could start' };
       }
@@ -1312,11 +1313,15 @@ export class AgentCallsService implements OnModuleInit {
         .map(({ call }) => call.launchId),
     );
     const run = await this.runDao.getById(runId, this.em.fork());
-    const left = readPendingCalls(run?.pendingAgentCalls ?? null).filter(
-      ({ launchId }) => !over.has(launchId),
-    );
+    const kept = readPendingCalls(run?.pendingAgentCalls ?? null);
+    // A note may have been put on a call since it was taken up.
+    const settled = made.map(({ call, error }) => ({
+      call: kept.find(({ launchId }) => launchId === call.launchId) ?? call,
+      error,
+    }));
+    const left = kept.filter(({ launchId }) => !over.has(launchId));
     await this.keepPending(runId, left);
-    const refused = made.flatMap(({ call, error }) =>
+    const refused = settled.flatMap(({ call, error }) =>
       error === null || PASSING.test(error)
         ? []
         : [{ call, reason: error.replace(/^[A-Z_]+: /, '') }],
@@ -1324,7 +1329,7 @@ export class AgentCallsService implements OnModuleInit {
     if (refused.length > 0) {
       await this.failStarts(runId, refused);
     }
-    for (const { call, error } of made) {
+    for (const { call, error } of settled) {
       if (error === null && call.leadNote !== undefined) {
         this.tellLeadNote(runId, lead, call.leadNote, call.remark === true);
       }

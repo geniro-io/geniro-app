@@ -156,7 +156,10 @@ export class RunAgentRowsService implements OnModuleInit {
     );
   }
 
-  private async write(runId: string, over: readonly StoredRow[]): Promise<void> {
+  private async write(
+    runId: string,
+    over: readonly StoredRow[],
+  ): Promise<void> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (run === null) {
@@ -250,7 +253,8 @@ export class RunAgentRowsService implements OnModuleInit {
 
   private begunRow(run: Run, calls: readonly RunCallState[]): StoredRow {
     const first = calls[0]!;
-    const call = calls.findLast(({ endedAt }) => endedAt === null) ?? calls.at(-1)!;
+    const call =
+      calls.findLast(({ endedAt }) => endedAt === null) ?? calls.at(-1)!;
     const waits = call.activity?.waitsFor.map(({ kind }) => kind) ?? [];
     const name = readTeamSnapshot(run.teamSnapshot)?.members.find(
       ({ id }) => id === call.calleeMemberId,

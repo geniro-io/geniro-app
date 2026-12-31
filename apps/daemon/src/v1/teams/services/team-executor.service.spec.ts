@@ -128,6 +128,7 @@ import { BrowserBroker } from '../../agents/services/browser.broker';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ChatActionsService } from '../../agents/services/chat-actions.service';
 import { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
+import { ChatGrants } from '../../agents/services/chat-grants';
 import type { ChatUploadStoreService } from '../../agents/services/chat-upload-store.service';
 import type { CodeAccountService } from '../../agents/services/code-account.service';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
@@ -1713,6 +1714,8 @@ function setup(
     /** Where a fresh member session's context breakdown is recorded, when a test reads it. */
     contextRecorder?: Pick<FreshSessionContextRecorder, 'record'>;
     mcpGateway?: McpGatewayDirectory;
+    /** What the chat allows, or keeps out, without a card. */
+    mcpGrants?: ChatGrants;
     hostWakes?: HostWakeBus;
     /** Windows measured before this daemon ran, by `FakeContextWindowStore.key`. */
     contextWindows?: Record<string, number>;
@@ -2359,7 +2362,7 @@ function setup(
     codeModeSinks,
     undefined,
     opts.mcpGateway,
-    undefined,
+    opts.mcpGrants,
     opts.hostWakes,
     opts.profiles,
     opts.notices,
@@ -34578,7 +34581,7 @@ describe('TeamExecutorService — a callee started in a subfolder', () => {
 
 describe('TeamExecutorService — chat teams', () => {
   it('promotes a chat run in place: the chat becomes its own team, led by its agent with its session kept', async () => {
-    const { service, claude, runDao, nodeDao, itemDao } = setup();
+    const { service, claude, runDao, nodeDao, itemDao, callBroker } = setup();
     const chat = await runDao.create({
       teamId: null,
       status: 'completed',
@@ -34593,10 +34596,17 @@ describe('TeamExecutorService — chat teams', () => {
     );
 
     expect(await service.promoteChat(chat.id, team)).toBe(true);
-    const opened = await service.openChatTeamPass(
+    await service.openCallPass(
       chat.id,
-      'the plan',
-      'This chat is now a team',
+      { severity: 'info', message: 'Started Dev.', agentCalls: {} },
+      () =>
+        void callBroker.callAgent(chat.id, 'agent', {
+          agent: 'dev',
+          message: 'Build it',
+          title: 'Build it',
+          mode: 'async',
+          launchId: 'launch-1',
+        }),
     );
     await drain();
 
@@ -34606,16 +34616,19 @@ describe('TeamExecutorService — chat teams', () => {
       teamOrigin: 'chat',
     });
     expect(promoted?.teamSnapshot).toBe(promoted?.teamBaseSnapshot);
-    expect(typeof opened).toBe('number');
     expect(nodeDao.row(chat.id, 'agent')?.agentSessionId).toBe('sess-chat');
-    const started = itemDao.items.filter(
-      (item) =>
-        item.kind === 'system' &&
-        (JSON.parse(String(item.payload)) as { chatTeam?: { phase?: string } })
-          .chatTeam?.phase === 'started',
-    );
-    expect(started).toHaveLength(1);
-    expect(claude.starts[0]!.input.resumeSessionId).toBe('sess-chat');
+    expect(claude.starts).toHaveLength(1);
+    expect(claude.starts[0]!.input.prompt).toContain('Build it');
+    expect(service.isInPass(chat.id)).toBe(true);
+    expect(
+      itemDao.items
+        .filter((item) => item.kind === 'call_started')
+        .map((item) => JSON.parse(String(item.payload)) as unknown),
+    ).toMatchObject([{ launchId: 'launch-1', callerNodeId: 'agent' }]);
+
+    completeTurn(claude.starts[0]!, 'built');
+    await drain();
+    expect(claude.starts[1]!.input.resumeSessionId).toBe('sess-chat');
   });
 
   it('tells a promoted chat’s lead its team instructions in its first team turn, since the resumed chat session keeps the chat’s', async () => {
@@ -34634,11 +34647,7 @@ describe('TeamExecutorService — chat teams', () => {
     );
 
     expect(await service.promoteChat(chat.id, team)).toBe(true);
-    await service.openChatTeamPass(
-      chat.id,
-      'the plan',
-      'This chat is now a team',
-    );
+    await service.sendMessage(chat.id, 'the plan');
     await drain();
 
     const lead = claude.starts[0]!;
@@ -35526,6 +35535,52 @@ describe('TeamExecutorService — chat teams', () => {
     );
   });
 
+  it('puts no card up when a helper calls an agent the user’s "Not now" keeps out of the chat', async () => {
+    const mcpGrants = new ChatGrants();
+    const { service, claude, approvals } = setup(4870, { mcpGrants });
+    const run = await service.startRun({
+      slug: 'asks',
+      team: teamOf([member('a', { approval: 'ask' })], { name: 'asks' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const callsGrace = async (id: string) => {
+      claude.starts[0]!.emit({
+        type: 'approval_request',
+        id,
+        toolName: 'mcp__geniro__call_agent',
+        input: { agent: 'grace', message: 'Review it' },
+      });
+      await drain();
+    };
+
+    mcpGrants.declineNewAgents(run.id, new Set(['a']));
+    await callsGrace('c-1');
+    expect(approvals.listByRun(run.id)).toEqual([]);
+
+    mcpGrants.liftDecline(run.id);
+    await callsGrace('c-2');
+    expect(approvals.listByRun(run.id)).toHaveLength(1);
+  });
+
+  it('tells who follows it the moment the user stops the run', async () => {
+    const { service } = setup();
+    const run = await service.startRun({
+      slug: 'solo',
+      team: teamOf([member('a')], { name: 'solo' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const stopped = vi.fn();
+    service.onStopped(stopped);
+
+    await service.cancel(run.id);
+
+    expect(stopped).toHaveBeenCalledWith(run.id);
+  });
+
   it('gives a lead that had nobody to call its calls once a member is added', async () => {
     const { service, runDao, callBroker } = setup();
     const run = await service.startRun({
@@ -35547,31 +35602,6 @@ describe('TeamExecutorService — chat teams', () => {
 
     expect(applied).toMatchObject({ status: 'changed', reaches: 'now' });
     expect(callBroker.listCallees(run.id, 'a').map((c) => c.id)).toEqual(['b']);
-  });
-
-  it('answers null for a chat that was never promoted, and says in its own flow that the next message starts it', async () => {
-    const { service, runDao, itemDao } = setup();
-    const chat = await runDao.create({
-      teamId: null,
-      status: 'completed',
-      agentKind: 'claude',
-      cwd: dir,
-    });
-
-    expect(
-      await service.openChatTeamPass(
-        chat.id,
-        'the plan',
-        'This chat is now a team',
-      ),
-    ).toBeNull();
-
-    const notes = itemDao.items.filter((item) => item.kind === 'system');
-    expect(notes).toHaveLength(1);
-    expect(JSON.parse(String(notes[0]!.payload))).toMatchObject({
-      severity: 'error',
-      message: expect.stringContaining('Your next message starts it'),
-    });
   });
 
   it('applies a removal pressed while the lead is blocked in a sync call, at once and without waiting for the call', async () => {

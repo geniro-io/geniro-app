@@ -25,12 +25,12 @@ import {
 import { type AnswerLane, answerLaneNote } from './answer-lane';
 import { GOAL_MEND_RULE, goalClosingStatusesText } from './goal-closing-text';
 import { FLAG_ISSUE_MOMENTS } from './host-flag-issue';
-import { SUGGEST_AGENTS_RULE } from './host-teams';
 import {
   HOST_MCP_SERVER_NAME,
   MAX_HOST_OPTION_DESCRIPTION_LENGTH,
   MAX_HOST_QUESTION_TEXT_LENGTH,
 } from './host-question';
+import { SUGGEST_AGENTS_RULE } from './host-teams';
 
 const quotedOptions = (values: readonly string[]): string =>
   values.map((value) => `"${value}"`).join(' | ');

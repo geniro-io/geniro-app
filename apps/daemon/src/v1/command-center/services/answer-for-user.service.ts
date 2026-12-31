@@ -9,7 +9,6 @@ import {
   type AnswerQuestionInput,
   type AnswerQuestionRefusal,
   type CommandCenterRequest,
-  HOST_THREAD_QUESTION_CARD,
   MAX_ANSWER_LENGTH,
   type SendMessageImage,
 } from '../../agents/chat.types';
@@ -29,13 +28,13 @@ import {
   storedCardQuestions,
 } from '../../agents/utils/card-questions';
 import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
-import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import {
   comparable,
   isBareAssent,
   speaksOfIrreversible,
   wordsWithin,
 } from '../../agents/utils/users-words';
+import { AnswerImagesService } from '../../teams/services/answer-images.service';
 
 /** How long a call waits for the thread's agent to take the answer before saying it has not yet. */
 const HAND_OVER_WAIT_MS = 30_000;
@@ -334,10 +333,12 @@ export class AnswerForUserService {
   async saidThisTurn(
     chatRunId: string,
   ): Promise<{ text: string; saidAt: number }[]> {
-    return (await this.words.saidInOpenTurn(chatRunId)).map(({ text, saidAt, card }) => ({
-      text,
-      saidAt: card?.askedAt ?? saidAt,
-    }));
+    return (await this.words.saidInOpenTurn(chatRunId)).map(
+      ({ text, saidAt, card }) => ({
+        text,
+        saidAt: card?.askedAt ?? saidAt,
+      }),
+    );
   }
 
   private imagesOf(

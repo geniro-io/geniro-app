@@ -7420,6 +7420,25 @@ describe('ChatService', () => {
         expect(cursor.start.mock.calls.length).toBe(turnsBefore + 1);
       });
 
+      it('marks the words Geniro sends for a pressed card as its own, so they prove nothing the user said', async () => {
+        const { service, cursor, itemDao } = setup();
+        const run = await chat(service, cursor);
+        await service.raiseOwnedCard(run.id, 'card-1', CARD, () => undefined);
+
+        await service.deliverOwnedCardVerdict(
+          run.id,
+          'card-1',
+          true,
+          'The user approved starting "split it between two agents"',
+        );
+
+        const said = itemDao.items.findLast((item) => item.kind === 'message')!;
+        expect(said.role).toBe('user');
+        const payload = JSON.parse(said.payload) as Record<string, unknown>;
+        expect(payload).toMatchObject({ byGeniro: true });
+        expect(payload).not.toHaveProperty('typedAt');
+      });
+
       it('releases a held verdict when the turn it waited behind fails to start', async () => {
         const { service, cursor, itemDao } = setup();
         const run = await chat(service, cursor);
@@ -18871,6 +18890,34 @@ describe('ChatService — approval modes (parity M1)', () => {
     ).toBe(cardsBefore);
   });
 
+  it('puts no "Call Grace?" card up for an agent the user’s "Not now" keeps out of the chat', async () => {
+    const mcpGrants = new ChatGrants();
+    const { service, claude, approvals } = setup({ mcpGrants });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(run.id, 'hi');
+    const callsGrace = async (id: string) => {
+      claude.emit({
+        type: 'approval_request',
+        id,
+        toolName: 'mcp__geniro__call_agent',
+        input: { agent: 'grace', message: 'Review it' },
+      });
+      await drain();
+    };
+
+    mcpGrants.declineNewAgents(run.id, new Set());
+    await callsGrace('c-1');
+    expect(approvals.listByRun(run.id)).toEqual([]);
+
+    mcpGrants.liftDecline(run.id);
+    await callsGrace('c-2');
+    expect(approvals.listByRun(run.id)).toHaveLength(1);
+  });
+
   it('leaves an ordinary chat’s turns with their full toolset', async () => {
     const { service, claude } = setup();
     const run = await service.createChat({
@@ -25378,22 +25425,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       cwd: process.cwd(),
     });
 
-    expect(await service.promotionBlockers(run.id, null, true)).toEqual([]);
-  });
-
-  it('names a running turn only when the press asks, since the agent asks from inside one', async () => {
-    const { service } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: process.cwd(),
-    });
-    await service.sendMessage(run.id, 'go');
-    await drain();
-
-    expect(await service.promotionBlockers(run.id, null, true)).toEqual([
-      'a turn of this chat is still running',
-    ]);
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([]);
+    expect(await service.promotionBlockers(run.id)).toEqual([]);
   });
 
   it('names an open monitor, counted, and says how to stop it', async () => {
@@ -25408,12 +25440,18 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       cwd: process.cwd(),
     });
 
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      '1 monitor is still running — stop it with stop_monitor',
+    expect(await service.promotionBlockers(run.id)).toEqual([
+      {
+        words: '1 monitor is still running — stop it with stop_monitor',
+        hold: { kind: 'monitors', count: 1 },
+      },
     ]);
     open = [{ id: 'm1' }, { id: 'm2' }];
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      '2 monitors are still running — stop them with stop_monitor',
+    expect(await service.promotionBlockers(run.id)).toEqual([
+      {
+        words: '2 monitors are still running — stop them with stop_monitor',
+        hold: { kind: 'monitors', count: 2 },
+      },
     ]);
   });
 
@@ -25432,8 +25470,12 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       workId: 'bash_1',
     });
     await drain();
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      '1 background command is still running — stop it or wait for it to finish',
+    expect(await service.promotionBlockers(run.id)).toEqual([
+      {
+        words:
+          '1 background command is still running — stop it or wait for it to finish',
+        hold: { kind: 'commands', count: 1 },
+      },
     ]);
 
     claude.emit({
@@ -25442,8 +25484,12 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       workId: 'bash_2',
     });
     await drain();
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      '2 background commands are still running — stop them or wait for them to finish',
+    expect(await service.promotionBlockers(run.id)).toEqual([
+      {
+        words:
+          '2 background commands are still running — stop them or wait for them to finish',
+        hold: { kind: 'commands', count: 2 },
+      },
     ]);
   });
 
@@ -25477,12 +25523,15 @@ describe('ChatService — a chat on its way to becoming a team', () => {
     });
     await drain();
 
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      '1 background helper is still working — wait for it to finish',
+    expect(await service.promotionBlockers(run.id)).toEqual([
+      {
+        words: '1 background helper is still working — wait for it to finish',
+        hold: { kind: 'sub-agents', count: 1 },
+      },
     ]);
   });
 
-  it('names another card waiting for the user, but never the card being answered', async () => {
+  it('names another card waiting for the user', async () => {
     const { service, approvals } = setup();
     const run = await service.createChat({
       agentKind: 'claude',
@@ -25498,11 +25547,12 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       respond: () => true,
     });
 
-    expect(await service.promotionBlockers(run.id, 'req-other', false)).toEqual(
-      [],
-    );
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      'another card is waiting for the user — let them answer it first',
+    expect(await service.promotionBlockers(run.id)).toEqual([
+      {
+        words:
+          'another card is waiting for the user — let them answer it first',
+        hold: { kind: 'card', count: null },
+      },
     ]);
   });
 
@@ -25514,8 +25564,12 @@ describe('ChatService — a chat on its way to becoming a team', () => {
     });
     await runDao.setPendingQuestion(run.id, 'Which branch should it land on?');
 
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      'another card is waiting for the user — let them answer it first',
+    expect(await service.promotionBlockers(run.id)).toEqual([
+      {
+        words:
+          'another card is waiting for the user — let them answer it first',
+        hold: { kind: 'card', count: null },
+      },
     ]);
   });
 
@@ -25530,8 +25584,11 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       JSON.stringify({ cause: 'restart', turns: [], calls: [] }),
     );
 
-    expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      'work cut off by a restart is still being continued',
+    expect(await service.promotionBlockers(run.id)).toEqual([
+      {
+        words: 'work cut off by a restart is still being continued',
+        hold: { kind: 'restart', count: null },
+      },
     ]);
   });
 

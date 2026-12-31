@@ -46,7 +46,9 @@ export class ChatGrants {
     const grants = this.runs.get(runId);
     const agent = calledAgentOf(HOST_MCP_SERVER_NAME, toolName, input);
     if (agent !== null) {
-      return this.allowsAgent(runId, agent) || this.refusesUnasked(runId, agent);
+      return (
+        this.allowsAgent(runId, agent) || this.refusesUnasked(runId, agent)
+      );
     }
     if (grants === undefined) {
       return false;
@@ -88,9 +90,7 @@ export class ChatGrants {
 
   /** Whether this call came past the card only because it was to be refused; asked once per call. */
   takeUnasked(runId: string, agent: string): boolean {
-    return (
-      this.unasked.get(runId)?.delete(agent.trim().toLowerCase()) ?? false
-    );
+    return this.unasked.get(runId)?.delete(agent.trim().toLowerCase()) ?? false;
   }
 
   private refusesUnasked(runId: string, agent: string): boolean {

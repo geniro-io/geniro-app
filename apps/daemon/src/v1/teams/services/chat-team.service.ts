@@ -80,9 +80,7 @@ export class ChatTeamService {
   ) {}
 
   /** Who carries out a start card's press, installed by `AgentStartsService`, which this service may not depend on. */
-  useStartAnswers(
-    answered: (answer: StartCardAnswer) => Promise<void>,
-  ): void {
+  useStartAnswers(answered: (answer: StartCardAnswer) => Promise<void>): void {
     this.startAnswered = answered;
   }
 
@@ -504,8 +502,7 @@ export class ChatTeamService {
     request: RunTeamMemberRequest,
     lead: TeamMember | null,
   ): Promise<TeamMember | Refusal> {
-    let configDir =
-      request.agent === lead?.agent ? lead.configDir : undefined;
+    let configDir = request.agent === lead?.agent ? lead.configDir : undefined;
     if (request.configDir !== undefined) {
       const found = await this.profiles.find(request.agent, request.configDir);
       if (!found.ok) {
@@ -539,7 +536,6 @@ export class ChatTeamService {
       approval: member.approval,
     };
   }
-
 }
 
 /** Why this run's agent may not start other agents from it, or null in an ordinary chat. */

@@ -221,7 +221,6 @@ import { RunProcessSweep } from './services/run-process-sweep.service';
 import { RunProcessesService } from './services/run-processes.service';
 import { RunScripts } from './services/run-scripts.registry';
 import { RunStateService } from './services/run-state.service';
-import { UsersWordsService } from './services/users-words.service';
 import { RunTeardownService } from './services/run-teardown.service';
 import { RunWriteQueue } from './services/run-write.queue';
 import {
@@ -257,6 +256,7 @@ import { TurnFolderService } from './services/turn-folder.service';
 import { UnmeasuredContextStore } from './services/unmeasured-context.store';
 import { UnrecordedSpendStore } from './services/unrecorded-spend.store';
 import { UserQuestionBroker } from './services/user-question.broker';
+import { UsersWordsService } from './services/users-words.service';
 import { WallWorkService } from './services/wall-work.service';
 import { WriteFailureNotices } from './services/write-failure.notices';
 import { CHILD_JOURNAL_FILE_NAME } from './utils/child-journal';

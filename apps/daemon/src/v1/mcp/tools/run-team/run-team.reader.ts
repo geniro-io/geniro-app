@@ -235,15 +235,16 @@ export function readRunTeamChangeArgs(
   }
   const { summary, reason } = read.query;
   const added = readAgents(
-    read.query.edits.flatMap((edit) => (edit.op === 'add' ? [edit.member] : [])),
+    read.query.edits.flatMap((edit) =>
+      edit.op === 'add' ? [edit.member] : [],
+    ),
   );
   if ('error' in added) {
     return { ok: false, error: added.error };
   }
   const agents = [...added.agents];
-  const edits = read.query.edits.map(
-    (edit): RunTeamEdit =>
-      edit.op === 'add' ? { op: 'add', member: agents.shift()! } : edit,
+  const edits = read.query.edits.map((edit): RunTeamEdit =>
+    edit.op === 'add' ? { op: 'add', member: agents.shift()! } : edit,
   );
   const touched = edits.map((edit) =>
     edit.op !== 'add'

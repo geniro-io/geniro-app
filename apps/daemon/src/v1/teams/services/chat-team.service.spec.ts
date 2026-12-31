@@ -3,16 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { OwnedCardHost } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
-import type { NodeStateDao } from '../../agents/dao/node-state.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
-import type { ChatService } from '../../agents/services/chat.service';
 import type { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../__tests__/team-builders';
 import type {
   RunTeamChange,
   RunTeamChangeRequest,
   RunTeamProposal,
-  RunTeamStartRequest,
   Team,
 } from '../teams.types';
 import { runTeamHashOf } from '../utils/team-snapshot';
@@ -37,6 +34,7 @@ const dev = {
   name: 'Dev',
   role: 'Writes the code',
   task: 'Build it',
+  title: 'Build it',
   instructions: 'Be exact',
   agent: 'claude' as const,
 };
@@ -100,13 +98,6 @@ function teamRunOf(runId: string, team: Team): Run {
 }
 
 const lead = member('agent', { name: 'This chat' });
-const startRequest: RunTeamStartRequest = {
-  summary: 'Build the feature',
-  reason: 'The user asked for a team',
-  plan: ['Read the spec', 'Build it'],
-  team: { name: 'Builders', members: [dev] },
-};
-
 function startProposal(): RunTeamProposal {
   return {
     mode: 'run-start',
@@ -123,6 +114,9 @@ function startProposal(): RunTeamProposal {
     summary: 'Build the feature',
     reason: 'The user asked for a team',
     autoAgents: [],
+    asked: true,
+    words: null,
+    leavesPlan: false,
     plan: ['Read the spec', 'Build it'],
     lead: {
       memberId: 'agent',
@@ -145,6 +139,9 @@ function startProposal(): RunTeamProposal {
           approval: 'ask',
         },
         task: 'Build it',
+        title: 'Build it',
+        agentId: null,
+        otherAccount: false,
       },
     ],
   };
@@ -171,9 +168,7 @@ function build() {
     member('dev', { name: 'Dev', role: 'Writes the code', agent: 'claude' }),
   ]);
   let missing: string[] = [];
-  let blockers: string[] = [];
   const rows: Row[] = [];
-  const held: (() => Promise<void>)[] = [];
 
   const em = { fork: () => em } as unknown as EntityManager;
   const runDao = {
@@ -185,22 +180,9 @@ function build() {
         rows.filter((row) => kinds.includes(row.kind) && row.seq >= from),
     ),
   } as unknown as ItemDao;
-  const chats = {
-    promotionBlockers: vi.fn(async () => blockers),
-    whenTurnEnds: vi.fn((_runId: string, action: () => Promise<void>) => {
-      held.push(action);
-    }),
-    recordOwnedCardVerdict: vi.fn(async () => undefined),
-    releaseForTeam: vi.fn(),
-  } as unknown as ChatService;
   const executor = {
     assertRunnable: vi.fn(async () => undefined),
-    promoteChat: vi.fn(async (runId: string, promoted: Team) => {
-      runs.set(runId, teamRunOf(runId, promoted));
-      team = promoted;
-      return true;
-    }),
-    openChatTeamPass: vi.fn(async () => 7),
+    ownRunner: vi.fn(async (_runId: string, leader: unknown) => leader),
     changeRunTeam: vi.fn(async (_runId: string, next: Team) => ({
       status: 'changed' as const,
       reaches: 'now' as const,
@@ -221,7 +203,6 @@ function build() {
     deliverOwnedCardVerdict: ReturnType<typeof vi.fn>;
   };
 
-  const worked = new Set<string>();
   const known = [MANIFEST, WORK];
   const profiles = {
     cardNameOf: (configDir: string) =>
@@ -241,31 +222,20 @@ function build() {
         : { ok: true, profile };
     }),
   } as unknown as CliProfilesService;
-  const nodeStates = {
-    getByRunNode: vi.fn(async (_runId: string, memberId: string) => ({
-      agentSessionId: null,
-      sessionIds: worked.has(memberId) ? '["session-1"]' : null,
-    })),
-  } as unknown as NodeStateDao;
 
   const service = new ChatTeamService(
     em,
     runDao,
     itemDao,
-    chats,
     executor,
     runTeams,
     health,
     profiles,
-    nodeStates,
   );
   return {
     service,
-    worked,
     runs,
     rows,
-    held,
-    chats: chats as unknown as Record<string, ReturnType<typeof vi.fn>>,
     executor: executor as unknown as Record<string, ReturnType<typeof vi.fn>>,
     cards,
     setTeam: (next: Team) => {
@@ -274,131 +244,8 @@ function build() {
     setMissing: (next: string[]) => {
       missing = next;
     },
-    setBlockers: (next: string[]) => {
-      blockers = next;
-    },
   };
 }
-
-describe('ChatTeamService.prepareStart', () => {
-  it.each([
-    [
-      'an analysis',
-      { analysisSourceRunId: 'src' },
-      'an analysis cannot become a team',
-    ],
-    [
-      'a builder chat',
-      { editsTeamSlug: 'dev-team' },
-      "a team's builder chat cannot become a team",
-    ],
-    [
-      'a project chat',
-      { editsProjectId: 'p1' },
-      "a project's own chat cannot become a team",
-    ],
-    [
-      'the command center',
-      { commandCenter: true },
-      'the command center cannot become a team',
-    ],
-    ['a team run', { teamId: 'chat:run-1' }, 'this chat already runs a team'],
-  ])('refuses a start from %s', async (_name, overrides, message) => {
-    const t = build();
-    t.runs.set('run-1', chatRun(overrides));
-
-    const result = await t.service.prepareStart('run-1', startRequest);
-
-    expect(result).toEqual({ ok: false, code: 'NOT_STARTABLE_HERE', message });
-  });
-
-  it('refuses a start the chat cannot take now, listing each cause', async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
-    t.setBlockers([
-      'a turn of this chat is still running',
-      'another card is waiting for the user — let them answer it first',
-    ]);
-
-    const result = await t.service.prepareStart('run-1', startRequest);
-
-    expect(result).toEqual({
-      ok: false,
-      code: 'NOT_STARTABLE_NOW',
-      message:
-        'a turn of this chat is still running; another card is waiting for the user — let them answer it first',
-    });
-    expect(t.chats.promotionBlockers).toHaveBeenCalledWith(
-      'run-1',
-      null,
-      false,
-    );
-  });
-
-  it('refuses a start naming a CLI this Mac does not have', async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
-    t.setMissing(['codex']);
-
-    const result = await t.service.prepareStart('run-1', startRequest);
-
-    expect(result).toEqual({
-      ok: false,
-      code: 'CLI_NOT_INSTALLED',
-      message: 'not installed on this Mac: codex — pick an installed agent app',
-    });
-  });
-
-  it("builds a run-start card led by the chat's own agent, with its settings and the chat's approval as a member's", async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
-
-    const result = await t.service.prepareStart('run-1', startRequest);
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    const proposal = result.proposal;
-    expect(proposal).toMatchObject({
-      mode: 'run-start',
-      slug: '',
-      plan: ['Read the spec', 'Build it'],
-      lead: {
-        memberId: 'agent',
-        agent: 'claude',
-        model: 'sonnet',
-        approval: 'ask',
-      },
-      members: [
-        { member: { memberId: 'dev', approval: 'ask' }, task: 'Build it' },
-      ],
-    });
-    if (proposal.mode !== 'run-start') {
-      return;
-    }
-    expect(proposal.team.members[0]).toMatchObject({
-      id: 'agent',
-      name: 'This chat',
-      agent: 'claude',
-      model: 'sonnet',
-      effort: 'high',
-      approval: 'ask',
-    });
-    expect(proposal.team.members[1]).toMatchObject({
-      id: 'dev',
-      approval: 'ask',
-    });
-    expect(proposal.team.triggers).toEqual([
-      { kind: 'first-message', member: 'agent' },
-    ]);
-    expect(t.chats.promotionBlockers).toHaveBeenCalledWith(
-      'run-1',
-      null,
-      false,
-    );
-  });
-});
 
 describe('ChatTeamService.prepareChange', () => {
   function teamRun(
@@ -431,6 +278,7 @@ describe('ChatTeamService.prepareChange', () => {
             name: 'Rev',
             role: 'Reviews',
             task: 'Review it',
+            title: 'Review it',
             instructions: 'Be strict',
             agent: 'claude',
           },
@@ -557,6 +405,7 @@ describe('ChatTeamService.prepareChange', () => {
             name: 'QA',
             role: 'Tests',
             task: 't',
+            title: 't',
             instructions: 'i',
             agent: 'claude',
           },
@@ -587,6 +436,7 @@ describe('ChatTeamService.prepareChange', () => {
             name: 'Extra',
             role: 'x',
             task: 't',
+            title: 't',
             instructions: 'i',
             agent: 'claude',
           },
@@ -599,182 +449,29 @@ describe('ChatTeamService.prepareChange', () => {
 });
 
 describe('ChatTeamService.carryOutVerdict', () => {
-  it('records a declined start and starts nothing', async () => {
+  it('hands a start card’s press to who starts agents, with the note typed', async () => {
     const t = build();
-
-    await t.service.carryOutVerdict(
-      'run-1',
-      'req-1',
-      startProposal(),
-      false,
-      undefined,
-      t.cards,
-    );
-
-    expect(t.cards.deliverOwnedCardVerdict).toHaveBeenCalledWith(
-      'run-1',
-      'req-1',
-      false,
-      '(Declined — no team was started.)',
-      undefined,
-    );
-    expect(t.executor.promoteChat).not.toHaveBeenCalled();
-  });
-
-  it('holds an allowed start until the chat’s turn ends', async () => {
-    const t = build();
+    const answered = vi.fn(async () => undefined);
+    t.service.useStartAnswers(answered);
 
     await t.service.carryOutVerdict(
       'run-1',
       'req-1',
       startProposal(),
       true,
-      undefined,
+      ' Keep it short ',
       t.cards,
     );
 
-    expect(t.chats.whenTurnEnds).toHaveBeenCalledWith(
-      'run-1',
-      expect.any(Function),
+    expect(answered).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: 'run-1',
+        requestId: 'req-1',
+        allow: true,
+        note: 'Keep it short',
+      }),
     );
-    expect(t.chats.promotionBlockers).not.toHaveBeenCalled();
-    expect(t.executor.promoteChat).not.toHaveBeenCalled();
-  });
-
-  it('records a start the press found blocked, with its causes, and promotes nothing', async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
-    t.setBlockers(['a turn of this chat is still running']);
-
-    await t.service.carryOutVerdict(
-      'run-1',
-      'req-1',
-      startProposal(),
-      true,
-      undefined,
-      t.cards,
-    );
-    await t.held[0]!();
-
-    expect(t.chats.promotionBlockers).toHaveBeenCalledWith(
-      'run-1',
-      'req-1',
-      true,
-    );
-    expect(t.cards.deliverOwnedCardVerdict).toHaveBeenCalledWith(
-      'run-1',
-      'req-1',
-      true,
-      '(Not started — a turn of this chat is still running. Close what is named, then propose the team again with run_team.)',
-      undefined,
-      { kind: 'not-started', causes: ['a turn of this chat is still running'] },
-    );
-    expect(t.executor.promoteChat).not.toHaveBeenCalled();
-    expect(t.chats.releaseForTeam).not.toHaveBeenCalled();
-  });
-
-  it('starts the team once no turn runs: records it, releases the chat, then promotes it with the plan, the tasks and the note', async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
-
-    await t.service.carryOutVerdict(
-      'run-1',
-      'req-1',
-      startProposal(),
-      true,
-      'Keep it short',
-      t.cards,
-    );
-    await t.held[0]!();
-
-    expect(t.chats.recordOwnedCardVerdict).toHaveBeenCalledWith(
-      'run-1',
-      'req-1',
-      true,
-      {
-        answer: 'Keep it short',
-        outcome: { kind: 'started' },
-      },
-    );
-    expect(t.chats.releaseForTeam).toHaveBeenCalledWith('run-1');
-    expect(t.executor.promoteChat).toHaveBeenCalledWith(
-      'run-1',
-      expect.objectContaining({ members: expect.any(Array) }),
-    );
-    const open = t.executor.openChatTeamPass as ReturnType<typeof vi.fn>;
-    expect(open).toHaveBeenCalledWith(
-      'run-1',
-      expect.stringContaining('1. Read the spec'),
-      'This chat is now a team: Dev joined it.',
-    );
-    const prompt = open.mock.calls[0]![1] as string;
-    expect(prompt).toContain('2. Build it');
-    expect(prompt).toContain(
-      'Dev (id dev, claude): Writes the code Task: Build it',
-    );
-    expect(prompt).toContain("The user's note: Keep it short");
-    expect(
-      (t.chats.releaseForTeam as ReturnType<typeof vi.fn>).mock
-        .invocationCallOrder[0]!,
-    ).toBeLessThan(open.mock.invocationCallOrder[0]!);
-  });
-
-  it('reports a start the executor could not promote as not started, and carries nothing on', async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
-    t.executor.promoteChat!.mockResolvedValueOnce(false);
-
-    await t.service.carryOutVerdict(
-      'run-1',
-      'req-1',
-      startProposal(),
-      true,
-      undefined,
-      t.cards,
-    );
-    await t.held[0]!();
-
-    expect(t.cards.deliverOwnedCardVerdict).toHaveBeenCalledWith(
-      'run-1',
-      'req-1',
-      true,
-      '(Not started — the chat could not become a team. Propose the team again with run_team.)',
-      undefined,
-      { kind: 'not-started', causes: ['the chat could not become a team'] },
-    );
-    expect(t.chats.recordOwnedCardVerdict).not.toHaveBeenCalled();
-    expect(t.chats.releaseForTeam).not.toHaveBeenCalled();
-    expect(t.executor.openChatTeamPass).not.toHaveBeenCalled();
-  });
-
-  it('reports a start whose promotion throws the same way as not started', async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
-    t.executor.promoteChat!.mockRejectedValueOnce(
-      new Error('database is locked'),
-    );
-
-    await t.service.carryOutVerdict(
-      'run-1',
-      'req-1',
-      startProposal(),
-      true,
-      undefined,
-      t.cards,
-    );
-    await t.held[0]!();
-
-    expect(t.cards.deliverOwnedCardVerdict).toHaveBeenCalledWith(
-      'run-1',
-      'req-1',
-      true,
-      '(Not started — the chat could not become a team. Propose the team again with run_team.)',
-      undefined,
-      { kind: 'not-started', causes: ['the chat could not become a team'] },
-    );
-    expect(t.chats.recordOwnedCardVerdict).not.toHaveBeenCalled();
-    expect(t.chats.releaseForTeam).not.toHaveBeenCalled();
-    expect(t.executor.openChatTeamPass).not.toHaveBeenCalled();
+    expect(t.executor.changeRunTeam).not.toHaveBeenCalled();
   });
 
   it('applies an allowed change: the removed ids go to the executor, and the card records it changed', async () => {
@@ -866,6 +563,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
           name: 'Rev',
           role: 'Reviews',
           task: 'Review it',
+          title: 'Review it',
           instructions: 'Be strict',
           agent: 'claude',
         },
@@ -873,18 +571,12 @@ describe('ChatTeamService.applyRemarkChange', () => {
     ],
   };
 
-  /** Starts a team with a note, so the lead's first turn holds the one-change grant. */
-  async function startedWithNote(t: ReturnType<typeof build>): Promise<void> {
-    t.runs.set('run-1', chatRun());
-    await t.service.carryOutVerdict(
+  function startedWithNote(t: ReturnType<typeof build>): void {
+    t.runs.set(
       'run-1',
-      'req-1',
-      startProposal(),
-      true,
-      'Add a reviewer',
-      t.cards,
+      teamRunOf('run-1', teamOf([lead, member('dev', { agent: 'claude' })])),
     );
-    await t.held[0]!();
+    t.service.grantRemark('run-1', 7);
   }
 
   it('answers null when no start with a note granted the change', async () => {
@@ -900,7 +592,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
 
   it('applies one add at once: writes its row, changes the run, and says so', async () => {
     const t = build();
-    await startedWithNote(t);
+    startedWithNote(t);
 
     const answer = await t.service.applyRemarkChange('run-1', addRequest);
 
@@ -932,7 +624,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
 
   it('spends the grant: a second change in the same turn goes on a card', async () => {
     const t = build();
-    await startedWithNote(t);
+    startedWithNote(t);
     await t.service.applyRemarkChange('run-1', addRequest);
 
     expect(await t.service.applyRemarkChange('run-1', addRequest)).toBeNull();
@@ -940,7 +632,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
 
   it('leaves a call that only removes to its card, and keeps the grant for the add that follows', async () => {
     const t = build();
-    await startedWithNote(t);
+    startedWithNote(t);
 
     expect(
       await t.service.applyRemarkChange('run-1', {
@@ -957,7 +649,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
 
   it('applies exactly one of two changes at once and hands the other back for a card', async () => {
     const t = build();
-    await startedWithNote(t);
+    startedWithNote(t);
     const update = { op: 'update' as const, memberId: 'dev', role: 'Checks' };
 
     const answer = await t.service.applyRemarkChange('run-1', {
@@ -975,7 +667,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
 
   it('still applies after other tool calls of the lead’s turn, a refused run_team among them', async () => {
     const t = build();
-    await startedWithNote(t);
+    startedWithNote(t);
     t.rows.push(
       {
         seq: 8,
@@ -1000,7 +692,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
 
   it('answers null once the lead’s turn has completed', async () => {
     const t = build();
-    await startedWithNote(t);
+    startedWithNote(t);
     t.rows.push({
       seq: 8,
       kind: 'turn_complete',
@@ -1014,7 +706,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
 
   it('leaves a refused change unwritten, says it was not applied, and keeps the grant', async () => {
     const t = build();
-    await startedWithNote(t);
+    startedWithNote(t);
     t.executor.changeRunTeam!.mockResolvedValueOnce({
       status: 'refused',
       reason: 'the team is being changed by another request',
@@ -1035,7 +727,7 @@ describe('ChatTeamService.applyRemarkChange', () => {
 
   it('writes the remark’s row only after the change lands', async () => {
     const t = build();
-    await startedWithNote(t);
+    startedWithNote(t);
 
     await t.service.applyRemarkChange('run-1', addRequest);
 
@@ -1049,92 +741,18 @@ describe('ChatTeamService.applyRemarkChange', () => {
       }),
     );
   });
-
-  it('grants no change when the lead’s team pass did not open, though a note was typed', async () => {
-    const t = build();
-    t.executor.openChatTeamPass!.mockResolvedValueOnce(null);
-    await startedWithNote(t);
-
-    expect(await t.service.applyRemarkChange('run-1', addRequest)).toBeNull();
-    expect(t.executor.changeRunTeam).not.toHaveBeenCalled();
-  });
 });
 
 describe('ChatTeamService — the CLI profile of an agent', () => {
-  const onProfile = { id: 'reviewer', configDir: MANIFEST.configDir };
   const change = (
     ...edits: RunTeamChangeRequest['edits']
   ): RunTeamChangeRequest => ({ summary: 's', reason: 'r', edits });
   const teamWithCodex = (): Team =>
     teamOf([lead, member('reviewer', { name: 'Reviewer', agent: 'codex' })]);
 
-  it('starts a member on the profile it names, and the card names that profile', async () => {
+  it('refuses a profile Geniro does not know, in an add and an update, with no card', async () => {
     const t = build();
-    t.runs.set('run-1', chatRun());
-
-    const result = await t.service.prepareStart('run-1', {
-      ...startRequest,
-      team: { name: 'Builders', members: [dev, reviewer] },
-    });
-
-    if (!result.ok || result.proposal.mode !== 'run-start') {
-      throw new Error('no start card');
-    }
-    expect(
-      result.proposal.members.map(({ member: shown }) => shown.profile),
-    ).toEqual([null, 'Manifest']);
-    await t.service.carryOutVerdict(
-      'run-1',
-      'card-1',
-      result.proposal,
-      true,
-      undefined,
-      t.cards,
-    );
-    await t.held[0]!();
-    const started = t.executor.promoteChat!.mock.calls[0]![1] as Team;
-    expect(started.members.at(-1)).toMatchObject(onProfile);
-    expect(started.members[1]).not.toHaveProperty('configDir');
-  });
-
-  it("names the chat's own profile on a member that takes it over", async () => {
-    const t = build();
-    t.runs.set(
-      'run-1',
-      chatRun({ agentKind: 'codex', configDir: MANIFEST.configDir }),
-    );
-    const { configDir: _unnamed, ...plain } = reviewer;
-
-    const result = await t.service.prepareStart('run-1', {
-      ...startRequest,
-      team: { name: 'Builders', members: [plain] },
-    });
-
-    expect(result).toMatchObject({
-      ok: true,
-      proposal: {
-        lead: { profile: 'Manifest' },
-        members: [{ member: { profile: 'Manifest' } }],
-      },
-    });
-  });
-
-  it('refuses a profile Geniro does not know, in a start, an add and an update, with no card', async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
     const unknown = { ...reviewer, configDir: '/etc' };
-
-    expect(
-      await t.service.prepareStart('run-1', {
-        ...startRequest,
-        team: { name: 'Builders', members: [unknown] },
-      }),
-    ).toEqual({
-      ok: false,
-      code: 'CONFIG_DIR_UNKNOWN',
-      message: 'Reviewer: no profile /etc',
-    });
-
     t.setTeam(teamWithCodex());
     t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
     for (const edit of [
@@ -1145,45 +763,6 @@ describe('ChatTeamService — the CLI profile of an agent', () => {
         await t.service.prepareChange('run-1', change(edit)),
       ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
     }
-  });
-
-  it('starts each agent on the profile it names when two are known, the card naming both', async () => {
-    const t = build();
-    t.runs.set('run-1', chatRun());
-    const onWork = {
-      ...reviewer,
-      id: 'second',
-      name: 'Second',
-      configDir: WORK.configDir,
-    };
-
-    const result = await t.service.prepareStart('run-1', {
-      ...startRequest,
-      team: { name: 'Builders', members: [reviewer, onWork] },
-    });
-
-    if (!result.ok || result.proposal.mode !== 'run-start') {
-      throw new Error('no start card');
-    }
-    expect(
-      result.proposal.members.map(({ member: shown }) => shown.profile),
-    ).toEqual(['Manifest', 'Work']);
-    await t.service.carryOutVerdict(
-      'run-1',
-      'card-1',
-      result.proposal,
-      true,
-      undefined,
-      t.cards,
-    );
-    await t.held[0]!();
-    const started = t.executor.promoteChat!.mock.calls[0]![1] as Team;
-    expect(
-      started.members.slice(-2).map(({ id, configDir }) => [id, configDir]),
-    ).toEqual([
-      ['reviewer', MANIFEST.configDir],
-      ['second', WORK.configDir],
-    ]);
   });
 
   it('names the profile an updated agent runs on, also when only its model changes', async () => {
@@ -1265,7 +844,6 @@ describe('ChatTeamService — the CLI profile of an agent', () => {
     const t = build();
     t.setTeam(teamWithCodex());
     t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
-    t.worked.add('reviewer');
     const move = change({
       op: 'update',
       memberId: 'reviewer',
@@ -1334,16 +912,8 @@ describe('ChatTeamService — the CLI profile of an agent', () => {
   });
   it('never applies a change naming a profile without its card, even right after a start with a note', async () => {
     const t = build();
-    t.runs.set('run-1', chatRun());
-    await t.service.carryOutVerdict(
-      'run-1',
-      'card-1',
-      startProposal(),
-      true,
-      'add a reviewer on Manifest',
-      t.cards,
-    );
-    await t.held[0]!();
+    t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
+    t.service.grantRemark('run-1', 7);
 
     expect(
       await t.service.applyRemarkChange(

@@ -26,3 +26,8 @@ export function newestTyped<T extends { payload: string }>(
   }
   return null;
 }
+
+/** Whether Geniro wrote this user row itself, for a card the user pressed. */
+export function isGeniroWritten(row: { payload: string }): boolean {
+  return asRecord(parseJsonColumn(row.payload))?.byGeniro === true;
+}

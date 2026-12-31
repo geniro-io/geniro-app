@@ -9,6 +9,7 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
+import { UsersWordsService } from '../../agents/services/users-words.service';
 import type { AnswerImagesService } from '../../teams/services/answer-images.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import { AnswerForUserService } from './answer-for-user.service';
@@ -79,6 +80,7 @@ describe('AnswerForUserService', () => {
       {
         read: () => ({ mediaType: 'image/png', bytes: Buffer.from('pic') }),
       } as unknown as AttachmentStoreService,
+      new UsersWordsService(db.em, new ItemDao(db.em)),
     );
   });
 

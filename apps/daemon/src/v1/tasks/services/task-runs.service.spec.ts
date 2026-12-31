@@ -174,6 +174,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     workerName: null,
     joinedAgents: [],
     pendingAgentCalls: [],
+    agentRows: [],
     taskIdentifier: null,
     workplace: null,
     scheduleId: null,

@@ -1,7 +1,6 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
-import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import {
   CHAT_DEFAULT_APPROVAL,
   type ChatApprovalMode,
@@ -18,12 +17,12 @@ import {
   type QuotedWords,
   UsersWordsService,
 } from '../../agents/services/users-words.service';
+import { callTitleFromMessage } from '../../agents/utils/call-title';
 import {
   agentNamesHere,
   readAgentStarts,
   readTeamDepartures,
 } from '../../agents/utils/chat-team';
-import { callTitleFromMessage } from '../../agents/utils/call-title';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import type { TeamRun } from '../../agents/utils/run-kind';
 import { typedAt } from '../../agents/utils/typed-words';
@@ -54,8 +53,8 @@ import {
 import {
   chatLeadOf,
   ChatTeamService,
-  type StartCardAnswer,
   startableChatReason,
+  type StartCardAnswer,
 } from './chat-team.service';
 import { RunAgentRowsService } from './run-agent-rows.service';
 import { RunTeamService } from './run-team.service';
@@ -92,7 +91,6 @@ export class AgentStartsService implements OnModuleInit {
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
-    private readonly library: AgentLibraryStore,
     private readonly words: UsersWordsService,
     private readonly grants: ChatGrants,
     private readonly bus: AgentEventBus,
@@ -376,7 +374,7 @@ export class AgentStartsService implements OnModuleInit {
         false,
         proposal.asked
           ? `(Declined — no agent was started.${noted})`
-          : `(The user said "Not now": do the work yourself, and do not suggest splitting it again in this chat.${noted})`,
+          : `(The user said "Not now": do this work yourself. Do not suggest splitting it again in this chat, and call no saved agent that is not in it yet until the user writes next.${noted})`,
         answer,
       );
       return;
@@ -481,7 +479,13 @@ function spending(run: Run, { rowId, from, to }: QuotedWords): string {
   });
 }
 
-function orderOf({ agentId, full, member, task, title }: StartMember): StartOrder {
+function orderOf({
+  agentId,
+  full,
+  member,
+  task,
+  title,
+}: StartMember): StartOrder {
   return {
     agentId,
     ...(agentId === null ? { described: full } : {}),

@@ -52,11 +52,11 @@ import {
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import {
+  type AgentStartHold,
   type AnalysedRun,
   type AnalysedTeam,
   type AnalysisTurn,
   ARCHIVED_CARD_NOT_CLOSED,
-  type AgentStartHold,
   type AttachmentDataWire,
   type BrowserHostCardInput,
   BUILDER_CHAT_ANALYSED_RUNS,
@@ -359,6 +359,7 @@ import {
   threadMessagesRow,
 } from '../utils/thread-message-text';
 import { toolActivityLabel } from '../utils/tool-activity-label';
+import { isGeniroWritten } from '../utils/typed-words';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -2619,7 +2620,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ...(answersCard === undefined || reply.joined === true
           ? {}
           : { answersCard }),
-        ...(reply.answers.length === 0 ? {} : { cardIds: reply.answers }),
+        ...(reply.answers.length === 0
+          ? { byGeniro: true }
+          : { cardIds: reply.answers }),
       });
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
@@ -7500,6 +7503,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         byPerson: true,
         ...(resend.hostRow === undefined ? {} : { hostRow: resend.hostRow }),
         storedText: resend.storedText,
+        byGeniro: failed?.asked.some(isGeniroWritten),
       });
       return { retried: true };
     }
@@ -7607,6 +7611,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       answersCard?: string;
       /** Every card this message answers, kept on the user's row: what a "not sent" answer left by a stop is known by ({@link untakenMessage}). */
       cardIds?: readonly string[];
+      /** Geniro's own words for what the user pressed: they prove nothing the user said. */
+      byGeniro?: boolean;
       /** {@link AgentTurnInput.messageId} of a message a host turn gives again; else the row this writes. */
       messageId?: string;
       /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
@@ -7717,6 +7723,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       review?: ReviewPayload;
       answersCard?: string;
       cardIds?: readonly string[];
+      byGeniro?: boolean;
       messageId?: string;
       trustedFolder?: string;
       retryOf?: number;
@@ -8224,6 +8231,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.cardIds === undefined
                     ? {}
                     : { cardIds: options.cardIds }),
+                  ...(options.byGeniro === true ? { byGeniro: true } : {}),
                   ...withheldMark(options.storedText ?? text, options.withheld),
                   ...retryOf,
                   ...(options.resends === undefined

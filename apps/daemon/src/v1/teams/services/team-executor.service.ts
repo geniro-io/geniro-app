@@ -3972,7 +3972,7 @@ export class TeamExecutorService
    * own agent is the lead member `agent`, so its session, its transcript and
    * its `node_state` row carry over. False when the run already names a team
    * or is archived; the caller has checked everything else. No row is written:
-   * `openChatTeamPass` starts the team.
+   * `openCallPass` starts the first agents.
    */
   /**
    * Record that the conversation on `sessionKey` now runs under team
@@ -4036,44 +4036,6 @@ export class TeamExecutorService
     this.callScopes.set(runId, { kind: 'chat', joined });
     await this.announceRun(runId);
     return true;
-  }
-
-  /**
-   * Start a promoted chat's first pass with `prompt` as the lead's turn, shown
-   * as `notice`, never as the user's words; the seq of that notice row. A pass
-   * that cannot start leaves a red row saying the next message starts it, and
-   * answers null.
-   */
-  async openChatTeamPass(
-    runId: string,
-    prompt: string,
-    notice: string,
-  ): Promise<number | null> {
-    try {
-      const run = assertTeamRun(
-        await this.runDao.getById(runId, this.em.fork()),
-        runId,
-      );
-      const opened = await this.walkAgain(this.em.fork(), run, prompt, [], {
-        severity: 'info',
-        message: notice,
-        chatTeam: { phase: 'started' },
-      });
-      return opened.seq;
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      this.logger.error(`run ${runId} could not start its team: ${reason}`);
-      await this.writeRunNote(runId, {
-        severity: 'error',
-        message: `This chat is now a team, but its first pass could not start (${reason}). Your next message starts it.`,
-        chatTeam: { phase: 'started' },
-      }).catch((noteError: unknown) => {
-        this.logger.error(
-          `run ${runId}: the note that its team did not start was not written: ${noteError instanceof Error ? noteError.message : String(noteError)}`,
-        );
-      });
-      return null;
-    }
   }
 
   /**

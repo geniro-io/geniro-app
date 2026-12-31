@@ -10,7 +10,7 @@ import {
 import { ItemDao } from '../dao/item.dao';
 import { storedCardQuestions } from '../utils/card-questions';
 import { asArray, asRecord, parseJsonColumn } from '../utils/json-util';
-import { newestTyped, typedAt } from '../utils/typed-words';
+import { isGeniroWritten, newestTyped, typedAt } from '../utils/typed-words';
 import { isBareAssent, wordsWithin } from '../utils/users-words';
 
 /** How many of the chat's newest rows of each kind are read for the user's words. */
@@ -116,7 +116,8 @@ export class UsersWordsService {
         if (row.kind === 'message') {
           return row.role === 'user' &&
             inTurn &&
-            asArray(payload.cardIds).length === 0
+            asArray(payload.cardIds).length === 0 &&
+            !isGeniroWritten(row)
             ? [
                 {
                   rowId: row.id,
@@ -196,7 +197,8 @@ export class UsersWordsService {
         at !== null &&
         (card === null || wordsWithin(card, quote) === null) &&
         !spent.some(
-          (used) => used.rowId === rowId && used.from < at.to && at.from < used.to,
+          (used) =>
+            used.rowId === rowId && used.from < at.to && at.from < used.to,
         )
       ) {
         return { rowId, ...at };
@@ -236,7 +238,8 @@ export class UsersWordsService {
     );
     const ends = rows
       .filter(
-        ({ kind }) => kind !== 'approval_request' && kind !== 'approval_verdict',
+        ({ kind }) =>
+          kind !== 'approval_request' && kind !== 'approval_verdict',
       )
       .filter((row) => endsLeadTurn(row, lead))
       .map(({ seq }) => seq);

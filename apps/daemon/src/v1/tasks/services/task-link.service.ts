@@ -46,6 +46,7 @@ import {
   composeTaskPrompt,
 } from '../utils/task-prompt';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
+import { trackerOf } from '../utils/task-tracker';
 import { taskWorktreesRoot } from '../utils/task-worktree';
 import { LabelInstructionsService } from './label-instructions.service';
 import { TasksService } from './tasks.service';
@@ -235,17 +236,27 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
         ? from
         : 'in_progress';
     const identifier = taskIdentifier(project.taskKey, task.number);
-    const block = composeTaskInstructions(
-      composeLabelInstructions(await this.labelInstructions.forTask(task)),
-      run.teamId === null ? 'agent' : 'team',
-      { identifier, title: task.title },
-      null,
-      task.parentId !== null,
+    const labels = composeLabelInstructions(
+      await this.labelInstructions.forTask(task),
     );
+    const writeBlock = (): Promise<void> =>
+      this.tasks.withCurrentCard(task.id, (card) =>
+        this.writeTaskInstructions(
+          run,
+          composeTaskInstructions(
+            labels,
+            run.teamId === null ? 'agent' : 'team',
+            { identifier, title: task.title },
+            null,
+            task.parentId !== null,
+            trackerOf(card),
+          ),
+        ),
+      );
     // Before anything is linked: a server that does not answer leaves the card as it was.
     const elsewhere = this.acts.isElsewhere(run.id);
     if (elsewhere) {
-      await this.writeTaskInstructions(run, block);
+      await writeBlock();
     }
     await this.em.fork().transactional(async (tx) => {
       const card = await this.taskDao.getById(task.id, tx);
@@ -286,7 +297,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (!elsewhere) {
-      await this.writeTaskInstructions(run, block);
+      await writeBlock();
     }
     const landed = await this.moveAttached(task, from, to);
     await this.announceRun(run);

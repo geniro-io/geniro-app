@@ -65,6 +65,7 @@ import type { TeamMember } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction, instructionParts } from '../__tests__/fixtures';
+import { linkedToLinear } from '../__tests__/linked-card';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import type { ProjectRunStart, StartTaskRun } from '../tasks.types';
@@ -74,7 +75,9 @@ import {
   composeTaskInstructions,
   TASK_REPORT_INSTRUCTIONS,
   TASK_REPORT_INSTRUCTIONS_TEAM,
+  tellsOfTracker,
 } from '../utils/task-prompt';
+import type { CardTracker } from '../utils/task-tracker';
 import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
@@ -151,7 +154,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let noteInfo: Mock;
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
-  let startTeamRun: ReturnType<typeof vi.fn>;
+  let startTeamRun: Mock;
   let startAgentRun: ReturnType<typeof vi.fn>;
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
@@ -162,7 +165,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let snapshotApprovals: Record<string, string>;
   let deleteChat: ReturnType<typeof vi.fn>;
   let resolveAutoGroupId: ReturnType<typeof vi.fn>;
-  let forTask: ReturnType<typeof vi.fn>;
+  let forTask: Mock;
 
   /**
    * A complete run row on the wire.
@@ -347,7 +350,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           await runDao.updateById(
             runId,
             { taskInstructions: patch.taskInstructions },
-            em,
+            orm.em.fork(),
           );
         }
       },
@@ -374,7 +377,12 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     startTeamRun = vi.fn(
       async (
         slug: string,
-        input: { taskId?: string; title?: string; groupId?: string | null },
+        input: {
+          taskId?: string;
+          title?: string;
+          groupId?: string | null;
+          taskInstructions?: string;
+        },
       ) => {
         const id = `wf-run-${(runSeq += 1)}`;
         await runDao.create({
@@ -386,11 +394,12 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           taskId: input.taskId ?? null,
           groupId: input.groupId ?? null,
           title: input.title ?? null,
+          taskInstructions: input.taskInstructions ?? null,
         });
         return runWire(id);
       },
     );
-    startAgentRun = vi.fn(async (agentId: string) => {
+    startAgentRun = vi.fn(async (agentId: string, input: Partial<Run>) => {
       const id = `agent-run-${(runSeq += 1)}`;
       await runDao.create({
         id,
@@ -400,6 +409,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         status: 'running',
         agentKind: null,
         cwd: worktree,
+        taskId: input.taskId ?? null,
+        taskInstructions: input.taskInstructions ?? null,
       });
       return runWire(id);
     });
@@ -1525,6 +1536,190 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(seen?.taskInstructions).toContain(TASK_REPORT_INSTRUCTIONS);
     // The user's own snapshot is not the card's to rewrite.
     expect(seen?.customInstructions).toBe('Always use pnpm.');
+  });
+
+  const linkCard = async (
+    taskId: string,
+    tracker: CardTracker | null,
+  ): Promise<void> => {
+    await taskDao.updateById(
+      taskId,
+      {
+        sourceRef: 'ENG-142',
+        trackerKind: tracker?.kind ?? null,
+        trackerIssueId: tracker?.issueId ?? null,
+        trackerUrl: tracker?.url ?? null,
+        trackerState: tracker === null ? null : JSON.stringify(tracker.state),
+      },
+      em,
+    );
+  };
+
+  describe('a card linked to an issue tracker', () => {
+    const toldOf = async (runId: string): Promise<string | null> =>
+      (await new RunDao(orm.em.fork()).getById(runId))?.taskInstructions ??
+      null;
+
+    it('tells an agent of the tracker at its first start and when its thread continues, until the card is unlinked', async () => {
+      const task = await seed();
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(false);
+      await settleAndReturn(task.id);
+
+      await linkCard(task.id, linkedToLinear());
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(true);
+      expect(await toldOf('run-1')).toContain(
+        'https://linear.app/acme/issue/ENG-142/slug',
+      );
+      await settleAndReturn(task.id);
+
+      await linkCard(task.id, null);
+      await service.start(task.id, start());
+      expect(tellsOfTracker(await toldOf('run-1'))).toBe(false);
+    });
+
+    it('tells a team of the tracker, and stops telling it once the card is unlinked', async () => {
+      const task = await seed();
+      await linkCard(task.id, linkedToLinear());
+      await runTeamAndReturn(task.id);
+      expect(tellsOfTracker(await toldOf('wf-run-1'))).toBe(true);
+
+      await linkCard(task.id, null);
+      await service.start(task.id, start());
+
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+      expect(tellsOfTracker(await toldOf('wf-run-1'))).toBe(false);
+    });
+  });
+
+  describe('an Unlink pressed while a start of its card is under way', () => {
+    const leaveOf = async (runId: string): Promise<boolean> =>
+      tellsOfTracker(
+        (await new RunDao(orm.em.fork()).getById(runId))?.taskInstructions ??
+          null,
+      );
+
+    it.each(['a chat', 'a team'])(
+      'leaves %s that starts no leave to touch the issue, whichever of the two is first',
+      async (kind) => {
+        const make = kind === 'a chat' ? createChat : startTeamRun;
+        const unlinkedBefore = await seed();
+        const unlinkedDuring = await seed();
+        for (const { id } of [unlinkedBefore, unlinkedDuring]) {
+          await linkCard(id, linkedToLinear());
+          if (kind === 'a team') {
+            await tasks.update(id, { teamSlug: 'dev-team' });
+          }
+        }
+
+        forTask.mockImplementationOnce(async () => {
+          await tasks.unlinkTracker(unlinkedBefore.id);
+          return instructionParts([]);
+        });
+        await service.start(unlinkedBefore.id, start());
+
+        let unlinking: Promise<unknown> | undefined;
+        const create = make.getMockImplementation() as (
+          ...args: unknown[]
+        ) => Promise<unknown>;
+        make.mockImplementationOnce(async (...args: unknown[]) => {
+          unlinking = tasks.unlinkTracker(unlinkedDuring.id);
+          await new Promise((resolve) => {
+            setImmediate(resolve);
+          });
+          return create(...args);
+        });
+        await service.start(unlinkedDuring.id, start());
+        await unlinking;
+
+        const runs = await runDao.getAll({
+          taskId: { $in: [unlinkedBefore.id, unlinkedDuring.id] },
+        });
+        expect(runs).toHaveLength(2);
+        for (const run of runs) {
+          expect(await leaveOf(run.id)).toBe(false);
+        }
+      },
+    );
+
+    it.each(['a chat', 'a team'])(
+      'gives %s that continues no leave back',
+      async (kind) => {
+        const task = await seed();
+        await linkCard(task.id, linkedToLinear());
+        if (kind === 'a chat') {
+          await service.start(task.id, start());
+          await settleAndReturn(task.id);
+        } else {
+          await runTeamAndReturn(task.id);
+        }
+        const runId = kind === 'a chat' ? 'run-1' : 'wf-run-1';
+        expect(await leaveOf(runId)).toBe(true);
+
+        forTask.mockImplementationOnce(async () => {
+          await tasks.unlinkTracker(task.id);
+          return instructionParts([]);
+        });
+        await service.start(task.id, start());
+
+        expect(await leaveOf(runId)).toBe(false);
+      },
+    );
+  });
+
+  describe('an Unlink of a card whose thread works on a server', () => {
+    const onServer = async (): Promise<{
+      task: { id: string };
+      told: () => unknown[];
+    }> => {
+      service.onModuleInit();
+      await library.agents.create({
+        agent: {
+          name: 'Rosa',
+          role: 'Builds',
+          agent: 'claude',
+          approval: 'auto',
+        },
+        location: 'machine:a',
+      });
+      const task = await seed({ agentKind: null });
+      await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+      await linkCard(task.id, linkedToLinear());
+      machineRuns.add('agent-run-1', 'a');
+      const ask = vi.fn(async (_runId: string, _ask: unknown) => undefined);
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+      return { task, told: () => ask.mock.calls.map(([, asked]) => asked) };
+    };
+    const TAKEN_BACK = {
+      kind: 'taskInstructions',
+      text: expect.stringContaining('The user unlinked this card'),
+    };
+
+    it('takes the leave back there', async () => {
+      const { task, told } = await onServer();
+      await service.start(task.id, start({ branch: undefined }));
+      expect(told()).toEqual([]);
+
+      await tasks.unlinkTracker(task.id);
+
+      expect(told()).toEqual([TAKEN_BACK]);
+    });
+
+    it('goes through while the start still waits for the server, and is told to it after', async () => {
+      const { task, told } = await onServer();
+      const create = startAgentRun.getMockImplementation() as (
+        ...args: unknown[]
+      ) => Promise<never>;
+      startAgentRun.mockImplementationOnce(async (...args: unknown[]) => {
+        await tasks.unlinkTracker(task.id);
+        return create(...args);
+      });
+
+      await service.start(task.id, start({ branch: undefined }));
+
+      expect(told()).toEqual([TAKEN_BACK]);
+    });
   });
 
   it('drops the label block from a continued thread whose labels were ALL removed', async () => {
@@ -2670,6 +2865,20 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         expect.objectContaining({ kind: 'message' }),
       ]);
       expect(updateSettings).not.toHaveBeenCalled();
+    });
+
+    it('tells the attached thread of the issue tracker its card is linked to', async () => {
+      const task = await linkedAndFinished();
+      await linkCard(task.id, linkedToLinear());
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await service.start(task.id, start({ from: 'todo' }));
+
+      expect(updateSettings).toHaveBeenCalledWith('run-1', {
+        taskInstructions: expect.stringContaining(
+          'https://linear.app/acme/issue/ENG-142/slug',
+        ),
+      });
     });
 
     it('sends a card the AUTOPILOT could not continue in its attached thread to the end of To do', async () => {

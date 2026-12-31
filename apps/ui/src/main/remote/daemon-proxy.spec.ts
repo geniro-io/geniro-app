@@ -11,6 +11,7 @@ import {
   PLUGIN_RUN_TIMEOUT_MS,
   SUGGESTED_REPLY_TIMEOUT_MS,
   SYSTEM_ANALYSIS_TIMEOUT_MS,
+  TRACKER_ROUTE_TIMEOUT_MS,
 } from '../../renderer/daemon-api';
 import type { DaemonHandle } from '../../shared/contracts';
 import {
@@ -400,6 +401,17 @@ describe('responseTimeoutFor', () => {
         '/v1/chats/run-1/suggested-reply/sr_1/outcome',
       ),
     ).toBe(DAEMON_RESPONSE_TIMEOUTS.ordinaryMs);
+  });
+
+  it('waits for a tracker read past the daemon’s own minute, so a phone hears why Linear or Jira did not answer', () => {
+    for (const press of ['issues', 'take', 'refresh']) {
+      const read = responseTimeoutFor('POST', `/v1/task-trackers/${press}`);
+      expect(read).toBeGreaterThan(60_000);
+      expect(read).toBeLessThan(TRACKER_ROUTE_TIMEOUT_MS);
+    }
+    expect(responseTimeoutFor('POST', '/v1/task-trackers/unlink')).toBe(
+      DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
+    );
   });
 
   it('gives the MCP Check more room than the ordinary window, and no other route', () => {

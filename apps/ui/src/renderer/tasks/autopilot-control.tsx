@@ -145,13 +145,42 @@ export interface AutopilotControlProps {
   onChooseAgent?: (taskId: string) => void;
   onUpdate: (patch: AutopilotPatch) => void;
   onRearm: () => void;
+  /** Beside one more button: short of room its state alone is drawn. */
+  short?: boolean;
+}
+
+/** What the button says; `short` drops "Autopilot", which its mark already says, on a phone and in a narrow header. */
+function ButtonWords({
+  words,
+  short,
+}: {
+  words: string;
+  short: boolean;
+}): React.JSX.Element {
+  const state = words.replace(/^Autopilot /, '');
+  return (
+    <span className="min-w-0 truncate leading-[20px] @max-[700px]/page-header:sr-only">
+      {short ? (
+        <>
+          <span className="max-sm:hidden @max-[900px]/page-header:hidden">
+            {words}
+          </span>
+          <span className="hidden max-sm:inline @max-[900px]/page-header:inline">
+            {state.charAt(0).toUpperCase() + state.slice(1)}
+          </span>
+        </>
+      ) : (
+        words
+      )}
+    </span>
+  );
 }
 
 /** The open project's autopilot: a button that says what it does now, and the panel that sets it. */
 export function AutopilotControl(
   props: AutopilotControlProps,
 ): React.JSX.Element {
-  const { project, queue = null, defaultOpen = false } = props;
+  const { project, queue = null, defaultOpen = false, short = false } = props;
   const [open, setOpen] = useState(defaultOpen);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const phone = useNarrowViewport();
@@ -171,7 +200,10 @@ export function AutopilotControl(
         aria-expanded={open}
         title={words}
         className={cn(
-          'min-w-0 shrink text-foreground max-sm:text-[15px] max-sm:font-normal @min-[700px]/page-header:min-w-[118px]',
+          'min-w-0 shrink text-foreground max-sm:text-[15px] max-sm:font-normal',
+          short
+            ? '@min-[900px]/page-header:min-w-[118px]'
+            : '@min-[700px]/page-header:min-w-[118px]',
           stuck && 'text-attention is-hover:text-attention',
           open && 'bg-accent',
         )}
@@ -187,9 +219,7 @@ export function AutopilotControl(
                 : 'text-muted-foreground',
           )}
         />
-        <span className="min-w-0 truncate leading-[20px] @max-[700px]/page-header:sr-only">
-          {words}
-        </span>
+        <ButtonWords words={words} short={short} />
         {phone || running === null ? null : (
           <span className="shrink-0 font-normal text-muted-foreground tabular-nums @max-[960px]/board:hidden">
             · {running}
@@ -216,10 +246,12 @@ export function StoppedAutopilots({
   projects,
   colors,
   onPick,
+  short = false,
 }: {
   projects: readonly ProjectDto[];
   colors: ReadonlyMap<string, ProfileColor>;
   onPick: (projectId: string) => void;
+  short?: boolean;
 }): React.JSX.Element | null {
   const stopped = projects.filter(autopilotStuck);
   return stopped.length === 0 ? null : (
@@ -251,13 +283,14 @@ export function StoppedAutopilots({
           aria-label="Autopilot stopped"
           title="Autopilot stopped"
           className={cn(
-            'min-w-0 shrink text-attention is-hover:text-attention max-sm:text-[15px] max-sm:font-normal @min-[700px]/page-header:min-w-[118px]',
+            'min-w-0 shrink text-attention is-hover:text-attention max-sm:text-[15px] max-sm:font-normal',
+            short
+              ? '@min-[900px]/page-header:min-w-[118px]'
+              : '@min-[700px]/page-header:min-w-[118px]',
             props['aria-expanded'] && 'bg-accent',
           )}>
           <Zap aria-hidden className="size-[14px] max-sm:size-[17px]" />
-          <span className="min-w-0 truncate leading-[20px] @max-[700px]/page-header:sr-only">
-            Autopilot stopped
-          </span>
+          <ButtonWords words="Autopilot stopped" short={short} />
           <ChevronDown
             className="size-[12px] shrink-0 @max-[700px]/page-header:hidden"
             aria-hidden

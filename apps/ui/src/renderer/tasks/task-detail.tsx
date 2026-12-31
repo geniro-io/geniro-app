@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleCheck,
   CircleSlash,
+  ExternalLink,
   GitBranch,
   Hash,
   Hexagon,
@@ -15,6 +16,7 @@ import {
   Play,
   ShieldQuestion,
   Trash2,
+  Unlink,
   Workflow,
 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -47,7 +49,9 @@ import { LocalImageLoaderContext } from '../chats/local-image-loader';
 import { MarkdownContent } from '../chats/markdown-content';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
+import { CoveringNoticeHost } from '../components/action-notice';
 import type { WayBack } from '../components/came-from';
+import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyButton } from '../components/copy-button';
 import { DetailPage } from '../components/detail-page';
 import { ErrorBanner } from '../components/error-banner';
@@ -71,7 +75,7 @@ import {
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import {
   DictatedActions,
@@ -114,6 +118,8 @@ import {
 } from './task-side-parts';
 import { isClosed } from './task-status';
 import { TaskTypeIcon } from './task-type-icon';
+import { TrackerLine } from './tracker-line';
+import { trackerName, type TrackerProblem } from './tracker-words';
 import type { CardDeletion } from './use-board';
 import { useCutsWorktrees } from './use-cuts-worktrees';
 import {
@@ -137,6 +143,17 @@ interface TaskAction {
   busy?: boolean;
   disabled?: boolean;
   run: () => void;
+}
+
+/** What a task linked to a tracker offers beside its own text. */
+export interface TaskTrackerActions {
+  refreshing: boolean;
+  /** Why the tracker cannot be read now, known without asking it. */
+  unavailable: TrackerProblem | null;
+  onRefresh: () => void;
+  /** Rejects when the link stayed. */
+  onUnlink: () => Promise<void>;
+  onOpenConnections?: () => void;
 }
 
 /** What inside a rendered description has a press of its own. */
@@ -228,6 +245,7 @@ export function TaskDetail({
   teamsApi = null,
   pullRequestsApi = null,
   runClient = null,
+  linked = null,
 }: {
   task: TaskDto;
   /** Back: to where the task was opened from. */
@@ -335,6 +353,8 @@ export function TaskDetail({
     DaemonClient,
     'onRunStatus' | 'onRunsChanged' | 'onRunDeleted' | 'onReconnect'
   > | null;
+  /** Given for a task whose text comes from Linear or Jira. */
+  linked?: TaskTrackerActions | null;
   /** An unsaved description was given up: an error shown about it is stale. */
   onLetGo?: () => void;
   /** Answers how the edit ended, so typed text the daemon did not take is kept. */
@@ -529,8 +549,36 @@ export function TaskDetail({
   const workedMs = totals.workedMs;
   const spentUsd = totals.costUsd;
   const measured = hasThread && (workedMs !== null || spentUsd !== null);
+  const tracker = task.tracker ?? null;
+  const trackerTitle = tracker === null ? null : trackerName(tracker.kind);
+  const [confirmingUnlink, setConfirmingUnlink] = useState(false);
+  const [unlinking, setUnlinking] = useState(false);
+  const [unlinkError, setUnlinkError] = useState<string | null>(null);
+  const unlink = async (): Promise<void> => {
+    if (linked === null) {
+      return;
+    }
+    setUnlinking(true);
+    setUnlinkError(null);
+    try {
+      await linked.onUnlink();
+      setConfirmingUnlink(false);
+    } catch (err: unknown) {
+      setUnlinkError(describeDaemonError(err));
+    } finally {
+      setUnlinking(false);
+    }
+  };
+  const askUnlink = (): void => {
+    setUnlinkError(null);
+    setConfirmingUnlink(true);
+  };
   const titleNode =
-    titleEditor.field === 'closed' ? (
+    tracker !== null ? (
+      <h1 className="min-w-0 text-[24px] leading-[31px] font-semibold wrap-anywhere max-sm:text-[22px]/[28px]">
+        {task.title}
+      </h1>
+    ) : titleEditor.field === 'closed' ? (
       <button
         type="button"
         aria-label="Edit title"
@@ -788,6 +836,29 @@ export function TaskDetail({
       ],
     },
     {
+      items:
+        tracker === null || linked === null
+          ? []
+          : [
+              ...(tracker.url === null
+                ? []
+                : [
+                    {
+                      value: 'tracker',
+                      label: `Edit in ${trackerTitle}`,
+                      icon: (
+                        <ExternalLink className="size-[14px]" aria-hidden />
+                      ),
+                    },
+                  ]),
+              {
+                value: 'unlink',
+                label: `Unlink from ${trackerTitle}…`,
+                icon: <Unlink className="size-[14px]" aria-hidden />,
+              },
+            ],
+    },
+    {
       items: [
         ...(onMove === undefined || isClosed(task.status)
           ? []
@@ -827,6 +898,14 @@ export function TaskDetail({
             break;
           case 'due':
             window.setTimeout(pickDue, 0);
+            break;
+          case 'tracker':
+            if (tracker !== null && tracker.url !== null) {
+              window.open(tracker.url, '_blank', 'noopener,noreferrer');
+            }
+            break;
+          case 'unlink':
+            askUnlink();
             break;
           case 'next':
             place?.onNext?.();
@@ -900,124 +979,137 @@ export function TaskDetail({
     }, 0);
   };
 
-  const description = editingBody ? (
-    <div
-      ref={editorRef}
-      {...holdsWords(true, { kept: true })}
-      onBlur={onEditorFocusOut}
-      className="flex flex-col gap-[8px]">
-      <FieldDictationNotice view={voice} />
-      {/* ExpandableTextarea opens the same markdown editor in a wide dialog. */}
-      <LiveExpandableTextarea
-        id="task-description"
-        fieldRef={bodyFieldRef}
-        text={body}
-        title="Description"
-        rows={6}
-        maxRows={18}
-        placeholder="What should the agent do? Paste a screenshot or a file."
-        onPaste={paste.onPaste}
-        dictation={{ id: descriptionDraft }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.stopPropagation();
-            cancelBody();
-          }
-        }}
-      />
-      {paste.uploading ? (
-        <span className="flex items-center gap-[6px] text-[12px] text-muted-foreground">
-          <Spinner className="size-3" />
-          Saving the image…
-        </span>
-      ) : null}
-      {paste.error === null ? null : (
-        <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
-      )}
-      <DictatedActions
-        view={voice}
-        data-keyboard-actions=""
-        className="flex-wrap justify-end gap-[8px] max-sm:pb-[6px]">
-        {(microphone) => (
-          <>
-            {bodyTrouble === null && bodyOverLimit === 0 ? null : (
-              <span className="mr-auto flex min-w-0">
-                <SaveState
-                  state={
-                    bodyTrouble === 'changed' && bodyOverLimit === 0
-                      ? 'changed-elsewhere'
-                      : 'error'
-                  }
-                  elsewhereLabel={phone ? 'Changed' : undefined}
-                  errorReason={
-                    bodyOverLimit > 0
-                      ? `${bodyOverLimit.toLocaleString('en-US')} over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`
-                      : undefined
-                  }
-                  onReload={takeSavedBody}
-                />
-              </span>
-            )}
-            <span className="flex shrink-0 items-center gap-[8px]">
-              {microphone}
-              <Button
-                variant="ghost"
-                size="sm"
-                onMouseDown={keepFieldFocus}
-                onClick={cancelBody}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                data-sends=""
-                aria-disabled={voice?.landed || undefined}
-                disabled={bodyOverLimit > 0}
-                onMouseDown={keepFieldFocus}
-                onClick={bodyEditor.save}>
-                {bodyTrouble === 'changed'
-                  ? 'Save anyway'
-                  : bodyTrouble === 'refused'
-                    ? 'Try again'
-                    : 'Save'}
-              </Button>
-            </span>
-          </>
+  const description =
+    tracker !== null ? (
+      task.description ? (
+        <div
+          data-slot="task-description"
+          className="py-[4px] text-[13.5px] max-sm:text-[16px]">
+          <MarkdownContent content={task.description} foreign />
+        </div>
+      ) : (
+        <p className="py-[4px] text-[13.5px] text-hint max-sm:text-[16px]">
+          No description in {trackerTitle}
+        </p>
+      )
+    ) : editingBody ? (
+      <div
+        ref={editorRef}
+        {...holdsWords(true, { kept: true })}
+        onBlur={onEditorFocusOut}
+        className="flex flex-col gap-[8px]">
+        <FieldDictationNotice view={voice} />
+        {/* ExpandableTextarea opens the same markdown editor in a wide dialog. */}
+        <LiveExpandableTextarea
+          id="task-description"
+          fieldRef={bodyFieldRef}
+          text={body}
+          title="Description"
+          rows={6}
+          maxRows={18}
+          placeholder="What should the agent do? Paste a screenshot or a file."
+          onPaste={paste.onPaste}
+          dictation={{ id: descriptionDraft }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              cancelBody();
+            }
+          }}
+        />
+        {paste.uploading ? (
+          <span className="flex items-center gap-[6px] text-[12px] text-muted-foreground">
+            <Spinner className="size-3" />
+            Saving the image…
+          </span>
+        ) : null}
+        {paste.error === null ? null : (
+          <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
         )}
-      </DictatedActions>
-    </div>
-  ) : task.description ? (
-    // NOT a button: what it holds that can be pressed keeps its own press. A
-    // press on its prose opens the editor (`pressOpensEditor`), and the
-    // keyboard's way in is the Edit control in the caption above.
-    <div
-      data-slot="task-description"
-      className="-mx-[8px] rounded-card px-[8px] py-[4px] text-[13.5px] transition-colors is-hover:bg-accent/40 max-sm:text-[16px]"
-      onClick={(event) => {
-        if (pressOpensEditor(event)) {
-          startEditing(
-            sourceOffsetAtPoint(
-              event.currentTarget,
-              task.description ?? '',
-              event.clientX,
-              event.clientY,
-            ),
-          );
-        }
-      }}>
-      <MarkdownContent content={task.description} />
-    </div>
-  ) : (
-    <button
-      type="button"
-      aria-label="Edit description"
-      className="-mx-[8px] cursor-pointer rounded-card px-[8px] py-[4px] text-left text-[13.5px] text-hint transition-colors is-hover:bg-accent/40 focus-outline max-sm:min-h-touch max-sm:text-[16px]"
-      onClick={() => {
-        startEditing(null);
-      }}>
-      Add a description…
-    </button>
-  );
+        <DictatedActions
+          view={voice}
+          data-keyboard-actions=""
+          className="flex-wrap justify-end gap-[8px] max-sm:pb-[6px]">
+          {(microphone) => (
+            <>
+              {bodyTrouble === null && bodyOverLimit === 0 ? null : (
+                <span className="mr-auto flex min-w-0">
+                  <SaveState
+                    state={
+                      bodyTrouble === 'changed' && bodyOverLimit === 0
+                        ? 'changed-elsewhere'
+                        : 'error'
+                    }
+                    elsewhereLabel={phone ? 'Changed' : undefined}
+                    errorReason={
+                      bodyOverLimit > 0
+                        ? `${bodyOverLimit.toLocaleString('en-US')} over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`
+                        : undefined
+                    }
+                    onReload={takeSavedBody}
+                  />
+                </span>
+              )}
+              <span className="flex shrink-0 items-center gap-[8px]">
+                {microphone}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onMouseDown={keepFieldFocus}
+                  onClick={cancelBody}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  data-sends=""
+                  aria-disabled={voice?.landed || undefined}
+                  disabled={bodyOverLimit > 0}
+                  onMouseDown={keepFieldFocus}
+                  onClick={bodyEditor.save}>
+                  {bodyTrouble === 'changed'
+                    ? 'Save anyway'
+                    : bodyTrouble === 'refused'
+                      ? 'Try again'
+                      : 'Save'}
+                </Button>
+              </span>
+            </>
+          )}
+        </DictatedActions>
+      </div>
+    ) : task.description ? (
+      // NOT a button: what it holds that can be pressed keeps its own press. A
+      // press on its prose opens the editor (`pressOpensEditor`), and the
+      // keyboard's way in is the Edit control in the caption above.
+      <div
+        data-slot="task-description"
+        className="-mx-[8px] rounded-card px-[8px] py-[4px] text-[13.5px] transition-colors is-hover:bg-accent/40 max-sm:text-[16px]"
+        onClick={(event) => {
+          if (pressOpensEditor(event)) {
+            startEditing(
+              sourceOffsetAtPoint(
+                event.currentTarget,
+                task.description ?? '',
+                event.clientX,
+                event.clientY,
+              ),
+            );
+          }
+        }}>
+        <MarkdownContent content={task.description} />
+      </div>
+    ) : (
+      <button
+        type="button"
+        aria-label="Edit description"
+        className="-mx-[8px] cursor-pointer rounded-card px-[8px] py-[4px] text-left text-[13.5px] text-hint transition-colors is-hover:bg-accent/40 focus-outline max-sm:min-h-touch max-sm:text-[16px]"
+        onClick={() => {
+          startEditing(null);
+        }}>
+        Add a description…
+      </button>
+    );
 
   const epicId = task.parent?.id ?? null;
   const details = (
@@ -1364,6 +1456,18 @@ export function TaskDetail({
           Name not saved · Enter to retry{phone ? '' : ', Esc to drop it'}
         </p>
       ) : null}
+      {tracker === null || linked === null ? null : (
+        <TrackerLine
+          tracker={tracker}
+          busy={linked.refreshing}
+          unavailable={linked.unavailable}
+          onRefresh={linked.onRefresh}
+          onUnlink={askUnlink}
+          {...(linked.onOpenConnections === undefined
+            ? {}
+            : { onOpenConnections: linked.onOpenConnections })}
+        />
+      )}
       <TaskNeedLine
         taskKey={projectTaskKey}
         state={state}
@@ -1390,10 +1494,10 @@ export function TaskDetail({
       className={cn(
         'group/description relative min-w-0',
         // Room for the pencil; the editor takes the whole column.
-        !editingBody && task.description && 'pr-[36px]',
+        tracker === null && !editingBody && task.description && 'pr-[36px]',
         hasAbove && 'border-t border-border pt-[18px]',
       )}>
-      {editingBody || !task.description ? null : (
+      {tracker !== null || editingBody || !task.description ? null : (
         <Button
           variant="ghost"
           size="icon"
@@ -1446,6 +1550,23 @@ export function TaskDetail({
       />
     );
 
+  const unlinkConfirm =
+    tracker === null || linked === null ? null : (
+      <ConfirmDialog
+        open={confirmingUnlink}
+        busy={unlinking}
+        error={unlinkError}
+        title={`Unlink ${identifier ?? 'this task'} from ${trackerTitle}?`}
+        confirmLabel="Unlink"
+        busyLabel="Unlinking…"
+        confirmVariant="default"
+        phoneSheet
+        onCancel={() => setConfirmingUnlink(false)}
+        onConfirm={() => void unlink()}>
+        The text stays and becomes yours to edit. Refresh stops.
+      </ConfirmDialog>
+    );
+
   if (asDialog) {
     // `Dialog` supplies Escape, a backdrop, a focus trap and the ✕; its title
     // slot sits outside the scroller, so the menu there needs the viewport anchor.
@@ -1468,6 +1589,7 @@ export function TaskDetail({
             </MenuAnchorContext.Provider>
           }
           className="max-w-3xl">
+          <CoveringNoticeHost className="bottom-4" />
           <div
             ref={pageRef}
             data-slot="task-detail"
@@ -1482,6 +1604,7 @@ export function TaskDetail({
           </div>
         </Dialog>
         {deleteConfirm}
+        {unlinkConfirm}
       </>
     );
   }
@@ -1509,6 +1632,7 @@ export function TaskDetail({
           </div>
         </SideSheet>
         {deleteConfirm}
+        {unlinkConfirm}
       </MenuAnchorContext.Provider>
     );
   }
@@ -1557,6 +1681,7 @@ export function TaskDetail({
         {main}
       </DetailPage>
       {deleteConfirm}
+      {unlinkConfirm}
     </MenuAnchorContext.Provider>
   );
 }

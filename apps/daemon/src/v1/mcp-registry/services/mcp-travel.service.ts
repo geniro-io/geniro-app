@@ -257,7 +257,7 @@ export class McpTravel {
     }
     const before = bundle.tokens.accessToken;
     const now = await this.oauth
-      .accessToken(id, server, bundle, RENEW_AHEAD_MS)
+      .accessToken(id, server, bundle, { aheadMs: RENEW_AHEAD_MS })
       .catch((error: unknown) => {
         this.logger.warn(`a sign-in was not renewed: ${String(error)}`);
         return before;

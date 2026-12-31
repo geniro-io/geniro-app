@@ -139,7 +139,11 @@ export class McpOAuthService {
   private readonly rejected = new Map<string, string>();
   /** Why a server's last sign-in failed, until one succeeds or its client changes. */
   private readonly failedSignIns = new Map<string, FailedSignIn>();
-  private readonly refreshing = new Map<string, Promise<string>>();
+  /** The renewals under way, each with whoever waits on it: a press by its signal, anyone else as null. */
+  private readonly refreshing = new Map<
+    string,
+    { renewal: Promise<string>; askers: (AbortSignal | null)[] }
+  >();
   /** Raised each time a server's sign-in is ended or replaced by hand: a sign-in begun under an older one stores nothing. */
   private readonly epochs = new Map<string, number>();
   /** The last Keychain change queued per server, so each re-reads what the one before wrote. */
@@ -578,13 +582,17 @@ export class McpOAuthService {
 
   /**
    * The access token to send, renewed first when it is about to end or the
-   * server refused it. Throws when it cannot be had.
+   * server refused it. Throws when it cannot be had. A renewal asks nobody once
+   * every press that waits on it is over (`signal`).
    */
   async accessToken(
     id: string,
     server: McpServerFile,
     bundle: McpSecretBundle | null,
-    aheadMs = REFRESH_MARGIN_MS,
+    {
+      signal,
+      aheadMs = REFRESH_MARGIN_MS,
+    }: { signal?: AbortSignal; aheadMs?: number } = {},
   ): Promise<string> {
     const problem = this.signInProblem(id, server, bundle);
     const tokens = bundle?.tokens;
@@ -609,12 +617,20 @@ export class McpOAuthService {
     }
     const running = this.refreshing.get(id);
     if (running !== undefined) {
-      return running;
+      running.askers.push(signal ?? null);
+      return running.renewal;
     }
-    const renewal = this.refresh(id, bundle, tokens, aheadMs).finally(() =>
-      this.refreshing.delete(id),
-    );
-    this.refreshing.set(id, renewal);
+    const askers = [signal ?? null];
+    const stillWanted = (): boolean =>
+      askers.some((asker) => asker?.aborted !== true);
+    const renewal = this.refresh(
+      id,
+      bundle,
+      tokens,
+      aheadMs,
+      stillWanted,
+    ).finally(() => this.refreshing.delete(id));
+    this.refreshing.set(id, { renewal, askers });
     return renewal;
   }
 
@@ -752,6 +768,7 @@ export class McpOAuthService {
     held: McpSecretBundle,
     heldTokens: McpOAuthTokens,
     aheadMs: number,
+    stillWanted: () => boolean,
   ): Promise<string> {
     const stored = await this.secrets.read(id).catch(() => undefined);
     if (
@@ -783,12 +800,22 @@ export class McpOAuthService {
         'The sign-in expired — sign in again',
       );
     }
+    const unwanted = new DOMException(
+      'nobody waits for this renewal',
+      'AbortError',
+    );
+    if (!stillWanted()) {
+      throw unwanted;
+    }
     const client = bundle.client;
     let renewed: McpOAuthTokens;
     let kept: McpOAuthTokens | null;
     try {
       const issuer = client.issuer ?? new URL(tokens.resource).origin;
       const metadata = await discoverAuthorizationServerMetadata(issuer);
+      if (!stillWanted()) {
+        throw unwanted;
+      }
       const next = await refreshAuthorization(metadata?.issuer ?? issuer, {
         metadata,
         clientInformation: clientInformationOf(client),
@@ -799,6 +826,9 @@ export class McpOAuthService {
       renewed = tokensOf(next, tokens.resource, tokens.refreshToken);
       kept = await this.keepRenewal(id, bundle, tokens.accessToken, renewed);
     } catch (error) {
+      if (error === unwanted) {
+        throw error;
+      }
       const final = oauthErrorIs(
         error,
         OAuthErrorCode.InvalidGrant,

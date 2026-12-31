@@ -58,7 +58,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   MachinesController: 'list set look',
   McpOAuthCallbackController: 'callback',
   McpRegistryController:
-    'list overview add edit remove approve moveServer addToProject setEnabled setCopy setSecrets copySecrets check signIn signInState cancelSignIn signOut setClient discovered matchingCopies move toGlobal setProjectDisabled accountConnections switchAccountConnection',
+    'list overview add edit remove approve moveServer addToProject setEnabled setCopy setSecrets copySecrets check signIn signInState cancelSignIn signOut setClient discovered matchingCopies move toGlobal setProjectDisabled accountConnections switchAccountConnection connectTracker',
   MachineSyncController: 'read take erase',
   MemoriesController:
     'list create export forgetAll indexPreview reviewSummary reviewPage reviewIds forgetBatch batches restoreBatch listFindings dismissFinding merge keep unkeep index searchOnly read update',
@@ -89,6 +89,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   TaskQueueController: 'read',
   TriggersController:
     'list create due finishedWorktrees start failed update remove',
+  TaskTrackersController: 'connections issues take refresh unlink',
   TaskViewsController: 'list create rename remove',
   TasksController:
     'list reconcile reorder listAwaitingMerge read moveStatus reportPullRequestMerged reportPrepareFailure workplace remove addAttachment attachFile uploadFile detachFile readImage readFile',

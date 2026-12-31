@@ -32,6 +32,7 @@ import {
   McpClientPool,
   type McpConnectionOutcome,
   type McpServerLaunch,
+  type McpUseOptions,
 } from './mcp-client-pool.service';
 import { McpFolderLists } from './mcp-folder-lists';
 import { McpOAuthService } from './mcp-oauth.service';
@@ -353,14 +354,25 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return problem === null || !problem.final;
   }
 
-  /** How to reach a server for a turn in `folder`, or why it cannot be. */
+  /**
+   * How to reach a server for a turn in `folder`, or why it cannot be. A press
+   * that reads for itself (`reading`) is refused before any key is used once the
+   * file is not its `definition` any more, and renews no sign-in once it is over.
+   */
   async launch(
     projectId: string | null,
     name: string,
     folder: string,
     pressed = false,
+    reading?: { definition: string; signal: AbortSignal },
   ): Promise<McpServerLaunch> {
     const stored = await this.store.files(projectId).getOrThrow(name);
+    if (reading !== undefined && stored.hash !== reading.definition) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_READY',
+        `${name} was changed meanwhile`,
+      );
+    }
     const state = await this.stateOf(projectId, stored, true);
     const askedAgain =
       pressed &&
@@ -401,7 +413,12 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       );
       let key = revision;
       if (server.auth === 'oauth') {
-        const token = await this.oauth.accessToken(id, server, bundle);
+        const token = await this.oauth.accessToken(
+          id,
+          server,
+          bundle,
+          { signal: reading?.signal },
+        );
         headers.Authorization = `Bearer ${token}`;
         secrets.push(token);
         key = signedKey(revision, token);
@@ -441,7 +458,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   use<T>(
     launch: McpServerLaunch,
     work: (client: Client, generation: number) => Promise<T>,
-    options?: { listOnly?: boolean },
+    options?: Pick<McpUseOptions<T>, 'listOnly' | 'wordless'>,
   ): Promise<T> {
     return this.pool.use(launch, work, options);
   }

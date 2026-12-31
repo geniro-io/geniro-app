@@ -449,6 +449,40 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     });
   });
 
+  it('files one card per sourceRef of a project, naming the card that has it, also for two calls at once', async () => {
+    const file = (title: string, sourceRef: string, projectKey = 'GEN') =>
+      call('create_task', {
+        type: 'task',
+        project: projectKey,
+        title,
+        sourceRef,
+      });
+
+    const answers = await Promise.all([
+      file('First', 'ENG-142'),
+      file('Second', 'eng-142'),
+    ]);
+
+    expect(answers.filter((answer) => !answer.isError)).toHaveLength(1);
+    const refused = answers.find((answer) => answer.isError);
+    expect(refused?.text).toMatch(
+      /^TASK_SOURCE_REF_TAKEN: .*GEN-1 \(backlog\)/,
+    );
+    expect(
+      (await file('Third', 'https://linear.app/acme/issue/ENG-142/slug'))
+        .isError,
+    ).toBe(true);
+    expect((await file('Other', 'ENG-143')).isError).toBe(false);
+    expect(
+      await taskDao.listForProject(project.id, orm.em.fork()),
+    ).toHaveLength(2);
+
+    const found = await call('list_tasks', { query: 'eng-143' });
+    expect(jsonOf(found.text)).toMatchObject([
+      { title: 'Other', sourceRef: 'ENG-143' },
+    ]);
+  });
+
   it('says so when a card lands in an ARMED project’s intake column, and not otherwise', async () => {
     await arm();
 

@@ -81,7 +81,10 @@ import {
   composeTaskPrompt,
   tellsOfAttachedCard,
   tellsOfCheckout,
+  tellsOfTracker,
+  withTrackerUnlinked,
 } from '../utils/task-prompt';
+import { trackerOf } from '../utils/task-tracker';
 import {
   scheduleFireFolder,
   taskRunFolder,
@@ -203,6 +206,11 @@ export class TaskRunsService implements OnModuleInit {
 
   onModuleInit(): void {
     this.executor.setStartedByCard((run) => this.startedByCard(run));
+    this.tasks.useUnlinked(async (runId, block) => {
+      if (this.machineActs.isElsewhere(runId)) {
+        await this.unlinkElsewhere(runId, block);
+      }
+    });
   }
 
   async start(taskId: string, input: StartTaskRun): Promise<TaskWire> {
@@ -524,27 +532,29 @@ export class TaskRunsService implements OnModuleInit {
     let runId: string | null = null;
     try {
       const brief = this.brief(task, input);
-      const run = await this.newRun(target, {
-        cwd: placed.cwd,
-        freshCopy: placed.freshCopy,
-        title: task.title,
-        prompt: brief,
-        settings: input,
-        groupId,
-        taskInstructions: (kind) =>
-          cardInstructions(
-            labelInstructions,
-            kind,
-            placed,
-            task.parentId !== null,
-          ),
-        owner: {
-          taskId: task.id,
-          ...identifierOf(task, project),
-          workplace: placeOf(placed),
-        },
-        startedBy: input.startedBy ?? 'user',
-      });
+      const start = (card: Task): Promise<{ id: string }> =>
+        this.newRun(target, {
+          cwd: placed.cwd,
+          freshCopy: placed.freshCopy,
+          title: task.title,
+          prompt: brief,
+          settings: input,
+          groupId,
+          taskInstructions: (kind) =>
+            cardInstructions(labelInstructions, kind, placed, card),
+          owner: {
+            taskId: task.id,
+            ...identifierOf(task, project),
+            workplace: placeOf(placed),
+          },
+          startedBy: input.startedBy ?? 'user',
+        });
+      const run =
+        placed.elsewhere === true
+          ? await this.startElsewhere(taskId, start, (card) =>
+              cardInstructions(labelInstructions, 'team', placed, card),
+            )
+          : await this.tasks.withCurrentCard(taskId, start);
       runId = run.id;
       const wire = await this.recordRun(taskId, run.id, placed);
       // A team's seed prompt IS its opening message, persisted by the
@@ -866,25 +876,65 @@ export class TaskRunsService implements OnModuleInit {
           ? {}
           : { modelParameters: target.modelParameters }),
         ...(target.configDir === null ? {} : { configDir: target.configDir }),
-        // Always present: a card always carries at least the report ask. Text
-        // that changed respawns the thread's kept CLI process on this turn —
-        // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
-        // explicit press of Run, and is the only way the change can reach it.
-        taskInstructions: cardInstructions(
-          labelInstructions,
-          'agent',
-          input,
-          task.parentId !== null,
-        ),
       };
       // Before the send, which reads the run row for the turn.
-      await this.chats.updateSettings(run.id, resolved);
+      await this.tasks.withCurrentCard(task.id, (card) =>
+        this.chats.updateSettings(run.id, {
+          ...resolved,
+          // Always present: a card always carries at least the report ask. Text
+          // that changed respawns the thread's kept CLI process on this turn —
+          // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
+          // explicit press of Run, and is the only way the change can reach it.
+          taskInstructions: cardInstructions(
+            labelInstructions,
+            'agent',
+            input,
+            card,
+          ),
+        }),
+      );
       await this.tell(run, message, input);
       return wire;
     } catch (error) {
       await this.returnCard(task, input);
       throw error;
     }
+  }
+
+  /**
+   * A start on another machine waits for its clone, so it never holds the
+   * project's line: an Unlink that came meanwhile is told to it afterwards.
+   */
+  private async startElsewhere(
+    taskId: string,
+    start: (card: Task) => Promise<{ id: string }>,
+    blockOf: (card: Task) => string,
+  ): Promise<{ id: string }> {
+    const before = await this.tasks.withCurrentCard(
+      taskId,
+      async (card) => card,
+    );
+    const run = await start(before);
+    await this.tasks.withCurrentCard(taskId, async (card) => {
+      if (trackerOf(before) !== null && trackerOf(card) === null) {
+        await this.unlinkElsewhere(
+          run.id,
+          withTrackerUnlinked(blockOf(before)),
+        );
+      }
+    });
+    return run;
+  }
+
+  /** The user's Unlink stands though the machine is silent: the block itself has the agent look at the card before each change. */
+  private async unlinkElsewhere(runId: string, text: string): Promise<void> {
+    await this.machineActs
+      .ask(runId, { kind: 'taskInstructions', text })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `the thread ${runId} could not be told that its card was unlinked: ${String(error)}`,
+        );
+      });
   }
 
   /**
@@ -901,15 +951,12 @@ export class TaskRunsService implements OnModuleInit {
     try {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
-      await this.machineActs.ask(run.id, {
-        kind: 'taskInstructions',
-        text: cardInstructions(
-          labelInstructions,
-          'team',
-          input,
-          task.parentId !== null,
-        ),
-      });
+      await this.tasks.withCurrentCard(task.id, (card) =>
+        this.machineActs.ask(run.id, {
+          kind: 'taskInstructions',
+          text: cardInstructions(labelInstructions, 'team', input, card),
+        }),
+      );
       await this.tell(run, message, input);
       return wire;
     } catch (error) {
@@ -966,18 +1013,20 @@ export class TaskRunsService implements OnModuleInit {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
       await this.moveToWorkplace(run, input);
-      if (input.inCheckout !== null || tellsOfCheckout(run.taskInstructions)) {
-        await this.runDao.setTaskInstructions(
-          run.id,
-          cardInstructions(
-            labelInstructions,
-            'team',
-            input,
-            task.parentId !== null,
-          ),
-          em,
-        );
-      }
+      await this.tasks.withCurrentCard(task.id, async (card) => {
+        if (
+          input.inCheckout !== null ||
+          tellsOfCheckout(run.taskInstructions) ||
+          trackerOf(card) !== null ||
+          tellsOfTracker(run.taskInstructions)
+        ) {
+          await this.runDao.setTaskInstructions(
+            run.id,
+            cardInstructions(labelInstructions, 'team', input, card),
+            em,
+          );
+        }
+      });
       if (target.kind !== 'agent' || input.startedBy === 'autopilot') {
         await this.executor.putMembersInAuto(run.id);
       }
@@ -1047,15 +1096,8 @@ export class TaskRunsService implements OnModuleInit {
         `task ${task.id}: its attached thread ${run.id} may ask for approval — the autopilot leaves it alone until Run is pressed`,
       );
     }
-    const taskInstructions = composeTaskInstructions(
-      composeLabelInstructions(await this.labelInstructions.forTask(task)),
-      kind,
-      {
-        identifier: taskIdentifier(project.taskKey, task.number),
-        title: task.title,
-      },
-      null,
-      task.parentId !== null,
+    const labels = composeLabelInstructions(
+      await this.labelInstructions.forTask(task),
     );
     await this.tasks.moveStatus(task.id, {
       from: input.from,
@@ -1063,9 +1105,21 @@ export class TaskRunsService implements OnModuleInit {
     });
     try {
       const message = await this.continuation(task, input, run, em);
-      await this.machineActs.ask(run.id, {
-        kind: 'taskInstructions',
-        text: taskInstructions,
+      await this.tasks.withCurrentCard(task.id, async (card) => {
+        await this.machineActs.ask(run.id, {
+          kind: 'taskInstructions',
+          text: composeTaskInstructions(
+            labels,
+            kind,
+            {
+              identifier: taskIdentifier(project.taskKey, task.number),
+              title: task.title,
+            },
+            null,
+            task.parentId !== null,
+            trackerOf(card),
+          ),
+        });
       });
       await this.tell(run, message, input);
       return await this.tasks.get(task.id);
@@ -1450,14 +1504,15 @@ function cardInstructions(
   labelInstructions: string | null,
   kind: 'agent' | 'team',
   { cwd, inCheckout, elsewhere }: PlacedTaskRun,
-  ofEpic: boolean,
+  task: Task,
 ): string {
   return composeTaskInstructions(
     labelInstructions,
     elsewhere === true ? 'machine' : kind,
     null,
     inCheckout === null ? null : checkoutInstructions(cwd, inCheckout),
-    ofEpic,
+    task.parentId !== null,
+    trackerOf(task),
   );
 }
 

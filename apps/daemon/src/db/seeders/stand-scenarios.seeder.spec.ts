@@ -85,6 +85,7 @@ import { LabelInstruction } from '../../v1/tasks/entity/label-instruction.entity
 import { Task } from '../../v1/tasks/entity/task.entity';
 import { TaskView } from '../../v1/tasks/entity/task-view.entity';
 import { EpicReaderService } from '../../v1/tasks/services/epic-reader.service';
+import { trackerOf } from '../../v1/tasks/utils/task-tracker';
 import type { TeamChangeLogService } from '../../v1/teams/services/team-change-log.service';
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
@@ -166,6 +167,7 @@ describe('standScenariosFrom', () => {
       'busy-team-thread',
       'pool-big-figures',
       'board-states',
+      'linked-tasks',
       'epics',
       'chat-cards',
       'command-center-feed',
@@ -1202,6 +1204,36 @@ describe('StandScenariosSeeder', () => {
       await seed(['waiting-question']);
       expect(await boardProjects()).toEqual([]);
       expect(await boardCards()).toEqual([]);
+    });
+  });
+
+  describe('linked-tasks', () => {
+    it('writes linked cards in every state beside the cards an agent filed from a key, none of them run', async () => {
+      await seed(['linked-tasks']);
+      const cards = await db.em
+        .fork()
+        .find(
+          Task,
+          { projectId: `${PREFIX}board-project-linked-web` },
+          { orderBy: { number: 'asc' } },
+        );
+
+      expect(cards.every((card) => card.runId === null)).toBe(true);
+      expect(
+        cards.flatMap((card) => {
+          const tracker = trackerOf(card);
+          return tracker === null
+            ? []
+            : [[tracker.key, card.status, tracker.state.missing]];
+        }),
+      ).toEqual([
+        ['ENG-120', 'todo', false],
+        ['ENG-121', 'in_review', false],
+        ['ENG-122', 'todo', true],
+        ['PLATFORMINFRA-10482', 'in_progress', false],
+        ['ENG-124', 'done', false],
+        ['ENG-125', 'todo', false],
+      ]);
     });
   });
 

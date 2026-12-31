@@ -25,6 +25,8 @@ export interface LoopbackMcpOffers {
   hold?: Promise<void>;
   /** The answer to connection number `connect` waits for `until`; read at every request. */
   holds?: { connect: number; until: Promise<void> };
+  /** Requests of this method wait for `until`; read at every request. */
+  holdsMethod?: { method: 'tools/list'; until: Promise<void> };
   /** A request without `Authorization: Bearer <key>` answers 401. */
   key?: string;
   /** This many requests are answered 503 first; everything after is answered. */
@@ -43,7 +45,10 @@ export interface LoopbackMcpOffers {
   noKeepAlive?: boolean;
   /** Requests of `method` (`tools/call` by default), to `tool` alone when named, are refused with this HTTP status; everything else is answered. `times`: only that many of them. */
   refusesCalls?: {
-    status: 401 | 403 | 429;
+    status: 200 | 401 | 403 | 429 | 500;
+    contentType?: string;
+    /** What it says beside the status. */
+    body?: string;
     wwwAuthenticate?: string;
     retryAfter?: string;
     method?: 'tools/call' | 'tools/list' | 'tasks/get';
@@ -56,6 +61,17 @@ export interface LoopbackMcpOffers {
   readOnlyTools?: readonly string[];
   /** How long the server says its tool list may be kept. */
   toolsTtlMs?: number;
+  /** Tools that answer with data of their own, read at every call; one that throws answers a tool error with its message. */
+  answers?: Record<string, LoopbackMcpAnswer>;
+  /** The data of `answers` comes only as JSON text, with no `structuredContent`. */
+  textAnswers?: boolean;
+}
+
+export interface LoopbackMcpAnswer {
+  input: z.ZodObject;
+  answer: (args: Record<string, unknown>) => unknown;
+  /** Listed as `readOnlyHint: false`, or as `destructiveHint: true`. */
+  writes?: boolean | 'destructive';
 }
 
 export interface LoopbackMcpTasks {
@@ -85,6 +101,8 @@ export interface LoopbackMcpServer {
   projectHeaders(): (string | null)[];
   /** The `tools/call` requests received so far, refused ones included. */
   toolCalls(): number;
+  /** The tool of each of them, in order. */
+  toolsCalled(): string[];
   close(): Promise<void>;
 }
 
@@ -102,7 +120,7 @@ export async function startLoopbackMcpServer(
   let unavailable = offers.unavailable ?? 0;
   const projectHeaders: (string | null)[] = [];
   const accepted: number[] = [];
-  let toolCalls = 0;
+  const toolsCalled: string[] = [];
   let refusals = offers.refusesCalls?.times ?? Infinity;
   const tasks = new LoopbackTasks(offers.tasks);
   const factory = () => offeredServer(offers, tasks);
@@ -136,7 +154,7 @@ export async function startLoopbackMcpServer(
           toolLists += 1;
         }
         if (methodOf(body) === 'tools/call') {
-          toolCalls += 1;
+          toolsCalled.push(String(toolOf(body)));
           const header = request.headers['mcp-param-project'];
           projectHeaders.push(typeof header === 'string' ? header : null);
         }
@@ -149,7 +167,12 @@ export async function startLoopbackMcpServer(
             return offers.holds.until.then(() => body);
           }
         }
-        return Promise.resolve(offers.hold)
+        const held = offers.holdsMethod;
+        return Promise.resolve(
+          held !== undefined && methodOf(body) === held.method
+            ? held.until
+            : offers.hold,
+        )
           .then(() => later(offers.delayMs ?? 0))
           .then(() => body);
       })
@@ -166,14 +189,23 @@ export async function startLoopbackMcpServer(
           (refusal.tool === undefined || refusal.tool === toolOf(body))
         ) {
           refusals -= 1;
-          const { status, wwwAuthenticate, retryAfter } = refusal;
+          const {
+            status,
+            contentType,
+            wwwAuthenticate,
+            retryAfter,
+            body: said,
+          } = refusal;
           response.writeHead(status, {
+            ...(contentType === undefined
+              ? {}
+              : { 'content-type': contentType }),
             ...(wwwAuthenticate === undefined
               ? {}
               : { 'www-authenticate': wwwAuthenticate }),
             ...(retryAfter === undefined ? {} : { 'retry-after': retryAfter }),
           });
-          response.end('{"error":"refused"}');
+          response.end(said ?? '{"error":"refused"}');
           return;
         }
         const limit = offers.callLimit;
@@ -212,7 +244,8 @@ export async function startLoopbackMcpServer(
     toolLists: () => toolLists,
     taskRequests: () => tasks.requests(),
     projectHeaders: () => [...projectHeaders],
-    toolCalls: () => toolCalls,
+    toolCalls: () => toolsCalled.length,
+    toolsCalled: () => [...toolsCalled],
     close: () =>
       new Promise<void>((resolve) => {
         tasks.stop();
@@ -268,6 +301,7 @@ export async function startLoopbackSseMcpServer(
     taskRequests: () => [],
     projectHeaders: () => [],
     toolCalls: () => 0,
+    toolsCalled: () => [],
     close: () =>
       new Promise<void>((resolve) => {
         http.closeAllConnections();
@@ -533,6 +567,30 @@ function offeredServer(
         answer(name, ctx.mcpReq.envelope),
       );
     }
+  }
+  for (const [name, { input, answer: dataOf, writes }] of Object.entries(
+    offers.answers ?? {},
+  )) {
+    mcp.registerTool(
+      name,
+      {
+        description: `${name} tool`,
+        inputSchema: input,
+        annotations:
+          writes === 'destructive'
+            ? { destructiveHint: true }
+            : { readOnlyHint: writes !== true },
+      },
+      async (args) => {
+        const data = await dataOf(args);
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify(data) }],
+          ...(offers.textAnswers === true || Array.isArray(data)
+            ? {}
+            : { structuredContent: data as Record<string, unknown> }),
+        };
+      },
+    );
   }
   for (const name of offers.errorTools ?? []) {
     mcp.registerTool(name, { description: `${name} tool` }, () => ({

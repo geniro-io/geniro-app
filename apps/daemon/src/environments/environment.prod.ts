@@ -86,6 +86,9 @@ export const environment = () => {
     // after a stop, the board's autopilot starts no card, no schedule comes
     // due, and monitors a previous daemon left are not restored.
     standMode: getEnv('GENIRO_STAND', false),
+    // JSON of the fake issue trackers a stand reads instead of Linear and Jira;
+    // read only in stand mode (`issue-trackers.ts`).
+    standTrackers: process.env.GENIRO_STAND_TRACKERS ?? null,
 
     // NOT `getEnv`: a path. The folder a stand's fakes of `gh`, a browser and
     // OpenAI are in; without one a stand reaches none of the three.

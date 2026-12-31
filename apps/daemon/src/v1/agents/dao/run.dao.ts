@@ -1795,6 +1795,21 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** The card block of every run a card ever had, archived ones included. */
+  async listTaskInstructions(
+    taskId: string,
+    txEm?: EntityManager,
+  ): Promise<{ id: string; taskInstructions: string }[]> {
+    const rows = await this.getRepo(txEm).find(
+      { taskId, taskInstructions: { $ne: null } },
+      { fields: ['id', 'taskInstructions'], disableIdentityMap: true },
+    );
+    return rows.map(({ id, taskInstructions }) => ({
+      id,
+      taskInstructions: taskInstructions ?? '',
+    }));
+  }
+
   /**
    * Write a team run's card block (`Run.taskInstructions`), which the
    * executor reads at each pass; a chat's goes through

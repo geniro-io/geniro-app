@@ -38,6 +38,7 @@ import {
   SuggestedRepliesApi,
   SystemAnalysesApi,
   TasksApi,
+  TaskTrackersApi,
   TaskViewsApi,
   TeamsApi,
   TriggersApi,
@@ -113,6 +114,9 @@ export const SYSTEM_ANALYSIS_TIMEOUT_MS = 3.25 * 60_000;
 
 /** A suggested reply asked at a chosen effort outlasts the ordinary window; past the phone gateway's own. */
 export const SUGGESTED_REPLY_TIMEOUT_MS = 90_000;
+
+/** A press that reads Linear or Jira: the daemon gives it a minute; past the phone gateway's own window. */
+export const TRACKER_ROUTE_TIMEOUT_MS = 90_000;
 
 const DAEMON_TIMED_OUT =
   'The daemon did not answer in time — it may still finish the request.';
@@ -499,6 +503,7 @@ export interface DaemonApis {
   labelInstructions: LabelInstructionsApi;
   epics: EpicsApi;
   taskViews: TaskViewsApi;
+  taskTrackers: TaskTrackersApi;
   /** Encrypted share links for artifacts (`/v1/shares`) — desktop only. */
   shares: SharesApi;
   /** The shared memory every agent reads (`/v1/memories`); its import is desktop only. */
@@ -718,6 +723,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     labelInstructions: new LabelInstructionsApi(config),
     epics: new EpicsApi(config),
     taskViews: new TaskViewsApi(config),
+    taskTrackers: new TaskTrackersApi(config),
     shares: new SharesApi(config),
     memories: new MemoriesApi(config),
     knowledge: new KnowledgeApi(config),

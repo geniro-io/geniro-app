@@ -259,7 +259,7 @@ describe('MCP servers on a machine', () => {
       });
 
     const giving = await sent();
-    expect(renewed.mock.calls[0]?.[3]).toBeGreaterThan(1.5 * MINUTE);
+    expect(renewed.mock.calls[0]?.[3]?.aheadMs).toBeGreaterThan(1.5 * MINUTE);
     expect(giving).toContain('second-token');
     for (const kept of ['renews-it', 'the-client']) {
       expect(giving).not.toContain(kept);

@@ -6,6 +6,7 @@ import {
   CliProfileDirsSchema,
 } from '../app-settings/app-settings.types';
 import { AgentKindSchema } from '../runs/runs.types';
+import { IssueTrackerKindSchema } from './utils/issue-trackers';
 
 export const MCP_SERVERS_DIR_NAME = 'mcp-servers';
 export const MCP_SERVER_SUFFIX = '.mcp.yaml';
@@ -262,6 +263,9 @@ export const McpRegistryServerSchema = z
       .describe(
         'Why its last sign-in failed, while the server still needs one because of it: `client` — the provider refused Geniro as a client; `keychain` — the sign-in could not be saved to the macOS Keychain. Null otherwise',
       ),
+    tracker: IssueTrackerKindSchema.nullable().describe(
+      'The issue tracker it leads to, whose issues the board can take; null for any other server',
+    ),
   })
   .meta({ id: 'McpRegistryServer' });
 export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>;
@@ -320,6 +324,17 @@ export const McpRegistryOverviewSchema = z.object({
       }),
     )
     .describe('Every project, in the order the projects are listed'),
+  trackers: z
+    .array(
+      z.strictObject({
+        kind: IssueTrackerKindSchema,
+        title: z.string(),
+        added: z
+          .boolean()
+          .describe('A global connection to it is already in the list'),
+      }),
+    )
+    .describe('The issue trackers Connect can add'),
   redirectUri: McpRegistryListSchema.shape.redirectUri,
 });
 export type McpRegistryOverview = z.infer<typeof McpRegistryOverviewSchema>;
@@ -513,6 +528,14 @@ export const McpServerApproveRequestSchema = z.object({
 
 export const McpProjectDisabledRequestSchema = z.object({
   names: z.array(z.string().max(MCP_SERVER_NAME_MAX)).max(500),
+});
+
+export const TrackerKindParamSchema = z.object({
+  kind: IssueTrackerKindSchema,
+});
+
+export const TrackerConnectedSchema = z.object({
+  name: z.string().describe('The global connection, added or already there'),
 });
 
 export const McpServerRemovedSchema = z.object({ removed: z.boolean() });

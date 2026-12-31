@@ -31,9 +31,9 @@ import {
 } from '../components/ui/value-row';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
+import { backupDiffers, type SwitchedMember } from './account-switches';
 import { MemberModelName } from './member-model-name';
 import { memberChoice, memberChoicePatch } from './member-schema';
-import { backupDiffers } from './seat-switches';
 import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
 
@@ -102,13 +102,10 @@ interface BackupCardProps {
   /** The native folder picker; null when the user cancelled. */
   pickFolder: () => Promise<string | null>;
   pendingTexts?: PendingTexts | null;
-  /** The agent, by name: its connection switches are its backups' too. */
+  /** The agent, by name. */
   whose: string;
-  /** The agent's own connection switches. */
-  switches: Pick<
-    TeamMember,
-    'mcpDisabled' | 'mcpRegistryDisabled' | 'mcpAllowed'
-  >;
+  /** The agent, for what it runs without on each account. */
+  switches: SwitchedMember;
   /** The member's own mode — what a backup that names none runs. */
   memberApproval: TeamApproval;
 }

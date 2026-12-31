@@ -142,6 +142,17 @@ export function withForAgent<T extends TeamOverlayMember>(
   return { ...change, forAgent: kept ? before.forAgent : agent } as T;
 }
 
+/** Whether a layer keeps connection switches of its own instead of following the ones below. */
+export function ownsConnections(own: TeamOverlayMember | undefined): boolean {
+  return (
+    own !== undefined &&
+    (own.mcpDisabled !== undefined ||
+      own.mcpRegistryDisabled !== undefined ||
+      own.mcpAllowed !== undefined ||
+      own.mcpByAccount !== undefined)
+  );
+}
+
 /** The switches a pool entry holds itself, as those of its account. */
 function accountSwitchesIn({
   agent,

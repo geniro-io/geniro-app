@@ -2891,12 +2891,14 @@ describe('Teams — a member’s CLI', () => {
     await wait(900);
 
     expect(layerOn('lead')).toMatchObject({ settings: { agent: 'codex' } });
-    // Model, effort, profile and MCP lists were claude's; codex starts from its own.
+    // Model, effort and profile were claude's; what is off stays off.
     expect(lastSaved().members[0]).toEqual({
       id: 'lead',
       name: 'Lead',
       agent: 'codex',
       approval: 'auto',
+      mcpDisabled: ['linear'],
+      mcpAllowed: ['codegraph'],
     });
   });
 });
@@ -3157,13 +3159,12 @@ describe('Teams — a member’s MCP switches', () => {
     await wait(700);
 
     expect(
-      document.body.querySelector('[data-slot="mcp-geniro-row"]'),
-    ).not.toBeNull();
-    expect(
-      document.body.querySelector<HTMLElement>(
-        '[data-slot="mcp-row"][data-mcp-server="linear"] [data-slot="mcp-row-state"]',
-      )?.title,
-    ).toBe('Off in Geniro’s chats: Geniro’s linear runs instead');
+      [
+        ...document.body.querySelectorAll(
+          '[data-servers="linear"] [data-slot="connection-words"]',
+        ),
+      ].map(({ textContent }) => textContent),
+    ).toEqual(['On', 'Replaced by Geniro’s']);
     // Which of the two runs is so for every agent: this window only leads there.
     act(() => {
       document.body

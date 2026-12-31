@@ -42,7 +42,7 @@ function draw(
         onChange={onChange}
         onOpenConnections={vi.fn()}
         whose="Nick"
-        switches={{}}
+        switches={{ agent: 'claude', pool: backups }}
         memberApproval="auto"
         capabilities={null}
         capabilitiesLoading={false}

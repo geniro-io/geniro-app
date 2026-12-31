@@ -170,9 +170,7 @@ export const WithGeniroServers: Story = {
     },
     registry: {
       servers: [WISPR, GITHUB],
-      disabled: [],
       warning: null,
-      onSetEnabled: () => undefined,
       copies: new Map([
         [
           'wispr',
@@ -189,7 +187,6 @@ export const WithGeniroServers: Story = {
           },
         ],
       ]),
-      agentSwitches: true,
     },
   },
 };
@@ -205,9 +202,7 @@ export const OffForEveryAgent: Story = {
     },
     registry: {
       servers: [],
-      disabled: [],
       warning: null,
-      onSetEnabled: () => undefined,
       accountConnections: {
         agent: 'claude',
         names: ['claude.ai Mail'],

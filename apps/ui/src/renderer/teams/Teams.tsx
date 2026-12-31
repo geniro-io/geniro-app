@@ -114,6 +114,7 @@ export function Teams({
     loadingParts,
     savingParts,
     editParts,
+    teamFacts,
   });
   const backParts = useTeamBackEntries({
     screen,

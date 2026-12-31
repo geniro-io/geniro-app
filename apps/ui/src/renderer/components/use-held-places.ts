@@ -24,6 +24,8 @@ export function useHeldPlaces<Place>(
   keepsPressed = false,
 ): {
   placeOf: (id: string) => Place | undefined;
+  /** Came while a mouse is over the list, so it waits for the mouse to leave. */
+  isLate: (id: string) => boolean;
   hold: (id: string) => void;
   list: Pick<
     React.ComponentProps<'div'>,
@@ -46,6 +48,11 @@ export function useHeldPlaces<Place>(
     };
     setHeld(held);
   }
+  // A list still empty under the mouse has nothing to keep in place yet.
+  if (held.hovered?.size === 0 && places.size > 0) {
+    held = { ...held, hovered: places };
+    setHeld(held);
+  }
   const placeOf = (id: string): Place | undefined =>
     held.switched.get(id) ??
     held.pressed.get(id) ??
@@ -59,6 +66,7 @@ export function useHeldPlaces<Place>(
   };
   return {
     placeOf,
+    isLate: (id) => held.hovered !== null && !held.hovered.has(id),
     hold: (id) => keep('switched', id),
     list: {
       onPointerEnter: (event) => {

@@ -71,6 +71,25 @@ describe('TeamLibraryService', () => {
     ]);
   });
 
+  it('says which of an agent’s teams keep connections of their own for it', async () => {
+    const wire = await store.get(slug);
+    const agentId = wire.uses.lead!;
+    const [followed] = await places.of({ kind: 'agent', id: agentId });
+    expect(followed!.ownConnections).toBeUndefined();
+
+    const own = await store.createOf({
+      name: 'Shop',
+      lead: 'a',
+      members: [{ id: 'a', uses: agentId, changes: { mcpDisabled: [] } }],
+      instructionBlocks: [],
+    });
+    expect(
+      (await places.of({ kind: 'agent', id: agentId })).find(
+        ({ id }) => id === own.slug,
+      )?.ownConnections,
+    ).toBe(true);
+  });
+
   it('moves a team into the one project that uses it, and no other project’s', async () => {
     worksIn('p2');
 

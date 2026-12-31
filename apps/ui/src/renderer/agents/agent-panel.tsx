@@ -18,7 +18,7 @@ import { FootLinks } from '../components/foot-links';
 import { HelpHint } from '../components/help-hint';
 import { useLiveValue } from '../components/live-value';
 import { LoadFailed } from '../components/load-state';
-import type { CliCopy } from '../components/mcp-account-views';
+import type { CliCopy } from '../components/mcp-section';
 import { SaveState } from '../components/save-state';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
@@ -51,6 +51,7 @@ import {
   copyRequestOf,
   picksApply,
 } from '../teams/node-mcp-switches';
+import { ownsConnections } from '../teams/team-overlay-doc';
 import { AUTOSAVE_DELAY_MS, useAutosave } from '../teams/use-autosave';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { useMemberMcpSignIn } from '../teams/use-member-mcp-sign-in';
@@ -70,6 +71,7 @@ import {
   saveOf,
   snapshotOf,
   withCallable,
+  withConnections,
   withExtra,
 } from './agent-doc';
 import { AgentPlaces } from './agent-places';
@@ -249,17 +251,16 @@ export function AgentPanel({
     wire.projectId,
     client,
   );
-  const signIn = useMemberMcpSignIn(apis, client);
+  const folder =
+    projects?.find((entry) => entry.id === wire.projectId)?.folder ?? null;
+  const signIn = useMemberMcpSignIn(apis, client, folder);
   const picksApplyOn = (agent: CliKind): boolean =>
     picksApply(capabilities?.mcpAllowLists, agent);
   const connectorPrefixOf = (agent: CliKind): string | null =>
     allowListCapabilityOf(capabilities?.mcpAllowLists, agent)
       ?.accountConnectorPrefix ?? null;
-  const writeCopy = (copy: CliCopy, on: boolean | null): void => {
-    void apis.mcpRegistry
-      .setMcpRegistryServerCopy(copyRequestOf(copy, on))
-      .catch((err: unknown) => setError(describeDaemonError(err)));
-  };
+  const writeCopy = (copy: CliCopy, on: boolean | null): Promise<unknown> =>
+    apis.mcpRegistry.setMcpRegistryServerCopy(copyRequestOf(copy, on));
   const chooseConfigDir = async (): Promise<void> => {
     const chosen = await sources.browse(member.agent);
     if (chosen !== null) {
@@ -628,6 +629,30 @@ export function AgentPanel({
       <MemberConnections
         whose={person.name}
         member={member}
+        below={
+          sheetBase === null || doc.kind !== 'based'
+            ? null
+            : {
+                name: sheetBase.name,
+                place: person.name,
+                offWords: `off for ${sheetBase.name}`,
+                member: sheetBase.member,
+                isOwn: ownsConnections(doc.changes),
+                onFollow: () =>
+                  edit((current) => withConnections(current, null)),
+              }
+        }
+        elsewhere={teams
+          .filter(({ ownConnections }) => ownConnections === true)
+          .map(({ id, name }) => ({
+            id,
+            name,
+            onOpen: () => {
+              setMcpOpen(false);
+              onOpenTeam(id);
+            },
+          }))}
+        folder={folder}
         open={mcpOpen}
         onOpenChange={setMcpOpen}
         agentsApi={apis.agents}
@@ -642,7 +667,9 @@ export function AgentPanel({
         picksApplyOn={picksApplyOn}
         configDirUnavailableReasonFor={configDirCapability.unavailableReasonFor}
         onSetCopy={writeCopy}
-        onPatch={patch}
+        onSwitches={(switches) =>
+          edit((current) => withConnections(current, switches))
+        }
       />
       <Dialog
         open={deleteBlocked}

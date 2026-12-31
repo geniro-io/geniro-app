@@ -28,6 +28,16 @@ const MARK = {
   { icon: LucideIcon; ink: string; word: string }
 >;
 
+/** The mark of a connection's state alone, or a spinner while something runs. */
+export function McpStatusMark({ tone }: { tone: McpTone }): React.JSX.Element {
+  const mark = tone === 'busy' ? null : MARK[tone];
+  return mark === null ? (
+    <Spinner className="size-[13px]" />
+  ) : (
+    <mark.icon aria-hidden="true" className={cn('size-[13px]', mark.ink)} />
+  );
+}
+
 /**
  * A connection's state in words behind its mark, or a spinner while something
  * runs (a check, a sign-in). A `note` after it is where the connection works
@@ -47,7 +57,6 @@ export function McpStatusWord({
   className?: string;
 }): React.JSX.Element {
   const mark = tone === 'busy' ? null : MARK[tone];
-  const Icon = mark?.icon;
   return (
     <span
       role={tone === 'busy' ? 'status' : undefined}
@@ -58,11 +67,7 @@ export function McpStatusWord({
         className,
       )}>
       <span className="flex h-[18px] shrink-0 items-center max-sm:h-[20px]">
-        {Icon === undefined ? (
-          <Spinner className="size-[13px]" />
-        ) : (
-          <Icon aria-hidden="true" className={cn('size-[13px]', mark?.ink)} />
-        )}
+        <McpStatusMark tone={tone} />
       </span>
       <span className="min-w-0 truncate max-sm:whitespace-normal max-sm:wrap-anywhere">
         <span className={mark?.word}>{word}</span>

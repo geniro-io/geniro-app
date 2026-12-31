@@ -264,6 +264,13 @@ describe('RunTeamService', () => {
       await expect(
         now.service.connectionSwitchesOf('run-1', kept),
       ).resolves.toEqual({ mcpRegistryDisabled: ['global/figma'] });
+      const { team } = await now.service.snapshotOfRun('run-1');
+      expect(team.members[0]).toMatchObject({
+        mcpDisabled: undefined,
+        mcpByAccount: [
+          { agent: 'claude', mcpRegistryDisabled: ['global/figma'] },
+        ],
+      });
     });
 
     it('stay those of the run’s copy once the team is gone, does not read, or has no such member', async () => {

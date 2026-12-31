@@ -26,6 +26,8 @@ export interface MemberMcpSignIn {
 export function useMemberMcpSignIn(
   apis: DaemonApis | null,
   client: DaemonClient | null = null,
+  /** Where a folder's own connections are signed in from. */
+  folder: string | null = null,
 ): MemberMcpSignIn {
   const [account, setAccount] = useState<NodeMcpAccount | null>(null);
   const [settledToken, setSettledToken] = useState(0);
@@ -45,7 +47,12 @@ export function useMemberMcpSignIn(
   return {
     start: (agent, server, configDir) => {
       setAccount({ agent, configDir });
-      void login.startMcp({ kind: agent, server, configDir });
+      void login.startMcp({
+        kind: agent,
+        server,
+        configDir,
+        ...(folder === null ? {} : { cwd: folder }),
+      });
     },
     account,
     signingIn: login.starting?.server ?? underWay,

@@ -78,39 +78,6 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
 
-/** An agent with backups: one row a connection, the account named where they differ. */
-export const SeveralAccounts: Story = {
-  args: {
-    title: 'Connections',
-    whose: 'Researcher',
-    variant: 'none',
-    listing: undefined,
-    switches: { of: 'agent', withBackups: 'Researcher' },
-    accounts: [
-      {
-        key: 'work',
-        name: 'Work',
-        color: 'orange',
-        loading: false,
-        listing: LISTING,
-      },
-      {
-        key: 'home',
-        name: 'Home',
-        color: 'purple',
-        loading: false,
-        listing: {
-          ...LISTING,
-          servers: [
-            server({ name: 'codegraph', status: 'connected' }),
-            server({ name: 'sentry', status: 'needs_auth' }),
-          ],
-        },
-      },
-    ],
-  },
-};
-
 export const SigningIn: Story = {
   args: {
     signingIn: 'ticktick',

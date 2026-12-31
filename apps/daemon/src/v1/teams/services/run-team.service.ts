@@ -199,6 +199,35 @@ export class RunTeamService {
     );
   }
 
+  /** The members with the connection switches each runs under now, account by account, in place of the ones copied at the start. */
+  private async withConnectionsNow(
+    run: Run,
+    members: readonly TeamMember[],
+  ): Promise<TeamMember[]> {
+    return Promise.all(
+      members.map(async (member) => {
+        const saved = await this.savedMemberOf(run, member.id).catch(
+          () => null,
+        );
+        return saved === null
+          ? member
+          : {
+              ...member,
+              mcpDisabled: saved.mcpDisabled,
+              mcpRegistryDisabled: saved.mcpRegistryDisabled,
+              mcpAllowed: undefined,
+              mcpByAccount: [member, ...(member.pool ?? [])].map(
+                ({ agent, configDir }) => ({
+                  agent,
+                  configDir,
+                  ...accountSwitchesOf(saved, { agent, configDir }),
+                }),
+              ),
+            };
+      }),
+    );
+  }
+
   /** The run's copy as `GET /v1/teams/runs/:runId/team` answers it. */
   async snapshotOfRun(
     runId: string,
@@ -216,6 +245,12 @@ export class RunTeamService {
         profileNames[folder] = this.cliProfiles.cardNameOf(folder);
       }
     }
-    return { team, profileNames };
+    return {
+      team: {
+        ...team,
+        members: await this.withConnectionsNow(run, team.members),
+      },
+      profileNames,
+    };
   }
 }

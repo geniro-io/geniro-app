@@ -8,7 +8,10 @@ import {
   memberNamesOf,
 } from '../live-team-part';
 import { MemberBackups } from '../member-backups';
-import { MemberConnections } from '../member-connections';
+import {
+  type ConnectionsBelow,
+  MemberConnections,
+} from '../member-connections';
 import { MemberPerformance } from '../member-performance';
 import { personOf, roleBeyond, splitName } from '../member-person';
 import { memberLabels } from '../member-pick';
@@ -19,9 +22,11 @@ import { withoutStage } from '../stage-doc';
 import { StageSheet } from '../stage-sheet';
 import { addedHere, belowOf, layerOf, whyStays, withLayer } from '../team-file';
 import {
+  ownsConnections,
   setsAnything,
   settingsAsleep,
   withExtraInstructions,
+  withMemberConnections,
   withTeamSettings,
 } from '../team-overlay-doc';
 import type { TeamsScreen } from './teams-screen';
@@ -107,6 +112,7 @@ export function useTeamSheet({
     writeMemberCopy,
     configDirCapability,
     mcpSignIn,
+    projectFolder,
     profileSources,
     chooseMemberConfigDir,
   } = memberParts;
@@ -128,6 +134,30 @@ export function useTeamSheet({
   } = bannerParts;
   const { memberOfTeam, kids, placeName } = outlineParts;
 
+  /** Whose switches the selected agent runs under, and the way back to the ones it has outside this team. */
+  const connectionsBelow = (label: string): ConnectionsBelow | null => {
+    const file = openFileRef.current ?? opened;
+    const below = selected === null ? null : belowOf(file, selected.id);
+    if (selected === null || below === null) {
+      return null;
+    }
+    const ofBase = baseName !== null && !addedHere(file).has(selected.id);
+    return {
+      name: ofBase ? baseName : label,
+      place: placeName,
+      offWords: ofBase
+        ? `off in ${baseName}`
+        : `off for ${label} outside this team`,
+      member: below,
+      isOwn: ownsConnections(layerOf(file).members?.[selected.id]),
+      onFollow: () =>
+        editFile((current) =>
+          withLayer(current, selected.id, (layer) =>
+            withMemberConnections(layer, selected.id, null),
+          ),
+        ),
+    };
+  };
   const connections =
     selected === null ? null : (
       <LiveTeamPart
@@ -138,44 +168,49 @@ export function useTeamSheet({
             ? ''
             : (memberLabels(open.members).get(selected.id) ?? selected.id)
         }>
-        {(open) => (
-          <MemberConnections
-            whose={
-              splitName(
-                memberLabels(open.members).get(selected.id) ?? selected.id,
-              ).name
-            }
-            member={selected}
-            open={memberSelection?.mcpOpen === true}
-            onOpenChange={(isOpen) => {
-              if (isOpen) {
-                openConnections(selected.id);
-                return;
+        {(open) => {
+          const { name } = splitName(
+            memberLabels(open.members).get(selected.id) ?? selected.id,
+          );
+          return (
+            <MemberConnections
+              whose={`${name} in ${placeName}`}
+              member={
+                open.members.find(({ id }) => id === selected.id) ?? selected
               }
-              setSelection({
-                ...memberSelection!,
-                mcpOpen: false,
-                mcpFocus: undefined,
-              });
-              teamHealth.reload();
-              setSignInRefresh((count) => count + 1);
-            }}
-            focus={memberSelection?.mcpFocus ?? null}
-            agentsApi={apis?.agents ?? null}
-            registryApi={apis?.mcpRegistry}
-            registryState={memberRegistryState}
-            signIn={mcpSignIn}
-            configProfiles={configProfiles}
-            agentLabelOf={agentLabelOf}
-            connectorPrefixOf={connectorPrefixOf}
-            picksApplyOn={picksApplyOn}
-            configDirUnavailableReasonFor={
-              configDirCapability.unavailableReasonFor
-            }
-            onSetCopy={writeMemberCopy}
-            onPatch={(patch) => patchMember(selected.id, patch)}
-          />
-        )}
+              below={connectionsBelow(name)}
+              folder={projectFolder}
+              open={memberSelection?.mcpOpen === true}
+              onOpenChange={(isOpen) => {
+                if (isOpen) {
+                  openConnections(selected.id);
+                  return;
+                }
+                setSelection({
+                  ...memberSelection!,
+                  mcpOpen: false,
+                  mcpFocus: undefined,
+                });
+                teamHealth.reload();
+                setSignInRefresh((count) => count + 1);
+              }}
+              focus={memberSelection?.mcpFocus ?? null}
+              agentsApi={apis?.agents ?? null}
+              registryApi={apis?.mcpRegistry}
+              registryState={memberRegistryState}
+              signIn={mcpSignIn}
+              configProfiles={configProfiles}
+              agentLabelOf={agentLabelOf}
+              connectorPrefixOf={connectorPrefixOf}
+              picksApplyOn={picksApplyOn}
+              configDirUnavailableReasonFor={
+                configDirCapability.unavailableReasonFor
+              }
+              onSetCopy={writeMemberCopy}
+              onSwitches={(switches) => patchMember(selected.id, switches)}
+            />
+          );
+        }}
       </LiveTeamPart>
     );
   const signInsOnBackup = (index: number): string[] =>

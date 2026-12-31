@@ -11,6 +11,7 @@ import type {
   TeamChanges,
   TeamWire,
 } from '../teams.types';
+import { ownsConnections } from '../utils/team-overlay';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
@@ -31,23 +32,33 @@ export class TeamLibraryService implements OnModuleInit {
     this.places.addSource(async ({ kind, id }) => {
       const files = await this.store.files();
       return [...files.teams].flatMap(([slug, { document }]) => {
+        if (document.kind === 'inline') {
+          return [];
+        }
+        const { definition } = document;
+        const inIt = (
+          'basedOn' in definition
+            ? (definition.changes.add ?? []).map((ref) => ({
+                ...ref,
+                changes: definition.changes.members?.[ref.id],
+              }))
+            : definition.members
+        ).filter(({ uses }) => uses === id);
         const named =
-          document.kind === 'inline'
-            ? false
-            : kind === 'team'
-              ? 'basedOn' in document.definition &&
-                document.definition.basedOn === id
-              : ('basedOn' in document.definition
-                  ? (document.definition.changes.add ?? [])
-                  : document.definition.members
-                ).some(({ uses }) => uses === id);
-        return named && document.kind !== 'inline'
+          kind === 'team'
+            ? 'basedOn' in definition && definition.basedOn === id
+            : inIt.length > 0;
+        return named
           ? [
               {
                 kind: 'team' as const,
                 id: slug,
-                name: document.definition.name,
-                projectId: document.definition.project ?? null,
+                name: definition.name,
+                projectId: definition.project ?? null,
+                ...(kind === 'agent' &&
+                inIt.some(({ changes }) => ownsConnections(changes))
+                  ? { ownConnections: true }
+                  : {}),
               },
             ]
           : [];

@@ -29,7 +29,7 @@ import type { MemberProfileSources } from './use-member-profile-sources';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 
-/** Another CLI for the member: its model, profile and server switches belong to the one it leaves. */
+/** Another CLI for the member: its model and profile belong to the one it leaves; what is off stays off. */
 export function agentSwitchPatch(agent: AgentKind): MemberPatch {
   rememberMemberAgent(agent);
   return {
@@ -39,8 +39,6 @@ export function agentSwitchPatch(agent: AgentKind): MemberPatch {
     contextWindow: undefined,
     modelParameters: undefined,
     configDir: undefined,
-    mcpDisabled: undefined,
-    mcpAllowed: undefined,
   };
 }
 

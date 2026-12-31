@@ -15085,6 +15085,12 @@ export interface LibraryPlace {
      * @memberof LibraryPlace
      */
     projectId: string | null;
+    /**
+     * A team that keeps connection switches of its own for it
+     * @type {boolean}
+     * @memberof LibraryPlace
+     */
+    ownConnections?: boolean;
 }
 
 

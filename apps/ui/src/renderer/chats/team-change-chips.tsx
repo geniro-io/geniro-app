@@ -31,6 +31,7 @@ const TECHNICAL_FIELDS = new Set([
   'mcpDisabled',
   'mcpAllowed',
   'mcpRegistryDisabled',
+  'mcpByAccount',
   'modelParameters',
   'configDir',
   'contextWindow',

@@ -77,6 +77,8 @@ export interface NodeMcpState {
    * come back up.
    */
   refresh: (account?: NodeMcpAccount) => void;
+  /** Reads what the daemon already knows once more: after a change that is Geniro's own. */
+  reread: () => void;
 }
 
 const UNREAD: NodeMcpRead = {
@@ -91,10 +93,10 @@ export function accountScope({ agent, configDir }: NodeMcpAccount): string {
 }
 
 /**
- * The MCP servers of each account a team member runs on, independent of any
- * folder: the user's global servers plus whatever the account's own config
- * directory brings. The project servers of whichever folder a run lands in are
- * added by the CLI itself at run time, so no `cwd` is sent.
+ * The MCP servers of each account a team member runs on: the user's global
+ * servers plus whatever the account's own config directory brings. With the
+ * `folder` of a project, also that folder's own servers and what the agent app
+ * has off for it; without one, those of the folder a run lands in are not known.
  *
  * The accounts are read together and each answers for itself, so a slow or
  * unreadable one never holds the others back; one taken away takes its answer
@@ -107,6 +109,7 @@ export function accountScope({ agent, configDir }: NodeMcpAccount): string {
 export function useNodeMcps(
   agentsApi: DaemonApis['agents'] | null,
   accounts: readonly NodeMcpAccount[],
+  folder: string | null = null,
 ): NodeMcpState {
   const [reads, setReads] = useState<ReadonlyMap<string, NodeMcpRead>>(
     new Map(),
@@ -130,7 +133,13 @@ export function useNodeMcps(
   };
 
   const start = useLatestCallback(
-    (account: NodeMcpAccount, bypassCache: boolean): void => {
+    (
+      account: NodeMcpAccount,
+      {
+        bypassCache = false,
+        atOnce = bypassCache,
+      }: { bypassCache?: boolean; atOnce?: boolean } = {},
+    ): void => {
       if (agentsApi === null) {
         return;
       }
@@ -142,13 +151,14 @@ export function useNodeMcps(
       // read launches the user's own MCP servers. A REFRESH is one deliberate
       // click.
       const stop = readWhilePending({
-        firstDelayMs: bypassCache ? 0 : LISTING_DEBOUNCE_MS,
+        firstDelayMs: atOnce ? 0 : LISTING_DEBOUNCE_MS,
         read: (attempt) =>
           agentsApi
             .listAgentMcpServers(
               {
                 agent,
                 ...(configDir ? { configDir } : {}),
+                ...(folder === null ? {} : { cwd: folder }),
                 ...(bypassCache && attempt === 0 ? { refresh: 'true' } : {}),
               },
               // It health-checks by STARTING the user's own servers, so it
@@ -186,7 +196,7 @@ export function useNodeMcps(
       });
       running.current.set(scope, stop);
     },
-    [agentsApi],
+    [agentsApi, folder],
   );
 
   useEffect(
@@ -197,7 +207,7 @@ export function useNodeMcps(
       running.current.clear();
       readsRef.current = new Map();
     },
-    [agentsApi],
+    [agentsApi, folder],
   );
   useEffect(() => {
     const wanted = new Map(
@@ -217,11 +227,11 @@ export function useNodeMcps(
     }
     for (const [scope, account] of wanted) {
       if (!running.current.has(scope)) {
-        start(account, false);
+        start(account);
       }
     }
     // `scopes` is the content of `accounts`, which a caller builds each render.
-  }, [agentsApi, scopes, start]);
+  }, [agentsApi, folder, scopes, start]);
 
   const refresh = useLatestCallback(
     (account?: NodeMcpAccount): void => {
@@ -230,7 +240,7 @@ export function useNodeMcps(
         const scope = accountScope(each);
         if (!seen.has(scope)) {
           seen.add(scope);
-          start(each, true);
+          start(each, { bypassCache: true });
         }
       }
     },
@@ -240,6 +250,7 @@ export function useNodeMcps(
   return {
     of: (account) => reads.get(accountScope(account)) ?? UNREAD,
     refresh,
+    reread: () => accounts.forEach((each) => start(each, { atOnce: true })),
   };
 }
 

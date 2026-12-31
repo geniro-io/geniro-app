@@ -157,6 +157,10 @@ export const LibraryPlaceSchema = z
     id: z.string(),
     name: z.string(),
     projectId: z.string().nullable(),
+    ownConnections: z
+      .boolean()
+      .optional()
+      .describe('A team that keeps connection switches of its own for it'),
   })
   .meta({ id: 'LibraryPlace' });
 export type LibraryPlace = z.infer<typeof LibraryPlaceSchema>;

@@ -110,6 +110,7 @@ const LABELS: Record<ChangeScope, Readonly<Record<string, string>>> = {
     mcpDisabled: 'Connections off',
     mcpAllowed: 'Connections allowed',
     mcpRegistryDisabled: 'Geniro connections off',
+    mcpByAccount: 'Connections off on some profiles',
     modelParameters: 'Model parameters',
     configDir: 'Account',
     contextWindow: 'Context window',

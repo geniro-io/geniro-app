@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import type { CliKind } from '../../../shared/contracts';
 import { agentShortName } from '../../agent-identity';
-import type { CliCopy } from '../../components/mcp-account-views';
+import type { CliCopy } from '../../components/mcp-section';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { describeDaemonError } from '../../daemon-api';
 import {
@@ -24,6 +24,7 @@ import { accountScope, useMemberRegistryServers } from '../use-node-mcp';
 import type { TeamsScreen } from './teams-screen';
 import type { OpenTeamFilePart } from './use-open-team-file';
 import type { TeamEditsPart } from './use-team-edits';
+import type { TeamFactsPart } from './use-team-facts';
 import type { TeamLoadingPart } from './use-team-loading';
 import type { TeamPageStatePart } from './use-team-page-state';
 import type { TeamSavingPart } from './use-team-saving';
@@ -36,6 +37,7 @@ export function useMemberSettings({
   loadingParts,
   savingParts,
   editParts,
+  teamFacts,
 }: {
   screen: TeamsScreen;
   teamFile: OpenTeamFilePart;
@@ -43,6 +45,7 @@ export function useMemberSettings({
   loadingParts: TeamLoadingPart;
   savingParts: TeamSavingPart;
   editParts: TeamEditsPart;
+  teamFacts: TeamFactsPart;
 }) {
   const { client, onOpenSettings, active } = screen;
   const {
@@ -64,7 +67,10 @@ export function useMemberSettings({
     client,
   );
 
-  const mcpSignIn = useMemberMcpSignIn(apis, client);
+  const projectFolder =
+    teamFacts.projects.find(({ id }) => id === opened?.projectId)?.folder ??
+    null;
+  const mcpSignIn = useMemberMcpSignIn(apis, client, projectFolder);
   const openMember = (
     memberId: string,
     poolMember: number | null = null,
@@ -105,13 +111,11 @@ export function useMemberSettings({
   const connectorPrefixOf = (agent: CliKind): string | null =>
     allowListCapabilityOf(capabilities?.mcpAllowLists, agent)
       ?.accountConnectorPrefix ?? null;
-  const writeMemberCopy = (copy: CliCopy, on: boolean | null): void => {
-    if (apis === null) {
-      return;
-    }
-    void apis.mcpRegistry
-      .setMcpRegistryServerCopy(copyRequestOf(copy, on))
-      .catch((err: unknown) => setError(describeDaemonError(err)));
+  const writeMemberCopy = async (
+    copy: CliCopy,
+    on: boolean | null,
+  ): Promise<void> => {
+    await apis?.mcpRegistry.setMcpRegistryServerCopy(copyRequestOf(copy, on));
   };
   const memberFixes = useMemberFixes({
     apis,
@@ -188,6 +192,7 @@ export function useMemberSettings({
     writeMemberCopy,
     configDirCapability,
     mcpSignIn,
+    projectFolder,
     profileSources,
     chooseMemberConfigDir,
     recentConfigDirs,

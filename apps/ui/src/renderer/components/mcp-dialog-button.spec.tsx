@@ -48,7 +48,7 @@ const trigger = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[aria-label="Connections"]')!;
 
 describe('McpDialogButton', () => {
-  it('leads from one agent’s switches to the ones for every agent, only where there are some', () => {
+  it('leads from an app’s own switches to the ones for every agent, only where there are some', () => {
     const onOpenChange = vi.fn();
     const window_ = (offered: boolean) => (
       <McpDialogButton
@@ -58,10 +58,9 @@ describe('McpDialogButton', () => {
         listing={listing(['claude.ai Gmail'])}
         loading={false}
         onSetEnabled={vi.fn()}
-        switches={{ of: 'agent' }}
+        switches={{ app: 'Claude', reach: 'folder' }}
         registry={{
           servers: [],
-          disabled: [],
           warning: null,
           ...(offered
             ? {

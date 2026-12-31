@@ -14,6 +14,7 @@ import {
   type HomeReply,
 } from '../../machines/machines.types';
 import {
+  CHAT_UNKNOWN,
   type HomeAnswers,
   HomeAsks,
 } from '../../machines/services/home-asks.service';
@@ -52,7 +53,7 @@ export class HomeDoor {
     if (typeof runId !== 'string' || this.runs.machineOf(runId) !== link.id) {
       return {
         ok: false,
-        code: 'RUN_NOT_FOUND',
+        code: CHAT_UNKNOWN,
         message: 'This Mac has no such chat on that server',
       };
     }

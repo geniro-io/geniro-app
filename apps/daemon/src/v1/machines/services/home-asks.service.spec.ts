@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { HomeAskOf } from '../machines.types';
 import {
+  CHAT_UNKNOWN,
   HOME_GRACE_MS,
   HomeAsks,
   type HomeSend,
@@ -86,6 +87,28 @@ it('says a Mac is away, and never answers in its place', async () => {
   await vi.advanceTimersByTimeAsync(HOME_GRACE_MS);
   await refused;
   expect(here).not.toHaveBeenCalled();
+});
+
+it('asks the Mac that started the chat, though another set up from its copy came later', async () => {
+  const server = onServer();
+  const stranger = vi.fn(async () => ({
+    ok: false,
+    code: CHAT_UNKNOWN,
+    message: 'This Mac has no such chat on that server',
+  }));
+  server.arrived(
+    MAC,
+    'its-own',
+    macSaying(async () => woken),
+  );
+  server.arrived(MAC, 'a-copy', stranger);
+  await expect(server.ask('theirs', ask)).resolves.toEqual(woken);
+  expect(stranger).toHaveBeenCalledOnce();
+
+  server.left('its-own');
+  await expect(server.ask('theirs', ask)).rejects.toMatchObject({
+    errorCode: CHAT_UNKNOWN,
+  });
 });
 
 it('gives up on a Mac that left before it answered, and says it may be done', async () => {

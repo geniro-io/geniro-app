@@ -19,6 +19,9 @@ export const HOME_GRACE_MS = 10_000;
 /** Longer than anything asked of a Mac takes there, a wait for a page included. */
 export const HOME_ANSWER_MS = 90_000;
 
+/** A Mac's answer for a chat it did not start: nothing was done. */
+export const CHAT_UNKNOWN = 'CHAT_NOT_OF_THIS_MAC';
+
 export const MAC_AWAY =
   'The Mac this chat was started from is not connected now, and this is there. Go on without it, or try again later.';
 const MAC_LEFT =
@@ -109,24 +112,31 @@ export class HomeAsks {
     if (home === null) {
       return (await this.perform(runId, ask)) as HomeAnswers[Of];
     }
-    const line = await this.lineTo(home.geniroId);
-    if (line === null) {
+    if ((await this.lineTo(home.geniroId)) === null) {
       throw new ConflictException('MAC_AWAY', MAC_AWAY);
     }
-    const reply = HomeReplySchema.safeParse(
-      await Promise.race([
-        line.send({ runId, ask }).catch(() => null),
-        line.left,
-      ]),
-    );
-    if (!reply.success) {
-      throw new ConflictException('MAC_LEFT', MAC_LEFT);
-    }
-    if (!reply.data.ok) {
+    // Two Macs name one Geniro when the second was set up from a copy of the
+    // first: only the one that knows the chat does what is asked.
+    const lines = (this.lines.get(home.geniroId) ?? []).toReversed();
+    for (const [at, line] of lines.entries()) {
+      const reply = HomeReplySchema.safeParse(
+        await Promise.race([
+          line.send({ runId, ask }).catch(() => null),
+          line.left,
+        ]),
+      );
+      if (!reply.success) {
+        break;
+      }
+      if (reply.data.ok) {
+        return reply.data.value as HomeAnswers[Of];
+      }
       const { code, message } = reply.data;
-      throw new BaseException(code, 409, { description: message });
+      if (code !== CHAT_UNKNOWN || at === lines.length - 1) {
+        throw new BaseException(code, 409, { description: message });
+      }
     }
-    return reply.data.value as HomeAnswers[Of];
+    throw new ConflictException('MAC_LEFT', MAC_LEFT);
   }
 
   /** Done here for a chat of this Geniro that runs on another machine. */

@@ -115,7 +115,7 @@ describe('who asks of this Mac', () => {
         runId: RUN,
         ask: { kind: 'agents' },
       }),
-    ).toMatchObject({ ok: false, code: 'RUN_NOT_FOUND' });
+    ).toMatchObject({ ok: false, code: 'CHAT_NOT_OF_THIS_MAC' });
     expect(done).toHaveBeenCalledOnce();
   });
 

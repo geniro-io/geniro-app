@@ -53,27 +53,34 @@ Both end with a line:
 
 ## 3. It sets itself up
 
-Once the server is in the list, your Mac gets it ready. The window **Set up <name>** shows each step; it goes on when you close it, and the list says how far it is. **⋯ → Setup and sign-ins…** opens it again.
+Once the server is in the list, your Mac gets it ready. The window **Set up <name>** shows how far it is and lists the sign-ins. The setup goes on when you close it. **⋯ → Setup and sign-ins…** opens it again. On a paired phone **Sign-ins** shows the same without the buttons: you sign in on the Mac.
 
-| Step                             | What happens                                                                                                                                                                |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent apps                       | The server installs the agent apps your Mac has, each with its vendor's own installer.                                                                                      |
-| Git name, time zone and language | The server takes the name and email your Mac's git signs with, unless it has its own, and shows and schedules everything in your Mac's time zone.                           |
-| GitHub                           | `gh` on the server gets the sign-in of `gh` on your Mac: of the account **Settings → Integrations** uses by default, when you chose one.                                    |
-| Claude                           | You press **Sign in to Claude** once. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
-| Codex                            | You press **Continue with ChatGPT** once. Each server then gets a session of its own, which it renews by itself.                                                            |
-| Memory and knowledge             | What agents remember and the documents they read go to the server, and what an agent there writes down comes back.                                                          |
-| Rules, skills and plugins        | Your own instruction files, skills, agents, commands, plugins and some settings of your agent apps.                                                                         |
-| MCP servers and keys             | The MCP servers you keep in Geniro, with their keys.                                                                                                                        |
-| Cursor, Grok                     | They have no sign-in that several machines can share. Press **Sign in** on each server; the page opens on your Mac.                                                         |
+**What Geniro does by itself:**
 
-A second server asks for no sign-in to Claude, Codex or GitHub. A step that failed says why and has **Try again**, and the others go on without it. An agent you are not signed in to on the Mac either is offered and not asked for.
+| Step                      | What happens                                                                                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent CLIs                | The server installs the agent CLIs your Mac has, each with its vendor's own installer.                                                                         |
+| Git name and time zone    | The server takes the name and email your Mac's git signs with, unless it has its own, and shows and schedules everything in your Mac's time zone and language. |
+| Rules, skills and plugins | Your own instruction files, skills, agents, commands, plugins and some settings of your agent CLIs.                                                            |
+| Memory and knowledge      | What agents remember and the documents they read go to the server, and what an agent there writes down comes back.                                             |
+| MCP servers and keys      | The MCP servers you keep in Geniro, with their keys.                                                                                                           |
 
-**A sign-in of its own.** What the Mac gives does not cover everything: Claude works there without the connectors of claude.ai, Codex without the connectors of ChatGPT and without making pictures. Press **Sign in** beside the agent, or **This server only** before anything is given, to sign in on that server itself. From then on it uses that sign-in and not the one from the Mac. What you switched off for every agent on the Mac, under **From your Claude account** or **Apps in ChatGPT**, stays off in the chats you start from the Mac, whichever sign-in the server uses.
+**What you sign in to**, in any order. Leave out what you do not use: with one agent signed in and the steps above done the server is **Ready**. No page opens in your browser until you press.
+
+| Sign-in      | What happens                                                                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude       | **Sign in to Claude**, once for every server. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
+| Codex        | **Continue with ChatGPT**, once on each server. Each has a session of its own, which it renews by itself.                                                                           |
+| Cursor, Grok | Once on each server: they have no sign-in that several machines can share. The page opens on your Mac.                                                                              |
+| GitHub       | `gh` on the server gets the sign-in of `gh` on your Mac: of the account **Settings → Integrations** uses by default, when you chose one. Without one, connect it with a code.       |
+
+Beside each sign-in stand pictures of what to press on the vendor's page. A second server asks for no sign-in to Claude or GitHub. What failed says why and has **Try again**, and the others go on without it. When your browser did not open, open the page again or copy its link. A sign-in that ended says so in the list; renew it, or press **Leave it** when you no longer use that agent there.
+
+**A sign-in of its own.** What the Mac gives does not cover everything: Claude works there without the connectors of claude.ai, Codex without the connectors of ChatGPT and without making pictures. Choose the agent and press **sign in on this server only** for Claude, or **sign in with the Codex CLI**, to sign in on that server itself. From then on it uses that sign-in and not the one from the Mac. What you switched off for every agent on the Mac, under **From your Claude account** or **Apps in ChatGPT**, stays off in the chats you start from the Mac, whichever sign-in the server uses.
 
 **Several GitHub accounts.** A server is signed in to one. A chat from the Mac works as the account its project uses there. When the server is signed in to another one, GitHub refuses that chat's agent and the chat says why, so nothing is pushed under the wrong name. Run `gh auth login` on the server as the account the chat names.
 
-**When OpenAI refuses.** Some ChatGPT accounts, those of a workspace for example, may not be used this way. Geniro says so and offers the ordinary **Sign in** on each server. A Codex chat begun with one way of signing in cannot go on with the other: start a new one.
+**When OpenAI refuses.** Some ChatGPT accounts, those of a workspace for example, may not be used this way. Geniro says so and offers to sign in with the Codex CLI on each server. A Codex chat begun with one way of signing in cannot go on with the other: start a new one.
 
 **What is sent.** The sign-ins above, your git name and email, your time zone and language, and what the [next part](#4-the-same-memory-rules-and-tools) names, the keys of your MCP servers with it. It all goes to the server over its SSH, and the sign-ins and keys stand there in a file only your user may read. Whoever can sign in to the server as your user, or as root, can use them: add only a server you trust.
 
@@ -87,7 +94,7 @@ For GitLab install `glab` there and sign it in.
 
 ## 4. The same memory, rules and tools
 
-A chat you start there from the Mac works with what a chat on the Mac works with. Geniro asks no question about it and there is nothing to press: it goes when the server is added and again whenever it changes. The rows in **Set up <name>** say how much is there. A chat waits up to 20 seconds for it; when not all has come by then, the chat says what is missing and starts. Where the server differs from your Mac, a row says in how many things and names them on a press.
+A chat you start there from the Mac works with what a chat on the Mac works with. Geniro asks no question about it and there is nothing to press: it goes when the server is added and again whenever it changes. The steps in **Set up <name>** say how far it is. A chat waits up to 20 seconds for it; when not all has come by then, the chat says what is missing and starts. Where the server differs from your Mac, a row says in how many things and names them on a press.
 
 **Memory and knowledge.** The global entries, and those of a project once a chat of it runs there. Other projects' stay on the Mac. What an agent on the server saves or changes comes back while the Mac is open, or the next time it is, and is treated as an agent's write on the Mac: your review setting holds for it. When both sides changed one entry, yours stands and the other waits for you, a memory under **Conflicts** and a document as a proposal. A document deleted there is archived on the Mac. While memory is off on the Mac, or agents may not write knowledge, what the server has stays there and a row says so. A document goes as it stands now: its earlier versions and the names it had before stay on the Mac, so an old link to it, or bringing back a version, works on the Mac only.
 
@@ -151,15 +158,16 @@ Close the window, the app or the Mac whenever you like. The agents go on, and th
 
 So does the board of the server: autopilot takes its next card, schedules run in the server's own time zone, and failed checks of a pull request go back to its agent. Nothing is merged by itself. A schedule whose time passed while the server was off is marked missed, as on a Mac.
 
-| In the list         | What it means                                                                                                                |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Setting up · 3 of 6 | Its steps are under way.                                                                                                     |
-| Needs you           | A step waits for you or failed. **Set up** beside it shows which.                                                            |
-| Ready               | Its Geniro answers, and nothing waits.                                                                                       |
-| No answer           | The machine or its Geniro has said nothing for 30 seconds. Geniro keeps trying.                                              |
-| Needs update        | Its Geniro is too old for this app. The commands that update it stand under the list.                                        |
-| Update this app     | The app on this Mac is too old for that Geniro.                                                                              |
-| Another Geniro      | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
+| In the list           | What it means                                                                                                                |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Setting up · 3 of 5   | Geniro's own steps are under way.                                                                                            |
+| Needs you             | A step failed or needs a press, or a sign-in ended. **Set up** beside it shows which.                                        |
+| No agent signed in    | Everything is there but a sign-in. One agent is enough.                                                                      |
+| Ready · Claude, Codex | A chat can start there, with the agents it names.                                                                            |
+| No answer             | The machine or its Geniro has said nothing for 30 seconds. Geniro keeps trying.                                              |
+| Needs update          | Its Geniro is too old for this app. The commands that update it stand under the list.                                        |
+| Update this app       | The app on this Mac is too old for that Geniro.                                                                              |
+| Another Geniro        | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 
 **⋯ → Remove…** takes the machine off the list and takes the Mac's key back. The server's copy of this Mac's memory, knowledge, MCP servers and keys goes with it, and so do the rules and skills it laid there, unless they were changed on the server. What chats there wrote is fetched first; what your Mac could not get is named, stays on the server under `homes` in Geniro's folder there, and comes once you add the server again. The sign-ins the server was given are erased only when no other Mac uses it: agents there that worked with them then stop. With two Macs the server works by the sign-ins of the one that gave them first; the other's window says so, and its own go there once those stop working or that Mac is removed. The chats stay.
 

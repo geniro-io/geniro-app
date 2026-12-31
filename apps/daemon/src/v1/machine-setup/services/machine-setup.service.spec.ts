@@ -478,6 +478,27 @@ describe('MachineSetup', () => {
     expect(states.flat()).not.toContain('working');
   });
 
+  it('takes the git name by itself once this Mac has one', async () => {
+    links.set({
+      machines: [
+        {
+          id: 'one',
+          name: 'one',
+          geniroId: 'geniro-one',
+          state: 'ready',
+          silentSince: null,
+          port: 1,
+          session: 'session-of-one-0123456789',
+        },
+      ],
+      gitIdentity: null,
+    });
+    await settled('one');
+    expect(rows('one').owner!.state).toBe('needs-you');
+    connect('one');
+    await vi.waitFor(() => expect(rows('one').owner!.state).toBe('done'));
+  });
+
   it('offers a sign-in this Mac does without too, and asks for none', async () => {
     signedOut = new Set([AgentKind.Claude, AgentKind.Grok]);
     connect('one');

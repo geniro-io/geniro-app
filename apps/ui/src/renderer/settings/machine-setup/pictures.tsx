@@ -5,6 +5,7 @@ import {
   Laptop,
   Lock,
   Server,
+  Terminal,
   X,
 } from 'lucide-react';
 
@@ -219,7 +220,7 @@ function Between({
   return (
     <span className="m-auto flex max-w-full flex-col items-center gap-[12px] px-[16px]">
       <span className="flex items-center gap-[12px]">{children}</span>
-      <b className="max-w-full truncate text-[13px] leading-[18px] font-semibold">
+      <b className="line-clamp-2 max-w-full text-center text-[13px] leading-[18px] font-semibold wrap-anywhere">
         {words}
       </b>
     </span>
@@ -284,19 +285,34 @@ export function NothingOpened(): React.JSX.Element {
 }
 
 export function CameToNothing({
-  bar,
+  page,
   words,
 }: {
-  bar: string;
+  /** The site it stopped on; null for a program on the machine. */
+  page: string | null;
   words: string;
 }): React.JSX.Element {
   return (
     <Still>
-      <Window bar={bar}>
+      <Window bar={page ?? 'Terminal'} secure={page !== null}>
         <span className={cn(BIG_TILE, 'bg-destructive-soft text-destructive')}>
           <X className="size-[26px]" />
         </span>
         <b className="font-semibold">{words}</b>
+      </Window>
+    </Still>
+  );
+}
+
+/** A program the machine does not have yet: a thing to do, not a failure. */
+export function NeedsCommand(): React.JSX.Element {
+  return (
+    <Still>
+      <Window bar="Terminal" secure={false}>
+        <span className={BIG_TILE}>
+          <Terminal className="size-[24px]" />
+        </span>
+        <b className="font-semibold">It needs a command first</b>
       </Window>
     </Still>
   );

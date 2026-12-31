@@ -22,6 +22,7 @@ paths:
   - "apps/ui/src/main/search-model/**"
   - "apps/ui/src/shared/contracts*"
 ---
+
 # Storage split
 
 A new kind of data goes to the home its kind has here, and says whether a run's teardown takes it.
@@ -71,6 +72,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 - **`unended-sign-ins.json`** there too: the sign-ins erased on a server whose vendor did not confirm the end, by id and time, never a token or an account. An entry goes with `geniro devices done`, or when that sign-in is taken anew.
 - **`owner-clock.json`** in the data folder of a Geniro without a window: the time zone and language of its owner, given to the daemon's own clock and to every child.
 - **`unfinished-machines.json`**: names of the SSH keys handed to a server that no machine of the list came of yet, with the server's address and a hash of the line, never its secret (`main/machines/own-server/unfinished-joins.ts`). An entry goes with its key.
+- **`machine-sign-ins.json`**: for each machine of the user's own, which agents were signed in there and which of them the user left out since, never a secret (`machine-setup/services/seen-sign-ins.service.ts`). A machine's entry goes with it.
 - **`~/.ssh/authorized_keys` of a server**: Geniro without a window writes its own lines there, marked `geniro-once` and `geniro-mac:<id>`, and leaves every other as it is (`server/connect/authorized-keys.ts`).
 - **The `geniro` command's login**: the address and the access key the user pasted, in the Keychain item `geniro.cli` on a Mac, in `~/.config/geniro/credentials.json` (0600) on Linux. The command writes it itself and `geniro logout` removes it.
 - **Secrets → the Keychain only**: share keys, one item per MCP registry server, the two tokens of the user's Slack app and, for as long as it is needed, the key a company's Slack app gave for one bot, one key per server added by a line, the sign-ins for those servers and the command's login. On a Mac every CLI authenticates from its own login. The browser jars above are the one kind kept outside it on a Mac. A Geniro without a window uses no Keychain, on whatever system: there the same items are `secrets.json` (0600) in the data folder, behind the same `KeychainStore`, and a token the user puts there by hand is a line of `~/.config/geniro/server.env` (0600), which Geniro never writes, refuses to start on while others may read it. Neither that file, the data folder, the command's login nor what `gh` keeps there is ever served through a file, diff or changes read (`isGeniroCredentialFile`, `keyFilesOf`).

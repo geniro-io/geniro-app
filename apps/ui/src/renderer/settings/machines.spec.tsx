@@ -548,6 +548,34 @@ describe('Settings → Machines', () => {
     ).toBe('true');
   });
 
+  it('says how to bring a silent server back, and calls it ready for nothing', async () => {
+    setups = [
+      setupOf([
+        ...steps(5),
+        agentRow('claude', { standing: 'in' }),
+        agentRow('codex'),
+      ]),
+    ];
+    list = [
+      {
+        ...BOX,
+        status: 'no-answer',
+        problem: 'Geniro is not running on this machine. Run this there:',
+        fix: 'sudo systemctl start geniro',
+      },
+    ];
+    await show();
+    await choose('Setup and sign-ins');
+    await pickAgent('codex');
+    const setupWindow = document.querySelector('[data-slot="machine-setup"]')!;
+    expect(setupWindow.textContent).toContain('sudo systemctl start geniro');
+    expect(setupWindow.textContent).toContain(
+      'Home server does not answer now.',
+    );
+    expect(setupWindow.textContent).not.toContain('Ready for chats');
+    expect(button('Start a chat here')).toBeUndefined();
+  });
+
   it('is read-only on a paired phone', async () => {
     setups = [SETUP];
     await show(true);

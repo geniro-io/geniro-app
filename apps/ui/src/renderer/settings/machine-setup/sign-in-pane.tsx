@@ -18,6 +18,10 @@ import { SignInCodeForm } from '../../components/sign-in-code-form';
 import { Button } from '../../components/ui/button';
 import { Skeleton } from '../../components/ui/skeleton';
 import { Spinner } from '../../components/ui/spinner';
+import {
+  DESKTOP_TEXT_REACH_CLASS,
+  PHONE_TEXT_REACH_CLASS,
+} from '../../components/ui/touch-reach';
 import { cn } from '../../components/ui/utils';
 import { useFlash } from '../../components/use-flash';
 import { useSecondClock } from '../../components/use-second-tick';
@@ -26,6 +30,7 @@ import {
   CameToNothing,
   CodeGoesThere,
   FILM_HEIGHT_CLASS,
+  NeedsCommand,
   NothingOpened,
   OnTheMac,
   pageGuide,
@@ -53,6 +58,8 @@ export interface PaneSetting {
   machine: string;
   /** Why nothing can be pressed: the machine does not answer. Null while it does. */
   silence: string | null;
+  /** The command that brings it back, when one does. */
+  silenceFix: string | null;
   /** A paired phone reads: no press of a sign-in. */
   remote: boolean;
   presses: SignInPress;
@@ -92,7 +99,7 @@ const BOX = {
 /** The one place of a state: what stands now, and what to do about it. */
 function Box({
   look,
-  sign: Sign = BOX[look].Icon,
+  sign,
   title,
   children,
   end,
@@ -103,7 +110,8 @@ function Box({
   children?: React.ReactNode;
   end?: React.ReactNode;
 }): React.JSX.Element {
-  const { ground, tone } = BOX[look];
+  const { ground, tone, Icon } = BOX[look];
+  const Sign = sign === undefined ? Icon : sign;
   return (
     <div
       data-slot="setup-box"
@@ -135,8 +143,11 @@ function Box({
   );
 }
 
-const LINK =
-  'cursor-pointer rounded-sm text-foreground underline decoration-border-strong underline-offset-[3px] focus-outline';
+const LINK = cn(
+  'relative cursor-pointer rounded-sm [font:inherit] text-foreground underline decoration-border-strong underline-offset-[3px] focus-outline',
+  DESKTOP_TEXT_REACH_CLASS,
+  PHONE_TEXT_REACH_CLASS,
+);
 
 function CopyLink({ link }: { link: string }): React.JSX.Element {
   const { flash, show } = useFlash<'copied' | 'failed'>();
@@ -164,7 +175,7 @@ const TRY_OR_LEAVE = 'Try again, or leave it: other agents work without it.';
 /** How the sign-in stands, in the box under the heading. */
 function Standing({
   row,
-  setting: { machine, silence, remote, presses, hostCode },
+  setting: { machine, silence, silenceFix, remote, presses, hostCode },
   reopened,
 }: {
   row: SignInRow;
@@ -175,7 +186,12 @@ function Standing({
   const { title: name, note, fix, page, asksCode, signIn } = row;
   const { agent, standing, problem, everyServer, from, until } = signIn;
   if (silence !== null && !isIn(row)) {
-    return <Box look="warn" title={silence} />;
+    return (
+      <>
+        <Box look="warn" title={silence} />
+        {silenceFix === null ? null : <CopyCommand command={silenceFix} />}
+      </>
+    );
   }
   if (standing === 'opening' || standing === 'giving') {
     return (
@@ -248,7 +264,9 @@ function Standing({
       </>
     ) : (
       <Box look="bad" title={problem ?? note ?? 'Its CLI is not there.'}>
-        Other agents work without it.
+        {remote
+          ? 'Try again on your Mac. Other agents work without it.'
+          : 'Other agents work without it.'}
       </Box>
     );
   }
@@ -537,26 +555,23 @@ function Picture({
       />
     );
   }
-  if (remote) {
-    return <OnTheMac agent={agent} />;
-  }
   if (standing === 'unopened' && !reopened) {
     return <NothingOpened />;
   }
   if (standing === 'absent') {
-    return (
-      <CameToNothing
-        bar={machine}
-        words={
-          agent === null ? 'It needs a command first' : 'CLI not installed'
-        }
-      />
+    return agent === null ? (
+      <NeedsCommand />
+    ) : (
+      <CameToNothing page={null} words="CLI not installed" />
     );
+  }
+  if (remote) {
+    return <OnTheMac agent={agent} />;
   }
   if (hasFailed(row) && hostCode.stage === null) {
     return (
       <CameToNothing
-        bar={page?.host ?? 'github.com'}
+        page={page?.host ?? 'github.com'}
         words="The sign-in was not finished"
       />
     );
@@ -601,7 +616,7 @@ export function PaneHeading({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="flex flex-col gap-[4px]">
+    <div className="flex shrink-0 flex-col gap-[4px]">
       <h2 className="m-0 text-[24px] leading-[30px] font-semibold tracking-[-0.015em] wrap-anywhere max-sm:text-[22px] max-sm:leading-[28px]">
         {title}
       </h2>
@@ -663,7 +678,8 @@ export function SignInPane({
   const { title, lead } = headingOf(row, setting.machine);
   const [openedPage, setOpenedPage] = useState<string | null>(null);
   const reopened = row.page !== null && openedPage === row.page;
-  const other = setting.remote ? null : otherWayOf(row);
+  const other =
+    setting.remote || setting.silence !== null ? null : otherWayOf(row);
   const actions = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   // The button that was pressed went with its state, and the keyboard's place with it.
@@ -682,19 +698,24 @@ export function SignInPane({
         cue={cue}
       />
       <PaneHeading title={title}>{lead}</PaneHeading>
-      <div aria-live="polite" className="flex min-h-[66px] flex-col gap-[8px]">
+      <div
+        aria-live="polite"
+        className="flex min-h-[66px] shrink-0 flex-col gap-[8px]">
         <Standing row={row} setting={setting} reopened={reopened} />
         {other === null ? null : (
-          <p className="m-0 pl-[24px] text-[12.5px] leading-[18px] text-muted-foreground max-sm:text-[13px]">
+          <p
+            className={cn(
+              'm-0 text-[12.5px] leading-[18px] text-muted-foreground max-sm:text-[13px]',
+              isIn(row) ? 'pl-[36px]' : 'pl-[24px]',
+            )}>
             Or{' '}
             <button
               type="button"
-              disabled={setting.silence !== null}
               className={LINK}
               onClick={() => setting.presses.press(row.id, 'sign-in')}>
               {other.charAt(0).toLowerCase() + other.slice(1)}
             </button>
-            {`. Brings your ${row.signIn.brings} to ${setting.machine} too.`}
+            {`. Brings your ${row.signIn.brings} too.`}
           </p>
         )}
       </div>
@@ -706,7 +727,8 @@ export function SignInPane({
             pressed.current = true;
           }}
           className={cn(
-            'mt-auto flex min-h-control shrink-0 items-center justify-end gap-[8px]',
+            // In a short window the state scrolls behind the presses.
+            'sticky bottom-0 z-10 mt-auto -mb-[14px] flex shrink-0 items-center justify-end gap-[8px] bg-background pb-[14px]',
             actionsClassName,
           )}>
           <Actions

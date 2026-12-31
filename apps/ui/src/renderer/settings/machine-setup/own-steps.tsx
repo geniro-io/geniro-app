@@ -115,25 +115,39 @@ export function OwnSteps({
           </li>
         ))}
       </ul>
-      {problems.map(({ id, title, note, fix }) => (
-        <div key={id} role="alert" className="flex flex-col gap-[6px] pt-[3px]">
-          <div className="flex items-end gap-[8px]">
-            <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">
-              {note ?? `${title} did not go through.`}
-            </span>
-            {onRetry === null ? null : (
-              <Button
-                type="button"
-                variant="secondary"
-                aria-label={`Try again: ${title}`}
-                onClick={() => onRetry(id)}>
-                Try again
-              </Button>
-            )}
+      {problems.map(({ id, title, note, fix }) => {
+        const words = (
+          <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">
+            {note ?? `${title} did not go through.`}
+          </span>
+        );
+        return (
+          <div
+            key={id}
+            role="alert"
+            className="flex flex-col gap-[6px] pt-[3px]">
+            {fix === null ? null : words}
+            <div className="flex items-end gap-[8px]">
+              {fix === null ? (
+                words
+              ) : (
+                <div className="min-w-0 flex-1">
+                  <CopyCommand command={fix} />
+                </div>
+              )}
+              {onRetry === null ? null : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-label={`Try again: ${title}`}
+                  onClick={() => onRetry(id)}>
+                  Try again
+                </Button>
+              )}
+            </div>
           </div>
-          {fix === null ? null : <CopyCommand command={fix} />}
-        </div>
-      ))}
+        );
+      })}
       {stays.length === 0 ? null : <Stays lines={stays} />}
     </section>
   );

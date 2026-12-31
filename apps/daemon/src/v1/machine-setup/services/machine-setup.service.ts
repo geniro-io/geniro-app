@@ -298,7 +298,11 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     for (const id of known) {
       const link = this.links.open(id);
-      if (link !== null && this.setups.get(id)?.session !== link.session) {
+      const setup = this.setups.get(id);
+      const named =
+        this.links.gitIdentity() !== null &&
+        setup?.rows.get(OWNER_ROW)?.state === 'needs-you';
+      if (link !== null && (named || setup?.session !== link.session)) {
         this.start(id, 'all');
       }
     }
@@ -538,7 +542,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
               id: OWNER_ROW,
               title,
               state: 'needs-you',
-              note: 'Git has no name and email here or there, so agents cannot commit. Set them on this Mac, then try again.',
+              note: 'Git has no name and email here or there, so agents cannot commit. Set them on this Mac: the server gets them within a minute.',
               fix: SET_GIT_IDENTITY,
               actions: [RETRY],
             }

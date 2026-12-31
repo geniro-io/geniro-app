@@ -30,6 +30,7 @@ export class MachineLinks {
   private readonly listeners = new Set<() => void>();
 
   set({ machines, gitIdentity, codeDoor }: MachineLinksConfig): void {
+    const named = this.git === null && gitIdentity != null;
     this.git = gitIdentity ?? null;
     this.door = codeDoor ?? null;
     for (const { session } of machines) {
@@ -40,7 +41,11 @@ export class MachineLinks {
     const first = !this.told;
     this.told = true;
     // The first word is news even when it names no machine: one may have been removed.
-    if (first || JSON.stringify(this.links) !== JSON.stringify(machines)) {
+    if (
+      first ||
+      named ||
+      JSON.stringify(this.links) !== JSON.stringify(machines)
+    ) {
       this.links = machines;
       this.announce();
     }

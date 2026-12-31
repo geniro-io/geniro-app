@@ -142,6 +142,11 @@ export function headingOf(
         title: `The sign-in to ${name} ended`,
         lead: 'Other agents keep working there.',
       };
+    case 'absent':
+      return {
+        title: `Install ${name}`,
+        lead: `Then sign in to it on ${machine}.`,
+      };
     default:
       return {
         title: `Sign in to ${name}`,

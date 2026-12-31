@@ -94,6 +94,15 @@ const press = (el: HTMLElement, words: RegExp): Promise<void> =>
       .click();
   });
 
+const type = (field: HTMLTextAreaElement, words: string): Promise<void> =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(field, words);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
 describe('EpicThreadAsk', () => {
   it('approves the plan a thread asks about, once its stopped Autopilot goes on again', async () => {
     epics.readEpicOfThread.mockResolvedValue({
@@ -153,13 +162,7 @@ describe('EpicThreadAsk', () => {
     await draw(root, flag, 'planner');
     await press(container, /^Ask for changes$/);
     expect(document.activeElement).toBe(field());
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        'value',
-      )!.set!.call(field(), 'Leave Apple Pay for later');
-      field()!.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await type(field()!, 'Leave Apple Pay for later');
 
     await draw(root, flag, 'another');
     expect(container.textContent).toContain('Initiative other');
@@ -177,6 +180,63 @@ describe('EpicThreadAsk', () => {
     await draw(root, flag, 'another');
     await draw(root, flag, 'planner');
     expect(field()).toBeNull();
+  });
+
+  it('shows a plan that replaced the noted one with its own buttons, and the old words only on a press', async () => {
+    epics.readEpicOfThread.mockImplementation(async ({ runId }) => ({
+      epic: {
+        id: runId === 'planner' ? 'replaced' : 'other',
+        projectId: 'p1',
+        title: 'Guest payments',
+        phase: EpicPhase.PlanReady,
+      },
+    }));
+    const planOf = (revision: number): EpicDto => ({
+      ...EPIC,
+      proposal: { ...EPIC.proposal!, revision, change: true },
+    });
+    epics.readEpic.mockResolvedValue(planOf(2));
+    projects.readProject.mockResolvedValue(aProject());
+    epics.declineEpicPlan.mockResolvedValue({ ...EPIC, proposal: null });
+    const { root, container } = openRoot();
+    const flag = flagged(AskAction.Approve);
+    const field = (): HTMLTextAreaElement | null =>
+      container.querySelector('textarea');
+    const buttons = (): string[] =>
+      [...container.querySelectorAll('button')].map((node) =>
+        node.textContent.trim(),
+      );
+    const away = async (): Promise<void> => {
+      await draw(root, flag, 'another');
+      await draw(root, flag, 'planner');
+    };
+
+    await draw(root, flag, 'planner');
+    await press(container, /^Ask for changes$/);
+    await away();
+    expect(field()).toBeNull();
+
+    await press(container, /^Ask for changes$/);
+    await type(field()!, 'Leave Apple Pay for later');
+    epics.readEpic.mockResolvedValue(planOf(3));
+    await away();
+    expect(field()).toBeNull();
+    expect(buttons()).toEqual(
+      expect.arrayContaining(['Approve', 'Ask for changes', 'Decline']),
+    );
+
+    await press(container, /^Ask for changes$/);
+    expect(field()?.value).toBe('Leave Apple Pay for later');
+    await press(container, /^Send$/);
+    expect(epics.declineEpicPlan.mock.calls).toEqual([
+      [
+        {
+          epicId: 'replaced',
+          revision: 3,
+          declineEpicPlanDto: { answer: 'Leave Apple Pay for later' },
+        },
+      ],
+    ]);
   });
 
   it('keeps the thread’s own words when it asks about no epic, or that could not be read', async () => {

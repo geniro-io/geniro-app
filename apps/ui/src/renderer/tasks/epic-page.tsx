@@ -479,11 +479,20 @@ export function verdicts(
   return doneWhen.filter((item) => item.verdict === verdict).length;
 }
 
-/** What should change in each epic's plan, as typed and not sent; null while it is not being written. Held until a restart. */
-const planNotes = new Map<string, LiveValue<string | null>>();
+/** What should change in an epic's plan, as typed and not sent. */
+interface PlanNote {
+  text: string;
+  /** The revision of the plan it is being written on; null while it is not. */
+  revision: number | null;
+}
 
-function planNoteOf(epicId: string): LiveValue<string | null> {
-  const held = planNotes.get(epicId) ?? createLiveValue<string | null>(null);
+const NO_NOTE: PlanNote = { text: '', revision: null };
+
+/** By epic, held until a restart. */
+const planNotes = new Map<string, LiveValue<PlanNote>>();
+
+function planNoteOf(epicId: string): LiveValue<PlanNote> {
+  const held = planNotes.get(epicId) ?? createLiveValue(NO_NOTE);
   planNotes.set(epicId, held);
   return held;
 }
@@ -524,16 +533,20 @@ export function EpicAsk({
   wayOutInMenu?: boolean;
 }): React.JSX.Element | null {
   const planNote = planNoteOf(epicId);
-  const note = useLiveValue(planNote);
-  /** Opened by a press here, so it takes the caret; one that was left open does not. */
-  const [pressed, setPressed] = useState(false);
+  const { text: note, revision: notedRevision } = useLiveValue(planNote);
+  /** Being written here: it takes the caret and stays open while empty, which one left behind does not. */
+  const [writing, setWriting] = useState(false);
   const askForChanges = (): void => {
-    setPressed(true);
-    planNote.set('');
+    setWriting(true);
+    planNote.set({ text: note, revision: proposal?.revision ?? null });
   };
   const busy = api.pressing;
   const allMet = unmet + unchecked === 0;
-  if (note !== null && proposal !== null) {
+  if (
+    proposal !== null &&
+    proposal.revision === notedRevision &&
+    (writing || note !== '')
+  ) {
     return (
       <Ask
         title="What should change?"
@@ -547,25 +560,31 @@ export function EpicAsk({
                   .decline(proposal.revision, note.trim())
                   .then((sent) => {
                     if (sent) {
-                      planNote.set(null);
+                      planNote.set(NO_NOTE);
                     }
                   });
               }}>
               Send
             </Button>
-            <Button variant="ghost" onClick={() => planNote.set(null)}>
+            <Button variant="ghost" onClick={() => planNote.set(NO_NOTE)}>
               Cancel
             </Button>
           </>
         }>
         <Textarea
           {...holdsWords(note.trim() !== '', { kept: true })}
-          autoFocus={pressed}
+          autoFocus={writing}
           aria-label="What should change in the plan"
           placeholder="For example: split the first task, leave Apple Pay for later"
           rows={3}
           value={note}
-          onChange={(event) => planNote.set(event.target.value)}
+          onChange={(event) => {
+            setWriting(true);
+            planNote.set({
+              text: event.target.value,
+              revision: proposal.revision,
+            });
+          }}
         />
       </Ask>
     );

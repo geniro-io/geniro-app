@@ -62,6 +62,7 @@ const IssueSchema = z.object({
   url: optionalText,
   updatedAt: optionalText,
 });
+type RawIssue = z.infer<typeof IssueSchema>;
 const ListSchema = z.object({
   page: z.object({ hasMore: z.boolean() }).nullish(),
   issues: z.array(IssueSchema),
@@ -106,7 +107,9 @@ const TYPES: Readonly<Record<string, TaskType>> = {
 export const linearTracker: IssueTracker = {
   async list(read, query, readTexts) {
     if (query !== null && (isIssueKey(query) || isIssueUrl(query))) {
-      const [found] = (await retrieve(read, [query], LISTED_TEXT_MAX)).values();
+      const [found] = (
+        await retrieve(read, [query], { textMax: LISTED_TEXT_MAX })
+      ).values();
       return {
         issues: found === undefined || found === 'missing' ? [] : [found],
         more: false,
@@ -132,19 +135,20 @@ export const linearTracker: IssueTracker = {
       needs: ['view', 'filter', 'limit'],
     });
     const { issues, page } = readAnswer(ListSchema, answer);
-    const listed = issues.slice(0, ISSUES_PER_PRESS).map(issueOf);
-    const whole = await readIssues(
-      readTexts(),
-      listed.map(({ id }) => id),
-      LISTED_TEXT_MAX,
+    const listed = new Map(
+      issues.slice(0, ISSUES_PER_PRESS).map((issue) => [issue.id, issue]),
     );
+    const whole = await readIssues(readTexts(), [...listed.keys()], {
+      textMax: LISTED_TEXT_MAX,
+      listed,
+    });
     return {
-      issues: listed.map((issue) => {
+      issues: [...listed.values()].map((issue) => {
         const found = whole.get(issue.id);
         return found === undefined ||
           found === 'missing' ||
           found instanceof TrackerReadError
-          ? issue
+          ? issueOf(issue)
           : found;
       }),
       more:
@@ -160,10 +164,16 @@ export const linearTracker: IssueTracker = {
   issues: (read, ids) => readIssues(read, ids),
 };
 
+interface RetrieveOptions {
+  textMax?: number;
+  /** What the list said of these issues, kept where this answer leaves a field out. */
+  listed?: ReadonlyMap<string, RawIssue>;
+}
+
 async function readIssues(
   read: TrackerRead,
   ids: readonly string[],
-  textMax?: number,
+  options?: RetrieveOptions,
 ): Promise<Map<string, TrackerIssueReading>> {
   const batches = Array.from(
     { length: Math.ceil(ids.length / ENTITIES_PER_CALL) },
@@ -172,7 +182,7 @@ async function readIssues(
   const readBatch = async (
     batch: readonly string[],
   ): Promise<[string, TrackerIssueReading][]> => {
-    const found = await retrieve(read, batch, textMax).catch(
+    const found = await retrieve(read, batch, options).catch(
       trackerReadErrorOf,
     );
     return batch.map((id) => [
@@ -192,7 +202,7 @@ function isIssueUrl(text: string): boolean {
 async function retrieve(
   read: TrackerRead,
   ids: readonly string[],
-  textMax?: number,
+  { textMax, listed }: RetrieveOptions = {},
 ): Promise<Map<string, TrackerIssue | 'missing'>> {
   const answer = await read({
     tool: 'RetrieveEntities',
@@ -217,7 +227,7 @@ async function retrieve(
         if ('trashed' in entity) {
           return [entity.id, 'missing'];
         }
-        const issue = issueOf(entity);
+        const issue = issueOf({ ...listed?.get(entity.id), ...sentOf(entity) });
         return [
           entity.id,
           {
@@ -244,7 +254,14 @@ async function retrieve(
   );
 }
 
-function issueOf(raw: z.infer<typeof IssueSchema>): TrackerIssue {
+/** Only the fields the server sent, a null one included. */
+function sentOf<T extends object>(entity: T): T {
+  return Object.fromEntries(
+    Object.entries(entity).filter(([, value]) => value !== undefined),
+  ) as T;
+}
+
+function issueOf(raw: RawIssue): TrackerIssue {
   return {
     id: raw.id,
     key: raw.identifier,

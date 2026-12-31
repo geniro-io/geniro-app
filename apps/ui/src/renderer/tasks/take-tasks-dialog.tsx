@@ -226,8 +226,11 @@ export function TakeTasksDialog({
         ? answer.issues
         : answer.issues.filter((row) => matches(row, needle));
   const groups = groupIssues(rows, projectId);
-  const isFolded = ({ id }: IssueGroup): boolean =>
-    folds.get(id) ?? (id === TAKEN_GROUP && words === '' && groups.length > 1);
+  /** A search starts unfolded: a match is never hidden by a fold made before it. */
+  const foldKey = ({ id }: IssueGroup): string => `${words}\n${id}`;
+  const isFolded = (group: IssueGroup): boolean =>
+    folds.get(foldKey(group)) ??
+    (group.id === TAKEN_GROUP && words === '' && groups.length > 1);
   const visible = groups
     .filter((group) => !isFolded(group))
     .flatMap((group) => group.rows);
@@ -258,13 +261,7 @@ export function TakeTasksDialog({
       failure: reading?.failed.get(row.id) ?? null,
     };
   };
-  const issue =
-    rows.find(({ id }) => id === chosenId) ??
-    visible[0] ??
-    (onePane ? null : rows[0]) ??
-    null;
-  const currentId =
-    (visible.find(({ id }) => id === issue?.id) ?? visible[0])?.id ?? null;
+  const issue = visible.find(({ id }) => id === chosenId) ?? visible[0] ?? null;
   const readsOne = open && onePane && reads && issue !== null;
   const backToList = usePhoneBackEntry('take-tasks-issue', readsOne, () =>
     setReads(false),
@@ -317,7 +314,7 @@ export function TakeTasksDialog({
     : visible.filter((row) => standingOf(row).ticked).map(({ id }) => id);
   const searches =
     !whole || nothingMine || (blocked === null && found !== null);
-  const canSearchAll = words !== '' && !searched && answer !== null;
+  const canSearchAll = words !== '' && !searched && answer !== null && !listing;
 
   const searchAll = (): void => {
     if (canSearchAll) {
@@ -334,8 +331,10 @@ export function TakeTasksDialog({
     }
   };
   const openCard = (taskId: string): void => {
-    take.close();
-    onOpenTask(taskId);
+    if (!adding) {
+      take.close();
+      onOpenTask(taskId);
+    }
   };
   const add = async (): Promise<void> => {
     const made = await take.add(picked);
@@ -349,7 +348,7 @@ export function TakeTasksDialog({
       <SegmentedControl
         ariaLabel="Take tasks from"
         size={phone ? 'touch' : 'default'}
-        disabled={adding}
+        disabled={adding || listing}
         value={sourceKey ?? ''}
         options={sources.map((each) => ({
           id: connectionKey(each.ref),
@@ -476,21 +475,29 @@ export function TakeTasksDialog({
           <IssueList
             groups={groups}
             isFolded={isFolded}
-            onFold={(group) =>
-              setFolds(new Map(folds).set(group.id, !isFolded(group)))
-            }
+            onFold={(group) => {
+              if (!adding) {
+                setFolds(new Map(folds).set(foldKey(group), !isFolded(group)));
+              }
+            }}
             standingOf={standingOf}
             showsPerson={searched}
             shownId={onePane ? null : (issue?.id ?? null)}
-            currentId={currentId}
+            currentId={issue?.id ?? null}
             phone={phone}
             disabled={adding}
             onToggle={toggle}
             onShow={(id) => {
-              setChosenId(id);
-              setReads(true);
+              if (!adding) {
+                setChosenId(id);
+                setReads(true);
+              }
             }}
-            onReach={setChosenId}
+            onReach={(id) => {
+              if (!adding) {
+                setChosenId(id);
+              }
+            }}
             onLeaveUp={() => fieldRef.current?.focus()}
           />
         )}
@@ -575,9 +582,9 @@ export function TakeTasksDialog({
               </span>
             </>
           )}
-          <span className="shrink-0">· {landsIn}.</span>
+          {unconnected ? null : <span className="shrink-0">· {landsIn}.</span>}
         </span>
-        {outcome === null ? (
+        {unconnected ? null : outcome === null ? (
           <span className="min-w-0 truncate">No agent starts by itself.</span>
         ) : (
           <ErrorText
@@ -588,19 +595,21 @@ export function TakeTasksDialog({
           </ErrorText>
         )}
       </div>
-      <Button
-        size={phone ? 'touch' : 'lg'}
-        className="shrink-0 max-sm:w-auto"
-        busy={adding}
-        busyLabel="Adding…"
-        disabled={picked.length === 0}
-        onClick={() => void add()}>
-        {picked.length === 0
-          ? 'Add tasks'
-          : picked.every((id) => reading?.unadded.has(id) === true)
-            ? 'Try again'
-            : `Add ${tasksWord(picked.length)}`}
-      </Button>
+      {unconnected ? null : (
+        <Button
+          size={phone ? 'touch' : 'lg'}
+          className="shrink-0 max-sm:w-auto"
+          busy={adding}
+          busyLabel="Adding…"
+          disabled={picked.length === 0 || listing}
+          onClick={() => void add()}>
+          {picked.length === 0
+            ? 'Add tasks'
+            : picked.every((id) => reading?.unadded.has(id) === true)
+              ? 'Try again'
+              : `Add ${tasksWord(picked.length)}`}
+        </Button>
+      )}
     </div>
   );
 
@@ -661,46 +670,48 @@ export function TakeTasksDialog({
               {searches ? search : null}
             </div>
           ) : null}
-          {!phone && whole && searches ? (
-            <div className="flex h-[48px] shrink-0 items-center border-b border-border px-[12px]">
-              {search}
-            </div>
-          ) : null}
-          {whole ? (
-            <div className="min-h-0 flex-1">{message()}</div>
-          ) : (
-            <div
-              className={cn(
-                'grid min-h-0 flex-1',
-                !onePane &&
-                  'grid-cols-[minmax(0,1.14fr)_minmax(0,1fr)] divide-x divide-border',
-              )}>
-              <div className="flex min-h-0 min-w-0 flex-col">
-                {phone ? null : (
-                  <div className="flex h-[48px] shrink-0 items-center border-b border-border px-[12px]">
-                    {search}
-                  </div>
+          <div
+            className={cn(
+              'grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)]',
+              !onePane && 'grid-cols-[minmax(0,1.14fr)_minmax(0,1fr)]',
+            )}>
+            {phone || !searches ? null : (
+              <div className="flex h-[48px] min-w-0 items-center border-b border-border px-[12px]">
+                {search}
+              </div>
+            )}
+            {onePane || !searches ? null : (
+              <div
+                className={cn(
+                  'flex h-[48px] min-w-0 items-center gap-[8px] border-b border-border pr-[12px] pl-[20px] text-[13px]',
+                  !whole && 'border-l',
+                )}>
+                {whole ? null : issueHead}
+                {whole || action === null ? null : (
+                  <span className="ml-auto flex shrink-0">{action}</span>
                 )}
+              </div>
+            )}
+            {whole ? (
+              <div className="col-span-full row-start-2 min-h-0">
+                {message()}
+              </div>
+            ) : (
+              <>
                 <div
                   ref={listRef}
                   data-slot="take-tasks-list"
-                  className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-[8px] pb-[8px] max-sm:p-0">
+                  className="row-start-2 min-h-0 min-w-0 overflow-y-auto overscroll-y-contain px-[8px] pb-[8px] max-sm:p-0">
                   {listPane()}
                 </div>
-              </div>
-              {onePane ? null : (
-                <div className="flex min-h-0 min-w-0 flex-col">
-                  <div className="flex h-[48px] shrink-0 items-center gap-[8px] border-b border-border pr-[12px] pl-[20px] text-[13px]">
-                    {issueHead}
-                    {action === null ? null : (
-                      <span className="ml-auto flex shrink-0">{action}</span>
-                    )}
+                {onePane ? null : (
+                  <div className="row-start-2 flex min-h-0 min-w-0 flex-col border-l border-border">
+                    {answer === null ? <IssueReaderSkeleton /> : issuePane}
                   </div>
-                  {answer === null ? <IssueReaderSkeleton /> : issuePane}
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </>
+            )}
+          </div>
           {unconnected && !take.choosesProject ? null : foot}
         </div>
         {readsOne ? (

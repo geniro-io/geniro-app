@@ -68,7 +68,7 @@ export const TaskCard = memo(function TaskCard({
         'flex w-full min-w-0 cursor-pointer flex-col gap-[8px] rounded-card bg-card px-[12px] py-[10px] text-left ring-1 ring-border/60',
         CARD_BUTTON_CLASS,
         selected && 'bg-accent',
-        dragging && 'opacity-40',
+        dragging && 'fade-but-logo-40',
       )}>
       <span className="flex min-h-[20px] w-full min-w-0 items-center gap-[7px] text-[12.5px] text-hint tabular-nums">
         <TaskTypeIcon type={task.type} />

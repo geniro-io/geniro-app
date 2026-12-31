@@ -102,6 +102,38 @@ describe('a list of Linear issues', () => {
   });
 });
 
+it('keeps what the list said of an issue where its text comes without it', async () => {
+  const { read } = reader([
+    linearIssue('ENG-1', { status: 'In Progress', statusType: 'started' }),
+    linearIssue('ENG-2'),
+  ]);
+
+  const { issues } = await list(async (call) => {
+    const answer = await read(call);
+    if (call.tool !== 'RetrieveEntities') {
+      return answer;
+    }
+    const { entities } = answer as { entities: Record<string, unknown>[] };
+    return {
+      entities: entities.map(
+        ({ status: _s, statusType: _t, url: _u, updatedAt: _d, ...entity }) =>
+          entity.identifier === 'ENG-2'
+            ? { ...entity, status: null, url: null, updatedAt: null }
+            : entity,
+      ),
+    };
+  });
+
+  expect(issues[0]).toMatchObject({
+    description: 'Text of ENG-1',
+    status: { name: 'In Progress', kind: 'started' },
+    stage: 'started',
+    url: 'https://linear.app/acme/issue/ENG-1/slug',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+  });
+  expect(issues[1]).toMatchObject({ status: null, url: null, updatedAt: null });
+});
+
 it('tells a text Linear did not send from an empty one, so Refresh never wipes a card', async () => {
   const [unsaid, empty] = [
     linearIssue('ENG-1', { description: undefined }),

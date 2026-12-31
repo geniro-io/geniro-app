@@ -400,7 +400,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       className="flex min-w-0 flex-col gap-[6px]">
       <div
         data-slot="mcp-move-card-row"
-        className={cn(ROW_CARD, props.dismissed && 'opacity-70')}>
+        className={cn(ROW_CARD, props.dismissed && 'fade-but-logo-70')}>
         <McpServerIcon
           name={server.name}
           tracker={trackerAt(server.target)}

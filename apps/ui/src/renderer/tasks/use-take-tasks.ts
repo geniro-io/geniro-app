@@ -58,6 +58,7 @@ export interface TakeTasksState {
   /** Why the source cannot be read for this project, known without asking it. */
   blocked: TrackerProblem | null;
   reading: SourceReading | null;
+  /** What this project can read is being asked: until then nothing is sent for it. */
   listing: boolean;
   adding: boolean;
   /** How the last Add ended, when the window stayed open. */
@@ -72,7 +73,7 @@ export interface TakeTasksApi extends TakeTasksState {
   search: (query: string) => void;
   retry: () => void;
   toggle: (issueId: string) => void;
-  /** Adds the given issues, all of the shown source; resolves how many cards it made once every one was read. */
+  /** Adds the given issues, all of the shown source; resolves how many cards it made once every one was read, null for a window closed since. */
   add: (issueIds: readonly string[]) => Promise<number | null>;
 }
 
@@ -339,7 +340,11 @@ export function useTakeTasks(
 
   const close = useLatestCallback((): void => {
     opening.current += 1;
-    setState((current) => ({ ...current, open: false }));
+    readings.current.clear();
+    asked.current.clear();
+    project.current = null;
+    onShow.current = null;
+    setState(CLOSED);
   }, []);
 
   const pickProject = useLatestCallback((into: TakeProject): void => {
@@ -356,7 +361,12 @@ export function useTakeTasks(
 
   const pickSource = useLatestCallback((source: TrackerConnection): void => {
     const into = project.current;
-    if (into === null || state.connections === null || state.adding) {
+    if (
+      into === null ||
+      state.connections === null ||
+      state.listing ||
+      state.adding
+    ) {
       return;
     }
     localStorage.setItem(LAST_SOURCE_KEY, connectionKey(source.ref));
@@ -364,9 +374,15 @@ export function useTakeTasks(
   }, []);
 
   const search = useLatestCallback((query: string): void => {
-    const { source, blocked, adding } = state;
+    const { source, blocked, listing, adding } = state;
     const words = query.trim();
-    if (source !== null && blocked === null && !adding && words !== '') {
+    if (
+      source !== null &&
+      blocked === null &&
+      !listing &&
+      !adding &&
+      words !== ''
+    ) {
       void read(source, words);
     }
   }, []);
@@ -404,10 +420,11 @@ export function useTakeTasks(
 
   const add = useLatestCallback(
     async (issueIds: readonly string[]): Promise<number | null> => {
-      const { source } = state;
+      const { source, listing } = state;
       const into = project.current;
       if (
         api === null ||
+        listing ||
         source === null ||
         into === null ||
         issueIds.length === 0
@@ -478,7 +495,9 @@ export function useTakeTasks(
               `${made.failed.length} failed`,
             ].join(' · '),
       );
-      return made.failed.length === 0 ? made.added.length : null;
+      return window === opening.current && made.failed.length === 0
+        ? made.added.length
+        : null;
     },
     [],
   );

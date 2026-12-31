@@ -69,7 +69,26 @@ function personOf({ assignee }: TrackerIssueRow): string | null {
   return assignee === undefined ? null : (assignee ?? 'Unassigned');
 }
 
-/** What stands at a row's end: its card here, else its site, who holds it or when it is due. */
+function EndName({
+  children,
+  className,
+}: {
+  children: string;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <span
+      title={children}
+      className={cn(
+        'max-w-[110px] min-w-0 truncate text-[12.5px] text-hint max-sm:text-[13px]',
+        className,
+      )}>
+      {children}
+    </span>
+  );
+}
+
+/** What stands at a row's end: its card here, else its site, who holds it or when it is due. The names give way to the title; a due date is never cut. */
 function RowEnd({ row, standing, columns }: RowProps): React.ReactNode {
   if (standing.card !== null) {
     return standing.card.words === null ? null : (
@@ -78,19 +97,18 @@ function RowEnd({ row, standing, columns }: RowProps): React.ReactNode {
       </span>
     );
   }
-  const words = [row.site, columns.person ? personOf(row) : null].filter(
-    (part) => part !== null,
-  );
+  const person = columns.person ? personOf(row) : null;
   return (
     <>
-      {words.map((part) => (
-        <span
-          key={part}
-          title={part}
-          className="max-w-[110px] shrink-0 truncate text-[12.5px] text-hint max-sm:text-[13px]">
-          {part}
-        </span>
-      ))}
+      {row.site === null ? null : <EndName>{row.site}</EndName>}
+      {person === null ? null : (
+        <EndName
+          className={cn(
+            row.site !== null && 'shrink-[2] @max-[440px]/issues:hidden',
+          )}>
+          {person}
+        </EndName>
+      )}
       {columns.person || !row.dueDate ? null : (
         <DueMark
           task={{ dueDate: row.dueDate, status: TaskStatus.Todo }}
@@ -157,7 +175,7 @@ function Failure({
 
 /** One line: ticking it and looking at it are two presses that never do each other's work. */
 function WideRow(props: RowProps): React.JSX.Element {
-  const { row, standing, columns, current, shown, onShow } = props;
+  const { row, standing, columns, current, shown, disabled, onShow } = props;
   const taken = standing.card !== null;
   return (
     <div
@@ -172,6 +190,7 @@ function WideRow(props: RowProps): React.JSX.Element {
         data-issue={row.id}
         aria-current={shown || undefined}
         aria-label={wordsOf(props)}
+        aria-disabled={disabled || undefined}
         tabIndex={current ? 0 : -1}
         onClick={onShow}
         className="flex min-w-0 flex-1 cursor-pointer gap-[9px] rounded-control pr-[10px] text-left focus-outline-inset *:min-h-[36px]">
@@ -184,7 +203,7 @@ function WideRow(props: RowProps): React.JSX.Element {
         ) : null}
         <span
           title={row.key}
-          className="w-(--issue-key-width) shrink-0 truncate text-[12.5px]/[36px] text-hint tabular-nums">
+          className="w-[min(var(--issue-key-width),26%)] shrink-0 truncate text-[12.5px]/[36px] text-hint tabular-nums">
           {row.key}
         </span>
         {columns.type ? (
@@ -192,24 +211,26 @@ function WideRow(props: RowProps): React.JSX.Element {
             {row.type === undefined ? null : <TaskTypeIcon type={row.type} />}
           </span>
         ) : null}
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span
-            title={row.title}
-            className={cn(
-              'truncate text-[13.5px]/[36px]',
-              taken && 'text-muted-foreground',
-              standing.failure !== null && '-mb-[7px]',
-            )}>
-            {row.title}
-          </span>
-          {standing.failure === null ? null : (
-            <span className="pb-[8px]">
-              <Failure words={standing.failure} />
+        <span className="flex min-w-0 flex-1 gap-[9px]">
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span
+              title={row.title}
+              className={cn(
+                'truncate text-[13.5px]/[36px]',
+                taken && 'text-muted-foreground',
+                standing.failure !== null && '-mb-[7px]',
+              )}>
+              {row.title}
             </span>
-          )}
-        </span>
-        <span className="flex shrink-0 items-center gap-[9px] self-start empty:hidden">
-          <RowEnd {...props} />
+            {standing.failure === null ? null : (
+              <span className="pb-[8px]">
+                <Failure words={standing.failure} />
+              </span>
+            )}
+          </span>
+          <span className="flex h-[36px] max-w-[45%] min-w-0 items-center gap-[9px] empty:hidden">
+            <RowEnd {...props} />
+          </span>
         </span>
       </button>
     </div>
@@ -217,7 +238,7 @@ function WideRow(props: RowProps): React.JSX.Element {
 }
 
 function PhoneRow(props: RowProps): React.JSX.Element {
-  const { row, standing, columns, current, onShow } = props;
+  const { row, standing, columns, current, disabled, onShow } = props;
   const [label] = row.labels ?? [];
   return (
     <div className="flex min-w-0 items-stretch">
@@ -231,6 +252,7 @@ function PhoneRow(props: RowProps): React.JSX.Element {
         data-slot="take-tasks-row"
         data-issue={row.id}
         aria-label={wordsOf(props)}
+        aria-disabled={disabled || undefined}
         tabIndex={current ? 0 : -1}
         onClick={onShow}
         className="flex min-w-0 flex-1 cursor-pointer flex-col gap-[5px] py-[11px] pr-[16px] text-left focus-outline-inset">
@@ -245,12 +267,16 @@ function PhoneRow(props: RowProps): React.JSX.Element {
           {row.priority === undefined || !columns.priority ? null : (
             <PriorityGlyph priority={row.priority} showNone />
           )}
-          <span className="min-w-[56px] truncate">{row.key}</span>
+          <span className="max-w-[55%] shrink-0 truncate">{row.key}</span>
           {row.type === undefined ? null : <TaskTypeIcon type={row.type} />}
-          {label === undefined ? null : (
+          {label === undefined || row.site !== null ? null : (
             <LabelPill label={label} className="shrink" />
           )}
-          <span className="ml-auto flex shrink-0 items-center gap-[8px]">
+          <span
+            className={cn(
+              'ml-auto flex items-center gap-[8px]',
+              row.site === null ? 'shrink-0' : 'min-w-0',
+            )}>
             <RowEnd {...props} />
           </span>
         </span>
@@ -352,7 +378,7 @@ export function IssueList({
   const Line = phone ? PhoneRow : WideRow;
   return (
     <div
-      className="pt-[8px] max-sm:pt-0"
+      className="@container/issues pt-[8px] max-sm:pt-0"
       style={{ '--issue-key-width': `${keyWidth}px` } as React.CSSProperties}
       onKeyDown={(event) =>
         walk(event, {

@@ -200,6 +200,7 @@ export function IssueAction({
       <Button
         variant="secondary"
         size={size}
+        disabled={disabled}
         onClick={() => onOpenCard(card.taskId)}>
         Open {card.words ?? 'the task'}
       </Button>

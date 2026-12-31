@@ -222,7 +222,7 @@ export const TaskRow = memo(function TaskRow({
         'flex h-[40px] w-full min-w-0 cursor-pointer items-center gap-[10px] rounded-control pr-[12px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55',
         by === 'none' ? 'pl-[12px]' : 'pl-[34px]',
         selected && 'bg-accent',
-        dragging && 'opacity-40',
+        dragging && 'fade-but-logo-40',
       )}>
       {has('priority') ? (
         <span className="flex w-[14px] shrink-0 justify-center">

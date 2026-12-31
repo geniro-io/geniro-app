@@ -115,7 +115,7 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
         contextWindow: z.string().optional(),
         modelParameters: z.record(z.string(), z.string()).optional(),
       })
-      .describe('What the card says its bare agent app runs with'),
+      .describe('What the card says its bare CLI runs with'),
     membersInAuto: z
       .boolean()
       .describe('Whether every member of a team chat works without asking'),

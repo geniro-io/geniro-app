@@ -155,8 +155,7 @@ export function ShellPages({
     startPractice,
     continuePractice,
   } = practiceParts;
-  const { openView, mcpAddRequest, setMcpAddRequest, addMcpByHand } =
-    startParts;
+  const { mcpAddRequest, setMcpAddRequest, addMcpByHand } = startParts;
   const { runOnboardingAgain, countWorking } = daemonParts;
   const {
     toggleFolderTerminal,
@@ -305,7 +304,6 @@ export function ShellPages({
                   setSettingsSectionOpen(true);
                   setView('settings');
                 }}
-                onOpenMcpServers={() => openView('mcp')}
                 onOpenProject={(projectId) => {
                   noteJump('projects', projectId);
                   setProjectRequest({ projectId });

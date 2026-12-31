@@ -4,7 +4,11 @@ import { cn } from './ui/utils';
 
 /** What the switches of a connections window change: one agent, or the agent app's own settings. */
 export type McpSwitches =
-  | { of: 'agent' }
+  | {
+      of: 'agent';
+      /** The agent, by name, when it has backups: the switches are theirs too. */
+      withBackups?: string;
+    }
   | {
       of: 'app';
       /** The agent app, by name. */
@@ -21,7 +25,9 @@ const REACH: Record<AgentMcpListingDtoToggleReachEnum, string> = {
 
 function wordsOf(switches: McpSwitches): string | null {
   if (switches.of === 'agent') {
-    return 'These switches are for this agent only.';
+    return switches.withBackups === undefined
+      ? 'These switches are for this agent only.'
+      : `These switches are for ${switches.withBackups} and its backups.`;
   }
   return switches.reach === null
     ? null

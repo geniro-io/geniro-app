@@ -11,6 +11,10 @@ function Lines(): React.JSX.Element {
       <McpSwitchScope switches={{ of: 'agent' }} onOpenConnections={noop} />
       <McpSwitchScope switches={{ of: 'agent' }} />
       <McpSwitchScope
+        switches={{ of: 'agent', withBackups: 'Nick Fury' }}
+        onOpenConnections={noop}
+      />
+      <McpSwitchScope
         switches={{ of: 'app', app: 'Example', reach: 'repository' }}
         onOpenConnections={noop}
       />

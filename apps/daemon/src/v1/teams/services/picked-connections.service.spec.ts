@@ -43,7 +43,9 @@ describe('lists of picked connections an earlier version wrote', () => {
   const team = (slug: string, source: string): Promise<void> =>
     writeFile(join(teamsDir, `${slug}.team.yaml`), source);
   const agentFile = async (id: string): Promise<Record<string, unknown>> =>
-    parse(await readFile(join(agentsDir, `${id}.agent.yaml`), 'utf8'));
+    parse(
+      await readFile(join(agentsDir, `${id}.agent.yaml`), 'utf8'),
+    ) as Record<string, unknown>;
   const settle = (): Promise<string[]> =>
     new PickedConnectionsService(
       store,

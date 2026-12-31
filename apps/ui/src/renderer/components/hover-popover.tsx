@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { BottomSheet } from './ui/bottom-sheet';
+import { tabStops } from './ui/focus-trap';
+import { swallowHeldKey } from './ui/held-key';
 import { Popover, POPOVER_PANEL_SELECTOR } from './ui/popover';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 import { useNarrowViewport } from './use-narrow-viewport';
-import { usePointerGrace } from './use-pointer-grace';
+import { type Point, pointOf, usePointerGrace } from './use-pointer-grace';
 
 /**
  * How long a pointer must REST on the trigger before the panel opens.
@@ -46,6 +48,17 @@ if (typeof document !== 'undefined') {
 /** The panels a press holds open now: while one stands, a hover or a key focus elsewhere opens none over it. */
 const pinnedPanels = new Set<string>();
 
+/** The panel a list's row holds open by hovering, and the row that waits for the pointer to leave its way there. */
+interface OpenInList {
+  id: string;
+  covers: (point: Point) => boolean;
+  close: () => void;
+  waiting: { id: string; open: () => void } | null;
+}
+
+/** By list: with one row's panel open, the next row's takes its place at once. */
+const openInLists = new Map<string, OpenInList>();
+
 /** The panel of a hint that says a sentence or two: the look `HelpHint` and `ErrorLine` share. */
 export const HINT_PANEL_CLASS =
   'w-max max-w-[300px] rounded-[9px] border-0 bg-accent px-[12px] py-[10px]';
@@ -69,7 +82,11 @@ export function HoverPopover({
   title,
   panelLabel,
   side = 'bottom',
+  sideGap,
   align = 'end',
+  list,
+  pinned: heldPinned,
+  onPinnedChange,
   slot,
   className,
   triggerClassName,
@@ -96,8 +113,19 @@ export function HoverPopover({
    * Which way the panel opens. `Popover` does no collision detection — its
    * placement is two static ternaries — so a caller near an edge has to say.
    */
-  side?: 'top' | 'bottom';
+  side?: 'top' | 'bottom' | 'left';
+  /** See `Popover`. */
+  sideGap?: number;
   align?: 'start' | 'end';
+  /**
+   * The list this trigger is a row of: while one row's panel stands open by
+   * hovering, another row opens its own in its place without a wait of its own,
+   * unless the pointer only crosses it on the way to that panel.
+   */
+  list?: string;
+  /** Whether a press holds the panel open, for a caller that opens it from elsewhere too; it hears every change. */
+  pinned?: boolean;
+  onPinnedChange?: (pinned: boolean) => void;
   /** `data-slot` for the wrapper, so a test can find this one by name. */
   slot?: string;
   className?: string;
@@ -140,7 +168,7 @@ export function HoverPopover({
   /** The panel's content holds the scroller; see `Popover`. */
   contentScrolls?: boolean;
   /** Given, a phone draws the panel of a `click` trigger as a sheet from the bottom edge under this title. */
-  sheetTitle?: string;
+  sheetTitle?: React.ReactNode;
   /**
    * The panel. A function is handed `close`, for a row whose action takes the
    * reader somewhere else — leaving a pinned panel standing over the card it
@@ -151,7 +179,14 @@ export function HoverPopover({
   const hoverOpens = openOn === 'hover';
   const phone = useNarrowViewport();
   const id = useId();
-  const [pinned, setPinned] = useState(false);
+  const [ownPinned, setOwnPinned] = useState(false);
+  const pinned = heldPinned ?? ownPinned;
+  const setPinned = (next: boolean): void => {
+    setOwnPinned(next);
+    if (next !== pinned) {
+      onPinnedChange?.(next);
+    }
+  };
   const [hovered, setHovered] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -179,6 +214,28 @@ export function HoverPopover({
       pinnedPanels.delete(id);
     };
   }, [pinned, id]);
+  const inList = (): OpenInList | null =>
+    list === undefined ? null : (openInLists.get(list) ?? null);
+  const hoveredOnly = hovered && !pinned;
+  useEffect(() => {
+    if (list === undefined || !hoveredOnly) {
+      return;
+    }
+    const entry: OpenInList = {
+      id,
+      covers: grace.covers,
+      close: () => setHovered(false),
+      waiting: null,
+    };
+    openInLists.set(list, entry);
+    return () => {
+      if (openInLists.get(list) === entry) {
+        openInLists.delete(list);
+      }
+      // The pointer left the way to this panel over another row: that row's turn.
+      entry.waiting?.open();
+    };
+  }, [list, id, hoveredOnly, grace.covers]);
   const otherPinned = (): boolean =>
     [...pinnedPanels].some((other) => other !== id);
   useEffect(
@@ -212,7 +269,7 @@ export function HoverPopover({
       // between them registers as a leave — which the close grace covers. Hung
       // off the button instead, every reading ended the moment the pointer left
       // a target smaller than the cursor.
-      onMouseEnter={() => {
+      onMouseEnter={(event) => {
         if (!hoverOpens) {
           return;
         }
@@ -223,6 +280,23 @@ export function HoverPopover({
           return;
         }
         cancelHoverOpen();
+        const other = inList();
+        if (other !== null && other.id !== id && !otherPinned()) {
+          if (other.covers(pointOf(event))) {
+            other.waiting = {
+              id,
+              open: () => {
+                if (!otherPinned()) {
+                  setHovered(true);
+                }
+              },
+            };
+          } else {
+            other.close();
+            setHovered(true);
+          }
+          return;
+        }
         hoverTimer.current = setTimeout(() => {
           hoverTimer.current = null;
           if (!otherPinned()) {
@@ -235,6 +309,10 @@ export function HoverPopover({
           return;
         }
         cancelHoverOpen();
+        const other = inList();
+        if (other?.waiting?.id === id) {
+          other.waiting = null;
+        }
         grace.start(
           event.nativeEvent,
           event.currentTarget.querySelector(POPOVER_PANEL_SELECTOR),
@@ -308,6 +386,18 @@ export function HoverPopover({
         // the pointer wanders off. A jsdom `.click()` neither hovers nor
         // focuses, which is why the first spec written here missed both.
         onClick={() => {
+          const panel = lastInputWasKey
+            ? triggerRef.current?.parentElement?.querySelector<HTMLElement>(
+                POPOVER_PANEL_SELECTOR,
+              )
+            : null;
+          if (list !== undefined && panel) {
+            // A key focus has opened the panel already: Enter goes into it.
+            setPinned(true);
+            swallowHeldKey();
+            tabStops(panel)[0]?.focus();
+            return;
+          }
           cancelHoverOpen();
           grace.stop();
           if (onPress !== undefined) {
@@ -351,6 +441,7 @@ export function HoverPopover({
           onClose={close}
           triggerRef={triggerRef}
           side={side}
+          sideGap={sideGap}
           align={align}
           // Callers sit inside clipping ancestors — a scrolling thread list, the
           // composer inside the shell's `overflow-hidden` main — so an

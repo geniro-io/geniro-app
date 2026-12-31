@@ -1,5 +1,5 @@
-import { Plus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { LogIn, Plus } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import type {
   AgentKind,
@@ -16,38 +16,24 @@ import {
   changedChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
-import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { configDirName } from '../chats/settings-attention';
+import { AccountDot } from '../components/account-dot';
 import type { PendingTexts } from '../components/committed-text';
-import { ErrorText } from '../components/error-text';
-import { McpDialogButton } from '../components/mcp-dialog-button';
-import type { CliCopy } from '../components/mcp-section';
+import { HoverPopover } from '../components/hover-popover';
 import { RowActionsMenu } from '../components/row-actions-menu';
-import { PaletteDot } from '../components/ui/palette-dot';
 import { cn } from '../components/ui/utils';
 import {
   VALUE_ROW_CLASS,
   VALUE_ROW_PRESS_CLASS,
   ValueRow,
-  ValueRowControl,
   ValueRows,
 } from '../components/ui/value-row';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
-import { McpAllowListControl } from './mcp-allow-list-control';
 import { MemberModelName } from './member-model-name';
 import { memberChoice, memberChoicePatch } from './member-schema';
-import {
-  allowListCapabilityOf,
-  memberRegistryOf,
-  nextMcpDisabled,
-  nodeMcpHint,
-  projectMemberMcpHint,
-  type RegistryServers,
-  withNodeSwitches,
-} from './node-mcp-switches';
 import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
-import { useNodeMcp } from './use-node-mcp';
 
 /**
  * Backups a member may hold BESIDES its own settings.
@@ -56,23 +42,6 @@ import { useNodeMcp } from './use-node-mcp';
  * refuses a longer pool on save. Change one, change the other.
  */
 export const MAX_POOL_EXTRA_MEMBERS = 7;
-
-/**
- * Signing a member's MCP server in — the builder's ONE sign-in controller
- * (`useCliLogin`), shared with the team member's own MCP dialog: one browser
- * challenge at a time, since a second invalidates the first.
- */
-export interface PoolMcpSignIn {
-  /** Start signing `server` in under one member's CLI and profile. */
-  start: (agent: AgentKind, server: string, configDir: string | null) => void;
-  /** The CLI + profile the sign-in in flight was started for, or null. */
-  scope: { agent: AgentKind; configDir: string | null } | null;
-  signingIn: string | null;
-  loginServer: string | null;
-  loginPanel: React.ReactNode;
-  /** Bumped each time a server sign-in settles — a member re-reads on it. */
-  settledToken: number;
-}
 
 type ProfileSources = Pick<
   MemberProfileSources,
@@ -117,31 +86,63 @@ function BackupMenu({
   );
 }
 
+/** The backup whose card stands open from elsewhere, and the row of it to land on. */
+export interface OpenBackup {
+  index: number;
+  at?: 'account';
+}
+
+interface BackupCardProps {
+  agentsApi: DaemonApis['agents'] | null;
+  capabilities: CapabilitiesDto | null;
+  capabilitiesLoading: boolean;
+  sources: ProfileSources;
+  /** The native folder picker; null when the user cancelled. */
+  pickFolder: () => Promise<string | null>;
+  pendingTexts?: PendingTexts | null;
+  /** The agent, by name: its connection switches are its backups' too. */
+  whose: string;
+  /** The member's own mode — what a backup that names none runs. */
+  memberApproval: TeamApproval;
+}
+
 /**
  * A member's backups in the order they are tried, under the model they run:
- * each named by its account, opened for its own settings, moved or removed
- * from its ⋯, and one more at the end.
+ * each named by its account, its settings in a card beside the row on hover
+ * (a sheet on a phone), moved or removed from its ⋯, and one more at the end.
  */
 export function MemberBackups({
   backups,
-  agentsApi,
   defaultAgent,
   memberAutoCompactPercent,
-  sources,
   onChange,
-  onOpen,
+  open = null,
+  signInsOf = () => [],
+  onOpenConnections,
+  ...card
 }: {
   backups: readonly TeamAgentPoolMember[];
-  agentsApi: DaemonApis['agents'] | null;
   /** The CLI a new backup starts on — the member's own. */
   defaultAgent: AgentKind;
   /** The member's own threshold, which a new backup starts from. */
   memberAutoCompactPercent: number | undefined;
-  sources: ProfileSources;
   onChange: PoolChange;
-  /** Opens one backup's own settings. */
-  onOpen: (index: number) => void;
-}): React.JSX.Element {
+  /** Stands open as the list is opened, for a fix that is made in it. */
+  open?: OpenBackup | null;
+  /** The connections that wait for a sign-in on one backup's account, where that is known. */
+  signInsOf?: (index: number) => readonly string[];
+  /** Opens the agent's connections, on the one named. */
+  onOpenConnections: (index: number, server: string | null) => void;
+} & BackupCardProps): React.JSX.Element {
+  const { agentsApi, sources } = card;
+  const phone = useNarrowViewport();
+  const list = useId();
+  const [pinned, setPinned] = useState<OpenBackup | null>(open);
+  useEffect(() => {
+    if (open !== null) {
+      setPinned(open);
+    }
+  }, [open]);
   const commit = (next: TeamAgentPoolMember[]): void =>
     onChange(next.length === 0 ? undefined : next);
   const move = (index: number, by: -1 | 1): void => {
@@ -160,7 +161,7 @@ export function MemberBackups({
           : {}),
       },
     ]);
-    onOpen(backups.length);
+    setPinned({ index: backups.length, at: 'account' });
   };
   return (
     <ValueRows>
@@ -174,6 +175,25 @@ export function MemberBackups({
         const color = sources.configProfiles.find(
           (profile) => profile.dir === backup.configDir,
         )?.color;
+        const signIns = signInsOf(index);
+        const number = (
+          <span
+            aria-hidden="true"
+            className="flex size-[20px] shrink-0 items-center justify-center rounded-pill bg-accent text-[11px] text-muted-foreground tabular-nums">
+            {index + 1}
+          </span>
+        );
+        const heading = (
+          <span className="flex min-w-0 flex-1 items-center gap-[10px] font-medium">
+            {number}
+            <span className="min-w-0 truncate max-sm:whitespace-normal max-sm:wrap-anywhere">
+              {account}
+            </span>
+            <span className="ml-auto shrink-0 text-[12px] font-normal text-muted-foreground max-sm:text-[13px]">
+              Backup {index + 1}
+            </span>
+          </span>
+        );
         return (
           <div key={index} data-slot="member-backup">
             {headed ? (
@@ -188,38 +208,76 @@ export function MemberBackups({
               </p>
             ) : null}
             <div className="flex min-w-0 items-center">
-              <button
-                type="button"
-                data-view={`backup-${index}`}
-                aria-label={`Backup ${index + 1}, ${account}`}
-                className={cn(
+              <HoverPopover
+                className="min-w-0 flex-1"
+                label={`Backup ${index + 1}, ${account}${signIns.length > 0 ? ', needs sign-in' : ''}`}
+                panelLabel={`Settings of backup ${index + 1}`}
+                side="left"
+                sideGap={24}
+                align="start"
+                list={list}
+                openOn={phone ? 'click' : 'hover'}
+                sheetTitle={heading}
+                pinned={pinned?.index === index}
+                onPinnedChange={(next) =>
+                  setPinned((was) =>
+                    next ? { index } : was?.index === index ? null : was,
+                  )
+                }
+                triggerClassName={cn(
                   VALUE_ROW_CLASS,
                   VALUE_ROW_PRESS_CLASS,
-                  'flex-1 pr-[8px]',
+                  'flex-1 rounded-none pr-[8px]',
                 )}
-                onClick={() => onOpen(index)}>
-                <span
-                  aria-hidden="true"
-                  className="flex size-[20px] shrink-0 items-center justify-center rounded-pill bg-accent text-[11px] text-muted-foreground tabular-nums">
-                  {index + 1}
-                </span>
-                {color === undefined ? (
-                  <span
-                    aria-hidden="true"
-                    className="size-[8px] shrink-0 rounded-full bg-hint"
-                  />
-                ) : (
-                  <PaletteDot color={color} className="size-[8px]" />
+                panelClassName="w-[320px] p-0"
+                trigger={
+                  <>
+                    {number}
+                    <AccountDot color={color} />
+                    <span className="min-w-0 flex-1 truncate">{account}</span>
+                    {signIns.length === 0 ? null : (
+                      <span className="flex shrink-0 items-center gap-[6px] text-[12px] text-attention max-sm:text-[13px]">
+                        <LogIn aria-hidden="true" className="size-[13px]" />
+                        Needs sign-in
+                      </span>
+                    )}
+                  </>
+                }>
+                {(close) => (
+                  <>
+                    {phone ? null : (
+                      <div className="flex min-h-row items-center border-b border-border px-[14px] py-[9px] text-[13px]">
+                        {heading}
+                      </div>
+                    )}
+                    <BackupSettings
+                      {...card}
+                      index={index}
+                      backup={backup}
+                      signIns={signIns}
+                      landAt={pinned?.index === index ? pinned.at : undefined}
+                      onOpenConnections={() => {
+                        close();
+                        onOpenConnections(index, signIns[0] ?? null);
+                      }}
+                      onChange={(next) =>
+                        commit(
+                          backups.map((entry, at) =>
+                            at === index ? next : entry,
+                          ),
+                        )
+                      }
+                    />
+                  </>
                 )}
-                <span className="min-w-0 flex-1 truncate">{account}</span>
-              </button>
+              </HoverPopover>
               <BackupMenu
                 name={`backup ${index + 1}`}
                 first={index === 0}
                 last={index === backups.length - 1}
                 onPick={(action) => {
                   if (action === 'edit') {
-                    onOpen(index);
+                    setPinned({ index });
                   } else if (action === 'up') {
                     move(index, -1);
                   } else if (action === 'down') {
@@ -247,265 +305,122 @@ export function MemberBackups({
   );
 }
 
-/** One backup's own settings: what it runs, its permissions and the connections it gets. */
-export function MemberBackup({
+/** Everything one backup runs with, each value changed in place. */
+function BackupSettings({
   index,
   backup,
+  whose,
   memberApproval,
   agentsApi,
-  mcpRegistryApi,
   capabilities,
   capabilitiesLoading,
   sources,
-  registryState = null,
-  mcpFolder = null,
-  mcpSignIn,
   pickFolder,
-  onSetCopy,
+  signIns,
+  landAt,
+  onOpenConnections,
   onChange,
   pendingTexts = null,
-}: {
+}: BackupCardProps & {
   index: number;
   backup: TeamAgentPoolMember;
-  /** The member's own mode — what a backup that names none runs. */
-  memberApproval: TeamApproval;
-  agentsApi: DaemonApis['agents'] | null;
-  mcpRegistryApi: DaemonApis['mcpRegistry'] | null;
-  capabilities: CapabilitiesDto | null;
-  capabilitiesLoading: boolean;
-  sources: ProfileSources;
-  registryState?: RegistryServers | null;
-  mcpFolder?: string | null;
-  mcpSignIn?: PoolMcpSignIn;
-  /** The native folder picker; null when the user cancelled. */
-  pickFolder: () => Promise<string | null>;
-  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
+  signIns: readonly string[];
+  /** The row focus lands on as the card opens. */
+  landAt: OpenBackup['at'];
+  onOpenConnections: () => void;
   onChange: (next: TeamAgentPoolMember) => void;
-  pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (landAt === 'account') {
+      ref.current
+        ?.querySelector<HTMLElement>('button[aria-label="Account"]')
+        ?.focus({ preventScroll: true });
+    }
+  }, [landAt]);
   const choice = memberChoice(backup);
   const approvals = capabilities?.approvals.find(
     (entry) => entry.agent === backup.agent,
   );
   const approval = backup.approval ?? memberApproval;
   return (
-    <>
-      <ValueRows>
-        <div data-slot="backup-model">
-          <ChoiceModelSettings
-            look="row"
-            value={choice}
+    <div ref={ref} className="flex flex-col divide-y divide-border">
+      <div data-slot="backup-model">
+        <ChoiceModelSettings
+          look="row"
+          settingsUnder
+          value={choice}
+          onChange={(next) =>
+            onChange({
+              ...backup,
+              ...memberChoicePatch(changedChoice(choice, next)),
+            })
+          }
+          onAgentChange={(agent) =>
+            onChange({
+              agent,
+              ...(backup.autoCompactPercent !== undefined
+                ? { autoCompactPercent: backup.autoCompactPercent }
+                : {}),
+            })
+          }
+          agentsApi={agentsApi}
+          capabilities={capabilities}
+          capabilitiesLoading={capabilitiesLoading}
+          recentConfigDirs={sources.recentConfigDirs}
+          configProfiles={sources.configProfiles}
+          autoCompactPercent={backup.autoCompactPercent ?? null}
+          onAutoCompactChange={(percent) =>
+            onChange({ ...backup, autoCompactPercent: percent ?? undefined })
+          }
+          onBrowseConfigDir={() =>
+            void pickFolder().then((chosen) => {
+              if (chosen !== null) {
+                onChange({ ...backup, configDir: chosen });
+              }
+            })
+          }
+          showProfile
+          allowCustom
+          pending={pendingTexts}
+        />
+      </div>
+      {approvalOptions(approvals, approval, PLAN_WITHHELD).length ===
+      0 ? null : (
+        <div data-slot="backup-approvals">
+          <ApprovalModeSelect
+            capability={approvals}
+            withheld={PLAN_WITHHELD}
+            value={approval}
+            rowLabel="Permissions"
+            ariaLabel={`Permissions for backup ${index + 1}`}
             onChange={(next) =>
-              onChange({
-                ...backup,
-                ...memberChoicePatch(changedChoice(choice, next)),
-              })
+              onChange({ ...backup, approval: next as TeamApproval })
             }
-            onAgentChange={(agent) =>
-              onChange({
-                agent,
-                ...(backup.autoCompactPercent !== undefined
-                  ? { autoCompactPercent: backup.autoCompactPercent }
-                  : {}),
-              })
-            }
-            agentsApi={agentsApi}
-            capabilities={capabilities}
-            capabilitiesLoading={capabilitiesLoading}
-            recentConfigDirs={sources.recentConfigDirs}
-            configProfiles={sources.configProfiles}
-            autoCompactPercent={backup.autoCompactPercent ?? null}
-            onAutoCompactChange={(percent) =>
-              onChange({ ...backup, autoCompactPercent: percent ?? undefined })
-            }
-            onBrowseConfigDir={() =>
-              void pickFolder().then((chosen) => {
-                if (chosen !== null) {
-                  onChange({ ...backup, configDir: chosen });
-                }
-              })
-            }
-            showProfile
-            allowCustom
-            pending={pendingTexts}
+          />
+          <UnofferedApprovalNote
+            slot="backup-approval-note"
+            capability={approvals}
+            mode={approval}
           />
         </div>
-        {approvalOptions(approvals, approval, PLAN_WITHHELD).length ===
-        0 ? null : (
-          <div data-slot="backup-approvals">
-            <ApprovalModeSelect
-              capability={approvals}
-              withheld={PLAN_WITHHELD}
-              value={approval}
-              rowLabel="Permissions"
-              ariaLabel={`Permissions for backup ${index + 1}`}
-              onChange={(next) =>
-                onChange({ ...backup, approval: next as TeamApproval })
-              }
-            />
-            <UnofferedApprovalNote
-              slot="backup-approval-note"
-              capability={approvals}
-              mode={approval}
-            />
-          </div>
-        )}
-      </ValueRows>
-      <BackupTools
-        key={`${backup.agent}:${backup.configDir ?? ''}`}
-        number={index + 1}
-        member={backup}
-        agentsApi={agentsApi}
-        mcpRegistryApi={mcpRegistryApi}
-        capabilities={capabilities}
-        registryState={registryState}
-        mcpFolder={mcpFolder}
-        mcpSignIn={mcpSignIn}
-        onSetCopy={onSetCopy}
-        onChange={onChange}
-      />
-    </>
-  );
-}
-
-function BackupTools({
-  number,
-  member,
-  agentsApi,
-  mcpRegistryApi,
-  capabilities,
-  registryState,
-  mcpFolder,
-  mcpSignIn,
-  onSetCopy,
-  onChange,
-}: {
-  number: number;
-  member: TeamAgentPoolMember;
-  agentsApi: DaemonApis['agents'] | null;
-  mcpRegistryApi: DaemonApis['mcpRegistry'] | null;
-  capabilities: CapabilitiesDto | null;
-  registryState: RegistryServers | null;
-  mcpFolder: string | null;
-  mcpSignIn?: PoolMcpSignIn;
-  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
-  onChange: (member: TeamAgentPoolMember) => void;
-}): React.JSX.Element {
-  const configDir = member.configDir ?? null;
-  const allowListCapability = allowListCapabilityOf(
-    capabilities?.mcpAllowLists,
-    member.agent,
-  );
-  const mcp = useNodeMcp(agentsApi, member.agent, configDir, mcpFolder);
-  const registry =
-    registryState === null
-      ? undefined
-      : memberRegistryOf({
-          agent: member.agent,
-          state: registryState,
-          disabled: member.mcpRegistryDisabled,
-          profile: configDir,
-          connectorPrefix: allowListCapability?.accountConnectorPrefix ?? null,
-          signIn: mcpRegistryApi ?? undefined,
-          onSetCopy,
-          onSetEnabled: (id, enabled) =>
-            onChange({
-              ...member,
-              mcpRegistryDisabled: nextMcpDisabled(
-                member.mcpRegistryDisabled,
-                id,
-                enabled,
-              ),
-            }),
-        });
-  const [mcpOpen, setMcpOpen] = useState(false);
-  const ownsSignIn =
-    mcpSignIn?.scope !== null &&
-    mcpSignIn?.scope !== undefined &&
-    mcpSignIn.scope.agent === member.agent &&
-    mcpSignIn.scope.configDir === configDir;
-  const refreshMcp = mcp.refresh;
-  const settledToken = mcpSignIn?.settledToken ?? 0;
-  const seenToken = useRef(settledToken);
-  useEffect(() => {
-    if (settledToken !== seenToken.current) {
-      seenToken.current = settledToken;
-      if (ownsSignIn) {
-        refreshMcp();
-      }
-    }
-  }, [settledToken, ownsSignIn, refreshMcp]);
-  return (
-    <div
-      data-slot="backup-tools"
-      className="@container flex flex-col divide-y divide-border rounded-card bg-card shadow-panel-sm">
-      {mcp.invalidConfigDir === null ? (
-        <ValueRowControl label="Connections">
-          <McpDialogButton
-            variant="chip"
-            chipNamesItself={false}
-            title="Connections"
-            whose={`backup ${number}`}
-            open={mcpOpen}
-            onOpenChange={setMcpOpen}
-            listing={withNodeSwitches(
-              mcp.listing,
-              member.mcpDisabled,
-              registry?.movedNames,
-            )}
-            registry={registry}
-            loading={mcp.loading}
-            hint={
-              mcpFolder === null
-                ? nodeMcpHint(configDir !== null)
-                : projectMemberMcpHint(configDir !== null)
-            }
-            switches={{ of: 'agent' }}
-            onSetEnabled={(server, enabled) =>
-              onChange({
-                ...member,
-                mcpDisabled: nextMcpDisabled(
-                  member.mcpDisabled,
-                  server,
-                  enabled,
-                ),
-              })
-            }
-            onRefresh={mcp.refresh}
-            onSignIn={
-              mcpSignIn
-                ? (server) => mcpSignIn.start(member.agent, server, configDir)
-                : undefined
-            }
-            signingIn={ownsSignIn ? mcpSignIn.signingIn : null}
-            loginServer={ownsSignIn ? mcpSignIn.loginServer : null}
-            loginPanel={ownsSignIn ? mcpSignIn.loginPanel : null}
-            configActions={
-              agentsApi
-                ? mcpConfigActions(agentsApi, {
-                    agent: member.agent,
-                    configDir,
-                  })
-                : undefined
-            }
-          />
-        </ValueRowControl>
-      ) : (
-        <ErrorText className="px-[14px] py-[9px] text-xs break-words">
-          {mcp.invalidConfigDir}
-        </ErrorText>
       )}
-      {mcp.invalidConfigDir === null && allowListCapability ? (
-        <McpAllowListControl
-          ariaLabel={`Servers backup ${number} loads`}
-          allowed={member.mcpAllowed}
-          listing={mcp.listing}
-          disabled={member.mcpDisabled}
-          accountConnections={registry?.accountConnections}
-          capability={allowListCapability}
-          onChange={(mcpAllowed) => onChange({ ...member, mcpAllowed })}
-        />
-      ) : null}
+      <ValueRow
+        data-slot="backup-connections"
+        label="Connections"
+        value={
+          signIns.length === 0 ? (
+            `Same as ${whose}`
+          ) : (
+            <span className="min-w-0 truncate text-attention">
+              {signIns.length === 1
+                ? `${signIns[0]} needs sign-in`
+                : `${signIns.length} need sign-in`}
+            </span>
+          )
+        }
+        onClick={onOpenConnections}
+      />
     </div>
   );
 }

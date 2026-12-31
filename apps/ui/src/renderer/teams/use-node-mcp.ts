@@ -44,199 +44,201 @@ function isInputRefusal(message: string): boolean {
   return status !== undefined && status.startsWith('4');
 }
 
-/** One read's answer for one member. */
-interface NodeMcpAnswer {
-  listing: AgentMcpListing;
-  invalidConfigDir: string | null;
+/** One account a member runs on: an agent app and its config directory. */
+export interface NodeMcpAccount {
+  agent: CliKind;
+  configDir: string | null;
 }
 
-/** One member's servers, as the inspector reads them. */
-export interface NodeMcpState {
-  /** Undefined until something has answered for this member. */
+/** One account's servers, as a member's window reads them. */
+export interface NodeMcpRead {
+  /** Undefined until something has answered for this account. */
   listing: AgentMcpListing | undefined;
   /**
-   * Why the config directory this member names cannot be used, or null.
+   * Why the config directory this account names cannot be used, or null.
    *
    * Split OUT of {@link listing}'s `unavailableReason`, which also carries
-   * "this CLI is not installed" and raw transport failures. Rendering those
-   * as a field error would put a red validation message under a path that is
-   * perfectly valid, and hide the section explaining the real cause. Only the
-   * daemon REFUSING the input it was given (a 4xx) is about the path.
+   * "this CLI is not installed" and raw transport failures: only the daemon
+   * REFUSING the input it was given (a 4xx) is about the path.
    */
   invalidConfigDir: string | null;
   loading: boolean;
+}
+
+export interface NodeMcpState {
+  of: (account: NodeMcpAccount) => NodeMcpRead;
   /**
-   * Re-read health from the CLI, bypassing the daemon's cached reading.
+   * Re-read health from the CLI, bypassing the daemon's cached reading, for
+   * one account or for every one asked about.
    *
-   * The automatic read is deliberately CACHED — it exists to populate the
-   * section when a member is selected or its config-directory path changes, and it must
-   * not re-launch the user's MCP servers to do that. RE-DIALLING a server the
-   * daemon has already read is an explicit act, which is what this is: the
-   * only thing that can tell a user whose server has since come back up.
+   * The automatic read is deliberately CACHED: it must not re-launch the
+   * user's MCP servers whenever a member is selected. RE-DIALLING is an
+   * explicit act, the only thing that can tell a user whose server has since
+   * come back up.
    */
-  refresh: () => void;
+  refresh: (account?: NodeMcpAccount) => void;
+}
+
+const UNREAD: NodeMcpRead = {
+  listing: undefined,
+  invalidConfigDir: null,
+  loading: false,
+};
+
+/** NUL-joined, the one byte neither an agent kind nor a path can contain. */
+export function accountScope({ agent, configDir }: NodeMcpAccount): string {
+  return `${agent}\u0000${configDir ?? ''}`;
 }
 
 /**
- * The MCP servers one team member would load, independent of any folder —
- * or, on a project's page, in that project's folder, so its own servers can
- * be picked there.
+ * The MCP servers of each account a team member runs on, independent of any
+ * folder: the user's global servers plus whatever the account's own config
+ * directory brings. The project servers of whichever folder a run lands in are
+ * added by the CLI itself at run time, so no `cwd` is sent.
  *
- * A team is edited long before it runs anywhere, so the builder has no
- * folder to ask about — and the honest answer is the set that does not depend
- * on one: the user's global servers plus whatever this member's own profile
- * directory brings. The project servers of whichever folder the run lands in
- * are added by the CLI itself at run time. Omitting `cwd` is how the daemon is
- * asked for exactly that.
- *
- * Separate from the chat panel's `useAgentMcp` because the question differs in
- * every dimension: one agent rather than a map of CLI kinds, a config
- * directory rather than a folder, and no write path of its own — a member's
- * switches are a MEMBER field (`mcpDisabled`, laid over this listing by
- * `node-mcp-switches.ts`) that the daemon applies per turn, while switching a
- * server off in the CLI's own config stays in the chat panel.
+ * The accounts are read together and each answers for itself, so a slow or
+ * unreadable one never holds the others back; one taken away takes its answer
+ * with it, so no account's servers ever stand under another's name.
  *
  * Holds no cache of its own: the daemon already caches per
  * (agent, cwd, configDir, version), and a second copy in front of it would
  * out-live the daemon's own invalidation.
  */
-export function useNodeMcp(
+export function useNodeMcps(
   agentsApi: DaemonApis['agents'] | null,
-  agent: CliKind | null,
-  configDir: string | null,
-  cwd: string | null = null,
+  accounts: readonly NodeMcpAccount[],
 ): NodeMcpState {
-  // Stored WITH the question it answers. Without that pairing, clicking from
-  // one member to another leaves the previous member's rows on screen until the
-  // new read resolves — stating member A's servers as member B's, which is wrong
-  // rather than merely stale.
-  const [answered, setAnswered] = useState<{
-    scope: string;
-    listing: AgentMcpListing | undefined;
-    invalidConfigDir: string | null;
-  }>({ scope: '', listing: undefined, invalidConfigDir: null });
-  const answeredRef = useRef(answered);
-  answeredRef.current = answered;
-  const answer = (next: typeof answered): void => {
-    const held = answeredRef.current;
-    if (
-      held.scope !== next.scope ||
-      held.invalidConfigDir !== next.invalidConfigDir ||
-      JSON.stringify(held.listing) !== JSON.stringify(next.listing)
-    ) {
-      answeredRef.current = next;
-      setAnswered(next);
+  const [reads, setReads] = useState<ReadonlyMap<string, NodeMcpRead>>(
+    new Map(),
+  );
+  const running = useRef(new Map<string, () => void>());
+  const scopes = [...new Set(accounts.map(accountScope))].join('\u0001');
+
+  // Compared here, not in the updater: a poll that brings the same answer must
+  // not render at all.
+  const readsRef = useRef(reads);
+  const hold = (next: ReadonlyMap<string, NodeMcpRead>): void => {
+    readsRef.current = next;
+    setReads(next);
+  };
+  const put = (scope: string, next: Partial<NodeMcpRead>): void => {
+    const was = readsRef.current.get(scope) ?? UNREAD;
+    const now = { ...was, ...next };
+    if (JSON.stringify(was) !== JSON.stringify(now)) {
+      hold(new Map(readsRef.current).set(scope, now));
     }
   };
-  const [pending, setPending] = useState(false);
-  const pendingRef = useRef(false);
-  const markPending = (next: boolean): void => {
-    if (pendingRef.current !== next) {
-      pendingRef.current = next;
-      setPending(next);
-    }
-  };
-  // Bumped by refresh; the effect keys on it, so a bump re-runs the read.
-  const [reloadToken, setReloadToken] = useState(0);
-  // The token the last read already spent. Refresh is a ONE-SHOT intent about
-  // the member on screen, so it must be consumed rather than latched: the effect
-  // also re-runs when the selection or the config-directory path changes, and a
-  // monotonic `reloadToken > 0` would make every later click re-dial the
-  // user's own MCP servers for the rest of the session.
-  const consumedToken = useRef(0);
-  // NUL-joined, the one byte neither an agent kind nor a path can contain —
-  // the same key shape the daemon's own caches use.
-  const scope = `${agent ?? ''}\u0000${configDir ?? ''}\u0000${cwd ?? ''}`;
 
-  const current = answered.scope === scope;
-  const listing = current ? answered.listing : undefined;
-  // The daemon answers a cold read at once with empty rows under this flag
-  // and finishes the dial behind it; the read below asks again until it
-  // settles. Until then the rows are a placeholder, never "no servers".
-  const stillReading = listing?.pending === true;
+  const start = useLatestCallback(
+    (account: NodeMcpAccount, bypassCache: boolean): void => {
+      if (agentsApi === null) {
+        return;
+      }
+      const { agent, configDir } = account;
+      const scope = accountScope(account);
+      running.current.get(scope)?.();
+      put(scope, { loading: true });
+      // The first ask is DEBOUNCED: a config directory can be typed, and this
+      // read launches the user's own MCP servers. A REFRESH is one deliberate
+      // click.
+      const stop = readWhilePending({
+        firstDelayMs: bypassCache ? 0 : LISTING_DEBOUNCE_MS,
+        read: (attempt) =>
+          agentsApi
+            .listAgentMcpServers(
+              {
+                agent,
+                ...(configDir ? { configDir } : {}),
+                ...(bypassCache && attempt === 0 ? { refresh: 'true' } : {}),
+              },
+              // It health-checks by STARTING the user's own servers, so it
+              // needs the slow budget, or the client aborts before the daemon
+              // can say what went wrong.
+              { signal: AbortSignal.timeout(MCP_ROUTE_TIMEOUT_MS) },
+            )
+            .then(
+              (listing) => ({ listing, invalidConfigDir: null }),
+              // SURFACED, never swallowed: the CLI ignores an unusable profile
+              // path silently, so the daemon's refusal is all the user gets.
+              (err: unknown) => {
+                const message =
+                  err instanceof Error && err.message
+                    ? err.message
+                    : LOAD_FAILURE;
+                return {
+                  listing: {
+                    servers: [],
+                    unavailableReason: message,
+                    interactiveOnlyNote: null,
+                    plugins: [],
+                    pending: false,
+                  },
+                  invalidConfigDir:
+                    configDir && isInputRefusal(message) ? message : null,
+                };
+              },
+            ),
+        // The daemon answers a cold read at once with placeholder rows under
+        // `pending` and finishes the dial behind it.
+        land: (landed) =>
+          put(scope, { ...landed, loading: landed.listing.pending === true }),
+        pending: ({ listing }) => listing.pending === true,
+      });
+      running.current.set(scope, stop);
+    },
+    [agentsApi],
+  );
 
+  useEffect(
+    () => () => {
+      for (const stop of running.current.values()) {
+        stop();
+      }
+      running.current.clear();
+      readsRef.current = new Map();
+    },
+    [agentsApi],
+  );
   useEffect(() => {
-    const bypassCache = reloadToken > consumedToken.current;
-    // Spent even when there is nothing to ask, so a refresh raised with no
-    // member selected is not banked and then applied to whichever member the user
-    // clicks next — re-dialling a read nobody asked to refresh.
-    consumedToken.current = reloadToken;
-    if (agentsApi === null || agent === null) {
-      answer({ scope, listing: undefined, invalidConfigDir: null });
-      markPending(false);
-      return undefined;
+    const wanted = new Map(
+      accounts.map((account) => [accountScope(account), account]),
+    );
+    for (const [scope, stop] of running.current) {
+      if (!wanted.has(scope)) {
+        stop();
+        running.current.delete(scope);
+        const next = new Map(readsRef.current);
+        next.delete(scope);
+        hold(next);
+      }
     }
-    markPending(true);
-    // The first ask is DEBOUNCED because `configDir` comes from a text field,
-    // one value per keystroke, and this read is not cheap: the CLI
-    // health-checks, which means launching the user's own MCP servers. An
-    // intermediate path can be a real directory too (`/Users/you` on the way
-    // to `/Users/you/.claude-work`), so "only fetch valid paths" would not
-    // have bounded it. A REFRESH is not debounced: it is one deliberate click.
-    return readWhilePending({
-      firstDelayMs: bypassCache ? 0 : LISTING_DEBOUNCE_MS,
-      read: (attempt) =>
-        agentsApi
-          .listAgentMcpServers(
-            {
-              agent,
-              ...(cwd ? { cwd } : {}),
-              ...(configDir ? { configDir } : {}),
-              ...(bypassCache && attempt === 0 ? { refresh: 'true' } : {}),
-            },
-            // Same slow route as the chat panel's read — it health-checks by
-            // STARTING the user's own servers — so it needs the same budget,
-            // or the client aborts before the daemon can say what went wrong.
-            { signal: AbortSignal.timeout(MCP_ROUTE_TIMEOUT_MS) },
-          )
-          .then(
-            (answer): NodeMcpAnswer => ({
-              listing: answer,
-              invalidConfigDir: null,
-            }),
-            // SURFACED, never swallowed. The daemon's refusal is the only thing
-            // that can tell the user their path is wrong — the CLI ignores an
-            // unusable profile path silently. But only a REFUSAL is about the
-            // path: the same catch also sees a missing CLI and a dead daemon.
-            (err: unknown): NodeMcpAnswer => {
-              const message =
-                err instanceof Error && err.message
-                  ? err.message
-                  : LOAD_FAILURE;
-              return {
-                listing: {
-                  servers: [],
-                  unavailableReason: message,
-                  // Null for the same reason as the chat hook's copy: the note
-                  // is the daemon's statement about a CLI, and this listing
-                  // stands in for an answer that never arrived.
-                  interactiveOnlyNote: null,
-                  plugins: [],
-                  // Settled: the request failed rather than being deferred, so
-                  // there is no running read to come back for.
-                  pending: false,
-                },
-                invalidConfigDir:
-                  configDir && isInputRefusal(message) ? message : null,
-              };
-            },
-          ),
-      land: (landed) => {
-        answer({ scope, ...landed });
-        markPending(false);
-      },
-      pending: (answer) => answer.listing.pending === true,
-    });
-  }, [agentsApi, agent, configDir, cwd, scope, reloadToken]);
+    if (agentsApi === null) {
+      return;
+    }
+    for (const [scope, account] of wanted) {
+      if (!running.current.has(scope)) {
+        start(account, false);
+      }
+    }
+    // `scopes` is the content of `accounts`, which a caller builds each render.
+  }, [agentsApi, scopes, start]);
 
-  const refresh = useLatestCallback(() => {
-    setReloadToken((token) => token + 1);
-  }, []);
+  const refresh = useLatestCallback(
+    (account?: NodeMcpAccount): void => {
+      const seen = new Set<string>();
+      for (const each of account === undefined ? accounts : [account]) {
+        const scope = accountScope(each);
+        if (!seen.has(scope)) {
+          seen.add(scope);
+          start(each, true);
+        }
+      }
+    },
+    [scopes, start],
+  );
 
   return {
-    listing,
-    invalidConfigDir: current ? answered.invalidConfigDir : null,
-    loading: pending || stillReading,
+    of: (account) => reads.get(accountScope(account)) ?? UNREAD,
     refresh,
   };
 }

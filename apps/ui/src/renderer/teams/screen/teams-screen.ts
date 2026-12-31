@@ -29,7 +29,6 @@ export interface TeamsScreenInput {
   onTeamShown?: (slug: string | null) => void;
   /** Opens a Settings section, for a member warning whose fix lives there. */
   onOpenSettings?: (section: 'agents') => void;
-  onOpenMcpServers?: () => void;
   /** Opens a project's page, where its changes of this team are compared and edited. */
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */

@@ -18,7 +18,8 @@ export interface McpServerRowProps {
   name: string;
   /** The one state, and its mark. */
   tone: McpTone;
-  word: string;
+  /** Null where the lines under the row say it, one for each account. */
+  word: string | null;
   /** Where it works or comes from, muted after the state. */
   note?: React.ReactNode;
   /** The whole reason behind the state, read on hover; the state and its note by default. */
@@ -40,6 +41,8 @@ export interface McpServerRowProps {
    * `@container/connections` is 760px wide or more, in two lines below that.
    */
   inline?: boolean;
+  /** What a window was opened for: it keeps the hover ground. */
+  marked?: boolean;
   /** Drawn under the row: its details opened in place. */
   children?: React.ReactNode;
 }
@@ -65,6 +68,7 @@ export function McpServerRow({
   control,
   data,
   inline = false,
+  marked = false,
   children,
 }: McpServerRowProps): React.JSX.Element {
   // Once pressed a row never gets shorter, so a fix whose button goes moves nothing under it.
@@ -97,20 +101,22 @@ export function McpServerRow({
           )}>
           {name}
         </span>
-        <span
-          data-slot="mcp-row-state"
-          title={
-            stateTitle ??
-            (typeof note === 'string' ? `${word} · ${note}` : word)
-          }
-          className="flex min-w-0">
-          <McpStatusWord
-            tone={tone}
-            word={word}
-            note={note}
-            noteClassName={inline ? '@[760px]/connections:hidden' : undefined}
-          />
-        </span>
+        {word === null ? null : (
+          <span
+            data-slot="mcp-row-state"
+            title={
+              stateTitle ??
+              (typeof note === 'string' ? `${word} · ${note}` : word)
+            }
+            className="flex min-w-0">
+            <McpStatusWord
+              tone={tone}
+              word={word}
+              note={note}
+              noteClassName={inline ? '@[760px]/connections:hidden' : undefined}
+            />
+          </span>
+        )}
         {inline && note !== null ? (
           <span
             title={typeof note === 'string' ? note : undefined}
@@ -130,7 +136,7 @@ export function McpServerRow({
       data-slot={slot}
       data-mcp-server={name}
       {...data}
-      className="flex min-w-0 flex-col">
+      className={cn('flex min-w-0 flex-col', marked && 'bg-accent')}>
       <div
         data-slot="mcp-row-line"
         style={heldHeight === 0 ? undefined : { minHeight: heldHeight }}

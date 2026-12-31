@@ -80,6 +80,7 @@ export function Select({
   rowLabel,
   rowIcon,
   rowValueUnder = false,
+  rowUnder,
   searchPlaceholder,
   leadingIcon,
   disabled = false,
@@ -117,6 +118,8 @@ export function Select({
   rowIcon?: React.ReactNode;
   /** On a phone a `row` states its value on a line under its label: for values too long to stand beside it. */
   rowValueUnder?: boolean;
+  /** A muted line under a `row`'s label and value; see `ValueRowBody`. */
+  rowUnder?: string;
   /** Provided = the menu gets a filter field. */
   searchPlaceholder?: string;
   /** Glyph on the TRIGGER itself (the folder chip's folder icon). */
@@ -202,6 +205,7 @@ export function Select({
             {...(rowValueUnder && phone && typeof shown === 'string'
               ? { text: shown }
               : { value: shown })}
+            under={rowUnder}
             opens="menu"
           />
         ) : (

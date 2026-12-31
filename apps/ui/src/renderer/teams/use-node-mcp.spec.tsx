@@ -13,10 +13,10 @@ import type {
 import type { DaemonApis } from '../daemon-api';
 import type { RegistryServers } from './node-mcp-switches';
 import {
-  type NodeMcpState,
+  type NodeMcpRead,
   type RegistryEvents,
   useMemberRegistryServers,
-  useNodeMcp,
+  useNodeMcps,
 } from './use-node-mcp';
 
 (
@@ -59,21 +59,33 @@ function listing(...names: string[]): AgentMcpListing {
   } as unknown as AgentMcpListing;
 }
 
+function useOne(
+  api: DaemonApis['agents'],
+  agent: CliKind | null,
+  configDir: string | null,
+): NodeMcpRead & { refresh: () => void } {
+  const mcps = useNodeMcps(api, agent === null ? [] : [{ agent, configDir }]);
+  return {
+    ...mcps.of({ agent: agent ?? 'claude', configDir }),
+    refresh: () => mcps.refresh(),
+  };
+}
+
 /** Drive the hook and expose its latest value, plus a way to re-render it. */
 function mount(
   agentsApi: DaemonApis['agents'],
   agent: CliKind | null,
   configDir: string | null,
 ): {
-  latest: () => NodeMcpState;
+  latest: () => ReturnType<typeof useOne>;
   rerender: (agent: CliKind | null, configDir: string | null) => void;
 } {
-  let latest!: NodeMcpState;
+  let latest!: ReturnType<typeof useOne>;
   function Probe(props: {
     agent: CliKind | null;
     configDir: string | null;
   }): null {
-    latest = useNodeMcp(agentsApi, props.agent, props.configDir);
+    latest = useOne(agentsApi, props.agent, props.configDir);
     return null;
   }
   root = openRoot().root;
@@ -90,7 +102,7 @@ function mount(
   };
 }
 
-describe('useNodeMcp — while the daemon is still reading', () => {
+describe('useNodeMcps — while the daemon is still reading', () => {
   it('asks again each second, and redraws only once the answer changes', async () => {
     const pending = {
       ...listing(),
@@ -104,7 +116,7 @@ describe('useNodeMcp — while the daemon is still reading', () => {
     let renders = 0;
     function Counted(): null {
       renders += 1;
-      useNodeMcp(api, 'claude', null);
+      useOne(api, 'claude', null);
       return null;
     }
     root = openRoot().root;
@@ -130,7 +142,7 @@ describe('useNodeMcp — while the daemon is still reading', () => {
   });
 });
 
-describe('useNodeMcp', () => {
+describe('useNodeMcps', () => {
   it('asks WITHOUT a cwd, and passes the node’s plugin directory', async () => {
     // The builder has no folder. Sending one would make the inspector state
     // some unrelated folder's project servers as this node's.

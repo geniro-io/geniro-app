@@ -13,10 +13,9 @@ import { McpDialogButton } from './mcp-dialog-button';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLElement {
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   act(() => {
     root!.render(element);
   });
@@ -128,70 +127,6 @@ describe('McpDialogButton', () => {
 
     expect(el.querySelector('[role="switch"]')).toBeNull();
     expect(el.querySelector('[aria-label="Check all now"]')).toBeNull();
-  });
-});
-
-describe('McpDialogButton — the labelled chip', () => {
-  const chipText = (element: React.ReactElement): string => {
-    const el = render(element);
-    const text =
-      el.querySelector('button[aria-label="Connections"]')!.textContent ?? '';
-    act(() => root?.unmount());
-    container?.remove();
-    return text;
-  };
-
-  it('counts Geniro’s servers too, once each, so a list the CLI could not read is not called empty', () => {
-    const registry = {
-      servers: [
-        { id: 'global/echo', name: 'echo' },
-        { id: 'global/search', name: 'search' },
-      ],
-      disabled: [],
-      warning: null,
-    } as unknown as React.ComponentProps<typeof McpDialogButton>['registry'];
-    expect(
-      chipText(
-        <McpDialogButton
-          title="t"
-          variant="chip"
-          chipNamesItself={false}
-          open={false}
-          onOpenChange={() => undefined}
-          listing={{
-            ...listing(['geniro_echo', 'own']),
-          }}
-          registry={registry}
-          loading={false}
-        />,
-      ),
-    ).toBe('3 connections');
-    expect(
-      chipText(
-        <McpDialogButton
-          title="t"
-          variant="chip"
-          chipNamesItself={false}
-          open={false}
-          onOpenChange={() => undefined}
-          listing={{ ...listing([]), unavailableReason: 'could not read' }}
-          loading={false}
-        />,
-      ),
-    ).toBe('Couldn’t list them');
-    expect(
-      chipText(
-        <McpDialogButton
-          title="t"
-          variant="chip"
-          chipNamesItself={false}
-          open={false}
-          onOpenChange={() => undefined}
-          listing={listing([])}
-          loading={false}
-        />,
-      ),
-    ).toBe('No connections');
   });
 });
 

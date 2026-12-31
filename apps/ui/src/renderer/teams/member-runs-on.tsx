@@ -60,6 +60,7 @@ export function MemberRunsOn({
   onBrowseConfigDir,
   onPatch,
   onOpen,
+  onOpenConnections,
   pendingTexts = null,
 }: {
   agentsApi: DaemonApis['agents'] | null;
@@ -74,6 +75,8 @@ export function MemberRunsOn({
   onPatch: (patch: MemberPatch) => void;
   /** Opens a row's own page inside the panel. */
   onOpen: (view: MemberView) => void;
+  /** Opens the window of its connections. */
+  onOpenConnections: () => void;
   pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
   const approvalCapability = useMemo(
@@ -159,7 +162,7 @@ export function MemberRunsOn({
         value={
           <OwnValue own={own.has('tools')}>{connectionsWords(member)}</OwnValue>
         }
-        onClick={() => onOpen({ name: 'tools' })}
+        onClick={onOpenConnections}
       />
     </ValueRows>
   );

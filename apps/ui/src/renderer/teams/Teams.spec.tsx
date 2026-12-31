@@ -2396,7 +2396,12 @@ describe('Teams — the members', () => {
     ).not.toBeNull();
     expect(startCliLogin).not.toHaveBeenCalled();
 
-    await press('Sign in to claude');
+    const signIn = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="setup-task"] button',
+      ),
+    ].find((button) => button.textContent === 'Sign in')!;
+    await act(async () => signIn.click());
     expect(startCliLogin).toHaveBeenCalledOnce();
   });
 
@@ -2409,9 +2414,8 @@ describe('Teams — the members', () => {
     expect(foot()).toContain('Default model');
     await selectMember('Lead');
     expect(
-      container.querySelector('[data-slot="member-sheet-problems"]')
-        ?.textContent,
-    ).toContain('Sign in to claude');
+      container.querySelector('[data-slot="setup-tasks"]')?.textContent,
+    ).toContain('Can’t tell if claude is signed in');
 
     claudeSignedIn(false);
     act(() => root.unmount());
@@ -2954,10 +2958,11 @@ describe('Teams — what a member’s panel says about its approvals and backups
       ],
     }));
     await openBuilder();
+    await press('Model is not offered for Lead');
     await press('Choose model');
 
     expect(
-      document.querySelector('[data-slot="member-sheet"]')?.textContent,
+      document.querySelector('[data-slot="popover-panel"]')?.textContent,
     ).toContain('Backup 1');
   });
 });
@@ -3054,8 +3059,12 @@ describe('Teams — a member’s MCP switches', () => {
     await selectMember('Lead');
     // The listing is debounced behind a selection.
     await wait(700);
-    await openView('tools');
-    await press('Connections');
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('button[data-view="tools"]')!
+        .click(),
+    );
+    await wait(100);
   }
 
   const switchFor = (server: string): HTMLElement | null =>
@@ -3072,39 +3081,6 @@ describe('Teams — a member’s MCP switches', () => {
     expect(lastSaved().members[0]).toMatchObject({
       mcpDisabled: ['linear', 'codegraph'],
     });
-  });
-
-  it('writes the servers that load now as the allow list when "Only picked" is chosen, and drops the key on "All"', async () => {
-    getCapabilities.mockImplementation(async () => ({
-      agents: [],
-      approvals: [],
-      configDirs: [],
-      interactiveTerminals: [],
-      modelEfforts: [],
-      options: [],
-      followUps: [],
-      mcpAllowLists: [
-        {
-          agent: 'codex',
-          unavailableReason: null,
-          accountConnectorPrefix: null,
-        },
-      ],
-    }));
-    await openBuilder();
-    await selectMember('Lead');
-    await wait(700);
-    await openView('tools');
-
-    await press('Only picked');
-    await wait(900);
-    expect(lastSaved().members[0]).toMatchObject({
-      mcpAllowed: ['codegraph', 'cua_repl'],
-    });
-
-    await press('All');
-    await wait(900);
-    expect(lastSaved().members[0]?.mcpAllowed).toBeUndefined();
   });
 
   function mockLinearMcpFailure(): void {
@@ -3153,7 +3129,7 @@ describe('Teams — a member’s MCP switches', () => {
     }));
   }
 
-  it('opens the member’s MCP window from its Open MCP fix, with the Geniro servers and the CLI copy of one switched off', async () => {
+  it('opens the member’s connections from its warning, with the Geniro servers and the CLI copy of one switched off', async () => {
     mockLinearMcpFailure();
     await openBuilder();
     await selectMember('Lead');
@@ -3162,7 +3138,7 @@ describe('Teams — a member’s MCP switches', () => {
       ...container.querySelectorAll<HTMLButtonElement>(
         '[data-slot="member-sheet"] button',
       ),
-    ].find((button) => button.textContent?.trim() === 'Open Connections');
+    ].find((button) => button.textContent?.trim() === 'Show');
     expect(sheetFix).toBeDefined();
     act(() => {
       sheetFix!.click();
@@ -5855,12 +5831,12 @@ describe('Teams — the team page', () => {
     expect(
       memberRowOf('Lead')?.querySelector('[data-slot="member-problem"]')
         ?.textContent,
-    ).toContain('Choose account');
+    ).toContain('Its account folder is gone');
 
     await selectMember('Lead');
-    expect(document.body.textContent).toContain(
-      'The profile folder set for this agent no longer exists.',
-    );
+    expect(
+      container.querySelector('[data-slot="setup-tasks"]')?.textContent,
+    ).toContain('Its account folder is gone');
     const fix = [...document.querySelectorAll('button')].find(
       (button) => button.textContent === 'Choose account',
     )!;

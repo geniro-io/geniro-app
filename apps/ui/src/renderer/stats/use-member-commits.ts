@@ -13,7 +13,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
 import { folderHostOf } from '../folder-host';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import { MEASURE_DEBOUNCE_MS } from './use-line-snapshots';
 
 type MemberRun = Pick<
@@ -98,7 +98,7 @@ export function useMemberCommits({
   runsRef.current = runs;
 
   useEffect(() => {
-    if (!client || !apis || isRemoteRuntime()) {
+    if (!client || !apis || isGuestDevice()) {
       return;
     }
     const { chats, stats, teams } = apis;

@@ -10,7 +10,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
 import { type FolderHost, folderHostOf } from '../folder-host';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import { registerLineFlush } from './line-flush';
 
 /**
@@ -85,7 +85,7 @@ export function useLineSnapshots({
   runsRef.current = runs;
 
   useEffect(() => {
-    if (!client || !apis || isRemoteRuntime()) {
+    if (!client || !apis || isGuestDevice()) {
       return;
     }
     // Captured here, past the guard, so the measurement below does not have to

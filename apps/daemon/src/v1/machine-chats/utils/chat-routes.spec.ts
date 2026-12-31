@@ -160,6 +160,14 @@ describe('where a request about a chat of another machine is answered', () => {
     expect(unmarked).toEqual([]);
   });
 
+  it('has the lines and the commits of a chat counted by the machine that holds its folder', () => {
+    expect(
+      ['resolveLineBaseline', 'recordMemberCommits', 'recordLineSnapshot'].map(
+        (method) => chatRouteOf('StatsController', method),
+      ),
+    ).toEqual(['act', 'act', 'act']);
+  });
+
   it('is said for every event a window sends over its socket', () => {
     const gateway = NotificationsGateway.prototype as unknown as Record<
       string,

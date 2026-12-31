@@ -23,11 +23,14 @@ import { useMemberCommits } from './use-member-commits';
 
 const mocks = vi.hoisted(() => ({
   remote: { on: false },
+  /** A remote window that is its owner's, as a server's own is. */
+  owner: { on: false },
   report: vi.fn(),
 }));
 
 vi.mock('../remote/remote-session', () => ({
   isRemoteRuntime: () => mocks.remote.on,
+  isGuestDevice: () => mocks.remote.on && !mocks.owner.on,
 }));
 
 vi.mock('../debug/report-ui-errors', () => ({
@@ -200,6 +203,7 @@ function posted(): unknown[] {
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.remote.on = false;
+  mocks.owner.on = false;
   mocks.report.mockReset();
   listCommits.mockReset();
   listCommits.mockResolvedValue(list([COAUTHORED, AUTHORED, THE_USERS]));
@@ -312,6 +316,16 @@ describe('useMemberCommits', () => {
     expect(listCommits).not.toHaveBeenCalled();
     expect(getTeamRunSnapshot).not.toHaveBeenCalled();
     expect(recordMemberCommits).not.toHaveBeenCalled();
+  });
+
+  it('posts in a server’s own window, which only its owner opens', async () => {
+    mocks.remote.on = true;
+    mocks.owner.on = true;
+    await mount();
+    await turnEnds();
+    await elapse(MEASURE_DEBOUNCE_MS);
+
+    expect(recordMemberCommits).toHaveBeenCalledTimes(1);
   });
 
   it.each([

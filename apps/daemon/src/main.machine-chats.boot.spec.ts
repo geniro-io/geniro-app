@@ -877,6 +877,56 @@ describe('a chat of this Mac on the user’s server', () => {
     Infinity,
   );
 
+  it('has the lines of a chat counted on the server that holds its folder, once in the figures of this Mac', async () => {
+    const runId = randomUUID();
+    const startSha = 'a'.repeat(40);
+    const started = await ask(mac, 'POST', '/v1/chats', {
+      runId,
+      agentKind: 'claude',
+      cwd: join(root, 'shelf'),
+      approvalMode: 'ask',
+      location: LOCATION,
+      startSha,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    expect((await say(runId, 'Count my lines')).status).toBe(201);
+    await settled(runId);
+    await same(runId);
+    const folder = {
+      runId,
+      root: String((await row(server, runId)).cwd),
+      branch: null,
+    };
+    const lines = (name: 'mac' | 'server') =>
+      rowsOf<{ kind: string }>(name, 'usage_activity', runId).filter(
+        ({ kind }) => kind === 'lines',
+      );
+
+    const baseline = await ask(mac, 'POST', '/v1/stats/line-baselines', folder);
+    expect(baseline.body).toEqual({ baseSha: startSha });
+    const posted = await ask(mac, 'POST', '/v1/stats/line-snapshots', {
+      ...folder,
+      baseSha: startSha,
+      linesAdded: 3,
+      linesRemoved: 1,
+      partial: false,
+    });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(201);
+    await vi.waitFor(() => {
+      expect(lines('server')).toHaveLength(1);
+      expect(lines('mac')).toEqual(lines('server'));
+    });
+
+    await push('no-answer');
+    await push();
+    await say(runId, 'Again');
+    await settled(runId);
+    await same(runId);
+    await counted(runId, 2);
+    expect(lines('mac')).toEqual(lines('server'));
+    expect(lines('mac')).toHaveLength(1);
+  });
+
   it('counts one chat’s work once however often it is copied', async () => {
     const runId = await start('Count me');
     await settled(runId);

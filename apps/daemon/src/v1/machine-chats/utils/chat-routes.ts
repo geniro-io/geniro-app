@@ -105,7 +105,7 @@ const MARKS: Marks = {
   ExternalChatsController: [['here', 'read follow send answer stop']],
   SharesController: [['here', 'list share']],
   StatsController: [
-    ['here', 'resolveLineBaseline recordMemberCommits recordLineSnapshot'],
+    ['act', 'resolveLineBaseline recordMemberCommits recordLineSnapshot'],
   ],
   TasksController: [['here', 'create update startRun finished']],
   EpicsController: [['here', 'ofThread startRun']],

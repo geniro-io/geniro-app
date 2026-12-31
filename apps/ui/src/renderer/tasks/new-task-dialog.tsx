@@ -1,5 +1,5 @@
 import { Folder, Zap } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   type CreateTaskDto,
@@ -21,8 +21,9 @@ import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
-import { Dialog } from '../components/ui/dialog';
+import { Dialog, swallowFollowingTap } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -322,6 +323,7 @@ export function NewTaskDialog({
   );
   const [failure, setFailure] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCard | null>(null);
+  const choiceRef = useRef<HTMLSpanElement>(null);
   const lostPresses = useRef<RepeatedCreate['lost']>([]);
   const paste = useStagedDescriptionPaste();
   const { reset: resetPaste } = paste;
@@ -381,6 +383,18 @@ export function NewTaskDialog({
       patch(OTHER_PROJECT);
     }
   }, [goneProject]);
+
+  // The rest of a double click or a double Enter that raised the choice never makes it.
+  useLayoutEffect(() => {
+    const choice = choiceRef.current;
+    if (made === null || choice === null) {
+      return;
+    }
+    if (focusOnNothing(document.activeElement)) {
+      choice.focus({ preventScroll: true });
+    }
+    return swallowFollowingTap(choice.getBoundingClientRect());
+  }, [made]);
 
   const submit = async (
     plan: boolean,
@@ -482,11 +496,23 @@ export function NewTaskDialog({
         <span className="min-w-0 truncate">{footWords}</span>
       </span>
     );
+  const choose =
+    (as: 'update' | 'new') =>
+    (event: React.MouseEvent): void => {
+      if (made !== null && event.detail <= 1) {
+        void submit(made.plan, as);
+      }
+    };
   const choiceButtons =
     made === null ? null : (
       <span
+        key={made.card.id}
+        ref={choiceRef}
+        role="group"
+        aria-label={`${madeName} was already created`}
+        tabIndex={-1}
         className={cn(
-          'flex items-center gap-[8px]',
+          'flex items-center gap-[8px] outline-none',
           phone ? 'min-w-0 flex-1 *:flex-1' : 'shrink-0',
         )}>
         {made.card.projectId === context.project.projectId ? (
@@ -495,7 +521,7 @@ export function NewTaskDialog({
             size={phone ? 'touch' : 'default'}
             disabled={!ready || dictating || creating === 'new'}
             busy={creating === 'update'}
-            onClick={() => void submit(made.plan, 'update')}>
+            onClick={choose('update')}>
             Update {madeName}
           </Button>
         ) : null}
@@ -504,7 +530,7 @@ export function NewTaskDialog({
           disabled={!ready || dictating || creating === 'update'}
           busy={creating === 'new'}
           title={dictating ? DICTATING_TITLE : undefined}
-          onClick={() => void submit(made.plan, 'new')}>
+          onClick={choose('new')}>
           {phone ? 'Create new' : `Create a new ${noun}`}
         </Button>
       </span>

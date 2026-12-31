@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { pastDoubleTap } from '../__tests__/changed-question';
 import { press, settingRow, valueRow } from '../__tests__/model-chip';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { dayCell } from '../__tests__/picker-dom';
@@ -584,6 +585,44 @@ describe('a Create whose earlier press already made a card', () => {
       .map((node) => node.textContent)
       .filter((text) => /^(Update|Create)/.test(text ?? ''));
 
+  const pressAgain = (words: string, detail: number): void => {
+    const button = [...document.body.querySelectorAll('button')].find(
+      (node) => node.textContent === words,
+    )!;
+    act(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+    });
+  };
+
+  it.each(['Update ATL-42', 'Create a new task'])(
+    'takes no second press of a double click or a double Enter for %s',
+    async (words) => {
+      const onCreate = alreadyMade();
+      open({ onCreate, cardName: () => 'ATL-42' });
+      typeTitle('Order the badges');
+      act(() => {
+        [...document.body.querySelectorAll('button')]
+          .find((node) => node.textContent === 'Create task')!
+          .focus();
+      });
+      await act(async () => submit());
+
+      const focused = document.activeElement!;
+      expect(focused.closest('button')).toBeNull();
+      expect(
+        [...focused.querySelectorAll('button')].map((node) => node.textContent),
+      ).toEqual(['Update ATL-42', 'Create a new task']);
+
+      pressAgain(words, 1);
+      await pastDoubleTap();
+      pressAgain(words, 2);
+      expect(onCreate).toHaveBeenCalledTimes(1);
+
+      await act(async () => pressAgain(words, 1));
+      expect(onCreate).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it.each([
     ['Update ATL-42', 'update'],
     ['Create a new task', 'new'],
@@ -599,6 +638,7 @@ describe('a Create whose earlier press already made a card', () => {
       expect(buttons()).toEqual(['Update ATL-42', 'Create a new task']);
       expect(onCreate).toHaveBeenCalledTimes(1);
 
+      await pastDoubleTap();
       await act(async () => clickButton(words));
 
       const [input, , , repeat] = onCreate.mock.calls[1]!;

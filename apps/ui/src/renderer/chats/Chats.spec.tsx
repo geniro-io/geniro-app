@@ -40542,6 +40542,43 @@ describe('Chats — a chat on a server of the user’s own', () => {
     expect(modelTrigger(container).textContent).not.toContain('Dev server');
   });
 
+  it('says before the first message what the server chosen refuses its agents, not what this Mac does', async () => {
+    const base = (await capabilitiesApi.getCapabilities()) as object;
+    const reason = 'This server does not let the agent start its sandbox.';
+    capabilitiesApi.getCapabilities.mockImplementation(
+      async ({ location }: { location?: string } = {}) => ({
+        ...base,
+        approvals: [
+          {
+            agent: 'claude',
+            modes: ['auto', 'ask'],
+            probe:
+              location === dev.location
+                ? {
+                    modes: [
+                      { mode: 'ask', status: 'fail', requiresPass: true },
+                    ],
+                    version: null,
+                    probedAt: 1,
+                    reason,
+                  }
+                : null,
+          },
+        ],
+      }),
+    );
+    window.geniro.getSettings = vi.fn(async () => ({
+      ...DEFAULT_SETTINGS,
+      projectFolder: '/proj',
+      lastApprovalMode: 'ask' as const,
+    }));
+    const container = await mountAmid(dev);
+    expect(container.textContent).not.toContain(reason);
+
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await vi.waitFor(() => expect(container.textContent).toContain(reason));
+  });
+
   it('sends along a file attached before the server was chosen, after a reload too, and no path that was only typed', async () => {
     api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
     api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));

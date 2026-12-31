@@ -18,6 +18,10 @@ import type {
   CapabilitiesDto,
 } from '../models/index';
 
+export interface CapabilitiesApiGetCapabilitiesRequest {
+    location?: string;
+}
+
 /**
  * 
  */
@@ -26,8 +30,12 @@ export class CapabilitiesApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async getCapabilitiesRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CapabilitiesDto>> {
+    async getCapabilitiesRaw(requestParameters: CapabilitiesApiGetCapabilitiesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CapabilitiesDto>> {
         const queryParameters: any = {};
+
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 
@@ -55,8 +63,8 @@ export class CapabilitiesApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async getCapabilities(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CapabilitiesDto> {
-        const response = await this.getCapabilitiesRaw(initOverrides);
+    async getCapabilities(requestParameters: CapabilitiesApiGetCapabilitiesRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CapabilitiesDto> {
+        const response = await this.getCapabilitiesRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

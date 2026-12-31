@@ -11312,6 +11312,12 @@ export interface GivenLoginDto {
      */
     term: string;
     /**
+     * The Geniro that gives it
+     * @type {string}
+     * @memberof GivenLoginDto
+     */
+    from: string;
+    /**
      * 
      * @type {any}
      * @memberof GivenLoginDto
@@ -16076,6 +16082,12 @@ export interface LoginsThereDtoLoginsInner {
      * @memberof LoginsThereDtoLoginsInner
      */
     mark: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    from: string | null;
     /**
      * 
      * @type {LoginsThereDtoLoginsInnerBlocked}

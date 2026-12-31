@@ -90,8 +90,8 @@ vi.mock('../network-lockdown', () => ({
   },
 }));
 
-import { MachineWindows } from './machine-windows';
 import { SAVE_EDITS_TIMEOUT_MS } from '../unsaved-edits';
+import { MachineWindows } from './machine-windows';
 import { ownWindows } from './own-windows';
 
 const BOX: Machine = {

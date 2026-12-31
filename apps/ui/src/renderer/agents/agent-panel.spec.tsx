@@ -48,6 +48,26 @@ const GRACE: SavedAgentWire = {
   },
 };
 
+it.each([
+  [null, 2],
+  ['machine:dev', 0],
+])(
+  'changes the connections of this Mac for an agent that works at %s: %i ways',
+  async (location, ways) => {
+    await open({ first: { ...wire('h1'), location }, view: 'tools' });
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label="Connections"]')!
+        .click();
+    });
+    expect(
+      document.querySelectorAll(
+        '[data-slot="mcp-add-server"], [data-slot="mcp-edit-json"]',
+      ),
+    ).toHaveLength(ways);
+  },
+);
+
 async function typeIn(
   field: HTMLInputElement | HTMLTextAreaElement,
   text: string,

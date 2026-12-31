@@ -61,7 +61,7 @@ import { useMemberMcpSignIn } from '../teams/use-member-mcp-sign-in';
 import { useMemberProfileSources } from '../teams/use-member-profile-sources';
 import { useMemberRegistryServers, useNodeMcp } from '../teams/use-node-mcp';
 import { useUnsavedEdits } from '../unsaved-edits';
-import { useSharedCapabilities } from '../use-capabilities';
+import { useCapabilitiesAt, useSharedCapabilities } from '../use-capabilities';
 import {
   type AgentDoc,
   asMember,
@@ -256,6 +256,7 @@ export function AgentPanel({
     picked: locationOf(doc, base?.location ?? null),
     onPick: (next) => edit((current) => withLocation(current, next)),
   });
+  const there = useCapabilitiesAt(apis.capabilities, location);
   const mcp = useNodeMcp(
     agentsApiAt(apis.agents, location),
     member.agent,
@@ -458,16 +459,20 @@ export function AgentPanel({
           mcpDisabled: nextMcpDisabled(member.mcpDisabled, server, enabled),
         })
       }
-      onSignIn={(server) =>
-        signIn.own.start(member.agent, server, member.configDir ?? null)
-      }
       signingIn={signIn.own.signingIn}
       loginServer={signIn.own.loginServer}
       loginPanel={signIn.own.loginPanel}
-      configActions={mcpConfigActions(apis.agents, {
-        agent: member.agent,
-        configDir: member.configDir ?? null,
-      })}
+      // The files of a server's apps and their sign-ins are changed there, not from this Mac.
+      {...(location === null
+        ? {
+            onSignIn: (server: string) =>
+              signIn.own.start(member.agent, server, member.configDir ?? null),
+            configActions: mcpConfigActions(apis.agents, {
+              agent: member.agent,
+              configDir: member.configDir ?? null,
+            }),
+          }
+        : {})}
     />
   );
   const issuesFor = (field: MemberField): string[] =>
@@ -514,6 +519,7 @@ export function AgentPanel({
             place={{
               ...runsOn,
               own: base !== null && location !== base.location,
+              capabilities: there.capabilities,
             }}
           />
         )}

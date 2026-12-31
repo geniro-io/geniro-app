@@ -128,7 +128,7 @@ export function ThreadDock({
   const { fastActions, configProfiles, recentConfigDirsByAgent } = choices;
   const { composerFieldRef } = place;
   const { streaming } = openRun;
-  const { approvalCapabilityFor, configDirReasonFor } = agentFacts;
+  const { placedApprovalCapabilityFor, configDirReasonFor } = agentFacts;
   const {
     activeRun,
     searchOpen,
@@ -373,7 +373,7 @@ export function ThreadDock({
                           void changeRunSettings({
                             effort,
                           }),
-                        approvalCapability: approvalCapabilityFor(
+                        approvalCapability: placedApprovalCapabilityFor(
                           activeRun.agentKind,
                         ),
                         approval: activeRun.approval,

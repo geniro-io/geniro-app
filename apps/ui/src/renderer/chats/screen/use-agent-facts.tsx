@@ -7,11 +7,14 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 import { useUnread } from '../../components/use-retried-read';
 import { reportRendererIssue } from '../../debug/report-ui-errors';
 import { clearFailureFrom } from '../../strip-failure';
-import { useSharedCapabilities } from '../../use-capabilities';
+import {
+  useCapabilitiesAt,
+  useSharedCapabilities,
+} from '../../use-capabilities';
 import { FOLDER_NEEDED_SOURCE } from '../directory-select';
 import { sessionProfiles } from '../session-search';
 import type { ChatsScreen } from './chats-screen';
-import { runTriggersOf } from './chats-shared';
+import { composerLocationOf, runTriggersOf } from './chats-shared';
 import type { ChatsShellPart } from './use-chats-shell';
 import type { NewChatChoicesPart } from './use-new-chat-choices';
 import type { OpenRunPart } from './use-open-run';
@@ -50,6 +53,7 @@ export function useAgentFacts({
     startPicksRead,
     setFastActions,
     setConfigProfiles,
+    placing,
   } = choices;
   const { leaveUnsent } = unsentParts;
   const { setError } = openRun;
@@ -148,6 +152,16 @@ export function useAgentFacts({
       approvalCapabilityByAgent.get(agent),
     [approvalCapabilityByAgent],
   );
+  /** The approval modes a CLI has on the machine the visible composer's chat works on. */
+  const { capabilities: placedCapabilities } = useCapabilitiesAt(
+    capabilitiesApi,
+    composerLocationOf(openRun, placing),
+  );
+  const placedApprovalCapabilityFor = useLatestCallback(
+    (agent: CliKind): AgentApprovalCapability | undefined =>
+      placedCapabilities?.approvals.find((row) => row.agent === agent),
+    [placedCapabilities],
+  );
   /**
    * What the NEXT chat's CLI honours, or undefined until capabilities land.
    *
@@ -155,8 +169,8 @@ export function useAgentFacts({
    * every other capability slice it reads.
    */
   const composerApprovalCapability = useMemo(
-    () => approvalCapabilityFor(agentKind),
-    [approvalCapabilityFor, agentKind],
+    () => placedApprovalCapabilityFor(agentKind),
+    [placedApprovalCapabilityFor, agentKind],
   );
   /**
    * Why one CLI cannot be pointed at a config directory, from the capability
@@ -335,6 +349,7 @@ export function useAgentFacts({
     composerConfigDirUnavailableReason,
     sessionProfileDirs,
     approvalCapabilityFor,
+    placedApprovalCapabilityFor,
     capabilities,
     triggers,
     triggerId,

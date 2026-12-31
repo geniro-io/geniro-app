@@ -31,6 +31,7 @@ import { useLandingClear } from '../use-landing-clear';
 import { type CallJumps, useTranscriptJump } from '../use-transcript-jump';
 import type { WorkingAgentRow } from '../working-agents';
 import type { ChatsScreen } from './chats-screen';
+import { composerLocationOf } from './chats-shared';
 import type { ChatsShellPart } from './use-chats-shell';
 import type { ComposerDraftsPart } from './use-composer-drafts';
 import type { NewChatChoicesPart } from './use-new-chat-choices';
@@ -124,8 +125,7 @@ export function useThreadSearch({
   const machineLine =
     activeRun === null ? null : machineLineOf(places, activeRun);
   const folderHost = folderHostOf(machine);
-  const chatLocation =
-    activeRunId === null ? placing.location : (activeRun?.location ?? null);
+  const chatLocation = composerLocationOf(openRun, placing);
   useWrittenRef(foldersAwayRef, chatLocation !== null);
   /** The agents client of the machine the visible composer's chat works on. */
   const placedAgentsApi = agentsApiAt(agentsApi, chatLocation);

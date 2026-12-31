@@ -69,6 +69,7 @@ const MARKS: Marks = {
     ['here', 'list'],
   ],
   SkillsController: [['place', 'listSkills listVocabulary']],
+  CapabilitiesController: [['place', 'getCapabilities']],
   McpController: [
     ['place', 'listMcpServers'],
     [

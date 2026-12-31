@@ -88,7 +88,6 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   TaskViewsController: 'list create rename remove',
   TasksController:
     'list reconcile reorder listAwaitingMerge read moveStatus reportPullRequestMerged reportPrepareFailure workplace remove addAttachment attachFile uploadFile detachFile readImage readFile',
-  CapabilitiesController: 'getCapabilities',
   HeldRunsController: 'list',
   LibraryExchangeController: 'options export preview import',
   ProjectChatController: 'find list start discard',

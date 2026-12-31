@@ -61,7 +61,7 @@ export function useTeamSnapshot({
   const { cliDetections } = choices;
   const { setError, items, activeRunId, activeRunIdRef, error } = openRun;
   const { identities } = runGroups;
-  const { configDirReasonFor, approvalCapabilityFor, capabilities } =
+  const { configDirReasonFor, placedApprovalCapabilityFor, capabilities } =
     agentFacts;
   const { activeRun, placedAgentsApi } = threadSearch;
   const { settleSettingsChange } = composerFolder;
@@ -320,7 +320,7 @@ export function useTeamSnapshot({
             ...(wfNodes.leadTakesApproval === true
               ? {
                   approval: {
-                    capabilityFor: approvalCapabilityFor,
+                    capabilityFor: placedApprovalCapabilityFor,
                     apply: applyMemberApproval,
                   },
                 }
@@ -340,7 +340,7 @@ export function useTeamSnapshot({
       placedAgentsApi,
       cliDetections,
       configDirReasonFor,
-      approvalCapabilityFor,
+      placedApprovalCapabilityFor,
       memberRows,
       resetWakes,
     ],

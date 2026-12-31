@@ -35,6 +35,8 @@ type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 export interface MemberPlace extends RunsOn {
   /** It differs from the agent this one is based on. */
   own: boolean;
+  /** What the agent apps can do there. */
+  capabilities: CapabilitiesDto | null;
 }
 
 /** Another CLI for the member: its model, profile and server switches belong to the one it leaves. */
@@ -86,9 +88,10 @@ export function MemberRunsOn({
   pendingTexts?: PendingTexts | null;
   place?: MemberPlace | null;
 }): React.JSX.Element {
+  const { approvals } = (place ?? { capabilities }).capabilities ?? {};
   const approvalCapability = useMemo(
-    () => capabilities?.approvals.find((entry) => entry.agent === member.agent),
-    [capabilities, member.agent],
+    () => approvals?.find((entry) => entry.agent === member.agent),
+    [approvals, member.agent],
   );
   const choice = memberChoice(member);
   const own = ownPartsOf(below, member);

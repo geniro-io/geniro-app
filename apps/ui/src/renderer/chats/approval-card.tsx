@@ -1466,7 +1466,6 @@ function QuestionCard({
                         autoComplete="off"
                         maxLength={typedBudget}
                         disabled={frozen}
-                        onPaste={onAnswerPaste}
                         aria-label={answerFieldLabel}
                         aria-describedby={secretHintId}
                         placeholder="Type your answer…"

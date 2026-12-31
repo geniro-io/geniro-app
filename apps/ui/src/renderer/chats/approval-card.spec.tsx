@@ -1680,6 +1680,43 @@ it('uploads a file pasted into the answer of a chat on a server, and the answer 
   );
 });
 
+it.each([
+  { field: 'a masked', secret: true, uploads: 0 },
+  { field: 'an ordinary', secret: false, uploads: 1 },
+])(
+  'uploads $uploads file(s) pasted into $field answer of a chat on a server',
+  async ({ secret, uploads }) => {
+    const upload = vi.fn(async () => '/data/chat-uploads/1/key.pem');
+    const el = render(
+      <FolderHostContext.Provider value={folderHostOf({ id: 'dev' })}>
+        <FileUploadContext.Provider value={upload}>
+          <ApprovalCard
+            toolName="AskUserQuestion"
+            {...cardRow({
+              questions: [{ question: 'The key?', ...(secret && { secret }) }],
+            })}
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </FileUploadContext.Provider>
+      </FolderHostContext.Provider>,
+    );
+    const field = el.querySelector<HTMLElement>(
+      '[data-slot="answer-field"] :is(input, textarea)',
+    )!;
+    const event = new Event('paste', { bubbles: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { files: [new File(['x'], 'key.pem', { type: 'text/plain' })] },
+    });
+
+    await act(async () => {
+      field.dispatchEvent(event);
+    });
+
+    expect(upload).toHaveBeenCalledTimes(uploads);
+  },
+);
+
 describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', () => {
   const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 

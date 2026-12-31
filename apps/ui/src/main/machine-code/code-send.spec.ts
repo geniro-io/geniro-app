@@ -348,6 +348,26 @@ describe(
       expect(existsSync(cwd)).toBe(false);
     });
 
+    it('is put away though the project there had a settings file of its own in the place', async () => {
+      two.clone();
+      two.write('.gitignore', '.env\n');
+      two.write('.worktreeinclude', '.env\n');
+      two.commit('ignore');
+      two.write('.env', 'KEY=1');
+      two.mayTake = true;
+      await two.send();
+      const project = join(two.home, 'Geniro', 'shelf');
+      writeFileSync(join(project, '.env'), 'KEY=of the server');
+      writeFileSync(join(project, '.worktreeinclude'), '.env\n');
+      const { cwd } = await two.send({ runId: OTHER_RUN });
+      expect(read(cwd, '.env')).toBe('KEY=of the server');
+      two.archived = [OTHER_RUN];
+
+      await two.release(OTHER_RUN);
+
+      expect(existsSync(cwd)).toBe(false);
+    });
+
     it('stands on the server while git calls it clean and a settings file was changed there', async () => {
       two.clone();
       two.write('.env', 'KEY=1');

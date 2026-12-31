@@ -250,10 +250,11 @@ async function hideFromGit(
   }
 }
 
-/** Lays them into a chat's folder, never over a file and never through a link that leads out of it. Answers the mark of each it laid. */
+/** Lays them into a chat's folder, never over a file and never through a link that leads out of it. Answers the mark of each as it stands before the agent of a fresh folder came. */
 export async function layLocalFiles(
   root: string,
   files: readonly LocalFile[],
+  { isFresh }: { isFresh: boolean },
 ): Promise<Record<string, string>> {
   const laid: Record<string, string> = {};
   await hideFromGit(
@@ -275,6 +276,10 @@ export async function layLocalFiles(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
         throw error;
+      }
+      if (isFresh && (await lstat(target)).isFile()) {
+        // The project's own there, copied along a moment ago.
+        laid[path] = settingsFileMark(await readFile(target));
       }
     }
   }

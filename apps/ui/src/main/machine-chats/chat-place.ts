@@ -102,14 +102,17 @@ export async function placeChat(
           JSON.parse(await readFile(join(codeDir(runId), 'files'), 'utf8')),
         )
       : [];
-    const { path } = await prepareChatWorktree({
+    const { path, reused } = await prepareChatWorktree({
       runId,
       folder: project.folder,
       head: place.head,
       work: place.work,
       settingsFiles: files.map((file) => file.path),
     });
-    noteSettingsLaid(runId, await layLocalFiles(realpathSync(path), files));
+    noteSettingsLaid(
+      runId,
+      await layLocalFiles(realpathSync(path), files, { isFresh: !reused }),
+    );
     return { cwd: insideOf(path, place.folder), projectId: project.id };
   } finally {
     await forgetCode(runId);

@@ -392,7 +392,10 @@ export function useTeamSheet({
                     (issue) => issue.message,
                   ),
                 ]}
-                setup={setupTasksOfMember(committed)}
+                setup={setupTasksOfMember(
+                  committed,
+                  setupProblemsOf(committed.id),
+                )}
                 fullScreen={narrow}
                 active={active}
                 runsOn={(onOpen) => (

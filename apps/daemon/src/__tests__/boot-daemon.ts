@@ -162,8 +162,9 @@ export async function bootDaemon(
   const { child, output } = spawnCompiled('main.js', {
     GENIRO_USER_DATA: userData,
     GENIRO_PORT: '',
-    // An orphan left by a killed test worker shuts itself down.
-    GENIRO_IDLE_EXIT_MS: '60000',
+    // An orphan left by a killed test worker shuts itself down. Requests do not
+    // count as use, so this outlasts every spec file.
+    GENIRO_IDLE_EXIT_MS: '600000',
     GENIRO_API_DOCS: String(apiDocs),
     ...env,
   });

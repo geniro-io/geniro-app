@@ -52,6 +52,7 @@ export const DueTriggerStartSchema = z
     startId: z.string(),
     triggerId: z.string(),
     name: z.string(),
+    projectId: z.string(),
     folder: z.string(),
     branch: z.string(),
   })

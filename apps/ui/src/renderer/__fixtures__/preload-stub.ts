@@ -316,6 +316,7 @@ export function createPreloadStub(
     },
     onUpdateState: () => noSubscription('onUpdateState'),
     onWindowFullScreen: () => noSubscription('onWindowFullScreen'),
+    onWindowClosed: () => noSubscription('onWindowClosed'),
     getSearchModelState: () => {
       note('getSearchModelState');
       return Promise.resolve(IDLE_SEARCH_MODEL);
@@ -389,6 +390,10 @@ export function createPreloadStub(
       return Promise.resolve();
     },
 
+    readProjectCode: () => {
+      note('readProjectCode');
+      return Promise.resolve({ place: 'no-repository' });
+    },
     getGitInfo: () => {
       note('getGitInfo');
       return Promise.resolve(NO_GIT);

@@ -423,6 +423,10 @@ describe('starting a chat', () => {
     await heardOut();
     const [first, ...others] = await built.chats.due();
     expect(others).toEqual([]);
+    expect(first).toMatchObject({
+      projectId: project.id,
+      folder: project.folder,
+    });
     await built.chats.start(first!.startId, START);
     slack.write(OWNER, 'fix the login', { ts });
     await heardOut();

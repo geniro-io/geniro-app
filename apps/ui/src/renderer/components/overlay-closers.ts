@@ -39,6 +39,26 @@ export function registerOverlayCloser(
   };
 }
 
+/**
+ * Marks a field or a card that takes words to send, by whether it holds any
+ * now. What was typed there stops counting as held by its window once it says
+ * so or leaves the page.
+ */
+export function holdsWords(held: boolean): { 'data-holds-words': boolean } {
+  return { 'data-holds-words': held };
+}
+
+/** What a typed field's words are held by: its marked card or itself, else the whole window. */
+export function wordsHolderOf(field: Element, window: Element): Element {
+  return field.closest('[data-holds-words]') ?? window;
+}
+
+export function stillHoldsWords(holder: Element): boolean {
+  return (
+    holder.isConnected && holder.getAttribute('data-holds-words') !== 'false'
+  );
+}
+
 /** Whether an open overlay a tab press would close holds text the user typed. */
 export function overlaysHoldInput(): boolean {
   return [...dismissible].some((overlay) => overlay.holdsInput());

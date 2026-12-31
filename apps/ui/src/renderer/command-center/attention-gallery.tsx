@@ -13,6 +13,7 @@ import { CoveredAlertStrip } from '../components/alert-strip';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed, LoadingState } from '../components/load-state';
+import { holdsWords } from '../components/overlay-closers';
 import { Button } from '../components/ui/button';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { focusOnNothing } from '../components/ui/return-focus';
@@ -691,6 +692,7 @@ export function AttentionGallery({
                   <div
                     key={card.key}
                     data-slot="attention-card"
+                    {...holdsWords(true)}
                     data-kind={card.kind}
                     data-card-key={card.key}
                     role="group"

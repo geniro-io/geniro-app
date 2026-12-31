@@ -42,6 +42,10 @@ export const TOUCH_REACH_SEGMENT_CLASS =
 export const PHONE_TOUCH_REACH_TALL_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:-translate-1/2';
 
+/** The same box standing on the control's bottom edge and growing up only: for one in the head of a card, with a press of its own right under it. */
+export const PHONE_TOUCH_REACH_UP_CLASS =
+  'relative max-sm:after:absolute max-sm:after:bottom-0 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:-translate-x-1/2';
+
 /** On a touch screen the ✕ 3px inside the top right corner of a small tile presses 44px, 12px of it past the corner, so the tile's centre is still the tile's own press. Tiles in one row then stand 12px apart (`pointer-coarse:gap-[12px]`). */
 export const TOUCH_REACH_CORNER_CLASS =
   'pointer-coarse:after:absolute pointer-coarse:after:-top-[15px] pointer-coarse:after:-right-[15px] pointer-coarse:after:size-touch';

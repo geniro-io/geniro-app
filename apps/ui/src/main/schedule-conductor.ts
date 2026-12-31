@@ -14,6 +14,7 @@ interface DueFire {
   fireId: string;
   scheduleId: string;
   scheduleName: string;
+  projectId: string;
   folder: string;
   branch: string;
 }
@@ -91,6 +92,7 @@ export class ScheduleConductor {
         await startFire(this.deps, handle, {
           fireId: fire.fireId,
           ownerId: fire.scheduleId,
+          projectId: fire.projectId,
           folder: fire.folder,
           branch: fire.branch,
           label: `schedule "${fire.scheduleName}"`,
@@ -180,6 +182,7 @@ function isDueFire(value: unknown): value is DueFire {
     typeof fire.fireId === 'string' &&
     typeof fire.scheduleId === 'string' &&
     typeof fire.scheduleName === 'string' &&
+    typeof fire.projectId === 'string' &&
     typeof fire.folder === 'string' &&
     typeof fire.branch === 'string'
   );

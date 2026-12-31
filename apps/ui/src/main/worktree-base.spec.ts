@@ -27,6 +27,7 @@ vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
 }));
 
+import { accounts, chosen, NO_ACCOUNT } from './__tests__/fake-code-accounts';
 import {
   git,
   makeFixtureRepo,
@@ -35,6 +36,12 @@ import {
 } from './__tests__/worktree-service-repo';
 import { FETCH_TIMEOUT_MS } from './worktree-base';
 import { prepareFireWorktree, prepareWorktree } from './worktree-service';
+
+vi.mock('./code-account-env', async (importOriginal) =>
+  (await import('./__tests__/fake-code-accounts')).fakeCodeAccounts(
+    importOriginal,
+  ),
+);
 
 let root: string;
 /** The server's own copy, where other people's work lands. */
@@ -264,6 +271,41 @@ describe('the base of a new copy', () => {
       expect(headOf(made.path)).toBe(headOf(folder));
       expect(existsSync(prompted)).toBe(false);
       expect(said).toEqual([expect.stringMatching(/^warn /)]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'is asked for as the account of the card’s or the schedule’s own project, each its own time',
+    async () => {
+      const asked = join(root, 'asked-as');
+      const uploadPack = join(root, 'upload-pack.sh');
+      writeFileSync(
+        uploadPack,
+        `#!/bin/sh\necho "$GH_CONFIG_DIR" >> '${asked}'\nexec git-upload-pack "$@"\n`,
+      );
+      chmodSync(uploadPack, 0o755);
+      git(folder, 'config', 'remote.origin.uploadpack', `'${uploadPack}'`);
+      accounts.of = (_folder, owner) =>
+        owner?.taskId === 't1'
+          ? chosen('work')
+          : owner?.projectId === 'p1'
+            ? chosen('own')
+            : 'unknown';
+      onTestFinished(() => {
+        accounts.of = () => NO_ACCOUNT;
+      });
+
+      await cut('t1');
+      await prepareFireWorktree({
+        fireId: 'f1',
+        scheduleId: 's1',
+        folder,
+        branch: 'geniro/sched-nightly',
+        projectId: 'p1',
+      });
+
+      expect(readFileSync(asked, 'utf8')).toBe('/data/work\n/data/own\n');
     },
     TIMEOUT_MS,
   );

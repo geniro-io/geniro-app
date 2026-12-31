@@ -20,6 +20,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 import {
   ThreadActionButton,
   type ThreadActionForm,
@@ -652,6 +653,7 @@ export function ThreadReplyComposer({
           suggestion={suggestion}
           dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
           textareaProps={{
+            ...holdsWords(hasContent && !sending),
             rows: 2,
             autoFocus: true,
             'aria-label': `Reply to ${title}`,

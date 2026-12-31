@@ -13,6 +13,7 @@ import { folderName } from '../chats/directory-select';
 import { chatAgentOf, savedAgentFace } from '../chats/target-list';
 import { targetInProject } from '../chats/target-options';
 import type { TargetTeam } from '../chats/target-select';
+import type { CodeAccountsClient } from '../code-accounts/use-code-accounts';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { useOwnLiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
@@ -26,8 +27,10 @@ import { attachedThreadLabel } from './attached-thread-rows';
 import {
   checkoutNeedsConfirm,
   CheckoutNotes,
+  leavesNoPullRequest,
   NoticeLine,
 } from './checkout-notes';
+import { useRunTaskSignIn } from './run-task-sign-in';
 import { runTargetOf } from './task-fields';
 import { taskIdentifier } from './task-identifier';
 import { targetLabel } from './task-target';
@@ -64,6 +67,9 @@ export function RunTaskDialog({
   refusal = null,
   teams = [],
   agents = [],
+  codeAccounts = null,
+  projectGithubAccount = null,
+  onChooseAccount = async () => null,
   chatRun = null,
 }: {
   open: boolean;
@@ -92,6 +98,12 @@ export function RunTaskDialog({
   /** The team library, so a team reads by its name rather than its slug. */
   teams?: readonly TargetTeam[];
   agents?: readonly SavedAgentWire[];
+  /** Where the sign-in at the task's code host is read and made. */
+  codeAccounts?: CodeAccountsClient | null;
+  /** The GitHub account the project's agents work under; null for the default one. */
+  projectGithubAccount?: string | null;
+  /** Chooses another for the project; answers what refused it, null once saved. */
+  onChooseAccount?: (login: string) => Promise<string | null>;
   /** The chat an attached card's run goes to, once read. */
   chatRun?: RunDto | null;
 }): React.JSX.Element {
@@ -152,6 +164,16 @@ export function RunTaskDialog({
   /** What the folder's latest read found; a failed one leaves nothing to vouch for. */
   const found = error === null ? place : null;
   const needsConfirm = found !== null && checkoutNeedsConfirm(found);
+  const refusedHere = refused && (refusal === null || refusal !== uncheckedWhy);
+  const signIn = useRunTaskSignIn(
+    codeAccounts,
+    open && task !== null && !leavesNoPullRequest(found)
+      ? (found?.existing?.folder ?? where)
+      : null,
+    found !== null && (found.existing !== null || found.place === 'checkout'),
+    refusedHere || uncheckedWhy !== null || checking,
+    { own: projectGithubAccount, choose: onChooseAccount },
+  );
 
   const run = async (): Promise<void> => {
     if (task === null) {
@@ -171,11 +193,10 @@ export function RunTaskDialog({
     }
   };
 
-  const refusedHere = refused && (refusal === null || refusal !== uncheckedWhy);
   const noticeTone =
     refusedHere || uncheckedWhy !== null
       ? 'failed'
-      : needsConfirm
+      : needsConfirm || signIn.warning !== null
         ? 'warned'
         : 'plain';
   const workplace =
@@ -276,6 +297,7 @@ export function RunTaskDialog({
                     </Button>
                   </div>
                 )}
+                {signIn.warning ?? signIn.note}
                 {found === null ? null : <CheckoutNotes place={found} />}
               </div>
 
@@ -332,6 +354,10 @@ export function RunTaskDialog({
               </div>
             </div>
           </div>
+        )}
+
+        {signIn.steps === null ? null : (
+          <div className="px-[18px] pb-[16px]">{signIn.steps}</div>
         )}
 
         <div

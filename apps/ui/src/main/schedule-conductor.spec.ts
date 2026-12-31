@@ -136,6 +136,7 @@ describe('ScheduleConductor', () => {
       scheduleId: 's1',
       folder: '/repo',
       branch: 'geniro/sched-nightly-20261204-0300',
+      projectId: 'p1',
     });
     expect(d.gitStamp).toHaveBeenCalledWith('/wt/sched-f1');
     expect(starts).toEqual([

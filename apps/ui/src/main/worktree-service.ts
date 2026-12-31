@@ -19,6 +19,7 @@ import type {
   TaskWorktreeSettleResult,
   WorktreeRemoval,
 } from '../shared/contracts';
+import type { WorkOwner } from './code-account-env';
 import { gitFailureLine } from './git-failure';
 import {
   gitReadEnv,
@@ -72,6 +73,13 @@ export type WorktreeRecord = TaskWorktreeRecord | FireWorktreeRecord;
 
 function isFireRecord(record: WorktreeRecord): record is FireWorktreeRecord {
   return 'owner' in record;
+}
+
+export interface TaskWorktreeInput {
+  taskId: string;
+  folder: string;
+  /** Whose work it is, where `taskId` is no card. */
+  owner?: WorkOwner;
 }
 
 export interface PreparedWorktree {
@@ -583,13 +591,20 @@ async function addWorktree(
     branch,
     reuseBranch,
     log,
-  }: { path: string; branch: string; reuseBranch: boolean; log: WorktreeLog },
+    owner,
+  }: {
+    path: string;
+    branch: string;
+    reuseBranch: boolean;
+    log: WorktreeLog;
+    owner: WorkOwner;
+  },
 ): Promise<void> {
   if (reuseBranch) {
     await git(folder, ['worktree', 'add', path, branch]);
     return;
   }
-  const base = await serverBaseOf(folder, log);
+  const base = await serverBaseOf(folder, log, owner);
   await git(folder, [
     ...['worktree', 'add', '-b', branch, path],
     ...(base === null ? [] : [base]),
@@ -636,10 +651,7 @@ async function addWorktree(
  * clean-up ever reaches the user's folder.
  */
 export async function prepareWorktree(
-  input: {
-    taskId: string;
-    folder: string;
-  },
+  input: TaskWorktreeInput,
   options: PrepareWorktreeOptions = {},
 ): Promise<PreparedWorktree> {
   return inWorktreeTurn(taskWorktreePath(input.taskId), () =>
@@ -648,7 +660,7 @@ export async function prepareWorktree(
 }
 
 async function prepareTaskWorktree(
-  input: { taskId: string; folder: string },
+  input: TaskWorktreeInput,
   options: PrepareWorktreeOptions,
 ): Promise<PreparedWorktree> {
   const real = realDirectoryOf(input.folder);
@@ -722,7 +734,13 @@ async function prepareTaskWorktree(
     await releaseBranchFromMissingWorktree(input.folder, branch);
   }
   const log = options.log ?? logToConsole;
-  await addWorktree(input.folder, { path, branch, reuseBranch, log });
+  await addWorktree(input.folder, {
+    path,
+    branch,
+    reuseBranch,
+    log,
+    owner: input.owner ?? { taskId: input.taskId },
+  });
 
   remember({
     taskId: input.taskId,
@@ -772,6 +790,7 @@ export async function prepareFireWorktree(
     scheduleId: string;
     folder: string;
     branch: string;
+    projectId?: string;
   },
   options: PrepareWorktreeOptions = {},
 ): Promise<PreparedWorktree> {
@@ -811,7 +830,13 @@ export async function prepareFireWorktree(
     await releaseBranchFromMissingWorktree(input.folder, branch);
   }
   const log = options.log ?? logToConsole;
-  await addWorktree(input.folder, { path, branch, reuseBranch, log });
+  await addWorktree(input.folder, {
+    path,
+    branch,
+    reuseBranch,
+    log,
+    owner: { projectId: input.projectId },
+  });
   remember({
     owner: 'schedule-fire',
     fireId: input.fireId,

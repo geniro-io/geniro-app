@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -9,8 +9,13 @@ import {
 } from '@packages/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { pointerGet } from '../../agents/utils/a2ui/a2ui-apply';
+import {
+  type CodeAccount,
+  codeAccountEnv,
+} from '../../agents/utils/code-account-env';
 import { hasHiddenText } from '../../agents/utils/hidden-text';
 import {
   type ManagedCommandOptions,
@@ -279,6 +284,8 @@ export class PluginRunnerService {
     private readonly installs: PluginInstallsService,
     private readonly records: PluginRecordDao,
     private readonly placeStates: PluginPlaceDao,
+    /** The GitHub account its place's project acts as. Optional for the positional specs. */
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {}
 
   /** Test seam: the process runner. */
@@ -730,7 +737,7 @@ export class PluginRunnerService {
           env,
           by,
           command: ({ line, ...options }) =>
-            this.runFrom(slug, approved, {
+            this.runFrom(slug, approved, place, {
               ...options,
               label: `plugin-button:${slug}:${button.id}`,
               command: SHELL,
@@ -758,13 +765,30 @@ export class PluginRunnerService {
   private async runFrom(
     slug: string,
     approved: ApprovedPlugin,
+    { projectId }: Pick<RunPlace, 'projectId'>,
     options: ManagedCommandOptions,
   ): Promise<ManagedCommandResult> {
+    let account: CodeAccount | null;
+    try {
+      account = (await this.codeAccounts?.ofProject(projectId)) ?? null;
+    } catch (err) {
+      return {
+        code: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        spawnError: err instanceof Error ? err.message : String(err),
+      };
+    }
     const release = this.store.hold(slug, approved.hash);
     try {
       return await this.runCommand({
         ...options,
-        env: { ...options.env, [PLUGIN_DIR_ENV]: approved.dir },
+        env: {
+          ...options.env,
+          ...codeAccountEnv(account),
+          [PLUGIN_DIR_ENV]: approved.dir,
+        },
       });
     } finally {
       release();
@@ -992,7 +1016,7 @@ export class PluginRunnerService {
     const result = await withPluginRunFiles(
       { records, saves: false },
       ({ env }) =>
-        this.runFrom(slug, approved, {
+        this.runFrom(slug, approved, place, {
           label: `plugin:${slug}`,
           command: SHELL,
           args: ['-c', plugin.command],

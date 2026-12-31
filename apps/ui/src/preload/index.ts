@@ -209,6 +209,11 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onWindowFullScreen, handler);
     return () => ipcRenderer.removeListener(IPC.onWindowFullScreen, handler);
   },
+  onWindowClosed: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.onWindowClosed, handler);
+    return () => ipcRenderer.removeListener(IPC.onWindowClosed, handler);
+  },
   getSearchModelState: () =>
     ipcRenderer.invoke(IPC.getSearchModelState) as ReturnType<
       GeniroApi['getSearchModelState']
@@ -282,6 +287,10 @@ const api: GeniroApi = {
   openMicrophoneSettings: () =>
     ipcRenderer.invoke(IPC.openMicrophoneSettings) as ReturnType<
       GeniroApi['openMicrophoneSettings']
+    >,
+  readProjectCode: (dir, onBranch) =>
+    ipcRenderer.invoke(IPC.readProjectCode, dir, onBranch) as ReturnType<
+      GeniroApi['readProjectCode']
     >,
   getGitInfo: (dir) =>
     ipcRenderer.invoke(IPC.getGitInfo, dir) as ReturnType<

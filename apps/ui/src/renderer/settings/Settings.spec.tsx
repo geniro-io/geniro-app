@@ -2610,6 +2610,7 @@ describe('Settings — sections', () => {
       'system-analysis',
       'changelog',
       'agents',
+      'code-accounts',
       'instructions',
       'fast-actions',
       'plugins',

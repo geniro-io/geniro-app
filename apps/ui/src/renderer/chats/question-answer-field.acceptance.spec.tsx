@@ -4,6 +4,8 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { overlaysHoldInput } from '../components/overlay-closers';
+import { Dialog } from '../components/ui/dialog';
 import { ApprovalCard, pickedLabelsOf } from './approval-card';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
@@ -275,6 +277,59 @@ describe('the question card’s own-answer field', () => {
 
     expect(el.querySelector('textarea')).toBeNull();
     expect(el.querySelector('input')!.type).toBe('password');
+  });
+});
+
+describe('leaving a window with a question card in it', () => {
+  it('asks about words still on the card, and not once they are erased, skipped or sent', async () => {
+    let refuse: (reason: Error) => void = () => undefined;
+    const onRespond = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <Dialog open onClose={() => undefined} label="Needs you">
+          <ApprovalCard
+            toolName="AskUserQuestion"
+            input={{ questions: LONE }}
+            questions={LONE}
+            verdict={null}
+            onRespond={onRespond}
+          />
+        </Dialog>,
+      );
+    });
+    const page = document.body;
+
+    type(page, 'my own words');
+    expect(overlaysHoldInput()).toBe(true);
+    type(page, '');
+    expect(overlaysHoldInput()).toBe(false);
+
+    type(page, 'my own words');
+    act(() => buttonNamed(page, 'Skip').click());
+    await act(async () => {
+      [...page.querySelectorAll('button')]
+        .findLast((button) => button.textContent === 'Skip')!
+        .click();
+      await Promise.resolve();
+    });
+    expect(onRespond).toHaveBeenLastCalledWith(false);
+    expect(overlaysHoldInput()).toBe(false);
+
+    await act(async () => {
+      refuse(new Error('the connection is gone'));
+      await Promise.resolve();
+    });
+    expect(overlaysHoldInput()).toBe(true);
+
+    act(() => buttonNamed(page, 'Send answer').click());
+    expect(onRespond).toHaveBeenLastCalledWith(true, 'my own words');
+    expect(overlaysHoldInput()).toBe(false);
   });
 });
 

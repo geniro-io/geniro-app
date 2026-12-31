@@ -4,7 +4,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { McpToolResult } from '../../mcp/mcp.types';
 import type { KeptReportDao } from '../dao/kept-report.dao';
 import type { HomeAskOf } from '../machines.types';
-import { HomeAsks, MAC_AWAY_CODE, MAC_LEFT_CODE } from './home-asks.service';
+import type { HomeAsks } from './home-asks.service';
+import { MAC_AWAY_CODE, MAC_LEFT_CODE } from './home-asks.service';
 import { KeptReports } from './kept-reports.service';
 
 const said = (text: string): HomeAskOf<'tool'> => ({

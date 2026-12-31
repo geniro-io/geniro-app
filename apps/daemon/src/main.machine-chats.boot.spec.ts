@@ -2370,7 +2370,7 @@ describe('a chat of this Mac on the user’s server', () => {
       expect(status.status, JSON.stringify(status.body)).toBe(200);
       gateway.mend();
       await push();
-      const card = async (id: string) =>
+      const card = async (id: string): Promise<unknown> =>
         (await ask(mac, 'GET', `/v1/tasks/${id}`)).body;
       await vi.waitFor(async () => {
         expect(await card(waiting!.id)).toMatchObject({
@@ -2852,7 +2852,7 @@ describe('a chat of this Mac on the user’s server', () => {
         database.close();
       }
     }
-    const sweep = async () =>
+    const sweep = async (): Promise<unknown> =>
       (await ask(mac, 'POST', '/v1/chats/sweep-archived', { olderThanDays: 2 }))
         .body;
     gateway.cut();
@@ -2899,7 +2899,8 @@ describe('a chat of this Mac on the user’s server', () => {
     });
     expect(await segments(server)).toEqual([]);
     const reflected = () =>
-      rowsOf<any>('mac', 'runs', runId)[0].reflected_through_seq;
+      rowsOf<{ reflected_through_seq: number | null }>('mac', 'runs', runId)[0]
+        ?.reflected_through_seq;
     const through = reflected();
     expect(through).toBeGreaterThan(0);
 

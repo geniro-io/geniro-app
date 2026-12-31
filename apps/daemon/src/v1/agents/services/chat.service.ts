@@ -26,9 +26,9 @@ import {
 import { untilAborted, WaitAbortedError } from '../../../utils/until-aborted';
 import type { BrowserOp } from '../../browser/browser.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
-import { MemoryService } from '../../memory/services/memory.service';
 import type { CardPress } from '../../machines/services/home-cards.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { placedFacts } from '../../projects/utils/placed-facts';
 import { Run } from '../../runs/entity/run.entity';

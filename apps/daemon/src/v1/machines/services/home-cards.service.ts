@@ -74,7 +74,7 @@ export class HomeCards {
     channel: HomeCardChannel,
     keeper: CardKeeper<Args, Card, Outcome>,
   ): void {
-    this.keepers.set(channel, keeper as unknown as AnyKeeper);
+    this.keepers.set(channel, keeper);
   }
 
   keeper(channel: HomeCardChannel): AnyKeeper {

@@ -26,7 +26,6 @@ import {
   Gateway,
   LOCATION,
 } from './v1/machine-chats/__tests__/two-geniros';
-
 import { removePluginFolder } from './v1/plugins/utils/plugin-folder';
 
 /** The cards an agent on the user's server raises about what the Mac of its chat keeps: two real daemons and a way between them. */
@@ -225,10 +224,12 @@ const SETTINGS = {
   },
 };
 
-const groupsOf = async (of: BootedDaemon): Promise<string[]> =>
-  (await ask(of, 'GET', '/v1/groups')).body.map(
-    ({ name }: { name: string }) => name,
-  );
+const groupsOf = async (of: BootedDaemon): Promise<string[]> => {
+  const groups = (await ask(of, 'GET', '/v1/groups')).body as {
+    name: string;
+  }[];
+  return groups.map(({ name }) => name);
+};
 
 describe('a card of an agent on the server about what this Mac keeps', () => {
   it('changes this Mac once the user approved it here, and nothing on the server', async () => {

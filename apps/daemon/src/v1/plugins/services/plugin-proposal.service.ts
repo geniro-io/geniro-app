@@ -46,8 +46,8 @@ import {
 } from '../utils/plugin-file';
 import {
   copyPluginFiles,
-  type PackedPluginFiles,
   packedFiles,
+  type PackedPluginFiles,
   type PluginFiles,
   pluginFilesHash,
   readPluginFolder,

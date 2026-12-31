@@ -31,6 +31,7 @@ import {
   asRecord,
   parseJsonColumn,
 } from '../../agents/utils/json-util';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import {
   comparable,
@@ -118,6 +119,7 @@ export class AnswerForUserService {
     private readonly approvals: ApprovalRegistry,
     private readonly answers: AnswerImagesService,
     private readonly attachments: AttachmentStoreService,
+    private readonly machineActs: MachineActs,
   ) {}
 
   /** What each of these threads waits on the user for, oldest first. */
@@ -158,9 +160,15 @@ export class AnswerForUserService {
     threadRunIds: readonly string[],
     input: AnswerQuestionInput,
   ): Promise<AnswerQuestionAnswer> {
-    const request = (await this.requestsOf(thread.runId)).find(
-      ({ entry }) => entry.requestId === input.request,
-    );
+    const open = await this.requestsOf(thread.runId);
+    const request = open.find(({ entry }) => entry.requestId === input.request);
+    // What a thread of a server asks stays on that server.
+    if (open.length === 0 && this.machineActs.isElsewhere(thread.runId)) {
+      return refused(
+        'ONLY_USER',
+        'That thread runs on a server, and its question is answered in the thread itself. Tell the user to answer it there.',
+      );
+    }
     if (request === undefined) {
       return refused(
         'QUESTION_CLOSED',

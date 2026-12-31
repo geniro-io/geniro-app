@@ -9,6 +9,8 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type { AnswerImagesService } from '../../teams/services/answer-images.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import { AnswerForUserService } from './answer-for-user.service';
@@ -37,6 +39,7 @@ describe('AnswerForUserService', () => {
   let received: { requestId: string; answer: string | undefined }[];
   let sent: { images: unknown[]; userWords?: string }[];
   let service: AnswerForUserService;
+  let machineRuns: MachineRuns;
   let seq: number;
 
   beforeEach(async () => {
@@ -48,6 +51,7 @@ describe('AnswerForUserService', () => {
     received = [];
     sent = [];
     approvals = new ApprovalRegistry();
+    machineRuns = new MachineRuns();
     const answers = {
       answer: (
         runId: string,
@@ -79,6 +83,7 @@ describe('AnswerForUserService', () => {
       {
         read: () => ({ mediaType: 'image/png', bytes: Buffer.from('pic') }),
       } as unknown as AttachmentStoreService,
+      new MachineActs(machineRuns),
     );
   });
 
@@ -251,6 +256,12 @@ describe('AnswerForUserService', () => {
     it('to a question already answered or replaced', async () => {
       await userSays('take exponential');
       await refusal(answer(), 'QUESTION_CLOSED');
+    });
+
+    it('to a thread of a server, which is told it is answered there', async () => {
+      machineRuns.add(THREAD.runId, 'dev');
+      await userSays('take exponential');
+      await refusal(answer(), 'ONLY_USER');
     });
 
     it('for a permission, a secret and a card only the Mac approves', async () => {

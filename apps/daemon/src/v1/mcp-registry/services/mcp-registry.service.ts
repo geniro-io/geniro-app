@@ -387,7 +387,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   async check(
     projectId: string | null,
     name: string,
-    options: { press?: boolean } = {},
+    options: { press?: boolean; chatFolder?: string } = {},
   ): Promise<McpRegistryServer> {
     await this.runtime.check(projectId, name, undefined, options);
     return this.wire(

@@ -109,20 +109,26 @@ export class McpServersPart extends SyncedPart<There, Given> {
       chats > 0,
     );
     const standing = new Map(there.servers.map((one) => [keyOf(one), one]));
+    const unsureOf = new Set(unsure.map(keyOf));
     const wanted = new Set([
       ...servers.map(({ project, file }) =>
         keyOf({ project, name: file.name }),
       ),
-      ...unsure.map(keyOf),
+      ...unsureOf,
     ]);
     const gone = there.servers
       .filter((one) => !wanted.has(keyOf(one)))
       .map(({ project, name: server }) => ({ project, name: server }));
     const lots = inLots(
-      servers.filter(
-        ({ project, file, mark }) =>
-          standing.get(keyOf({ project, name: file.name }))?.mark !== mark,
-      ),
+      servers.filter(({ project, file, mark }) => {
+        const key = keyOf({ project, name: file.name });
+        const stands = standing.get(key);
+        // One whose keys cannot be read now stays as it is there.
+        return (
+          stands?.mark !== mark &&
+          !(unsureOf.has(key) && stands !== undefined && stands.mark !== '')
+        );
+      }),
     );
     const lacks = new Set(
       there.servers.flatMap((one) => (one.lacks === null ? [] : [keyOf(one)])),

@@ -1,3 +1,5 @@
+import { NotFoundException } from '@packages/common';
+
 import type { RuntimeInfo } from '../../../auth/runtime';
 import { fakeKeychain } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
@@ -28,10 +30,20 @@ import { McpTravel } from '../services/mcp-travel.service';
 import { tempListsStore } from './mcp-registry-fixtures';
 
 /** The registry of one Geniro as the app wires it, over a fake Keychain and with no CLI installed. */
-export function registryOf(homes: RunHomes) {
+export function registryOf(
+  homes: RunHomes,
+  /** The projects of this Geniro's own; any other id is refused, as the app does. */
+  projectIds: readonly string[],
+  runs: Pick<RunDao, 'getById'>,
+) {
   const disabled = new Map<string, string[]>();
   const projects = {
-    get: (id: string) => Promise.resolve({ id, name: `Project ${id}` }),
+    get: (id: string) =>
+      projectIds.includes(id)
+        ? Promise.resolve({ id, name: `Project ${id}`, folder: null })
+        : Promise.reject(
+            new NotFoundException('PROJECT_NOT_FOUND', `no project: ${id}`),
+          ),
     mcpRegistryDisabled: (id: string) =>
       Promise.resolve(disabled.get(id) ?? []),
   } as unknown as ProjectsService;
@@ -83,8 +95,8 @@ export function registryOf(homes: RunHomes) {
     store,
     projects,
     {} as ProjectScopeService,
-    {} as never,
-    {} as RunDao,
+    { fork: () => undefined } as never,
+    runs as RunDao,
     settings,
     {} as ResourceCardService,
     homes,

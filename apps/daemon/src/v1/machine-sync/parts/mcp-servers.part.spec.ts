@@ -2,7 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { putServer } from '../../mcp-registry/__tests__/mcp-registry-fixtures';
 import {
@@ -34,7 +42,7 @@ let home: string;
 
 beforeEach(async () => {
   mac = await geniro();
-  server = await geniro();
+  server = await geniro([]);
   home = randomUUID();
 });
 afterEach(async () => {
@@ -133,6 +141,69 @@ describe('MCP servers on a machine', () => {
     mac.mcp.disabled.delete(PROJECT);
     await sync();
     expect(await offered(runId)).toEqual(['linear']);
+  });
+
+  it.each([
+    ['switched off', { enabled: false }, true],
+    ['not reviewed yet', {}, false],
+    ['an address of this Mac', { url: 'http://127.0.0.1:3845/mcp' }, true],
+  ])(
+    'never opens the global server where the project’s own of that name is %s',
+    async (_why, own, approve) => {
+      await linearWithKey('Bearer lin-key');
+      await putServer(
+        mac.mcp.store,
+        PROJECT,
+        'linear',
+        { kind: 'remote', url: 'https://staging.linear.app/mcp', ...own },
+        approve,
+      );
+      await sync();
+
+      expect(await offered(await chatThere(server, home))).toEqual([]);
+      expect(await offered(await chatThere(server, home, null))).toEqual([
+        'linear',
+      ]);
+    },
+  );
+
+  it('keeps a server off in its project while the Mac’s Keychain does not answer', async () => {
+    await linearWithKey('Bearer lin-key');
+    mac.mcp.disabled.set(PROJECT, ['linear']);
+    await sync();
+    mac.mcp.keychain.answering = false;
+    await sync();
+    expect(await offered(await chatThere(server, home))).toEqual([]);
+  });
+
+  it('opens no global server for a project’s own whose key the Mac cannot read yet', async () => {
+    await putServer(mac.mcp.store, null, 'search', {
+      kind: 'remote',
+      url: 'https://search.example.com/mcp',
+    });
+    await linearWithKey('Bearer mine', PROJECT);
+    await putServer(mac.mcp.store, null, 'linear', {
+      kind: 'remote',
+      url: 'https://global.example.com/mcp',
+    });
+    mac.mcp.keychain.answering = false;
+    await sync();
+    const runId = await chatThere(server, home);
+    expect(await offered(runId)).toEqual(['search']);
+
+    mac.mcp.keychain.answering = true;
+    // The Mac asks a Keychain that was silent again after a minute.
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 2 * MINUTE);
+    onTestFinished(() => clock.mockRestore());
+    await sync();
+    expect(await headersThere(PROJECT, 'linear')).toEqual({
+      Authorization: 'Bearer mine',
+    });
+
+    mac.mcp.keychain.answering = false;
+    expect(await sync()).toBe(0);
+    expect(await offered(runId)).toEqual(['linear', 'search']);
   });
 
   it('takes a changed key there, and takes a removed server and its key away', async () => {
@@ -381,6 +452,19 @@ describe('MCP servers on a machine', () => {
     expect(read.ok && read.list.servers).toMatchObject([
       { name: 'linear', where: 'global' },
     ]);
+    await putServer(mac.mcp.store, PROJECT, 'search', {
+      kind: 'command',
+      command: 'no-such-program-here',
+    });
+    await sync();
+    for (const name of ['linear', 'search']) {
+      await expect(
+        server.mcp.agentTools.check(runId, { name }),
+      ).resolves.toMatchObject({ ok: true, server: { name } });
+    }
+    await expect(
+      server.mcp.agentTools.check(runId, { name: 'search', scope: 'global' }),
+    ).resolves.toMatchObject({ ok: false, code: 'MCP_SERVER_NOT_FOUND' });
     expect(server.mcp.agentTools.keptElsewhere(runId)).toMatchObject({
       code: 'MCP_SERVERS_ON_THE_MAC',
     });

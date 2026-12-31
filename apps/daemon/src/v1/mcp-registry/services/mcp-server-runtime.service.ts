@@ -495,13 +495,19 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
    * began earlier, so its deadline would end before the press's own wait, and
    * its error would be shown as the press's. A press connects on its own.
    * `whileSilent` is one of {@link SilentServerRetries}: it sends nothing once
-   * its series has ended, however far it was in preparing.
+   * its series has ended, however far it was in preparing. `chatFolder` is
+   * where the agent that asked works: a list another Geniro of the user's gave
+   * is no project here to take a folder from.
    */
   check(
     projectId: string | null,
     name: string,
     folder?: string,
-    options: { press?: boolean; whileSilent?: boolean } = {},
+    options: {
+      press?: boolean;
+      whileSilent?: boolean;
+      chatFolder?: string;
+    } = {},
   ): Promise<void> {
     const id = mcpServerId(projectId, name);
     const press = options.press === true;
@@ -517,7 +523,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       }
     }
     const own = (): Promise<void> =>
-      this.runCheck(projectId, name, folder, press, options.whileSilent);
+      this.runCheck(projectId, name, folder, press, options);
     const next =
       running === undefined
         ? own()
@@ -561,10 +567,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     name: string,
     turnFolder: string | undefined,
     press: boolean,
-    whileSilent = false,
+    {
+      whileSilent = false,
+      chatFolder,
+    }: { whileSilent?: boolean; chatFolder?: string },
   ): Promise<void> {
     const folder =
       turnFolder ??
+      chatFolder ??
       (projectId === null
         ? homedir()
         : ((await this.projects.get(projectId)).folder ?? homedir()));

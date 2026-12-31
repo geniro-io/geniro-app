@@ -79,7 +79,7 @@ export const PROJECT = '0f8fad5b-d9cb-469f-a165-70867728950e';
 export const OTHER_PROJECT = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 /** One Geniro with its memory and its knowledge, as the app boots them. */
-export async function geniro() {
+export async function geniro(projects = [PROJECT, OTHER_PROJECT]) {
   const orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
@@ -110,7 +110,7 @@ export async function geniro() {
   const em = orm.em;
   await new MemoryTextIndexService(new MemoryDao(em)).ensure();
   await new KnowledgeTextIndexService(new KnowledgeDocumentDao(em)).ensure();
-  for (const id of [PROJECT, OTHER_PROJECT]) {
+  for (const id of projects) {
     await em
       .fork()
       .insert(
@@ -192,7 +192,7 @@ export async function geniro() {
     tempDir('homes-'),
   );
   await stores.load();
-  const mcp = registryOf(homes);
+  const mcp = registryOf(homes, projects, new RunDao(em));
   return {
     em,
     memory,

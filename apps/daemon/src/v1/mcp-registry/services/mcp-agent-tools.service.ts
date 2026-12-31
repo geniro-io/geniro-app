@@ -82,12 +82,17 @@ export class McpAgentToolsService {
   }
 
   /** The lists a chat of another Geniro's has here, its project's own first. */
-  private listsFromElsewhere(runId: string): string[] | null {
+  private listsFromElsewhere(
+    runId: string,
+    scope?: McpAgentPlaceArgs['scope'],
+  ): string[] | null {
     const home = this.homes.of(runId);
     return (
       home && [
-        ...(home.projectId === null ? [] : [home.projectId]),
-        listOfMac(home.geniroId),
+        ...(home.projectId === null || scope === 'global'
+          ? []
+          : [home.projectId]),
+        ...(scope === 'project' ? [] : [listOfMac(home.geniroId)]),
       ]
     );
   }
@@ -165,7 +170,7 @@ export class McpAgentToolsService {
       projectId: string | null;
       projectName: string | null;
     }[] = [];
-    const elsewhere = this.listsFromElsewhere(runId);
+    const elsewhere = this.listsFromElsewhere(runId, place.scope);
     if (elsewhere !== null) {
       candidates.push(
         ...elsewhere.map((projectId) => ({ projectId, projectName: null })),
@@ -288,7 +293,13 @@ export class McpAgentToolsService {
         message: `${place.name} is ${stored.state === 'changed' ? 'changed since the user approved it' : 'not approved'}: nothing of it runs until the user approves it (save_mcp_server, or Review on the Connections page)`,
       };
     }
-    const checked = await this.registry.check(projectId, place.name);
+    const chatFolder =
+      this.homes.of(runId) === null
+        ? undefined
+        : (await this.runs.getById(runId, this.em.fork()))?.cwd;
+    const checked = await this.registry.check(projectId, place.name, {
+      ...(chatFolder ? { chatFolder } : {}),
+    });
     return { ok: true, server: this.viewOf(checked, projectName, null) };
   }
 

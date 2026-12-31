@@ -82,9 +82,20 @@ export class McpTravel {
     const everywhere = await this.packList(null, used, out);
     for (const project of projectIds) {
       const own = await this.packList(project, used, out);
-      for (const name of await this.projects.mcpRegistryDisabled(project)) {
-        const file = everywhere.get(name);
-        if (file !== undefined && !own.has(name)) {
+      // Whatever becomes of a project's own server, the global one of its name is not that project's.
+      const hidden = new Set([
+        ...(await this.projects.mcpRegistryDisabled(project)),
+        ...own.names,
+      ]);
+      for (const name of hidden) {
+        if (own.going.has(name)) {
+          continue;
+        }
+        const file = everywhere.going.get(name);
+        if (file === undefined && everywhere.unsure.has(name)) {
+          out.unsure.push({ project, name });
+        }
+        if (file !== undefined) {
           out.servers.push(
             withMark({
               project,
@@ -97,6 +108,10 @@ export class McpTravel {
         }
       }
     }
+    // A project's own come first: until they stand there, the global ones of their names would be its.
+    out.servers = out.servers.toSorted(
+      (a, b) => Number(a.project === null) - Number(b.project === null),
+    );
     const cliServers = await this.keptByTheClis();
     if (cliServers.length > 0) {
       out.stayed.push(
@@ -172,16 +187,23 @@ export class McpTravel {
     };
   }
 
-  /** Puts a list's servers into `out`, and answers the files that go. */
+  /** Puts a list's servers into `out`, and answers its names, the files that go and those whose keys were not read. */
   private async packList(
     project: string | null,
     used: boolean,
     out: TravellingServers,
-  ): Promise<Map<string, McpServerFile>> {
+  ): Promise<{
+    names: ReadonlySet<string>;
+    going: ReadonlyMap<string, McpServerFile>;
+    unsure: ReadonlySet<string>;
+  }> {
+    const names = new Set<string>();
     const going = new Map<string, McpServerFile>();
+    const unsure = new Set<string>();
     for (const { key: name, value, state } of await this.store
       .files(project)
       .list()) {
+      names.add(name);
       if (value === null || state !== 'approved' || !value.enabled) {
         continue;
       }
@@ -196,6 +218,7 @@ export class McpTravel {
       } catch (error) {
         this.logger.warn(`the keys of ${name} were not read: ${String(error)}`);
         out.unsure.push({ project, name });
+        unsure.add(name);
         continue;
       }
       const ready = packed(value, bundle, buildChildEnv());
@@ -220,7 +243,7 @@ export class McpTravel {
       going.set(name, ready.file);
       out.servers.push(withMark({ project, ...ready, token }));
     }
-    return going;
+    return { names, going, unsure };
   }
 
   /** The keys of a server; a sign-in close to its end is renewed first, as a turn here would do. */

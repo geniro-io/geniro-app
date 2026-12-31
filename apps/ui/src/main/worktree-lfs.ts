@@ -160,7 +160,7 @@ async function pointerFilesIn(
   return pointers;
 }
 
-/** Puts a clone of its stored content in place of each pointer; answers what each file then is. */
+/** Puts a clone of its stored content in place of each pointer, noting in `stats` how the file then stands. */
 async function cloneOverPointers(
   worktree: string,
   gitDir: string,
@@ -168,35 +168,39 @@ async function cloneOverPointers(
   stats: Map<string, BigIntStats>,
 ): Promise<void> {
   const stage = await mkdtemp(join(gitDir, 'lfs-'));
-  // `cp` names each clone after its object, so files of one content take turns.
-  let waiting = pointers.filter((pointer) => pointer.object !== null);
-  while (waiting.length > 0) {
-    const turn = new Map<string, PointerFile>();
-    const later: PointerFile[] = [];
-    for (const pointer of waiting) {
-      const object = pointer.object!;
-      if (turn.has(object)) {
-        later.push(pointer);
-      } else {
-        turn.set(object, pointer);
+  try {
+    // `cp` names each clone after its object, so files of one content take turns.
+    let waiting = pointers.filter((pointer) => pointer.object !== null);
+    while (waiting.length > 0) {
+      const turn = new Map<string, PointerFile>();
+      const later: PointerFile[] = [];
+      for (const pointer of waiting) {
+        const object = pointer.object!;
+        if (turn.has(object)) {
+          later.push(pointer);
+        } else {
+          turn.set(object, pointer);
+        }
       }
+      await eachInBatches([...turn], async (batch) => {
+        await cloneFilesInto(
+          stage,
+          batch.map(([object]) => object),
+        );
+        await Promise.all(
+          batch.map(async ([object, { name, mode }]) => {
+            const staged = join(stage, basename(object));
+            const target = join(worktree, name);
+            await chmod(staged, mode);
+            await rename(staged, target);
+            stats.set(name, await lstat(target, { bigint: true }));
+          }),
+        );
+      });
+      waiting = later;
     }
-    await eachInBatches([...turn], async (batch) => {
-      await cloneFilesInto(
-        stage,
-        batch.map(([object]) => object),
-      );
-      await Promise.all(
-        batch.map(async ([object, { name, mode }]) => {
-          const staged = join(stage, basename(object));
-          const target = join(worktree, name);
-          await chmod(staged, mode);
-          await rename(staged, target);
-          stats.set(name, await lstat(target, { bigint: true }));
-        }),
-      );
-    });
-    waiting = later;
+  } finally {
+    await rm(stage, { recursive: true, force: true });
   }
 }
 

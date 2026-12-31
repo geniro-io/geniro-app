@@ -128,8 +128,8 @@ describe('a new copy of a repository with LFS files', () => {
         (error: unknown) => error,
       );
 
-      expect(gitFailureLine(refusal, '')).toBe(
-        'Error downloading object: sound.bin: the server does not hold it',
+      expect(gitFailureLine(refusal, '')).toMatch(
+        /^Git LFS could not download sound\.bin: \[404\] [0-9a-f]{10} does not exist on the server$/,
       );
       const path = join(mocks.userData, WORKTREES_DIR_NAME, 't1');
       expect(existsSync(path)).toBe(false);

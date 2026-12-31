@@ -30,7 +30,7 @@ if (mode === 'smudge' && process.env.GIT_LFS_SKIP_SMUDGE === '1') {
     const oid = /sha256:(\\w+)/.exec(input.toString())[1];
     const held = [at('objects', oid), at('server', oid)].find((file) => fs.existsSync(file));
     if (held === undefined) {
-      process.stderr.write('Error downloading object: ' + name + ': the server does not hold it\\n');
+      process.stderr.write('Error downloading object: ' + name + ' (' + oid.slice(0, 7) + '): Smudge error: Error downloading ' + name + ' (' + oid + '): [404] ' + oid + ' does not exist on the server\\n');
       process.exit(2);
     }
     process.stdout.write(fs.readFileSync(held));

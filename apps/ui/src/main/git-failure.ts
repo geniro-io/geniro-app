@@ -1,3 +1,17 @@
+const LFS_DOWNLOAD =
+  /^Error downloading object: (.+) \([0-9a-f]+\): Smudge error: Error downloading .+? \([0-9a-f]{64}\): (.+)$/;
+
+/**
+ * git-lfs's line on a file it could not download, as the file and the reason:
+ * whole, its object ids push the reason out of sight.
+ */
+function lfsFailure(line: string): string | undefined {
+  const [, name, reason] = LFS_DOWNLOAD.exec(line) ?? [];
+  return name === undefined
+    ? undefined
+    : `Git LFS could not download ${name}: ${reason!.replace(/[0-9a-f]{64}/g, (oid) => oid.slice(0, 10))}`;
+}
+
 /**
  * The one line of a failed git call worth showing a user.
  *
@@ -22,7 +36,7 @@ export function gitFailureLine(error: unknown, fallback: string): string {
     .map((line) => line.trim())
     .filter((line) => line !== '');
   return (
-    lines.find((line) => line.startsWith('Error downloading object:')) ??
+    lines.map(lfsFailure).find((line) => line !== undefined) ??
     lines.find((line) => /^(fatal|error):/.test(line)) ??
     lines.at(-1) ??
     fallback

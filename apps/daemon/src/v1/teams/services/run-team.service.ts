@@ -9,6 +9,7 @@ import {
   librarySlugOf,
 } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
+import type { AgentKind } from '../../runs/runs.types';
 import type {
   RunTeamSnapshotWire,
   SetRunMemberConnectionsRequest,
@@ -16,6 +17,7 @@ import type {
   TeamMember,
 } from '../teams.types';
 import { type AccountSwitches, accountSwitchesOf } from '../utils/agent-pool';
+import { accountOf, sameAccount } from '../utils/member-account';
 import { parseTeamSnapshot, teamSnapshotOf } from '../utils/team-snapshot';
 import { isUnattendedApproval, membersThatAsk } from '../utils/unattended';
 import { CliProfilesService } from './cli-profiles.service';
@@ -209,14 +211,15 @@ export class RunTeamService {
         const saved = await this.savedMemberOf(run, member.id).catch(
           () => null,
         );
+        const here = spelledAs(member, saved ?? member);
         return saved === null
-          ? member
+          ? here
           : {
-              ...member,
+              ...here,
               mcpDisabled: saved.mcpDisabled,
               mcpRegistryDisabled: saved.mcpRegistryDisabled,
               mcpAllowed: undefined,
-              mcpByAccount: [member, ...(member.pool ?? [])].map(
+              mcpByAccount: [here, ...(here.pool ?? [])].map(
                 ({ agent, configDir }) => ({
                   agent,
                   configDir,
@@ -235,7 +238,8 @@ export class RunTeamService {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
     const team = await this.teamOf(run, em);
-    const folders = team.members.flatMap((member) => [
+    const members = await this.withConnectionsNow(run, team.members);
+    const folders = members.flatMap((member) => [
       member.configDir,
       ...(member.pool ?? []).map((pool) => pool.configDir),
     ]);
@@ -248,9 +252,30 @@ export class RunTeamService {
     return {
       team: {
         ...team,
-        members: await this.withConnectionsNow(run, team.members),
+        members,
       },
       profileNames,
     };
   }
+}
+
+/**
+ * `member` naming each of its accounts as `kept`, where its switches are
+ * kept, names the same folder: a chat holds a changed account by its real path,
+ * and who reads both compares the words alone.
+ */
+function spelledAs(member: TeamMember, kept: TeamMember): TeamMember {
+  const known = [...(kept.mcpByAccount ?? []), kept, ...(kept.pool ?? [])];
+  const spelled = <T extends { agent: AgentKind; configDir?: string }>(
+    holder: T,
+  ): T => {
+    const named = known.find((entry) =>
+      sameAccount(accountOf(entry), accountOf(holder)),
+    )?.configDir;
+    return named === undefined ? holder : { ...holder, configDir: named };
+  };
+  return {
+    ...spelled(member),
+    ...(member.pool === undefined ? {} : { pool: member.pool.map(spelled) }),
+  };
 }

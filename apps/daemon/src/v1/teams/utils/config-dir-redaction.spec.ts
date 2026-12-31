@@ -13,6 +13,8 @@ import {
 const WORK = '/Users/me/.claude-work';
 const SPARE = '/Users/me/.claude-spare';
 const CODEX = '/Users/me/.codex-b';
+/** On no account the agent runs on now. */
+const AWAY = '/Users/me/.codex-away';
 
 const CURRENT: Team = teamOf([
   member('coder', {
@@ -21,6 +23,10 @@ const CURRENT: Team = teamOf([
     pool: [
       { agent: 'claude', configDir: SPARE },
       { agent: 'codex', configDir: CODEX },
+    ],
+    mcpByAccount: [
+      { agent: 'claude', configDir: SPARE, mcpDisabled: ['github'] },
+      { agent: 'codex', configDir: AWAY, mcpRegistryDisabled: ['global/x'] },
     ],
   }),
 ]);
@@ -37,6 +43,10 @@ describe('config-dir redaction', () => {
       pool: [
         { configDir: configDirToken(SPARE) },
         { configDir: configDirToken(CODEX) },
+      ],
+      mcpByAccount: [
+        { configDir: configDirToken(SPARE), mcpDisabled: ['github'] },
+        { configDir: configDirToken(AWAY) },
       ],
     });
     expect(configDirToken(WORK)).toMatch(/^<set:[0-9a-f]{8}>$/);
@@ -71,6 +81,7 @@ describe('config-dir redaction', () => {
     expect(
       redactConfigDirText(`Config directory does not exist: ${SPARE}`, CURRENT),
     ).toBe(`Config directory does not exist: ${configDirToken(SPARE)}`);
+    expect(redactConfigDirText(AWAY, CURRENT)).toBe(configDirToken(AWAY));
   });
 
   it("keeps only a YAML error's first line, never the file lines it quotes", () => {

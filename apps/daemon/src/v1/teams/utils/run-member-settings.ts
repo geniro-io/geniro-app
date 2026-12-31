@@ -1,8 +1,7 @@
-import { realpathSync } from 'node:fs';
-
 import type { AgentKind } from '../../runs/runs.types';
 import type { ApprovalMode, TeamMember } from '../teams.types';
 import { poolMemberNode, poolMembersOf, poolSize } from './agent-pool';
+import { accountOf, type MemberAccount, sameAccount } from './member-account';
 
 /** The CLI settings of a member a run may change for itself. */
 export interface MemberCliSettings {
@@ -119,34 +118,6 @@ export function windowChoiceOf(member: TeamMember): string {
       slot.contextWindow ?? null,
     ]),
   );
-}
-
-/** Where a member's CLI session lives: its CLI and its profile. */
-export interface MemberAccount {
-  agent: AgentKind;
-  configDir: string | null;
-}
-
-export function accountOf(member: TeamMember): MemberAccount {
-  return { agent: member.agent, configDir: member.configDir ?? null };
-}
-
-/** `account` with its profile folder as the disk names it, so two spellings of one folder match. */
-export function canonicalAccount(account: MemberAccount): MemberAccount {
-  if (account.configDir === null) {
-    return account;
-  }
-  try {
-    return { ...account, configDir: realpathSync.native(account.configDir) };
-  } catch {
-    return account;
-  }
-}
-
-export function sameAccount(a: MemberAccount, b: MemberAccount): boolean {
-  const left = canonicalAccount(a);
-  const right = canonicalAccount(b);
-  return left.agent === right.agent && left.configDir === right.configDir;
 }
 
 /** `NodeState.sessionMovedFrom` as stored. */

@@ -27,6 +27,7 @@ import {
   type McpTone,
   OFF_EVERYWHERE_HINT,
   OFF_FOR_EVERY_AGENT,
+  OFF_IN_PROJECT,
   offForEveryAgent,
   registryScopeOf,
   registryStatus,
@@ -51,14 +52,18 @@ export interface CliCopy {
   server: McpRegistryServer;
   copy: McpServerCopyRequestDtoCopy;
   on: boolean;
+  /** The project the list is for has the Geniro server off. */
+  offInProject?: boolean;
 }
 
 /** The kinds of CLI server a Geniro server can be made a copy of. */
-export type CopyScope = 'connector' | 'plugin';
+export type CopyScope = 'connector' | 'plugin' | 'user';
 
 /** Geniro's own servers a chat gets beside those of its agent app. */
 export interface MemberRegistryGroup {
   servers: readonly McpRegistryServer[];
+  /** Off for the whole project the chat is of, by id. */
+  offInProject?: ReadonlySet<string>;
   /** One sentence under the group, or null. */
   warning: string | null;
   /** Why the servers could not be read, or null. */
@@ -87,7 +92,11 @@ export type MemberServer =
 export function memberServers(
   listing: AgentMcpListing | undefined,
   registry:
-    Pick<MemberRegistryGroup, 'servers' | 'accountConnections'> | undefined,
+    | Pick<
+        MemberRegistryGroup,
+        'servers' | 'offInProject' | 'accountConnections'
+      >
+    | undefined,
 ): MemberServer[] | null {
   if (listing === undefined && registry === undefined) {
     return null;
@@ -110,7 +119,9 @@ export function memberServers(
     geniro.set(server.name, {
       source: 'geniro',
       name: server.name,
-      on: server.status !== 'disabled',
+      on:
+        server.status !== 'disabled' &&
+        registry?.offInProject?.has(server.id) !== true,
     });
   }
   return [...cli, ...geniro.values()];
@@ -651,8 +662,12 @@ function geniroSource(server: McpRegistryServer): string | null {
 export function geniroStateOf(
   server: McpRegistryServer,
   switchedOn: boolean,
+  offInProject = false,
 ): RowState {
   const status = registryStatus(server);
+  if (offInProject && !isOffEverywhere(server)) {
+    return { tone: 'unknown', word: OFF_IN_PROJECT, bucket: 'off' };
+  }
   if (!switchedOn) {
     return { tone: 'unknown', word: 'Off', bucket: 'off' };
   }
@@ -1060,7 +1075,7 @@ export function McpSection({
     );
   const views = servers.map((server) => {
     const copy = registry?.copies?.get(server.name);
-    const copyState = copyStateOf(copy, false);
+    const copyState = copyStateOf(copy);
     const offForAll =
       offForEveryAgent(registry?.accountConnections, server.name) !== null;
     return {
@@ -1084,7 +1099,11 @@ export function McpSection({
   const geniroViews = (registry?.servers ?? []).map((server) => {
     return {
       server,
-      state: geniroStateOf(server, server.status !== 'disabled'),
+      state: geniroStateOf(
+        server,
+        server.status !== 'disabled',
+        registry?.offInProject?.has(server.id),
+      ),
     };
   });
   const loneGateway = gateway.filter(

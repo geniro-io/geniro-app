@@ -424,8 +424,8 @@ describe('AgentMcpService.list', () => {
         sources: (configDir) =>
           [configDir === work ? 'tickets' : 'linear', 'own'].map((name) => ({
             name,
-            scope: 'user',
-            folder: null,
+            scope: name === 'own' ? 'project' : 'user',
+            folder: name === 'own' ? cwd : null,
             file: null,
             definition: {
               url: 'https://mcp.example.com',
@@ -449,6 +449,11 @@ describe('AgentMcpService.list', () => {
       );
     };
     expect(await read()).toEqual([true, false]);
+    expect(
+      (await service.list(AgentKind.Claude, cwd)).servers.map(
+        ({ inUserConfig }) => inUserConfig,
+      ),
+    ).toEqual([true, false]);
 
     const pair = (one: string, two: string): ConnectionRef[] => [
       { agent: AgentKind.Claude, configDir: null, name: one },

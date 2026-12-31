@@ -2,6 +2,7 @@ import type { CliKind } from '../../shared/contracts';
 import type {
   AccountConnectionsOff,
   AgentMcpAllowListCapability,
+  AgentMcpServer,
   McpMovedFrom,
   McpRegistryServer,
   McpServerCopyRequestDto,
@@ -25,6 +26,21 @@ export function serversHere(
   );
 }
 
+/** The global servers the asked project switched off, by id. */
+export function offInProjectOf({
+  servers,
+  projectDisabled = [],
+}: Pick<RegistryServers, 'servers' | 'projectDisabled'>): ReadonlySet<string> {
+  return new Set(
+    servers
+      .filter(
+        ({ projectId, name }) =>
+          projectId === null && projectDisabled.includes(name),
+      )
+      .map(({ id }) => id),
+  );
+}
+
 /** Geniro's connections as a plain chat's window lists them beside the agent app's own. */
 export function chatRegistryOf({
   agent,
@@ -40,11 +56,13 @@ export function chatRegistryOf({
   signIn?: McpSignInClient;
 }): MemberRegistryGroup {
   const servers = serversHere(state.servers);
+  const offInProject = offInProjectOf(state);
   return {
     servers,
+    offInProject,
     unavailableReason: state.unavailableReason,
-    warning: registryWarningOf(agent, servers),
-    copies: cliCopiesOf(state.servers, agent, profile),
+    warning: registryWarningOf(agent, servers, [...offInProject]),
+    copies: cliCopiesOf(state.servers, agent, profile, offInProject),
     signIn,
     accountConnections: state.accountConnections?.find(
       (entry) => entry.agent === agent,
@@ -57,6 +75,7 @@ export function cliCopiesOf(
   servers: readonly McpRegistryServer[],
   agent: CliKind,
   profile: string | null,
+  offInProject: ReadonlySet<string> = new Set(),
 ): ReadonlyMap<string, CliCopy> {
   const copies = new Map<string, CliCopy>();
   for (const server of servers) {
@@ -66,6 +85,7 @@ export function cliCopiesOf(
           server,
           copy: copyIdentityOf(from),
           on: from.on === true,
+          ...(offInProject.has(server.id) ? { offInProject: true } : {}),
         });
       }
     }
@@ -101,15 +121,18 @@ export function copyRequestOf(
 
 const PLUGIN_SERVER_PREFIX = 'plugin:';
 
-/** What a CLI server can be made a copy of: an account connector or a plugin's server, or nothing. */
+/** As what kind of copy a CLI server can be tied to a Geniro one; null for one a folder defines, which is another in every folder. */
 export function copyScopeOfCliServer(
-  name: string,
+  { name, inUserConfig }: Pick<AgentMcpServer, 'name' | 'inUserConfig'>,
   connectorPrefix: string | null,
 ): CopyScope | null {
   if (isAccountConnector(name, connectorPrefix)) {
     return 'connector';
   }
-  return name.startsWith(PLUGIN_SERVER_PREFIX) ? 'plugin' : null;
+  if (name.startsWith(PLUGIN_SERVER_PREFIX)) {
+    return 'plugin';
+  }
+  return inUserConfig === true ? 'user' : null;
 }
 
 /** A grok member given any Geniro server may load it twice: grok's own copy cannot be switched off per turn, nor read. */

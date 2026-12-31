@@ -1,5 +1,9 @@
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { EntityManager } from '@mikro-orm/sqlite';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { Run } from '../../runs/entity/run.entity';
@@ -302,6 +306,87 @@ describe('RunTeamService', () => {
           member('joined', { mcpDisabled: ['slack'] }),
         ),
       ).resolves.toEqual({ mcpDisabled: ['slack'] });
+    });
+
+    describe('on a profile whose folder is a link', () => {
+      let dir: string;
+      let real: string;
+      let link: string;
+
+      beforeEach(async () => {
+        dir = await mkdtemp(join(tmpdir(), 'geniro-run-team-'));
+        real = join(await realpath(dir), 'work');
+        link = join(dir, 'link');
+        await mkdir(real);
+        await symlink(real, link);
+      });
+
+      afterEach(async () => {
+        await rm(dir, { recursive: true, force: true });
+      });
+
+      const off = {
+        mcpDisabled: ['github'],
+        mcpRegistryDisabled: ['global/x'],
+      };
+      const written = () =>
+        member('engineer', {
+          configDir: link,
+          mcpByAccount: [{ agent: 'claude', configDir: link, ...off }],
+        });
+      const running = () => member('engineer', { configDir: real });
+
+      it('stay off for a turn that names it by its real path, from the saved team and from a copy alone', async () => {
+        const chatTeam = {
+          teamId: 'chat:run-1',
+          teamOrigin: 'chat' as const,
+          teamSnapshot: teamSnapshotOf(teamOf([written()], { name: 'Team' })),
+        };
+        for (const runs of [
+          service(TEAM, () => [written()]),
+          service(chatTeam, () => []),
+        ]) {
+          await expect(
+            runs.service.connectionSwitchesOf('run-1', running()),
+          ).resolves.toEqual(off);
+        }
+      });
+
+      it('are shown on the account the chat moved to, spelled as they are kept', async () => {
+        const moved = service(
+          {
+            ...TEAM,
+            teamSnapshot: teamSnapshotOf(
+              teamOf([running()], { name: 'Dev Team' }),
+            ),
+          },
+          () => [written()],
+        );
+        const { team, profileNames } =
+          await moved.service.snapshotOfRun('run-1');
+        expect(team.members[0]).toMatchObject({
+          configDir: link,
+          mcpByAccount: [{ agent: 'claude', configDir: link, ...off }],
+        });
+        expect(Object.keys(profileNames)).not.toContain(real);
+
+        const alone = service(
+          {
+            teamId: 'chat:run-1',
+            teamOrigin: 'chat',
+            teamSnapshot: teamSnapshotOf(
+              teamOf([{ ...written(), configDir: real }], { name: 'Team' }),
+            ),
+          },
+          () => [],
+        );
+        expect(
+          (await alone.service.snapshotOfRun('run-1')).team.members[0],
+        ).toMatchObject({
+          configDir: link,
+          mcpByAccount: [{ configDir: link }],
+        });
+      });
     });
 
     it('are written on a team kept nowhere else, and refused where a saved one has them', async () => {

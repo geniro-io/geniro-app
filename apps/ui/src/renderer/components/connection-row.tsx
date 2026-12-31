@@ -302,7 +302,7 @@ function SameAs({
         data-menu-trigger
         aria-haspopup="listbox"
         aria-expanded={open}
-        title="Show it in one row with the connection you pick"
+        title="Say which other connection it is the same as"
         className="first:-ml-[8px]"
         onClick={() => setOpen((was) => !was)}>
         <Link2 aria-hidden="true" />
@@ -564,7 +564,7 @@ export function AppConnectionRow({
       })),
     },
     {
-      label: 'From Geniro',
+      label: 'From Geniro: runs instead of it, for every agent',
       items: sameAs.servers.map((server) => ({
         value: `geniro:${server.id}`,
         label: server.name,
@@ -724,7 +724,8 @@ export function AppConnectionRow({
         {copied?.copy === undefined ? null : (
           <>
             {copied.copy.copy.scope === 'plugin' ||
-            copied.copy.copy.scope === 'connector' ? (
+            copied.copy.copy.scope === 'connector' ||
+            copied.copy.copy.scope === 'user' ? (
               <Button
                 type="button"
                 variant="ghost"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentMcpServerSource } from '../adapters/adapter.types';
-import { connectionKeysOf } from './connection-identity';
+import { connectionKeysOf, definitionsInForce } from './connection-identity';
 
 const FOLDER = '/repo';
 
@@ -24,8 +24,10 @@ const keyOf = (
 ): string | undefined =>
   connectionKeysOf(
     [{ name: 'it', target }],
-    definition === null ? [] : [source('it', definition)],
-    FOLDER,
+    definitionsInForce(
+      definition === null ? [] : [source('it', definition)],
+      FOLDER,
+    ),
   ).get('it');
 
 describe('connectionKeysOf', () => {
@@ -63,6 +65,34 @@ describe('connectionKeysOf', () => {
     );
   });
 
+  it('tells apart two that differ in any setting, and not in how an app writes one down', () => {
+    const url = 'https://mcp.example.com';
+    for (const setting of [
+      { headersHelper: '/bin/token --for a' },
+      { oauth: { clientId: 'a' } },
+      { env_vars: ['TOKEN_A'] },
+      { enabled_tools: ['read'] },
+      { a_setting_of_tomorrow: true },
+    ]) {
+      expect(keyOf({ url, ...setting })).not.toBe(keyOf({ url }));
+      expect(keyOf({ url, ...setting })).toBe(
+        keyOf({ type: 'http', enabled: true, ...setting, url }),
+      );
+      expect(keyOf({ command: 'npx', ...setting })).not.toBe(
+        keyOf({ command: 'npx' }),
+      );
+    }
+    expect(keyOf({ url, oauth: { clientId: 'a' } })).not.toBe(
+      keyOf({ url, oauth: { clientId: 'b' } }),
+    );
+    expect(keyOf({ url, headers: {}, disabled_tools: [], cwd: null })).toBe(
+      keyOf({ url }),
+    );
+    expect(keyOf({ command: 'npx', args: ['a', 'b'] })).not.toBe(
+      keyOf({ command: 'npx', args: ['b', 'a'] }),
+    );
+  });
+
   it('gives no key to what names no address and no definition', () => {
     expect(keyOf(null, 'npx some-server')).toBeUndefined();
     expect(keyOf(null, null)).toBeUndefined();
@@ -71,15 +101,12 @@ describe('connectionKeysOf', () => {
   it('goes by the folder’s definition where it hides the user’s', () => {
     const own = source('it', { url: 'https://a.example' });
     const here = source('it', { url: 'https://b.example' }, 'project');
-    expect(
-      connectionKeysOf([{ name: 'it', target: null }], [own, here], FOLDER).get(
-        'it',
-      ),
-    ).toBe(keyOf({ url: 'https://b.example' }));
-    expect(
-      connectionKeysOf([{ name: 'it', target: null }], [own, here], '/x').get(
-        'it',
-      ),
-    ).toBe(keyOf({ url: 'https://a.example' }));
+    const keyIn = (folder: string): string | undefined =>
+      connectionKeysOf(
+        [{ name: 'it', target: null }],
+        definitionsInForce([own, here], folder),
+      ).get('it');
+    expect(keyIn(FOLDER)).toBe(keyOf({ url: 'https://b.example' }));
+    expect(keyIn('/x')).toBe(keyOf({ url: 'https://a.example' }));
   });
 });

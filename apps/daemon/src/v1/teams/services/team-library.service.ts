@@ -31,6 +31,9 @@ export class TeamLibraryService implements OnModuleInit {
   onModuleInit(): void {
     this.places.addSource(async ({ kind, id }) => {
       const files = await this.store.files();
+      const based = [...files.teams].flatMap(([slug, { document }]) =>
+        document.kind === 'based' ? [{ slug, ...document.definition }] : [],
+      );
       return [...files.teams].flatMap(([slug, { document }]) => {
         if (document.kind === 'inline') {
           return [];
@@ -48,6 +51,23 @@ export class TeamLibraryService implements OnModuleInit {
           kind === 'team'
             ? 'basedOn' in definition && definition.basedOn === id
             : inIt.length > 0;
+        const ownIn =
+          kind === 'team'
+            ? []
+            : [
+                ...(inIt.some(({ changes }) => ownsConnections(changes))
+                  ? [{ id: slug, name: definition.name }]
+                  : []),
+                ...based
+                  .filter(
+                    ({ basedOn, changes }) =>
+                      basedOn === slug &&
+                      inIt.some((ref) =>
+                        ownsConnections(changes.members?.[ref.id]),
+                      ),
+                  )
+                  .map((team) => ({ id: team.slug, name: team.name })),
+              ];
         return named
           ? [
               {
@@ -55,10 +75,7 @@ export class TeamLibraryService implements OnModuleInit {
                 id: slug,
                 name: definition.name,
                 projectId: definition.project ?? null,
-                ...(kind === 'agent' &&
-                inIt.some(({ changes }) => ownsConnections(changes))
-                  ? { ownConnections: true }
-                  : {}),
+                ...(ownIn.length === 0 ? {} : { ownConnectionsIn: ownIn }),
               },
             ]
           : [];

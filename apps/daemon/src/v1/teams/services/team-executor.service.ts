@@ -503,6 +503,12 @@ import {
   teamInstructionsHashOf,
 } from '../utils/conversation-instructions';
 import {
+  accountOf,
+  canonicalAccount,
+  type MemberAccount,
+  sameAccount,
+} from '../utils/member-account';
+import {
   callToolsAdmitted,
   instructionBlocksByMember,
   memberInstructionFields,
@@ -526,17 +532,13 @@ import {
 import { resetClock } from '../utils/reset-instant';
 import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
 import {
-  accountOf,
-  canonicalAccount,
   cliSettingsChanged,
   cliSettingsLabel,
   cliSettingsOf,
-  type MemberAccount,
   memberAccountJson,
   memberSettingsNotice,
   poolSettingsNotice,
   readMemberAccount,
-  sameAccount,
   sessionCarryFailedNotice,
   sessionMoveOf,
   SETTINGS_MOVE_TRANSCRIPT_LEAD,

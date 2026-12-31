@@ -209,6 +209,37 @@ describe('McpSection — off for every agent', () => {
 });
 
 describe('McpSection — the counts', () => {
+  it('keeps apart one the project has off, and the app’s copy of it with it', () => {
+    const github = aRegistryServer({
+      name: 'github',
+      id: 'global/github',
+      status: 'ready',
+      cliCopyOff: true,
+    });
+    const el = render({
+      listing: listing({ name: 'github' }),
+      loading: false,
+      registry: {
+        servers: [github],
+        offInProject: new Set([github.id]),
+        warning: null,
+        copies: new Map([
+          [
+            'github',
+            { ...copyOf('github', false), server: github, offInProject: true },
+          ],
+        ]),
+      },
+    });
+    const off = el.querySelector<HTMLElement>('[data-group="Off"]')!;
+    expect(countOf(el, 'Off')).toBe('2');
+    expect(countOf(el, 'On')).toBeNull();
+    expect(
+      off.querySelector('[data-slot="mcp-geniro-row"]')!.textContent,
+    ).toContain('Off in this project');
+    expect(rowOf(el, 'github').textContent).not.toContain('Geniro’s copy runs');
+  });
+
   it('counts a Geniro server that failed to connect as needing the user, unless it is off', () => {
     const failed = aRegistryServer({
       id: 'global/stand-dead-remote',

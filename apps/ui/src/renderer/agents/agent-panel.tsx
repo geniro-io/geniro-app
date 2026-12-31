@@ -643,7 +643,7 @@ export function AgentPanel({
               }
         }
         elsewhere={teams
-          .filter(({ ownConnections }) => ownConnections === true)
+          .flatMap(({ ownConnectionsIn = [] }) => ownConnectionsIn)
           .map(({ id, name }) => ({
             id,
             name,

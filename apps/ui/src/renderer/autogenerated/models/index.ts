@@ -1720,6 +1720,12 @@ export interface AgentMcpServer {
      */
     sameSaid?: boolean;
     /**
+     * Whether the CLI’s own settings of this account define it, the same in every folder
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    inUserConfig?: boolean;
+    /**
      * Whether Geniro ever saw it work on this account, so a lost sign-in is told from one never made
      * @type {boolean}
      * @memberof AgentMcpServer
@@ -15086,11 +15092,11 @@ export interface LibraryPlace {
      */
     projectId: string | null;
     /**
-     * A team that keeps connection switches of its own for it
-     * @type {boolean}
+     * The teams that keep connection switches of their own for it: the place itself, or a team based on it
+     * @type {Array<LibraryPlaceOwnConnectionsInInner>}
      * @memberof LibraryPlace
      */
-    ownConnections?: boolean;
+    ownConnectionsIn?: Array<LibraryPlaceOwnConnectionsInInner>;
 }
 
 
@@ -15108,6 +15114,25 @@ export const LibraryPlaceKindEnum = {
 } as const;
 export type LibraryPlaceKindEnum = typeof LibraryPlaceKindEnum[keyof typeof LibraryPlaceKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface LibraryPlaceOwnConnectionsInInner
+ */
+export interface LibraryPlaceOwnConnectionsInInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlaceOwnConnectionsInInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlaceOwnConnectionsInInner
+     */
+    name: string;
+}
 /**
  * 
  * @export

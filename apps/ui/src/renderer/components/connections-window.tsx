@@ -46,6 +46,7 @@ import {
 import {
   isOffEverywhere,
   OFF_EVERYWHERE_HINT,
+  OFF_IN_PROJECT,
   registryScopeOf,
   toolsLabel,
 } from './mcp-server-labels';
@@ -136,7 +137,7 @@ function geniroViewOf(
           text: isOffEverywhere(server)
             ? 'Off for every agent'
             : offInProject
-              ? 'Off in this project'
+              ? OFF_IN_PROJECT
               : 'Off',
         },
       ];

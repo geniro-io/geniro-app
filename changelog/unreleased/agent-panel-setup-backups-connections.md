@@ -5,7 +5,7 @@
   In an agent's **Backups**, its model, account, permissions and connections stand beside the list and can be changed right there. A press keeps them open, Tab and Enter reach them from the keyboard, and on a phone a tap opens them from the bottom of the screen. A backup with a connection waiting for a sign-in says so in the list.
 - **Connections:** see which of an agent's profiles has what, and switch it for all of them or for one
 
-  An agent's **Connections** opens as one window. Each connection stands once and says where it is on and off, such as **Claude Work, Default, off on Claude Acme**. Its switch is for every profile that has it, the opened row has one for each, and a menu shows one profile alone. The same connection under different names on two profiles is one row; **Show apart** and **Same as…** put that right where Geniro guessed wrong.
+  An agent's **Connections** opens as one window. Each connection stands once and says where it is on and off, such as **Claude Work, Default, off on Claude Acme**. Its switch is for every profile that has it, the opened row has one for each, and a menu shows one profile alone. The same connection under different names on two profiles is one row; **Show apart** and **Same as…** put that right where Geniro guessed wrong, and **Same as…** can let a connection Geniro keeps run instead of the app's own.
 
 ### Improved
 

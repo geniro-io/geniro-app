@@ -32,6 +32,7 @@ import { memberAccountsOf } from './member-accounts';
 import {
   cliCopiesOf,
   copyScopeOfCliServer,
+  offInProjectOf,
   type RegistryServers,
   registryWarningOf,
   serversHere,
@@ -138,6 +139,7 @@ export function MemberConnections({
     }
   }, [signIn.settledToken, signIn.account, refresh]);
 
+  const offInProject = offInProjectOf(registryState);
   const profiles = accounts.map((account): ConnectionProfile => {
     const { listing, loading } = mcp.of(account);
     const switches = switchesOn(member, account);
@@ -159,6 +161,7 @@ export function MemberConnections({
         registryState.servers,
         account.agent,
         account.configDir,
+        offInProject,
       ),
       accountConnections: registryState.accountConnections?.find(
         (entry) => entry.agent === account.agent,
@@ -263,7 +266,8 @@ export function MemberConnections({
     ) ?? null;
   const warned = profiles.find(
     ({ agent, registryOff }) =>
-      registryWarningOf(agent, servers, [...registryOff]) !== null,
+      registryWarningOf(agent, servers, [...registryOff, ...offInProject]) !==
+      null,
   );
   return (
     <ConnectionsWindow
@@ -315,20 +319,15 @@ export function MemberConnections({
       warning={
         warned === undefined
           ? null
-          : registryWarningOf(warned.agent, servers, [...warned.registryOff])
+          : registryWarningOf(warned.agent, servers, [
+              ...warned.registryOff,
+              ...offInProject,
+            ])
       }
       geniro={{
         servers,
         unavailableReason: registryState.unavailableReason,
-        offInProject: new Set(
-          servers
-            .filter(
-              ({ projectId, name }) =>
-                projectId === null &&
-                registryState.projectDisabled?.includes(name) === true,
-            )
-            .map(({ id }) => id),
-        ),
+        offInProject,
         onSwitch: ({ id }, on, profile) =>
           onSwitches(
             withConnection(
@@ -407,7 +406,7 @@ export function MemberConnections({
           .then(mcp.reread, onError);
       }}
       copyScopeOf={({ profile, server }) =>
-        copyScopeOfCliServer(server.name, connectorPrefixOf(profile.agent))
+        copyScopeOfCliServer(server, connectorPrefixOf(profile.agent))
       }
       onLinkCopy={({ profile, server }, geniros, scope) =>
         void onSetCopy(

@@ -9997,13 +9997,19 @@ export const AgentMcpServerWireSchema = z
       .nullable()
       .optional()
       .describe(
-        'Opaque, and new on every launch: two accounts’ rows with one key are one connection, by its whole address or command, arguments, headers and environment, or because the user said so; null/absent where nothing tells, and then it is no other row’s',
+        'Opaque, and new on every launch: two accounts’ rows with one key are one connection, by its whole address or command, arguments and settings, or because the user said so; null/absent where nothing tells, and then it is no other row’s',
       ),
     sameSaid: z
       .boolean()
       .optional()
       .describe(
         'Whether `sameKey` is the user’s word rather than what was read',
+      ),
+    inUserConfig: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether the CLI’s own settings of this account define it, the same in every folder',
       ),
     everWorked: z
       .boolean()

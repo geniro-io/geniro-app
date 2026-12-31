@@ -468,6 +468,67 @@ describe('MemberConnections', () => {
     expect(page.row('sentry').querySelector('[data-sign-in]')).toBeNull();
   });
 
+  it('ties an app’s own server to a Geniro one, saying what that does, on an agent with one profile too, and only one its settings define', async () => {
+    patches.github = { inUserConfig: true };
+    const { pool: _, ...alone } = MEMBER;
+    const lists = { [OWN]: { github: 'connected', here: 'connected' } };
+    const github = aRegistryServer({ name: 'github', id: 'global/github' });
+    const page = await open(alone, lists, null, null, undefined, {
+      servers: [github],
+    });
+    expect(words(page.row('github'))).toContain(
+      'separate from Geniro’s github',
+    );
+
+    await press(page.row('here'), 'here');
+    expect(page.row('here').textContent).not.toContain('Same as…');
+    await press(page.row('github'), 'github');
+    await press(page.row('github'), 'Same as…');
+    const menu = document.querySelector('[role="listbox"]')!;
+    expect(menu.textContent).toContain('runs instead of it, for every agent');
+    await act(async () =>
+      menu.querySelector<HTMLElement>('[role="option"]')!.click(),
+    );
+    const copy = {
+      cli: 'claude',
+      profile: OWN,
+      scope: 'user' as const,
+      folder: null,
+      name: 'github',
+    };
+    expect(page.setCopy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ server: github, copy }),
+      false,
+    );
+  });
+
+  it('lets go of an app’s own server tied to a Geniro one', async () => {
+    const { pool: _, ...alone } = MEMBER;
+    const tied = aRegistryServer({
+      name: 'github',
+      id: 'global/github',
+      cliCopyOff: true,
+      movedFrom: [
+        { cli: 'claude', profile: OWN, scope: 'user', name: 'github' },
+      ],
+    });
+    const page = await open(
+      alone,
+      { [OWN]: { github: 'connected' } },
+      null,
+      null,
+      undefined,
+      { servers: [tied] },
+    );
+    await press(page.row('github'), 'github');
+    await press(page.row('github'), 'Not the same as Geniro’s');
+
+    expect(page.setCopy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ server: tied }),
+      null,
+    );
+  });
+
   it('switches a copy of a Geniro server for this agent alone, whichever accounts have one', async () => {
     const servers = [
       aRegistryServer({

@@ -1,3 +1,7 @@
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type {
@@ -160,6 +164,42 @@ describe('poolMemberNode', () => {
         configDir: '/profiles/personal',
       }),
     ).toEqual({});
+  });
+
+  it('finds what is off on a profile however its folder is written, a link to it included', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'geniro-pool-account-'));
+    try {
+      const real = await realpath(dir);
+      const folder = join(real, 'personal');
+      const link = join(real, 'link');
+      await mkdir(folder);
+      await symlink(folder, link);
+      for (const written of [link, folder + '/', join(real, '.', 'personal')]) {
+        for (const switches of [
+          { mcpDisabled: ['github'] },
+          { mcpAllowed: ['github'] },
+          { mcpRegistryDisabled: ['global/notes'] },
+        ]) {
+          const entry = {
+            agent: 'claude' as const,
+            configDir: written,
+            ...switches,
+          };
+          const turn = { agent: 'claude' as const, configDir: folder };
+          for (const kept of [
+            { ...pooled(), mcpByAccount: [entry] },
+            { ...pooled(), pool: [entry] },
+          ]) {
+            expect(accountSwitchesOf(kept, turn)).toEqual(switches);
+            expect(
+              accountSwitchesOf(kept, { agent: 'claude', configDir: real }),
+            ).toEqual({});
+          }
+        }
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('Geniro servers switched off for the member are off on every pool member', () => {

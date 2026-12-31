@@ -27,7 +27,10 @@ import type {
   McpTurnMismatch,
 } from '../chat.types';
 import { childProcessHandle } from '../utils/child-handle';
-import { connectionKeysOf } from '../utils/connection-identity';
+import {
+  connectionKeysOf,
+  definitionsInForce,
+} from '../utils/connection-identity';
 import {
   ensureFolderlessDir,
   folderlessDirPath,
@@ -445,11 +448,11 @@ export class AgentMcpService {
     if (rows.length === 0) {
       return rows;
     }
-    const keys = connectionKeysOf(
-      rows,
+    const definitions = definitionsInForce(
       await this.sourcesOf(adapter, agent, cwd, configDir),
       cwd,
     );
+    const keys = connectionKeysOf(rows, definitions);
     return rows.map((row) => {
       const ref = { agent, configDir, name: row.name };
       const said = this.memory?.saidOf(ref) ?? null;
@@ -457,6 +460,7 @@ export class AgentMcpService {
         ...row,
         sameKey: said ?? keys.get(row.name) ?? null,
         sameSaid: said !== null,
+        inUserConfig: definitions.get(row.name)?.scope === 'user',
         everWorked: this.memory?.everWorked(ref) ?? true,
       };
     });

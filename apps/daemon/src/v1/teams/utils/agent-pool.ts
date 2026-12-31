@@ -13,6 +13,7 @@ import type {
   TeamAgentPoolMember,
   TeamMember,
 } from '../teams.types';
+import { accountOf, sameAccount } from './member-account';
 
 /**
  * A team member's POOL — the configurations a call to it may run under.
@@ -63,9 +64,7 @@ export function accountSwitchesOf(
 ): AccountSwitches {
   const isIt = (
     at: Pick<TeamAgentPoolMember, 'agent' | 'configDir'>,
-  ): boolean =>
-    at.agent === account.agent &&
-    (at.configDir ?? null) === (account.configDir ?? null);
+  ): boolean => sameAccount(accountOf(at), accountOf(account));
   const pool = (member.pool ?? []).filter(isIt);
   const there: AccountSwitches[] = member.mcpByAccount?.filter(isIt) ?? pool;
   const lists = [

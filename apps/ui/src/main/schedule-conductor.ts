@@ -98,7 +98,10 @@ export class ScheduleConductor {
           label: `schedule "${fire.scheduleName}"`,
           route: `/v1/schedules/fires/${encodeURIComponent(fire.fireId)}`,
           takenCode: 'SCHEDULE_FIRE_TAKEN',
-          body: { twelveHourClock: this.deps.twelveHourClock() },
+          body: ({ folder }) => ({
+            folder,
+            twelveHourClock: this.deps.twelveHourClock(),
+          }),
         });
       }
       await this.settleFinished(handle);

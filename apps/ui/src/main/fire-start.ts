@@ -12,6 +12,11 @@ import {
   type Worktree,
 } from './task-run-start';
 
+/** A fire's worktree, and the folder it was cut from. */
+export interface FireWorktree extends Worktree {
+  folder: string;
+}
+
 export interface FireStartDeps extends Pick<
   RunStartDeps,
   | 'gitStamp'
@@ -27,7 +32,7 @@ export interface FireStartDeps extends Pick<
     folder: string;
     branch: string;
     projectId: string;
-  }) => Promise<Worktree>;
+  }) => Promise<FireWorktree>;
   discardFireWorktree: (fireId: string) => Promise<unknown>;
 }
 
@@ -46,7 +51,8 @@ export interface FireStart {
   route: string;
   /** The refusal that means another pass took it. */
   takenCode: string;
-  body?: Record<string, unknown>;
+  /** What its start says beside the branch and the run settings. */
+  body?: (worktree: FireWorktree) => Record<string, unknown>;
 }
 
 /**
@@ -59,7 +65,7 @@ export async function startFire(
   handle: DaemonHandle,
   fire: FireStart,
 ): Promise<void> {
-  let worktree: Worktree;
+  let worktree: FireWorktree;
   try {
     worktree = await deps.prepareFireWorktree({
       fireId: fire.fireId,
@@ -81,7 +87,7 @@ export async function startFire(
       `${fire.route}/runs`,
       {
         branch: worktree.branch,
-        ...fire.body,
+        ...fire.body?.(worktree),
         ...(await runSnapshotOf(deps, worktree.path)),
       },
       deps.fetchTimeoutMs,

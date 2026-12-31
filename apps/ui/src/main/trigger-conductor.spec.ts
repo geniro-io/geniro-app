@@ -59,10 +59,11 @@ function deps(over: Partial<TriggerConductorDeps> = {}): TriggerConductorDeps {
     handle: () => handle,
     holdDaemon: vi.fn(),
     log: vi.fn(),
-    prepareFireWorktree: vi.fn(async ({ fireId, branch }) => ({
+    prepareFireWorktree: vi.fn(async ({ fireId, branch, folder }) => ({
       path: `/wt/sched-${fireId}`,
       branch,
       reused: false,
+      folder,
     })),
     discardFireWorktree: vi.fn(async () => true),
     gitStamp: async () => ({ sha: 'c'.repeat(40), dirty: false }),

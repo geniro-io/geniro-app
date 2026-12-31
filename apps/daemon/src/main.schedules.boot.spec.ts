@@ -59,7 +59,10 @@ const MANUAL = {
 /** The routes only Electron main may call, each with a body the guard never gets to read. */
 const DESKTOP_ONLY_ROUTES: { path: string; body: unknown }[] = [
   { path: '/v1/schedules/due', body: undefined },
-  { path: '/v1/schedules/fires/no-such-fire/runs', body: { branch: null } },
+  {
+    path: '/v1/schedules/fires/no-such-fire/runs',
+    body: { branch: null, folder: '/repo' },
+  },
   {
     path: '/v1/schedules/fires/no-such-fire/failed',
     body: { reason: 'sent from a paired device' },
@@ -365,7 +368,7 @@ describe('scheduled tasks over HTTP', () => {
     });
 
     const started = await call('POST', `/v1/schedules/fires/${fire.id}/runs`, {
-      body: { branch: null },
+      body: { branch: null, folder },
     });
     expect(started.status).toBe(409);
     expect(codeOf(started)).toBe('SCHEDULE_FIRE_TAKEN');

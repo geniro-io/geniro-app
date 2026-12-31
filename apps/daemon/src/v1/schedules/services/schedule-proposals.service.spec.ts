@@ -30,7 +30,10 @@ const daily: ScheduleRepeat = {
   everyHours: null,
 };
 
-const START: StartScheduleFireInput = { branch: null };
+const START: StartScheduleFireInput = {
+  branch: null,
+  folder: '/tmp/geniro-schedules-repo',
+};
 
 describe('ScheduleProposalsService (in-memory sqlite)', () => {
   let db: Awaited<ReturnType<typeof schedulesDb>>;

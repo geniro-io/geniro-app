@@ -689,11 +689,24 @@ export type PlacedTeamRunInput = Omit<
   freshCopy?: boolean;
   /** The first row of a run on another machine: that machine alone writes them. */
   openingNote?: string;
+  /** See `PlacedChatInput`. */
+  schedule?: { scheduleId: string; fireId: string };
 };
 
 export type StartAgentRunInput = PlacedTeamRunInput & {
   settings?: TeamOverlayMemberSettings;
 };
+
+type RunTeamChanged =
+  | {
+      status: 'changed';
+      reaches: 'now' | 'next-pass';
+      team: Team;
+      departed: string[];
+      /** Members moved to another CLI or profile, whose next own turn takes the move. */
+      freshSessions: string[];
+    }
+  | { status: 'refused'; reason: string };
 
 export interface RemoteTeamStarts {
   agent: (
@@ -4192,17 +4205,19 @@ export class TeamExecutorService
     baseHash: string,
     removed: readonly string[],
     joining: readonly RunJoinedAgent[] = [],
-  ): Promise<
-    | {
-        status: 'changed';
-        reaches: 'now' | 'next-pass';
-        team: Team;
-        departed: string[];
-        /** Members moved to another CLI or profile, whose next own turn takes the move. */
-        freshSessions: string[];
-      }
-    | { status: 'refused'; reason: string }
-  > {
+  ): Promise<RunTeamChanged> {
+    return this.runTeams.changing(runId, () =>
+      this.changeRunTeamNow(runId, next, baseHash, removed, joining),
+    );
+  }
+
+  private async changeRunTeamNow(
+    runId: string,
+    next: Team,
+    baseHash: string,
+    removed: readonly string[],
+    joining: readonly RunJoinedAgent[],
+  ): Promise<RunTeamChanged> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
     this.profiles?.assertOwns(run);
@@ -4768,6 +4783,14 @@ export class TeamExecutorService
     }
     let pass: Awaited<ReturnType<TeamExecutorService['prepareNextPass']>>;
     try {
+      // Read again under the claim: it may have been archived since `run` was read.
+      const current = await this.runDao.getById(run.id, this.em.fork());
+      if ((current?.archivedAt ?? null) !== null) {
+        throw new ConflictException(
+          'RUN_ARCHIVED',
+          'this run is archived — unarchive it first',
+        );
+      }
       if (await this.startedByCard(run)) {
         await this.putInAuto(run, em);
       }

@@ -10884,6 +10884,43 @@ describe('ChatService', () => {
       expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
     });
 
+    it('leaves a team alone whose next pass was claimed before a clean-up came to it, and lets none begin while it shelves one', async () => {
+      const { service, runDao, registry } = setup();
+      const run = await runDao.create({ teamId: 'wf-1', status: 'completed' });
+      expect(registry.tryClaim(run.id)).toBe(true);
+
+      expect(await service.archiveIdle(run.id, () => false)).toBe(false);
+      expect((await runDao.getById(run.id))?.archivedAt ?? null).toBeNull();
+
+      registry.release(run.id);
+      const claims: boolean[] = [];
+      runDao.beforeUpdate = (data) => {
+        if ('archivedAt' in data) {
+          claims.push(registry.tryClaim(run.id));
+        }
+        return undefined;
+      };
+      expect(await service.archiveIdle(run.id, () => false)).toBe(true);
+      expect(claims).toEqual([false]);
+      expect(registry.has(run.id)).toBe(false);
+    });
+
+    it('stops the pass of a team that began while the user archived it', async () => {
+      const { service, runDao, registry } = setup();
+      const run = await runDao.create({ teamId: 'wf-1', status: 'completed' });
+      const cancel = vi.spyOn(registry, 'cancel');
+      runDao.beforeUpdate = (data) => {
+        if ('archivedAt' in data) {
+          registry.tryClaim(run.id);
+        }
+        return undefined;
+      };
+
+      await service.archive(run.id);
+
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(run.id);
+    });
+
     it('aborts a crossing turn while the archive is STILL IN FLIGHT', async () => {
       // The other half of the guard, and the one the `archiving` Set alone can
       // answer: here the row has NOT been written yet, so `archivedAt` is still

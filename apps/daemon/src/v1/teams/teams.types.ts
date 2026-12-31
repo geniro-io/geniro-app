@@ -3728,6 +3728,8 @@ export interface BoardCaller {
   conversationId: string | null;
   /** Said of its card while the board was out of reach. */
   late?: true;
+  /** A change asked again under the same id is not made twice. */
+  once?: string;
 }
 
 export interface TaskBoardHandler {

@@ -9061,6 +9061,52 @@ describe('TeamExecutorService — follow-up messages', () => {
     );
   });
 
+  it.each([
+    [
+      'while its archive holds the claim',
+      'RUN_BUSY',
+      ({ registry }: ReturnType<typeof setup>, runId: string) => {
+        expect(registry.tryClaim(runId)).toBe(true);
+      },
+    ],
+    [
+      'archived after the message was let in',
+      'RUN_ARCHIVED',
+      ({ registry, runDao }: ReturnType<typeof setup>, runId: string) => {
+        const { tryClaim } = registry;
+        vi.spyOn(registry, 'tryClaim').mockImplementationOnce((id) => {
+          runDao.runs.get(runId)!.archivedAt = new Date();
+          return tryClaim.call(registry, id);
+        });
+      },
+    ],
+  ])(
+    'keeps nothing of a message to a settled run %s, and starts no turn',
+    async (_when, errorCode, archive) => {
+      const ctx = setup();
+      const { service, claude, itemDao } = ctx;
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'x',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'A1');
+      await drain();
+      const turns = claude.starts.length;
+      archive(ctx, run.id);
+
+      await expect(service.sendMessage(run.id, 'hi')).rejects.toMatchObject({
+        errorCode,
+      });
+
+      await drain();
+      expect(claude.starts).toHaveLength(turns);
+      expect(userTexts(itemDao, run.id)).toEqual(['x']);
+    },
+  );
+
   it('refuses a follow-up with neither words nor a picture', async () => {
     const { service } = setup();
     const run = await service.startRun({

@@ -557,7 +557,6 @@ function parsePayload(raw: string): unknown {
  * run through {@link ChatService.restatusAfterOffTurnEvent}.
  */
 const DELEGATE_ROW_LEASE_MS = 5 * 60 * 1000;
-const CHAT_AT_WORK = 'CHAT_AT_WORK';
 /** The newest host turn prompts kept, so Retry can send a failed one again. */
 const HELD_HOST_PROMPTS = 64;
 const STOPPED_BEFORE_LAUNCH = 'the chat was stopped before the agent started';
@@ -699,6 +698,8 @@ export type PlacedChatInput = Parameters<ChatService['createChat']>[0] & {
   freshCopy?: boolean;
   /** The first row of a chat on another machine: that machine alone writes it. */
   openingNote?: string;
+  /** Whose fire it is on another machine: the copy is filed under it however late it is found. */
+  schedule?: { scheduleId: string; fireId: string };
 };
 
 /**
@@ -5069,32 +5070,29 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * chat whose turn is mid-claim AND one that never sent a message at all, and
    * `cancel()` would write the second a `cancelled` status and a
    * `turn_cancelled` row it never earned. The mid-claim case is answered by
-   * {@link archiving} instead, which is the only mechanism that can see it —
-   * and it is read by the CHAT turn path alone, so a team walk crossing its
-   * own claim→register window can still register behind an archive. That window
-   * is milliseconds at a run's very start, and the cost is a shelved run that
-   * goes on working until it is cancelled by hand; closing it would mean this
-   * service reaching into the executor's claim, which the module direction
-   * forbids.
+   * {@link archiving} instead for a chat. A team's pass reads the row again
+   * once it holds its claim, and the archive looks for a claim once the row is
+   * written, so one of the two always sees the other.
    *
    * The session is closed on EVERY archive, not only the running one. A kept
    * process is ~1GB of the machine's memory held so the next turn opens fast,
    * and a shelved conversation has no next turn until it comes back — at which
    * point it re-opens like any other cold chat.
    */
-  async archive(
+  archive(runId: string, closeTaskId?: string): Promise<RunWire> {
+    return this.shelve(runId, closeTaskId);
+  }
+
+  /** `isClaimed`: the caller holds the run's claim, so nothing works in it or begins to. */
+  private async shelve(
     runId: string,
     closeTaskId?: string,
-    isBusy?: (run: Run) => boolean,
+    isClaimed = false,
   ): Promise<RunWire> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (!run) {
       throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
-    }
-    // No await from here to the claim below, so no turn begins in between.
-    if (isBusy?.(run) === true) {
-      throw new ConflictException(CHAT_AT_WORK, 'the chat is at work');
     }
     const card =
       closeTaskId === undefined
@@ -5130,6 +5128,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       await this.runWrites.run(runId, () =>
         this.runDao.updateWithoutActivity(runId, { archivedAt }, em),
       );
+      if (!isClaimed && run.teamId !== null && this.registry.has(runId)) {
+        await this.stopForArchive(run);
+      }
       // Right behind the write, so no later failure parts the card from its
       // thread; its own failure waits until the archive is finished.
       await card?.close().catch((err: unknown) => {
@@ -5180,7 +5181,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
   /**
    * Archives the chat unless `isBusy` says it is at work: false then, and
-   * nothing of it was touched.
+   * nothing of it was touched. It holds the claim a turn starts with, a team's
+   * too, so a message that comes meanwhile is refused before any of it is kept.
    */
   async archiveIdle(
     runId: string,
@@ -5189,17 +5191,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (await this.isArchived(runId)) {
       return true;
     }
+    if (!this.registry.tryClaim(runId)) {
+      return false;
+    }
     try {
-      await this.archive(runId, undefined, isBusy);
-      return true;
-    } catch (error) {
-      if (
-        error instanceof ConflictException &&
-        error.errorCode === CHAT_AT_WORK
-      ) {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      if (run !== null && isBusy(run)) {
         return false;
       }
-      throw error;
+      await this.shelve(runId, undefined, true);
+      return true;
+    } finally {
+      this.registry.release(runId);
     }
   }
 

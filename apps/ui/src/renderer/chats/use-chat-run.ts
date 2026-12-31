@@ -354,6 +354,7 @@ const UNSTAMPED_FIELDS = [
   'taskList',
   'goals',
   'pullRequests',
+  'agentRows',
 ] as const satisfies readonly (keyof ChatRun & keyof RunStatusEvent)[];
 
 type UnstampedField = (typeof UNSTAMPED_FIELDS)[number];
@@ -4007,6 +4008,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         event.goals !== undefined ||
         event.outcome !== undefined ||
         event.flag !== undefined ||
+        event.agentRows !== undefined ||
         // Same for a usage-limit continue: its announce carries nothing else.
         resetWakes !== undefined ||
         workedMs !== undefined ||

@@ -495,6 +495,7 @@ export function Chats({
     lifecycle,
     threadChanges,
     threadNotices,
+    callReveal,
   });
   const commands = useChatCommands({
     screen,

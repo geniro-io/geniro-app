@@ -16,10 +16,16 @@ const KEPT_IN_CONFIG = [
 const KEPT_IN_DATA = ['secrets.json', 'daemon.json'];
 
 let dataFolder: string | null = null;
+let profileFolders: () => readonly string[] = () => [];
 
 /** Told once, as the app starts: nothing of this folder is shown as a change of a repository. */
 export function hideDataFolder(folder: string): void {
   dataFolder = folder;
+}
+
+/** Told once, as the app starts: the config folders the user gave the agent apps, each with a sign-in of its own. */
+export function guardProfileFolders(folders: () => readonly string[]): void {
+  profileFolders = folders;
 }
 
 /**
@@ -110,7 +116,28 @@ function keyPlaces(): string[] {
   return [
     ...knownKeyFiles(),
     ...KEPT_AT_HOME.map((name) => join(homedir(), name)),
+    ...signInPlaces(),
   ];
+}
+
+/** The sign-in files of the agent apps where they really are: in their own folders, and in every config folder in use. */
+function signInPlaces(): string[] {
+  const chosen = profileFolders();
+  return Object.values(AGENT_DESCRIPTORS).flatMap(
+    ({ signInFiles, loginProbe }) => {
+      const inherited = Object.entries(loginProbe?.profileEnv?.('its') ?? {})
+        .filter(([name, folder]) => folder === 'its' && name !== 'HOME')
+        .map(([name]) => process.env[name])
+        .filter((folder): folder is string => Boolean(folder));
+      return signInFiles.flatMap((file) => [
+        join(homedir(), file),
+        ...[...inherited, ...chosen].flatMap((folder) => [
+          join(folder, file),
+          join(folder, basename(file)),
+        ]),
+      ]);
+    },
+  );
 }
 
 /** One name for every spelling a Mac opens the same file by. */

@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
@@ -23,6 +23,7 @@ import {
   repositoryKeyOf,
   withoutLogin,
 } from '../repository-source';
+import { landsInWorktree } from '../worktree-include';
 import {
   noteSettingsLaid,
   prepareChatWorktree,
@@ -113,7 +114,7 @@ export async function placeChat(
       runId,
       await layLocalFiles(realpathSync(path), files, { isFresh: !reused }),
     );
-    return { cwd: insideOf(path, place.folder), projectId: project.id };
+    return { cwd: await insideOf(path, place.folder), projectId: project.id };
   } finally {
     await forgetCode(runId);
   }
@@ -131,13 +132,19 @@ export async function releaseChat(
   );
 }
 
-/** The folder in the chat's copy; the copy itself when it has no such folder, or a link that leads out. */
-function insideOf(root: string, folder: string): string {
+/** The folder in the chat's copy, made where git carried none; the copy itself where a link leads out of it. */
+async function insideOf(root: string, folder: string): Promise<string> {
   const path = join(root, folder);
-  return existsSync(path) &&
-    realpathSync(path).startsWith(realpathSync(root) + sep)
-    ? path
-    : root;
+  if (folder === '' || !landsInWorktree(realpathSync(root), path)) {
+    return root;
+  }
+  await mkdir(path, { recursive: true }).catch((error: unknown) => {
+    throw new Error(
+      `${folder} is no folder in this chat’s copy of the project any more, so the chat has nowhere to work`,
+      { cause: error },
+    );
+  });
+  return path;
 }
 
 /** The same address is the same project, and without one, the same folder of the same Mac. */

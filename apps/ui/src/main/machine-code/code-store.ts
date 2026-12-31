@@ -180,15 +180,16 @@ export class CodeStore {
 
   /**
    * One file with everything `refs` (a name each, under refs/geniro/) need
-   * beside `have`; false when the other side has it all. A bundle takes whole
-   * commits along, so none is made where `refusal` has words for a path they hold.
+   * beside `have`, and the commits it holds; none when the other side has it
+   * all. A bundle takes whole commits along, so none is made where `refusal`
+   * has words for a path they hold.
    */
   async bundle(
     file: string,
     refs: Readonly<Record<string, string>>,
     have: readonly string[],
     refusal: (path: string) => string | null,
-  ): Promise<boolean> {
+  ): Promise<ReadonlySet<string>> {
     const names: string[] = [];
     for (const [name, commit] of Object.entries(refs)) {
       names.push(`refs/geniro/${name}`);
@@ -198,8 +199,9 @@ export class CodeStore {
       '\n',
     );
     const missing = await this.git(['rev-list', '--stdin'], { input });
-    if (missing.trim() === '') {
-      return false;
+    const packed = new Set(missing.split('\n').filter((line) => line !== ''));
+    if (packed.size === 0) {
+      return packed;
     }
     for (const path of new Set(splitZ(await this.pathsIn(missing)))) {
       const why = refusal(path);
@@ -208,7 +210,7 @@ export class CodeStore {
       }
     }
     await this.git(['bundle', 'create', '-q', file, '--stdin'], { input });
-    return true;
+    return packed;
   }
 
   /** Every path the commits put a file at. An object is one however many names it has, so objects are not asked. */

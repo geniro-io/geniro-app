@@ -118,10 +118,13 @@ export async function sendChat(
         work: start.work,
       };
       const file = join(dir, 'code');
-      if (await packFor(from, store, place, runId, file, deps)) {
+      const packed = await packFor(from, store, place, runId, file, deps);
+      if (packed.size > 0) {
         await sendPart(deps.ask, runId, 'code', file);
         sent.push('code');
-        shallow = await cutsOf(from);
+        shallow = (await cutsOf(from))
+          .filter((commit) => packed.has(commit))
+          .slice(0, MAX_COMMITS_NAMED);
       }
     }
     if (place === null) {
@@ -207,7 +210,7 @@ function folderNameOf(name: string): string {
   return plain.slice(0, 100) || 'project';
 }
 
-/** One file with what the machine does not have; false when it has it all. */
+/** One file with what the machine does not have, and the commits in it; none when it has it all. */
 async function packFor(
   from: CodeFolder,
   store: CodeStore,
@@ -215,7 +218,7 @@ async function packFor(
   runId: string,
   file: string,
   { ask }: SendDeps,
-): Promise<boolean> {
+): Promise<ReadonlySet<string>> {
   const input: PrepareInput = {
     runId,
     project,
@@ -227,16 +230,16 @@ async function packFor(
   const { have } = preparedSchema.parse(
     await ask(MACHINE_IPC.prepareChat, [input], PLACE_TIMEOUT_MS),
   );
-  const isMore = await store.bundle(
+  const packed = await store.bundle(
     file,
     { head, ...(work === null ? {} : { work }) },
     await store.knows(have),
     keyRefusalOf(from.root),
   );
-  if (isMore && (await stat(file)).size > MAX_CODE_BYTES) {
+  if (packed.size > 0 && (await stat(file)).size > MAX_CODE_BYTES) {
     throw new Error(TOO_MUCH_CODE);
   }
-  return isMore;
+  return packed;
 }
 
 /** The commits at `origin` that what is not pushed stands on. */
@@ -261,10 +264,7 @@ async function edgesOf(
 async function cutsOf({ repository }: CodeFolder): Promise<string[]> {
   const path = repository && join(repository.commonDir, 'shallow');
   return path !== null && existsSync(path)
-    ? (await readFile(path, 'utf8'))
-        .split('\n')
-        .filter((line) => line !== '')
-        .slice(0, MAX_COMMITS_NAMED)
+    ? (await readFile(path, 'utf8')).split('\n').filter((line) => line !== '')
     : [];
 }
 

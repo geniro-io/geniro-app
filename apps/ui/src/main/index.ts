@@ -61,7 +61,7 @@ import { pushFirstAccountReading } from './first-account-reading';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
-import { hideDataFolder } from './key-files';
+import { guardProfileFolders, hideDataFolder } from './key-files';
 import { flushWindowsThen } from './line-measurement-flush';
 import { CodeDoor } from './machine-code/code-door';
 import {
@@ -1030,6 +1030,16 @@ function ensureDaemon(): void {
 
 function migrateSettingsOnLaunch(): void {
   hideDataFolder(app.getPath('userData'));
+  guardProfileFolders(() => {
+    const { configDirs, recentConfigDirs, configProfiles, runConfigs } =
+      readSettings();
+    return [
+      ...Object.values(configDirs),
+      ...Object.values(recentConfigDirs).flat(),
+      ...configProfiles.map(({ dir }) => dir),
+      ...runConfigs.flatMap(({ configDir }) => configDir ?? []),
+    ];
+  });
   try {
     const result = migrateSettingsFile(app.getPath('userData'));
     if (result !== null) {

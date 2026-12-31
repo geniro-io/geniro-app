@@ -13,7 +13,15 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 const mocks = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -27,11 +35,13 @@ vi.mock('../code-account-env', async (importOriginal) =>
 );
 
 import { accounts, NO_ACCOUNT } from '../__tests__/fake-code-accounts';
-import { hideDataFolder } from '../key-files';
+import { guardProfileFolders, hideDataFolder } from '../key-files';
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
+import { takeChatCode } from './chat-code';
 import { codeFolderOf } from './code-store';
 import { placeSchema } from './code-wire';
 import { localFilesOf, localFilesSchema } from './local-files';
+import { codeDir, putPiece } from './pieces';
 
 /** Dozens of git processes on both sides. */
 const TIMEOUT_MS = 30_000;
@@ -153,6 +163,72 @@ describe(
 
       expect(git(placed.cwd, 'log', '--format=%s')).toBe('second');
       expect(read(placed.cwd, 'b.txt')).toBe('b');
+    });
+
+    it('hides none of the history the server has when the clone here is shallow', async () => {
+      two.clone();
+      two.write('b.txt', 'b');
+      two.commit('second');
+      two.publish();
+      await two.send();
+      const project = two.projects[0]!.folder;
+      git(two.mac, 'checkout', '-q', '-b', 'side', 'HEAD~1');
+      two.write('side.txt', 'side');
+      two.commit('on the side');
+      const bare = join(two.root, 'shelf.git');
+      git(two.mac, 'push', '-q', bare, 'side');
+      const thin = join(two.root, 'thin');
+      git(two.root, 'clone', '-q', '--depth', '1', `file://${bare}`, 'thin');
+      git(thin, 'fetch', '-q', '--depth', '1', 'origin', 'side:side');
+      git(thin, 'remote', 'set-url', 'origin', two.shelfUrl);
+      two.write('a.txt', 'changed', thin);
+
+      const placed = await two.send({ folder: thin, runId: OTHER_RUN });
+
+      expect(read(placed.cwd, 'a.txt')).toBe('changed');
+      expect(git(project, 'log', '--format=%s', 'origin/main')).toBe(
+        'second\nfirst',
+      );
+      expect(existsSync(join(project, '.git', 'shallow'))).toBe(false);
+    });
+
+    it('leaves no cut in the history there when the code could not be taken', async () => {
+      two.clone();
+      await two.send();
+      const project = two.projects[0]!.folder;
+      const missing = 'c'.repeat(40);
+      await putPiece(codeDir(OTHER_RUN), 'code', 0, Buffer.from('broken'));
+
+      await expect(
+        takeChatCode(project, OTHER_RUN, {
+          head: missing,
+          work: null,
+          isSent: true,
+          shallow: [missing],
+        }),
+      ).rejects.toThrow();
+
+      expect(existsSync(join(project, '.git', 'shallow'))).toBe(false);
+    });
+
+    it('works in the very folder that was picked, empty here or gone from the branch since', async () => {
+      two.clone();
+      mkdirSync(join(two.mac, 'apps', 'new'));
+
+      const empty = await two.send({ folder: join(two.mac, 'apps', 'new') });
+      expect(empty.cwd.endsWith(`chat-${RUN}/apps/new`)).toBe(true);
+      expect(statSync(empty.cwd).isDirectory()).toBe(true);
+
+      const picked = await two.send({
+        folder: join(two.mac, 'apps', 'ui'),
+        runId: OTHER_RUN,
+      });
+      rmSync(picked.cwd, { recursive: true });
+      two.archived = [OTHER_RUN];
+      await two.release(OTHER_RUN);
+      const again = await two.send({ again: picked.place, runId: OTHER_RUN });
+      expect(again.cwd).toBe(picked.cwd);
+      expect(statSync(again.cwd).isDirectory()).toBe(true);
     });
 
     it('needs no address: a repository made here is made there once, and the next chat sends only what is new', async () => {
@@ -552,6 +628,38 @@ describe(
         }).trim();
         expect(everything).not.toContain(blob);
       }
+    });
+
+    it('leaves the sign-in of an agent app here when the chat starts in its own folder', async () => {
+      const own = join(two.home, '.codex');
+      two.write('auth.json', 'mine', own);
+      two.write('AGENTS.md', 'rules', own);
+      two.write('site/auth.json', 'no key', own);
+
+      const placed = await two.send({ folder: own });
+
+      expect(placed.left).toEqual(['auth.json']);
+      expect(existsSync(join(placed.cwd, 'auth.json'))).toBe(false);
+      expect(read(placed.cwd, 'site/auth.json')).toBe('no key');
+    });
+
+    it('leaves the sign-ins of config folders kept in the project, by a link or by the user’s choice', async () => {
+      two.clone();
+      two.write('codex/auth.json', 'linked');
+      two.write('work/auth.json', 'chosen');
+      two.write('site/auth.json', 'no key');
+      symlinkSync(join(two.mac, 'codex'), join(two.home, '.codex'));
+      guardProfileFolders(() => [join(two.mac, 'work')]);
+      onTestFinished(() => guardProfileFolders(() => []));
+
+      const placed = await two.send();
+      expect(placed.left).toEqual(['codex/auth.json', 'work/auth.json']);
+      expect(read(placed.cwd, 'site/auth.json')).toBe('no key');
+
+      two.commit('by mistake');
+      await expect(two.send({ runId: OTHER_RUN })).rejects.toThrow(
+        'codex/auth.json is a file with a sign-in or a key',
+      );
     });
 
     it('does not start with commits that hold a sign-in, unless the server has them already', async () => {

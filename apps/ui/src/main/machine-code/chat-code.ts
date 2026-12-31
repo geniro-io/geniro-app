@@ -1,5 +1,12 @@
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { chatSettingsFiles, chatWorktreePath } from '../worktree-service';
@@ -89,8 +96,13 @@ export async function takeChatCode(
   },
 ): Promise<void> {
   if (isSent) {
-    await cutHistory(folder, shallow);
-    await takeBundle(folder, join(codeDir(runId), 'code'), `chats/${runId}`);
+    const uncut = await cutHistory(folder, shallow);
+    try {
+      await takeBundle(folder, join(codeDir(runId), 'code'), `chats/${runId}`);
+    } catch (error) {
+      await uncut();
+      throw error;
+    }
   }
   for (const [name, commit] of Object.entries({ head, work })) {
     if (commit !== null) {
@@ -102,27 +114,43 @@ export async function takeChatCode(
   }
 }
 
-/** A history that begins in the middle is whole to git only when it is told where. */
+/**
+ * A history that begins in the middle is whole to git only when it is told
+ * where. A commit this project has is never named: that would hide what stands
+ * before it from every folder of the project. Answers how to take the cut back.
+ */
 async function cutHistory(
   folder: string,
   shallow: readonly string[],
-): Promise<void> {
+): Promise<() => Promise<void>> {
+  const nothing = () => Promise.resolve();
   if (shallow.length === 0) {
-    return;
+    return nothing;
   }
-  const { missing } = await commitsOf(folder, shallow);
+  const { have } = await commitsOf(folder, shallow);
   const path = await askGit(
     ['rev-parse', '--path-format=absolute', '--git-path', 'shallow'],
     { cwd: folder },
   );
-  if (!missing || path === null) {
-    return;
+  if (path === null) {
+    return nothing;
   }
-  const known = existsSync(path)
-    ? (await readFile(path, 'utf8')).split('\n')
-    : [];
-  const more = shallow.filter((commit) => !known.includes(commit));
+  const lines = async (): Promise<string[]> =>
+    existsSync(path)
+      ? (await readFile(path, 'utf8')).split('\n').filter((line) => line !== '')
+      : [];
+  const known = new Set([...have, ...(await lines())]);
+  const more = shallow.filter((commit) => !known.has(commit));
+  if (more.length === 0) {
+    return nothing;
+  }
   await appendFile(path, more.map((commit) => `${commit}\n`).join(''));
+  return async () => {
+    const left = (await lines()).filter((commit) => !more.includes(commit));
+    await (left.length === 0
+      ? rm(path, { force: true })
+      : writeFile(path, left.map((commit) => `${commit}\n`).join('')));
+  };
 }
 
 /** Puts what the chat's folder holds now into one file, without what the other side has. */
@@ -158,7 +186,7 @@ export async function packChat(input: unknown): Promise<Packed> {
     }
     const tip = work ?? head;
     const file = join(dir, PACK);
-    const isMore = await store.bundle(
+    const packed = await store.bundle(
       file,
       { tip, start },
       await store.knows(have),
@@ -171,7 +199,7 @@ export async function packChat(input: unknown): Promise<Packed> {
       head,
       tip,
       start,
-      bytes: isMore ? (await stat(file)).size : 0,
+      bytes: packed.size > 0 ? (await stat(file)).size : 0,
       nested,
       local,
     };

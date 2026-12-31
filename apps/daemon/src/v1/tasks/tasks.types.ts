@@ -786,8 +786,10 @@ export interface ProjectRunStart extends Pick<
   | 'startDirty'
 > {
   projectId: string;
-  /** The project's folder as the caller read it: refused once the project was pointed elsewhere. */
+  /** The folder the caller read, the project's or {@link ownFolder}: refused once it is another. */
   folder?: string;
+  /** The folder the epic of this run names for itself, which stands in for the project's. */
+  ownFolder?: string | null;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
   worktree?: string;
   /** The id the run takes; absent, it gets one of its own. */
@@ -827,6 +829,8 @@ export interface StartEpicRun extends Pick<
   startedBy?: 'user' | 'autopilot';
   /** The id main cut a check's own worktree under; absent works in the project's folder. */
   worktree?: string;
+  /** The folder that worktree was cut from. */
+  folder?: string;
 }
 
 /** What a saved view of a board keeps. */

@@ -31066,6 +31066,12 @@ export interface StartEpicRunDto {
      */
     worktree?: string;
     /**
+     * The folder that worktree was cut from: refused once the epic’s own folder, or else its project’s, is another
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    folder?: string;
+    /**
      * 
      * @type {string}
      * @memberof StartEpicRunDto

@@ -650,6 +650,7 @@ export class EpicsService
     const { runId } = await this.taskRuns.startProjectRun({
       ...input,
       projectId: project.id,
+      ownFolder: epic.folder,
       title: `Check: ${epic.title}`,
       prompt: epicCheckBrief({
         epic: briefedEpic(epic, project, approved),

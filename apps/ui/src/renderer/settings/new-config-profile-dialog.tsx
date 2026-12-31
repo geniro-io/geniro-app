@@ -11,6 +11,7 @@ import {
   useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { OptionList } from '../components/ui/option-list';
@@ -109,6 +110,7 @@ export function NewConfigProfileDialog({
       open={open}
       onClose={onClose}
       closeHeld={creating}
+      holdsText={() => isTypedText(name.get())}
       title={`Add a ${agentName} account`}
       className="max-w-lg">
       <form

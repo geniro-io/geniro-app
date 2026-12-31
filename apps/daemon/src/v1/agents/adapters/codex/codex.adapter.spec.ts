@@ -2188,14 +2188,19 @@ describe('a plain question', () => {
     ['unreachable', 'Reconnecting... waiting for network'],
     ['refused', 'The model is not supported when using Codex'],
   ])(
-    'tells a cause that passes from one it does not: %s, %s',
+    'tells a cause that passes from one it does not, a limit in its own words: %s, %s',
     async (failure, message) => {
       const { groupSpawnFn } = oneshotSpawn(
         `${JSON.stringify({ type: 'error', message })}\n`,
       );
       await expect(
         adapterWith({ groupSpawnFn }).askPlain(ask),
-      ).resolves.toEqual({ text: null, usage: null, failure });
+      ).resolves.toEqual({
+        text: null,
+        usage: null,
+        failure,
+        ...(failure === 'limited' ? { said: message } : {}),
+      });
     },
   );
 });

@@ -7,6 +7,10 @@ import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ArchiveLessonsRegistry } from '../../agents/services/archive-lessons.registry';
+import {
+  backgroundServices,
+  noPins,
+} from '../../background-jobs/__tests__/background-services';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Goal } from '../../runs/entity/goal.entity';
 import type { Run } from '../../runs/entity/run.entity';
@@ -249,7 +253,8 @@ function build(
     ),
   };
 
-  const config = new LessonsConfigService();
+  const { standIns } = backgroundServices();
+  const config = new LessonsConfigService(standIns, noPins);
   config.set({ ...DEFAULT_LESSONS_CONFIG, ...options.config });
 
   const bus = new AgentEventBus();

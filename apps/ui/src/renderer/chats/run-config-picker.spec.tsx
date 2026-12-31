@@ -9,6 +9,13 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import {
+  DIALOG_EXITS,
+  fieldValue,
+  leaveAsked,
+  pressButton,
+  typeInto,
+} from '../__tests__/dialog-exits';
+import {
   modelChip,
   openModelChip,
   press,
@@ -29,7 +36,7 @@ import { DialogTakesBackContext } from '../components/ui/dialog';
 import type { DaemonApis } from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { aProject } from '../tasks/__tests__/fixtures';
-import type { RunConfigDraft } from './run-config';
+import { blankRunConfigDraft, type RunConfigDraft } from './run-config';
 import { RunConfigPicker } from './run-config-picker';
 
 const renderCounts = vi.hoisted(() => ({ rows: 0 }));
@@ -833,5 +840,152 @@ describe('RunConfigPicker — the phone’s Back after the editor saved', () => 
 
     expect(asked()).toBe(!each.done);
     expect(onClose).toHaveBeenCalledTimes(each.done ? 1 : 0);
+  });
+});
+
+describe('RunConfigPicker — leaving a new setup', () => {
+  const NAME = 'input[aria-label="Setup name"]';
+  const PROMPT = 'textarea[aria-describedby="config-prompt-note"]';
+
+  const open = (
+    props: Partial<React.ComponentProps<typeof RunConfigPicker>> = {},
+    { takesBack = false }: { takesBack?: boolean } = {},
+  ): (() => void) => {
+    const onClose = vi.fn();
+    render({ openTo: 'new', onClose, ...props }, { takesBack });
+    return onClose;
+  };
+
+  const escapeInEditor = (): void => {
+    act(() => {
+      document.querySelector(NAME)!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  };
+
+  describe.each(DIALOG_EXITS)('through $exit', ({ leave }) => {
+    it.each([NAME, PROMPT])(
+      'asks before it drops what was typed into %s, keeps it and closes on Leave',
+      (selector) => {
+        const onClose = open();
+        typeInto(selector, 'Morning triage');
+        // Escape from inside the editor drops the editor alone, not the window.
+        document.querySelector<HTMLElement>(selector)!.blur();
+
+        leave();
+        expect(leaveAsked()).toBe(true);
+        pressButton('Keep editing');
+        expect(onClose).not.toHaveBeenCalled();
+        expect(fieldValue(selector)).toBe('Morning triage');
+
+        leave();
+        pressButton('Leave');
+        expect(onClose).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('closes at once over the first message the composer filled in', () => {
+      const onClose = open({
+        captureCurrent: () => ({
+          ...blankRunConfigDraft({ name: '' }),
+          prompt: 'From the message box',
+        }),
+      });
+      expect(fieldValue(PROMPT)).toBe('From the message box');
+
+      leave();
+
+      expect(leaveAsked()).toBe(false);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('asks before Escape in the editor drops what was typed, and Leave returns to the list', () => {
+    const onClose = open();
+    typeInto(NAME, 'Morning triage');
+
+    escapeInEditor();
+    expect(leaveAsked()).toBe(true);
+    pressButton('Keep editing');
+    expect(fieldValue(NAME)).toBe('Morning triage');
+
+    escapeInEditor();
+    pressButton('Leave');
+    expect(document.querySelector(NAME)).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('drops an untouched editor on Escape without asking', () => {
+    open();
+
+    escapeInEditor();
+
+    expect(leaveAsked()).toBe(false);
+    expect(document.querySelector(NAME)).toBeNull();
+  });
+
+  it.each([
+    { where: 'the window', asDialog: true },
+    { where: 'the project page', asDialog: false },
+  ])(
+    'gives an Escape to the open Agent list first, then asks, in $where',
+    ({ asDialog }) => {
+      open({ asDialog });
+      typeInto(NAME, 'Morning triage');
+      const agent = button('Who this setup starts');
+
+      click(agent);
+      expect(agent.getAttribute('aria-expanded')).toBe('true');
+      escapeInEditor();
+
+      expect(agent.getAttribute('aria-expanded')).toBe('false');
+      expect(leaveAsked()).toBe(false);
+      expect(fieldValue(NAME)).toBe('Morning triage');
+
+      escapeInEditor();
+      expect(leaveAsked()).toBe(true);
+    },
+  );
+
+  it('keeps an untouched editor when an Escape only closes the Agent list', () => {
+    open();
+    const agent = button('Who this setup starts');
+
+    click(agent);
+    escapeInEditor();
+
+    expect(agent.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector(NAME)).not.toBeNull();
+  });
+
+  it('asks the same on the project page, where the editor is no window', () => {
+    open({ asDialog: false });
+    typeInto(NAME, 'Morning triage');
+
+    escapeInEditor();
+
+    expect(leaveAsked()).toBe(true);
+    expect(fieldValue(NAME)).toBe('Morning triage');
+  });
+
+  it('takes a Back over the question Escape raised as Keep editing', async () => {
+    history.replaceState(null, '');
+    history.pushState(null, '');
+    const onClose = open({}, { takesBack: true });
+    await settle();
+    typeInto(NAME, 'Morning triage');
+    escapeInEditor();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await settle();
+
+    expect(leaveAsked()).toBe(false);
+    expect(fieldValue(NAME)).toBe('Morning triage');
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

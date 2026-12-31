@@ -12,6 +12,7 @@ import { ErrorText } from '../components/error-text';
 import { Field } from '../components/field';
 import { LiveTextarea } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
@@ -79,6 +80,7 @@ export function FirstTeamDialog({
       open
       onClose={onClose}
       closeHeld={busy !== null}
+      holdsText={() => isTypedText(brief.get(), initialBrief)}
       title="New team"
       initialFocus={earlierRow}
       className="max-w-[460px]">

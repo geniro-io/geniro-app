@@ -22,6 +22,7 @@ export function readCodexExecAnswer(
   let text: string | null = null;
   let usage: AgentUsage | null = null;
   let failure: AgentPlainFailure = 'refused';
+  let said = '';
   for (const line of output.split('\n')) {
     const event = eventOf(line);
     if (event?.type === 'item.completed') {
@@ -32,14 +33,14 @@ export function readCodexExecAnswer(
     } else if (event?.type === 'turn.completed') {
       usage = execUsage(event.usage, model, price);
     } else if (event?.type === 'error') {
-      const message = asString(event.message) ?? '';
-      failure = message.startsWith(CODEX_RECONNECTING)
+      said = asString(event.message) ?? '';
+      failure = said.startsWith(CODEX_RECONNECTING)
         ? 'unreachable'
-        : failureFrom(message);
+        : failureFrom(said);
     }
   }
   return text === null
-    ? { text, usage, failure }
+    ? { text, usage, failure, ...(failure === 'limited' ? { said } : {}) }
     : { text, usage, failure: null };
 }
 

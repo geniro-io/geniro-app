@@ -1,7 +1,7 @@
 import type { SuggestedReplyReading } from '../suggested-replies.types';
 
 /** The chance, in percent, from which a guess is shown. */
-export const SUGGESTED_REPLY_MIN_CHANCE = 40;
+export const SUGGESTED_REPLY_MIN_CHANCE = 30;
 
 const MAX_CHARS = 80;
 const MAX_WORDS = 12;

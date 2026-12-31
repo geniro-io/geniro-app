@@ -11,6 +11,7 @@ import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import {
+  type AgentPlanWindow,
   type AgentSession,
   NO_PLAN_LIMITS,
   type UsageReadChannel,
@@ -1305,19 +1306,24 @@ export class ChatMetricsService implements OnModuleInit {
   }
 
   /**
-   * How much of its allowance this account has used, in percent of the fullest
-   * plan window that covers `model`, by the newest reading any chat took; null
+   * The fullest plan window of this account that covers `model`, by the newest
+   * reading any chat took; of several spent ones the last to open again. Null
    * when nobody has read it. Asks no CLI.
    */
-  knownPlanUse(
+  knownPlanWindow(
     agentKind: AgentKind,
     configDir: string | null,
     model: string,
-  ): number | null {
-    const used = this.knownWindows(agentKind, configDir, model).map(
-      (window) => window.percent,
+  ): AgentPlanWindow | null {
+    const fullest = (window: AgentPlanWindow): number =>
+      Math.min(window.percent, 100);
+    return (
+      [...this.knownWindows(agentKind, configDir, model)].sort(
+        (a, b) =>
+          fullest(b) - fullest(a) ||
+          (b.resetsAt ?? '').localeCompare(a.resetsAt ?? ''),
+      )[0] ?? null
     );
-    return used.length === 0 ? null : Math.max(...used);
   }
 
   private knownWindows(

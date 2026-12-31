@@ -22,14 +22,12 @@ export function readClaudePlainAnswer(
   if (text !== null) {
     return { text, usage, failure: null };
   }
-  return {
-    text,
-    usage,
-    failure:
-      row?.api_error === CLAUDE_CONNECTION_FAILED
-        ? 'unreachable'
-        : failureFrom(asString(row?.result) ?? ''),
-  };
+  const said = asString(row?.result) ?? '';
+  const failure =
+    row?.api_error === CLAUDE_CONNECTION_FAILED
+      ? 'unreachable'
+      : failureFrom(said);
+  return { text, usage, failure, ...(failure === 'limited' ? { said } : {}) };
 }
 
 function readResultRow(stdout: string | null): Record<string, unknown> | null {

@@ -9,6 +9,13 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import {
+  DIALOG_EXITS,
+  fieldValue,
+  leaveAsked,
+  pressButton,
+  typeInto,
+} from '../__tests__/dialog-exits';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import type {
@@ -83,6 +90,7 @@ async function render(
   run: RunDto,
   analyzeThread: ReturnType<typeof vi.fn>,
   onStarted = vi.fn(),
+  onClose: () => void = () => undefined,
 ): Promise<{ show: (next: RunDto | null) => Promise<void> }> {
   ({ root } = openRoot());
   const draw = (shown: RunDto | null): React.JSX.Element => (
@@ -98,7 +106,7 @@ async function render(
       configDirReasonFor={() => null}
       approvalCapabilityFor={() => CLAUDE_APPROVALS}
       runSettings={() => Promise.resolve({ customInstructions: 'be brief' })}
-      onClose={() => undefined}
+      onClose={onClose}
       onStarted={onStarted}
     />
   );
@@ -903,4 +911,48 @@ describe('AnalyzeThreadDialog', () => {
       );
     });
   });
+});
+
+describe.each(DIALOG_EXITS)(
+  'AnalyzeThreadDialog — leaving through $exit',
+  ({ leave }) => {
+    it('asks before it drops a typed focus, keeps it and closes on Leave', async () => {
+      const onClose = vi.fn();
+      await render(source(), vi.fn(), vi.fn(), onClose);
+      typeInto('#analyze-thread-focus', 'Why did the loop run twice?');
+
+      leave();
+      expect(leaveAsked()).toBe(true);
+      pressButton('Keep editing');
+      expect(onClose).not.toHaveBeenCalled();
+      expect(fieldValue('#analyze-thread-focus')).toBe(
+        'Why did the loop run twice?',
+      );
+
+      leave();
+      pressButton('Leave');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes at once with no focus typed', async () => {
+      const onClose = vi.fn();
+      await render(source(), vi.fn(), vi.fn(), onClose);
+
+      leave();
+
+      expect(leaveAsked()).toBe(false);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  },
+);
+
+it('drops a typed analysis focus on Cancel without asking', async () => {
+  const onClose = vi.fn();
+  await render(source(), vi.fn(), vi.fn(), onClose);
+  typeInto('#analyze-thread-focus', 'Why did the loop run twice?');
+
+  pressButton('Cancel');
+
+  expect(leaveAsked()).toBe(false);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

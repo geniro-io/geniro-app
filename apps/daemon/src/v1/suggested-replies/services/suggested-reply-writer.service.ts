@@ -20,10 +20,19 @@ import {
 import { memberProfileOf } from '../../agents/utils/member-profile';
 import { ollamaModelName } from '../../agents/utils/ollama';
 import { ProbeBackoff } from '../../agents/utils/probe-backoff';
+import type {
+  BackgroundAccount,
+  BackgroundHold,
+  BackgroundStandIn,
+} from '../../background-jobs/background-jobs.types';
+import { BackgroundAccountsService } from '../../background-jobs/services/background-accounts.service';
+import { BackgroundJobsRegistry } from '../../background-jobs/services/background-jobs.registry';
+import { BackgroundStandInsService } from '../../background-jobs/services/background-stand-ins.service';
 import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import type {
+  SuggestedRepliesConfig,
   SuggestedRepliesState,
   SuggestedRepliesStatus,
   SuggestedReplyNoneReason,
@@ -46,7 +55,8 @@ interface Speaker {
  * Who writes a thread's suggestion, and whether the user has to do something
  * about it. Never another model than the settings name, and never another
  * account than the one that wrote the thread, unless the user chose one model
- * for all.
+ * for all. That model alone follows the account the user put in a held one's
+ * place.
  */
 @Injectable()
 export class SuggestedReplyWriterService implements OnModuleInit {
@@ -66,6 +76,9 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     private readonly pins: ConfigDirPinService,
     private readonly itemDao: ItemDao,
     private readonly nodeStateDao: NodeStateDao,
+    private readonly accounts: BackgroundAccountsService,
+    private readonly standIns: BackgroundStandInsService,
+    private readonly jobs: BackgroundJobsRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -76,6 +89,51 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     });
     this.signIns.onChanged(() => this.review());
     this.vocabulary.onChanged(() => this.review());
+    this.accounts.onChanged(() => this.review());
+    this.standIns.onChanged(() => this.review());
+    this.jobs.useSuggestedReplies(
+      () => this.hold(),
+      (listener) => this.onStatusChanged(listener),
+    );
+  }
+
+  /** The account the chosen model runs on now: its own, or the one put in its place. */
+  private placeOf({
+    agent,
+    configDir,
+  }: NonNullable<SuggestedRepliesConfig['chosen']>): {
+    choice: BackgroundAccount;
+    standIn: BackgroundStandIn | null;
+  } {
+    return this.standIns.follow<BackgroundAccount>(
+      { agentKind: agent, configDir },
+      () => null,
+    );
+  }
+
+  /** The chosen model as it runs now. */
+  private chosenNow(): SuggestedRepliesConfig['chosen'] {
+    const { chosen } = this.config.config;
+    return chosen === null
+      ? null
+      : { ...chosen, configDir: this.placeOf(chosen).choice.configDir };
+  }
+
+  /** What holds the one model of every chat, a limit or a lapsed sign-in; a thread's own account says its in the thread. */
+  private hold(): BackgroundHold | null {
+    const { writer } = this.config.config;
+    const chosen = this.chosenNow();
+    if (
+      !['ready', 'not_answering', 'signed_out'].includes(this.state()) ||
+      writer !== 'chosen' ||
+      !chosen?.model
+    ) {
+      return null;
+    }
+    return this.accounts.holdOf(
+      { agentKind: chosen.agent, configDir: chosen.configDir },
+      chosen.model,
+    );
   }
 
   /** Told each time {@link status} answers something else, or the settings themselves change. */
@@ -88,7 +146,9 @@ export class SuggestedReplyWriterService implements OnModuleInit {
 
   status(): SuggestedRepliesStatus {
     const state = this.state();
-    const { writer, chosen } = this.config.config;
+    const { writer } = this.config.config;
+    const chosen = this.chosenNow();
+    const own = this.config.config.chosen;
     const about =
       state === 'off' || state === 'no_writer' || state === 'no_model'
         ? null
@@ -105,6 +165,9 @@ export class SuggestedReplyWriterService implements OnModuleInit {
       modelName: !about?.model
         ? null
         : this.nameOf(about.agent, about.model, about.configDir),
+      hold: this.hold(),
+      standIn:
+        writer !== 'chosen' || own === null ? null : this.placeOf(own).standIn,
     };
   }
 
@@ -117,8 +180,9 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     if (state !== 'ready' && state !== 'not_answering') {
       return state === 'no_writer' ? 'no_model' : state;
     }
-    const { writer, chosen } = this.config.config;
+    const { writer } = this.config.config;
     if (writer === 'chosen') {
+      const chosen = this.chosenNow();
       return !chosen?.model ? 'no_model' : { ...chosen, model: chosen.model };
     }
     const speaker = await this.speakerOf(run, memberId);
@@ -170,7 +234,7 @@ export class SuggestedReplyWriterService implements OnModuleInit {
   }
 
   private state(): SuggestedRepliesState {
-    const { chosen } = this.config.config;
+    const chosen = this.chosenNow();
     return suggestedRepliesStateOf(this.config.config, {
       anyWriter: [...this.adapters.all().keys()].some(
         (agent) => this.canAsk(agent) && isInstalled(agent),
@@ -316,7 +380,8 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     );
   }
 
-  private review(): void {
+  /** Look again at what stands in the way and tell of a change. */
+  review(): void {
     const now = JSON.stringify([this.status(), this.config.config]);
     if (now === this.announced) {
       return;

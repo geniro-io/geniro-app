@@ -11,6 +11,7 @@ import {
 function thread(overrides: Partial<ReflectionSource> = {}): ReflectionSource {
   return {
     agentKind: AgentKind.Claude,
+    cwd: null,
     configDir: '/cfg/claude',
     model: 'opus',
     effort: 'medium',

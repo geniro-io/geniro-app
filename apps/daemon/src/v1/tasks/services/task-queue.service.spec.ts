@@ -41,6 +41,7 @@ import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { Team } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
+import { linkWorktree } from '../__tests__/linked-worktree';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import { RefusedStartsService } from './refused-starts.service';
@@ -993,6 +994,20 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         }),
       ]);
     });
+  });
+
+  it('hands out a begun card from the repository its copy is in, once the project has another folder', async () => {
+    const before = realpathSync(mkdtempSync(join(teamsDir, 'before-')));
+    const begun = await addTask('begun', 'todo', 0);
+    const fresh = await addTask('fresh', 'todo', 1);
+    begun.worktreePath = linkWorktree(before, join(worktreesRoot, begun.id));
+    await em.flush();
+
+    const queue = await service.read(projectId);
+
+    expect(
+      Object.fromEntries(queue.eligible.map((task) => [task.id, task.folder])),
+    ).toEqual({ [begun.id]: before, [fresh.id]: folder });
   });
 
   it('hands out the folder each CARD names, else the project one', async () => {

@@ -31602,6 +31602,12 @@ export interface StartTaskRunDto {
      */
     branch?: string;
     /**
+     * The folder that worktree was cut from, or whose checkout the run works in: refused once the card, or else its project, names another. Absent when the card goes on in the worktree it already had
+     * @type {string}
+     * @memberof StartTaskRunDto
+     */
+    folder?: string;
+    /**
      * Whether the caller cut no worktree because the card works in its folder's current checkout; refused when the card now says otherwise
      * @type {boolean}
      * @memberof StartTaskRunDto

@@ -470,10 +470,10 @@ export function useNewTurn({
       const files = draftsRef.current.get(NEW_CHAT_DRAFT)?.files ?? [];
       const at = placing.atPress();
       /** What the agent is sent: on a server, with the files attached before it was chosen. */
-      const carried = (): Promise<string> =>
+      const carried = (sendId: string): Promise<string> =>
         at.location === null
           ? Promise.resolve(text)
-          : carryAttached(text, files, copyFile);
+          : carryAttached(text, files, (path) => copyFile(path, sendId));
       const staged = attachments.attachments;
       const sent: NewChatSend = {
         box: NEW_CHAT_DRAFT,
@@ -525,10 +525,11 @@ export function useNewTurn({
                 sent.refusal = CHANGED_REFUSED;
                 return;
               }
+              const { id: runId } = sendAttempts.next(sent.box, draft, terms);
               const body = {
-                runId: sendAttempts.next(sent.box, draft, terms).id,
+                runId,
                 cwd,
-                prompt: await carried(),
+                prompt: await carried(runId),
                 ...(images.length > 0 ? { images } : {}),
                 // The run snapshots the instructions exactly as a chat does; every
                 // agent then composes them behind its own role.
@@ -596,7 +597,7 @@ export function useNewTurn({
             // de-dupes when the WS copy arrives.
             await startTurn(
               target.runId,
-              await carried(),
+              await carried(attempt.id),
               images,
               target.created?.status,
               attempt.id,

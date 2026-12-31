@@ -35,6 +35,20 @@ describe('ChatUploadStoreService', () => {
     expect(first.path).not.toBe(second.path);
   });
 
+  it('keeps one file for one send, as it was the first time, and another send’s apart', async () => {
+    const own = join(tempDir('desk-'), 'plan.pdf');
+    writeFileSync(own, 'as sent');
+    const first = await store.storeCopy(own, 'send-1');
+    writeFileSync(own, 'edited since');
+
+    expect(await store.storeCopy(own, 'send-1')).toMatchObject({
+      path: first.path,
+    });
+    expect(readFileSync(first.path, 'utf8')).toBe('as sent');
+    expect((await store.storeCopy(own, 'send-2')).path).not.toBe(first.path);
+    expect(await store.removeReferenced([`See ${first.path}`])).toBe(1);
+  });
+
   it('takes a file of this Mac by its path as it is now, and says when it cannot', async () => {
     const own = join(tempDir('desk-'), 'plan.pdf');
     writeFileSync(own, 'first');

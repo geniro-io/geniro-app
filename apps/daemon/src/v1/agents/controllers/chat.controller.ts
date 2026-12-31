@@ -825,7 +825,7 @@ export class ChatController {
   @ApiOperation({ operationId: 'uploadChatFile' })
   @ZodResponse({ status: 201, type: ChatUploadDto })
   uploadFile(@Body() dto: UploadChatFileDto): Promise<ChatUploadWire> {
-    return this.uploads.store(dto.name, dto.data);
+    return this.uploads.store(dto.name, dto.data, dto.once);
   }
 
   /**
@@ -838,7 +838,7 @@ export class ChatController {
   @ApiOperation({ operationId: 'copyChatFile' })
   @ZodResponse({ status: 201, type: ChatUploadDto })
   copyFile(@Body() dto: CopyChatFileDto): Promise<ChatUploadWire> {
-    return this.uploads.storeCopy(dto.path);
+    return this.uploads.storeCopy(dto.path, dto.once);
   }
 
   @Get(':runId/attachments/:attachmentId')

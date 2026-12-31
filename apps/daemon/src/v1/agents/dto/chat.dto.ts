@@ -843,9 +843,21 @@ export class AttachmentDataDto extends createZodDto(
   }),
 ) {}
 
+const uploadedOnceSchema = z
+  .string()
+  .min(1)
+  .max(8_192)
+  .optional()
+  .describe(
+    'What the file goes along with: given again for the same, it is kept once, under one path',
+  );
+
 /** One file of this Mac a draft holds as attached, by its path. */
 export class CopyChatFileDto extends createZodDto(
-  z.object({ path: z.string().min(1).max(4_096) }),
+  z.object({
+    path: z.string().min(1).max(4_096),
+    once: uploadedOnceSchema,
+  }),
 ) {}
 
 /**
@@ -862,6 +874,7 @@ export class UploadChatFileDto extends createZodDto(
         'The file’s own name, which is what the agent sees in the path',
       ),
     data: z.string().min(1).describe('The file’s bytes, base64-encoded'),
+    once: uploadedOnceSchema,
   }),
 ) {}
 

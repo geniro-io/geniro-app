@@ -3396,7 +3396,7 @@ export interface AskedOfChatDto {
  * 
  * @export
  */
-export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7;
+export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8;
 /**
  * 
  * @export
@@ -3692,7 +3692,7 @@ export interface AskedOfChatDtoAskOneOf6 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf6KindEnum = {
-    Busy: 'busy'
+    ArchiveIdle: 'archiveIdle'
 } as const;
 export type AskedOfChatDtoAskOneOf6KindEnum = typeof AskedOfChatDtoAskOneOf6KindEnum[keyof typeof AskedOfChatDtoAskOneOf6KindEnum];
 
@@ -3713,7 +3713,43 @@ export interface AskedOfChatDtoAskOneOf7 {
      * @type {string}
      * @memberof AskedOfChatDtoAskOneOf7
      */
-    text: string | null;
+    request: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf7
+     */
+    allow: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf7
+     */
+    answer?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf7
+     */
+    optionId?: string;
+    /**
+     * 
+     * @type {Array<AskedOfChatDtoAskOneOf7ImagesInner>}
+     * @memberof AskedOfChatDtoAskOneOf7
+     */
+    images?: Array<AskedOfChatDtoAskOneOf7ImagesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf7
+     */
+    unsentAnswer?: string;
+    /**
+     * What the user said to the manager that passes this on
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf7
+     */
+    userWords?: string;
 }
 
 
@@ -3721,9 +3757,57 @@ export interface AskedOfChatDtoAskOneOf7 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf7KindEnum = {
-    TaskInstructions: 'taskInstructions'
+    AnswerCard: 'answerCard'
 } as const;
 export type AskedOfChatDtoAskOneOf7KindEnum = typeof AskedOfChatDtoAskOneOf7KindEnum[keyof typeof AskedOfChatDtoAskOneOf7KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf7ImagesInner
+ */
+export interface AskedOfChatDtoAskOneOf7ImagesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf7ImagesInner
+     */
+    mediaType: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf7ImagesInner
+     */
+    data: string;
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf8
+ */
+export interface AskedOfChatDtoAskOneOf8 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf8
+     */
+    kind: AskedOfChatDtoAskOneOf8KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf8
+     */
+    text: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf8KindEnum = {
+    TaskInstructions: 'taskInstructions'
+} as const;
+export type AskedOfChatDtoAskOneOf8KindEnum = typeof AskedOfChatDtoAskOneOf8KindEnum[keyof typeof AskedOfChatDtoAskOneOf8KindEnum];
 
 /**
  * 
@@ -7508,6 +7592,12 @@ export interface CopyChatFileDto {
      * @memberof CopyChatFileDto
      */
     path: string;
+    /**
+     * What the file goes along with: given again for the same, it is kept once, under one path
+     * @type {string}
+     * @memberof CopyChatFileDto
+     */
+    once?: string;
 }
 /**
  * 
@@ -33417,6 +33507,12 @@ export interface StartScheduleFireDto {
      */
     folder: string;
     /**
+     * Whether it was made ready for another machine, with no worktree cut: handed out again once its agent works in another place
+     * @type {boolean}
+     * @memberof StartScheduleFireDto
+     */
+    elsewhere: boolean;
+    /**
      * Whether the Mac shows a 12-hour clock, which the chat's title and first row name the run's time in
      * @type {boolean}
      * @memberof StartScheduleFireDto
@@ -41802,6 +41898,12 @@ export interface UploadChatFileDto {
      * @memberof UploadChatFileDto
      */
     data: string;
+    /**
+     * What the file goes along with: given again for the same, it is kept once, under one path
+     * @type {string}
+     * @memberof UploadChatFileDto
+     */
+    once?: string;
 }
 /**
  * 

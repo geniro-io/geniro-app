@@ -22,7 +22,7 @@ const SENT_KEPT = 200;
  */
 @Injectable()
 export class TravellingFiles {
-  /** Where the machine holds each file a chat was given: a text sent again reads the same. */
+  /** Where the machine holds each file a chat was given, so none is sent twice; the machine itself keeps one for one `once`. */
   private readonly held = new Map<string, Promise<string>>();
 
   constructor(
@@ -90,7 +90,11 @@ export class TravellingFiles {
     if (known !== undefined) {
       return known;
     }
-    const sending = this.upload(link, path);
+    const sending = this.upload(
+      link,
+      path,
+      JSON.stringify([runId, path, size, mtimeMs]),
+    );
     this.held.set(key, sending);
     sending.catch(() => this.held.delete(key));
     const [oldest] = this.held.keys();
@@ -100,11 +104,19 @@ export class TravellingFiles {
     return sending;
   }
 
-  private async upload(link: OpenLink, path: string): Promise<string> {
+  private async upload(
+    link: OpenLink,
+    path: string,
+    once: string,
+  ): Promise<string> {
     const { path: there } = (await this.client.json(link, {
       method: 'POST',
       path: '/v1/chats/uploads',
-      body: { name: basename(path), data: await readFile(path, 'base64') },
+      body: {
+        name: basename(path),
+        data: await readFile(path, 'base64'),
+        once,
+      },
       guest: false,
     })) as { path: string };
     return there;

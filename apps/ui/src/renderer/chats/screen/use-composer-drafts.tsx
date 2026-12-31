@@ -169,12 +169,12 @@ export function useComposerDrafts({
       ).path,
     [],
   );
-  /** The same for a file of this Mac that a draft kept by its path. */
+  /** The same for a file of this Mac that a draft kept by its path; for one send it is copied once. */
   const copyFile = useLatestCallback(
-    async (path: string): Promise<string> =>
+    async (path: string, sendId: string): Promise<string> =>
       (
         await chatApi.copyChatFile(
-          { copyChatFileDto: { path } },
+          { copyChatFileDto: { path, once: sendId } },
           { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
         )
       ).path,

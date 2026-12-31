@@ -40929,7 +40929,7 @@ describe('Chats — a chat on a server of the user’s own', () => {
 
     expect(api.copyChatFile).toHaveBeenCalledOnce();
     expect(api.copyChatFile.mock.calls[0]![0]).toEqual({
-      copyChatFileDto: { path: '/docs/plan.pdf' },
+      copyChatFileDto: { path: '/docs/plan.pdf', once: expect.any(String) },
     });
     expect(api.sendChatMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -40965,6 +40965,15 @@ describe('Chats — a chat on a server of the user’s own', () => {
           }),
         }),
       );
+      // One send has one copy, so what is sent again reads the same.
+      const [sent] = api.sendChatMessage.mock.lastCall!;
+      expect(
+        new Set(
+          api.copyChatFile.mock.calls.map(
+            ([asked]) => asked.copyChatFileDto.once,
+          ),
+        ),
+      ).toEqual(new Set([sent.sendMessageDto.clientMessageId]));
     },
   );
 

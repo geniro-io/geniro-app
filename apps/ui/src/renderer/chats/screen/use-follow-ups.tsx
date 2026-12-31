@@ -497,12 +497,15 @@ export function useFollowUps({
           : (draftsRef.current.get(runId)?.files ?? []);
       await withCleanup(
         async () => {
+          const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
           let carried: string;
           try {
             carried =
               files.length === 0
                 ? text
-                : await carryAttached(text, files, copyFile);
+                : await carryAttached(text, files, (path) =>
+                    copyFile(path, attempt.id),
+                  );
           } catch (err) {
             if (activeRunIdRef.current === runId) {
               const failure = sendFailureOf(err);
@@ -511,7 +514,6 @@ export function useFollowUps({
             }
             return;
           }
-          const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
           const taken = await deliverFollowUp(
             runId,
             {

@@ -16,10 +16,12 @@ import {
   callStanding,
   callStandingsOf,
   commandsLeftByCall,
+  commandsWait,
   leadingStanding,
   ownStanding,
   standingsSummary,
   standingTail,
+  standingWithoutCommand,
 } from './agent-standing';
 import { memberCallWaits } from './call-waits';
 import { runRowStatus, threadStatusPhrase, threadWaitsOf } from './run-status';
@@ -249,6 +251,37 @@ describe('agentStanding', () => {
       what: 'no output, while running pnpm test',
       since: 5,
     });
+  });
+
+  it('says what an agent waits for or fell silent in without the command, beside the words that quote it', () => {
+    const plain = (standing: AgentStanding): string | null =>
+      standingWithoutCommand(standing).what;
+    const commands = commandsWait([
+      shell({ command: 'node dev.js --token=s3cr3t' }),
+    ]);
+
+    expect(
+      plain(agentStanding({ status: 'completed', waits: [commands] })),
+    ).toBeNull();
+    expect(
+      plain(
+        agentStanding({
+          status: 'running',
+          waits: [wait('call', 'Reviewer'), commands],
+        }),
+      ),
+    ).toBe('Reviewer, 1 command');
+    expect(
+      plain(
+        agentStanding({
+          status: 'stalled',
+          stalledIn: 'running `node dev.js --token=s3cr3t`',
+        }),
+      ),
+    ).toBe('no output, while running a tool');
+    expect(
+      plain(agentStanding({ status: 'stalled', stalledIn: 'running Read' })),
+    ).toBe('no output, while running Read');
   });
 });
 

@@ -14,12 +14,15 @@ export function ConfirmActionButton({
   question,
   description,
   choices,
-  onAsk,
   confirmLabel,
   busyLabel,
   confirmVariant,
   errorInPlace,
   subject,
+  asks,
+  confirmDisabled,
+  pinActions,
+  onAsk,
   onConfirm,
   variant = 'outline',
   size = 'sm',
@@ -36,8 +39,6 @@ export function ConfirmActionButton({
     description: React.ReactNode;
     /** What is asked beside the action, under its description. */
     choices?: React.ReactNode;
-    /** The dialog opens: the place to put the choices back to what they start from. */
-    onAsk?: () => void;
     confirmLabel: string;
     busyLabel: string;
     confirmVariant?: 'destructive' | 'default';
@@ -45,6 +46,14 @@ export function ConfirmActionButton({
     errorInPlace?: boolean;
     /** The id of what the question is about; another one closes an open question. */
     subject?: string;
+    /** See {@link ConfirmDialog}. */
+    asks?: string;
+    /** See {@link ConfirmDialog}. */
+    confirmDisabled?: boolean;
+    /** See {@link ConfirmDialog}. */
+    pinActions?: boolean;
+    /** The question has just been opened. */
+    onAsk?: () => void;
     onConfirm: () => void | Promise<void>;
   }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -80,8 +89,8 @@ export function ConfirmActionButton({
         aria-label={ariaLabel}
         onClick={() => {
           setError(null);
-          onAsk?.();
           setOpen(true);
+          onAsk?.();
         }}
         {...rest}>
         {children}
@@ -91,6 +100,9 @@ export function ConfirmActionButton({
         busy={busy}
         error={error}
         errorInPlace={errorInPlace}
+        asks={asks}
+        confirmDisabled={confirmDisabled}
+        pinActions={pinActions}
         title={question}
         confirmLabel={confirmLabel}
         busyLabel={busyLabel}

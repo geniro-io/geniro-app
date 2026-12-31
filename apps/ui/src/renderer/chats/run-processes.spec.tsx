@@ -23,7 +23,6 @@ function proc(over: Partial<RunProcess> = {}): RunProcess {
     depth: 0,
     link: 'root',
     name: 'claude',
-    args: 'claude -p --output-format stream-json',
     cpuPercent: 12.3,
     rssBytes: 300 * 1024 * 1024,
     elapsedSeconds: 90,
@@ -47,7 +46,6 @@ function tree(over: Partial<RunProcessTree> = {}): RunProcessTree {
         depth: 1,
         link: 'child',
         name: 'codegraph',
-        args: 'node /usr/local/bin/codegraph serve --mcp',
         cpuPercent: 0.5,
         rssBytes: 80 * 1024 * 1024,
       }),
@@ -57,7 +55,6 @@ function tree(over: Partial<RunProcessTree> = {}): RunProcessTree {
         depth: 1,
         link: 'group',
         name: 'next',
-        args: 'node next dev',
         cpuPercent: 4,
         rssBytes: 512 * 1024,
       }),
@@ -79,6 +76,7 @@ function reading(over: Partial<RunProcessesDto> = {}): RunProcessesDto {
     rssBytes: 380 * 1024 * 1024 + 512 * 1024,
     onArchive: 'ended' as const,
     places: [],
+    commands: [],
     unavailableReason: null,
     ...over,
   };
@@ -138,6 +136,35 @@ describe('RunProcesses', () => {
     ).toEqual(['npm', 'playwright-mcp']);
   });
 
+  it('gives by a tap the folder of a server and of the agent app, which their rows leave out', () => {
+    const el = mount({
+      data: reading({
+        places: [
+          { pid: 100, folder: '/proj', ports: [] },
+          { pid: 101, folder: '/proj/tools', ports: [8100] },
+        ],
+      }),
+      loading: false,
+      error: null,
+    });
+    const opened = (role: string): (string | null)[] => {
+      act(() =>
+        el
+          .querySelector<HTMLButtonElement>(
+            `[data-role="${role}"] button[aria-expanded]`,
+          )
+          ?.click(),
+      );
+      return [
+        ...el.querySelectorAll(
+          `[data-role="${role}"] [data-slot="process-where"]`,
+        ),
+      ].map((line) => line.textContent);
+    };
+    expect(opened('cli')).toEqual(['/proj']);
+    expect(opened('server')).toEqual(['port 8100', '/proj/tools']);
+  });
+
   it('says why when the process table could not be read, instead of claiming nothing runs', () => {
     const el = mount({
       data: reading({ trees: [], unavailableReason: 'ps failed' }),
@@ -156,7 +183,6 @@ describe('RunProcesses — what the agents left detached', () => {
       depth: 0,
       link: 'root',
       name: 'pnpm',
-      args: 'node /usr/local/bin/pnpm dev',
       rssBytes: 100 * 1024 * 1024,
     }),
     proc({
@@ -165,7 +191,6 @@ describe('RunProcesses — what the agents left detached', () => {
       depth: 1,
       link: 'child',
       name: 'next-server',
-      args: 'next-server (v16)',
       rssBytes: 900 * 1024 * 1024,
     }),
   ];
@@ -176,10 +201,7 @@ describe('RunProcesses — what the agents left detached', () => {
       const stop = vi.fn(async () => undefined);
       const el = mount({
         data: reading({
-          detached: [
-            ...DEV,
-            proc({ pid: 600, name: 'sleep', args: 'sleep 600' }),
-          ],
+          detached: [...DEV, proc({ pid: 600, name: 'sleep' })],
         }),
         loading: false,
         error: null,
@@ -201,13 +223,15 @@ describe('RunProcesses — what the agents left detached', () => {
       const trigger = buttons.find((button) =>
         all
           ? button.textContent === 'Stop all'
-          : button.getAttribute('aria-label') ===
-            'Stop node /usr/local/bin/pnpm dev',
+          : button.getAttribute('aria-label') === 'Stop next-server, pid 501',
       ) as HTMLButtonElement;
       act(() => trigger.click());
       expect(stop).not.toHaveBeenCalled();
       const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
       expect(dialog.textContent).toContain('will become unavailable');
+      expect(dialog.textContent).toContain(
+        'next-server, pid 501, with pnpm (pid 500)',
+      );
       await act(async () => {
         (
           [...dialog.querySelectorAll('button')].find(
@@ -224,6 +248,47 @@ describe('RunProcesses — what the agents left detached', () => {
     },
   );
 
+  it('tells apart by port, folder and pid two servers of one program, in the row and in the question', () => {
+    const el = mount({
+      data: reading({
+        trees: [],
+        detached: [500, 600].map((pid) => proc({ pid, name: 'vite.js' })),
+        places: [
+          { pid: 500, folder: '/p/shop', ports: [5180] },
+          { pid: 600, folder: '/p/admin', ports: [5181] },
+        ],
+      }),
+      loading: false,
+      error: null,
+      onStopDetached: vi.fn(),
+    });
+    expect(
+      [...el.querySelectorAll('[data-slot="process-group"]')].map((row) =>
+        [
+          ...row.querySelectorAll(
+            '[data-slot="process-detail"], [data-slot="folder-line"]',
+          ),
+        ].map((line) => line.textContent),
+      ),
+    ).toEqual([
+      ['pid 500 · port 5180 · up 1mdetached', '/p/shop'],
+      ['pid 600 · port 5181 · up 1mdetached', '/p/admin'],
+    ]);
+    act(() =>
+      [...el.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Stop all')
+        ?.click(),
+    );
+    expect(
+      [...document.querySelectorAll('[role="dialog"] li')].map(
+        (item) => item.textContent,
+      ),
+    ).toEqual([
+      'vite.js in /p/shop, port 5180, pid 500',
+      'vite.js in /p/admin, port 5181, pid 600',
+    ]);
+  });
+
   it('cancels without calling stop and keeps a failed confirmation open for retry', async () => {
     const stop = vi
       .fn()
@@ -236,7 +301,7 @@ describe('RunProcesses — what the agents left detached', () => {
       onStopDetached: stop,
     });
     const trigger = el.querySelector(
-      '[aria-label="Stop node /usr/local/bin/pnpm dev"]',
+      '[aria-label="Stop next-server, pid 501"]',
     ) as HTMLButtonElement;
     act(() => trigger.click());
     const clickDialog = async (label: string) => {
@@ -266,7 +331,6 @@ describe('RunProcesses — monitors', () => {
     return {
       id: 'm1',
       description: 'dev server log',
-      command: 'tail -f /tmp/dev.log',
       startedAt: '2026-10-04T11:55:00.000Z',
       endsAt: '2026-10-04T12:05:00.000Z',
       pid: 700,
@@ -274,7 +338,6 @@ describe('RunProcesses — monitors', () => {
         proc({
           pid: 700,
           name: 'zsh',
-          args: '/bin/zsh -c tail -f /tmp/dev.log',
           cpuPercent: 0.5,
           rssBytes: 4 * 1024 * 1024,
         }),
@@ -284,7 +347,6 @@ describe('RunProcesses — monitors', () => {
           depth: 1,
           link: 'child',
           name: 'tail',
-          args: 'tail -f /tmp/dev.log',
           cpuPercent: 0.5,
           rssBytes: 1024 * 1024,
         }),
@@ -295,7 +357,7 @@ describe('RunProcesses — monitors', () => {
     };
   }
 
-  const DEV_SERVER = proc({ pid: 500, name: 'pnpm', args: 'pnpm dev' });
+  const DEV_SERVER = proc({ pid: 500, name: 'pnpm' });
 
   function mountMonitors(
     over: Partial<RunProcessesDto> = {},
@@ -378,7 +440,7 @@ describe('RunProcesses — monitors', () => {
             data={reading({
               trees: [],
               detached: live.map((pid) =>
-                proc({ pid, name: 'node', args: `node server-${pid}.js` }),
+                proc({ pid, name: `server-${pid}.js` }),
               ),
               processes: live.length,
             })}

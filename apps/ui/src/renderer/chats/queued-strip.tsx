@@ -381,9 +381,9 @@ export function QueuedStrip({
       data-slot="queued-rows"
       className={cn(
         '@container/queue flex min-w-0 flex-col',
-        // Several editors would push the last Save under a phone's keyboard.
+        // Several editors would leave the transcript no room; a phone scrolls the whole pane.
         messages.filter(({ id }) => editorOf(owner, id) !== null).length > 1 &&
-          'max-h-[min(50dvh,calc(var(--visible-viewport-height,100dvh)-280px))] overflow-y-auto pb-px',
+          'pb-px sm:max-h-[50dvh] sm:overflow-y-auto',
       )}>
       {messages.map((message, index) => {
         const imageCount = message.images.length;

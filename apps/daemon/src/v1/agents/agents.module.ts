@@ -345,6 +345,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         attribution: RunProcessAttribution,
         reaper: RunProcessReaper,
         monitors: MonitorRegistry,
+        shells: ChatShellsService,
       ) =>
         new RunProcessesService(
           em,
@@ -353,6 +354,7 @@ import { defaultSpawn } from './utils/spawn-cli';
           attribution,
           reaper,
           monitors,
+          shells,
         ),
       inject: [
         EntityManager,
@@ -361,6 +363,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         RunProcessAttribution,
         RunProcessReaper,
         MonitorRegistry,
+        ChatShellsService,
       ],
     },
     PullRequestCaptureService,
@@ -718,13 +721,23 @@ import { defaultSpawn } from './utils/spawn-cli';
         monitors: MonitorRegistry,
         reaper: RunProcessReaper,
         bus: ResourceAlertEventBus,
-      ) => new ResourceWatchService(processes, sessions, monitors, reaper, bus),
+        shells: ChatShellsService,
+      ) =>
+        new ResourceWatchService(
+          processes,
+          sessions,
+          monitors,
+          reaper,
+          bus,
+          shells,
+        ),
       inject: [
         RunProcessesService,
         AgentSessionRegistry,
         MonitorRegistry,
         RunProcessReaper,
         ResourceAlertEventBus,
+        ChatShellsService,
       ],
     },
     {

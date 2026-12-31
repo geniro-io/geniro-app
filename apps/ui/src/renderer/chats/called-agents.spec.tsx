@@ -68,6 +68,7 @@ function renderList(
   rows: readonly WorkingAgentRow[],
   messages: ItemDto[] = [],
   latestTool: ItemDto | null = null,
+  hidesCommands = false,
 ) {
   const spies = doubles(messages, latestTool);
   const onOpen = vi.fn();
@@ -78,6 +79,7 @@ function renderList(
         runId="run-1"
         api={spies.api}
         client={spies.client}
+        hidesCommands={hidesCommands}
         onOpen={onOpen}
       />
     </ThreadUiMemoryContext.Provider>,
@@ -182,6 +184,36 @@ describe('the tool a called agent used last', () => {
     emit(toolCall(7, 'Grep', 'other', { parentToolUseId: 'agent-1' }));
     emit({ ...toolCall(8, 'Bash', 'ls'), inCall: 'call-2' });
     expect(toolLine()).toBe('Bashgit diff --stat');
+  });
+
+  it('says what a command is for, never the command, where commands are hidden', async () => {
+    const { emit } = renderList(
+      [named('call-1', 'Engineer', 'running')],
+      [],
+      toolCall(5, 'Bash', 'node dev.js --token=s3cr3t', {
+        input: {
+          command: 'node dev.js --token=s3cr3t',
+          description: 'Start the dev server',
+        },
+      }),
+      true,
+    );
+    await settle();
+    expect(toolLine()).toBe('Start the dev server');
+    expect(listOf().innerHTML).not.toContain('s3cr3t');
+
+    // Cursor names a command by the command itself, and gives no input.
+    emit(
+      toolCall(6, '`node dev.js --token=s3cr3t`', '', {
+        toolKind: 'execute',
+        input: null,
+      }),
+    );
+    expect(toolLine()).toBe('Command');
+    expect(listOf().innerHTML).not.toContain('s3cr3t');
+
+    emit(toolCall(7, 'Read', '', { input: { file_path: 'src/app.ts' } }));
+    expect(toolLine()).toContain('app.ts');
   });
 
   it('stands under the last message', async () => {

@@ -8,6 +8,7 @@ import { cn } from '../components/ui/utils';
 import { useSecondNow } from '../components/use-second-tick';
 import { BlockStateMark, type BlockStatus } from './block-shell';
 import { formatElapsed } from './live-row';
+import { CommandStopButton, ProcessPlaceLines } from './process-place';
 import type { ShellRun, ShellStatus } from './shell-activity';
 
 /**
@@ -109,6 +110,18 @@ function ShellRow({
   const note = [leftRunning, shell.description]
     .filter((part): part is string => part !== null)
     .join(' · ');
+  const processUnknown = shell.byProcess === null;
+  const named =
+    processUnknown && shell.description !== null
+      ? `${shell.command}: ${shell.description}`
+      : shell.command;
+  const stopLook = {
+    'data-slot': 'shell-kill',
+    className:
+      'h-[24px] shrink-0 px-[6px] text-[12px] text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]',
+    title: `Stop this command (${named})`,
+    'aria-label': `Stop ${named}`,
+  };
   const actions =
     onOpen === undefined &&
     (onKill === undefined || shell.status !== 'running') ? null : (
@@ -120,19 +133,30 @@ function ShellRow({
             variant="ghost"
             size="sm"
             className="h-[24px] shrink-0 px-[6px] text-[12px] text-muted-foreground max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
-            title={`Show what this command has printed — ${shell.command}`}
+            title={`Show what this command has printed — ${named}`}
             onClick={() => onOpen(shell)}>
             Output
           </Button>
         )}
-        {onKill === undefined || shell.status !== 'running' ? null : (
+        {onKill === undefined ||
+        shell.status !== 'running' ? null : shell.stops !== undefined ? (
+          <CommandStopButton
+            {...stopLook}
+            stops={shell.stops}
+            target={[
+              agentName,
+              shell.description ?? 'No description',
+              elapsed === null ? null : `running for ${elapsed}`,
+            ]
+              .filter((part) => part !== null)
+              .join(' · ')}
+            onStop={() => onKill(shell)}
+          />
+        ) : (
           <ConfirmActionButton
-            data-slot="shell-kill"
+            {...stopLook}
             variant="ghost"
             size="sm"
-            className="h-[24px] shrink-0 px-[6px] text-[12px] text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
-            title={`Stop this command (${shell.command})`}
-            aria-label={`Stop ${shell.command}`}
             question="Stop this command?"
             description={
               <span className="flex flex-col gap-2">
@@ -150,7 +174,7 @@ function ShellRow({
         )}
       </Row>
     );
-  const hasDetail = agentName !== null || note !== '';
+  const hasDetail = agentName !== null || (note !== '' && !processUnknown);
   return (
     <li
       data-slot="shell-row"
@@ -167,7 +191,7 @@ function ShellRow({
               ? shell.command
               : `${shell.command}\n\n${shell.description}`
           }>
-          {shell.command}
+          {shell.byProcess?.programs ?? shell.command}
         </RowText>
         <BlockStateMark
           status={BLOCK_STATUS_OF_SHELL[shell.status]}
@@ -175,6 +199,16 @@ function ShellRow({
           className="shrink-0"
         />
       </Row>
+      {shell.byProcess ? (
+        <ProcessPlaceLines place={shell.byProcess} className="pl-[20px]" />
+      ) : null}
+      {processUnknown && note !== '' ? (
+        <p
+          data-slot="shell-note"
+          className="m-0 pl-[20px] [overflow-wrap:anywhere] text-muted-foreground max-sm:text-[13px]">
+          {note}
+        </p>
+      ) : null}
       {hasDetail || actions !== null ? (
         <Row gap={2} className="min-h-[24px] pl-[20px]">
           <Row gap={1.5} className="flex-1 text-muted-foreground">
@@ -186,7 +220,7 @@ function ShellRow({
                 {agentName}
               </span>
             )}
-            {note === '' ? null : (
+            {note === '' || processUnknown ? null : (
               <RowText data-slot="shell-note" title={note}>
                 {note}
               </RowText>

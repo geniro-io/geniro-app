@@ -4,6 +4,7 @@ import { ZoomableImage } from '../components/ui/image-viewer';
 import { TOUCH_REACH_CORNER_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { StagedAttachment } from './use-attachments';
+import { GIVES_ROOM_CLASS } from './use-room-over-keyboard';
 
 /**
  * The staged-image row above the composer textarea: what the next message will
@@ -25,8 +26,10 @@ export function AttachmentStrip({
   }
   return (
     <div
+      data-gives-room=""
       className={cn(
         'flex flex-wrap gap-2 px-3 pt-3 pointer-coarse:gap-[12px]',
+        GIVES_ROOM_CLASS,
         className,
       )}>
       {attachments.map((attachment) => (

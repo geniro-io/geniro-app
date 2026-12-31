@@ -50,8 +50,8 @@ vi.mock('./code-store', async (importOriginal) => {
 });
 
 import { accounts, NO_ACCOUNT } from '../__tests__/fake-code-accounts';
-import { placeChat } from '../machine-chats/chat-place';
 import { guardProfileFolders, hideDataFolder } from '../key-files';
+import { placeChat } from '../machine-chats/chat-place';
 import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
 import { takeChatCode } from './chat-code';
 import type * as CodeStoreModule from './code-store';

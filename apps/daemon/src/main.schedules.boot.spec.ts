@@ -368,7 +368,7 @@ describe('scheduled tasks over HTTP', () => {
     });
 
     const started = await call('POST', `/v1/schedules/fires/${fire.id}/runs`, {
-      body: { branch: null, folder },
+      body: { branch: null, folder, elsewhere: false },
     });
     expect(started.status).toBe(409);
     expect(codeOf(started)).toBe('SCHEDULE_FIRE_TAKEN');

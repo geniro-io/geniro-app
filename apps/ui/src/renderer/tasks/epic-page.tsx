@@ -619,7 +619,7 @@ export function EpicAsk({
               )
             ) : (
               <Button
-                variant="ghost"
+                variant="secondary"
                 busy={busy === 'decline'}
                 disabled={busy !== null && busy !== 'decline'}
                 onClick={() => void api.decline(proposal.revision, null)}>

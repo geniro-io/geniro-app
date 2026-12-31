@@ -91,6 +91,7 @@ import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { narrowViewportQuery } from '../components/use-narrow-viewport';
 import { HELD_SPARES } from '../components/use-phone-back-entry';
 import { ReconnectContext } from '../components/use-retried-read';
+import { useSecondNow } from '../components/use-second-tick';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonApis } from '../daemon-api';
@@ -40840,6 +40841,29 @@ describe('Chats — a chat on a server of the user’s own', () => {
       'I read /docs/typed.txt, see /docs/plan.pdf',
     );
     expect(container.textContent).toContain('plan.pdf could not be sent along');
+  });
+
+  it('leaves the clocks outside an open chat running while its server is silent', async () => {
+    api.listChats.mockResolvedValue([there]);
+    const heardAt = there.machine!.heardAt;
+    const container = await mount(
+      makeClient().client,
+      undefined,
+      {},
+      amid({ ...dev, state: 'no-answer', silentSince: heardAt }),
+    );
+    await clickRun(container, 'My chat');
+    let outside = 0;
+    function Outside(): null {
+      outside = useSecondNow(false);
+      return null;
+    }
+    const probe = createRoot(document.createElement('div'));
+    roots.push(probe);
+
+    await act(async () => probe.render(<Outside />));
+
+    expect(outside).not.toBe(Date.parse(heardAt));
   });
 
   it('starts nothing and keeps the message when the question about settings files is closed', async () => {

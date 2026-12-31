@@ -16,7 +16,7 @@ import {
 } from '../transcript-groups';
 import { scanTurns, threadWorkedMs } from '../turn-duration';
 import { useChatTotals } from '../use-chat-totals';
-import { useHeldClock, useOfflineClock } from '../use-offline-clock';
+import { useOfflineClock } from '../use-offline-clock';
 import { useSettlingCost } from '../use-settling-cost';
 import type { ChatsScreen } from './chats-screen';
 import type { ChatsShellPart } from './use-chats-shell';
@@ -74,7 +74,6 @@ export function useCallReveal({
     setCallPopup,
     activeTeamId,
     activeRun,
-    machineSilentSince,
   } = threadSearch;
   const { runState, transcriptRows, pressableActions, runStateCurrent } =
     requestCards;
@@ -280,7 +279,6 @@ export function useCallReveal({
       threadTotals.current &&
       runStateCurrent,
   );
-  useHeldClock(machineSilentSince);
   const threadLiveCost = useSettlingCost(
     liveRunCost(liveText),
     threadTotals.costUsd,

@@ -3,14 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { holdSecond } from '../components/use-second-tick';
 import type { DaemonClient } from '../daemon-client';
 
-/** Stands the clocks at `since`, when the open chat's machine was last heard, until it answers again. */
-export function useHeldClock(since: string | null): void {
-  useEffect(
-    () => (since === null ? undefined : holdSecond(Date.parse(since))),
-    [since],
-  );
-}
-
 /**
  * Stops the clocks from the moment the connection drops until `current` says
  * the figures on screen were read after it came back. Released at the reconnect

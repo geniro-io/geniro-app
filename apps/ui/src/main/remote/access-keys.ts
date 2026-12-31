@@ -30,13 +30,14 @@ type StoredKey = z.infer<typeof StoredKeySchema>;
 interface KeysFile {
   /** The port the Mac's own API listener took the first time, so an address a program was given goes on working. */
   port: number | null;
-  keys: StoredKey[];
+  /** As the file holds them: one this version does not read is written back untouched. */
+  keys: unknown[];
 }
 
 /**
  * The access keys of this Geniro, in `access-keys.json` (0600), which holds a
  * fingerprint of each and never the key. One that does not read costs itself
- * alone, and a file that does not read holds no key: it only lets people in.
+ * alone, and a file that does not read lets nobody in and is never written over.
  */
 export class AccessKeys {
   constructor(
@@ -45,7 +46,7 @@ export class AccessKeys {
   ) {}
 
   list(): AccessKeyInfo[] {
-    return this.read().keys.map(({ hash: _hash, ...key }) => key);
+    return readable(this.read().keys).map(({ hash: _hash, ...key }) => key);
   }
 
   create(
@@ -68,10 +69,10 @@ export class AccessKeys {
     return { secret, key };
   }
 
-  /** Whether there was such a key. Throws where the file cannot be opened: the key may stand in it still. */
+  /** Whether there was such a key. Throws where the file does not read: the key may stand in it still. */
   revoke(id: string): boolean {
     const file = this.load();
-    const keys = file.keys.filter((key) => key.id !== id);
+    const keys = file.keys.filter((entry) => fieldOf(entry, 'id') !== id);
     if (keys.length === file.keys.length) {
       return false;
     }
@@ -87,7 +88,7 @@ export class AccessKeys {
   use(secret: string): AccessKeyInfo | null {
     const hash = fingerprintOf(secret);
     const file = this.read();
-    const found = file.keys.find((key) => key.hash === hash);
+    const found = readable(file.keys).find((key) => key.hash === hash);
     if (found === undefined) {
       return null;
     }
@@ -98,7 +99,14 @@ export class AccessKeys {
     ) {
       found.lastUsedAt = now.toISOString();
       try {
-        this.write(file);
+        this.write({
+          ...file,
+          keys: file.keys.map((entry) =>
+            fieldOf(entry, 'hash') === hash
+              ? { ...(entry as object), lastUsedAt: found.lastUsedAt }
+              : entry,
+          ),
+        });
       } catch {
         // Tried again with the next request.
       }
@@ -136,27 +144,19 @@ export class AccessKeys {
         { cause: error },
       );
     }
-    let raw: unknown;
     try {
-      raw = JSON.parse(text);
-    } catch {
-      return { port: null, keys: [] };
+      return z
+        .object({
+          port: z.number().int().min(1).max(65_535).nullable().catch(null),
+          keys: z.array(z.unknown()).default([]),
+        })
+        .parse(JSON.parse(text));
+    } catch (error) {
+      throw new Error(
+        `The file of access keys is damaged. Nothing was changed: ${this.filePath}`,
+        { cause: error },
+      );
     }
-    const file = z
-      .object({
-        port: z.number().int().min(1).max(65_535).nullable().catch(null),
-        keys: z.array(z.unknown()).catch([]),
-      })
-      .safeParse(raw);
-    return file.success
-      ? {
-          port: file.data.port,
-          keys: file.data.keys.flatMap((entry) => {
-            const key = StoredKeySchema.safeParse(entry);
-            return key.success ? [key.data] : [];
-          }),
-        }
-      : { port: null, keys: [] };
   }
 
   private write(file: KeysFile): void {
@@ -165,6 +165,17 @@ export class AccessKeys {
     writeFileSync(next, JSON.stringify(file, null, 2), { mode: 0o600 });
     renameSync(next, this.filePath);
   }
+}
+
+function readable(entries: readonly unknown[]): StoredKey[] {
+  return entries.flatMap((entry) => {
+    const key = StoredKeySchema.safeParse(entry);
+    return key.success ? [key.data] : [];
+  });
+}
+
+function fieldOf(entry: unknown, field: 'id' | 'hash'): unknown {
+  return (entry as Partial<Record<typeof field, unknown>> | null)?.[field];
 }
 
 function fingerprintOf(secret: string): string {

@@ -1,5 +1,5 @@
 import type * as fs from 'node:fs';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -47,4 +47,50 @@ it('changes nothing, and says so, while its file cannot be opened', () => {
   expect(readFileSync(path, 'utf8')).toBe(kept);
   expect(keys.revoke(key.id)).toBe(true);
   expect(keys.use(secret)).toBeNull();
+});
+
+it.each([
+  ['cut short', '{"port":47000,"keys":['],
+  ['not an object', '[]'],
+  ['with no list of keys in it', '{"port":47000,"keys":{}}'],
+])(
+  'changes nothing, and names the file, while it is %s',
+  (_damage, damaged) => {
+    const path = join(dir, 'access-keys.json');
+    const keys = new AccessKeys(path);
+    const { key } = keys.create('CI', 'run');
+    writeFileSync(path, damaged);
+
+    const refusal = `damaged. Nothing was changed: ${path}`;
+    expect(() => keys.revoke(key.id)).toThrow(refusal);
+    expect(() => keys.create('Other', 'read')).toThrow(refusal);
+    expect(() => keys.rememberPort(47_001)).toThrow(refusal);
+    expect(keys.list()).toEqual([]);
+    expect(readFileSync(path, 'utf8')).toBe(damaged);
+  },
+);
+
+it('keeps what it does not read in the file, until that key is revoked', () => {
+  const path = join(dir, 'access-keys.json');
+  const keys = new AccessKeys(path);
+  const { secret, key } = keys.create('CI', 'run');
+  const [mine] = (JSON.parse(readFileSync(path, 'utf8')) as { keys: object[] })
+    .keys;
+  const newer = { id: 'from-a-newer-geniro', right: 'admin' };
+  const extended = { ...mine, scope: 'one-project' };
+  writeFileSync(path, JSON.stringify({ port: null, keys: [newer, extended] }));
+  const stored = () =>
+    (JSON.parse(readFileSync(path, 'utf8')) as { keys: object[] }).keys;
+
+  expect(keys.use(secret)?.id).toBe(key.id);
+  keys.rememberPort(47_000);
+  const other = keys.create('Other', 'read').key;
+
+  expect(stored()).toContainEqual(newer);
+  expect(stored()).toContainEqual(
+    expect.objectContaining({ id: key.id, scope: 'one-project' }),
+  );
+  expect(keys.list().map(({ id }) => id)).toEqual([other.id, key.id]);
+  expect(keys.revoke(newer.id)).toBe(true);
+  expect(stored()).not.toContainEqual(newer);
 });

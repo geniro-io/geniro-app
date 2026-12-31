@@ -102,8 +102,6 @@ export function ShellPages({
     setKnowledgeRequest,
     managerSlot,
     managerMessage,
-    knowledgePlace,
-    setKnowledgePlace,
     knowledgeRequest,
     setShownDocumentId,
     knowledgeDraftRef,
@@ -452,8 +450,6 @@ export function ShellPages({
               <Knowledge
                 handle={handle}
                 client={client}
-                place={knowledgePlace}
-                onPlaceChange={setKnowledgePlace}
                 request={knowledgeRequest}
                 onRequestHandled={() => setKnowledgeRequest(null)}
                 onDocumentShown={setShownDocumentId}

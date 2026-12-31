@@ -1,5 +1,6 @@
 import { Bot } from 'lucide-react';
 
+import type { CliKind } from '../../shared/contracts';
 import type {
   AccountConnection,
   AccountConnectionGroup,
@@ -26,17 +27,15 @@ import type { useAccountConnections } from './use-account-connections';
 
 type Switching = Pick<ReturnType<typeof useAccountConnections>, 'set' | 'ask'>;
 
-/** The account's connections a search leaves on screen. */
-export function shownConnections(
-  { connections }: AccountConnectionGroup,
-  needle: string,
-): AccountConnection[] {
-  return connections.filter(
-    ({ name, label }) =>
-      needle === '' ||
-      name.toLowerCase().includes(needle) ||
-      label.toLowerCase().includes(needle),
-  );
+/** One connection of an account among the page's rows. */
+export function accountConnectionId(agent: CliKind, name: string): string {
+  return `account:${agent}:${name}`;
+}
+
+/** An account and the connections of it that are on screen. */
+export interface ShownAccount {
+  account: AccountConnectionGroup;
+  shown: readonly AccountConnection[];
 }
 
 function stateOf(
@@ -82,32 +81,32 @@ function stateOf(
 /**
  * What the accounts agents run on bring by themselves, a group an account. A
  * switch here keeps one out of every agent; the bar's keeps out all of them,
- * one connected later included, whatever a search leaves on screen.
+ * one connected later included, whatever a filter leaves on screen.
  */
 export function AccountConnections({
   list,
-  needle,
+  accounts,
+  filtered,
   servers,
   set,
   ask,
 }: {
   list: AccountConnectionsDto;
-  /** What is searched for, trimmed and lower case; '' for no search. */
-  needle: string;
+  accounts: readonly ShownAccount[];
+  /** A search or a filter hides some of what the accounts hold. */
+  filtered: boolean;
   /** Geniro's own servers, one of which may stand in for a connection. */
   servers: readonly McpRegistryServer[];
 } & Switching): React.JSX.Element | null {
-  const groups = list.accounts
-    .map((account) => ({ account, shown: shownConnections(account, needle) }))
-    .filter(({ account, shown }) =>
-      needle === '' ? !account.single || shown.length > 0 : shown.length > 0,
-    );
+  const groups = accounts.filter(
+    ({ account, shown }) => shown.length > 0 || (!filtered && !account.single),
+  );
   return groups.length === 0 ? null : (
     <div
       data-slot="account-connections"
-      className="@container/connections flex min-w-0 flex-col gap-[4px] max-sm:-mx-[16px] max-sm:gap-0">
+      className="flex min-w-0 flex-col gap-[4px] max-sm:gap-0">
       {list.unreadable ? (
-        <ErrorText className="m-0 pb-[8px] text-[12.5px] leading-[18px] max-sm:px-[16px] max-sm:text-[13.5px]">
+        <ErrorText className="m-0 px-[12px] py-[8px] text-[12.5px] leading-[18px] max-sm:px-[16px] max-sm:text-[13.5px]">
           Geniro can’t read what you switched off, so every connection here
           stays off. Turn on the ones you want, and it is remembered again.
         </ErrorText>
@@ -117,7 +116,7 @@ export function AccountConnections({
           key={account.agent}
           account={account}
           shown={shown}
-          filtered={needle !== ''}
+          filtered={filtered}
           servers={servers}
           notSwitchable={list.notSwitchable}
           set={set}
@@ -220,6 +219,12 @@ function AccountGroup({
                     key={connection.name}
                     slot="account-connection"
                     inline
+                    data={{
+                      'data-server-id': accountConnectionId(
+                        agent,
+                        connection.name,
+                      ),
+                    }}
                     name={connection.label}
                     dim={state.tone === 'unknown'}
                     tone={state.tone}
@@ -250,7 +255,7 @@ function AccountGroup({
               })}
             </ul>
           )}
-          {single ? null : (
+          {single || filtered ? null : (
             <AccountFoot account={account} total={total} ask={ask} />
           )}
         </>
@@ -273,7 +278,11 @@ function AccountFoot({
   ask: () => void;
 }): React.JSX.Element | null {
   if (pending && total === 0) {
-    return <LoadingRows account={account} />;
+    return (
+      <LoadingRows
+        label={`Reading the connections of your ${account} account`}
+      />
+    );
   }
   return (
     <div className={cn(NOTE_CLASS, 'flex items-center gap-[12px]')}>
@@ -331,13 +340,17 @@ function footWords({
     : 'Connected another one since?';
 }
 
-function LoadingRows({ account }: { account: string }): React.JSX.Element {
+/** Rows of the list's own height while connections are read. */
+export function LoadingRows({
+  label,
+  widths = ['w-[96px]', 'w-[132px]', 'w-[84px]'],
+}: {
+  label: string;
+  widths?: readonly string[];
+}): React.JSX.Element {
   return (
-    <div
-      role="status"
-      aria-label={`Reading the connections of your ${account} account`}
-      className="flex flex-col">
-      {['w-[96px]', 'w-[132px]', 'w-[84px]'].map((width) => (
+    <div role="status" aria-label={label} className="flex flex-col">
+      {widths.map((width) => (
         <div
           key={width}
           className="flex h-[54px] items-center gap-[8px] pr-[10px] pl-[14px] max-sm:h-[60px] max-sm:px-[16px] @[760px]/connections:h-[40px] @[760px]/connections:pl-[34px]">

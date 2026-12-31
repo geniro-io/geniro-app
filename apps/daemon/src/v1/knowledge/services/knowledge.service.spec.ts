@@ -18,6 +18,7 @@ import {
   type KnowledgeChangedEvent,
   type KnowledgeItemWrite,
   type KnowledgeSaveOutcome,
+  type KnowledgeTextDatabase,
 } from '../knowledge.types';
 import type { KnowledgeService } from './knowledge.service';
 import type { KnowledgeEventBus } from './knowledge-events.bus';
@@ -197,9 +198,9 @@ describe('KnowledgeService', () => {
       await service.copyTeam('t1', 't2');
       await service.copyTeam('t1', 't2');
 
-      expect((await service.list({ place: 'team:t2' })).documents).toHaveLength(
-        1,
-      );
+      expect(
+        (await service.list({ place: ['team:t2'] })).documents,
+      ).toHaveLength(1);
     });
   });
 
@@ -1042,7 +1043,7 @@ describe('KnowledgeService', () => {
         cursor: first.next ?? undefined,
       });
       expect(second.documents[0]?.id).not.toBe(first.documents[0]?.id);
-      expect((await service.list({ place: 'project:p1' })).documents).toEqual(
+      expect((await service.list({ place: ['project:p1'] })).documents).toEqual(
         [],
       );
     });
@@ -1066,6 +1067,108 @@ describe('KnowledgeService', () => {
 
       expect(documents.map((row) => row.handle)).toEqual(['late', 'early']);
       expect(next).toBeNull();
+    });
+
+    describe('narrowed by the user', () => {
+      const DAY = 86_400_000;
+      const readDaysAgo = async (handle: string, days: number | null) => {
+        const made = applied(
+          await service.create(doc({ handle, title: handle, body: handle })),
+        );
+        if (days !== null) {
+          await orm.em
+            .fork()
+            .getKysely<KnowledgeTextDatabase>({ convertValues: false })
+            .updateTable('knowledge_documents')
+            .set({ last_read_at: Date.now() - days * DAY })
+            .where('id', '=', made.id)
+            .execute();
+        }
+        return made;
+      };
+      const handlesOf = async (
+        query: Parameters<KnowledgeService['list']>[0],
+      ) =>
+        (await service.list(query)).documents.map((row) => row.handle).sort();
+
+      it.each([
+        ['last_7_days', ['read-6']],
+        ['not_30_days', ['never', 'read-31']],
+        ['never', ['never']],
+      ] as const)('by the last read: %s', async (read, found) => {
+        await readDaysAgo('never', null);
+        await readDaysAgo('read-6', 6);
+        await readDaysAgo('read-29', 29);
+        await readDaysAgo('read-31', 31);
+        expect(await handlesOf({ read })).toEqual(found);
+      });
+
+      it('finds every match past the first page of what is stored', async () => {
+        await readDaysAgo('oldest', 40);
+        const em = orm.em.fork();
+        const { id: _id, ...row } = await em
+          .getKysely<KnowledgeTextDatabase>({ convertValues: false })
+          .selectFrom('knowledge_documents')
+          .selectAll()
+          .executeTakeFirstOrThrow();
+        await em
+          .getKysely<KnowledgeTextDatabase>({ convertValues: false })
+          .insertInto('knowledge_documents')
+          .values(
+            Array.from({ length: 200 }, (_, index) => ({
+              ...row,
+              rowid: index + 1000,
+              id: `copy-${index}`,
+              handle: `copy-${index}`,
+              last_read_at: Date.now(),
+              updated_at: Date.now() + 1000 + index,
+            })),
+          )
+          .execute();
+        expect(await handlesOf({ read: 'not_30_days', limit: 200 })).toEqual([
+          'oldest',
+        ]);
+      });
+
+      it('by what new chats start with, and by several places at once', async () => {
+        const listed = applied(
+          await service.create(doc({ handle: 'listed', place: 'project:p1' })),
+        );
+        const off = applied(await service.create(doc({ handle: 'off' })));
+        await service.setIndexed(off.id, false);
+        expect(await handlesOf({ listed: 'true' })).toEqual([listed.handle]);
+        expect(await handlesOf({ place: ['project:p1', 'global'] })).toEqual([
+          'listed',
+          'off',
+        ]);
+        expect(await handlesOf({ place: ['global'] })).toEqual(['off']);
+        expect(await handlesOf({ place: ['global'], listed: 'true' })).toEqual(
+          [],
+        );
+      });
+    });
+
+    it('says who proposed what waits and when, not who wrote the document', async () => {
+      service.setConfig({ enabled: true, agentWrites: 'review' });
+      const mine = applied(await service.create(doc()));
+      proposed(
+        await service.save(
+          AGENT,
+          {
+            handle: mine.handle,
+            rev: 1,
+            edits: [{ find: 'green', replace: 'green twice' }],
+            reason: 'r',
+          },
+          NOWHERE,
+        ),
+      );
+      const [waiting] = (await service.list({ status: 'waiting' })).documents;
+      expect(waiting).toMatchObject({
+        source: { actor: 'user' },
+        proposal: { source: { actor: 'agent', agentKind: 'claude' } },
+      });
+      expect(Date.parse(waiting?.proposal?.createdAt ?? '')).not.toBeNaN();
     });
 
     it('finds a handle in every place that holds it', async () => {
@@ -1425,7 +1528,7 @@ describe('KnowledgeService', () => {
 
       const { documents, next } = await service.list({
         q: 'release',
-        place: 'project:p1',
+        place: ['project:p1'],
       });
 
       expect(documents.map((row) => row.handle)).toEqual(['here']);
@@ -1683,7 +1786,7 @@ describe('KnowledgeService', () => {
       expect(settled.renamed).toEqual([{ from: 'same', to: 'same-2' }]);
       settled.announce();
       expect(moved.at(-1)?.change).toBe('bulk');
-      const { documents } = await service.list({ place: 'global' });
+      const { documents } = await service.list({ place: ['global'] });
       expect(documents.map((row) => row.handle).sort()).toEqual([
         'other',
         'same',

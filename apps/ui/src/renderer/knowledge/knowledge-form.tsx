@@ -437,34 +437,6 @@ export function KnowledgeForm({
           />
         </FormField>
         <FormField
-          label="Who can read it"
-          note={deletedName === undefined ? readersNote(place) : undefined}
-          htmlFor={`${id}-place`}
-          error={shown.place}
-          errorId={`${id}-place-error`}
-          className="sm:max-w-[360px] max-sm:order-1">
-          <Select
-            id={`${id}-place`}
-            aria-label="Who can read it"
-            groups={placeGroups(places)}
-            side="bottom"
-            className="h-[32px] max-sm:h-touch"
-            value={place}
-            placeholder={placeLabel(place, names)}
-            triggerLabel={
-              deletedName === undefined ? undefined : (
-                <DeletedPlaceName name={deletedName} />
-              )
-            }
-            aria-invalid={shown.place !== undefined}
-            aria-describedby={`${id}-place-error`}
-            onValueChange={(next) => {
-              fields.place.set(next);
-              edited();
-            }}
-          />
-        </FormField>
-        <FormField
           label="When to read"
           htmlFor={`${id}-when`}
           note="Agents choose what to read by this line."
@@ -489,19 +461,49 @@ export function KnowledgeForm({
             }}
           />
         </FormField>
+        {/* Beside its field the check of a move has room of its own, so the text under both stays put. */}
+        <div className="grid min-w-0 gap-x-[16px] @[560px]/form:min-h-[98px] @[560px]/form:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
+          <FormField
+            label="Who can read it"
+            note={deletedName === undefined ? readersNote(place) : undefined}
+            htmlFor={`${id}-place`}
+            error={shown.place}
+            errorId={`${id}-place-error`}>
+            <Select
+              id={`${id}-place`}
+              aria-label="Who can read it"
+              groups={placeGroups(places)}
+              side="bottom"
+              className="h-[32px] max-sm:h-touch"
+              value={place}
+              placeholder={placeLabel(place, names)}
+              triggerLabel={
+                deletedName === undefined ? undefined : (
+                  <DeletedPlaceName name={deletedName} />
+                )
+              }
+              aria-invalid={shown.place !== undefined}
+              aria-describedby={`${id}-place-error`}
+              onValueChange={(next) => {
+                fields.place.set(next);
+                edited();
+              }}
+            />
+          </FormField>
+          {isNew || move === undefined ? null : (
+            <MovePreviewField
+              place={fields.place}
+              from={move.saved}
+              draft={draft}
+              check={move.check}
+              places={names}
+              offered={places.some(({ key }) => key === place)}
+              state={move.state}
+              recheck={move.recheck}
+            />
+          )}
+        </div>
       </div>
-      {isNew || move === undefined ? null : (
-        <MovePreviewField
-          place={fields.place}
-          from={move.saved}
-          draft={draft}
-          check={move.check}
-          places={names}
-          offered={places.some(({ key }) => key === place)}
-          state={move.state}
-          recheck={move.recheck}
-        />
-      )}
       <FormField
         label="Text"
         htmlFor={`${id}-body`}

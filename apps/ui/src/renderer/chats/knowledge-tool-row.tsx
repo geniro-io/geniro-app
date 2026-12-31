@@ -106,7 +106,7 @@ export async function searchNamedPlace(
   const lists = await Promise.all(
     namedPlaceKeys(place).map((key) =>
       api.listKnowledge({
-        place: key,
+        place: [key],
         q: search ?? undefined,
         ...(archived === true ? { status: 'archived' as const } : {}),
       }),

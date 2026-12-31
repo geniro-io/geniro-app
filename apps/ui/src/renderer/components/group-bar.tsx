@@ -15,6 +15,7 @@ export function GroupBar({
   icon,
   count = null,
   help,
+  attention = false,
   folded,
   onFold,
   children,
@@ -26,6 +27,8 @@ export function GroupBar({
   /** How many the group holds; words where a filter hides some of them ("3 of 8"). */
   count?: number | string | null;
   help?: React.ReactNode;
+  /** What stands under it waits for the user. */
+  attention?: boolean;
   folded: boolean;
   onFold: (folded: boolean) => void;
   /** The group's own controls. */
@@ -44,8 +47,14 @@ export function GroupBar({
           PHONE_TOUCH_REACH_CLASS,
         )}>
         <FoldChevron open={!folded} className="size-[14px] text-hint" />
-        {icon}
-        <span title={label} className="min-w-0 truncate">
+        {icon === undefined ? null : (
+          <span className="flex min-w-[15px] shrink-0 justify-center">
+            {icon}
+          </span>
+        )}
+        <span
+          title={label}
+          className={cn('min-w-0 truncate', attention && 'text-attention')}>
           {shortLabel === undefined ? (
             label
           ) : (

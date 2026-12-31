@@ -23,12 +23,9 @@ let steppedBy: Way | null = null;
 export function ListPager({
   place,
   what,
-  more = false,
 }: {
   place: ListPlace | null;
   what: 'task' | 'document';
-  /** The list goes on past what was read: "2 / 50+". */
-  more?: boolean;
 }): React.JSX.Element | null {
   const previous = useRef<HTMLButtonElement | null>(null);
   const next = useRef<HTMLButtonElement | null>(null);
@@ -57,7 +54,6 @@ export function ListPager({
       className="flex shrink-0 items-center gap-[2px]">
       <span className="px-[4px] text-[12.5px] whitespace-nowrap text-hint tabular-nums">
         {place.index + 1} / {place.total}
-        {more ? '+' : null}
       </span>
       <Button
         ref={previous}

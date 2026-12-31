@@ -64,14 +64,36 @@ function runsIn(
     (!project.disabled.includes(server.name) && !ownNames.has(server.name));
 }
 
-/** The servers that need the user in a place, by id: every one, or for a project what its chats are given. */
-export function needingYouIn(
+export type ConnectionState = 'needs' | 'on' | 'off';
+
+/** What the page is narrowed to within a place. */
+export interface ConnectionsNarrowing {
+  state: ConnectionState | null;
+  /** `GENIRO`, or the agent app whose account brings them. */
+  from: string | null;
+}
+
+export const ALL_CONNECTIONS: ConnectionsNarrowing = {
+  state: null,
+  from: null,
+};
+
+export const GENIRO = 'geniro';
+
+/** Whether a server waits on the user in a place, and whether it is on there: everywhere, or for a project's chats. */
+export function statesIn(
   project: McpOverviewProject | null,
   servers: readonly McpRegistryServer[],
-): ReadonlyMap<string, boolean> {
+): Map<string, { needs: boolean; on: boolean }> {
   const runsHere = project === null ? () => true : runsIn(project, servers);
   return new Map(
-    servers.map((server) => [server.id, needsYou(server) && runsHere(server)]),
+    servers.map((server) => [
+      server.id,
+      {
+        needs: needsYou(server) && runsHere(server),
+        on: server.status !== 'disabled' && runsHere(server),
+      },
+    ]),
   );
 }
 
@@ -82,8 +104,8 @@ export function projectViewOf(
   /** Which stand first in each group; the ones that need the user here by default. */
   onTop?: (server: McpRegistryServer) => boolean,
 ): McpProjectView {
-  const needing = needingYouIn(project, servers);
-  const leads = onTop ?? ((server) => needing.get(server.id) === true);
+  const states = statesIn(project, servers);
+  const leads = onTop ?? ((server) => states.get(server.id)?.needs === true);
   const own = ownServersOf(project.id, servers);
   const ownNames = new Set(own.map((server) => server.name));
   const first = (a: McpRegistryServer, b: McpRegistryServer): number =>

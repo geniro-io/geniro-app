@@ -9,6 +9,7 @@ import {
   timeAgo,
   titleInPlace,
   whoOf,
+  withoutTitle,
 } from './knowledge-text';
 
 // The weekday and date fallbacks render in the LOCAL zone; pin it before the
@@ -70,6 +71,21 @@ describe('titleInPlace', () => {
   ])('keeps %j whole', (title) => {
     expect(titleInPlace(title, 'Dev Team')).toBe(title);
   });
+});
+
+describe('withoutTitle', () => {
+  it.each([
+    ['# PR split\n\nText', '\nText'],
+    ['# dev team: PR split #\nText', 'Text'],
+    ['## PR split\nText', '## PR split\nText'],
+    ['# PR split in detail\nText', '# PR split in detail\nText'],
+    ['Text\n\n# PR split\n', 'Text\n\n# PR split\n'],
+  ])(
+    'leaves out of %j only a first heading that repeats the title',
+    (text, drawn) => {
+      expect(withoutTitle(text, 'Dev Team — PR split', 'Dev Team')).toBe(drawn);
+    },
+  );
 });
 
 describe('timeAgo', () => {

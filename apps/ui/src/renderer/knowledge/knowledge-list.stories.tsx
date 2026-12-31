@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { aKnowledgeHead } from '../__fixtures__/knowledge';
 import { KnowledgeList } from './knowledge-list';
+import { ALL_DOCUMENTS } from './use-knowledge';
+import { DEFAULT_KNOWLEDGE_VIEW } from './use-knowledge-view';
 
 const PLACES = [
   { key: 'project:p1', label: 'Atlas', kind: 'project', color: 'blue' },
@@ -45,25 +47,14 @@ const meta: Meta<typeof KnowledgeList> = {
       meaningNote: null,
       error: null,
       stale: false,
-      hasMore: false,
-      loadMore: () => {},
       reload: () => {},
     },
-    totals: {
-      shown: { active: 3, waiting: 1, archived: 1 },
-      everywhere: { active: 3, waiting: 1, archived: 1 },
-      byPlace: new Map([
-        ['project:p1', { active: 2, waiting: 1, archived: 1 }],
-        ['global', { active: 1, waiting: 0, archived: 0 }],
-      ]),
-    },
-    status: 'active',
-    onStatus: () => {},
+    narrowing: ALL_DOCUMENTS,
+    onNarrow: () => {},
+    view: DEFAULT_KNOWLEDGE_VIEW,
     query: '',
-    place: null,
     places: PLACES,
     placesSettled: true,
-    onPlace: () => {},
     revealId: null,
     onRevealed: () => {},
     agentsOff: false,
@@ -80,12 +71,7 @@ export const Searching: Story = { args: { query: 'gateway' } };
 
 export const OnePlace: Story = {
   args: {
-    place: 'global',
-    totals: {
-      shown: { active: 1, waiting: 0, archived: 0 },
-      everywhere: { active: 3, waiting: 1, archived: 1 },
-      byPlace: new Map([['global', { active: 1, waiting: 0, archived: 0 }]]),
-    },
+    narrowing: { ...ALL_DOCUMENTS, places: ['global'] },
     list: {
       documents: [
         aKnowledgeHead({
@@ -98,8 +84,6 @@ export const OnePlace: Story = {
       meaningNote: null,
       error: null,
       stale: false,
-      hasMore: false,
-      loadMore: () => {},
       reload: () => {},
     },
   },
@@ -111,9 +95,13 @@ const none = {
   meaningNote: null,
   error: null,
   stale: false,
-  hasMore: false,
-  loadMore: () => {},
   reload: () => {},
+};
+
+export const ByLastRead: Story = {
+  args: {
+    view: { grouping: 'read', ordering: 'changed', hidden: ['listed'] },
+  },
 };
 
 export const NoDocuments: Story = { args: { list: none } };
@@ -121,7 +109,7 @@ export const NoDocuments: Story = { args: { list: none } };
 export const NothingFound: Story = { args: { list: none, query: 'gatewey' } };
 
 export const NothingWaits: Story = {
-  args: { list: none, status: 'waiting' },
+  args: { list: none, narrowing: { ...ALL_DOCUMENTS, status: 'waiting' } },
 };
 
 export const Loading: Story = {

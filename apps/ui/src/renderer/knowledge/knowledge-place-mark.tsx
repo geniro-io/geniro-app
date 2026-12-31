@@ -15,9 +15,12 @@ const MAX_AVATARS = 3;
 export function KnowledgePlaceGlyph({
   placeKey,
   place,
+  band = false,
 }: {
   placeKey: string;
   place: KnowledgePlace | undefined;
+  /** On a group's band, whose glyphs are larger. */
+  band?: boolean;
 }): React.JSX.Element | null {
   const kind =
     place?.kind ??
@@ -27,13 +30,19 @@ export function KnowledgePlaceGlyph({
         ? 'team'
         : 'project');
   if (kind === 'global') {
-    return <Globe aria-hidden="true" className="size-[12px] shrink-0" />;
+    return (
+      <Globe
+        aria-hidden="true"
+        className={cn('shrink-0', band ? 'size-[15px]' : 'size-[12px]')}
+      />
+    );
   }
   if (kind === 'team') {
     return place?.portrait !== undefined && place.portrait.length > 0 ? (
       <AvatarStack
         size={20}
         max={MAX_AVATARS}
+        ringClassName={band ? 'ring-muted' : undefined}
         total={place.portrait.length}
         people={place.portrait.map((member) => ({
           key: member.id,
@@ -48,7 +57,8 @@ export function KnowledgePlaceGlyph({
       aria-hidden="true"
       data-slot="project-dot"
       className={cn(
-        'size-[6px] shrink-0 rounded-full',
+        'shrink-0 rounded-full',
+        band ? 'size-[8px]' : 'size-[6px]',
         place?.color === undefined ? 'bg-hint' : PALETTE_DOT_CLASS[place.color],
       )}
     />

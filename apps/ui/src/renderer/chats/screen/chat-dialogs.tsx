@@ -1,7 +1,7 @@
 import { ConfirmDialog } from '../../components/confirm-dialog';
 import { Dialog } from '../../components/ui/dialog';
 import { FolderHostContext, folderHostOf } from '../../folder-host';
-import { isRemoteRuntime } from '../../remote/remote-session';
+import { isGuestDevice } from '../../remote/remote-session';
 import { currentRunSettings } from '../../run-settings';
 import { RunPopups } from '../agents-panel';
 import { AnalyzeThreadDialog } from '../analyze-thread-dialog';
@@ -547,7 +547,7 @@ export function ChatDialogs({
           startSha={activeRun.startSha}
           review={review}
           readFileLines={
-            isRemoteRuntime()
+            isGuestDevice()
               ? undefined
               : (request) => folderHost.readFileLines(request)
           }

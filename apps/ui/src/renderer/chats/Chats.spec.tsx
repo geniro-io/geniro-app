@@ -7234,6 +7234,59 @@ describe('Chats — what geniro does about a thread’s pull requests', () => {
 });
 
 describe('Chats — the changes chip', () => {
+  it.each([
+    ['a server’s own window, which only its owner opens', false, true],
+    ['a paired phone', true, false],
+  ])(
+    'offers the lines around a hunk in the review drawn in %s',
+    async (_who, guest, offered) => {
+      runtime.remote = true;
+      runtime.guest = guest;
+      onTestFinished(() => {
+        runtime.remote = null;
+        runtime.guest = null;
+      });
+      api.listChats.mockResolvedValue([
+        { ...run1, status: 'completed', startSha: 'e'.repeat(40) },
+      ]);
+      window.geniro.getThreadChanges = holding({
+        changes: [
+          {
+            path: 'mine.ts',
+            status: 'modified' as const,
+            oldPath: null,
+            diff: '@@ -10,2 +10,3 @@\n a\n+b\n c\n',
+            added: 1,
+            removed: 0,
+          },
+        ],
+        truncated: false,
+        unavailableReason: null,
+        movedOffStart: false,
+        upstreamBase: null,
+        baseSha: null,
+        pullRequest: null,
+      });
+      window.geniro.readFileLines = vi.fn(() => new Promise<never>(() => {}));
+      const { client } = makeClient();
+      // The owner's window measures lines, so it listens for a turn's end.
+      Object.assign(client, { onUsageRecorded: () => () => undefined });
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+
+      await clickEl(
+        container.querySelector('[data-slot="folder-changes-chip"]')!,
+      );
+
+      expect(
+        document.querySelector('[data-slot="review-file-card"]'),
+      ).not.toBeNull();
+      expect(
+        document.querySelector('[aria-label^="Show 9 more lines"]') !== null,
+      ).toBe(offered);
+    },
+  );
+
   async function openComparison(): Promise<void> {
     await clickEl(
       document.querySelector('[aria-label="More about these changes"]')!,

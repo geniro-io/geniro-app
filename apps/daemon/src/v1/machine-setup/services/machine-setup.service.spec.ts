@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { isInstalled } from '../../agents/utils/installed-agent';
 import type {
   MachineSync,
@@ -33,6 +34,9 @@ import {
 import { MachineSetup } from './machine-setup.service';
 
 vi.mock('../../agents/utils/installed-agent', () => ({ isInstalled: vi.fn() }));
+
+const THIS_MAC = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const OTHER_MAC = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 /** A sign-in asked for once on the Mac, then given to every machine. */
 class SharedLogin extends MachineLogin<{ word: string }> {
@@ -99,6 +103,8 @@ class Server {
   git = false;
   timeZone: string | null = null;
   held: string | null = null;
+  /** The Mac whose sign-in it holds. */
+  from: string | null = null;
   standing: LoginStanding = 'missing';
   given = 0;
   term = 1;
@@ -158,12 +164,14 @@ class Server {
             id: 'claude',
             standing: this.standing,
             mark: this.held,
+            from: this.from,
             blocked: null,
           },
           {
             id: AgentKind.Grok,
             standing: 'missing',
             mark: null,
+            from: null,
             blocked: null,
           },
         ],
@@ -174,7 +182,11 @@ class Server {
       return null;
     }
     if (method === 'PUT') {
-      const { term, grant } = body as { term: string; grant: { word: string } };
+      const { term, from, grant } = body as {
+        term: string;
+        from: string;
+        grant: { word: string };
+      };
       if (term !== String(this.term)) {
         throw new MachineRefusal(409, 'LOGIN_NOT_ASKED_FOR', 'taken out');
       }
@@ -183,6 +195,7 @@ class Server {
       }
       this.given += 1;
       this.held = grant.word;
+      this.from = from;
       this.standing = 'held';
       if (this.losesAnswers) {
         throw new MachineAnswerLost('it');
@@ -323,6 +336,7 @@ describe('MachineSetup', () => {
       } as unknown as AgentAdapterRegistry,
       sync as unknown as MachineSync,
       browser,
+      { ownId: async () => THIS_MAC } as ProfileIdentityService,
     );
     setup.onApplicationBootstrap();
   });
@@ -473,6 +487,28 @@ describe('MachineSetup', () => {
       ),
     );
     expect(servers.get('one')!.given).toBe(0);
+  });
+
+  it('leaves the sign-in of another Mac in place while it works, and gives its own once that one is refused', async () => {
+    login.word = 'mine';
+    const server = servers.get('one')!;
+    Object.assign(server, {
+      standing: 'held',
+      held: 'theirs',
+      from: OTHER_MAC,
+    });
+    connect('one');
+    await settled('one');
+    expect(rows('one').claude).toMatchObject({
+      state: 'done',
+      note: 'Signed in from another Mac.',
+    });
+    expect(server.given).toBe(0);
+
+    server.standing = 'refused';
+    setup.press('one', { row: 'agents', kind: 'retry' });
+    await vi.waitFor(() => expect(server.held).toBe('mine'));
+    expect(server.from).toBe(THIS_MAC);
   });
 
   it('asks again when a server is refused, and gives the new one to all', async () => {

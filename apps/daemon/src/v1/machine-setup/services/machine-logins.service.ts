@@ -14,6 +14,7 @@ import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { isInstalled } from '../../agents/utils/installed-agent';
 import { CliAuthService } from '../../auth/services/cli-auth.service';
+import { HomeStores } from '../../machine-sync/services/home-stores.service';
 import {
   MachineLogin,
   NotAskedForError,
@@ -53,6 +54,7 @@ export class MachineLogins implements OnApplicationBootstrap {
     private readonly auth: CliAuthService,
     @Inject(GITHUB_LOGIN) private readonly github: MachineLogin<unknown>,
     private readonly unended: UnendedSignIns,
+    private readonly homes: HomeStores,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -107,13 +109,21 @@ export class MachineLogins implements OnApplicationBootstrap {
   async here(): Promise<LoginsThere> {
     this.requireMachine();
     const agents = [...this.adapters.all().keys()].filter(isInstalled);
+    const letIn = new Set(
+      this.homes.known().filter((home) => !this.homes.isLeft(home)),
+    );
     return {
       term: this.term,
       agents,
       logins: await Promise.all(
         this.all().map(async (known) => {
           if (known.login !== null) {
-            return { id: known.login.id, ...(await known.login.read()) };
+            const reading = await known.login.read();
+            return {
+              id: known.login.id,
+              ...reading,
+              from: letIn.has(reading.from ?? '') ? reading.from : null,
+            };
           }
           return {
             id: known.agent,
@@ -121,6 +131,7 @@ export class MachineLogins implements OnApplicationBootstrap {
               ? ('own' as const)
               : ('missing' as const),
             mark: null,
+            from: null,
             blocked: null,
           };
         }),
@@ -130,12 +141,12 @@ export class MachineLogins implements OnApplicationBootstrap {
 
   async accept(
     id: string,
-    { term, grant }: { term: string; grant?: unknown },
+    { term, from, grant }: { term: string; from: string; grant?: unknown },
   ): Promise<void> {
     this.requireMachine();
     const { agent, login } = this.find(id);
     const wanted = (): boolean => term === this.term;
-    await login.accept(grant, wanted).catch((error: unknown) => {
+    await login.accept(grant, wanted, from).catch((error: unknown) => {
       throw new ConflictException(
         error instanceof OwnSignInError
           ? OWN_SIGN_IN_CODE
@@ -155,7 +166,15 @@ export class MachineLogins implements OnApplicationBootstrap {
   /** Has a session that ends by the hour last on. */
   async renew(id: string): Promise<void> {
     this.requireMachine();
-    await this.find(id).login.renew();
+    const { login } = this.find(id);
+    await login.renew();
+    // What is left on the disk of one taken back is not for an agent still at work.
+    if (login.grantHeld() === null) {
+      throw new ConflictException(
+        'LOGIN_NOT_HELD',
+        'No Mac has this server signed in now.',
+      );
+    }
   }
 
   async forgetAll(): Promise<LoginsForgotten> {

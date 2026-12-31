@@ -10,6 +10,7 @@ import type { AccountChanges } from '../../agents/services/account-changes.servi
 import type { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { CliAuthService } from '../../auth/services/cli-auth.service';
+import type { HomeStores } from '../../machine-sync/services/home-stores.service';
 import {
   MachineLogin,
   markOfSecret,
@@ -22,6 +23,10 @@ import type { UnendedSignIns } from './unended-sign-ins.service';
 const TOKEN = 'gho_ann_token_of_the_mac';
 const grant = { token: TOKEN, mark: markOfSecret(TOKEN), user: 'ann' };
 const was = environment.windowless;
+const MAC = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const OTHER_MAC = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+/** Macs taken out since they gave something. */
+const gone = new Set<string>();
 let gh: FakeGh;
 let server: MachineLogins;
 let other: OtherLogin;
@@ -71,23 +76,30 @@ beforeEach(() => {
       remove: vi.fn(),
       read: () => [],
     } as unknown as UnendedSignIns,
+    {
+      known: () => [MAC, OTHER_MAC],
+      isLeft: (home: string) => gone.has(home),
+    } as HomeStores,
   );
 });
 afterEach(() => {
+  gone.clear();
   Object.assign(environment, { windowless: was });
 });
 
 it('refuses what was on its way when everything was taken back, and takes what is given anew', async () => {
   const { term } = await server.here();
-  await server.accept('github', { term, grant });
+  await server.accept('github', { term, from: MAC, grant });
   expect(await server.forgetAll()).toEqual({ unconfirmed: [], left: [] });
-  await expect(server.accept('github', { term, grant })).rejects.toMatchObject({
+  await expect(
+    server.accept('github', { term, from: MAC, grant }),
+  ).rejects.toMatchObject({
     code: 'LOGIN_NOT_ASKED_FOR',
   });
   expect(gh.accounts).toEqual([]);
 
   const next = await server.here();
-  await server.accept('github', { term: next.term, grant });
+  await server.accept('github', { term: next.term, from: MAC, grant });
   expect(gh.accounts).toHaveLength(1);
 });
 
@@ -99,14 +111,14 @@ it('waits for a sign-in it is taking in the moment it is told to forget all', as
       forgotten = server.forgetAll();
     }
   };
-  await server.accept('github', { term, grant });
+  await server.accept('github', { term, from: MAC, grant });
   await forgotten;
   expect(gh.accounts).toEqual([]);
 });
 
 it('names what it could not erase', async () => {
   const { term } = await server.here();
-  await server.accept('github', { term, grant });
+  await server.accept('github', { term, from: MAC, grant });
   gh.broken.add('logout');
   expect(await server.forgetAll()).toEqual({
     unconfirmed: [],
@@ -119,7 +131,7 @@ it('names what it could not erase', async () => {
 
 it('keeps a sign-in given by a Mac that came while the last one’s were being erased', async () => {
   const { term } = await server.here();
-  await server.accept('github', { term, grant });
+  await server.accept('github', { term, from: MAC, grant });
   let given: Promise<void> | null = null;
   gh.after = async (command) => {
     if (command === 'logout') {
@@ -127,6 +139,7 @@ it('keeps a sign-in given by a Mac that came while the last one’s were being e
       const { term: next } = server as unknown as { term: string };
       given = server.accept('claude', {
         term: next,
+        from: OTHER_MAC,
         grant: { word: 'from-the-new-mac' },
       });
     }
@@ -134,4 +147,28 @@ it('keeps a sign-in given by a Mac that came while the last one’s were being e
   await server.forgetAll();
   await given;
   expect(other.grantHeld()).toEqual({ word: 'from-the-new-mac' });
+});
+
+it('says which Mac’s sign-in it holds, over a restart, until that Mac is taken out', async () => {
+  const { term } = await server.here();
+  await server.accept('claude', { term, from: MAC, grant: { word: 'given' } });
+  const from = async () =>
+    (await server.here()).logins.find(({ id }) => id === 'claude')?.from;
+  await expect(from()).resolves.toBe(MAC);
+  await other.load();
+  await expect(from()).resolves.toBe(MAC);
+
+  gone.add(MAC);
+  await expect(from()).resolves.toBeNull();
+});
+
+it('gives no agent still at work what it could not erase', async () => {
+  const { term } = await server.here();
+  await server.accept('github', { term, from: MAC, grant });
+  await expect(server.renew('github')).resolves.toBeUndefined();
+  gh.broken.add('logout');
+  await server.forgetAll();
+  await expect(server.renew('github')).rejects.toMatchObject({
+    code: 'LOGIN_NOT_HELD',
+  });
 });

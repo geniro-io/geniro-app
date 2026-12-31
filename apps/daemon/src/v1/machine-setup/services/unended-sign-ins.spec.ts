@@ -10,6 +10,7 @@ import type { AccountChanges } from '../../agents/services/account-changes.servi
 import type { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { CliAuthService } from '../../auth/services/cli-auth.service';
+import type { HomeStores } from '../../machine-sync/services/home-stores.service';
 import { FakeGh } from '../__tests__/fake-gh';
 import { type FakeOpenAi, fakeOpenAi } from '../__tests__/fake-openai';
 import { GithubMachineLogin } from '../adapters/github-login';
@@ -52,6 +53,7 @@ function startedServer(): MachineLogins {
       async () => null,
     ),
     new UnendedSignIns(),
+    { known: () => [], isLeft: () => false } as unknown as HomeStores,
   );
 }
 
@@ -66,7 +68,11 @@ const grant = () => ({
 
 const signIn = async (server: MachineLogins): Promise<void> => {
   const { term } = await server.here();
-  await server.accept('codex', { term, grant: grant() });
+  await server.accept('codex', {
+    term,
+    from: '0f8fad5b-d9cb-469f-a165-70867728950e',
+    grant: grant(),
+  });
 };
 
 /** What the store file holds of the sign-in the Mac gave. */

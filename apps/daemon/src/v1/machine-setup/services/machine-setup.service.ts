@@ -8,6 +8,7 @@ import {
 import { ConflictException, NotFoundException } from '@packages/common';
 
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { SYSTEM_LOCALE_ENV } from '../../agents/utils/child-locale';
 import { isInstalled } from '../../agents/utils/installed-agent';
 import { type LoginSession, LoginSessionSchema } from '../../auth/auth.types';
@@ -130,6 +131,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly adapters: AgentAdapterRegistry,
     private readonly sync: MachineSync,
     @Inject(PAGE_OPENER) private readonly openPage: PageOpener,
+    private readonly profile: ProfileIdentityService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -493,7 +495,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         ...row,
         ...(problem !== undefined && !row.fix ? { note: problem } : {}),
       });
-    const { standing, mark, blocked } = reading;
+    const { standing, mark, from, blocked } = reading;
     if (standing === 'missing' && (await this.unused(known, show))) {
       return;
     }
@@ -523,6 +525,14 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     const { login, agent } = known;
     const own = agent === null ? [] : [SIGN_IN];
+    if (
+      standing === 'held' &&
+      from !== null &&
+      from !== (await this.profile.ownId())
+    ) {
+      show({ state: 'done', note: 'Signed in from another Mac.' });
+      return;
+    }
     if (standing === 'refused') {
       await login.refused(mark);
     }
@@ -640,7 +650,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
           await this.client.json(this.sameMachine(link), {
             method: 'PUT',
             path: `/v1/machine-intake/logins/${login.id}`,
-            body: { term, grant },
+            body: { term, from: await this.profile.ownId(), grant },
             guest: false,
           });
         } catch (error) {

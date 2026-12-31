@@ -54,6 +54,8 @@ export interface LoginBlock {
 export interface LoginReading {
   standing: LoginStanding;
   mark: string | null;
+  /** The Geniro whose sign-in this machine holds. */
+  from: string | null;
   blocked: LoginBlock | null;
 }
 
@@ -85,7 +87,14 @@ export interface SignInVendor {
 }
 
 /** `leaving`: taken back, and not wholly erased yet; nothing works by it any more. */
-type Kept<Grant> = { by: 'mac' | 'leaving'; grant: Grant } | { by: 'owner' };
+type Kept<Grant> =
+  | {
+      by: 'mac' | 'leaving';
+      grant: Grant;
+      /** The Geniro that gave it; null where it did not say. */
+      from: string | null;
+    }
+  | { by: 'owner' };
 
 /** How taking back what a Mac gave ended: `left` is still on this machine and is tried again by the next ask. */
 export type LoginEnd = 'nothing' | 'ended' | 'unconfirmed' | 'left';
@@ -188,6 +197,7 @@ export abstract class MachineLogin<Grant> {
     const stored = decoded(await this.held.read(this.id)) as {
       by?: unknown;
       grant?: unknown;
+      from?: unknown;
     } | null;
     if (stored?.by === 'owner') {
       this.kept = { by: 'owner' };
@@ -198,12 +208,17 @@ export abstract class MachineLogin<Grant> {
       ? {
           by: stored?.by === 'leaving' ? 'leaving' : 'mac',
           grant: grant.data,
+          from: typeof stored?.from === 'string' ? stored.from : null,
         }
       : null;
   }
 
   /** Takes what a Mac gives, if it is still wanted when its turn comes. */
-  accept(given: unknown, wanted: () => boolean = () => true): Promise<void> {
+  accept(
+    given: unknown,
+    wanted: () => boolean = () => true,
+    from: string | null = null,
+  ): Promise<void> {
     const grant = this.grantSchema.parse(given);
     return this.inOrder(async () => {
       if (!wanted()) {
@@ -212,7 +227,7 @@ export abstract class MachineLogin<Grant> {
       if (this.kept?.by === 'owner' || (await this.ownSignIn())) {
         throw new OwnSignInError();
       }
-      await this.keep(await this.settle(grant));
+      await this.keep(await this.settle(grant), from);
     });
   }
 
@@ -222,18 +237,19 @@ export abstract class MachineLogin<Grant> {
     const own =
       this.kept?.by !== 'owner' && (await this.ownSignIn().catch(() => false));
     if (own) {
-      return { standing: 'own', mark: null, blocked };
+      return { standing: 'own', mark: null, from: null, blocked };
     }
     if (this.kept?.by === 'mac') {
       return {
         standing: works === false ? 'refused' : 'held',
         mark: this.markOf(this.kept.grant),
+        from: this.kept.from,
         blocked,
       };
     }
     const standing =
       this.kept?.by !== 'owner' ? 'missing' : works === false ? 'ended' : 'own';
-    return { standing, mark: null, blocked };
+    return { standing, mark: null, from: null, blocked };
   }
 
   protected async blockedBy(): Promise<LoginBlock | null> {
@@ -268,8 +284,8 @@ export abstract class MachineLogin<Grant> {
     if (this.kept === null || this.kept.by === 'owner') {
       return 'nothing';
     }
-    const { grant } = this.kept;
-    const leaving: Kept<Grant> = { by: 'leaving', grant };
+    const { grant, from } = this.kept;
+    const leaving: Kept<Grant> = { by: 'leaving', grant, from };
     this.kept = leaving;
     const revoked = await this.revoke(grant).then(
       () => true,
@@ -309,8 +325,14 @@ export abstract class MachineLogin<Grant> {
       : this.kept.grant;
   }
 
-  protected async keep(grant: Grant): Promise<void> {
-    const kept: Kept<Grant> = { by: 'mac', grant };
+  /** `from`: who gave it; a sign-in renewed here stays theirs. */
+  protected async keep(
+    grant: Grant,
+    from = this.kept === null || this.kept.by === 'owner'
+      ? null
+      : this.kept.from,
+  ): Promise<void> {
+    const kept: Kept<Grant> = { by: 'mac', grant, from };
     await this.held.write(this.id, encoded(kept));
     this.kept = kept;
   }

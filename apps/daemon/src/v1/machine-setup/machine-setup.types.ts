@@ -95,6 +95,12 @@ export const LoginsThereSchema = z.object({
       id: z.string(),
       standing: z.enum(['missing', 'held', 'refused', 'own', 'ended']),
       mark: z.string().nullable(),
+      from: z
+        .string()
+        .nullable()
+        .describe(
+          'The Geniro whose sign-in it holds; null once that one has nothing here',
+        ),
       blocked: z
         .object({ reason: z.string(), fix: z.string().nullable() })
         .nullable(),
@@ -121,6 +127,7 @@ export type OwnerClock = z.infer<typeof OwnerClockSchema>;
 
 export const GivenLoginSchema = z.object({
   term: z.string().max(100),
+  from: z.uuid().describe('The Geniro that gives it'),
   grant: z.unknown(),
 });
 

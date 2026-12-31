@@ -99,6 +99,7 @@ export function ConnectionLine({
   phone,
   fix,
   control,
+  wide = false,
   login,
   servers = [],
   rowRef,
@@ -116,6 +117,8 @@ export function ConnectionLine({
   phone: boolean;
   fix?: React.ReactNode;
   control: React.ReactNode;
+  /** The control is a button, wider than a switch: it takes the fix's room too. */
+  wide?: boolean;
   /** A sign-in under way, drawn under the line it was started from. */
   login?: React.ReactNode;
   /** The names it has on the profiles, for whoever looks for one. */
@@ -145,7 +148,7 @@ export function ConnectionLine({
       data-slot="connection-words"
       className={cn(
         'flex min-w-0 gap-[6px] text-[12.5px] leading-[18px] text-muted-foreground max-sm:text-[13.5px] max-sm:leading-[20px]',
-        !phone && !hasFix && 'col-span-2',
+        !phone && !hasFix && !wide && 'col-span-2',
       )}>
       <span className="flex h-[18px] shrink-0 items-center max-sm:h-[20px]">
         <McpStatusMark tone={tone} />
@@ -170,7 +173,15 @@ export function ConnectionLine({
       {fix}
     </span>
   ) : null;
-  const end = <span className="relative flex shrink-0">{control}</span>;
+  const end = (
+    <span
+      className={cn(
+        'relative flex shrink-0 justify-end',
+        wide && !phone && 'col-span-2',
+      )}>
+      {control}
+    </span>
+  );
   return (
     <li
       ref={rowRef}
@@ -234,6 +245,7 @@ export function ProfileLine({
   phone,
   fix,
   control,
+  wide = false,
 }: {
   profile: ConnectionProfile;
   name: string;
@@ -242,6 +254,8 @@ export function ProfileLine({
   phone: boolean;
   fix?: React.ReactNode;
   control: React.ReactNode;
+  /** The control is a button, wider than a switch: it takes the fix's room too. */
+  wide?: boolean;
 }): React.JSX.Element {
   const said = (
     <span
@@ -276,8 +290,14 @@ export function ProfileLine({
           {said}
         </>
       )}
-      <span className="flex shrink-0 justify-end">{fix}</span>
-      <span className="flex shrink-0">{control}</span>
+      {wide ? null : <span className="flex shrink-0 justify-end">{fix}</span>}
+      <span
+        className={cn(
+          'flex shrink-0 justify-end',
+          wide && !phone && 'col-span-2',
+        )}>
+        {control}
+      </span>
     </div>
   );
 }
@@ -350,6 +370,10 @@ export interface ConnectionActions {
 const switchable = ({ offBy, server }: ConnectionPart): boolean =>
   (offBy === null || offBy === 'agent') &&
   (server.turnToggleUnavailableReason ?? null) === null;
+
+/** Whether {@link PartsSwitch} is a button to what holds the connection off. */
+const isHeld = (parts: readonly ConnectionPart[]): boolean =>
+  !parts.some(switchable) && parts[0]!.offBy !== null;
 
 /** The switch for some profiles of a connection, or the way to what holds it. */
 function PartsSwitch({
@@ -595,6 +619,7 @@ export function AppConnectionRow({
           />
         )
       }
+      wide={isHeld(shown)}
       control={
         <PartsSwitch
           {...actions}
@@ -630,6 +655,7 @@ export function AppConnectionRow({
                   />
                 ) : undefined
               }
+              wide={isHeld([part])}
               control={
                 <PartsSwitch
                   {...actions}
@@ -731,7 +757,14 @@ export function AppConnectionRow({
                 variant="ghost"
                 size="sm"
                 title={`Forget that it is the same as Geniro’s ${copied.copy.server.name}`}
-                onClick={() => actions.onUnlinkCopy(copied)}>
+                className="first:-ml-[8px]"
+                onClick={() =>
+                  parts
+                    .filter(
+                      ({ copy }) => copy?.server.id === copied.copy!.server.id,
+                    )
+                    .forEach((part) => actions.onUnlinkCopy(part))
+                }>
                 Not the same as Geniro’s
               </Button>
             ) : null}
@@ -740,6 +773,7 @@ export function AppConnectionRow({
               variant="ghost"
               size="sm"
               title={`Open ${copied.copy.server.name}, which this one is a copy of`}
+              className="first:-ml-[8px]"
               onClick={() => actions.onOpenServer(copied.copy!.server)}>
               Change for every agent
             </Button>

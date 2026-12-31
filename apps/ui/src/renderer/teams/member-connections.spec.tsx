@@ -502,19 +502,21 @@ describe('MemberConnections', () => {
     );
   });
 
-  it('lets go of an app’s own server tied to a Geniro one', async () => {
-    const { pool: _, ...alone } = MEMBER;
+  it('lets go of an app’s own server tied to a Geniro one, on every profile at once', async () => {
     const tied = aRegistryServer({
       name: 'github',
       id: 'global/github',
       cliCopyOff: true,
-      movedFrom: [
-        { cli: 'claude', profile: OWN, scope: 'user', name: 'github' },
-      ],
+      movedFrom: [OWN, BACKUP].map((profile) => ({
+        cli: 'claude' as const,
+        profile,
+        scope: 'user' as const,
+        name: 'github',
+      })),
     });
     const page = await open(
-      alone,
-      { [OWN]: { github: 'connected' } },
+      MEMBER,
+      { [OWN]: { github: 'connected' }, [BACKUP]: { github: 'connected' } },
       null,
       null,
       undefined,
@@ -523,10 +525,16 @@ describe('MemberConnections', () => {
     await press(page.row('github'), 'github');
     await press(page.row('github'), 'Not the same as Geniro’s');
 
-    expect(page.setCopy).toHaveBeenLastCalledWith(
-      expect.objectContaining({ server: tied }),
-      null,
-    );
+    expect(
+      page.setCopy.mock.calls.map(([{ server, copy }, on]) => [
+        server.id,
+        copy.profile,
+        on,
+      ]),
+    ).toEqual([
+      ['global/github', OWN, null],
+      ['global/github', BACKUP, null],
+    ]);
   });
 
   it('switches a copy of a Geniro server for this agent alone, whichever accounts have one', async () => {
@@ -727,6 +735,10 @@ describe('MemberConnections', () => {
     );
     expect(page.member()).toEqual(MEMBER);
     expect(words(page.row('linear'))).toBe('Off in this project');
+    const change = page
+      .row('linear')
+      .querySelector('[aria-label="Change linear in Connections"]')!;
+    expect(change.parentElement!.className).toContain('col-span-2');
 
     await act(async () =>
       page

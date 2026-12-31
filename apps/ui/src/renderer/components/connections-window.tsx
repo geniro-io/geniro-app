@@ -277,6 +277,7 @@ function GeniroConnectionRow({
                 setSigningIn(true),
               ) ?? elsewhere)
         }
+        wide={offInProject}
         control={switchFor(
           `Load ${server.name} for this agent`,
           on.length > 0,

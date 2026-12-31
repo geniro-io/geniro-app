@@ -33,14 +33,18 @@ import type { UsageSignal } from '../../agents/chat.types';
 import { type RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { RunGroupsService } from '../../agents/services/run-groups.service';
+import type { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
-import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../projects/projects.types';
@@ -74,6 +78,7 @@ import {
 import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
+import { TaskLinkService } from './task-link.service';
 import { TaskRunsService } from './task-runs.service';
 import { TaskWorkplaceService } from './task-workplace.service';
 import { TasksService } from './tasks.service';
@@ -129,6 +134,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let projectId: string;
   let library: TeamStoreService;
   let live: ReturnType<typeof fakeLiveWork>;
+  let machineRuns: MachineRuns;
+  let machineActs: MachineActs;
   /**
    * Canonical, because `TasksService.update` puts `worktreePath` through
    * `resolveValidDirectory` — see the note in `tasks.service.spec.ts` for why
@@ -446,7 +453,23 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     library = new TeamStoreService({
       teamsDir: mkdtempSync(join(tmpdir(), 'geniro-task-runs-teams-')),
     });
-    const machineActs = noMachineActs();
+    machineRuns = new MachineRuns();
+    machineActs = new MachineActs(machineRuns);
+    // What writes a card's block where its thread runs, for both of its callers.
+    new TaskLinkService(
+      em,
+      runDao,
+      taskDao,
+      projectDao,
+      tasks,
+      labelInstructions,
+      chats,
+      executor,
+      {} as AgentAdapterRegistry,
+      {} as ProcessRegistry,
+      {} as TaskLinkBroker,
+      machineActs,
+    );
     service = new TaskRunsService(
       em,
       taskDao,
@@ -760,6 +783,40 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await service.start(task.id, start());
 
       expect(startAgentRun).toHaveBeenCalledWith('grace', expect.anything());
+    });
+
+    it('writes the card’s block on the server a thread goes on on, before the message', async () => {
+      await library.agents.create({
+        agent: {
+          name: 'Rosa',
+          role: 'Builds',
+          agent: 'claude',
+          approval: 'auto',
+        },
+        location: 'machine:a',
+      });
+      const task = await seed({ agentKind: null });
+      await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+      await em.flush();
+      const press = start({ branch: undefined });
+      await service.start(task.id, press);
+      await settled(task.id, 'agent-run-1', { location: 'machine:a' });
+      machineRuns.add('agent-run-1', 'a');
+      const ask = vi.fn(async (_runId: string, _ask: unknown) => undefined);
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+      forTask.mockResolvedValueOnce(
+        instructionParts([aLabelInstruction({ instructions: 'New wording.' })]),
+      );
+
+      await service.start(task.id, press);
+
+      expect(ask.mock.calls.map(([, asked]) => asked)).toEqual([
+        {
+          kind: 'taskInstructions',
+          text: expect.stringContaining('New wording.'),
+        },
+        expect.objectContaining({ kind: 'message' }),
+      ]);
     });
 
     it('goes on in a thread on a server only while the agent still works there', async () => {
@@ -2578,6 +2635,40 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           'This thread was attached to the board card',
         ),
       });
+    });
+
+    it('writes the card’s block on the server an attached thread works on, and puts the card back while it is silent', async () => {
+      const task = await linkedAndFinished();
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+      machineRuns.add('run-1', 'dev');
+      const ask = vi.fn(
+        async (_runId: string, _ask: unknown): Promise<undefined> => {
+          throw new Error('not answering');
+        },
+      );
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+
+      await expect(
+        service.start(task.id, start({ from: 'todo' })),
+      ).rejects.toThrow('not answering');
+      expect((await taskDao.getById(task.id, orm.em.fork()))?.status).toBe(
+        'todo',
+      );
+
+      ask.mockReset();
+      ask.mockImplementation(async () => undefined);
+      await service.start(task.id, start({ from: 'todo' }));
+
+      expect(ask.mock.calls.map(([, asked]) => asked)).toEqual([
+        {
+          kind: 'taskInstructions',
+          text: expect.stringContaining(
+            'This thread was attached to the board card',
+          ),
+        },
+        expect.objectContaining({ kind: 'message' }),
+      ]);
+      expect(updateSettings).not.toHaveBeenCalled();
     });
 
     it('sends a card the AUTOPILOT could not continue in its attached thread to the end of To do', async () => {

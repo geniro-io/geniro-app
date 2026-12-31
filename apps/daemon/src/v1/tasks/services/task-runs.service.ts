@@ -484,7 +484,7 @@ export class TaskRunsService implements OnModuleInit {
       em,
     );
     if (held !== null && isMachineRun(held)) {
-      return this.resumeElsewhere(task, placed, held, em);
+      return this.resumeElsewhere(task, placed, held, labelInstructions, em);
     }
     if (
       held !== null &&
@@ -875,11 +875,21 @@ export class TaskRunsService implements OnModuleInit {
     task: Task,
     input: PlacedTaskRun,
     run: Run,
+    labelInstructions: string | null,
     em: EntityManager,
   ): Promise<TaskWire> {
     try {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
+      await this.machineActs.ask(run.id, {
+        kind: 'taskInstructions',
+        text: cardInstructions(
+          labelInstructions,
+          'team',
+          input,
+          task.parentId !== null,
+        ),
+      });
       await this.tell(run, message, input);
       return wire;
     } catch (error) {
@@ -1033,13 +1043,11 @@ export class TaskRunsService implements OnModuleInit {
     });
     try {
       const message = await this.continuation(task, input, run, em);
-      if (kind === 'agent') {
-        await this.chats.updateSettings(run.id, { taskInstructions });
-        await this.tell(run, message, input);
-      } else {
-        await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
-        await this.tell(run, message, input);
-      }
+      await this.machineActs.ask(run.id, {
+        kind: 'taskInstructions',
+        text: taskInstructions,
+      });
+      await this.tell(run, message, input);
       return await this.tasks.get(task.id);
     } catch (error) {
       await this.returnCard(task, input);

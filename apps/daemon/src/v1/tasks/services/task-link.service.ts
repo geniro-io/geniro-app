@@ -28,6 +28,7 @@ import { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { agentFlagRunKindOf } from '../../agents/utils/agent-flags';
 import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { checkedOutBranchOf } from '../../agents/utils/repository-root';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -79,7 +80,13 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     private readonly adapters: AgentAdapterRegistry,
     private readonly processes: ProcessRegistry,
     private readonly broker: TaskLinkBroker,
-  ) {}
+    private readonly acts: MachineActs,
+  ) {
+    this.acts.answers('taskInstructions', async (runId, { text }) => {
+      await this.writeHere(runId, text);
+      return { written: true };
+    });
+  }
 
   onModuleInit(): void {
     this.uninstall = this.broker.install({
@@ -179,7 +186,16 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
         thread.taskId = null;
         thread.taskIdentifier = null;
       });
-      await this.writeTaskInstructions(run, null);
+      try {
+        await this.writeTaskInstructions(run, null);
+      } catch (error) {
+        if (!this.acts.isElsewhere(run.id)) {
+          throw error;
+        }
+        this.logger.warn(
+          `thread ${run.id} keeps the detached card’s block: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
       this.tasks.announceInPlace(held);
       await this.announceRun(run);
       return {
@@ -219,9 +235,18 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
         ? from
         : 'in_progress';
     const identifier = taskIdentifier(project.taskKey, task.number);
-    const labels = composeLabelInstructions(
-      await this.labelInstructions.forTask(task),
+    const block = composeTaskInstructions(
+      composeLabelInstructions(await this.labelInstructions.forTask(task)),
+      run.teamId === null ? 'agent' : 'team',
+      { identifier, title: task.title },
+      null,
+      task.parentId !== null,
     );
+    // Before anything is linked: a server that does not answer leaves the card as it was.
+    const elsewhere = this.acts.isElsewhere(run.id);
+    if (elsewhere) {
+      await this.writeTaskInstructions(run, block);
+    }
     await this.em.fork().transactional(async (tx) => {
       const card = await this.taskDao.getById(task.id, tx);
       const thread = await this.runDao.getById(run.id, tx);
@@ -260,16 +285,9 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       thread.taskIdentifier = identifier;
     });
 
-    await this.writeTaskInstructions(
-      run,
-      composeTaskInstructions(
-        labels,
-        run.teamId === null ? 'agent' : 'team',
-        { identifier, title: task.title },
-        null,
-        task.parentId !== null,
-      ),
-    );
+    if (!elsewhere) {
+      await this.writeTaskInstructions(run, block);
+    }
     const landed = await this.moveAttached(task, from, to);
     await this.announceRun(run);
 
@@ -439,11 +457,20 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     return found;
   }
 
-  /** A chat's block through its settings, a team run's on its row, read at the next pass. */
+  /** Written on the machine the thread runs on: a copy's row is overwritten by the next one. */
   private async writeTaskInstructions(
     run: Run,
     text: string | null,
   ): Promise<void> {
+    await this.acts.ask(run.id, { kind: 'taskInstructions', text });
+  }
+
+  /** A chat's block through its settings, a team run's on its row, read at the next pass. */
+  private async writeHere(runId: string, text: string | null): Promise<void> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    if (run === null) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
     if (run.teamId === null) {
       await this.chats.updateSettings(run.id, { taskInstructions: text });
     } else {

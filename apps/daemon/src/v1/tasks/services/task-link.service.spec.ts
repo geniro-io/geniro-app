@@ -33,6 +33,8 @@ import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.r
 import type { ChatService } from '../../agents/services/chat.service';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { TaskLinkBroker } from '../../agents/services/task-link.broker';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { CallContext } from '../../runs/entity/call-context.entity';
@@ -79,6 +81,8 @@ describe('TaskLinkService (in-memory sqlite)', () => {
   let projectDao: ProjectDao;
   let runDao: RunDao;
   let service: TaskLinkService;
+  let machineRuns: MachineRuns;
+  let machineActs: MachineActs;
   let projectId: string;
   let otherProjectId: string;
   /** A thread folder that is no repository. */
@@ -158,6 +162,8 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       forTask: vi.fn(async () => instructionParts([])),
     } as unknown as LabelInstructionsService;
     const broker = { install } as unknown as TaskLinkBroker;
+    machineRuns = new MachineRuns();
+    machineActs = new MachineActs(machineRuns);
     service = new TaskLinkService(
       em,
       runDao,
@@ -170,6 +176,7 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       adapters,
       processes,
       broker,
+      machineActs,
     );
 
     projectId = (
@@ -353,6 +360,35 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       await service.detach({ targetRunId: run.id });
 
       expect((await readRun(run.id))?.taskInstructions).toBeNull();
+    });
+
+    it('writes the card of a thread on a server there, and links nothing while the server is silent', async () => {
+      const task = await tasks.create({ projectId, title: 'Ship it' });
+      const run = await chatRun();
+      machineRuns.add(run.id, 'dev');
+      const ask = vi.fn(async () => {
+        throw new ConflictException('MACHINE_UNREACHABLE', 'not answering');
+      });
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+
+      await expect(attachOwn(task.id, run.id)).rejects.toThrow('not answering');
+      expect((await readTask(task.id))?.runId).toBeNull();
+
+      ask.mockImplementation(async () => ({ written: true }) as never);
+      await attachOwn(task.id, run.id);
+
+      expect(ask).toHaveBeenLastCalledWith(run.id, {
+        kind: 'taskInstructions',
+        text: expect.stringContaining('KEY-1'),
+      });
+      expect(updateSettings).not.toHaveBeenCalled();
+
+      ask.mockImplementation(async () => {
+        throw new ConflictException('MACHINE_UNREACHABLE', 'not answering');
+      });
+      await service.detach({ targetRunId: run.id });
+
+      expect((await readTask(task.id))?.runId).toBeNull();
     });
 
     it('links only one of two cards attached to one thread at the same time', async () => {

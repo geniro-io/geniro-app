@@ -16,6 +16,7 @@ export interface ChatAnswers {
   programStop: ExternalStopped;
   threadMessage: ThreadMessageAnswer;
   addAgent: { added: boolean };
+  taskInstructions: { written: boolean };
 }
 type Kind = keyof ChatAnswers;
 type Doer<Of extends Kind> = (

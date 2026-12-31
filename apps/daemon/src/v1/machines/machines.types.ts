@@ -53,6 +53,12 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
       .record(z.string(), z.unknown())
       .describe('A `SavedAgentWire`, as it stands where the user picked it'),
   }),
+  z.object({
+    kind: z.literal('taskInstructions'),
+    text: askedText
+      .nullable()
+      .describe('The card block of `Run.taskInstructions`; null drops it'),
+  }),
 ]);
 export type ChatAsk = z.infer<typeof ChatAskSchema>;
 export type ChatAskOf<Kind extends ChatAsk['kind']> = Extract<

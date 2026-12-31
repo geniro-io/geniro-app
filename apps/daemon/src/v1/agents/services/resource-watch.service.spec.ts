@@ -82,6 +82,15 @@ function setup(
       gone: [],
     }),
   );
+  const closing: [string, readonly number[]][] = [];
+  const closingEnded = <T>(
+    runId: string,
+    pids: readonly number[],
+    stop: () => Promise<T>,
+  ): Promise<T> => {
+    closing.push([runId, pids]);
+    return stop();
+  };
   const logger = { log: vi.fn(), warn: vi.fn() };
   const bus = new ResourceAlertEventBus();
   const published = vi.fn();
@@ -93,6 +102,7 @@ function setup(
     { listAll: () => options.monitors ?? [] } as unknown as MonitorRegistry,
     { stopCandidates, stopRecorded } as unknown as RunProcessReaper,
     bus,
+    { closingEnded },
     {
       readPressureLevel,
       readFreeDiskBytes,
@@ -108,6 +118,7 @@ function setup(
     readFreeDiskBytes,
     stopCandidates,
     stopRecorded,
+    closing,
     published,
     logger,
     advance: (ms: number) => {
@@ -213,6 +224,7 @@ describe('ResourceWatchService', () => {
     expect(t.stopRecorded).toHaveBeenCalledWith('run-1', [
       { pid: 4242, startedAt: 5_000 },
     ]);
+    expect(t.closing).toEqual([['run-1', [4242]]]);
     expect(result).toEqual({ stoppedPids: [4242] });
     expect(t.watch.list().alerts).toEqual([]);
     expect(t.published).toHaveBeenCalledTimes(1);

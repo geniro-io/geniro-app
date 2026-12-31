@@ -468,6 +468,43 @@ export class ChatShellsService {
   }
 
   /**
+   * Runs `stop`, a Stop of the run's processes by pid, and closes each detached
+   * command it ended: one that ran in any of `pids` and of which nothing runs
+   * any more. Its CLI may never write that end, and the command would then go
+   * on being listed and counted as running. One the CLI closed meanwhile, or
+   * whose processes cannot be told from another's, is left alone.
+   */
+  async closingEnded<T>(
+    runId: string,
+    pids: readonly number[],
+    stop: () => Promise<T>,
+  ): Promise<T> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    const before = (run && (await this.stopTargets(run, 'fresh'))) ?? [];
+    const answer = await stop();
+    const hit = before.filter((command) =>
+      command.pids.some((pid) => pids.includes(pid)),
+    );
+    const table =
+      run === null || hit.length === 0 ? null : await scanPlainTable();
+    if (run === null || table === null) {
+      return answer;
+    }
+    const alive = new Set(table.map(({ pid }) => pid));
+    const ended = new Set(
+      hit
+        .filter((command) => !command.pids.some((pid) => alive.has(pid)))
+        .map(({ callId }) => callId),
+    );
+    for (const { id, shell, waited } of await this.openCommands(run)) {
+      if (ended.has(id) && shell !== null && !waited) {
+        await this.close(runId, shell);
+      }
+    }
+    return answer;
+  }
+
+  /**
    * What a Stop of each command the run lists as running would end, found as
    * {@link kill} finds it and signalled never: what a reader is told before the
    * press, and what names a command whose text is not shown. A command it finds

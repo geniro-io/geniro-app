@@ -60,7 +60,7 @@ function CommandStopLines({
         checking ? (
           'Checking which processes run it…'
         ) : (
-          'Geniro cannot tell which running processes are this command’s. Stop looks once more, and stops nothing if it still cannot.'
+          'Geniro cannot tell which running processes are this command’s. Stop looks once more: if it can tell, they are killed with everything they started, which cannot be undone. If not, nothing is stopped.'
         )
       ) : (
         // The rest of the question takes up to 520px of the window; only the list scrolls.
@@ -137,7 +137,9 @@ export function CommandStopButton({
             {target}
           </span>
           <CommandStopLines stops={stops} />
-          It is killed with everything it started. This cannot be undone.
+          {stops.lines.length === 0
+            ? null
+            : 'It is killed with everything it started. This cannot be undone.'}
         </span>
       }
       confirmLabel="Stop"

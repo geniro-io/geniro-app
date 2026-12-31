@@ -719,13 +719,23 @@ import { defaultSpawn } from './utils/spawn-cli';
         monitors: MonitorRegistry,
         reaper: RunProcessReaper,
         bus: ResourceAlertEventBus,
-      ) => new ResourceWatchService(processes, sessions, monitors, reaper, bus),
+        shells: ChatShellsService,
+      ) =>
+        new ResourceWatchService(
+          processes,
+          sessions,
+          monitors,
+          reaper,
+          bus,
+          shells,
+        ),
       inject: [
         RunProcessesService,
         AgentSessionRegistry,
         MonitorRegistry,
         RunProcessReaper,
         ResourceAlertEventBus,
+        ChatShellsService,
       ],
     },
     {

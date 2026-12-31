@@ -321,7 +321,9 @@ function service(
       },
     } as unknown as RunKindRowsCache,
     machineReaper(live.roots ?? []),
-    { getById: async () => null } as unknown as RunDao,
+    {
+      getById: async (id: string) => ({ id, teamId: null }),
+    } as unknown as RunDao,
   );
   const kill = shells.kill.bind(shells);
   // Whatever a Stop signals, the reading before it had named.
@@ -772,6 +774,43 @@ describe('ChatShellsService.kill', () => {
       }),
     ]);
   });
+
+  it.each([
+    ['all of it is gone', [51, 52], ['call-1']],
+    ['part of it still runs', [42, 51, 52], []],
+    ['another command ended by itself meanwhile', [], ['call-1']],
+  ])(
+    'after a stop by pid, when %s, closes exactly the command it ended',
+    async (_when, left, closed) => {
+      machine.processes = [
+        { pid: 41, ppid: 1, args: '/bin/sh -c pnpm shop', run: 'run-1' },
+        { pid: 42, ppid: 41, args: 'node shop.js' },
+        { pid: 51, ppid: 1, args: '/bin/sh -c pnpm admin', run: 'run-1' },
+        { pid: 52, ppid: 51, args: 'node admin.js' },
+      ];
+      const { service: svc, written } = service(
+        [
+          lifecycle(1, 'shell_open', 'call-1'),
+          lifecycle(2, 'shell_open', 'call-2'),
+        ],
+        [
+          { id: 'call-1', command: 'pnpm shop' },
+          { id: 'call-2', command: 'pnpm admin' },
+        ],
+        { answered: ['call-1', 'call-2'] },
+      );
+
+      await svc.closingEnded('run-1', [41], async () => {
+        machine.processes = machine.processes.filter(({ pid }) =>
+          left.includes(pid),
+        );
+      });
+
+      expect(
+        written.map(({ payload }) => (payload as { id: string }).id),
+      ).toEqual(closed);
+    },
+  );
 
   it('stops nothing and keeps the row when the process table cannot be read', async () => {
     machine.processes = [{ pid: 42, ppid: 1, args: 'pnpm dev', run: 'run-1' }];

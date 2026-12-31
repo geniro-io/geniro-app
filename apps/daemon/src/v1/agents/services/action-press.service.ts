@@ -32,6 +32,7 @@ import { ActionCommandService } from './action-command.service';
 import { ActionStopService } from './action-stop.service';
 import { ChatService } from './chat.service';
 import { ChatActionsService } from './chat-actions.service';
+import { ChatShellsService } from './chat-shells.service';
 
 /**
  * Sends a press's prepared message into the conversation the run talks to.
@@ -123,6 +124,8 @@ export class ActionPressService {
     private readonly commands: ActionCommandService,
     private readonly commandSlots: ActionCommandRegistry,
     private readonly items: ItemDao,
+    /** Closes the detached commands a stop ends. */
+    private readonly shells: ChatShellsService,
   ) {}
 
   /** A press in a 1:1 chat: the message goes to the chat's own agent. */
@@ -237,7 +240,11 @@ export class ActionPressService {
     via: ActionVia,
   ): Promise<ActionPressWire> {
     try {
-      const result = await this.stops.stop(runId, action.spec);
+      const result = await this.shells.closingEnded(
+        runId,
+        (action.spec.targets ?? []).map(({ pid }) => pid),
+        () => this.stops.stop(runId, action.spec),
+      );
       return await this.actions.serialize(runId, async () => {
         // The agent may remove or replace the button while it stops; a failure
         // written after that would make the old publish pressable again.

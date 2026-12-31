@@ -148,12 +148,13 @@ describe('ShellRows', () => {
       { lines: [], shared: false },
       [
         'cannot tell which running processes are this command’s',
-        'stops nothing if it still cannot',
+        'If not, nothing is stopped',
       ],
+      'It is killed with everything it started',
     ],
   ])(
     'asks about all a Stop ends where the command is named by its process',
-    (stops, said) => {
+    (stops, said, unsaid = 'nothing is stopped') => {
       const el = render(
         [
           shell({
@@ -170,6 +171,7 @@ describe('ShellRows', () => {
       for (const part of said) {
         expect(words).toContain(part);
       }
+      expect(words).not.toContain(unsaid);
     },
   );
 

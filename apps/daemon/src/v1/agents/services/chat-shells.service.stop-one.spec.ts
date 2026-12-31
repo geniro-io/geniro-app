@@ -11,8 +11,8 @@ import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import {
   type PlainProcess,
-  RUN_ID_ENV,
-  RUN_OWNER_ENV,
+  runTagEnv,
+  type ScannedProcess,
   scanPlainTable,
 } from '../utils/run-process-scan';
 import { defaultSpawn, type SpawnFn } from '../utils/spawn-cli';
@@ -36,6 +36,23 @@ const OWNER = `stop-one-${process.pid}`;
 const LIFETIME_SECONDS = 120;
 /** Fixed width, so no other run's mark is a prefix of this one. */
 const MARK = String(process.pid).padStart(7, '0');
+
+/**
+ * The live table, with the agent's tag put beside its process: `ps` reads an
+ * environment only on macOS, and on Linux it shows no terminal as `?`.
+ */
+async function scanTagged(
+  agents: readonly number[],
+): Promise<ScannedProcess[]> {
+  const tag = Object.entries(runTagEnv(RUN, OWNER))
+    .map((pair) => pair.join('='))
+    .join(' ');
+  return (await liveProcesses()).map((row) => ({
+    ...row,
+    tty: null,
+    env: agents.includes(row.pid) ? tag : '',
+  }));
+}
 
 interface Command {
   id: string;
@@ -113,8 +130,6 @@ describe('a Stop of one command, over real processes', () => {
         env: {
           ...options.env,
           ELECTRON_RUN_AS_NODE: '1',
-          [RUN_ID_ENV]: RUN,
-          [RUN_OWNER_ENV]: OWNER,
         },
       });
     registry.startTurn(
@@ -187,6 +202,14 @@ describe('a Stop of one command, over real processes', () => {
         return { id: 'item', createdAt: new Date(0) };
       },
     } as unknown as ItemDao;
+    const agents = () => registry.processRoots(RUN).map(({ pid }) => pid);
+    const reaper = new RunProcessReaper(
+      new RunProcessAttribution(OWNER, { scan: () => scanTagged(agents()) }),
+      {
+        processRoots: agents,
+        logger: { log: () => undefined, warn: () => undefined },
+      },
+    );
     const shells = new ChatShellsService(
       fakeEntityManager(),
       itemDao,
@@ -218,14 +241,12 @@ describe('a Stop of one command, over real processes', () => {
               payload: JSON.stringify({ id, workId: `w-${id}`, callId: null }),
             })),
       } as unknown as RunKindRowsCache,
-      new RunProcessReaper(new RunProcessAttribution(OWNER), {
-        processRoots: () => registry.processRoots().map(({ pid }) => pid),
-        logger: { log: () => undefined, warn: () => undefined },
-      }),
+      reaper,
       { getById: async () => ({ id: RUN, teamId: null }) } as unknown as RunDao,
     );
     return {
       shells,
+      reaper,
       listed: async () => (await shells.read(RUN)).shells.map(({ id }) => id),
       targets: async (id: string): Promise<number[]> =>
         (await shells.stopTargets({ id: RUN }, 'fresh'))?.find(
@@ -259,6 +280,32 @@ describe('a Stop of one command, over real processes', () => {
       expect(await commandOf(ofB!)).toBeDefined();
       expect(await listed()).toEqual(['b']);
       expect(await targets('b')).toContain(ofB);
+    },
+    30_000,
+  );
+
+  it.each(['recorded', 'unrecorded'] as const)(
+    'takes a command off the list once a button that names its process has ended it, and leaves the other (%s)',
+    async (recorded) => {
+      const { shells, reaper, listed, targets } = await start(
+        [
+          { id: 'a', text: inFolder('1') },
+          { id: 'b', text: inFolder('2') },
+        ],
+        recorded,
+      );
+      const [ofA] = await sleepsOf('1');
+      const { ppid: top } = (await commandOf(ofA!))!;
+      const startedAt = (await commandOf(top))!.startedAt!;
+      expect(await targets('a')).toContain(top);
+
+      await shells.closingEnded(RUN, [top], () =>
+        reaper.stopRecorded(RUN, [{ pid: top, startedAt }]),
+      );
+
+      expect(await sleepsOf('1')).toHaveLength(0);
+      expect(await sleepsOf('2')).toHaveLength(1);
+      expect(await listed()).toEqual(['b']);
     },
     30_000,
   );

@@ -212,15 +212,17 @@ export function daemonErrorDetail(err: unknown): string | null {
 }
 
 /**
- * Whether a call failed with no answer from the daemon — it timed out or the
- * connection dropped — so the request may still have been carried out.
+ * Whether a call failed with no answer from the daemon that was to carry it
+ * out — this one or a machine's: it timed out or the connection dropped — so
+ * the request may still have been carried out.
  */
 export function daemonAnswerLost(err: unknown): boolean {
   const cause = transportCause(err);
   return (
     (cause instanceof DOMException && cause.name === 'TimeoutError') ||
     err instanceof FetchError ||
-    daemonNotReached(err)
+    daemonNotReached(err) ||
+    daemonErrorCode(err) === 'MACHINE_ANSWER_LOST'
   );
 }
 

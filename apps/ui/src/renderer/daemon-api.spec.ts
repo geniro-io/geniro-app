@@ -573,6 +573,34 @@ describe('a message whose answer is lost on a slow link', () => {
     },
   );
 
+  it.each([
+    ['MACHINE_ANSWER_LOST', true],
+    ['MACHINE_UNREACHABLE', false],
+  ])(
+    'tells a server’s lost answer from a request that never left (%s)',
+    async (code, lost) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          Promise.resolve(
+            new Response(JSON.stringify({ code, message: 'Dev server' }), {
+              status: 409,
+            }),
+          ),
+        ),
+      );
+
+      const err = await createDaemonApis(handle)
+        .chats.sendChatMessage({
+          runId: 'r1',
+          sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(daemonAnswerLost(err)).toBe(lost);
+    },
+  );
+
   it('takes an answer the daemon confirmed with no content as sent, once', async () => {
     const fetchMock = vi.fn(() => {
       const confirmed = new Response(null, { status: 204 });

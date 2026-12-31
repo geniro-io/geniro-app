@@ -40579,6 +40579,92 @@ describe('Chats — a chat on a server of the user’s own', () => {
     await vi.waitFor(() => expect(container.textContent).toContain(reason));
   });
 
+  /** A new chat of each kind, and the call that starts it. */
+  const KINDS = {
+    'a CLI': { target: 'claude', start: () => api.createChat },
+    'a saved agent': {
+      target: 'agent:ada',
+      start: () => agentLibraryApi.startSavedAgentRun,
+    },
+    'a team': { target: 'team:dev', start: () => teamApi.startTeamRun },
+  };
+
+  const answeredBy = (kind: keyof typeof KINDS): void => {
+    window.geniro.getSettings = vi.fn().mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      onboardingComplete: true,
+      projectFolder: '/proj',
+      recentFolders: [],
+      lastChatTarget: KINDS[kind].target,
+      cliPaths: {},
+      voiceInput: DEFAULT_VOICE_INPUT,
+    });
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'dev',
+        name: 'Dev team',
+        shownName: 'Dev team',
+        members: [],
+        agentCounts: [{ kind: 'claude', count: 1 }],
+      },
+    ]);
+    agentLibraryApi.listSavedAgents.mockResolvedValue({
+      agents: [aSavedAgent('ada')],
+      unreadable: [],
+    });
+    onTestFinished(() => {
+      agentLibraryApi.listSavedAgents.mockResolvedValue({
+        agents: [],
+        unreadable: [],
+      });
+    });
+  };
+
+  /** The one object a start was asked with: the chat's, the agent's or the team's. */
+  const startedWith = (
+    call: unknown,
+  ): { runId?: string; location?: string } => {
+    const asked = call as Record<string, { runId?: string; location?: string }>;
+    return (asked.createChatDto ??
+      asked.startSavedAgentRunDto ??
+      asked.runTeamDto)!;
+  };
+
+  it.each([
+    ['a CLI', 409, 'MACHINE_ANSWER_LOST'],
+    ['a saved agent', 409, 'MACHINE_ANSWER_LOST'],
+    ['a saved agent', 500, 'INTERNAL_SERVER_ERROR'],
+    ['a team', 500, 'INTERNAL_SERVER_ERROR'],
+  ] as const)(
+    'starts no second run on Retry when a server may have made %s’s (%i %s)',
+    async (kind, status, code) => {
+      answeredBy(kind);
+      const start = KINDS[kind].start() as ReturnType<typeof vi.fn>;
+      start.mockRejectedValue(
+        new Error(
+          `daemon POST /v1/start failed (${status}): ${JSON.stringify({ code, message: 'Dev server did not say' })}`,
+        ),
+      );
+      const container = await mountAmid(dev);
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await act(async () => {
+        typeIntoComposer(container, 'hello');
+      });
+      await clickEl(
+        container.querySelector(
+          'button[aria-label="Send"], button[aria-label="Start run"]',
+        )!,
+      );
+
+      await clickEl(container.querySelector('[data-slot="composer-retry"]')!);
+
+      const [first, again] = start.mock.calls.map(([asked]) =>
+        startedWith(asked),
+      );
+      expect(again!.runId).toBe(first!.runId);
+    },
+  );
+
   it('sends along a file attached before the server was chosen, after a reload too, and no path that was only typed', async () => {
     api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
     api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));

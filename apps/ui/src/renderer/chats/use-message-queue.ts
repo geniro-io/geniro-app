@@ -859,7 +859,7 @@ export function useMessageQueue({
               handlersRef.current.onHeldForAnswer(runId);
               return;
             }
-            if (daemonAnswerLost(err)) {
+            if (repeated || daemonAnswerLost(err)) {
               markAnswerLost(runId, current.id);
             }
             if (!isRunBusyError(err)) {
@@ -1193,7 +1193,7 @@ export function useMessageQueue({
           repeated = true;
           return;
         }
-        if (daemonAnswerLost(err)) {
+        if (repeated || daemonAnswerLost(err)) {
           markAnswerLost(runId, id);
         }
         const wouldCancel =

@@ -1,7 +1,13 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 
-import { SLACK_API_URL, type SlackChannel } from '../slack.types';
+import {
+  SLACK_API_URL,
+  type SlackChannel,
+  type SlackCompanyKey,
+  type SlackTokens,
+} from '../slack.types';
+import { registerCompanyKey, registerTokens } from './slack-secrets.service';
 
 const TIMEOUT_MS = 10_000;
 const CHANNEL_PAGES = 10;
@@ -32,7 +38,17 @@ const PASSING: ReadonlySet<string> = new Set([
   'request_timeout',
 ]);
 
+const OWN_TROUBLE = 'Slack has a problem of its own right now';
+
 const WORDS: Record<string, string> = {
+  unreachable: 'Slack did not answer',
+  unexpected_answer: 'Slack gave an answer Geniro does not understand',
+  ratelimited: 'Slack asked to wait',
+  rate_limited: 'Slack asked to wait',
+  internal_error: OWN_TROUBLE,
+  fatal_error: OWN_TROUBLE,
+  service_unavailable: OWN_TROUBLE,
+  request_timeout: 'Slack did not get the whole request',
   invalid_auth: 'Slack does not accept this token',
   not_authed: 'Slack does not accept this token',
   not_allowed_token_type: 'this is the wrong kind of Slack token',
@@ -51,17 +67,19 @@ export class SlackApiError extends Error {
     /** Whether the same call may be answered later. */
     readonly passing: boolean,
     readonly retryAfterMs: number | null = null,
+    /** Slack's page where the user can do by hand what was refused. */
+    readonly page: string | null = null,
+    /** What was asked for. */
+    readonly method: string | null = null,
   ) {
-    super(
-      WORDS[code] ??
-        (passing ? 'Slack did not answer' : `Slack refused: ${code}`),
-    );
+    super(WORDS[code] ?? `Slack refused: ${code}`);
   }
 }
 
 const AnswerSchema = z.object({
   ok: z.boolean(),
   error: z.string().optional(),
+  oauth_authorize_url: z.string().optional().catch(undefined),
 });
 
 const IdentitySchema = z.object({
@@ -106,6 +124,36 @@ const RepliesSchema = z.object({
 });
 export type SlackReply = z.infer<typeof RepliesSchema>['messages'][number];
 
+const UserKeySchema = z.object({
+  access_token: z.string(),
+  refresh_token: z.string().optional(),
+  expires_in: z.number().optional(),
+});
+
+const SignInSchema = z.object({
+  team: z.object({ id: z.string() }),
+  authed_user: UserKeySchema.extend({ id: z.string() }),
+});
+
+const RenewedSchema = z.union([
+  z.object({ authed_user: UserKeySchema }).transform((it) => it.authed_user),
+  UserKeySchema,
+]);
+
+const InstalledSchema = z.object({
+  api_access_tokens: z.object({
+    bot_access_token: z.string().min(1),
+    app_level_token: z.string().min(1),
+  }),
+});
+
+/** Who signed in through a company app, and the key it was given for them. */
+export interface SlackSignIn {
+  teamId: string;
+  userId: string;
+  key: SlackCompanyKey;
+}
+
 export type SlackSessionStatus = 'processing' | 'suspended' | 'active';
 
 export interface SlackIdentity {
@@ -120,11 +168,13 @@ export interface SlackIdentity {
 /** Slack's Web API, only the calls Geniro makes. Never follows a redirect and never quotes a token. */
 @Injectable()
 export class SlackApiClient {
+  private readonly logger = new Logger(SlackApiClient.name);
+
   constructor(@Inject(SLACK_API_URL) private readonly baseUrl: string) {}
 
   async identity(botToken: string): Promise<SlackIdentity> {
     const { body, scopes } = await this.call('auth.test', botToken, {});
-    const identity = read(IdentitySchema, body);
+    const identity = this.read('auth.test', IdentitySchema, body);
     return {
       teamId: identity.team_id,
       teamName: identity.team,
@@ -137,11 +187,106 @@ export class SlackApiClient {
   /** A one-time address for one connection. It is a credential: never log it. */
   async socketUrl(appToken: string): Promise<string> {
     const { body } = await this.call('apps.connections.open', appToken, {});
-    const { url } = read(z.object({ url: z.string() }), body);
+    const { url } = this.read(
+      'apps.connections.open',
+      z.object({ url: z.string() }),
+      body,
+    );
     if (!this.isSlackSocket(url)) {
       throw new SlackApiError('unexpected_address', false);
     }
     return url;
+  }
+
+  /** Slack's page where a person lets a company app act for them. */
+  authorizeUrl(fields: Record<string, string>): string {
+    const url = new URL('/oauth/v2/authorize', this.baseUrl);
+    url.search = new URLSearchParams(fields).toString();
+    return url.toString();
+  }
+
+  /** Trade the code of a sign-in for its key. PKCE stands in for the client secret, which Geniro never has. */
+  async signIn(exchange: {
+    clientId: string;
+    code: string;
+    verifier: string;
+    redirectUri: string;
+  }): Promise<SlackSignIn> {
+    const { body } = await this.call('oauth.v2.access', null, {
+      client_id: exchange.clientId,
+      code: exchange.code,
+      code_verifier: exchange.verifier,
+      redirect_uri: exchange.redirectUri,
+    });
+    const { team, authed_user: user } = this.read(
+      'oauth.v2.access',
+      SignInSchema,
+      body,
+    );
+    return { teamId: team.id, userId: user.id, key: keyOf(user) };
+  }
+
+  /** A fresh key for one that runs out; the refresh token given is spent by it. */
+  async renewKey(clientId: string, refresh: string): Promise<SlackCompanyKey> {
+    const { body } = await this.call('oauth.v2.access', null, {
+      client_id: clientId,
+      grant_type: 'refresh_token',
+      refresh_token: refresh,
+    });
+    return keyOf(this.read('oauth.v2.access', RenewedSchema, body));
+  }
+
+  /** An answer without `revoked` is no word that the token ended. */
+  async revoke(key: string): Promise<void> {
+    const { body } = await this.call('auth.revoke', key, {});
+    if (!z.object({ revoked: z.literal(true) }).safeParse(body).success) {
+      throw this.failed('auth.revoke', 'not_revoked', { passing: true });
+    }
+  }
+
+  /** The id of the app made. Its client and signing secrets are in the answer too, and are left there unread. */
+  async createApp(key: string, manifest: object): Promise<string> {
+    const { body } = await this.call('apps.manifest.create', key, {
+      manifest: JSON.stringify(manifest),
+    });
+    return this.read(
+      'apps.manifest.create',
+      z.object({ app_id: z.string() }),
+      body,
+    ).app_id;
+  }
+
+  /** Install an app the company app controls; where an admin has to approve it, the call asks them and is refused. */
+  async installApp(key: string, appId: string): Promise<SlackTokens> {
+    const { body } = await this.call('apps.managedInstall', key, {
+      app_id: appId,
+      request_approval: 'true',
+    });
+    const { api_access_tokens: given } = this.read(
+      'apps.managedInstall',
+      InstalledSchema,
+      body,
+    );
+    const tokens = {
+      appToken: given.app_level_token,
+      botToken: given.bot_access_token,
+    };
+    registerTokens(tokens);
+    return tokens;
+  }
+
+  async deleteApp(key: string, appId: string): Promise<void> {
+    await this.call('apps.manifest.delete', key, { app_id: appId });
+  }
+
+  /** Put an app under the company app that once made it, with its owner's key. */
+  async takeControl(key: string, appId: string): Promise<void> {
+    await this.call('apps.connectManager', key, { app_id: appId });
+  }
+
+  /** The company app lets go of an app it made; the app keeps working. */
+  async giveControl(key: string, appId: string): Promise<void> {
+    await this.call('apps.disconnectManager', key, { app_id: appId });
   }
 
   /** The channels the bot was added to. */
@@ -155,7 +300,7 @@ export class SlackApiClient {
         limit: '200',
         ...(cursor === '' ? {} : { cursor }),
       });
-      const answer = read(ChannelsSchema, body);
+      const answer = this.read('users.conversations', ChannelsSchema, body);
       found.push(
         ...answer.channels.map((channel) => ({
           id: channel.id,
@@ -189,7 +334,7 @@ export class SlackApiClient {
       unfurl_links: 'false',
       unfurl_media: 'false',
     });
-    return read(z.object({ ts: z.string() }), body).ts;
+    return this.read('chat.postMessage', z.object({ ts: z.string() }), body).ts;
   }
 
   async update(
@@ -264,7 +409,7 @@ export class SlackApiClient {
         ...(after === null ? {} : { oldest: after }),
         ...(cursor === '' ? {} : { cursor }),
       });
-      const answer = read(RepliesSchema, body);
+      const answer = this.read('conversations.replies', RepliesSchema, body);
       found.push(...answer.messages);
       cursor = answer.response_metadata?.next_cursor ?? '';
       if (cursor === '') {
@@ -283,7 +428,7 @@ export class SlackApiClient {
 
   private async call(
     method: string,
-    token: string,
+    token: string | null,
     fields: Record<string, string>,
   ): Promise<{ body: unknown; scopes: string[] | null }> {
     let response: Response;
@@ -291,30 +436,43 @@ export class SlackApiClient {
     try {
       response = await fetch(`${this.baseUrl}/${method}`, {
         method: 'POST',
-        headers: { authorization: `Bearer ${token}` },
+        headers: token === null ? {} : { authorization: `Bearer ${token}` },
         body: new URLSearchParams(fields),
         redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       text = await response.text();
     } catch {
-      throw new SlackApiError('unreachable', true);
+      throw this.failed(method, 'unreachable', { passing: true });
     }
-    if (response.status === 429) {
+    const { status } = response;
+    if (status === 429) {
       const seconds = Number(response.headers.get('retry-after'));
-      throw new SlackApiError(
-        'ratelimited',
-        true,
-        Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null,
-      );
+      throw this.failed(method, 'ratelimited', {
+        passing: true,
+        status,
+        retryAfterMs:
+          Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null,
+      });
     }
-    if (response.status >= 500) {
-      throw new SlackApiError('service_unavailable', true);
+    if (status >= 500) {
+      throw this.failed(method, 'service_unavailable', {
+        passing: true,
+        status,
+      });
     }
     const body = parsed(text);
-    const { ok, error = 'unknown_error' } = read(AnswerSchema, body);
+    const {
+      ok,
+      error = 'unknown_error',
+      oauth_authorize_url: page = null,
+    } = this.read(method, AnswerSchema, body);
     if (!ok) {
-      throw new SlackApiError(error, PASSING.has(error));
+      throw this.failed(method, error, {
+        passing: PASSING.has(error),
+        status,
+        page: page !== null && this.isSlackPage(page) ? page : null,
+      });
     }
     return {
       body,
@@ -326,6 +484,59 @@ export class SlackApiClient {
     };
   }
 
+  private read<T>(method: string, schema: z.ZodType<T>, body: unknown): T {
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      throw this.failed(method, 'unexpected_answer', {
+        passing: true,
+        missed: parsed.error.issues.map(({ path }) => path.join('.')),
+      });
+    }
+    return parsed.data;
+  }
+
+  /** The one place a call that came to nothing is written down: what was asked for and Slack's word, never a value it was given or gave. */
+  private failed(
+    method: string,
+    code: string,
+    why: {
+      passing: boolean;
+      status?: number;
+      retryAfterMs?: number | null;
+      page?: string | null;
+      /** The fields of an answer that are not as expected, by name. */
+      missed?: string[];
+    },
+  ): SlackApiError {
+    if (!AS_ASKED.has(code)) {
+      const more = [
+        why.status === undefined ? null : `HTTP ${why.status}`,
+        why.missed === undefined
+          ? null
+          : `not as expected: ${why.missed.join(', ') || 'the whole answer'}`,
+      ].filter((part) => part !== null);
+      this.logger.warn(
+        `Slack ${method}: ${code}${more.length === 0 ? '' : ` (${more.join('; ')})`}`,
+      );
+    }
+    return new SlackApiError(
+      code,
+      why.passing,
+      why.retryAfterMs ?? null,
+      why.page ?? null,
+      method,
+    );
+  }
+
+  private isSlackPage(address: string): boolean {
+    const own = new URL(this.baseUrl);
+    const url = URL.canParse(address) ? new URL(address) : null;
+    return own.protocol === 'https:'
+      ? url?.protocol === 'https:' &&
+          (url.hostname === 'slack.com' || url.hostname.endsWith('.slack.com'))
+      : url?.origin === own.origin;
+  }
+
   private isSlackSocket(address: string): boolean {
     const own = new URL(this.baseUrl);
     const url = URL.canParse(address) ? new URL(address) : null;
@@ -335,18 +546,23 @@ export class SlackApiClient {
   }
 }
 
+function keyOf(user: z.infer<typeof UserKeySchema>): SlackCompanyKey {
+  const key = {
+    access: user.access_token,
+    refresh: user.refresh_token ?? null,
+    expiresAt:
+      user.expires_in === undefined
+        ? null
+        : Date.now() + user.expires_in * 1000,
+  };
+  registerCompanyKey(key);
+  return key;
+}
+
 function parsed(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
     return null;
   }
-}
-
-function read<T>(schema: z.ZodType<T>, body: unknown): T {
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    throw new SlackApiError('unexpected_answer', true);
-  }
-  return parsed.data;
 }

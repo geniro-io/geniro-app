@@ -67,13 +67,18 @@ import { TriggerRepliesService } from '../../triggers/services/trigger-replies.s
 import { TriggerSendersService } from '../../triggers/services/trigger-senders.service';
 import { TriggersService } from '../../triggers/services/triggers.service';
 import { DIRECT_PLACE } from '../../triggers/triggers.types';
+import { SlackCompanyDao } from '../dao/slack-company.dao';
 import { SlackConnectionDao } from '../dao/slack-connection.dao';
+import { SlackCompany } from '../entity/slack-company.entity';
+import { SlackCompanyBot } from '../entity/slack-company-bot.entity';
 import { SlackConnection } from '../entity/slack-connection.entity';
 import { SlackApiClient } from '../services/slack-api.client';
 import { SlackCliService } from '../services/slack-cli.service';
+import { SlackCompanyService } from '../services/slack-company.service';
 import { SlackConnectionService } from '../services/slack-connection.service';
 import { SlackSecretsService } from '../services/slack-secrets.service';
 import { SlackSetupService } from '../services/slack-setup.service';
+import { SlackStatusService } from '../services/slack-status.service';
 import {
   APP_TOKEN,
   BOT_TOKEN,
@@ -95,6 +100,7 @@ export const TEAM = 'crew';
 export const START = { branch: 'geniro/slack-x' };
 export const PROFILE = randomUUID();
 export const HOUR_MS = 60 * 60_000;
+export const DAEMON_PORT = 47_641;
 
 export let orm: MikroORM;
 export let slack: FakeSlack;
@@ -337,6 +343,7 @@ export function daemon(profileId = PROFILE) {
   );
   const connection = new SlackConnectionService(
     connections,
+    new SlackCompanyDao(em),
     secrets,
     api,
     cli,
@@ -347,14 +354,27 @@ export function daemon(profileId = PROFILE) {
     events,
   );
   const setup = new SlackSetupService(cli, connection, events);
+  const company = new SlackCompanyService(
+    new SlackCompanyDao(em),
+    secrets,
+    api,
+    connection,
+    setup,
+    profileOwning(profileId),
+    events,
+    { token: 't', version: '1', startedAt: 0, port: DAEMON_PORT },
+  );
   chats.onModuleInit();
   chats.onApplicationBootstrap();
   const built = {
+    company,
+    status: new SlackStatusService(connection, setup, company),
     bus,
     approvals,
     triggers,
     chats,
     connection,
+    cli,
     setup,
     senders,
     owners,
@@ -368,7 +388,9 @@ export function daemon(profileId = PROFILE) {
     outsideReplies,
     connections,
     secrets,
+    api,
     close: () => {
+      company.onModuleDestroy();
       setup.onModuleDestroy();
       connection.onModuleDestroy();
       chats.onModuleDestroy();
@@ -572,6 +594,8 @@ export function freshWorld(): void {
           TriggerMessage,
           TriggerCard,
           SlackConnection,
+          SlackCompany,
+          SlackCompanyBot,
         ],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,

@@ -1,6 +1,13 @@
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
@@ -165,24 +172,32 @@ function harness(
   };
 }
 
-/** CLIs that still define every moved source as it was moved, but for the names in `redefined`. */
+/** CLIs that still define every moved source as it was moved, but for the names in `redefined`; keyed by the profile as it was asked for, as the real reading is. */
 function cliCopiesAsMoved(
   store: McpServerStoreService,
   projectIds: readonly string[],
   redefined: ReadonlySet<string>,
 ): McpDiscoveryService {
   return {
-    copyIdentities: async () => {
+    copyIdentities: async (_agent: string, configDir: string | null) => {
       const copies = new Map<string, { identity: string; name: string }>();
       for (const projectId of [null, ...projectIds]) {
         for (const stored of await store.files(projectId).list()) {
           for (const from of stored.value?.movedFrom ?? []) {
-            copies.set(movedKey(from), {
-              identity: redefined.has(from.name)
-                ? 'elsewhere'
-                : (from.match ?? discoveredKeyOf(stored.value!)),
-              name: from.name,
-            });
+            const asked =
+              configDir !== null &&
+              from.profile !== null &&
+              existsSync(from.profile) &&
+              realpathSync(from.profile) === realpathSync(configDir);
+            copies.set(
+              movedKey(asked ? { ...from, profile: configDir } : from),
+              {
+                identity: redefined.has(from.name)
+                  ? 'elsewhere'
+                  : (from.match ?? discoveredKeyOf(stored.value!)),
+                name: from.name,
+              },
+            );
           }
         }
       }
@@ -465,6 +480,29 @@ describe('McpGatewayService.forTurn', () => {
       ).toEqual([]);
     } finally {
       rmSync(sibling, { recursive: true, force: true });
+    }
+  });
+
+  it('switches a copy off on a profile whose folder the file names by a link', async () => {
+    const place = realpathSync(tempDir('mcp-gateway-profile-'));
+    const real = join(place, 'work');
+    const link = join(place, 'link');
+    mkdirSync(real);
+    symlinkSync(real, link);
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: (await serve()).url,
+      movedFrom: [
+        { cli: 'claude', profile: link, scope: 'user', name: 'linear' },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    for (const configDir of [real, link]) {
+      expect((await h.gateway.forTurn(turnOf({ configDir }))).cliOff).toEqual([
+        'linear',
+      ]);
     }
   });
 

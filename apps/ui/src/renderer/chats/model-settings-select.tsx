@@ -46,6 +46,7 @@ import {
 } from '../components/ui/value-row';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { folderDialogRow } from '../remote/on-your-mac';
+import { parameterWords } from '../teams/member-words';
 import { formatTokens } from './agent-activity';
 import { approvalOptions } from './approval-mode-select';
 import {
@@ -285,6 +286,8 @@ export interface ModelSettingsSelectProps {
    * and "Claude · Opus · High" at the right.
    */
   look?: 'chip' | 'row';
+  /** The `row` look names the app and the model alone, and every other setting of theirs on a line under them. */
+  settingsUnder?: boolean;
   /** Which of the `row` look's two rows this is: the model with its settings, or the account it runs under. */
   part?: 'model' | 'account';
   /** The `row` look states a value of its own over the one it would have otherwise, in bold; `below` stands struck through before it. */
@@ -958,6 +961,7 @@ export function ModelSettingsSelect(
   const {
     className,
     look = 'chip',
+    settingsUnder = false,
     part = 'model',
     own = null,
     onAgentChange,
@@ -1142,15 +1146,47 @@ export function ModelSettingsSelect(
       : [
           agentShortName(identities, agentKind),
           modelText,
-          effort === null ? null : effortWords(optionLabel(efforts, effort)),
+          effort === null || settingsUnder
+            ? null
+            : effortWords(optionLabel(efforts, effort)),
         ]
           .filter((word) => word !== null)
           .join(' · ');
+  const under =
+    settingsUnder && part === 'model'
+      ? [
+          ...(efforts.length === 0 && effort === null
+            ? []
+            : [
+                effort === null
+                  ? 'Default thinking'
+                  : effortWords(optionLabel(efforts, effort)),
+              ]),
+          ...(windows.length === 0 && contextWindow === null
+            ? []
+            : [
+                contextWindow === null
+                  ? 'Default context'
+                  : `${optionLabel(windows, contextWindow)} context`,
+              ]),
+          autoCompactPercent === null
+            ? 'Never compacts'
+            : `Compacts at ${autoCompactPercent}%`,
+          ...parameters.map(({ id }) =>
+            parameterWords(id, parameterValues[id]),
+          ),
+        ].join(' · ')
+      : undefined;
   const triggerLabel =
     look === 'row' ? (
-      <OwnValue own={own !== null} below={own?.below}>
-        {wholeText}
-      </OwnValue>
+      <>
+        {part === 'account' && settingsUnder && chipProfile?.color ? (
+          <PaletteDot color={chipProfile.color} size="sm" />
+        ) : null}
+        <OwnValue own={own !== null} below={own?.below}>
+          {wholeText}
+        </OwnValue>
+      </>
     ) : chipProfile === null ? (
       modelText
     ) : (
@@ -1217,7 +1253,12 @@ export function ModelSettingsSelect(
           }
           onClick={() => setSheetOpen((current) => !current)}>
           {look === 'row' ? (
-            <ValueRowBody label={label} value={triggerLabel} opens="menu" />
+            <ValueRowBody
+              label={label}
+              value={triggerLabel}
+              under={under}
+              opens="menu"
+            />
           ) : (
             <>
               <Sparkles />
@@ -1240,7 +1281,7 @@ export function ModelSettingsSelect(
   return (
     <Select
       variant={look === 'chip' ? 'ghost' : look}
-      {...(look === 'row' ? { rowLabel: label } : {})}
+      {...(look === 'row' ? { rowLabel: label, rowUnder: under } : {})}
       aria-label={name}
       title={title}
       className={cn('max-w-full', className)}

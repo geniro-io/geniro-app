@@ -124,6 +124,7 @@ import { CommandEndWakeService } from './services/command-end-wake.service';
 import { CommitAttributionService } from './services/commit-attribution.service';
 import { ComparisonBroker } from './services/comparison.broker';
 import { ConfigDirPinService } from './services/config-dir-pin.service';
+import { ConnectionMemory } from './services/connection-memory.service';
 import { ContextWindowStore } from './services/context-window.store';
 import { ContextWindowsService } from './services/context-windows.service';
 import { DelegateSpendStore } from './services/delegate-spend.store';
@@ -554,6 +555,10 @@ import { defaultSpawn } from './utils/spawn-cli';
       ],
     },
     {
+      provide: ConnectionMemory,
+      useFactory: () => new ConnectionMemory(),
+    },
+    {
       // Factory because the trailing options bag is a test seam, not a DI token.
       provide: AgentMcpService,
       useFactory: (
@@ -563,9 +568,11 @@ import { defaultSpawn } from './utils/spawn-cli';
         harvest: McpHarvestStore,
         sessions: AgentSessionRegistry,
         accounts: AccountConnections,
+        memory: ConnectionMemory,
       ) =>
         new AgentMcpService(adapters, processes, versions, harvest, sessions, {
           accounts,
+          memory,
         }),
       inject: [
         AgentAdapterRegistry,
@@ -574,6 +581,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         McpHarvestStore,
         AgentSessionRegistry,
         AccountConnections,
+        ConnectionMemory,
       ],
     },
     {

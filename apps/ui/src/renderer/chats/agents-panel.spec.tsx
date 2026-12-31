@@ -3660,71 +3660,35 @@ describe('RunPopups — the run readouts open in popups', () => {
   );
 });
 
-describe('AgentCard — a pooled agent’s MCP servers', () => {
-  const listing = (name: string): AgentMcpListing => ({
-    unavailableReason: null,
-    pending: false,
-    plugins: [],
-    interactiveOnlyNote: null,
-    servers: [
-      {
-        name,
-        target: `node ${name}.js`,
-        transport: 'stdio' as const,
-        status: 'connected' as const,
-        detail: null,
-        scope: 'user' as const,
-        disabled: false,
-        toggleUnavailableReason: null,
-        signInUnavailableReason: null,
-        approveUnavailableReason: null,
-        shadowsUser: false,
-      },
-    ],
-  });
-  const pooled: AgentDisplay = {
-    ...agents[1]!,
-    configDir: '/p/claude',
-    pool: [{ agent: 'codex', model: 'gpt-6.1-sol', configDir: '/p/codex' }],
-    threads: [
-      { ...agents[1]!.threads[0]!, member: 1 },
-      { ...agents[1]!.threads[1]!, member: 2 },
-    ],
-  };
-
-  it('opens on the member the live call runs on, and switches between members', () => {
-    const onSetEnabled = vi.fn();
+describe('AgentCard — the connections of an agent Geniro keeps', () => {
+  it('says what is off for it, and opens its own window in place of its app’s settings', () => {
+    const kept = {
+      id: 'worker',
+      name: 'Worker',
+      agent: 'claude' as const,
+      approval: 'auto' as const,
+      mcpDisabled: ['sentry'],
+    };
+    const onMcpOpenChange = vi.fn();
     const el = render(
       <AgentCards
         terminalReasons={TERMINALS}
-        agents={[pooled]}
-        mcpByScope={
-          new Map([
-            [scope('claude', '/p/claude'), listing('sentry')],
-            [scope('codex', '/p/codex'), listing('codex_apps')],
-          ])
-        }
-        onSetMcpEnabled={onSetEnabled}
+        agents={[agents[1]!]}
+        mcpByScope={new Map()}
+        mcpMembers={new Map([['worker', kept]])}
+        mcpMemberWindow={(member) => <p id="own-window">{member.name}</p>}
+        onMcpOpenChange={onMcpOpenChange}
         onOpenThread={vi.fn()}
       />,
     );
-    openMcpList(el, 'Worker');
-    const card = mcpPopup();
-    // call-2 is the live one, and it runs on member 2.
-    expect(card.textContent).toContain('codex_apps');
-    expect(card.textContent).not.toContain('sentry');
-    const segment = (label: string): HTMLButtonElement =>
-      [
-        ...card.querySelectorAll<HTMLButtonElement>(
-          '[data-slot="segmented-control"] button',
-        ),
-      ].find((button) => button.textContent === label)!;
-    expect(segment('2 · codex').getAttribute('aria-pressed')).toBe('true');
-    act(() => {
-      segment('1 · claude').click();
-    });
-    expect(card.textContent).toContain('sentry');
-    expect(card.textContent).not.toContain('codex_apps');
+    const row = el.querySelector('[data-slot="agent-connections"]')!;
+    expect(row.textContent).toBe('Connections1 off');
+    click(row);
+
+    expect(document.getElementById('own-window')!.textContent).toBe('Worker');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // The app's own list, which starts the user's servers, is not asked for.
+    expect(onMcpOpenChange).not.toHaveBeenCalled();
   });
 });
 
@@ -3923,9 +3887,12 @@ describe('AgentCard — what an agent’s page says', () => {
         mcpRegistryFor={() => ({
           servers: [
             aRegistryServer({ id: 'global/wispr', name: 'wispr' }),
-            aRegistryServer({ id: 'global/notion', name: 'notion' }),
+            aRegistryServer({
+              id: 'global/notion',
+              name: 'notion',
+              status: 'disabled',
+            }),
           ],
-          disabled: ['global/notion'],
           warning: null,
         })}
         onOpenThread={vi.fn()}

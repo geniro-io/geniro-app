@@ -1,5 +1,9 @@
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { EntityManager } from '@mikro-orm/sqlite';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { Run } from '../../runs/entity/run.entity';
@@ -217,6 +221,281 @@ describe('RunTeamService', () => {
         '/private/var/profiles/work': 'Work',
         '/private/var/profiles/spare': '~/spare (unnamed)',
       },
+    });
+  });
+
+  describe('the connection switches of a member', () => {
+    const kept = member('engineer', { mcpDisabled: ['linear'] });
+    const service = (
+      run: Partial<Run>,
+      library: () => Team['members'],
+    ): { service: RunTeamService; updates: Partial<Run>[] } => {
+      const updates: Partial<Run>[] = [];
+      const runDao = {
+        getById: async () => ({
+          id: 'run-1',
+          teamSnapshot: teamSnapshotOf(teamOf([kept], { name: 'Dev Team' })),
+          ...run,
+        }),
+        updateWithoutActivity: async (_id: string, data: Partial<Run>) => {
+          updates.push(data);
+          return 1;
+        },
+      } as unknown as RunDao;
+      const store = {
+        files: async () => ({ agents: {} }),
+        wireOf: (_files: unknown, slug: string) => {
+          expect(slug).toBe('shop-team');
+          return { team: teamOf(library(), { name: 'Shop' }) };
+        },
+        agents: { wireOf: () => ({ agent: library()[0] }) },
+      } as unknown as TeamStoreService;
+      return {
+        service: new RunTeamService(
+          { fork: () => ({}) } as unknown as EntityManager,
+          runDao,
+          store,
+        ),
+        updates,
+      };
+    };
+    const TEAM = { teamId: 'dev-team', teamChild: 'shop-team' };
+
+    it('are those its team has now, not those it started with', async () => {
+      const now = service(TEAM, () => [
+        member('engineer', { mcpRegistryDisabled: ['global/figma'] }),
+      ]);
+      await expect(
+        now.service.connectionSwitchesOf('run-1', kept),
+      ).resolves.toEqual({ mcpRegistryDisabled: ['global/figma'] });
+      const { team } = await now.service.snapshotOfRun('run-1');
+      expect(team.members[0]).toMatchObject({
+        mcpDisabled: undefined,
+        mcpByAccount: [
+          { agent: 'claude', mcpRegistryDisabled: ['global/figma'] },
+        ],
+      });
+    });
+
+    it('are asked of the Mac a chat on a server was started from, and stay as it last said while it is away', async () => {
+      const { service: there, updates } = service(
+        { ...TEAM, home: '{}' },
+        () => {
+          throw new Error('a library of that server');
+        },
+      );
+      const home = {
+        isConnected: vi.fn(() => true),
+        ask: vi.fn(async () => ({
+          switches: { mcpDisabled: ['figma'] } as object | null,
+        })),
+      };
+      Object.assign(there, { home });
+      await expect(there.connectionSwitchesOf('run-1', kept)).resolves.toEqual({
+        mcpDisabled: ['figma'],
+      });
+      expect(updates[0]!.teamSnapshot).toContain('figma');
+      home.ask.mockResolvedValue({ switches: null });
+      await expect(there.connectionSwitchesOf('run-1', kept)).resolves.toEqual({
+        mcpDisabled: ['linear'],
+      });
+      home.isConnected.mockReturnValue(false);
+      home.ask.mockClear();
+      await expect(there.connectionSwitchesOf('run-1', kept)).resolves.toEqual({
+        mcpDisabled: ['linear'],
+      });
+      expect(home.ask).not.toHaveBeenCalled();
+    });
+
+    it('stay those of the run’s copy once the team is gone, does not read, or has no such member', async () => {
+      for (const library of [
+        () => {
+          throw new Error('gone');
+        },
+        () => [member('reviewer')],
+      ]) {
+        await expect(
+          service(TEAM, library).service.connectionSwitchesOf('run-1', kept),
+        ).resolves.toEqual({ mcpDisabled: ['linear'] });
+      }
+    });
+
+    it('are the saved agent’s in its own chat, and the copy’s for whoever joined it', async () => {
+      const run = {
+        teamId: 'agent:engineer',
+        teamOrigin: 'agent',
+        agentId: 'engineer',
+      };
+      const chat = service(run, () => [member('engineer')]).service;
+      await expect(chat.connectionSwitchesOf('run-1', kept)).resolves.toEqual(
+        {},
+      );
+      await expect(
+        chat.connectionSwitchesOf(
+          'run-1',
+          member('joined', { mcpDisabled: ['slack'] }),
+        ),
+      ).resolves.toEqual({ mcpDisabled: ['slack'] });
+    });
+
+    it('stay in the chat for every agent of it once a second one joined, from what the first one’s file said then', async () => {
+      const own = {
+        teamId: 'agent:engineer',
+        teamOrigin: 'agent' as const,
+        agentId: 'engineer',
+      };
+      const saved = member('engineer', {
+        mcpRegistryDisabled: ['global/figma'],
+        mcpAllowed: ['slack'],
+        pool: [
+          { agent: 'claude', configDir: '/p/spare', mcpDisabled: ['github'] },
+        ],
+      });
+      const zed = member('zed');
+      const before = service(own, () => [saved]).service;
+      const run = {
+        id: 'run-1',
+        ...own,
+        teamSnapshot: teamSnapshotOf(teamOf([kept])),
+      } as Run;
+      expect(await before.asKeptHere(run, teamOf([kept]))).toEqual(
+        teamOf([kept]),
+      );
+      const team = await before.asKeptHere(run, teamOf([kept, zed]));
+      expect(team.members).toEqual([
+        {
+          ...kept,
+          mcpDisabled: undefined,
+          mcpRegistryDisabled: ['global/figma'],
+          mcpAllowed: ['slack'],
+          mcpByAccount: [
+            { agent: 'claude', configDir: '/p/spare', mcpDisabled: ['github'] },
+          ],
+        },
+        zed,
+      ]);
+
+      const after = service(
+        { ...own, teamSnapshot: teamSnapshotOf(team) },
+        () => [member('engineer', { mcpDisabled: ['changed-since'] })],
+      );
+      await expect(
+        after.service.connectionSwitchesOf('run-1', kept),
+      ).resolves.toEqual({
+        mcpRegistryDisabled: ['global/figma'],
+        mcpAllowed: ['slack'],
+      });
+      await after.service.setConnections('run-1', 'engineer', {
+        mcpDisabled: ['linear'],
+        mcpRegistryDisabled: [],
+        mcpAllowed: null,
+        mcpByAccount: [],
+      });
+      expect(after.updates).toHaveLength(1);
+    });
+
+    describe('on a profile whose folder is a link', () => {
+      let dir: string;
+      let real: string;
+      let link: string;
+
+      beforeEach(async () => {
+        dir = await mkdtemp(join(tmpdir(), 'geniro-run-team-'));
+        real = join(await realpath(dir), 'work');
+        link = join(dir, 'link');
+        await mkdir(real);
+        await symlink(real, link);
+      });
+
+      afterEach(async () => {
+        await rm(dir, { recursive: true, force: true });
+      });
+
+      const off = {
+        mcpDisabled: ['github'],
+        mcpRegistryDisabled: ['global/x'],
+      };
+      const written = () =>
+        member('engineer', {
+          configDir: link,
+          mcpByAccount: [{ agent: 'claude', configDir: link, ...off }],
+        });
+      const running = () => member('engineer', { configDir: real });
+
+      it('stay off for a turn that names it by its real path, from the saved team and from a copy alone', async () => {
+        const chatTeam = {
+          teamId: 'chat:run-1',
+          teamOrigin: 'chat' as const,
+          teamSnapshot: teamSnapshotOf(teamOf([written()], { name: 'Team' })),
+        };
+        for (const runs of [
+          service(TEAM, () => [written()]),
+          service(chatTeam, () => []),
+        ]) {
+          await expect(
+            runs.service.connectionSwitchesOf('run-1', running()),
+          ).resolves.toEqual(off);
+        }
+      });
+
+      it('are shown on the account the chat moved to, spelled as they are kept', async () => {
+        const moved = service(
+          {
+            ...TEAM,
+            teamSnapshot: teamSnapshotOf(
+              teamOf([running()], { name: 'Dev Team' }),
+            ),
+          },
+          () => [written()],
+        );
+        const { team, profileNames } =
+          await moved.service.snapshotOfRun('run-1');
+        expect(team.members[0]).toMatchObject({
+          configDir: link,
+          mcpByAccount: [{ agent: 'claude', configDir: link, ...off }],
+        });
+        expect(Object.keys(profileNames)).not.toContain(real);
+
+        const alone = service(
+          {
+            teamId: 'chat:run-1',
+            teamOrigin: 'chat',
+            teamSnapshot: teamSnapshotOf(
+              teamOf([{ ...written(), configDir: real }], { name: 'Team' }),
+            ),
+          },
+          () => [],
+        );
+        expect(
+          (await alone.service.snapshotOfRun('run-1')).team.members[0],
+        ).toMatchObject({
+          configDir: link,
+          mcpByAccount: [{ configDir: link }],
+        });
+      });
+    });
+
+    it('are written on a team kept nowhere else, and refused where a saved one has them', async () => {
+      const switches = {
+        mcpDisabled: ['slack'],
+        mcpRegistryDisabled: [],
+        mcpAllowed: null,
+        mcpByAccount: [],
+      };
+      const here = service(
+        { teamId: 'chat:run-1', teamOrigin: 'chat' },
+        () => [],
+      );
+      await here.service.setConnections('run-1', 'engineer', switches);
+      expect(
+        JSON.parse(here.updates[0]!.teamSnapshot!).members[0].mcpDisabled,
+      ).toEqual(['slack']);
+
+      const saved = service(TEAM, () => [kept]);
+      await expect(
+        saved.service.setConnections('run-1', 'engineer', switches),
+      ).rejects.toMatchObject({ errorCode: 'CONNECTIONS_SAVED_ELSEWHERE' });
+      expect(saved.updates).toEqual([]);
     });
   });
 });

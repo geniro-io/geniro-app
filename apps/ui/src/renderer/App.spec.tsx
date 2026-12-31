@@ -462,6 +462,7 @@ import { boardCard } from './__fixtures__/board-cards';
 import { aKnowledgeDocument } from './__fixtures__/knowledge';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { aProject } from './__fixtures__/projects';
+import { slackStatus } from './__fixtures__/slack-status';
 import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
 import { stubResizeObserver } from './__tests__/stub-resize-observer';
@@ -5260,16 +5261,7 @@ describe('App — Settings → Integrations and the teams it starts', () => {
         );
         const answer =
           pathname === '/v1/slack'
-            ? {
-                state,
-                problem: null,
-                sharedWithAnother: false,
-                workspace: null,
-                botName: null,
-                owner: null,
-                code: null,
-                createAppUrl: '',
-              }
+            ? slackStatus({ state })
             : pathname === '/v1/triggers'
               ? { triggers }
               : (others[pathname] ?? null);

@@ -55,7 +55,7 @@ const MARKS: Marks = {
     ['read', 'getRunNodes getRunTeam'],
     [
       'act',
-      'setPoolMember setMemberSettings setMemberAutoCompact setMemberApproval cancelRun cancelResetWakes sendMessage moveStage pressAction pressSurface sendReview dismissAction sendCallMessage resumeStalledCall retryAgentChat trustRunFolder trustCallFolder stopStalledCall',
+      'setPoolMember setMemberSettings setMemberConnections setMemberAutoCompact setMemberApproval cancelRun cancelResetWakes sendMessage moveStage pressAction pressSurface sendReview dismissAction sendCallMessage resumeStalledCall retryAgentChat trustRunFolder trustCallFolder stopStalledCall',
     ],
     ['both', 'deleteRun'],
     ['here', 'listRuns reopenChat run'],

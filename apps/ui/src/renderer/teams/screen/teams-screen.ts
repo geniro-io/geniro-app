@@ -34,7 +34,6 @@ export interface TeamsScreenInput {
   /** Opens a Settings section, for what is set up there: a member's agent app, Slack. */
   onOpenSettings?: (section: 'agents' | 'integrations') => void;
   onOpenSchedule?: (scheduleId: string) => void;
-  onOpenMcpServers?: () => void;
   /** Opens a project's page, where its changes of this team are compared and edited. */
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */

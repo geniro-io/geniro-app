@@ -1,13 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-
 import type { CliKind } from '../../shared/contracts';
-import { mcpConfigActions } from '../chats/mcp-config-actions';
-import {
-  CliLoginProgress,
-  CliServerLoginProgress,
-} from '../components/cli-login-progress';
+import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorText } from '../components/error-text';
-import { McpDialogButton } from '../components/mcp-dialog-button';
 import { Dialog } from '../components/ui/dialog';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
@@ -17,101 +10,13 @@ import {
   isLoginOver,
   useCliLogin,
 } from '../use-cli-login';
-import { backupName, type MemberProblem } from './member-problems';
-import { type MemberRegistry, withNodeSwitches } from './node-mcp-switches';
-import { useNodeMcp } from './use-node-mcp';
+import type { MemberProblem } from './member-problems';
 
 export interface MemberFix {
   label: string;
   run: () => void;
   /** The press signs in: a button may carry it, a warning on a card may not. */
   signsIn?: true;
-}
-
-/** The switches a member or a pool member lays over its CLI servers, with its Geniro servers. */
-export interface McpWindowParts {
-  mcpDisabled?: readonly string[];
-  registry?: MemberRegistry;
-  onSetEnabled?: (server: string, enabled: boolean) => void;
-}
-
-interface McpTarget extends McpWindowParts {
-  agent: CliKind;
-  whose: string | undefined;
-  configDir: string | null;
-}
-
-/** The pool member's dialog a fix opened: read again on every render, so its switches follow the team. */
-interface McpRequest {
-  problem: MemberProblem;
-  agent: CliKind;
-}
-
-function McpFixDialog({
-  apis,
-  target,
-  login,
-  settledToken,
-  onClose,
-}: {
-  apis: DaemonApis;
-  target: McpTarget;
-  login: CliLoginController;
-  settledToken: number;
-  onClose: () => void;
-}): React.JSX.Element {
-  const mcp = useNodeMcp(apis.agents, target.agent, target.configDir);
-  const seenToken = useRef(settledToken);
-  const refresh = mcp.refresh;
-  useEffect(() => {
-    if (seenToken.current !== settledToken) {
-      seenToken.current = settledToken;
-      refresh();
-    }
-  }, [settledToken, refresh]);
-  return (
-    <McpDialogButton
-      variant="chip"
-      className="hidden"
-      title="Connections"
-      whose={target.whose}
-      open
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      listing={withNodeSwitches(
-        mcp.listing,
-        target.mcpDisabled,
-        target.registry?.movedNames,
-      )}
-      registry={target.registry}
-      onSetEnabled={target.onSetEnabled}
-      switches={{ of: 'agent' }}
-      loading={mcp.loading}
-      hint={
-        target.configDir
-          ? 'The servers in this profile’s own config directory.'
-          : 'Global servers.'
-      }
-      onRefresh={mcp.refresh}
-      onSignIn={(server) =>
-        void login.startMcp({
-          kind: target.agent,
-          server,
-          configDir: target.configDir,
-        })
-      }
-      signingIn={login.starting?.server ?? login.login?.server ?? null}
-      loginServer={login.login?.server ?? null}
-      loginPanel={<CliServerLoginProgress login={login} />}
-      configActions={mcpConfigActions(apis.agents, {
-        agent: target.agent,
-        configDir: target.configDir,
-      })}
-    />
-  );
 }
 
 function AccountSignInDialog({
@@ -151,11 +56,16 @@ function AccountSignInDialog({
   );
 }
 
+/** The connection a fix opens the agent's window on, and the account its trouble is on. */
+export interface ConnectionFocus {
+  server: string;
+  problem: MemberProblem;
+}
+
 /**
- * The button that fixes each kind of member problem, and the dialogs those
- * buttons open (the shared MCP dialog, the sign-in panel). Render `dialogs`
- * once, anywhere in the screen. `onFixed` fires when a sign-in settles and when
- * the MCP dialog closes, so the caller can read health again.
+ * The button that fixes each kind of member problem, and the sign-in panel one
+ * of them opens. Render `dialogs` once, anywhere in the screen. `onFixed`
+ * fires when a sign-in settles, so the caller can read health again.
  */
 export function useMemberFixes({
   apis,
@@ -163,9 +73,7 @@ export function useMemberFixes({
   agentLabelOf,
   openMember,
   openAgentSettings,
-  openMcpServers,
-  openMemberMcp,
-  poolMcpWindowOf,
+  openConnections,
   onFixed,
 }: {
   apis: DaemonApis | null;
@@ -174,26 +82,19 @@ export function useMemberFixes({
   agentLabelOf: (agent: CliKind) => string;
   openMember: (memberId: string, poolMember: number | null) => void;
   openAgentSettings: () => void;
-  /** Opens the MCP servers page, where Geniro's own servers are fixed. */
-  openMcpServers: () => void;
-  /** Opens the member's own MCP window on its screen. */
-  openMemberMcp: (memberId: string) => void;
-  /** The switches and Geniro servers of the pool member a problem belongs to. */
-  poolMcpWindowOf: (problem: MemberProblem) => McpWindowParts;
+  /** Opens the window of the agent's connections, on one of them; it starts no sign-in. */
+  openConnections: (memberId: string, focus: ConnectionFocus | null) => void;
   onFixed: () => void;
 }): {
   fixOf: (problem: MemberProblem) => MemberFix | undefined;
+  signIn: (agent: CliKind, configDir: string | null) => void;
   dialogs: React.ReactNode;
 } {
-  const [mcpTarget, setMcpTarget] = useState<McpRequest | null>(null);
-  const [settledToken, setSettledToken] = useState(0);
   const login = useCliLogin(
     apis,
     (settled) => {
       if (settled.server === null) {
         onFixed();
-      } else {
-        setSettledToken((token) => token + 1);
       }
     },
     client,
@@ -206,19 +107,8 @@ export function useMemberFixes({
     login.dismiss();
   }, [login]);
 
-  const closeMcp = useLatestCallback(() => {
-    setMcpTarget(null);
-    void endSignIn();
-    onFixed();
-  }, [endSignIn, onFixed]);
-
-  const openMcp = (problem: MemberProblem, agent: CliKind): void => {
-    if (problem.poolMember === null) {
-      openMemberMcp(problem.memberId);
-    } else {
-      setMcpTarget({ problem, agent });
-    }
-  };
+  const signIn = (agent: CliKind, configDir: string | null): void =>
+    void login.start(agent, configDir);
 
   const fixOf = (problem: MemberProblem): MemberFix | undefined => {
     const agent = problem.agent;
@@ -227,14 +117,17 @@ export function useMemberFixes({
       case 'mcp_disconnected':
       case 'mcp_needs_auth':
       case 'mcp_duplicate':
-        return agent === null || apis === null
-          ? undefined
-          : {
-              label: 'Open Connections',
-              run: () => openMcp(problem, agent),
-            };
       case 'mcp_geniro_problem':
-        return { label: 'Open Connections', run: openMcpServers };
+        return {
+          label: 'Open Connections',
+          run: () =>
+            openConnections(
+              problem.memberId,
+              problem.server === null
+                ? null
+                : { server: problem.server, problem },
+            ),
+        };
       case 'signed_out':
       case 'sign_in_unknown':
         if (problem.loginUnreadable === true) {
@@ -244,7 +137,7 @@ export function useMemberFixes({
           ? undefined
           : {
               label: `Sign in to ${agentLabelOf(agent)}`,
-              run: () => void login.start(agent, problem.configDir),
+              run: () => signIn(agent, problem.configDir),
               signsIn: true,
             };
       case 'cli_missing':
@@ -275,28 +168,11 @@ export function useMemberFixes({
     }
   };
 
-  const dialogs = (
-    <>
-      {apis !== null && mcpTarget !== null ? (
-        <McpFixDialog
-          apis={apis}
-          target={{
-            agent: mcpTarget.agent,
-            whose:
-              mcpTarget.problem.poolMember === null
-                ? undefined
-                : backupName(mcpTarget.problem.poolMember),
-            configDir: mcpTarget.problem.configDir,
-            ...poolMcpWindowOf(mcpTarget.problem),
-          }}
-          login={login}
-          settledToken={settledToken}
-          onClose={closeMcp}
-        />
-      ) : null}
+  return {
+    fixOf,
+    signIn,
+    dialogs: (
       <AccountSignInDialog login={login} onClose={() => void endSignIn()} />
-    </>
-  );
-
-  return { fixOf, dialogs };
+    ),
+  };
 }

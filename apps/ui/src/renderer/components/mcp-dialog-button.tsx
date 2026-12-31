@@ -16,7 +16,6 @@ import {
 } from './mcp-section';
 import { type McpSwitches, McpSwitchScope } from './mcp-switch-scope';
 import { Button } from './ui/button';
-import { chipVariants } from './ui/chip';
 import { Dialog } from './ui/dialog';
 import { cn } from './ui/utils';
 
@@ -34,10 +33,9 @@ import { cn } from './ui/utils';
  * Escape, and focus that stays put until it is dismissed.
  *
  * Shared by the chat Agents panel (an icon beside the terminal one, on a card
- * with no room for a word) and the graph builder's node inspector (a chip in
- * the node's settings row, where its neighbours are all chips), or none where
- * another control on the surface opens it (a solo chat's MCP servers section
- * and its Manage). The trigger is the only thing that differs, and it is a
+ * with no room for a word), or none where another control on the surface opens
+ * it (a solo chat's section and its Manage). An agent's own connections open in
+ * `ConnectionsWindow`. The trigger is the only thing that differs, and it is a
  * {@link variant} rather than two
  * components: what a press opens, what the dialog is titled and which of the
  * section's write paths are offered are the parts that must not drift.
@@ -46,7 +44,6 @@ export function McpDialogButton({
   title,
   whose,
   variant = 'icon',
-  chipNamesItself = true,
   open,
   onOpenChange,
   listing,
@@ -69,19 +66,8 @@ export function McpDialogButton({
   title: string;
   /** Whose connections these are, after the title: under it on a phone, where the header's buttons leave no room beside it. */
   whose?: string;
-  /** `icon` for a control row, `chip` beside other chips, `none` when the caller's own control opens it. */
-  variant?: 'icon' | 'chip' | 'none';
-  /**
-   * Whether the `chip` names ITSELF — `MCP · 10` rather than `10 servers`.
-   *
-   * True beside other chips, which is where a control has to say what it is.
-   * False in a LABELLED ROW, where the row's own label already says `MCP` and
-   * repeating it stutters (`MCP    MCP · 10`); the chip then spends its width
-   * on the only thing left to say, which is the count. It still reads as a
-   * control rather than as text, because the plug glyph and the chip's own
-   * hover fill are unchanged.
-   */
-  chipNamesItself?: boolean;
+  /** `icon` for a control row, `none` when the caller's own control opens it. */
+  variant?: 'icon' | 'none';
   open: boolean;
   onOpenChange: (open: boolean) => void;
   listing: AgentMcpListing | undefined;
@@ -177,35 +163,7 @@ export function McpDialogButton({
   };
   return (
     <>
-      {variant === 'chip' ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label="Connections"
-          title="Connections this agent loads"
-          className={cn(
-            chipVariants({ interactive: true, tone: 'active' }),
-            className,
-          )}
-          onClick={toggle}>
-          <Plug aria-hidden="true" />
-          {chipNamesItself ? (
-            <>
-              <span className="truncate">Connections</span>
-              {count > 0 ? (
-                <span className="text-muted-foreground">· {count}</span>
-              ) : null}
-            </>
-          ) : (
-            // Spelled out rather than a bare number: `10` alone beside a `MCP`
-            // label reads as a setting whose VALUE is ten, and `0` reads as a
-            // broken listing rather than as a folder with no servers.
-            <span className="truncate">
-              {countWords(count, listing, loading)}
-            </span>
-          )}
-        </button>
-      ) : variant === 'none' ? null : (
+      {variant === 'none' ? null : (
         <Button
           type="button"
           variant="ghost"
@@ -301,22 +259,4 @@ export function McpDialogButton({
       )}
     </>
   );
-}
-
-/** The labelled chip's words: the servers the window lists, or why it lists none. */
-function countWords(
-  count: number,
-  listing: AgentMcpListing | undefined,
-  loading: boolean,
-): string {
-  if (count > 0) {
-    return `${count} connection${count === 1 ? '' : 's'}`;
-  }
-  if (listing?.unavailableReason) {
-    return 'Couldn’t list them';
-  }
-  if (listing?.servers === undefined) {
-    return loading ? 'Checking…' : 'Not checked';
-  }
-  return 'No connections';
 }

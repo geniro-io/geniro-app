@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
   Param,
   ParseIntPipe,
   Post,
@@ -12,6 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiNoContentResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -85,6 +87,7 @@ import {
   SetRunMemberApprovalResultDto,
   SetRunMemberAutoCompactDto,
   SetRunMemberAutoCompactResultDto,
+  SetRunMemberConnectionsDto,
   SetRunMemberSettingsDto,
   SetRunMemberSettingsResultDto,
   SetTeamRunPoolMemberDto,
@@ -110,6 +113,7 @@ import { AvatarStoreService } from '../services/avatar-store.service';
 import { FreshSessionBaseService } from '../services/fresh-session-base.service';
 import { InstructionSizesService } from '../services/instruction-sizes.service';
 import { RunMemberSettingsService } from '../services/run-member-settings.service';
+import { RunTeamService } from '../services/run-team.service';
 import { StageWakeService } from '../services/stage-wake.service';
 import { TeamActionsService } from '../services/team-actions.service';
 import { TeamAnalysisService } from '../services/team-analysis.service';
@@ -172,6 +176,7 @@ export class TeamsController {
     private readonly reviews: TeamReviewService,
     private readonly pullRequestNews: PullRequestNewsService,
     private readonly memberSettings: RunMemberSettingsService,
+    private readonly runTeams: RunTeamService,
   ) {}
 
   /**
@@ -228,6 +233,23 @@ export class TeamsController {
     @Body() dto: SetRunMemberSettingsDto,
   ): Promise<SetRunMemberSettingsResult> {
     return this.memberSettings.change(runId, memberId, dto);
+  }
+
+  /**
+   * Set the connection switches of one member of this run alone, from its next
+   * turn: for a team kept nowhere else. A member of a saved team or a saved
+   * agent has its switches there, which every open chat of it follows.
+   */
+  @Put('runs/:runId/members/:memberId/connections')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'setTeamRunMemberConnections' })
+  @ApiNoContentResponse()
+  setMemberConnections(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: SetRunMemberConnectionsDto,
+  ): Promise<void> {
+    return this.runTeams.setConnections(runId, memberId, dto);
   }
 
   /**

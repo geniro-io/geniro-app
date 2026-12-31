@@ -25,6 +25,7 @@ import type {
   AgentMcpPluginCopyResult,
   AgentMcpServer,
   AgentMcpServerHealth,
+  AgentMcpServerSource,
   AgentSpawnInfo,
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
@@ -34,6 +35,10 @@ import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentMcpService, BLOCKING_LIST_TIMEOUT_MS } from './agent-mcp.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AgentVersionService } from './agent-version.service';
+import {
+  ConnectionMemory,
+  type ConnectionRef,
+} from './connection-memory.service';
 import { McpHarvestStore } from './mcp-harvest.store';
 import { ProcessRegistry } from './process-registry';
 
@@ -186,6 +191,8 @@ interface HarnessOptions {
   writeResult?: AgentMcpConfigWriteResult;
   /** Make a config write or an add REJECT. */
   writeThrows?: Error;
+  /** What an account's files define its servers as. Defaults to nothing. */
+  sources?: (configDir: string | null) => AgentMcpServerSource[];
 }
 
 function harness(
@@ -217,6 +224,7 @@ function harness(
     copyThrows,
     writeResult = { ok: true, changed: true },
     writeThrows,
+    sources = () => [],
   } = options;
   const writeMcpConfigDocument = vi.fn(() =>
     writeThrows ? Promise.reject(writeThrows) : Promise.resolve(writeResult),
@@ -291,6 +299,8 @@ function harness(
         changeReach,
       },
     }),
+    readMcpServerSources: (input: { configDir: string | null }) =>
+      Promise.resolve({ sources: sources(input.configDir), unreadable: [] }),
     readMcpFolderFacts,
     setMcpServerEnabled,
     copyPluginMcpServer: vi.fn(() =>
@@ -326,6 +336,7 @@ function harness(
     sessions,
     {
       ...(withAccounts ? { accounts } : {}),
+      memory: new ConnectionMemory({ file: join(realDir(), 'memory.json') }),
       now: () => now,
       resolveVersionFn: () => Promise.resolve(version),
       // Never the default: that resolves under the real userData dir, so a
@@ -398,6 +409,69 @@ describe('AgentMcpService.list', () => {
       'this CLI has no per-turn switch',
       'this CLI has no per-turn switch',
     ]);
+  });
+
+  it('tells one server of two accounts by its definition alone, keeps that definition to itself, and takes the user’s word over its own', async () => {
+    const work = realDir();
+    const cwd = realDir();
+    const { service } = harness(
+      ({ configDir }) =>
+        Promise.resolve([
+          server(configDir === work ? 'tickets' : 'linear'),
+          server('own'),
+        ]),
+      {
+        sources: (configDir) =>
+          [configDir === work ? 'tickets' : 'linear', 'own'].map((name) => ({
+            name,
+            scope: name === 'own' ? 'project' : 'user',
+            folder: name === 'own' ? cwd : null,
+            file: null,
+            definition: {
+              url: 'https://mcp.example.com',
+              headers: {
+                Authorization:
+                  name === 'own' ? `key-${configDir}` : 'shared-key',
+              },
+            },
+          })),
+      },
+    );
+    const read = async (): Promise<(boolean | undefined)[]> => {
+      const [main, other] = await Promise.all([
+        service.list(AgentKind.Claude, cwd),
+        service.list(AgentKind.Claude, cwd, { configDir: work }),
+      ]);
+      expect(JSON.stringify([main, other])).not.toContain('key-');
+      expect(JSON.stringify([main, other])).not.toContain('shared-key');
+      return main.servers.map(
+        (row, at) => row.sameKey === other.servers[at]!.sameKey,
+      );
+    };
+    expect(await read()).toEqual([true, false]);
+    expect(
+      (await service.list(AgentKind.Claude, cwd)).servers.map(
+        ({ inUserConfig }) => inUserConfig,
+      ),
+    ).toEqual([true, false]);
+
+    const pair = (one: string, two: string): ConnectionRef[] => [
+      { agent: AgentKind.Claude, configDir: null, name: one },
+      { agent: AgentKind.Claude, configDir: work, name: two },
+    ];
+    service.saySame(pair('linear', 'tickets'), false);
+    service.saySame(pair('own', 'own'), true);
+    expect(await read()).toEqual([false, true]);
+
+    expect(() =>
+      service.saySame(
+        [
+          { agent: AgentKind.Claude, configDir: null, name: 'linear' },
+          { agent: AgentKind.Claude, configDir: null, name: 'own' },
+        ],
+        true,
+      ),
+    ).toThrow('two connections of one account are never one');
   });
 
   it('serves a second read of the same folder from cache', async () => {
@@ -556,6 +630,8 @@ describe('AgentMcpService.list', () => {
               },
             },
           }),
+          readMcpServerSources: () =>
+            Promise.resolve({ sources: [], unreadable: [] }),
           readMcpFolderFacts: () =>
             Promise.resolve({
               disabled: [],
@@ -608,6 +684,8 @@ describe('AgentMcpService.list', () => {
               },
             },
           }),
+          readMcpServerSources: () =>
+            Promise.resolve({ sources: [], unreadable: [] }),
           readMcpFolderFacts: () =>
             Promise.resolve({
               disabled: [],
@@ -1359,6 +1437,8 @@ describe('AgentMcpService.list', () => {
       // The real shape. It carried `{projectServers, userDisabled}` — fields
       // `AgentMcpFolderFacts` has not had for two milestones — and stayed green
       // because nothing this test asserts on ever read them.
+      readMcpServerSources: () =>
+        Promise.resolve({ sources: [], unreadable: [] }),
       readMcpFolderFacts: () =>
         Promise.resolve({
           disabled: [],
@@ -1772,6 +1852,8 @@ describe('AgentMcpService.setEnabled', () => {
           getConfig: () => ({
             mcp: { listingUnavailableReason: 'no listing on this CLI yet' },
           }),
+          readMcpServerSources: () =>
+            Promise.resolve({ sources: [], unreadable: [] }),
           readMcpFolderFacts: () =>
             Promise.resolve({
               disabled: [],
@@ -2040,6 +2122,8 @@ describe('AgentMcpService.setEnabled', () => {
           },
         },
       }),
+      readMcpServerSources: () =>
+        Promise.resolve({ sources: [], unreadable: [] }),
       readMcpFolderFacts: () =>
         Promise.resolve({
           disabled: [],
@@ -2111,6 +2195,23 @@ describe('the turn harvest', () => {
 
     expect(listMcpServers).not.toHaveBeenCalled();
     expect(listing.servers.map((s) => s.name)).toEqual(['codegraph']);
+  });
+
+  it('asks the CLI when its own listing is wanted, for the address no turn names', async () => {
+    const cwd = realDir();
+    const { service } = harness(
+      () =>
+        Promise.resolve([{ ...server('mail'), target: 'https://mail/mcp' }]),
+      { harvest: harvestOf(cwd, [harvested('mail')]) },
+    );
+
+    const listing = await service.list(AgentKind.Claude, cwd, {
+      listingOnly: true,
+    });
+
+    expect(listing.servers).toMatchObject([
+      { name: 'mail', target: 'https://mail/mcp' },
+    ]);
   });
 
   it('still dials when the user asks for a refresh', async () => {
@@ -3536,6 +3637,8 @@ describe('AgentMcpService — knownStatus', () => {
     const adapter = {
       listMcpServers,
       forgetMcpNeedsAuth: () => Promise.resolve([]),
+      readMcpServerSources: () =>
+        Promise.resolve({ sources: [], unreadable: [] }),
       readMcpFolderFacts: () =>
         Promise.resolve({
           disabled: [],

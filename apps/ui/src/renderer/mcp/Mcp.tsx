@@ -134,6 +134,8 @@ export function Mcp({
   store,
   place,
   onPlaceChange,
+  openRequest = null,
+  onOpenRequestDone,
   homeSignal = 0,
   projects: projectsApi = null,
   teams = null,
@@ -151,6 +153,9 @@ export function Mcp({
   /** The project whose servers are shown; null shows every server. */
   place: string | null;
   onPlaceChange: (projectId: string | null) => void;
+  /** The server of that place, or of the global list, a link opens, by name. */
+  openRequest?: string | null;
+  onOpenRequestDone?: () => void;
   /** Counts the presses of the tab already on show, which close the open server, then the project's view. */
   homeSignal?: number;
   /** Makes a project for a folder a moved server needs one for. */
@@ -250,6 +255,19 @@ export function Mcp({
     }
     closeDetails();
   }, [place, closeDetails]);
+  const { details } = actions;
+  useEffect(() => {
+    if (openRequest === null || servers === null) {
+      return;
+    }
+    const asked = servers.find(
+      ({ projectId, name }) => projectId === place && name === openRequest,
+    );
+    if (asked !== undefined) {
+      details(asked);
+    }
+    onOpenRequestDone?.();
+  }, [openRequest, onOpenRequestDone, servers, place, details]);
   useEffect(() => {
     listPlace.current.place = place;
     listPlace.current.search = search;

@@ -164,12 +164,21 @@ const slackApi = vi.hoisted(() => ({
   slackStatus: vi.fn(async () => ({
     state: 'connected',
     problem: null,
+    accessEnded: false,
     sharedWithAnother: false,
     workspace: { id: 'T1', name: 'Acme' },
     botName: 'geniro',
     owner: null,
     code: null,
     createAppUrl: 'https://api.slack.com/apps',
+    company: {
+      clientId: null,
+      bot: null,
+      left: [],
+      owed: [],
+      task: null,
+      waiting: null,
+    },
   })),
 }));
 const triggersApi = vi.hoisted(() => ({

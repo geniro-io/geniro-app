@@ -99,7 +99,7 @@ Scenarios and the command: `scripts/stand/README.md`. Seeders live in `src/db/se
 The OpenAPI document at `/swagger-api` is authoritative for every route and shape.
 
 - Binds `127.0.0.1` only, preferred port `47615`, falling back to a free one.
-- Auth by prefix (`auth/token.guard.ts`): every route needs the launch token except the public prefixes `/health`, `/v1/artifacts` and `/v1/plugin-pages` (matched at segment boundaries) and the one exact path `/v1/mcp/oauth/callback`, whose single-use `state` is the credential.
+- Auth by prefix (`auth/token.guard.ts`): every route needs the launch token except the public prefixes `/health`, `/v1/artifacts` and `/v1/plugin-pages` (matched at segment boundaries) and two exact paths, `/v1/mcp/oauth/callback` and `/v1/slack/oauth/callback`, whose single-use `state` is the credential.
 - `/api/v1` (`v1/external-api/`) needs the launch token and `x-geniro-key`, which only this Geniro's own gate writes; it takes no work on trust from it but the key's id, name and right. What it answers is a promise to programs outside: a field or address may be added, never changed or dropped (`external-api.promise.spec.ts`). `network-constraints.md` → _Programs with an access key_.
 - `/v1/artifacts` and `/v1/plugin-pages` are gated by a 256-bit key of their own in the URL, per artifact and per page, because an iframe cannot send a header: compared in constant time, one uniform 404 for every failure, `Referrer-Policy: no-referrer`. Never put the launch token in a URL.
 - `daemon.json` holds a second token beside the launch token. A route under `MainOnlyGuard` asks for it in `x-geniro-main`: Electron main reads it, and no window, device or server's page is ever given it. The keys of the user's machines are lent by it.

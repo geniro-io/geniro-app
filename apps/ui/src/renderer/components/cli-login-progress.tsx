@@ -54,6 +54,7 @@ export function CliLoginProgress({
   scope = 'account',
   remote = isRemoteRuntime(),
   cancelRef,
+  server,
 }: {
   session: LoginProgressSession;
   onSubmitCode: (code: string) => void;
@@ -80,8 +81,13 @@ export function CliLoginProgress({
    * in a panel whose content is a list of rows. Inline it is a row: the row's
    * own 12px, the row's own glyph size, no fill and no frame. Nothing about
    * WHAT it says changes with the variant — only its weight.
+   *
+   * `box` stands under a connection's row in its own frame, with what to do
+   * whole and the presses under it.
    */
-  variant?: 'band' | 'inline';
+  variant?: 'band' | 'inline' | 'box';
+  /** The connection being signed in to, named in what to do next. */
+  server?: string;
   /**
    * WHAT is being signed in, which decides what a clean exit means.
    *
@@ -124,11 +130,16 @@ export function CliLoginProgress({
     session.status === 'cancelled' ||
     session.status === 'timed-out';
   const band = variant === 'band';
+  const box = variant === 'box';
+  const inline = variant === 'inline';
   // One place the two weights are decided, so a later edit cannot make the
   // glyph small and leave the words large.
   const glyph = band ? 'size-4 shrink-0' : 'size-3.5 shrink-0';
-  const control = band ? undefined : 'px-1.5 text-[11px]';
-  const title = headline(session, scope, remote);
+  const control = inline ? 'px-1.5 text-[11px]' : undefined;
+  const title =
+    server !== undefined && !over && !remote
+      ? `Finish signing in to ${server} in your browser.`
+      : headline(session, scope, remote);
   const problem = error === null ? null : readableDaemonError(error);
   // The CLI's own last line, when it says more than the headline ("Sign-in
   // timed out." under "Not shared — sign-in timed out" says nothing). Held
@@ -136,6 +147,8 @@ export function CliLoginProgress({
   const message =
     session.message !== null &&
     session.status !== 'needs_code' &&
+    // What the CLI prints on the way only repeats what to do next.
+    (over || !box) &&
     !restates(title, session.message)
       ? session.message
       : null;
@@ -151,12 +164,18 @@ export function CliLoginProgress({
         'flex flex-col',
         band
           ? '-mx-4 gap-2 border-t border-border bg-muted/40 px-4 py-3'
-          : 'gap-1 px-1.5 py-1',
+          : box
+            ? BOX_CLASS
+            : 'gap-1 px-1.5 py-1',
       )}>
       <div
         className={cn(
           'flex items-center',
-          band ? 'gap-2 text-sm' : 'gap-1.5 text-xs',
+          band
+            ? 'gap-2 text-sm'
+            : box
+              ? 'flex-wrap gap-[8px] text-[13px] leading-[18px] max-sm:text-[14px]'
+              : 'gap-1.5 text-xs',
           (band || failed || !over) && 'max-sm:flex-wrap',
         )}>
         {over ? (
@@ -168,19 +187,23 @@ export function CliLoginProgress({
               className={cn(glyph, 'text-warning')}
             />
           )
-        ) : (
+        ) : box ? null : (
           <Spinner className={cn(glyph, 'text-muted-foreground')} />
         )}
         <span
           data-slot="cli-login-progress-title"
-          title={band ? undefined : title}
+          title={inline ? title : undefined}
           className={cn(
-            band || failed ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate',
+            box
+              ? cn('min-w-0 flex-1 wrap-anywhere', !over && 'basis-full')
+              : band || failed
+                ? 'shrink-0 whitespace-nowrap'
+                : 'min-w-0 truncate',
             // What to do next is never cut on a phone: the whole row is its own,
             // and the controls stand under it.
             !over &&
               'max-sm:shrink max-sm:basis-[calc(100%-28px)] max-sm:overflow-visible max-sm:whitespace-normal',
-            session.status === 'succeeded'
+            session.status === 'succeeded' || box
               ? 'text-foreground'
               : 'text-muted-foreground',
           )}>
@@ -189,7 +212,7 @@ export function CliLoginProgress({
         {/* Inline, the CLI's line and an error stay on the headline's row,
             cut to fit with the whole text on hover: a status among rows is
             one line, never a block. A failed reason alone is never cut. */}
-        {!band && message !== null ? (
+        {inline && message !== null ? (
           <span
             className={cn(
               'min-w-0 text-muted-foreground',
@@ -201,12 +224,16 @@ export function CliLoginProgress({
             — {message}
           </span>
         ) : null}
-        {!band && problem !== null ? (
+        {inline && problem !== null ? (
           <span className="min-w-0 truncate text-destructive" title={problem}>
             {problem}
           </span>
         ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-1',
+            box && !over ? 'order-last basis-full' : 'ml-auto',
+          )}>
           {/* Also while a SERVER sign-in is `verifying`: the CLI exited having
               opened the MAC's browser, so on a phone this link is the only way
               to the provider's page at all. */}
@@ -222,12 +249,16 @@ export function CliLoginProgress({
                   `setWindowOpenHandler`, so this needs no channel of its own. */}
               <Button
                 type="button"
-                variant="ghost"
+                variant={box ? 'secondary' : 'ghost'}
                 size="sm"
-                className={cn('text-muted-foreground', control)}
+                className={cn(!box && 'text-muted-foreground', control)}
                 title="Open the sign-in page in your browser"
                 onClick={() => window.open(session.url ?? '', '_blank')}>
-                Open
+                {!box
+                  ? 'Open'
+                  : remote
+                    ? 'Open the page'
+                    : 'Open the page again'}
               </Button>
               <CopyButton text={session.url} label="Copy sign-in link" />
             </>
@@ -248,7 +279,7 @@ export function CliLoginProgress({
         <SignInCodeForm
           onSubmit={onSubmitCode}
           onlyWay={remote}
-          small={!band}
+          small={inline}
         />
       ) : null}
       {session.status === 'needs_code' && codeHint !== null ? (
@@ -259,15 +290,18 @@ export function CliLoginProgress({
         </p>
       ) : null}
 
-      {band && message !== null ? (
+      {!inline && message !== null ? (
         <p className="text-xs break-words text-muted-foreground">{message}</p>
       ) : null}
-      {band && problem !== null ? (
+      {!inline && problem !== null ? (
         <p className="text-xs break-words text-destructive">{problem}</p>
       ) : null}
     </div>
   );
 }
+
+const BOX_CLASS =
+  'gap-[8px] rounded-control border border-border bg-card px-[12px] py-[10px]';
 
 /** The link Open holds is the manual flow; the tab the CLI opened itself shows no code. */
 const CODE_HINT =
@@ -331,14 +365,60 @@ function headline(
   }
 }
 
-/** A server's sign-in in flight, drawn under the row that started it; nothing while none is. */
+/** A server's sign-in that never began: why, beside the button that asks again. */
+function SignInRefusal({
+  server,
+  reason,
+  onHide,
+}: {
+  server: string;
+  reason: string;
+  onHide: () => void;
+}): React.JSX.Element {
+  return (
+    <div
+      role="alert"
+      data-slot="cli-login-refused"
+      className={cn('flex flex-col', BOX_CLASS)}>
+      <div className="flex items-center gap-[8px] text-[13px] leading-[18px] max-sm:text-[14px]">
+        <TriangleAlert
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-warning"
+        />
+        <span className="min-w-0 flex-1 wrap-anywhere text-foreground">
+          The sign-in to {server} did not start
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground"
+          onClick={onHide}>
+          Hide
+        </Button>
+      </div>
+      <p className="text-xs break-words text-destructive">
+        {readableDaemonError(reason)}
+      </p>
+    </div>
+  );
+}
+
+/** A server's sign-in in flight, or why it did not start, drawn under the row that asked for it; nothing while there is neither. */
 export function CliServerLoginProgress({
   login,
 }: {
   login: CliLoginController;
 }): React.JSX.Element | null {
   if (login.login === null || login.login.server === null) {
-    return null;
+    const refused = login.login === null ? login.errorTarget?.server : null;
+    return refused && login.error !== null ? (
+      <SignInRefusal
+        server={refused}
+        reason={login.error}
+        onHide={login.dismiss}
+      />
+    ) : null;
   }
   return (
     <CliLoginProgress
@@ -347,7 +427,8 @@ export function CliServerLoginProgress({
       onCancel={() => void login.cancel()}
       onDismiss={login.dismiss}
       error={login.error}
-      variant="inline"
+      variant="box"
+      server={login.login.server}
       scope="server"
     />
   );

@@ -133,6 +133,13 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('agents') }),
   z.object({
+    kind: z.literal('connections'),
+    member: z.object({
+      id: z.string().min(1).max(200),
+      agent: AgentKindSchema,
+    }),
+  }),
+  z.object({
     kind: z.literal('agent'),
     named: z.string().min(1).max(500),
   }),

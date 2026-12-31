@@ -1266,6 +1266,35 @@ describe('a chat of this Mac on the user’s server', () => {
     );
   });
 
+  it('runs a saved agent there without the connections its page here has off, also while this Mac is away', async () => {
+    const id = await agentNamed('Margaret', { location: LOCATION });
+    const { body } = await ask(mac, 'POST', `/v1/agent-library/${id}/runs`, {
+      cwd: join(root, 'shelf'),
+      prompt: 'Hello',
+    });
+    const runId = String(body.id);
+    await settled(runId);
+    const offThere = () =>
+      (
+        JSON.parse(rowsOf<any>('server', 'runs', runId)[0].team_snapshot) as {
+          members: { mcpDisabled?: string[] }[];
+        }
+      ).members[0]!.mcpDisabled;
+    expect(offThere()).toBeUndefined();
+    const saved = await ask(mac, 'GET', `/v1/agent-library/${id}`);
+    const written = await ask(mac, 'PUT', `/v1/agent-library/${id}`, {
+      agent: { ...saved.body.agent, mcpDisabled: ['linear'] },
+      baseHash: saved.body.hash,
+    });
+    expect(written.status, JSON.stringify(written.body)).toBe(200);
+    const sent = await ask(mac, 'POST', `/v1/teams/runs/${runId}/messages`, {
+      text: 'Go on',
+      clientMessageId: randomUUID(),
+    });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    await vi.waitFor(() => expect(offThere()).toEqual(['linear']));
+  });
+
   it('sends along what was attached to the first message of a saved agent and to a card', async () => {
     const upload = await ask(mac, 'POST', '/v1/chats/uploads', {
       name: 'notes.txt',

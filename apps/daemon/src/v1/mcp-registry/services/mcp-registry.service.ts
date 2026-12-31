@@ -330,6 +330,18 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
                 : [copy.folder],
             )
           ).get(key)?.identity);
+    if (
+      on !== null &&
+      known === undefined &&
+      match === undefined &&
+      copy.scope !== 'plugin' &&
+      copy.scope !== 'connector'
+    ) {
+      throw new BadRequestException(
+        'MCP_COPY_NOT_FOUND',
+        `${copy.name} was not found in ${copy.cli}’s own settings, so Geniro could not switch it`,
+      );
+    }
     const stored = await this.rewrite(projectId, name, (server) => {
       const rest = (server.movedFrom ?? []).filter(
         (from) => movedKey(from) !== key,

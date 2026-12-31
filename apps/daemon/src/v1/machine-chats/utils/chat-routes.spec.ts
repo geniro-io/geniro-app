@@ -24,7 +24,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   GeniroToolsController: 'set',
   KeptSessionsController: 'getConfig setConfig',
   McpController:
-    'recheckServer setEnabled copyPluginServer readConfig writeConfig addServer',
+    'saySame recheckServer setEnabled copyPluginServer readConfig writeConfig addServer',
   MemoryCheckController: 'pairs check',
   MemoryImportController: 'preview triage triageAgents import',
   ProfileIdentityController: 'read',
@@ -75,6 +75,8 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
     'list create claimDue finishedWorktrees failed read update remove fireHistory runNow dismissMissed notified',
   SharesController:
     'setConfig check startSignIn signInStatus cancelSignIn revokeAll link revoke',
+  SlackCompanyController: 'cancel check deleteBot join release seenTo setApp',
+  SlackSignInController: 'callback',
   SlackController:
     'status connect startSetup finishSetup retrySignOut cancelSetup disconnect issueCode channels',
   SpeechController: 'setConfig status prepare partial transcribe',

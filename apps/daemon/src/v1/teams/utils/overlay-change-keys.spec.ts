@@ -59,7 +59,7 @@ describe('unknownOverlayKeys', () => {
 describe('the refusal for keys an overlay does not hold', () => {
   it('lists what an overlay takes as its schema has it', () => {
     expect(overlayKeysInWords()).toBe(
-      'allMembers, instructionBlocks, lead, without, add, blocksOff, members.<id> with forAgent, settings, extraInstructions, pool, mcpDisabled, mcpAllowed and mcpRegistryDisabled and blockTexts.<id> with title, text and audience',
+      'allMembers, instructionBlocks, lead, without, add, blocksOff, members.<id> with forAgent, settings, extraInstructions, pool, mcpDisabled, mcpAllowed, mcpRegistryDisabled and mcpByAccount and blockTexts.<id> with title, text and audience',
     );
     for (const key of [
       ...Object.keys(TeamChangesSchema.shape),
@@ -75,7 +75,7 @@ describe('the refusal for keys an overlay does not hold', () => {
     });
     expect(paths).toEqual(['members.reviewer.instructions']);
     expect(unknownOverlayKeysRefusal('overlay', paths)).toBe(
-      "overlay sets members.reviewer.instructions, which a project overlay does not hold, so it would change nothing — an overlay takes only allMembers, instructionBlocks, lead, without, add, blocksOff, members.<id> with forAgent, settings, extraInstructions, pool, mcpDisabled, mcpAllowed and mcpRegistryDisabled and blockTexts.<id> with title, text and audience. Text added to a member's instructions in that project is members.<id>.extraInstructions.",
+      "overlay sets members.reviewer.instructions, which a project overlay does not hold, so it would change nothing — an overlay takes only allMembers, instructionBlocks, lead, without, add, blocksOff, members.<id> with forAgent, settings, extraInstructions, pool, mcpDisabled, mcpAllowed, mcpRegistryDisabled and mcpByAccount and blockTexts.<id> with title, text and audience. Text added to a member's instructions in that project is members.<id>.extraInstructions.",
     );
   });
 });

@@ -14,6 +14,7 @@ import type {
   AgentMcpPluginCopyResult,
   AgentMcpServer,
   AgentMcpServerHealth,
+  AgentMcpServerSource,
   AgentMcpServerSpec,
   McpChangeReach,
 } from '../adapters/adapter.types';
@@ -27,6 +28,10 @@ import type {
 } from '../chat.types';
 import { childProcessHandle } from '../utils/child-handle';
 import {
+  connectionKeysOf,
+  definitionsInForce,
+} from '../utils/connection-identity';
+import {
   ensureFolderlessDir,
   folderlessDirPath,
 } from '../utils/folderless-dir';
@@ -37,6 +42,10 @@ import { AccountConnections } from './account-connections.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AgentVersionService } from './agent-version.service';
+import {
+  ConnectionMemory,
+  type ConnectionRef,
+} from './connection-memory.service';
 import { McpHarvestStore } from './mcp-harvest.store';
 import { ProcessRegistry } from './process-registry';
 
@@ -281,6 +290,8 @@ export interface AgentMcpListedTarget {
 export interface AgentMcpServiceOptions {
   /** What is off for every agent; absent, nothing is. */
   accounts?: AccountConnections;
+  /** What the user said is one connection, and what ever worked; absent, nothing is known. */
+  memory?: ConnectionMemory;
   /** How long a cached listing stays fresh. */
   ttlMs?: number;
   /** Clock (test seam). */
@@ -338,6 +349,16 @@ export class AgentMcpService {
   private readonly resolveVersionFn: AgentVersionService['resolve'];
   private readonly folderlessDirPath: string;
   private readonly accounts: AccountConnections | null;
+  private readonly memory: ConnectionMemory | null;
+  /** Each profile's definitions in a folder: asking codex for them starts a process. */
+  private readonly sources = new Map<
+    string,
+    {
+      at: number;
+      epoch: string;
+      read: Promise<readonly AgentMcpServerSource[]>;
+    }
+  >();
   private readonly cache = new Map<string, CacheEntry>();
   /** Each dial still running, with the config epoch it read under. */
   private readonly inFlight = new Map<
@@ -385,6 +406,100 @@ export class AgentMcpService {
       ((kind, opts) => versions.resolve(kind, opts));
     this.folderlessDirPath = options.folderlessDir ?? folderlessDirPath();
     this.accounts = options.accounts ?? null;
+    this.memory = options.memory ?? null;
+  }
+
+  /** Makes connections of different accounts one row, or each a row of its own, for good. */
+  saySame(refs: readonly ConnectionRef[], same: boolean): void {
+    const accounts = new Set(
+      refs.map(({ agent, configDir }) => `${agent}\u0000${configDir ?? ''}`),
+    );
+    if (same && accounts.size < refs.length) {
+      throw new BadRequestException(
+        'CONNECTIONS_OF_ONE_ACCOUNT',
+        'two connections of one account are never one',
+      );
+    }
+    this.memory?.say(
+      refs.map((ref) => ({
+        ...ref,
+        configDir:
+          ref.configDir === null ? null : resolveValidConfigDir(ref.configDir),
+      })),
+      same,
+    );
+  }
+
+  /** The rows with what tells one connection on several accounts, and whether each ever worked. */
+  private async withIdentity(
+    adapter: AgentAdapter,
+    agent: AgentKind,
+    cwd: string,
+    configDir: string | null,
+    rows: AgentMcpListingWire['servers'],
+  ): Promise<AgentMcpListingWire['servers']> {
+    this.memory?.noteWorking(
+      agent,
+      configDir,
+      rows
+        .filter(({ status }) => status === 'connected')
+        .map(({ name }) => name),
+    );
+    if (rows.length === 0) {
+      return rows;
+    }
+    const definitions = definitionsInForce(
+      await this.sourcesOf(adapter, agent, cwd, configDir),
+      cwd,
+    );
+    const keys = connectionKeysOf(rows, definitions);
+    return rows.map((row) => {
+      const ref = { agent, configDir, name: row.name };
+      const said = this.memory?.saidOf(ref) ?? null;
+      return {
+        ...row,
+        sameKey: said ?? keys.get(row.name) ?? null,
+        sameSaid: said !== null,
+        inUserConfig: definitions.get(row.name)?.scope === 'user',
+        everWorked: this.memory?.everWorked(ref) ?? true,
+      };
+    });
+  }
+
+  private sourcesOf(
+    adapter: AgentAdapter,
+    agent: AgentKind,
+    cwd: string,
+    configDir: string | null,
+  ): Promise<readonly AgentMcpServerSource[]> {
+    const key = keyProfilePrefixOf(agent, cwd, configDir);
+    const epoch = this.epochOf(agent);
+    const held = this.sources.get(key);
+    if (
+      held !== undefined &&
+      held.epoch === epoch &&
+      this.now() - held.at < this.ttlMs
+    ) {
+      return held.read;
+    }
+    const read = adapter
+      .readMcpServerSources(
+        {
+          configDir,
+          folders: cwd === this.folderlessDirPath ? [] : [cwd],
+        },
+        this.commandOptions('mcp:sources', configDir),
+      )
+      .then(({ sources }) => sources)
+      .catch(() => {
+        this.sources.delete(key);
+        this.logger.warn(
+          `reading what ${agent} defines its connections as failed, so none is told to be another account's`,
+        );
+        return [];
+      });
+    this.sources.set(key, { at: this.now(), epoch, read });
+    return read;
   }
 
   /** Whether `name` is an account connection off for every agent, which no turn loads. */
@@ -555,6 +670,8 @@ export class AgentMcpService {
       refresh?: boolean;
       /** Waits for the dial instead of answering `pending`. */
       blocking?: boolean;
+      /** Answer from a listing of the CLI's alone, never from a turn's harvest. */
+      listingOnly?: boolean;
     } = {},
   ): Promise<AgentMcpListingWire> {
     // Resolved HERE and handed to both halves, because the FACTS read needs the
@@ -571,6 +688,9 @@ export class AgentMcpService {
       cwd,
       { ...options, configDir: profile },
     );
+    if (options.refresh === true) {
+      this.sources.delete(keyProfilePrefixOf(agent, projectDir, profile));
+    }
     const listing = await this.composeListing(
       adapter,
       agent,
@@ -658,7 +778,10 @@ export class AgentMcpService {
   knownStatus(
     agent: AgentKind,
     configDir: string | null,
-  ): { servers: AgentMcpServer[] | null; checkedAt: string | null } {
+  ): {
+    servers: (AgentMcpServer & { everWorked: boolean })[] | null;
+    checkedAt: string | null;
+  } {
     const unknown = { servers: null, checkedAt: null };
     if (
       this.adapters.for(agent).getConfig().mcp.listingUnavailableReason !== null
@@ -688,8 +811,17 @@ export class AgentMcpService {
     );
     return {
       servers:
-        servers?.filter((row) => !this.isOffEverywhere(agent, row.name)) ??
-        null,
+        servers
+          ?.filter((row) => !this.isOffEverywhere(agent, row.name))
+          .map((row) => ({
+            ...row,
+            everWorked:
+              this.memory?.everWorked({
+                agent,
+                configDir: profile,
+                name: row.name,
+              }) ?? true,
+          })) ?? null,
       checkedAt: newest ? new Date(newest.fetchedAt).toISOString() : null,
     };
   }
@@ -1384,6 +1516,13 @@ export class AgentMcpService {
     reported: readonly AgentMcpServer[],
     turn: McpTurnLoadout | null = null,
   ): Promise<McpTurnMismatch> {
+    this.memory?.noteWorking(
+      agent,
+      configDir,
+      reported
+        .filter(({ status }) => status === 'connected')
+        .map(({ name }) => name),
+    );
     const prefix = keyProfilePrefixOf(agent, cwd, configDir);
     const connected = new Set<string>();
     for (const [key, entry] of this.cache) {
@@ -1703,6 +1842,11 @@ export class AgentMcpService {
       if (key.startsWith(prefix)) {
         this.cache.delete(key);
         this.deferredFailure.delete(key);
+      }
+    }
+    for (const key of this.sources.keys()) {
+      if (key.startsWith(prefix)) {
+        this.sources.delete(key);
       }
     }
     this.harvest.forgetAgent(agent);
@@ -2244,8 +2388,8 @@ export class AgentMcpService {
           })),
         ) ?? [])
       : result.servers;
-    return {
-      servers: this.withOffEverywhere(agent, configDir, rows).map((row) => {
+    const servers = this.withOffEverywhere(agent, configDir, rows).map(
+      (row) => {
         // A row may carry reasons of its OWN (a server the CLI loads but its
         // switch or its sign-in cannot address — codex's built-in Apps server).
         // The CLI-wide answer still wins where it has one: a CLI that cannot
@@ -2313,7 +2457,10 @@ export class AgentMcpService {
             ? toggle.userDisabledReason
             : (rowToggleReason ?? null),
         };
-      }),
+      },
+    );
+    return {
+      servers: await this.withIdentity(adapter, agent, cwd, configDir, servers),
       unavailableReason: null,
       // The FOLDER's answer wins where it has one: cursor's own-app-only
       // servers are its installed plugins, which only the machine can say
@@ -2336,6 +2483,7 @@ export class AgentMcpService {
   clearCache(): number {
     const dropped = this.cache.size + this.deferredFailure.size;
     this.cache.clear();
+    this.sources.clear();
     this.deferredFailure.clear();
     return dropped;
   }

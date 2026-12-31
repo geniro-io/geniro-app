@@ -1,12 +1,35 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Optional } from '@nestjs/common';
-import { ConflictException } from '@packages/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@packages/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
-import { assertTeamRun, librarySlugOf } from '../../agents/utils/run-kind';
+import {
+  assertTeamRun,
+  isAgentChatRun,
+  librarySlugOf,
+} from '../../agents/utils/run-kind';
+import { HomeAsks } from '../../machines/services/home-asks.service';
 import type { Run } from '../../runs/entity/run.entity';
-import type { RunTeamSnapshotWire, Team } from '../teams.types';
-import { parseTeamSnapshot, teamSnapshotOf } from '../utils/team-snapshot';
+import type { AgentKind } from '../../runs/runs.types';
+import type {
+  RunTeamSnapshotWire,
+  SetRunMemberConnectionsRequest,
+  Team,
+  TeamMember,
+} from '../teams.types';
+import { type AccountSwitches, accountSwitchesOf } from '../utils/agent-pool';
+import { accountOf, sameAccount } from '../utils/member-account';
+import { accountSwitchesIn } from '../utils/team-overlay';
+import {
+  parseTeamSnapshot,
+  readTeamSnapshot,
+  teamSnapshotOf,
+} from '../utils/team-snapshot';
 import { isUnattendedApproval, membersThatAsk } from '../utils/unattended';
 import { CliProfilesService } from './cli-profiles.service';
 import { TeamStoreService } from './team-store.service';
@@ -33,14 +56,23 @@ import { TeamStoreService } from './team-store.service';
  * record of the original while doing it.
  */
 @Injectable()
-export class RunTeamService {
+export class RunTeamService implements OnModuleInit {
+  private readonly logger = new Logger(RunTeamService.name);
+
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly store: TeamStoreService,
     /** Names the profiles the copy names. Optional for the positional specs. */
     @Optional() private readonly cliProfiles?: CliProfilesService,
+    @Optional() private readonly home?: HomeAsks,
   ) {}
+
+  onModuleInit(): void {
+    this.home?.answers('connections', (runId, { member }) =>
+      this.switchesHere(runId, member),
+    );
+  }
 
   /**
    * The team a run runs. The run object passed in is updated too
@@ -96,6 +128,232 @@ export class RunTeamService {
     }
   }
 
+  /**
+   * The connection switches `member` runs under on `account`, as they stand
+   * NOW: those of the saved team or agent it is of, which a chat follows from
+   * its next turn, else those of the run's own copy — a team kept nowhere else,
+   * a member that joined here, a file that is gone or does not read.
+   */
+  async connectionSwitchesOf(
+    runId: string,
+    member: TeamMember,
+  ): Promise<AccountSwitches> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (!run || run.teamId === null) {
+      return accountSwitchesOf(member, member);
+    }
+    if (run.home) {
+      return this.switchesAtHome(run, member, em);
+    }
+    const saved = await this.savedMemberOf(run, member.id).catch(
+      (error: unknown) => {
+        this.logger.warn(
+          `run ${runId} keeps its own copy of the connections of ${member.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return null;
+      },
+    );
+    const kept =
+      saved ??
+      (await this.teamOf(assertTeamRun(run, runId), em)).members.find(
+        ({ id }) => id === member.id,
+      ) ??
+      member;
+    return accountSwitchesOf(kept, member);
+  }
+
+  /**
+   * Those of the Geniro the chat was started from, which keeps the saved team
+   * or agent. The run's own copy holds the last it said, for while it is away.
+   */
+  private async switchesAtHome(
+    run: Run,
+    member: TeamMember,
+    em: EntityManager,
+  ): Promise<AccountSwitches> {
+    const team = await this.teamOf(assertTeamRun(run, run.id), em);
+    const kept = team.members.find(({ id }) => id === member.id) ?? member;
+    const held = accountSwitchesOf(kept, member);
+    if (this.home?.isConnected(run.id) !== true) {
+      return held;
+    }
+    const said = await this.home
+      .ask(run.id, {
+        kind: 'connections',
+        member: { id: member.id, agent: member.agent },
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `run ${run.id} goes on with the connections it knew for ${member.id}: ${String(error)}`,
+        );
+        return { switches: null };
+      });
+    const { switches } = said;
+    if (switches === null) {
+      return held;
+    }
+    if (JSON.stringify(switches) !== JSON.stringify(held)) {
+      await this.keepConnections(run.id, team, member.id, {
+        mcpDisabled: switches.mcpDisabled ?? [],
+        mcpRegistryDisabled: switches.mcpRegistryDisabled ?? [],
+        mcpAllowed: switches.mcpAllowed,
+        mcpByAccount: [],
+      });
+    }
+    return switches;
+  }
+
+  private async switchesHere(
+    runId: string,
+    { id, agent }: { id: string; agent: AgentKind },
+  ): Promise<{ switches: AccountSwitches | null }> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    const saved =
+      run === null ? null : await this.savedMemberOf(run, id).catch(() => null);
+    return {
+      switches: saved === null ? null : accountSwitchesOf(saved, { agent }),
+    };
+  }
+
+  private async savedMemberOf(
+    run: Run,
+    memberId: string,
+  ): Promise<TeamMember | null> {
+    if (run.home) {
+      return null;
+    }
+    if (isAgentChatRun(run)) {
+      if (run.agentId !== memberId || !hasOneMember(run)) {
+        return null;
+      }
+      const { agents } = await this.store.files();
+      return {
+        id: memberId,
+        ...this.store.agents.wireOf(agents, memberId).agent,
+      };
+    }
+    const slug = run.teamChild ?? librarySlugOf(run.teamId);
+    return slug === null
+      ? null
+      : (this.store
+          .wireOf(await this.store.files(), slug)
+          .team.members.find(({ id }) => id === memberId) ?? null);
+  }
+
+  /**
+   * `next` as the run's own copy is to hold it. A chat with one saved agent
+   * follows that agent's file; a second one makes it a team kept in this chat
+   * alone, so the first keeps from then on what its file says at that moment.
+   */
+  async asKeptHere(run: Run, next: Team): Promise<Team> {
+    const { agentId } = run;
+    if (
+      !isAgentChatRun(run) ||
+      agentId === null ||
+      !hasOneMember(run) ||
+      next.members.length < 2
+    ) {
+      return next;
+    }
+    const saved = await this.savedMemberOf(run, agentId).catch(() => null);
+    return saved === null
+      ? next
+      : {
+          ...next,
+          members: next.members.map((member) =>
+            member.id === agentId
+              ? {
+                  ...member,
+                  mcpDisabled: saved.mcpDisabled,
+                  mcpRegistryDisabled: saved.mcpRegistryDisabled,
+                  mcpAllowed: saved.mcpAllowed,
+                  mcpByAccount:
+                    saved.mcpByAccount ??
+                    (saved.pool ?? []).flatMap(accountSwitchesIn),
+                }
+              : member,
+          ),
+        };
+  }
+
+  /** Writes the connection switches of one member of the run's own copy, for a member no saved team or agent holds. */
+  async setConnections(
+    runId: string,
+    memberId: string,
+    { mcpAllowed, ...switches }: SetRunMemberConnectionsRequest,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    const team = await this.teamOf(run, em);
+    if (!team.members.some(({ id }) => id === memberId)) {
+      throw new NotFoundException(
+        'TEAM_MEMBER_NOT_FOUND',
+        `run ${runId} has no member '${memberId}'`,
+      );
+    }
+    if ((await this.savedMemberOf(run, memberId).catch(() => null)) !== null) {
+      throw new ConflictException(
+        'CONNECTIONS_SAVED_ELSEWHERE',
+        `the connections of '${memberId}' are those of its saved team or agent, and change there`,
+      );
+    }
+    await this.keepConnections(runId, team, memberId, {
+      ...switches,
+      mcpAllowed: mcpAllowed ?? undefined,
+    });
+  }
+
+  private async keepConnections(
+    runId: string,
+    team: Team,
+    memberId: string,
+    switches: Partial<TeamMember>,
+  ): Promise<void> {
+    await this.runDao.updateWithoutActivity(
+      runId,
+      {
+        teamSnapshot: teamSnapshotOf({
+          ...team,
+          members: team.members.map((member) =>
+            member.id === memberId ? { ...member, ...switches } : member,
+          ),
+        }),
+      },
+      this.em.fork(),
+    );
+  }
+
+  /** The members with the connection switches each runs under now, account by account, in place of the ones copied at the start. */
+  private async withConnectionsNow(
+    run: Run,
+    members: readonly TeamMember[],
+  ): Promise<TeamMember[]> {
+    return Promise.all(
+      members.map(async (member) => {
+        const saved = await this.savedMemberOf(run, member.id).catch(
+          () => null,
+        );
+        const here = spelledAs(member, saved ?? member);
+        return saved === null
+          ? here
+          : {
+              ...here,
+              mcpDisabled: saved.mcpDisabled,
+              mcpRegistryDisabled: saved.mcpRegistryDisabled,
+              mcpAllowed: undefined,
+              mcpByAccount: [here, ...(here.pool ?? [])].map(
+                ({ agent, configDir }) => ({
+                  agent,
+                  configDir,
+                  ...accountSwitchesOf(saved, { agent, configDir }),
+                }),
+              ),
+            };
+      }),
+    );
+  }
+
   /** The run's copy as `GET /v1/teams/runs/:runId/team` answers it. */
   async snapshotOfRun(
     runId: string,
@@ -103,7 +361,8 @@ export class RunTeamService {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
     const team = await this.teamOf(run, em);
-    const folders = team.members.flatMap((member) => [
+    const members = await this.withConnectionsNow(run, team.members);
+    const folders = members.flatMap((member) => [
       member.configDir,
       ...(member.pool ?? []).map((pool) => pool.configDir),
     ]);
@@ -113,6 +372,38 @@ export class RunTeamService {
         profileNames[folder] = this.cliProfiles.cardNameOf(folder);
       }
     }
-    return { team, profileNames };
+    return {
+      team: {
+        ...team,
+        members,
+      },
+      profileNames,
+    };
   }
+}
+
+/** Whether the run's copy has only ever had one agent: one taken out stays in it. */
+function hasOneMember(run: Run): boolean {
+  return (readTeamSnapshot(run.teamSnapshot)?.members.length ?? 1) === 1;
+}
+
+/**
+ * `member` naming each of its accounts as `kept`, where its switches are
+ * kept, names the same folder: a chat holds a changed account by its real path,
+ * and who reads both compares the words alone.
+ */
+function spelledAs(member: TeamMember, kept: TeamMember): TeamMember {
+  const known = [...(kept.mcpByAccount ?? []), kept, ...(kept.pool ?? [])];
+  const spelled = <T extends { agent: AgentKind; configDir?: string }>(
+    holder: T,
+  ): T => {
+    const named = known.find((entry) =>
+      sameAccount(accountOf(entry), accountOf(holder)),
+    )?.configDir;
+    return named === undefined ? holder : { ...holder, configDir: named };
+  };
+  return {
+    ...spelled(member),
+    ...(member.pool === undefined ? {} : { pool: member.pool.map(spelled) }),
+  };
 }

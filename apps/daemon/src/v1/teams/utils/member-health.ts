@@ -15,7 +15,12 @@ import { validateTeam } from './team-validate';
 
 /** What the daemon already knows of one configuration's MCP servers. */
 export interface McpFacts {
-  servers: readonly Pick<AgentMcpServer, 'name' | 'status'>[] | null;
+  servers:
+    | readonly (Pick<AgentMcpServer, 'name' | 'status'> & {
+        /** False for one nobody was ever seen signed in to on this account. */
+        everWorked?: boolean;
+      })[]
+    | null;
   /** A read is still running behind these servers. */
   checking: boolean;
   /** When the servers were last read; null or absent when unknown. */
@@ -123,6 +128,8 @@ function configurationProblemsOf(
   index: number,
   fallsBack: boolean,
   leads: boolean,
+  /** Connections the member ever had working on any account; the others wait for nobody. */
+  worked: ReadonlySet<string>,
 ): HealthProblem[] {
   const poolMember = index === 0 ? null : index + 1;
   const who = index === 0 ? 'this member' : `fallback ${poolMember}`;
@@ -195,7 +202,10 @@ function configurationProblemsOf(
   for (const server of facts.mcp.servers ?? []) {
     if (
       off.has(server.name) ||
-      (allowed !== null && !allowed.has(server.name))
+      (allowed !== null && !allowed.has(server.name)) ||
+      (server.status === 'needs_auth' &&
+        server.everWorked === false &&
+        !worked.has(server.name))
     ) {
       continue;
     }
@@ -251,8 +261,24 @@ export function memberProblemsOf(facts: MemberFacts): HealthProblem[] {
   const fallsBack = facts.configurations.some(
     (configuration) => configuration.cli !== 'missing',
   );
+  const worked = new Set(
+    facts.configurations.flatMap(({ mcp }) =>
+      (mcp.servers ?? [])
+        .filter(
+          ({ status, everWorked }) =>
+            status === 'connected' || everWorked === true,
+        )
+        .map(({ name }) => name),
+    ),
+  );
   return facts.configurations.flatMap((configuration, index) =>
-    configurationProblemsOf(configuration, index, fallsBack, facts.leads),
+    configurationProblemsOf(
+      configuration,
+      index,
+      fallsBack,
+      facts.leads,
+      worked,
+    ),
   );
 }
 

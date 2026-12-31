@@ -5,6 +5,7 @@ import type { SavedAgentWire } from '../../agent-library/agent-library.types';
 import type { ThreadMessageAnswer } from '../../agents/chat.types';
 import type { BrowserOutcome } from '../../browser/browser.types';
 import type { McpToolResult } from '../../mcp/mcp.types';
+import type { AccountSwitches } from '../../teams/utils/agent-pool';
 import {
   type HomeAsk,
   type HomeAskOf,
@@ -36,6 +37,8 @@ export interface HomeAnswers {
   browser: BrowserOutcome;
   agents: { agents: SavedAgentWire[] };
   agent: { agent: SavedAgentWire } | { refused: string; reason: string };
+  /** What a member of a saved team or agent has off there; null where it is of none. */
+  connections: { switches: AccountSwitches | null };
   cardPrepare: unknown;
   cardWrite: unknown;
 }
@@ -77,6 +80,11 @@ export class HomeAsks {
   /** Whether the chat was started from another Geniro. */
   isAway(runId: string): boolean {
     return this.homeOf(runId) !== null;
+  }
+
+  /** Whether the Geniro it was started from would answer now. */
+  isConnected(runId: string): boolean {
+    return (this.lines.get(this.homeOf(runId) ?? '') ?? []).length > 0;
   }
 
   homeOf(runId: string): string | null {

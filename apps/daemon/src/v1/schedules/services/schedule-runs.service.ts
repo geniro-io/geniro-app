@@ -7,6 +7,9 @@ import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { RunLiveWork } from '../../agents/services/run-live-work.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { machineIdOf } from '../../machines/utils/machine-location';
+import { readMachineState } from '../../machines/utils/machine-state';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
@@ -20,6 +23,11 @@ import { ScheduleEventBus } from './schedule-events.bus';
 type ChatHold = Exclude<ScheduleBusy, 'starting'>;
 
 type BusyWire = Pick<ScheduleWire, 'busy' | 'busyRun'>;
+
+type HoldFacts = Pick<
+  Run,
+  'id' | 'status' | 'pendingQuestion' | 'location' | 'remoteState'
+>;
 
 /**
  * What a schedule asks of the chats it opened: whether the last one is still
@@ -47,9 +55,14 @@ export class ScheduleRunsService implements OnModuleInit {
     private readonly bus: AgentEventBus,
     private readonly events: ScheduleEventBus,
     private readonly machineActs: MachineActs,
+    private readonly links: MachineLinks,
   ) {}
 
   onModuleInit(): void {
+    this.machineActs.answers('busy', async (runId) => {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      return { busy: run !== null && this.isBusy(run) };
+    });
     this.liveWork.changes().subscribe((runId) => this.recheck(runId));
     this.bus.allDeleted().subscribe((runId) => this.recheck(runId));
     this.bus.allChanged().subscribe((runs) => {
@@ -60,7 +73,7 @@ export class ScheduleRunsService implements OnModuleInit {
   }
 
   /** Whether a run is still working or waiting on the user. */
-  isBusy(run: Pick<Run, 'id' | 'status' | 'pendingQuestion'>): boolean {
+  isBusy(run: HoldFacts): boolean {
     return this.holdOf(run) !== null;
   }
 
@@ -107,12 +120,11 @@ export class ScheduleRunsService implements OnModuleInit {
    * `RunStatus` has no waiting value, so waiting is asked of the row and the
    * registry.
    */
-  private holdOf(
-    run: Pick<Run, 'id' | 'status' | 'pendingQuestion'>,
-  ): ChatHold | null {
+  private holdOf(run: HoldFacts): ChatHold | null {
     if (
       run.pendingQuestion !== null ||
-      this.approvals.listByRun(run.id).length > 0
+      this.approvals.listByRun(run.id).length > 0 ||
+      this.waitsOnItsServer(run)
     ) {
       return 'waiting';
     }
@@ -120,6 +132,28 @@ export class ScheduleRunsService implements OnModuleInit {
       this.liveWork.heldBy(run.id) !== null
       ? 'working'
       : null;
+  }
+
+  /** A card open where the chat runs, as its server last said; a server gone or silent holds nothing. */
+  private waitsOnItsServer(run: HoldFacts): boolean {
+    const machineId = machineIdOf(run.location);
+    if (machineId === null || this.links.open(machineId) === null) {
+      return false;
+    }
+    const state = readMachineState(run.remoteState);
+    return (
+      state !== null && !state.gone && (state.wire.awaiting ?? null) !== null
+    );
+  }
+
+  /** Whether only the copy is left of the chat, with no server to ask about it. */
+  private isGoneThere(run: HoldFacts): boolean {
+    const machineId = machineIdOf(run.location);
+    return (
+      machineId !== null &&
+      (this.links.isRemoved(machineId) ||
+        readMachineState(run.remoteState)?.gone === true)
+    );
   }
 
   private async previousRun(
@@ -208,6 +242,13 @@ export class ScheduleRunsService implements OnModuleInit {
         continue;
       }
       try {
+        // The copy says nothing of the monitors and commands left on a server.
+        if (
+          !this.isGoneThere(run) &&
+          (await this.machineActs.ask(run.id, { kind: 'busy' })).busy
+        ) {
+          continue;
+        }
         await this.machineActs.done(run.id, { kind: 'archive' });
         await this.chats.archive(run.id);
       } catch (error) {

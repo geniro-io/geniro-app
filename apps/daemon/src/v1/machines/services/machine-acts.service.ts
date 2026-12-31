@@ -17,6 +17,7 @@ export interface ChatAnswers {
   threadMessage: ThreadMessageAnswer;
   addAgent: { added: boolean };
   taskInstructions: { written: boolean };
+  busy: { busy: boolean };
 }
 type Kind = keyof ChatAnswers;
 type Doer<Of extends Kind> = (

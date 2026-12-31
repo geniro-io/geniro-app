@@ -1222,12 +1222,24 @@ export class RunDao extends BaseDao<Run> {
     txEm?: EntityManager,
   ): Promise<Pick<
     Run,
-    'id' | 'status' | 'pendingQuestion' | 'archivedAt'
+    | 'id'
+    | 'status'
+    | 'pendingQuestion'
+    | 'archivedAt'
+    | 'location'
+    | 'remoteState'
   > | null> {
     return this.getRepo(txEm).findOne(
       { id: runId },
       {
-        fields: ['id', 'status', 'pendingQuestion', 'archivedAt'],
+        fields: [
+          'id',
+          'status',
+          'pendingQuestion',
+          'archivedAt',
+          'location',
+          'remoteState',
+        ],
         disableIdentityMap: true,
       },
     );

@@ -5,6 +5,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { fakeLiveWork } from '../../tasks/__tests__/fake-live-work';
@@ -50,6 +51,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
   const bus = new AgentEventBus();
   const machineRuns = new MachineRuns();
   const machineActs = new MachineActs(machineRuns);
+  const machineLinks = new MachineLinks();
   const runs = new ScheduleRunsService(
     db.em,
     db.runDao,
@@ -60,6 +62,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     bus,
     events,
     machineActs,
+    machineLinks,
   );
   const schedules = new SchedulesService(
     db.em,
@@ -95,6 +98,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
   return {
     machineRuns,
     machineActs,
+    machineLinks,
     events,
     emitted,
     projectEvents,

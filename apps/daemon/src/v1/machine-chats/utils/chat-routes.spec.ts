@@ -15,6 +15,7 @@ import { chatRouteOf, markedRoutes, SOCKET_EVENTS } from './chat-routes';
  * on a chat of another machine would be done on this Mac, where nothing runs.
  */
 const OF_NO_CHAT: Readonly<Record<string, string>> = {
+  BackgroundJobsController: 'allowances',
   AgentLibraryController: 'list create get save places makeIndependent remove',
   LibraryMigrationController: 'read dismiss',
   AgentActivityController: 'read',

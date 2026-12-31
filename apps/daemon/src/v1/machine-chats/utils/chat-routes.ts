@@ -89,7 +89,7 @@ const MARKS: Marks = {
   ProjectChatController: [['here', 'reopen']],
   AttentionItemsController: [['here', 'create update']],
   CommandCenterController: [['here', 'dismissDone startRun failed']],
-  BackgroundJobsController: [['here', 'list']],
+  BackgroundJobsController: [['here', 'list run']],
   PluginsController: [['here', 'forRun run press preview check picture']],
   PluginMessagesController: [['here', 'press start']],
   PullRequestFollowsController: [

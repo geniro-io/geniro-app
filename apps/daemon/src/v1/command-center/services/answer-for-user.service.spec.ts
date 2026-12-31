@@ -9,8 +9,6 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
-import { MachineActs } from '../../machines/services/machine-acts.service';
-import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type { AnswerImagesService } from '../../teams/services/answer-images.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import { AnswerForUserService } from './answer-for-user.service';
@@ -39,7 +37,6 @@ describe('AnswerForUserService', () => {
   let received: { requestId: string; answer: string | undefined }[];
   let sent: { images: unknown[]; userWords?: string }[];
   let service: AnswerForUserService;
-  let machineRuns: MachineRuns;
   let seq: number;
 
   beforeEach(async () => {
@@ -51,7 +48,6 @@ describe('AnswerForUserService', () => {
     received = [];
     sent = [];
     approvals = new ApprovalRegistry();
-    machineRuns = new MachineRuns();
     const answers = {
       answer: (
         runId: string,
@@ -83,7 +79,6 @@ describe('AnswerForUserService', () => {
       {
         read: () => ({ mediaType: 'image/png', bytes: Buffer.from('pic') }),
       } as unknown as AttachmentStoreService,
-      new MachineActs(machineRuns),
     );
   });
 
@@ -101,12 +96,14 @@ describe('AnswerForUserService', () => {
       question = true,
       toolName = 'ask_user_question',
       input = {},
+      taken = Promise.resolve(),
     }: {
       runId?: string;
       minute?: number;
       question?: boolean;
       toolName?: string;
       input?: unknown;
+      taken?: Promise<void>;
     } = {},
   ): Promise<void> {
     await db.seedItem(runId, seq++, at(minute), 'approval_request', {
@@ -124,7 +121,7 @@ describe('AnswerForUserService', () => {
       origin: 'geniro',
       respond: (_allow, answer) => {
         received.push({ requestId, answer });
-        return Promise.resolve();
+        return taken;
       },
     });
   }
@@ -256,10 +253,16 @@ describe('AnswerForUserService', () => {
       await refusal(answer(), 'QUESTION_CLOSED');
     });
 
-    it('to a thread of a server, which is told it is answered there', async () => {
-      machineRuns.add(THREAD.runId, 'dev');
+    it('to a thread whose server did not take the answer', async () => {
+      await asks('backoff-there', [BACKOFF], {
+        taken: Promise.reject(new Error('Dev server does not answer')),
+      });
       await userSays('take exponential');
-      await refusal(answer(), 'ONLY_USER');
+      expect(await answer({ request: 'backoff-there' })).toMatchObject({
+        status: 'refused',
+        reason:
+          'The answer did not reach the thread: Dev server does not answer',
+      });
     });
 
     it('for a permission, a secret and a card only the Mac approves', async () => {

@@ -36,6 +36,14 @@ const verdictSchema = z.object({
   allow: z.boolean(),
   optionId: z.string().optional(),
 });
+const askedVerdictSchema = z.object({
+  ask: verdictSchema.extend({
+    kind: z.literal('answerCard'),
+    request: z.string(),
+    /** A manager passes it on: no yes of the user's own. */
+    userWords: z.undefined().optional(),
+  }),
+});
 const approvalSchema = z.object({ approval: z.string() });
 const startedCallSchema = z.object({ calleeNodeId: z.string() });
 
@@ -211,13 +219,18 @@ function answeredIn({
   path,
   body,
 }: Press): { card: string; allow: boolean; forAll: boolean } | null {
-  const asked = VERDICT.exec(path)?.[1];
-  const verdict = verdictSchema.safeParse(body);
-  return asked !== undefined && verdict.success
-    ? {
-        card: decodeURIComponent(asked),
-        allow: verdict.data.allow,
-        forAll: verdict.data.optionId === BROWSER_SESSION_OPTION,
-      }
-    : null;
+  const pressed = VERDICT.exec(path)?.[1];
+  const own = verdictSchema.safeParse(body);
+  const relayed = askedVerdictSchema.safeParse(body);
+  const answer =
+    pressed !== undefined && own.success
+      ? { ...own.data, request: decodeURIComponent(pressed) }
+      : relayed.data?.ask;
+  return answer === undefined
+    ? null
+    : {
+        card: answer.request,
+        allow: answer.allow,
+        forAll: answer.optionId === BROWSER_SESSION_OPTION,
+      };
 }

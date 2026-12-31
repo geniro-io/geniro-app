@@ -31,7 +31,6 @@ import {
   asRecord,
   parseJsonColumn,
 } from '../../agents/utils/json-util';
-import { MachineActs } from '../../machines/services/machine-acts.service';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import {
   comparable,
@@ -119,7 +118,6 @@ export class AnswerForUserService {
     private readonly approvals: ApprovalRegistry,
     private readonly answers: AnswerImagesService,
     private readonly attachments: AttachmentStoreService,
-    private readonly machineActs: MachineActs,
   ) {}
 
   /** What each of these threads waits on the user for, oldest first. */
@@ -162,13 +160,6 @@ export class AnswerForUserService {
   ): Promise<AnswerQuestionAnswer> {
     const open = await this.requestsOf(thread.runId);
     const request = open.find(({ entry }) => entry.requestId === input.request);
-    // What a thread of a server asks stays on that server.
-    if (open.length === 0 && this.machineActs.isElsewhere(thread.runId)) {
-      return refused(
-        'ONLY_USER',
-        'That thread runs on a server, and its question is answered in the thread itself. Tell the user to answer it there.',
-      );
-    }
     if (request === undefined) {
       return refused(
         'QUESTION_CLOSED',
@@ -256,19 +247,27 @@ export class AnswerForUserService {
       ...used.slice(-WORDS_LOOKBACK),
       { rowId: words.rowId, ...at, request: entry.requestId },
     ]);
-    return {
-      status: 'answered',
-      thread: thread.handle,
-      runId: thread.runId,
-      title: thread.title,
-      answer,
-      delivered: await firstValueFrom(
-        race(
-          from(entry.handedOver ?? Promise.resolve()).pipe(map(() => true)),
-          timer(HAND_OVER_WAIT_MS).pipe(map(() => false)),
+    try {
+      return {
+        status: 'answered',
+        thread: thread.handle,
+        runId: thread.runId,
+        title: thread.title,
+        answer,
+        delivered: await firstValueFrom(
+          race(
+            from(entry.handedOver ?? Promise.resolve()).pipe(map(() => true)),
+            timer(HAND_OVER_WAIT_MS).pipe(map(() => false)),
+          ),
         ),
-      ),
-    };
+      };
+    } catch (error) {
+      // The server the thread works on did not take it.
+      return refused(
+        'QUESTION_CLOSED',
+        `The answer did not reach the thread: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /** Why the user must be asked before this answer goes out, or null. */

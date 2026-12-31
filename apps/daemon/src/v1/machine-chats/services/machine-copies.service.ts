@@ -6,7 +6,11 @@ import { pipeline } from 'node:stream/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '@packages/common';
 
-import { type RunStatusEvent, RunWireSchema } from '../../agents/chat.types';
+import {
+  type RunStatusEvent,
+  type RunWire,
+  RunWireSchema,
+} from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
@@ -41,6 +45,7 @@ import {
 import { copiedPath } from '../utils/chat-files';
 import { copiedRow } from '../utils/copied-run';
 import { digestOf, messageDigests } from '../utils/digest';
+import { CopiedCards } from './copied-cards.service';
 
 /** Files of one chat kept on this Mac; the rest is read from the machine. */
 export const MAX_COPIED_FILE_BYTES = 50 * 1024 * 1024;
@@ -94,12 +99,15 @@ export class MachineCopiesService {
     private readonly links: MachineLinks,
     private readonly client: MachineClient,
     private readonly runs: MachineRuns,
+    private readonly cards: CopiedCards,
   ) {}
 
   /** Every copy is known before the first request or event asks about one. */
   async load(): Promise<void> {
     for (const { id, machineId } of await this.rows.machineRuns()) {
       this.runs.add(id, machineId);
+      const state = await this.stateOf(id);
+      await this.cards.refresh(id, state?.gone === false && isAwaited(state));
     }
   }
 
@@ -139,6 +147,9 @@ export class MachineCopiesService {
     } catch (error) {
       this.runs.remove(runId);
       throw error;
+    }
+    if (!page.more) {
+      await this.cards.refresh(runId, isAwaited(page));
     }
     await this.announce(runId);
     this.catchUpSoon(runId);
@@ -275,6 +286,7 @@ export class MachineCopiesService {
       clearTimeout(following.timer);
     }
     this.following.delete(runId);
+    this.cards.forget(runId);
     this.runs.remove(runId);
   }
 
@@ -350,6 +362,8 @@ export class MachineCopiesService {
         this.forget(runId);
         return;
       }
+      const cardsChanged =
+        !page.more && (await this.cards.refresh(runId, isAwaited(page)));
       if (!page.more && following.untoldAfter !== null) {
         const told = following.untoldAfter;
         following.untoldAfter = null;
@@ -386,7 +400,8 @@ export class MachineCopiesService {
       }
       if (
         !page.more &&
-        JSON.stringify(state?.wire) !== JSON.stringify(page.wire)
+        (cardsChanged ||
+          JSON.stringify(state?.wire) !== JSON.stringify(page.wire))
       ) {
         await this.announce(runId);
       }
@@ -477,6 +492,7 @@ export class MachineCopiesService {
 
   /** The chat was deleted there, which stopped its agent. What was copied stays readable. */
   private async markGone(runId: string, following: Following): Promise<void> {
+    await this.cards.refresh(runId, false);
     const before = await this.rewriteState(
       runId,
       (state) => (state.gone ? null : { ...state, gone: true }),
@@ -590,6 +606,10 @@ function stateOf(row: RawRow): MachineState | null {
   return typeof row.remote_state === 'string'
     ? readMachineState(row.remote_state)
     : null;
+}
+
+function isAwaited({ wire }: { wire: object }): boolean {
+  return ((wire as Partial<RunWire>).awaiting ?? null) !== null;
 }
 
 function isOver(row: RawRow): boolean {

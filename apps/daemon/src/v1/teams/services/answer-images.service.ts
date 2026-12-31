@@ -5,6 +5,7 @@ import {
   type BeforeApplicationShutdown,
   Injectable,
   Logger,
+  type OnModuleInit,
 } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 import {
@@ -29,6 +30,7 @@ import {
   type VerdictVia,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import { messageImagesSchema } from '../../agents/dto/chat.dto';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import {
@@ -39,6 +41,7 @@ import { AttachmentStoreService } from '../../agents/services/attachment-store.s
 import { ChatService } from '../../agents/services/chat.service';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { relayTargetOf } from '../../agents/utils/thread-question-relay';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { TeamExecutorService } from './team-executor.service';
 
 /** The waits between tries of pictures a run refuses RUN_BUSY; the last one repeats. */
@@ -89,7 +92,9 @@ export interface CardVerdict {
  * `TeamExecutorService`.
  */
 @Injectable()
-export class AnswerImagesService implements BeforeApplicationShutdown {
+export class AnswerImagesService
+  implements OnModuleInit, BeforeApplicationShutdown
+{
   private readonly logger = new Logger(AnswerImagesService.name);
   /** Digest of each accepted answer, by run and request. */
   private readonly accepted = new Map<string, string>();
@@ -107,7 +112,38 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     private readonly notices: RunNoticeWriter,
     private readonly attachments: AttachmentStoreService,
     private readonly outbox: AnswerOutbox,
+    private readonly acts: MachineActs,
   ) {}
+
+  onModuleInit(): void {
+    this.acts.answers('answerCard', async (runId, { request, ...given }) => {
+      const { allow, answer, images = [], unsentAnswer, userWords } = given;
+      if (
+        answer !== undefined &&
+        (images.length > 0 || userWords !== undefined)
+      ) {
+        this.answer(
+          runId,
+          request,
+          {
+            text: answer,
+            images: messageImagesSchema.parse(images),
+            unsentText: unsentAnswer,
+            userWords,
+          },
+          userWords === undefined ? 'desktop' : 'manager',
+        );
+      } else {
+        this.verdict(
+          runId,
+          request,
+          { allow, answer, optionId: given.optionId },
+          'desktop',
+        );
+      }
+      return { taken: true };
+    });
+  }
 
   async beforeApplicationShutdown(): Promise<void> {
     this.quitting.next();
@@ -145,7 +181,8 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       throw questionClosed();
     }
     this.remember(key, digest);
-    if (images.length === 0) {
+    // To a chat of another machine they went with the answer.
+    if (images.length === 0 || this.acts.isElsewhere(asked.runId)) {
       return;
     }
     const send = this.send(asked, images, asked.handedOver)

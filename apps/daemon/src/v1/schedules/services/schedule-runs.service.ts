@@ -122,7 +122,8 @@ export class ScheduleRunsService implements OnModuleInit {
   private holdOf(run: HoldFacts): ChatHold | null {
     if (
       run.pendingQuestion !== null ||
-      this.approvals.listByRun(run.id).length > 0 ||
+      (machineIdOf(run.location) === null &&
+        this.approvals.listByRun(run.id).length > 0) ||
       this.waitsOnItsServer(run)
     ) {
       return 'waiting';

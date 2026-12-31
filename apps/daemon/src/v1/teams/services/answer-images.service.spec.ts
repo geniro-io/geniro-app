@@ -16,6 +16,7 @@ import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
 import {
   AnswerImagesService,
   BUSY_RECHECKS_MS,
@@ -90,6 +91,7 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     { notSent } as unknown as RunNoticeWriter,
     { save } as unknown as AttachmentStoreService,
     outbox,
+    noMachineActs(),
   );
   const ask = (requestId = 'q-1', runId = 'run-1') => {
     let handOver = (): void => undefined;

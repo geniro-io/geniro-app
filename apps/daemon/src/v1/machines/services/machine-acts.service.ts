@@ -19,6 +19,8 @@ export interface ChatAnswers {
   taskInstructions: { written: boolean };
   /** False for a chat at work or waiting on the user, which goes on untouched. */
   archiveIdle: { archived: boolean };
+  /** Refused where the card takes no answer any more. */
+  answerCard: { taken: true };
 }
 type Kind = keyof ChatAnswers;
 type Doer<Of extends Kind> = (

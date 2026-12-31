@@ -441,6 +441,65 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(JSON.stringify(itemsOf('mac', runId))).toContain('Ran it');
   });
 
+  it.each([
+    ['a permission', 'RUN make', { allow: true }, 'Ran it'],
+    ['a question', 'ASK', { allow: true, answer: 'UTC' }, 'Heard: '],
+  ])(
+    'has the manager of this Mac show %s of its agent, and pass the answer on',
+    async (_what, message, verdict, heard) => {
+      const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+        agentKind: 'claude',
+      });
+      expect(manager.status, JSON.stringify(manager.body)).toBe(201);
+      const managerPath = `/v1/chats/${manager.body.id}`;
+      type Row = {
+        kind: string;
+        payload: {
+          id: string;
+          outcome?: string;
+          input: { threadRunId: string };
+        };
+      };
+      const rowsOfManager = async (): Promise<Row[]> =>
+        (await ask(mac, 'GET', `${managerPath}/items`)).body.items;
+      const runId = await start(message);
+      const relayed = await vi.waitFor(async () => {
+        const found = (await rowsOfManager()).find(
+          ({ kind, payload }) =>
+            kind === 'approval_request' && payload.input.threadRunId === runId,
+        );
+        expect(found).toBeDefined();
+        return found!;
+      });
+      const answered = await ask(
+        mac,
+        'POST',
+        `${managerPath}/questions/${encodeURIComponent(relayed.payload.id)}/verdict`,
+        verdict,
+      );
+      expect(answered.status, JSON.stringify(answered.body)).toBe(204);
+      await settled(runId);
+      await same(runId);
+      await vi.waitFor(async () =>
+        expect(await rowsOfManager()).toContainEqual(
+          expect.objectContaining({
+            kind: 'approval_verdict',
+            payload: expect.objectContaining({
+              id: relayed.payload.id,
+              outcome: 'delivered',
+            }),
+          }),
+        ),
+      );
+      const requests = (await rowsOfManager()).filter(
+        ({ kind, payload }) =>
+          kind === 'approval_request' && payload.input.threadRunId === runId,
+      );
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(itemsOf('server', runId))).toContain(heard);
+    },
+  );
+
   it('saves the whole of a chat as a file, from the server', async () => {
     const runId = await start('Save it.');
     await settled(runId);

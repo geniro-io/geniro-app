@@ -177,7 +177,7 @@ export class AnswerOutbox {
     }
   }
 
-  private tellLost(runId: string, cardId: string, lost: LostAnswer): void {
+  tellLost(runId: string, cardId: string, lost: LostAnswer): void {
     for (const listener of this.lostListeners) {
       listener(runId, cardId, lost);
     }
@@ -199,7 +199,8 @@ export class AnswerOutbox {
     );
   }
 
-  private takeHeld(runId: string, cardId: string): HeldPictures | null {
+  /** Pictures and the words with them, which are nobody's here from now on. */
+  takeHeld(runId: string, cardId: string): HeldPictures | null {
     const key = pictureKey(runId, cardId);
     const held = this.pictures.get(key) ?? null;
     this.pictures.delete(key);

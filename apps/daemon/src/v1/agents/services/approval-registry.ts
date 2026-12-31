@@ -242,6 +242,14 @@ export class ApprovalRegistry {
     return { ...record, via: 'manager', userWords };
   }
 
+  /** What the user said to the manager that passes this answer on, for whoever writes its row; once. */
+  wordsPassedOn(runId: string, requestId: string): string | undefined {
+    const key = this.key(runId, requestId);
+    const words = this.passedOn.get(key);
+    this.passedOn.delete(key);
+    return words;
+  }
+
   /** Hear every card a person answered. */
   onAnswered(listener: (runId: string) => void): void {
     this.answered.add(listener);

@@ -55,6 +55,20 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('archiveIdle') }),
   z.object({
+    kind: z.literal('answerCard'),
+    request: z.string().min(1).max(500),
+    allow: z.boolean(),
+    answer: askedText.optional(),
+    optionId: z.string().max(500).optional(),
+    images: z
+      .array(z.object({ mediaType: z.string(), data: z.string() }))
+      .optional(),
+    unsentAnswer: askedText.optional(),
+    userWords: askedText
+      .optional()
+      .describe('What the user said to the manager that passes this on'),
+  }),
+  z.object({
     kind: z.literal('taskInstructions'),
     text: askedText
       .nullable()

@@ -22,6 +22,7 @@ import {
   SearchSnippet,
   useSearchQuery,
 } from '../components/search-panel';
+import { SourceMark } from '../components/source-mark';
 import { Button } from '../components/ui/button';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { Row, RowText } from '../components/ui/row';
@@ -462,6 +463,7 @@ function SearchHitCard({
         {run?.taskIdentifier ? (
           <TaskIdentifierMark identifier={run.taskIdentifier} />
         ) : null}
+        {run?.startedFrom ? <SourceMark source={run.startedFrom} /> : null}
         {pullRequest ? <PullRequestBadge pullRequest={pullRequest} /> : null}
       </Row>
     </button>

@@ -8,6 +8,7 @@ import { cn } from '../components/ui/utils';
 import { projectPlace } from '../knowledge/knowledge-text';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { SectionsBoundary } from '../sections-boundary';
+import { INTEGRATIONS_SETTINGS } from '../settings/catalog/integrations';
 import {
   AgentsPage,
   Knowledge,
@@ -127,6 +128,8 @@ export function ShellPages({
     memoryConflictsRequest,
     setMemoryConflictsRequest,
     settingsSectionOpen,
+    settingOpensAt,
+    setSettingOpensAt,
   } = windowState;
   const {
     cameFrom,
@@ -134,6 +137,7 @@ export function ShellPages({
     setShownTeamSlug,
     noteShownCard,
     noteProjectPart,
+    noteTeamSection,
     settingsBack,
   } = wayAround;
   const {
@@ -300,9 +304,13 @@ export function ShellPages({
                 openRequest={teamRequest}
                 onOpenRequestHandled={() => setTeamRequest(null)}
                 onTeamShown={setShownTeamSlug}
+                onSectionShown={noteTeamSection}
                 onOpenSettings={(section) => {
                   noteJump('settings', section);
                   setSettingsSection(section);
+                  if (section === 'integrations') {
+                    setSettingOpensAt(INTEGRATIONS_SETTINGS.slack);
+                  }
                   setSettingsSectionOpen(true);
                   setView('settings');
                 }}
@@ -317,6 +325,11 @@ export function ShellPages({
                   setView('agents');
                 }}
                 onOpenKnowledge={openKnowledge}
+                onOpenSchedule={(scheduleId) => {
+                  noteJump('scheduled', scheduleId);
+                  setScheduleRequest({ scheduleId });
+                  setView('scheduled');
+                }}
                 onOpenThread={openThreadFromPage}
               />
             ) : null}
@@ -411,8 +424,9 @@ export function ShellPages({
                   setView('agents');
                 }}
                 onOpenCodeAccounts={() => {
-                  noteJump('settings', 'code-accounts');
-                  setSettingsSection('code-accounts');
+                  noteJump('settings', 'integrations');
+                  setSettingsSection('integrations');
+                  setSettingOpensAt(INTEGRATIONS_SETTINGS.github);
                   setSettingsSectionOpen(true);
                   setView('settings');
                 }}
@@ -498,6 +512,8 @@ export function ShellPages({
                 suggestedReplies={suggestedReplies}
                 onOpenThread={openThreadFromPage}
                 section={settingsSection}
+                opensAt={settingOpensAt}
+                onOpenedAt={() => setSettingOpensAt(null)}
                 onSectionChange={setSettingsSection}
                 onAddMcpByHand={addMcpByHand}
                 onOpenKnowledge={() => openKnowledge({})}

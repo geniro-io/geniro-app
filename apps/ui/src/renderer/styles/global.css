@@ -512,6 +512,22 @@
   animation: menu-over-in var(--motion-base) var(--motion-ease);
 }
 
+/* A press in a guide's film (`components/guide-scene.tsx`): one ring that opens and is gone. */
+@keyframes tap-ring {
+  from {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
+@utility animate-tap-ring {
+  animation: tap-ring 500ms var(--motion-ease);
+}
+
 @utility animate-notice-in {
   animation: rise-in 160ms var(--motion-ease);
 }

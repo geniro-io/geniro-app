@@ -9,7 +9,7 @@ import {
 import { formatRoute, parseRoute, type Route } from '../routing';
 import type { SettingsSection } from '../settings/Settings';
 import type { TaskAddress } from '../tasks/Tasks';
-import { viewOf } from './app-shared';
+import { teamRequestOf, viewOf } from './app-shared';
 import type { AppPagesPart } from './use-app-pages';
 import type { ShellDataPart } from './use-shell-data';
 import type { WayAroundPart } from './use-way-around';
@@ -268,7 +268,7 @@ export function useAddressBar({
         setAgentRequest(route.agentId);
       }
       if (route.view === 'teams' && route.slug !== null) {
-        setTeamRequest({ slug: route.slug });
+        setTeamRequest(teamRequestOf(route.slug, route.section));
       }
       if (route.view === 'tasks' || route.view === 'initiatives') {
         if (route.taskId === undefined) {

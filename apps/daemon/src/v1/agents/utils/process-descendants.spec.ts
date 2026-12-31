@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   commandLiveness,
   commandNeedles,
-  commandTargets,
   descendantsOf,
   endedRecordOf,
   heredocPrograms,
@@ -11,6 +10,7 @@ import {
   parseProcessRows,
   pidsRunningProgram,
   type ProcessRow,
+  readCommands,
   recordedPidsRunning,
 } from './process-descendants';
 
@@ -255,7 +255,13 @@ describe('commandNeedles', () => {
   });
 });
 
-describe('commandTargets', () => {
+describe('readCommands', () => {
+  const commandTargets = (
+    rows: readonly ProcessRow[],
+    command: string,
+    others: readonly string[] = [],
+  ): number[] => readCommands(rows, [command, ...others]).of(0).own;
+
   // The shapes measured under claude's Bash tool: the command is eval'd from a
   // single-quoted string, each quote of it written as '"'"', and the program
   // it execs shows its argv with no quotes at all.
@@ -334,6 +340,21 @@ describe('commandTargets', () => {
     expect(commandTargets(tree, 'pnpm dev', ['cd web\npnpm dev'])).toEqual([
       300,
     ]);
+  });
+
+  it('cannot tell apart two commands that leave the same line once their shells are gone', () => {
+    const tree: ProcessRow[] = [
+      { pid: 41, ppid: 1, args: 'node serve.js' },
+      { pid: 51, ppid: 1, args: 'node serve.js' },
+    ];
+    const reading = readCommands(tree, [
+      'node serve.js > first.log',
+      'node serve.js',
+    ]);
+
+    for (const index of [0, 1]) {
+      expect(reading.of(index)).toEqual({ own: [], alike: [41, 51] });
+    }
   });
 
   it('never reads a heredoc as the bare program it feeds, which another command may run too', () => {

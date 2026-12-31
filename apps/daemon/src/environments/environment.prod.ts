@@ -84,6 +84,23 @@ export const environment = () => {
     // due, and monitors a previous daemon left are not restored.
     standMode: getEnv('GENIRO_STAND', false),
 
+    // slack
+    //
+    // A stand may talk to a stand-in for Slack on this Mac, never to any other
+    // address: whatever answers here is handed the user's tokens.
+    slackApiUrl:
+      (getEnv('GENIRO_STAND', false) &&
+        /^http:\/\/127\.0\.0\.1:\d+\/[\w/-]*$/.exec(
+          process.env.GENIRO_SLACK_API_URL ?? '',
+        )?.[0]) ||
+      'https://slack.com/api',
+    // A program of the stand's in place of Slack's own command-line tool,
+    // which would be downloaded and would talk to the real Slack.
+    slackCliProgram:
+      (getEnv('GENIRO_STAND', false) &&
+        /^\/.+/.exec(process.env.GENIRO_SLACK_CLI ?? '')?.[0]) ||
+      null,
+
     // api docs
     //
     // The OpenAPI document costs a boot seconds of CPU. Off only for specs that

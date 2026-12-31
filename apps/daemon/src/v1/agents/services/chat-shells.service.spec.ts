@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeEntityManager } from '../__tests__/fake-entity-manager';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import type { ItemDao } from '../dao/item.dao';
+import type { RunDao } from '../dao/run.dao';
 import type { AgentEventBus } from './agent-events.bus';
 import type { AgentSessionRegistry } from './agent-session.registry';
 import type { ChatService } from './chat.service';
@@ -16,8 +17,8 @@ import { RunProcessReaper } from './run-process-reaper.service';
  * The machine, faked at the two module seams `kill` reads it through — the
  * process table and the signals. Nothing here may signal a real process: this
  * suite runs beside whatever else the developer has open, and
- * `pidsRunningCommand` deliberately matches a PREFIX, so a needle that escaped
- * would not stop at the fixtures.
+ * `pidsRunningCommand` matches a command inside a longer line, so a needle that
+ * escaped would not stop at the fixtures.
  *
  * `pidsRunningCommand` itself is the REAL one, because it is the whole of what
  * decides which pids a press reaches — faking it would leave every assertion
@@ -320,6 +321,7 @@ function service(
       },
     } as unknown as RunKindRowsCache,
     machineReaper(live.roots ?? []),
+    { getById: async () => null } as unknown as RunDao,
   );
   const kill = shells.kill.bind(shells);
   // Whatever a Stop signals, the reading before it had named.
@@ -503,7 +505,7 @@ describe('ChatShellsService.stopTargets', () => {
     expect(machine.signals).toEqual([]);
   });
 
-  it('names under each of two commands matched to the same processes all that its Stop ends', async () => {
+  it('names under each of two commands recorded in the same processes only its own', async () => {
     machine.processes = [
       { pid: 41, ppid: 1, args: 'node shop.js' },
       { pid: 42, ppid: 1, args: 'node admin.js' },
@@ -526,12 +528,12 @@ describe('ChatShellsService.stopTargets', () => {
     );
 
     expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
-      { callId: 'shop', pids: [41, 42], ownPids: [41] },
-      { callId: 'admin', pids: [41, 42], ownPids: [42] },
+      { callId: 'shop', pids: [41], ownPids: [41] },
+      { callId: 'admin', pids: [42], ownPids: [42] },
     ]);
   });
 
-  it('tells apart by their whole text commands that begin alike for longer than a Stop compares, and claims nothing for two written the same', async () => {
+  it('tells apart by their whole text commands that begin alike, and names nothing for two written the same', async () => {
     const folder = `/work/${'long-'.repeat(40)}`;
     const run = (name: string): string =>
       `cd "${folder}" && node serve.js --name ${name}`;
@@ -554,10 +556,8 @@ describe('ChatShellsService.stopTargets', () => {
     );
 
     expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
-      { callId: 'shop', pids: all, ownPids: [41, 42] },
-      { callId: 'admin', pids: all, ownPids: [51] },
-      { callId: 'twin-1', pids: all, ownPids: [] },
-      { callId: 'twin-2', pids: all, ownPids: [] },
+      { callId: 'shop', pids: [41, 42], ownPids: [41, 42] },
+      { callId: 'admin', pids: [51], ownPids: [51] },
     ]);
   });
 });
@@ -587,8 +587,8 @@ describe('ChatShellsService.stopTargets, commands one of which begins the other'
     );
 
     expect(await svc.stopTargets({ id: 'run-1' })).toEqual([
-      { callId: 'short', pids: all, ownPids: [41, 42] },
-      { callId: 'long', pids: all, ownPids: [51, 52] },
+      { callId: 'short', pids: [41, 42], ownPids: [41, 42] },
+      { callId: 'long', pids: [51, 52], ownPids: [51, 52] },
     ]);
   });
 });
@@ -743,7 +743,34 @@ describe('ChatShellsService.kill', () => {
     const answer = await svc.kill('run-1', 'call-1');
 
     expect(machine.signals).toEqual([]);
-    expect(answer.reason).toContain('could not confirm');
+    expect(answer.reason).toContain('cannot tell which processes are whose');
+  });
+
+  it('leaves a command that begins like the one pressed, which is already over, and takes that one off the list', async () => {
+    const run = (name: string): string =>
+      `cd "/work/${'long-'.repeat(30)}" && node ${name}.js`;
+    machine.processes = [
+      { pid: 51, ppid: 1, args: `/bin/sh -c ${run('admin')}`, run: 'run-1' },
+      { pid: 52, ppid: 51, args: 'node admin.js' },
+    ];
+    const { service: svc, written } = service(
+      [lifecycle(1, 'shell_open', 'shop'), lifecycle(2, 'shell_open', 'admin')],
+      [
+        { id: 'shop', command: run('shop') },
+        { id: 'admin', command: run('admin') },
+      ],
+      { answered: ['shop', 'admin'] },
+    );
+
+    const answer = await svc.kill('run-1', 'shop');
+
+    expect(answer.reason).toContain('already stopped');
+    expect(machine.signals).toEqual([]);
+    expect(written).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ id: 'shop' }),
+      }),
+    ]);
   });
 
   it('stops nothing and keeps the row when the process table cannot be read', async () => {
@@ -978,8 +1005,8 @@ describe('ChatShellsService.kill', () => {
 
   it('REFUSES a command whose call could not be read, rather than guessing', async () => {
     // Such a row is DRAWN under its id, because it is still running and the
-    // count would otherwise outrun the list. An id is not a command, and the
-    // match is a PREFIX — so signalling on one can only hit by accident, and
+    // count would otherwise outrun the list. An id is not a command, so
+    // signalling on one can only hit by accident, and
     // what it hits is somebody else's process. Here `ghost --serve` is exactly
     // that accident: a process the row has nothing to do with, which a fold
     // that let the display fallback through to the kill would have killed.

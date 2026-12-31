@@ -60,7 +60,7 @@ function CommandStopLines({
         checking ? (
           'Checking which processes run it…'
         ) : (
-          'Geniro has not found which processes run it. Stop looks once more, and may also end other running commands that begin the same way.'
+          'Geniro cannot tell which running processes are this command’s. Stop looks once more, and stops nothing if it still cannot.'
         )
       ) : (
         // The rest of the question takes up to 520px of the window; only the list scrolls.

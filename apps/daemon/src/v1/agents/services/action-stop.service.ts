@@ -18,7 +18,7 @@ import {
   type StrandedShell,
   strandedShells,
 } from '../utils/open-shells';
-import { commandTargets } from '../utils/process-descendants';
+import { readCommands } from '../utils/process-descendants';
 import type { StopCandidate } from '../utils/run-process-scan';
 import { RunProcessReaper } from './run-process-reaper.service';
 
@@ -196,27 +196,31 @@ export class ActionStopService {
       };
     }
     const candidates = await this.reaper.stopCandidates(runId);
-    const tops = commandTargets(
-      candidates,
+    const { own, alike } = readCommands(candidates, [
       command,
-      await this.otherCommands(runId, runRows, memberId, shell, em),
-    );
-    if (tops.length === 0) {
+      ...(await this.otherCommands(runId, runRows, memberId, shell, em)),
+    ]).of(0);
+    if (own.length + alike.length === 0) {
       return {
         reason: `"${shellId}" runs no process of this chat that can be stopped; ${NAME_A_PID}`,
       };
     }
     // The command text is all that ties a shell to a process, and the same
     // command in another shell or agent of the run matches it as well.
-    if (tops.length > 1) {
+    if (own.length > 1) {
       return {
-        reason: `the command of "${shellId}" matches ${tops.length} separate processes of this chat, so geniro cannot tell which one is that shell; ${NAME_A_PID}`,
+        reason: `the command of "${shellId}" matches ${own.length} separate processes of this chat, so geniro cannot tell which one is that shell; ${NAME_A_PID}`,
+      };
+    }
+    if (own.length === 0) {
+      return {
+        reason: `the command of "${shellId}" reads the same as another running command of this chat, so geniro cannot tell which process is that shell; ${NAME_A_PID}`,
       };
     }
     return {
       shellId: shell.workId,
       targets: candidates
-        .filter((row) => tops.includes(row.pid))
+        .filter((row) => own.includes(row.pid))
         .map((row) => targetOf(row)),
     };
   }

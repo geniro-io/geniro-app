@@ -147,8 +147,8 @@ describe('ShellRows', () => {
     [
       { lines: [], shared: false },
       [
-        'has not found which processes run it',
-        'may also end other running commands that begin the same way',
+        'cannot tell which running processes are this command’s',
+        'stops nothing if it still cannot',
       ],
     ],
   ])(

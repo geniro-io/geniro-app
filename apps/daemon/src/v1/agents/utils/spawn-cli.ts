@@ -25,7 +25,6 @@ import { createGroupTerminator } from './kill-tree';
 import { MAX_BUFFERED_LINE_CHARS, NdjsonBuffer } from './ndjson-buffer';
 import {
   commandLiveness,
-  commandTargets,
   descendantsOf,
   endedRecordOf,
   groupSubtree,
@@ -34,6 +33,7 @@ import {
   listProcesses,
   pidsRunningProgram,
   type ProcessRow,
+  readCommands,
   type RecordedGroup,
   recordedPidsRunning,
 } from './process-descendants';
@@ -3236,24 +3236,6 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     );
     const held = new Set([...claimed.values()].flatMap((pids) => [...pids]));
     const unclaimed = tree.filter((row) => !held.has(row.pid));
-    // Every command of a long turn is searched for here, so each is searched
-    // once per reading and never once per other command.
-    const unclaimedTargets = new Map<string, number[]>();
-    const targetsIn = (
-      searched: typeof tree,
-      command: string,
-    ): readonly number[] => {
-      if (searched !== unclaimed) {
-        return commandTargets(searched, command);
-      }
-      const known = unclaimedTargets.get(command);
-      if (known !== undefined) {
-        return known;
-      }
-      const targets = commandTargets(searched, command);
-      unclaimedTargets.set(command, targets);
-      return targets;
-    };
     const commandOf = (workId: string): string | undefined => {
       const call = shellWork.get(workId) ?? delegateCommandCalls.get(workId);
       return (
@@ -3261,47 +3243,44 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         executeCalls.get(workId)?.command
       );
     };
-    for (const workId of running) {
+    // Every command of a long turn is searched for here, so the table is read
+    // for all of them at once and never once per other command.
+    const reading = readCommands(
+      unclaimed,
+      running.map((workId) =>
+        anchoredOf(workId).length === 0 ? (commandOf(workId) ?? '') : '',
+      ),
+    );
+    for (const [index, workId] of running.entries()) {
       const anchored = anchoredOf(workId);
       const own = claimed.get(workId) ?? new Set<number>();
       // Text is looser than structure: once a command has groups of its own,
-      // it is searched for only among them and what they started, and never
-      // among the processes another running command already holds.
-      const searched =
-        anchored.length === 0
-          ? unclaimed
-          : tree.filter((row) => own.has(row.pid));
+      // it is found only by them, and never among the processes another
+      // running command already holds. Where two written alike cannot be told
+      // apart, both record both: whichever a process belongs to, it is a
+      // command's, and a Stop refuses what two commands recorded.
+      const { own: alone, alike } =
+        anchored.length === 0 ? reading.of(index) : { own: [], alike: [] };
       const pgids = new Set(anchored.map((group) => group.pgid));
       const command = commandOf(workId);
       const matched =
         command === undefined
           ? []
           : [
-              ...targetsIn(searched, command),
+              ...(alone.length > 0 ? alone : alike),
               ...recordedPidsRunning(tree, records, command),
             ];
       const bare =
-        command === undefined || matched.length > 0
+        command === undefined || matched.length > 0 || anchored.length > 0
           ? []
           : heredocPrograms(command).flatMap((program) =>
-              pidsRunningProgram(searched, program),
+              pidsRunningProgram(unclaimed, program),
             );
       if (bare.length > 0) {
         // A heredoc's program, once the shell has exec'd it, reads as nothing
         // but its name. It is taken only by that whole line, and only where no
         // other running command reads as that process.
-        const theirs = new Set(
-          running
-            .filter((other) => other !== workId)
-            .flatMap((other) => {
-              const text = commandOf(other);
-              return text === undefined ? [] : targetsIn(searched, text);
-            })
-            .flatMap((pid) => [
-              pid,
-              ...descendantsOf(rows, pid).map((row) => row.pid),
-            ]),
-        );
+        const theirs = reading.othersOf(index);
         matched.push(...bare.filter((pid) => !theirs.has(pid)));
       }
       // A program the command started may lead a group of its own (a

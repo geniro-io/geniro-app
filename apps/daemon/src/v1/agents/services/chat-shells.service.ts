@@ -5,6 +5,7 @@ import { BadRequestException } from '@packages/common';
 import type { Item } from '../../runs/entity/item.entity';
 import type { ChatShellsWire, OpenShell, ShellKillWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
+import { RunDao } from '../dao/run.dao';
 import { asRecord, asString } from '../utils/json-util';
 import { GROUP_KILL_GRACE_MS, killProcessGroup } from '../utils/kill-tree';
 import {
@@ -15,14 +16,14 @@ import {
 import { persistItemAndEmit } from '../utils/persist-item';
 import {
   commandNeedles,
-  commandTargets,
+  type CommandReading,
   descendantsOf,
   groupSubtree,
   isGroupAnchored,
   listProcesses,
   pidsRunningCommand,
   type ProcessRow,
-  rowsReadingWhole,
+  readCommands,
 } from '../utils/process-descendants';
 import { decodePsText } from '../utils/process-usage';
 import { type PlainProcess, scanPlainTable } from '../utils/run-process-scan';
@@ -41,6 +42,10 @@ const ALREADY_STOPPED =
 /** A Stop's answer when a process runs that command but none is known to be the run's. */
 const NOT_CONFIRMED =
   'geniro could not confirm that the process running this command is this chat’s own, so it stopped nothing — ask the agent to stop it';
+
+/** A Stop's answer when the same processes read as this command and as another. */
+const READS_ALIKE =
+  'another command of this chat reads the same, and geniro cannot tell which processes are whose, so it stopped nothing — ask the agent to stop it';
 
 const TABLE_UNREADABLE = 'could not safely read the process table; try again';
 
@@ -92,6 +97,7 @@ export class ChatShellsService {
     private readonly kindRows: RunKindRowsCache,
     /** Signals only what a fresh reading confirms, each re-checked by start time. */
     private readonly reaper: RunProcessReaper,
+    private readonly runDao: RunDao,
   ) {}
 
   async read(runId: string): Promise<ChatShellsWire> {
@@ -232,19 +238,28 @@ export class ChatShellsService {
     callId: string,
     listed: readonly number[] | null = null,
   ): Promise<ShellKillWire> {
-    const shell = (await this.fold(runId)).find((row) => row.id === callId);
-    if (shell === undefined) {
+    const open = await this.openCommands(
+      (await this.runDao.getById(runId, this.em.fork())) ?? { id: runId },
+    );
+    const pressed = open.find((command) => command.id === callId);
+    const shell = pressed?.shell ?? null;
+    if (pressed === undefined || shell === null) {
       // Not a DETACHED command. The panel also lists a foreground one — a
       // command call the CLI has not answered yet — so that is asked next.
-      return this.killForeground(runId, callId, listed);
+      return this.killForeground(runId, callId, open, listed);
     }
-    const rows = await this.callRows(runId, [callId]);
-    if (isWaitedOn(rows)) {
+    if (pressed.waited) {
       // A shell whose call the CLI has not answered is still its own child:
       // codex keeps a background terminal's call open until the command exits,
       // and runs it through a shell that execs it, so its written text
       // (`/bin/zsh -lc '…'`) is nowhere in the table for the match below.
-      const answer = await this.stopForeground(runId, callId, rows, listed);
+      const answer = await this.stopForeground(
+        runId,
+        callId,
+        open,
+        await this.callRows(runId, [callId]),
+        listed,
+      );
       if (answer !== null) {
         return answer;
       }
@@ -265,19 +280,20 @@ export class ChatShellsService {
     }
     if (shell.command === null) {
       // The list drew this row under its ID, because the call that started it
-      // could not be read. An id is not a command, and the match below is a
-      // PREFIX — so signalling on one could only ever hit by accident, and what
-      // it hit would be someone else's process. Saying so beats both killing
-      // the wrong thing and pretending the row is not there.
+      // could not be read. An id is not a command, so signalling on one could
+      // only ever hit by accident, and what it hit would be someone else's
+      // process. Saying so beats both killing the wrong thing and pretending
+      // the row is not there.
       return {
         killed: false,
         reason:
           'geniro cannot tell which process this is — the call that started it is no longer readable',
       };
     }
+    const command = { id: callId, command: shell.command };
     let pids: number[];
     try {
-      pids = await this.stopOwned(runId, callId, shell.command, listed);
+      pids = await this.stopOwned(runId, command, open, listed);
     } catch (err) {
       if (err instanceof BadRequestException) {
         return { killed: false, reason: err.message };
@@ -292,9 +308,10 @@ export class ChatShellsService {
     if (table === null) {
       return { killed: false, reason: TABLE_UNREADABLE };
     }
+    const { mayBeIts } = this.apartFromOthers(runId, command, open, table);
     if (
       commandNeedles(shell.command).some(
-        (needle) => pidsRunningCommand(table, needle).length > 0,
+        (needle) => pidsRunningCommand(mayBeIts, needle).length > 0,
       )
     ) {
       return { killed: false, reason: NOT_CONFIRMED };
@@ -315,35 +332,123 @@ export class ChatShellsService {
    */
   private async stopOwned(
     runId: string,
-    callId: string,
-    command: string,
+    pressed: NamedCommand,
+    open: readonly NamedCommand[],
     listed: readonly number[] | null,
   ): Promise<number[]> {
-    const confirmed = (rows: readonly PlainProcess[]): Promise<number[]> => {
-      if (endsUnlisted(rows, rows, listed)) {
-        throw new BadRequestException('STOP_TARGETS_CHANGED', ENDS_UNLISTED);
-      }
-      return this.reaper.stopConfirmed(runId, rows);
-    };
-    if ((this.sessions.recordedGroupsOf(runId, callId) ?? []).length > 0) {
-      const table = await scanPlainTable();
-      if (table === null) {
-        throw new BadRequestException(
-          'PROCESS_TABLE_UNREADABLE',
-          TABLE_UNREADABLE,
-        );
-      }
-      const recorded = this.recordedRows(runId, callId, table);
-      if (recorded !== null) {
-        return confirmed(recorded);
-      }
+    const isRecorded =
+      (this.sessions.recordedGroupsOf(runId, pressed.id) ?? []).length > 0;
+    const table = isRecorded ? await scanPlainTable() : [];
+    const rows =
+      table === null
+        ? null
+        : await this.detachedRows(runId, pressed, open, table, () =>
+            this.reaper.stopCandidates(runId),
+          );
+    if (rows === null) {
+      throw new BadRequestException(
+        'PROCESS_TABLE_UNREADABLE',
+        TABLE_UNREADABLE,
+      );
     }
-    const matched = matchedWithDescendants(
-      await this.reaper.stopCandidates(runId),
-      command,
-      otherCommands(await this.fold(runId), callId),
+    if (rows === 'alike') {
+      throw new BadRequestException('STOP_TARGETS_ALIKE', READS_ALIKE);
+    }
+    if (rows.length === 0) {
+      return [];
+    }
+    if (endsUnlisted(rows, rows, listed)) {
+      throw new BadRequestException('STOP_TARGETS_CHANGED', ENDS_UNLISTED);
+    }
+    return this.reaper.stopConfirmed(runId, rows);
+  }
+
+  /**
+   * What a detached command runs: the processes its session recorded for it,
+   * whatever they read as, or, with none of them left in `table`, the one tree
+   * of the run's `candidates` that reads as it. `alike` when what would be ended
+   * may as well be another command's; null when the candidates are unread.
+   */
+  private async detachedRows(
+    runId: string,
+    pressed: NamedCommand,
+    open: readonly NamedCommand[],
+    table: readonly PlainProcess[],
+    candidates: () => Promise<PlainProcess[] | null>,
+  ): Promise<PlainProcess[] | 'alike' | null> {
+    const recorded = this.recordedRows(runId, pressed.id, table);
+    if (recorded !== null) {
+      const { mayBeIts, own, shared } = this.apartFromOthers(
+        runId,
+        pressed,
+        open,
+        recorded,
+        table,
+        new Set(recorded.map(({ pid }) => pid)),
+      );
+      const its = withDescendants(mayBeIts, own);
+      return mayBeIts.some(({ pid }) => shared.has(pid) && !its.has(pid))
+        ? 'alike'
+        : mayBeIts;
+    }
+    const rows = await candidates();
+    if (rows === null) {
+      return null;
+    }
+    const { mayBeIts, own, alike } = this.apartFromOthers(
+      runId,
+      pressed,
+      open,
+      rows,
     );
-    return matched.length === 0 ? [] : confirmed(matched);
+    if (isAmbiguous(own, alike)) {
+      return 'alike';
+    }
+    const its = withDescendants(mayBeIts, own);
+    return mayBeIts.filter(({ pid }) => its.has(pid));
+  }
+
+  /**
+   * `rows` less what the run's other open commands run: the processes their
+   * sessions recorded for them alone, and those that read as theirs. `shared`
+   * holds those recorded for `pressed` (`held`) and for another as well; a
+   * command whose processes are known apart claims no more by its text.
+   */
+  private apartFromOthers<T extends ProcessRow>(
+    runId: string,
+    pressed: NamedCommand,
+    open: readonly NamedCommand[],
+    rows: readonly T[],
+    table: readonly ProcessRow[] = rows,
+    held: ReadonlySet<number> = new Set(),
+  ): CommandReading & { mayBeIts: T[]; shared: Set<number> } {
+    const others = open
+      .filter(({ id }) => id !== pressed.id)
+      .map(({ id, command }) => ({
+        command,
+        pids: [...this.recordedPids(runId, id, table)],
+      }));
+    const recorded = others.flatMap(({ pids }) => pids);
+    const theirs = new Set(recorded.filter((pid) => !held.has(pid)));
+    const free = rows.filter(({ pid }) => !theirs.has(pid));
+    const reading = readCommands(
+      free.map((row) => ({ ...row, args: decodePsText(row.args) })),
+      [
+        pressed.command ?? '',
+        ...others
+          .filter(
+            ({ pids }) =>
+              pids.length === 0 || pids.some((pid) => held.has(pid)),
+          )
+          .map(({ command }) => command ?? ''),
+      ],
+    );
+    const readAsTheirs = reading.othersOf(0);
+    return {
+      ...reading.of(0),
+      mayBeIts: free.filter(({ pid }) => !readAsTheirs.has(pid)),
+      shared: new Set(recorded.filter((pid) => held.has(pid))),
+    };
   }
 
   /** The recorded groups' processes with everything they started, or null when none of the groups is still the recorded one. */
@@ -366,14 +471,73 @@ export class ChatShellsService {
    * What a Stop of each command the run lists as running would end, found as
    * {@link kill} finds it and signalled never: what a reader is told before the
    * press, and what names a command whose text is not shown. A command it finds
-   * nothing for is left out; null when the processes could not be read. `ownPids` are those no other command is matched to,
-   * or, where commands that begin alike are matched to each other's, those that
-   * read as this one's whole text.
+   * nothing for, or nothing it can tell from another's, is left out; null when
+   * the processes could not be read. `ownPids` are those no other command's Stop
+   * would end too.
    */
   async stopTargets(
     run: { id: string; teamId?: string | null },
     freshness: 'fresh' | 'readout' = 'readout',
   ): Promise<CommandStopTargets[] | null> {
+    const open = await this.openCommands(run);
+    if (open.length === 0) {
+      return [];
+    }
+    const table = await scanPlainTable();
+    if (table === null) {
+      return null;
+    }
+    let candidates: Promise<PlainProcess[] | null> | null = null;
+    const targets: { callId: string; pids: number[] }[] = [];
+    for (const command of open) {
+      if (command.command === null) {
+        continue;
+      }
+      let pids: number[] | 'alike';
+      if (command.waited) {
+        const found = this.foregroundPids(run.id, command, open, table);
+        // Each is signalled with the group it leads.
+        pids =
+          found === 'alike'
+            ? found
+            : table
+                .filter(
+                  (row) => found.includes(row.pid) || found.includes(row.pgid),
+                )
+                .map((row) => row.pid);
+      } else {
+        const rows = await this.detachedRows(
+          run.id,
+          command,
+          open,
+          table,
+          () =>
+            (candidates ??= this.reaper.readoutCandidates(run.id, freshness)),
+        );
+        if (rows === null) {
+          return null;
+        }
+        pids = rows === 'alike' ? rows : rows.map((row) => row.pid);
+      }
+      if (pids !== 'alike' && pids.length > 0) {
+        targets.push({ callId: command.id, pids });
+      }
+    }
+    const matched = targets.flatMap(({ pids }) => pids);
+    return targets.map(({ callId, pids }) => ({
+      callId,
+      pids,
+      ownPids: pids.filter(
+        (pid) => matched.indexOf(pid) === matched.lastIndexOf(pid),
+      ),
+    }));
+  }
+
+  /** Every command the run has open: the detached ones, then those the agent waits on. */
+  private async openCommands(run: {
+    id: string;
+    teamId?: string | null;
+  }): Promise<OpenCommand[]> {
     const [folded, foreground] = await Promise.all([
       this.fold(run.id),
       this.itemDao.openToolCallsOf(run, this.em.fork()),
@@ -390,57 +554,20 @@ export class ChatShellsService {
     if (ids.length === 0) {
       return [];
     }
-    const [rows, table] = await Promise.all([
-      this.callRows(run.id, ids),
-      scanPlainTable(),
-    ]);
-    if (table === null) {
-      return null;
-    }
-    const readable = table.map((row) => ({
-      ...row,
-      args: decodePsText(row.args),
-    }));
-    let candidates: readonly PlainProcess[] | null = null;
-    const targets: { callId: string; pids: number[]; command: string }[] = [];
-    for (const callId of ids) {
+    const rows = await this.callRows(run.id, ids);
+    return ids.map((id) => {
       const own = rows.filter(
-        (row) => asString(asRecord(parse(row.payload))?.id) === callId,
+        (row) => asString(asRecord(parse(row.payload))?.id) === id,
       );
-      const others = otherCommands(folded, callId);
+      const shell = detached.get(id) ?? null;
       const waited = isWaitedOn(own);
-      const command = waited
-        ? foregroundCommandOf(own)
-        : (detached.get(callId)?.command ?? null);
-      if (command === null) {
-        continue;
-      }
-      let pids: number[];
-      if (waited) {
-        const found = new Set(
-          this.foregroundPids(run.id, callId, command, readable, others),
-        );
-        // Each is signalled with the group it leads.
-        pids = table
-          .filter((row) => found.has(row.pid) || found.has(row.pgid))
-          .map((row) => row.pid);
-      } else {
-        const recorded = this.recordedRows(run.id, callId, table);
-        if (recorded === null) {
-          candidates ??= await this.reaper.readoutCandidates(run.id, freshness);
-          if (candidates === null) {
-            return null;
-          }
-        }
-        pids = (
-          recorded ?? matchedWithDescendants(candidates ?? [], command, others)
-        ).map((row) => row.pid);
-      }
-      if (pids.length > 0) {
-        targets.push({ callId, pids, command });
-      }
-    }
-    return withOwnPids(targets, readable);
+      return {
+        id,
+        shell,
+        waited,
+        command: waited ? foregroundCommandOf(own) : (shell?.command ?? null),
+      };
+    });
   }
 
   /**
@@ -470,12 +597,14 @@ export class ChatShellsService {
   private async killForeground(
     runId: string,
     callId: string,
+    open: readonly NamedCommand[],
     listed: readonly number[] | null,
   ): Promise<ShellKillWire> {
     return (
       (await this.stopForeground(
         runId,
         callId,
+        open,
         await this.callRows(runId, [callId]),
         listed,
       )) ?? {
@@ -494,6 +623,7 @@ export class ChatShellsService {
   private async stopForeground(
     runId: string,
     callId: string,
+    open: readonly NamedCommand[],
     rows: Item[],
     listed: readonly number[] | null,
   ): Promise<ShellKillWire | null> {
@@ -523,11 +653,13 @@ export class ChatShellsService {
     const table = await listProcesses();
     const pids = this.foregroundPids(
       runId,
-      callId,
-      command,
+      { id: callId, command },
+      open,
       table,
-      otherCommands(await this.fold(runId), callId),
     );
+    if (pids === 'alike') {
+      return { killed: false, reason: READS_ALIKE };
+    }
     if (pids.length === 0) {
       return null;
     }
@@ -551,61 +683,56 @@ export class ChatShellsService {
     return { killed: true, reason: null };
   }
 
-  /** The processes a command the agent waits on runs in, under the run's own live CLIs, with everything they started. */
+  /**
+   * The processes a command the agent waits on runs in, under the run's own live
+   * CLIs, with everything they started; `alike` when they may as well be
+   * another command's. While a process its live session recorded still runs,
+   * even outside those trees, nothing else in them is searched in its stead:
+   * its written text alone cannot tell two commands written alike apart, as two
+   * `pnpm dev` the agent started in different folders.
+   */
   private foregroundPids(
     runId: string,
-    callId: string,
-    command: string,
+    pressed: NamedCommand,
+    open: readonly NamedCommand[],
     table: readonly ProcessRow[],
-    others: readonly string[],
-  ): number[] {
+  ): number[] | 'alike' {
     const owned = this.sessions
       .processRoots(runId)
       .flatMap((root) => descendantsOf(table, root.pid));
-    return [
-      ...new Set(
-        commandTargets(
-          this.recordedScope(runId, callId, table, owned),
-          command,
-          others,
-        ).flatMap((pid) => [
-          pid,
-          ...descendantsOf(table, pid).map((row) => row.pid),
-        ]),
-      ),
-    ];
+    const held = this.recordedPids(runId, pressed.id, table);
+    const { own, alike, shared } = this.apartFromOthers(
+      runId,
+      pressed,
+      open,
+      held.size === 0 ? owned : owned.filter(({ pid }) => held.has(pid)),
+      table,
+      held,
+    );
+    const unsure =
+      held.size === 0
+        ? isAmbiguous(own, alike)
+        : own.length === 0 && alike.some((pid) => shared.has(pid));
+    return unsure
+      ? 'alike'
+      : [...withDescendants(table, own.length === 0 ? alike : own)];
   }
 
-  /**
-   * Of `rows`, the processes the call's live session recorded running its
-   * command, with everything they started since — or `rows` whole when none it
-   * recorded still runs (a CLI that is gone, or a command not read yet). Its
-   * written text alone cannot tell two commands written alike apart: two
-   * `pnpm dev` the agent started in different folders. So while a recorded one
-   * runs, even outside `rows`, nothing else in `rows` is searched in its stead.
-   */
-  private recordedScope(
+  /** The live processes the call's session recorded running its command, with everything they started since. */
+  private recordedPids(
     runId: string,
     callId: string,
     table: readonly ProcessRow[],
-    rows: readonly ProcessRow[],
-  ): readonly ProcessRow[] {
+  ): Set<number> {
     const recorded = new Set(
       this.sessions
         .recordedGroupsOf(runId, callId)
         ?.flatMap((group) => group.members.map(({ pid }) => pid)),
     );
-    const alive = table.filter((row) => recorded.has(row.pid));
-    if (alive.length === 0) {
-      return rows;
-    }
-    const scope = new Set(
-      alive.flatMap((row) => [
-        row.pid,
-        ...descendantsOf(table, row.pid).map(({ pid }) => pid),
-      ]),
+    return withDescendants(
+      table,
+      table.map(({ pid }) => pid).filter((pid) => recorded.has(pid)),
     );
-    return rows.filter((row) => scope.has(row.pid));
   }
 
   /** The calls that started these commands, each with its result once answered. */
@@ -686,6 +813,19 @@ interface FoldedShell {
   delegate: boolean;
 }
 
+/** An open command as a Stop tells it from the others: null when its text cannot be read. */
+interface NamedCommand {
+  id: string;
+  command: string | null;
+}
+
+interface OpenCommand extends NamedCommand {
+  /** The detached command as the transcript knows it; null for one only waited on. */
+  shell: FoldedShell | null;
+  /** The agent has had no answer to the call that started it. */
+  waited: boolean;
+}
+
 /** What a Stop of one command ends, and which of it is this command's alone. */
 export interface CommandStopTargets {
   callId: string;
@@ -711,43 +851,6 @@ function endsUnlisted(
   return rows.some((row) => !covered.has(row.pid));
 }
 
-function withOwnPids(
-  targets: readonly { callId: string; pids: number[]; command: string }[],
-  table: readonly ProcessRow[],
-): CommandStopTargets[] {
-  const matched = new Map<number, number>();
-  for (const pid of targets.flatMap(({ pids }) => pids)) {
-    matched.set(pid, (matched.get(pid) ?? 0) + 1);
-  }
-  const read = targets.map(({ pids, command }) => {
-    const held = new Map<number, number>();
-    if (pids.every((pid) => matched.get(pid) === 1)) {
-      return held;
-    }
-    const rows = table.filter((row) => pids.includes(row.pid));
-    for (const [top, chars] of rowsReadingWhole(rows, command)) {
-      for (const { pid } of [{ pid: top }, ...descendantsOf(rows, top)]) {
-        held.set(pid, Math.max(chars, held.get(pid) ?? 0));
-      }
-    }
-    return held;
-  });
-  const isOnlyReader = (pid: number, index: number): boolean => {
-    const chars = read[index]?.get(pid);
-    return (
-      chars !== undefined &&
-      read.every((other, at) => at === index || (other.get(pid) ?? 0) < chars)
-    );
-  };
-  return targets.map(({ callId, pids }, index) => ({
-    callId,
-    pids,
-    ownPids: pids.filter(
-      (pid) => matched.get(pid) === 1 || isOnlyReader(pid, index),
-    ),
-  }));
-}
-
 /** Whether a call stands among its rows with no answer yet. */
 function isWaitedOn(rows: readonly Item[]): boolean {
   return (
@@ -768,28 +871,25 @@ function foregroundCommandOf(rows: readonly Item[]): string | null {
   return command === null || command.trim() === '' ? null : command;
 }
 
-function otherCommands(
-  shells: readonly FoldedShell[],
-  callId: string,
-): string[] {
-  return shells.flatMap((row) =>
-    row.id === callId || row.command === null ? [] : [row.command],
-  );
+/** With no process recorded for a command, only one tree that reads as it, and as no other, is surely its. */
+function isAmbiguous(
+  own: readonly number[],
+  alike: readonly number[],
+): boolean {
+  return own.length > 1 || (own.length === 0 && alike.length > 0);
 }
 
-/** What of `rows` runs `command`, with everything it started. */
-function matchedWithDescendants<T extends ProcessRow>(
-  rows: readonly T[],
-  command: string,
-  others: readonly string[],
-): T[] {
-  const chosen = new Set(
-    commandTargets(rows, command, others).flatMap((pid) => [
+/** `pids` with everything they started, in tree order. */
+function withDescendants(
+  rows: readonly ProcessRow[],
+  pids: readonly number[],
+): Set<number> {
+  return new Set(
+    pids.flatMap((pid) => [
       pid,
       ...descendantsOf(rows, pid).map((row) => row.pid),
     ]),
   );
-  return rows.filter((row) => chosen.has(row.pid));
 }
 
 /** A payload that will not parse is a row this fold skips, never a throw. */

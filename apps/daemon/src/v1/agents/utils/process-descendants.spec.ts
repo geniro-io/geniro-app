@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   commandLiveness,
   commandNeedles,
-  commandTargets,
   descendantsOf,
   endedRecordOf,
   heredocPrograms,
@@ -11,6 +10,7 @@ import {
   parseProcessRows,
   pidsRunningProgram,
   type ProcessRow,
+  readCommands,
   recordedPidsRunning,
 } from './process-descendants';
 
@@ -255,7 +255,13 @@ describe('commandNeedles', () => {
   });
 });
 
-describe('commandTargets', () => {
+describe('readCommands', () => {
+  const commandTargets = (
+    rows: readonly ProcessRow[],
+    command: string,
+    others: readonly string[] = [],
+  ): number[] => readCommands(rows, [command, ...others]).of(0).own;
+
   // The shapes measured under claude's Bash tool: the command is eval'd from a
   // single-quoted string, each quote of it written as '"'"', and the program
   // it execs shows its argv with no quotes at all.

@@ -233,6 +233,20 @@ describe('ActionStopService.resolve', () => {
     });
   });
 
+  it('never takes the process of another open shell written the same, once its own is over', async () => {
+    const { service } = setup({
+      shells: [shellOpen('call-1', 'bg1'), shellOpen('call-2', 'bg2')],
+      calls: [
+        { id: 'call-1', command: SERVER },
+        { id: 'call-2', command: SERVER },
+      ],
+    });
+
+    expect(await service.resolve(RUN, null, { shell: 'bg2' })).toEqual({
+      reason: expect.stringContaining('reads the same as another'),
+    });
+  });
+
   it('never takes another open shell’s process through one line of a script whose own process is gone', async () => {
     const { service } = setup({
       shells: [shellOpen('call-1', 'bg1'), shellOpen('call-2', 'bg2')],

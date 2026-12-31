@@ -843,8 +843,6 @@ export interface ProjectRunStart extends Pick<
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
   startedBy: TaskRunStarter;
-  /** The work is done on this Mac's board, which an agent on another machine cannot reach. */
-  needsGeniroTools?: true;
   /** The messenger the prompt was written in, for a team's run. */
   startedFrom?: TriggerSource;
   /**

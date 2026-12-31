@@ -20,6 +20,10 @@ export interface ChatAnswers {
   /** False for a chat at work or waiting on the user, which goes on untouched. */
   archiveIdle: { archived: boolean };
   lessonRow: { written: true };
+  lowerFlag: { lowered: true };
+  /** Null where it could not be written. */
+  raiseFlag: { seq: number | null };
+  wake: { taken: boolean };
   /** Refused where the card takes no answer any more. */
   answerCard: { taken: true };
 }

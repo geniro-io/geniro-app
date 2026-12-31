@@ -6,9 +6,11 @@ import {
   HOST_DETACH_TASK_TOOL,
   HOST_LIST_SCHEDULES_TOOL,
   HOST_LIST_THREADS_TOOL,
+  HOST_PLAN_EPIC_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
+  HOST_REPORT_EPIC_CHECK_TOOL,
   HOST_SEARCH_CHATS_TOOL,
 } from '../../agents/chat.types';
 import type { HomeAsks } from '../../machines/services/home-asks.service';
@@ -16,8 +18,8 @@ import type { KeptReports } from '../../machines/services/kept-reports.service';
 import type { McpTool, McpToolResult } from '../mcp.types';
 
 /**
- * The tools about the board, the other threads, the saved chats, the settings,
- * teams and schedules of the Geniro a chat was started from. None writes a row of the chat that calls it:
+ * The tools about the board and its initiatives, the other threads, the saved
+ * chats, the settings, teams and schedules of the Geniro a chat was started from. None writes a row of the chat that calls it:
  * its rows are written where it runs. `message_thread` does, so it asks by
  * itself (`ThreadDeliveryService.send`).
  */
@@ -31,6 +33,8 @@ export const HOME_TOOLS: ReadonlySet<string> = new Set([
   HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_LIST_SCHEDULES_TOOL,
+  HOST_PLAN_EPIC_TOOL,
+  HOST_REPORT_EPIC_CHECK_TOOL,
 ]);
 
 export type AsksHome = Pick<HomeAsks, 'isAway' | 'ask'> & {

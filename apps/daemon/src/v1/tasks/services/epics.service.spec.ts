@@ -29,6 +29,8 @@ import type { ChatService } from '../../agents/services/chat.service';
 import { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import type { NotifyBroker } from '../../agents/services/notify.broker';
 import { readReportEpicCheckArgs } from '../../mcp/tools/report-epic-check/report-epic-check.reader';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -67,6 +69,8 @@ describe('EpicsService (in-memory sqlite)', () => {
   let checkDao: EpicCheckDao;
   let tasks: TasksService;
   let epics: EpicsService;
+  let runs: MachineRuns;
+  let acts: MachineActs;
   let broker: EpicToolsBroker;
   let project: Project;
   let statuses: Subject<{ runId: string; status: string }>;
@@ -131,6 +135,11 @@ describe('EpicsService (in-memory sqlite)', () => {
       await aRun(runId, 'running');
       return { runId };
     };
+    runs = new MachineRuns();
+    acts = new MachineActs(runs);
+    acts.answers('raiseFlag', (runId, { action }) =>
+      Promise.resolve({ seq: flags.push({ runId, action }) }),
+    );
     epics = new EpicsService(
       em,
       taskDao,
@@ -165,11 +174,6 @@ describe('EpicsService (in-memory sqlite)', () => {
         list: async () => ({ agents: [{ id: 'rosa', projectId: null }] }),
       } as unknown as AgentLibraryStore,
       {
-        raiseByGeniro: async (
-          runId: string,
-          _message: string,
-          { action }: { action: string },
-        ) => flags.push({ runId, action }),
         clear: async (_runId: string, seq: number) => {
           lowered.push(seq);
         },
@@ -178,6 +182,7 @@ describe('EpicsService (in-memory sqlite)', () => {
         allStatuses: () => statuses,
       } as unknown as AgentEventBus,
       broker,
+      acts,
     );
     epics.onModuleInit();
     project = await projectDao.create({
@@ -344,6 +349,33 @@ describe('EpicsService (in-memory sqlite)', () => {
     expect(said).toEqual([[PLANNER, 'Fewer tasks']]);
     expect(started[0]!.prompt).toContain('Fewer tasks');
     expect(await children(epic)).toEqual([]);
+  });
+
+  it('raises its flag, takes it down and says a refusal where the planning agent works', async () => {
+    const epic = await anEpic();
+    const asked: unknown[] = [];
+    runs.add(PLANNER, 'dev');
+    acts.use({
+      ask: (runId, ask) => {
+        asked.push([runId, { ...ask, messageId: undefined }]);
+        return Promise.resolve(ask.kind === 'raiseFlag' ? { seq: 7 } : {});
+      },
+      act: () => Promise.resolve(),
+      file: () => Promise.reject(new Error('no file')),
+    });
+
+    await broker.propose(PLANNER, plan(epic));
+    await epics.decline(epic.id, 1, 'Fewer tasks');
+
+    expect(asked).toEqual([
+      [
+        PLANNER,
+        expect.objectContaining({ kind: 'raiseFlag', action: 'approve' }),
+      ],
+      [PLANNER, { kind: 'message', text: 'Fewer tasks', byPerson: true }],
+      [PLANNER, { kind: 'lowerFlag', seq: 7 }],
+    ]);
+    expect([flags, lowered, said]).toEqual([[], [], []]);
   });
 
   it('keeps an approval possible once the planning thread is deleted', async () => {

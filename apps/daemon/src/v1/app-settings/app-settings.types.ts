@@ -94,6 +94,10 @@ export const HomeAppSettingsSchema = z.object({
     .nullable()
     .default(null)
     .describe('How its agents reach Geniro’s own tools'),
+  agentsMayShare: z
+    .boolean()
+    .default(false)
+    .describe('Whether its agents may share the pages they publish'),
 });
 export type HomeAppSettings = z.infer<typeof HomeAppSettingsSchema>;
 

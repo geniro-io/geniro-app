@@ -27,6 +27,7 @@ import { KeyedChain } from '../utils/keyed-chain';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { originFields } from '../utils/row-origin';
 import { readUserFlag, writeUserFlag } from '../utils/user-flag';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { AgentEventBus } from './agent-events.bus';
 import { HostSinkBroker } from './host-sink.broker';
 import { ItemCallIndexService } from './item-call-index.service';
@@ -117,11 +118,22 @@ export class NotifyBroker
     @Optional() private readonly itemDao?: ItemDao,
     @Optional() private readonly calls?: ItemCallIndexService,
     @Optional() private readonly seqs?: ItemSeqAllocator,
+    @Optional() private readonly acts?: MachineActs,
   ) {
     super();
   }
 
   onModuleInit(): void {
+    this.acts?.answers('lowerFlag', async (runId, { seq }) => {
+      await this.clear(runId, seq);
+      return { lowered: true };
+    });
+    this.acts?.answers('raiseFlag', async (runId, { message, action }) => ({
+      seq: await this.raiseByGeniro(runId, message, {
+        action,
+        replaces: true,
+      }),
+    }));
     this.subscription = this.bus.all().subscribe(({ runId, item }) => {
       if (isUserMessageToThread(item)) {
         void this.lower(runId, null, 'message');

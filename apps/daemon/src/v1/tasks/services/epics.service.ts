@@ -22,6 +22,7 @@ import { ChatService } from '../../agents/services/chat.service';
 import { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import { NotifyBroker } from '../../agents/services/notify.broker';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { limitHoldUntil } from '../../projects/utils/breaker';
@@ -128,6 +129,7 @@ export class EpicsService
     private readonly notify: NotifyBroker,
     private readonly bus: AgentEventBus,
     private readonly broker: EpicToolsBroker,
+    private readonly acts: MachineActs,
   ) {}
 
   onModuleInit(): void {
@@ -142,14 +144,16 @@ export class EpicsService
       );
     });
     this.labelInstructions.useEpicBrief((task) => this.briefFor(task));
-    this.statuses = this.bus.allStatuses().subscribe(({ runId, status }) => {
-      if (status === null || status === undefined) {
-        return;
-      }
-      this.quietly(`run ${runId} not followed for its epic`, () =>
-        this.followRun(runId, isTerminalRunStatus(status)),
-      );
-    });
+    this.statuses = this.bus
+      .allStatuses({ copies: true })
+      .subscribe(({ runId, status }) => {
+        if (status === null || status === undefined) {
+          return;
+        }
+        this.quietly(`run ${runId} not followed for its epic`, () =>
+          this.followRun(runId, isTerminalRunStatus(status)),
+        );
+      });
   }
 
   onApplicationBootstrap(): void {
@@ -603,7 +607,6 @@ export class EpicsService
         asked: latest?.state === 'declined' ? latest.answer : null,
       }),
       target: epic,
-      needsGeniroTools: true,
       startedBy: 'user',
     });
     return this.tasks.update(epicId, { runId });
@@ -662,7 +665,6 @@ export class EpicsService
         ownWorktree: input.worktree !== undefined,
       }),
       target: epic,
-      needsGeniroTools: true,
       startedBy: input.startedBy ?? 'user',
     });
     check.runId = runId;
@@ -824,9 +826,10 @@ export class EpicsService
     action: 'approve' | 'check',
     keep: (flagSeq: number) => Promise<unknown>,
   ): Promise<void> {
-    const seq = await this.notify.raiseByGeniro(runId, message, {
+    const { seq } = await this.acts.ask(runId, {
+      kind: 'raiseFlag',
+      message,
       action,
-      replaces: true,
     });
     if (seq !== null) {
       await keep(seq);
@@ -837,7 +840,18 @@ export class EpicsService
     held: Pick<EpicPlan | EpicCheck, 'runId' | 'flagSeq'>,
   ): Promise<void> {
     if (held.runId !== null && held.flagSeq !== null) {
-      await this.notify.clear(held.runId, held.flagSeq, 'resolved');
+      const { runId, flagSeq } = held;
+      if (!this.acts.isElsewhere(runId)) {
+        await this.notify.clear(runId, flagSeq, 'resolved');
+        return;
+      }
+      await this.acts
+        .ask(runId, { kind: 'lowerFlag', seq: flagSeq })
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `the flag of ${runId} still stands where it runs: ${String(error)}`,
+          );
+        });
     }
   }
 
@@ -849,6 +863,15 @@ export class EpicsService
   ): Promise<void> {
     const run = await this.runDao.getById(runId, em);
     if (run === null || run.archivedAt !== null) {
+      return;
+    }
+    if (this.acts.isElsewhere(run.id)) {
+      await this.acts.ask(run.id, {
+        kind: 'message',
+        text,
+        messageId: randomUUID(),
+        byPerson: true,
+      });
       return;
     }
     await (run.teamId === null

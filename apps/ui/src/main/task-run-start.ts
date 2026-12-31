@@ -408,7 +408,9 @@ async function startEpicRun(
         ...(worktree === null ? {} : { worktree: worktree.id, folder }),
         ...(await runSnapshotOf(deps, worktree?.path ?? folder)),
       },
-      deps.fetchTimeoutMs,
+      place === 'machine' && startedBy === 'user'
+        ? MACHINE_START_TIMEOUT_MS
+        : deps.fetchTimeoutMs,
     );
   } catch (error) {
     if (

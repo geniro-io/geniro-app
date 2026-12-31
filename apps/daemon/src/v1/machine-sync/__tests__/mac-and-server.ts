@@ -64,6 +64,7 @@ import { ProjectScopeService } from '../../projects/services/project-scope.servi
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
+import type { ShareService } from '../../shares/services/share.service';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { MachineReturn } from '../entity/machine-return.entity';
@@ -79,6 +80,28 @@ export const PROJECT = '0f8fad5b-d9cb-469f-a165-70867728950e';
 export const OTHER_PROJECT = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 /** One Geniro with its memory and its knowledge, as the app boots them. */
+/** Whether agents may share pages here, as `ShareService` says it. */
+function shareSwitch() {
+  const heard = new Set<() => void>();
+  let on = false;
+  let homeOf: (runId: string) => boolean | null = () => null;
+  return {
+    agentsMayShare: (runId?: string) =>
+      (runId === undefined ? null : homeOf(runId)) ?? on,
+    useHomes: (next: typeof homeOf) => {
+      homeOf = next;
+    },
+    onConfig: (listener: () => void) => {
+      heard.add(listener);
+      return () => heard.delete(listener);
+    },
+    set: (next: boolean) => {
+      on = next;
+      heard.forEach((listener) => listener());
+    },
+  };
+}
+
 export async function geniro(projects = [PROJECT, OTHER_PROJECT]) {
   const orm = await MikroORM.init(
     defineConfig({
@@ -180,6 +203,7 @@ export async function geniro(projects = [PROJECT, OTHER_PROJECT]) {
     prepare: async (login) => ({ login, folder: `/${login}`, problem: null }),
   });
   const projectEvents = new ProjectEventBus();
+  const sharing = shareSwitch();
   const stores = new HomeStores(
     em,
     homes,
@@ -205,7 +229,13 @@ export async function geniro(projects = [PROJECT, OTHER_PROJECT]) {
     codeAccounts,
     github,
     projectEvents,
-    appSettingsPart: new AppSettingsPart(stores, appSettings, tools),
+    sharing,
+    appSettingsPart: new AppSettingsPart(
+      stores,
+      appSettings,
+      tools,
+      sharing as unknown as ShareService,
+    ),
     accountRulesPart: new AccountRulesPart(
       stores,
       connections,

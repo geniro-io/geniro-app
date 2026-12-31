@@ -115,6 +115,24 @@ it('gives the agents of each Mac Geniro’s tools the way that Mac picked, as it
   expect(server.tools.modeOf(randomUUID())).toBe('code');
 });
 
+it('lets the agents of a Mac share pages by the switch of that Mac', async () => {
+  const [mac, server] = [await geniro(), await geniro()];
+  limit(mac, null);
+  const its = await chatThere(server, HOME);
+  let news = 0;
+  mac.appSettingsPart.onChanged(() => (news += 1));
+  mac.sharing.set(true);
+  expect(news).toBe(1);
+  await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
+  expect(server.sharing.agentsMayShare(its)).toBe(true);
+  expect(server.sharing.agentsMayShare(randomUUID())).toBe(false);
+
+  mac.sharing.set(false);
+  server.sharing.set(true);
+  await inStep(mac.appSettingsPart, server.appSettingsPart, HOME);
+  expect(server.sharing.agentsMayShare(its)).toBe(false);
+});
+
 it('gives nothing before the app has said what is set', async () => {
   const [mac, server] = [await geniro(), await geniro()];
 

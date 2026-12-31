@@ -607,12 +607,6 @@ export class TaskRunsService implements OnModuleInit {
       );
     }
     const cwd = this.projectRunFolder(project, input);
-    if (input.needsGeniroTools === true && elsewhere) {
-      throw new BadRequestException(
-        'AGENT_ELSEWHERE',
-        'This is done on this Mac’s board, and the project’s agent works on another machine. Pick an agent that works on this Mac',
-      );
-    }
     const run = await this.newRun(target, {
       runId: input.runId,
       location,

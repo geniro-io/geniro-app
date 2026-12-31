@@ -54,6 +54,25 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
       .describe('A `SavedAgentWire`, as it stands where the user picked it'),
   }),
   z.object({ kind: z.literal('archiveIdle') }),
+  /** The user put its flag away where the chat was started. */
+  z.object({ kind: z.literal('lowerFlag'), seq: z.number().int().min(0) }),
+  z.object({
+    kind: z.literal('raiseFlag'),
+    message: z.string().min(1).max(10_000),
+    action: z.enum(['approve', 'check']),
+  }),
+  z.object({
+    kind: z.literal('wake'),
+    wake: z
+      .object({
+        key: z.string().min(1).max(500),
+        owner: z.record(z.string(), z.unknown()),
+        prompt: z.string(),
+        note: z.string().nullable(),
+        row: z.record(z.string(), z.unknown()),
+      })
+      .describe('A `HostWake`: what Geniro did for its agent there'),
+  }),
   z.object({
     kind: z.literal('lessonRow'),
     row: z
@@ -130,6 +149,18 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
     memberId: z.string().min(1).max(200),
     conversationId: z.string().max(200).nullable(),
     replyCreditUntil: z.iso.datetime().nullable(),
+  }),
+  z.object({
+    kind: z.literal('share'),
+    artifactId: z.string().min(1).max(200),
+    title: z.string().max(1_000),
+    asker: z.object({
+      runId: z.string().min(1).max(200),
+      memberId: z.string().min(1).max(200),
+      conversationId: z.string().max(200).nullable(),
+      caller: z.string().min(1).max(500),
+      target: z.enum(['chat', 'team']),
+    }),
   }),
   z.object({ kind: z.literal('agents') }),
   z.object({

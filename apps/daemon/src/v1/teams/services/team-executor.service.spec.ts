@@ -14025,7 +14025,11 @@ describe('TeamExecutorService — agent calls', () => {
   it('works a run of a Mac at the limit of that Mac, not of this machine', async () => {
     const appSettings = settingsWith(4);
     let ofTheMac = 1;
-    appSettings.useHomes(() => ({ agentsAtOnce: ofTheMac, tools: null }));
+    appSettings.useHomes(() => ({
+      agentsAtOnce: ofTheMac,
+      tools: null,
+      agentsMayShare: false,
+    }));
     const { service, claude, callBroker } = setup(4870, { appSettings });
     const ids = [1, 2, 3];
     const run = await service.startRun({

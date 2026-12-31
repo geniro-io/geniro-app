@@ -13,6 +13,7 @@ import { MachineSyncModule } from '../machine-sync/machine-sync.module';
 import { MachinesModule } from '../machines/machines.module';
 import { MachineLinks } from '../machines/services/machine-links.service';
 import { ProjectsModule } from '../projects/projects.module';
+import { SharesModule } from '../shares/shares.module';
 import { TasksModule } from '../tasks/tasks.module';
 import { TeamsModule } from '../teams/teams.module';
 import { MachineExchangeController } from './controllers/machine-exchange.controller';
@@ -25,6 +26,7 @@ import { ChatPermits } from './services/chat-permits.service';
 import { CopiedCards } from './services/copied-cards.service';
 import { HomeCardsKeeper } from './services/home-cards-keeper.service';
 import { HomeDoor } from './services/home-door.service';
+import { HomeShares } from './services/home-shares.service';
 import { MachineChatsInterceptor } from './services/machine-chats.interceptor';
 import { MachineCodeService } from './services/machine-code.service';
 import { MachineCopiesService } from './services/machine-copies.service';
@@ -44,6 +46,7 @@ import { TravellingFiles } from './services/travelling-files.service';
     AgentsModule,
     TeamsModule,
     ProjectsModule,
+    SharesModule,
     TasksModule,
   ],
   controllers: [MachinesController, MachineExchangeController],
@@ -59,6 +62,7 @@ import { TravellingFiles } from './services/travelling-files.service';
     MachineCopiesService,
     ChatPermits,
     HomeCardsKeeper,
+    HomeShares,
     HomeDoor,
     MachineOwnChats,
     MachineSocketsService,

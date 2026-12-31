@@ -5,6 +5,7 @@ import type { SavedAgentWire } from '../../agent-library/agent-library.types';
 import type { ThreadMessageAnswer } from '../../agents/chat.types';
 import type { BrowserOutcome } from '../../browser/browser.types';
 import type { McpToolResult } from '../../mcp/mcp.types';
+import type { AgentShareOutcome } from '../../shares/shares.types';
 import type { AccountSwitches } from '../../teams/utils/agent-pool';
 import {
   type HomeAsk,
@@ -39,6 +40,7 @@ export interface HomeAnswers {
   agent: { agent: SavedAgentWire } | { refused: string; reason: string };
   /** What a member of a saved team or agent has off there; null where it is of none. */
   connections: { switches: AccountSwitches | null };
+  share: AgentShareOutcome;
   cardPrepare: unknown;
   cardWrite: unknown;
 }

@@ -435,4 +435,52 @@ describe('a card of an agent on the server about what this Mac keeps', () => {
     const runId = await chat(`TOOL ${tool} ${JSON.stringify(args)}`);
     expect(await told(runId)).toMatch(new RegExp(words));
   });
+
+  it('plans an initiative on the board of this Mac, and asks for the approval on both', async () => {
+    const epic = await ask(mac, 'POST', '/v1/tasks', {
+      projectId: project,
+      type: 'epic',
+      title: 'Weigh everything',
+    });
+    expect(epic.status, JSON.stringify(epic.body)).toBe(201);
+    const runId = await chat(
+      `TOOL plan_epic ${JSON.stringify({
+        epic: epic.body.id,
+        base_revision: 0,
+        done_when: ['Every parcel is weighed'],
+        tasks: [{ id: 'scale', title: 'Buy a scale', type: 'task' }],
+      })}`,
+    );
+    const said = await told(runId);
+    const planned = await ask(mac, 'GET', `/v1/epics/${epic.body.id}`);
+    expect(JSON.stringify(planned.body.proposal), said).toContain(
+      'Buy a scale',
+    );
+    for (const of of [mac, server]) {
+      await vi.waitFor(async () => {
+        const { body } = await ask(of, 'GET', `/v1/chats?runId=${runId}`);
+        expect(body[0].flag).toMatchObject({ action: 'approve' });
+      });
+    }
+  });
+
+  it('asks this Mac to share a page an agent there published, which goes by its own switch', async () => {
+    const { status, body } = await ask(mac, 'PUT', '/v1/shares/config', {
+      destinations: [],
+      defaultDestinationId: null,
+      agentsMayShare: false,
+      autoRevokeAfterDays: null,
+    });
+    expect(status, JSON.stringify(body)).toBe(200);
+    const runId = await chat(
+      `TOOL show_artifact ${JSON.stringify({
+        title: 'Weights',
+        html: '<p>Seven kilos</p>',
+        share: true,
+      })}`,
+    );
+    expect(await told(runId)).toContain(
+      'the user has not allowed agents to share pages',
+    );
+  });
 });

@@ -22,6 +22,9 @@ import { ArtifactPageService } from '../../agents/services/artifact-page.service
 import { ArtifactStoreService } from '../../agents/services/artifact-store.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ManagedCommandResult } from '../../agents/utils/managed-command';
+import { HomeAsks } from '../../machines/services/home-asks.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
 import { ArtifactShareDao } from '../dao/artifact-share.dao';
 import type { ArtifactShare } from '../entity/artifact-share.entity';
 import {
@@ -86,6 +89,11 @@ interface ShareInput {
   asker?: ShareAsker;
 }
 
+export type AgentShareInput = Omit<
+  ShareInput,
+  'by' | 'destinationId' | 'themeVars' | 'asker'
+> & { asker: ShareAsker };
+
 type Attempt =
   { ok: true } | { ok: false; cause: ShareFailureCause; detail: string };
 
@@ -111,6 +119,7 @@ type Attempt =
 export class ShareService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(ShareService.name);
   private config: ShareConfig | null = null;
+  private readonly configListeners = new Set<() => void>();
   private configReceivedAt: Date | null = null;
   private autoRevokeFirst: ReturnType<typeof setTimeout> | null = null;
   private autoRevokeTimer: ReturnType<typeof setInterval> | null = null;
@@ -123,6 +132,10 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
   private lastThemeVars: ShareThemeVars | null = null;
   /** The boot sweep came before the first settings push and waits for it. */
   private sweepOnConfig = false;
+  /** Whether agents of the Mac a chat was started from may share; null for a chat of this Geniro. */
+  private homeOf: (runId: string) => boolean | null = () => null;
+  /** Wakes for chats on machines that did not take them yet, by their key. */
+  private readonly owedThere = new Map<string, HostWake>();
   /** One operation per share at a time, keyed by `<runId>/<artifactId>`. */
   private readonly locks = new Map<string, Promise<unknown>>();
 
@@ -135,14 +148,28 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
     private readonly events: ShareEventBus,
     private readonly wakes: HostWakeBus,
     private readonly runs: AgentEventBus,
-  ) {}
+    private readonly acts: MachineActs,
+    private readonly home: HomeAsks,
+    links: MachineLinks,
+  ) {
+    links.onChanged(() => void this.tellThere());
+  }
 
   onModuleInit(): void {
+    this.acts.answers('wake', (runId, { wake }) => {
+      const { owner, ...said } = wake as unknown as HostWake;
+      this.wakes.publish({
+        ...said,
+        owner: { ...owner, runId },
+        onDelivered: () => undefined,
+      });
+      return Promise.resolve({ taken: true });
+    });
     this.runs.allDeleted().subscribe((runId) => {
       void this.dropPending({ runId }, 'deleted');
     });
     // Fired for renames, pins and unarchives too: only an archive drops.
-    this.runs.allChanged().subscribe((changed) => {
+    this.runs.allChanged({ copies: true }).subscribe((changed) => {
       for (const run of changed) {
         if (run.archivedAt !== null && run.archivedAt !== undefined) {
           void this.dropPending({ runId: run.id }, 'archived');
@@ -177,6 +204,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
   setConfig(config: ShareConfig): { receivedAt: string } {
     this.config = config;
     this.configReceivedAt = new Date();
+    this.configListeners.forEach((listener) => listener());
     // On every push with the switch off, the first after a restart included:
     // an agent's share left waiting by an earlier daemon is no less refused.
     if (!config.agentsMayShare) {
@@ -262,9 +290,18 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
    * share's asker, woken with the link once the user signs in.
    */
   async shareForAgent(
-    input: Omit<ShareInput, 'by' | 'destinationId' | 'themeVars'>,
+    input: AgentShareInput,
     viaRemote: boolean,
   ): Promise<AgentShareOutcome> {
+    if (this.home.isAway(input.runId)) {
+      const { runId, artifactId, title, asker } = input;
+      return this.home
+        .ask(runId, { kind: 'share', artifactId, title, asker })
+        .catch((error: unknown) => ({
+          kind: 'not-shared',
+          reason: error instanceof Error ? error.message : String(error),
+        }));
+    }
     const refusal = this.agentRefusal(viaRemote);
     // A page already shared goes back to the place its row names, so a
     // default place unset since is no reason to refuse it — while that place
@@ -296,8 +333,20 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /** Whether an agent may share right now — read by the tool's own description too. */
-  agentsMayShare(): boolean {
-    return this.agentRefusal(false) === null;
+  agentsMayShare(runId?: string): boolean {
+    return (
+      (runId === undefined ? null : this.homeOf(runId)) ??
+      this.agentRefusal(false) === null
+    );
+  }
+
+  useHomes(homeOf: (runId: string) => boolean | null): void {
+    this.homeOf = homeOf;
+  }
+
+  onConfig(listener: () => void): () => void {
+    this.configListeners.add(listener);
+    return () => this.configListeners.delete(listener);
   }
 
   /** A destination in the pushed settings, or null when there is none by that id. */
@@ -823,11 +872,38 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
         ? `[geniro] The page "${row.title}" you asked to share is now shared — the user signed in. Shared link: ${outcome.link}\nPut this link wherever you were asked to put it.`
         : `[geniro] The page "${row.title}" you asked to share could not be shared after the user signed in. Not shared: ${outcome.reason}`;
     for (const asker of askers) {
-      this.wakes.publish(
-        this.wakeFor(row, asker, outcome, text, () => {
-          void this.settleAsker(row, asker);
-        }),
-      );
+      const wake = this.wakeFor(row, asker, outcome, text, () => {
+        void this.settleAsker(row, asker);
+      });
+      if (this.acts.isElsewhere(asker.runId)) {
+        this.owedThere.set(wake.key, wake);
+      } else {
+        this.wakes.publish(wake);
+      }
+    }
+    await this.tellThere();
+  }
+
+  /** An agent on another machine is woken there; one that is silent keeps its wake owed. */
+  private async tellThere(): Promise<void> {
+    for (const [key, wake] of [...this.owedThere]) {
+      this.owedThere.delete(key);
+      if (wake.withdrawn?.() === true) {
+        continue;
+      }
+      const { owner, prompt, row, note } = wake;
+      try {
+        await this.acts.ask(owner.runId, {
+          kind: 'wake',
+          wake: { key, owner: { ...owner }, prompt, note, row: { ...row } },
+        });
+        wake.onDelivered();
+      } catch (error) {
+        this.owedThere.set(key, wake);
+        this.logger.warn(
+          `the agent waiting on ${key} is not told yet: ${String(error)}`,
+        );
+      }
     }
   }
 

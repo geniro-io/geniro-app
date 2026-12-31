@@ -40,6 +40,11 @@ export class AppSettingsSnapshotService {
     this.tellValues();
   }
 
+  /** Whether agents of the Mac whose chat this is may share, null for a chat of this Geniro. */
+  agentsMayShareOf(runId: string): boolean | null {
+    return this.homeOf(runId)?.agentsMayShare ?? null;
+  }
+
   /** The limit of the Geniro the run was started from, null for none. */
   agentsAtOnceOf(runId: string): number | null {
     const settings = this.homeOf(runId) ?? this.snapshot?.settings;

@@ -43,12 +43,12 @@ export class ShowArtifactTool extends BaseMcpTool {
   protected instructions({ runId }: McpListContext): string {
     return showArtifactInstructions(
       this.artifacts.inTeamRun(runId),
-      this.shares.agentsMayShare(),
+      this.shares.agentsMayShare(runId),
     );
   }
 
-  protected inputSchema(): Record<string, unknown> {
-    return showArtifactSchema(this.shares.agentsMayShare());
+  protected inputSchema({ runId }: McpListContext): Record<string, unknown> {
+    return showArtifactSchema(this.shares.agentsMayShare(runId));
   }
 
   protected async run(

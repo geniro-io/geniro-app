@@ -12,6 +12,7 @@ import {
   SyncedPart,
 } from '../../machines/adapters/synced-part';
 import { markOf } from '../../machines/utils/given-rows';
+import { ShareService } from '../../shares/services/share.service';
 import { APP_SETTINGS } from '../services/home-store';
 import { HomeStores } from '../services/home-stores.service';
 
@@ -31,8 +32,10 @@ export class AppSettingsPart extends SyncedPart<There, HomeAppSettings> {
     private readonly homes: HomeStores,
     private readonly settings: AppSettingsSnapshotService,
     private readonly tools: GeniroToolsModeService,
+    private readonly shares: ShareService,
   ) {
     super();
+    shares.useHomes((runId) => settings.agentsMayShareOf(runId));
   }
 
   async read(home: string): Promise<There> {
@@ -52,7 +55,11 @@ export class AppSettingsPart extends SyncedPart<There, HomeAppSettings> {
     const given =
       own === undefined || picked === null
         ? null
-        : { agentsAtOnce: own.agentsAtOnce, tools: picked };
+        : {
+            agentsAtOnce: own.agentsAtOnce,
+            tools: picked,
+            agentsMayShare: this.shares.agentsMayShare(),
+          };
     return Promise.resolve({
       gives:
         given === null ||
@@ -68,6 +75,7 @@ export class AppSettingsPart extends SyncedPart<There, HomeAppSettings> {
     const stops = [
       this.settings.onValues(listener),
       this.tools.onChanged(listener),
+      this.shares.onConfig(listener),
     ];
     return () => {
       for (const stop of stops) {

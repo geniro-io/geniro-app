@@ -133,11 +133,12 @@ function macApp(mac, profile) {
   ));
   const page = (code) => JSON.parse(script('cdp.mjs', launchId, 'eval', code));
   const { host, port, token } = page('window.geniro.getDaemonHandle()');
-  const ask = async (method, path, body) => {
+  const ask = async (method, path, body, more = {}) => {
     const response = await fetch(`http://${host}:${port}${path}`, {
       method,
       headers: {
         authorization: `Bearer ${token}`,
+        ...more,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -470,6 +471,25 @@ true`,
   );
   await second.there('touch ~/cursor-agent-approved');
   await app.stands(two, { 'cursor-agent': 'done' });
+
+  step('a paired phone signs an agent in, with no page opened on this Mac');
+  const opened = mac.pages().length;
+  const phone = { 'x-geniro-via': 'remote' };
+  const press = (kind) =>
+    app.ask(
+      'POST',
+      `/v1/machine-setup/${two}/press`,
+      { row: 'grok', kind },
+      phone,
+    );
+  assert.equal((await press('grant')).status, 403);
+  assert.equal((await press('sign-in')).status, 204);
+  await until('the page for the phone', async () =>
+    /\/grok\?/.test((await app.rows(two)).grok.page ?? ''),
+  );
+  await second.there('touch ~/grok-approved');
+  await app.stands(two, { grok: 'done' });
+  assert.equal(mac.pages().length, opened);
 
   step('with the Mac away, the server renews its own ChatGPT session');
   script('stop.mjs', WORKTREE, '--launch', launchId);

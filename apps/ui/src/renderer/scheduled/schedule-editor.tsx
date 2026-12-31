@@ -34,6 +34,7 @@ import {
   useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
+import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { DateField } from '../components/ui/date-field';
 import { Dialog } from '../components/ui/dialog';
@@ -275,6 +276,13 @@ export function ScheduleEditor({
       open
       onClose={onClose}
       closeHeld={saving}
+      holdsText={
+        saved === null
+          ? () =>
+              isTypedText(draft.get().name, initial.name) ||
+              isTypedText(draft.get().prompt, initial.prompt)
+          : undefined
+      }
       fullScreen={phone}
       label={title}
       initialFocus={firstFocus}

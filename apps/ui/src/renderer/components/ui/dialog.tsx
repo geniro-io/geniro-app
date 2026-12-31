@@ -19,6 +19,7 @@ import {
   registerOverlayCloser,
   type TypedWords,
   typedWordsIn,
+  withdrawBackQuestions,
   wordsHolderOf,
 } from '../overlay-closers';
 import { useLatestCallback } from '../use-latest-callback';
@@ -179,6 +180,22 @@ export function swallowFollowingTap(near: DOMRect): () => void {
   };
   const timer = setTimeout(stop, DOUBLE_TAP_MS);
   return stop;
+}
+
+/** The leave question over a window: a Back while it is up is Keep editing. */
+export function DialogLeaveQuestion({
+  loss,
+  onKeep,
+  onLeave,
+}: React.ComponentProps<typeof LeaveQuestion>): React.JSX.Element {
+  const keep = useLatestCallback(onKeep, []);
+  React.useEffect(() => registerBackQuestion(keep), [keep]);
+  return (
+    // A Back raises it with no press behind it, so it takes no entry of its own.
+    <DialogTakesBackContext.Provider value={false}>
+      <LeaveQuestion loss={loss} onKeep={onKeep} onLeave={onLeave} />
+    </DialogTakesBackContext.Provider>
+  );
 }
 
 /**
@@ -350,8 +367,7 @@ export function Dialog({
   }, []);
   // A Back while a question of the window's is up is Keep editing.
   const keepsOnBack = useLatestCallback((): boolean | (() => void) => {
-    if (leaveAsked !== null) {
-      setLeaveAsked(null);
+    if (withdrawBackQuestions()) {
       return true;
     }
     if (asksOnClose || closeHeld) {
@@ -396,12 +412,6 @@ export function Dialog({
       setLeaveAsked(null);
     }
   }, [open]);
-  React.useEffect(() => {
-    if (leaveAsked === null) {
-      return;
-    }
-    return registerBackQuestion(() => setLeaveAsked(null));
-  }, [leaveAsked]);
   const tabBarShown = useBottomTabBarShown();
   const heldTabBar = useHeldTabBar();
   const limitedByTabBar = dismissible && tabBarShown && !coversTabBar;
@@ -768,17 +778,14 @@ export function Dialog({
     <>
       {dialog}
       {leaveAsked === null ? null : (
-        // A Back raises it with no press behind it, so it takes no entry of its own.
-        <DialogTakesBackContext.Provider value={false}>
-          <LeaveQuestion
-            loss={leaveAsked}
-            onKeep={() => setLeaveAsked(null)}
-            onLeave={() => {
-              setLeaveAsked(null);
-              close();
-            }}
-          />
-        </DialogTakesBackContext.Provider>
+        <DialogLeaveQuestion
+          loss={leaveAsked}
+          onKeep={() => setLeaveAsked(null)}
+          onLeave={() => {
+            setLeaveAsked(null);
+            close();
+          }}
+        />
       )}
     </>
   );

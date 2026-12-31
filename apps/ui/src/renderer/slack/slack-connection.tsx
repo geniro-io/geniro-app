@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { slackChatUrl } from '../../shared/slack-links';
 import {
@@ -16,6 +16,7 @@ import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { SourceGlyph } from '../components/source-mark';
 import { StatusDot, type StatusTone } from '../components/status-dot';
+import type { HeldText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
@@ -82,6 +83,7 @@ export function SlackConnection({
   onStatus: (status: SlackStatusDto) => void;
 }): React.JSX.Element {
   const [replacing, setReplacing] = useState(false);
+  const tokens = useRef<HeldText>(null);
   const problem = trouble(status);
   return (
     <SettingsGroup
@@ -130,10 +132,12 @@ export function SlackConnection({
       <Dialog
         open={replacing}
         onClose={() => setReplacing(false)}
+        holdsText={() => tokens.current?.holdsText() === true}
         title="New tokens"
         className="max-w-[520px]">
         <div className="@container">
           <SlackOwnApp
+            ref={tokens}
             api={api}
             onCancel={() => setReplacing(false)}
             onConnected={(next) => {

@@ -1,6 +1,6 @@
 # 🔬 Thread analyzer
 
-Finished a long run and wondering why it took 40 minutes? Press **Analyze thread**. An archived thread can be analyzed like any other.
+Finished a long run and wondering why it took 40 minutes? Press **Analyze thread**. An archived thread can be analyzed like any other. In the window that starts it, ✕, Escape or a press outside asks before dropping a focus you typed.
 
 1. Pick the agent, account, model and its settings that should do the analysis. Analyses and the team and project chats open on the setup you last used in any of them, including a change you made inside the chat; the team and project chats keep their own approval mode. You can add a focus in your own words and paste or attach screenshots to it; the analysis gets them with its first message.
 2. It reads a snapshot of the thread: timings, slow or failed tools, the critical path and every row.

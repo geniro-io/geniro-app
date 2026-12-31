@@ -1132,11 +1132,11 @@ function useMarkedRow(
 } {
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const [forgotten, setForgotten] = useState<McpRowFocus | null>(null);
-  const shown = useRef<McpRowFocus | null>(null);
+  const shown = useRef<{ focus: McpRowFocus; group: string } | null>(null);
   const marked = focus === null || focus === forgotten ? null : focus;
-  // No dependencies: the row may come with any later answer.
+  // No dependencies: the row may come with any later answer, or change its group by it.
   useLayoutEffect(() => {
-    if (marked === null || shown.current === marked) {
+    if (marked === null) {
       return;
     }
     const row = [
@@ -1150,8 +1150,16 @@ function useMarkedRow(
       }
       return;
     }
-    shown.current = marked;
+    const group = row.dataset.bucket ?? '';
+    const first = shown.current?.focus !== marked;
+    if (!first && shown.current?.group === group) {
+      return;
+    }
+    shown.current = { focus: marked, group };
     row.scrollIntoView?.({ block: 'nearest' });
+    if (!first && !focusOnNothing(document.activeElement)) {
+      return;
+    }
     const press =
       [...row.querySelectorAll<HTMLElement>('[data-sign-in]')].find(
         ({ dataset }) =>

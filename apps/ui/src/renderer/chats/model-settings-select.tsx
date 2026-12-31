@@ -1164,9 +1164,14 @@ export function ModelSettingsSelect(
       : undefined;
   const triggerLabel =
     look === 'row' ? (
-      <OwnValue own={own !== null} below={own?.below}>
-        {wholeText}
-      </OwnValue>
+      <>
+        {part === 'account' && settingsUnder && chipProfile?.color ? (
+          <PaletteDot color={chipProfile.color} size="sm" />
+        ) : null}
+        <OwnValue own={own !== null} below={own?.below}>
+          {wholeText}
+        </OwnValue>
+      </>
     ) : chipProfile === null ? (
       modelText
     ) : (

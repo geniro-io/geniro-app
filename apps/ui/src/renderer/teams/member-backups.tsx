@@ -184,7 +184,7 @@ export function MemberBackups({
           </span>
         );
         const heading = (
-          <span className="flex min-w-0 flex-1 items-center gap-[10px] font-medium">
+          <span className="flex min-w-0 flex-1 items-center gap-[10px] font-medium max-sm:pl-[2px] max-sm:text-[16px] max-sm:leading-[22px] max-sm:font-semibold max-sm:text-foreground">
             {number}
             <span className="min-w-0 truncate max-sm:whitespace-normal max-sm:wrap-anywhere">
               {account}
@@ -234,7 +234,9 @@ export function MemberBackups({
                   <>
                     {number}
                     <AccountDot color={color} />
-                    <span className="min-w-0 flex-1 truncate">{account}</span>
+                    <span className="min-w-0 flex-1 truncate max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:wrap-anywhere">
+                      {account}
+                    </span>
                     {signIns.length === 0 ? null : (
                       <span className="flex shrink-0 items-center gap-[6px] text-[12px] text-attention max-sm:text-[13px]">
                         <LogIn aria-hidden="true" className="size-[13px]" />

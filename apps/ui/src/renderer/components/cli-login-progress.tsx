@@ -257,7 +257,11 @@ export function CliLoginProgress({
                 className={cn(!box && 'text-muted-foreground', control)}
                 title="Open the sign-in page in your browser"
                 onClick={() => window.open(session.url ?? '', '_blank')}>
-                {box ? 'Open the page again' : 'Open'}
+                {!box
+                  ? 'Open'
+                  : remote
+                    ? 'Open the page'
+                    : 'Open the page again'}
               </Button>
               <CopyButton text={session.url} label="Copy sign-in link" />
             </>

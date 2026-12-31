@@ -59,6 +59,8 @@ async function open(
   member: TeamMember,
   lists: Record<string, Servers>,
   focus: McpRowFocus | null = null,
+  underWay: string | null = null,
+  answers: (configDir: string) => Promise<void> = () => Promise.resolve(),
 ): Promise<{
   member: () => TeamMember;
   start: ReturnType<typeof vi.fn>;
@@ -67,7 +69,9 @@ async function open(
   const start = vi.fn();
   const agentsApi = {
     listAgentMcpServers: vi.fn(({ configDir }: { configDir?: string }) =>
-      Promise.resolve(listing(lists[configDir ?? ''] ?? {})),
+      answers(configDir ?? '').then(() =>
+        listing(lists[configDir ?? ''] ?? {}),
+      ),
     ),
   } as unknown as DaemonApis['agents'];
   let latest = member;
@@ -86,10 +90,11 @@ async function open(
         registryState={{ servers: [], unavailableReason: null }}
         signIn={{
           start,
-          account: null,
-          signingIn: null,
-          loginServer: null,
-          loginPanel: null,
+          account:
+            underWay === null ? null : { agent: 'claude', configDir: BACKUP },
+          signingIn: underWay,
+          loginServer: underWay,
+          loginPanel: underWay === null ? null : <button>Cancel</button>,
           settledToken: 0,
         }}
         configProfiles={PROFILES}
@@ -197,6 +202,45 @@ describe('MemberConnections', () => {
       'sentry',
       BACKUP,
     );
+  });
+
+  it('keeps the row it was opened for in sight when a later answer moves it to another group', async () => {
+    const seen: (string | undefined)[] = [];
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      seen.push(this.dataset.bucket);
+    };
+    let answer = (): void => undefined;
+    const late = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await open(
+      MEMBER,
+      { [OWN]: { sentry: 'connected' }, [BACKUP]: { sentry: 'needs_auth' } },
+      { server: 'sentry', account: null },
+      null,
+      (configDir) => (configDir === BACKUP ? late : Promise.resolve()),
+    );
+    expect(seen).toEqual(['working']);
+
+    await act(async () => answer());
+
+    await vi.waitFor(() => expect(seen).toEqual(['working', 'needs']));
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  it('shows a sign-in under way under its row, in place of the button that started it', async () => {
+    const page = await open(
+      MEMBER,
+      { [OWN]: { sentry: 'connected' }, [BACKUP]: { sentry: 'needs_auth' } },
+      { server: 'sentry', account: null },
+      'sentry',
+    );
+
+    await vi.waitFor(() =>
+      expect(page.row('sentry').textContent).toContain('Signing in…'),
+    );
+    expect(page.row('sentry').querySelector('[data-sign-in]')).toBeNull();
+    expect(page.row('sentry').nextElementSibling?.textContent).toBe('Cancel');
   });
 
   it('names no account for an agent without backups', async () => {

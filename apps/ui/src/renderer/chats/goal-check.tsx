@@ -167,7 +167,7 @@ export function GoalCheckApproval({
         </Button>
         <Button
           type="button"
-          variant="ghost"
+          variant="secondary"
           disabled={sending}
           onClick={() => respond(false)}>
           Don’t allow

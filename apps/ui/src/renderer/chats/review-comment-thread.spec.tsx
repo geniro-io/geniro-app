@@ -5,10 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typedWordsIn, wordsHolderOf } from '../components/overlay-closers';
 import {
   ReviewCommentEditor,
   ReviewCommentThread,
 } from './review-comment-thread';
+import { ReviewThreadContext } from './review-memory';
 import type { ReviewComment } from './use-review-comments';
 
 (
@@ -106,6 +108,34 @@ describe('ReviewCommentThread edit field and the keyboard', () => {
 });
 
 describe('ReviewCommentEditor', () => {
+  it.each([
+    ['run-1', 'kept'],
+    [null, 'lost'],
+  ])(
+    'holds a typed comment as %s’s review keeps it: %s',
+    async (runId, held) => {
+      ({ root } = openRoot());
+      await act(async () => {
+        root!.render(
+          <ReviewThreadContext.Provider value={runId}>
+            <ReviewCommentEditor
+              heading="Line 4"
+              draftKey="src/a.ts:4"
+              onSubmit={async () => undefined}
+              onCancel={() => undefined}
+            />
+          </ReviewThreadContext.Provider>,
+        );
+      });
+      const field = document.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Review comment"]',
+      )!;
+      typeInto(field, 'Rename this.');
+
+      expect(typedWordsIn([wordsHolderOf(field, document.body)])).toBe(held);
+    },
+  );
+
   it('spins on Add to review, keeping its label and its focus, while the comment is being added', async () => {
     const pending = unsettled();
     const onSubmit = vi.fn(() => pending.promise);

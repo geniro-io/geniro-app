@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { overlaysHoldInput } from '../components/overlay-closers';
+import { overlaysTypedWords } from '../components/overlay-closers';
 import { Dialog } from '../components/ui/dialog';
 import { ApprovalCard, pickedLabelsOf } from './approval-card';
 import { type DockCard, PinnedRequests } from './pinned-requests';
@@ -298,6 +298,8 @@ describe('leaving a window with a question card in it', () => {
             input={{ questions: LONE }}
             questions={LONE}
             verdict={null}
+            runId="run-leave"
+            requestId="request-leave"
             onRespond={onRespond}
           />
         </Dialog>,
@@ -306,9 +308,9 @@ describe('leaving a window with a question card in it', () => {
     const page = document.body;
 
     type(page, 'my own words');
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('kept');
     type(page, '');
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
 
     type(page, 'my own words');
     act(() => buttonNamed(page, 'Skip').click());
@@ -319,17 +321,17 @@ describe('leaving a window with a question card in it', () => {
       await Promise.resolve();
     });
     expect(onRespond).toHaveBeenLastCalledWith(false);
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
 
     await act(async () => {
       refuse(new Error('the connection is gone'));
       await Promise.resolve();
     });
-    expect(overlaysHoldInput()).toBe(true);
+    expect(overlaysTypedWords()).toBe('kept');
 
     act(() => buttonNamed(page, 'Send answer').click());
     expect(onRespond).toHaveBeenLastCalledWith(true, 'my own words');
-    expect(overlaysHoldInput()).toBe(false);
+    expect(overlaysTypedWords()).toBeNull();
   });
 });
 

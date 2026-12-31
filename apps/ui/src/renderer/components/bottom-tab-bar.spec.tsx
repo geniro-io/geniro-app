@@ -132,10 +132,41 @@ describe('BottomTabBar — typed input in an open window', () => {
       (candidate) => candidate.textContent === label,
     )!;
 
+  it('asks nothing while every word stays, and says so once a part would be lost', () => {
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const kept = registerOverlayCloser(close, () => 'kept');
+    let lost = (): void => undefined;
+    try {
+      const el = render('scheduled', { onNavigate });
+      act(() => {
+        tabNamed(el, 'Chats').click();
+      });
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(close).toHaveBeenCalledOnce();
+      expect(onNavigate).toHaveBeenCalledExactlyOnceWith('chats');
+
+      lost = registerOverlayCloser(vi.fn(), () => 'lost');
+      act(() => {
+        tabNamed(el, 'Tasks').click();
+      });
+      expect(document.body.textContent).toContain(
+        'will be lost. The rest is kept.',
+      );
+      expect(onNavigate).toHaveBeenCalledOnce();
+
+      act(() => lost());
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      kept();
+      lost();
+    }
+  });
+
   it('asks before a tab press closes a window holding typed input', () => {
     const close = vi.fn();
     const onNavigate = vi.fn();
-    const unregister = registerOverlayCloser(close, () => true);
+    const unregister = registerOverlayCloser(close, () => 'lost');
     try {
       const el = render('scheduled', { onNavigate });
 
@@ -154,7 +185,7 @@ describe('BottomTabBar — typed input in an open window', () => {
   it('takes back Leave without saving? once the window holding typed input closes, as when Back leaves its page', () => {
     const close = vi.fn();
     const onNavigate = vi.fn();
-    const unregister = registerOverlayCloser(close, () => true);
+    const unregister = registerOverlayCloser(close, () => 'lost');
     let unregistered = false;
     try {
       const el = render('chats', { onNavigate });
@@ -181,7 +212,7 @@ describe('BottomTabBar — typed input in an open window', () => {
   it('keeps the window and the page on Keep editing', () => {
     const close = vi.fn();
     const onNavigate = vi.fn();
-    const unregister = registerOverlayCloser(close, () => true);
+    const unregister = registerOverlayCloser(close, () => 'lost');
     try {
       const el = render('scheduled', { onNavigate });
       act(() => {
@@ -204,7 +235,7 @@ describe('BottomTabBar — typed input in an open window', () => {
     history.replaceState(null, '');
     const close = vi.fn();
     const onNavigate = vi.fn();
-    const unregister = registerOverlayCloser(close, () => true);
+    const unregister = registerOverlayCloser(close, () => 'lost');
     try {
       const el = render('scheduled', { onNavigate });
       await act(async () => {
@@ -224,7 +255,7 @@ describe('BottomTabBar — typed input in an open window', () => {
   it('closes the window and goes to the tab on Leave', () => {
     const close = vi.fn();
     const onNavigate = vi.fn();
-    const unregister = registerOverlayCloser(close, () => true);
+    const unregister = registerOverlayCloser(close, () => 'lost');
     try {
       const el = render('scheduled', { onNavigate });
       act(() => {

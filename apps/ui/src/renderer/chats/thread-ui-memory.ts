@@ -18,6 +18,7 @@ import { forgetQueuedEdits } from './queued-edits';
 import { forgetReviewMemory } from './review-memory';
 import { forgetViewed } from './review-viewed';
 import { forgetHeldNotes } from './thread-notes-held';
+import { forgetUnsavedValues } from './unsaved-surface-values';
 
 /**
  * The thread whose UI state the components below are remembering — the open
@@ -204,6 +205,7 @@ export function forgetThread(runId: string): void {
   forgetCallDrafts(runId);
   forgetQueuedEdits(runId);
   forgetGoalDrafts(runId);
+  forgetUnsavedValues(runId);
   forgetKeptPressesOf(runId);
   forgetArtifactAnswers(runId);
   forgetHeldNotes(runId);

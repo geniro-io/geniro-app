@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
@@ -18,6 +19,7 @@ const epics = {
   readEpicOfThread: vi.fn<DaemonApis['epics']['readEpicOfThread']>(),
   readEpic: vi.fn<DaemonApis['epics']['readEpic']>(),
   approveEpicPlan: vi.fn<DaemonApis['epics']['approveEpicPlan']>(),
+  declineEpicPlan: vi.fn<DaemonApis['epics']['declineEpicPlan']>(),
 };
 const projects = {
   readProject: vi.fn<DaemonApis['projects']['readProject']>(),
@@ -60,6 +62,12 @@ const flagged = (action: AskAction): UserFlag => ({
 
 async function ask(flag: UserFlag): Promise<HTMLElement> {
   const { root, container } = openRoot();
+  await draw(root, flag, 'planner');
+  return container;
+}
+
+/** The chat `runId` on the screen, whose thread is remade as another is opened. */
+async function draw(root: Root, flag: UserFlag, runId: string): Promise<void> {
   await act(async () => {
     root.render(
       <EpicAskContext.Provider
@@ -69,14 +77,14 @@ async function ask(flag: UserFlag): Promise<HTMLElement> {
           onOpenEpic,
         }}>
         <EpicThreadAsk
-          runId="planner"
+          key={runId}
+          runId={runId}
           flag={flag}
           fallback={<p>The thread’s own words</p>}
         />
       </EpicAskContext.Provider>,
     );
   });
-  return container;
 }
 
 const press = (el: HTMLElement, words: RegExp): Promise<void> =>
@@ -84,6 +92,15 @@ const press = (el: HTMLElement, words: RegExp): Promise<void> =>
     [...el.querySelectorAll('button')]
       .find((node) => words.test(node.textContent ?? ''))!
       .click();
+  });
+
+const type = (field: HTMLTextAreaElement, words: string): Promise<void> =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(field, words);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 
 describe('EpicThreadAsk', () => {
@@ -117,6 +134,109 @@ describe('EpicThreadAsk', () => {
     ]);
     await press(el, /Open the initiative/);
     expect(onOpenEpic).toHaveBeenCalledWith('p1', 'e1');
+  });
+
+  it('shows what should change again after another chat, leaving the caret alone, until it was sent', async () => {
+    const epicOf = (id: string) => ({
+      epic: {
+        id,
+        projectId: 'p1',
+        title: `Initiative ${id}`,
+        phase: EpicPhase.PlanReady,
+      },
+    });
+    epics.readEpicOfThread.mockImplementation(async ({ runId }) =>
+      epicOf(runId === 'planner' ? 'kept' : 'other'),
+    );
+    epics.readEpic.mockImplementation(async ({ epicId }) => ({
+      ...EPIC,
+      taskId: epicId,
+    }));
+    projects.readProject.mockResolvedValue(aProject());
+    epics.declineEpicPlan.mockResolvedValue({ ...EPIC, taskId: 'kept' });
+    const { root, container } = openRoot();
+    const flag = flagged(AskAction.Approve);
+    const field = (): HTMLTextAreaElement | null =>
+      container.querySelector('textarea');
+
+    await draw(root, flag, 'planner');
+    await press(container, /^Ask for changes$/);
+    expect(document.activeElement).toBe(field());
+    await type(field()!, 'Leave Apple Pay for later');
+
+    await draw(root, flag, 'another');
+    expect(container.textContent).toContain('Initiative other');
+    expect(field()).toBeNull();
+    await draw(root, flag, 'planner');
+    expect(field()?.value).toBe('Leave Apple Pay for later');
+    expect(document.activeElement).not.toBe(field());
+
+    await press(container, /^Send$/);
+    expect(epics.declineEpicPlan).toHaveBeenCalledWith({
+      epicId: 'kept',
+      revision: 2,
+      declineEpicPlanDto: { answer: 'Leave Apple Pay for later' },
+    });
+    await draw(root, flag, 'another');
+    await draw(root, flag, 'planner');
+    expect(field()).toBeNull();
+  });
+
+  it('shows a plan that replaced the noted one with its own buttons, and the old words only on a press', async () => {
+    epics.readEpicOfThread.mockImplementation(async ({ runId }) => ({
+      epic: {
+        id: runId === 'planner' ? 'replaced' : 'other',
+        projectId: 'p1',
+        title: 'Guest payments',
+        phase: EpicPhase.PlanReady,
+      },
+    }));
+    const planOf = (revision: number): EpicDto => ({
+      ...EPIC,
+      proposal: { ...EPIC.proposal!, revision, change: true },
+    });
+    epics.readEpic.mockResolvedValue(planOf(2));
+    projects.readProject.mockResolvedValue(aProject());
+    epics.declineEpicPlan.mockResolvedValue({ ...EPIC, proposal: null });
+    const { root, container } = openRoot();
+    const flag = flagged(AskAction.Approve);
+    const field = (): HTMLTextAreaElement | null =>
+      container.querySelector('textarea');
+    const buttons = (): string[] =>
+      [...container.querySelectorAll('button')].map((node) =>
+        node.textContent.trim(),
+      );
+    const away = async (): Promise<void> => {
+      await draw(root, flag, 'another');
+      await draw(root, flag, 'planner');
+    };
+
+    await draw(root, flag, 'planner');
+    await press(container, /^Ask for changes$/);
+    await away();
+    expect(field()).toBeNull();
+
+    await press(container, /^Ask for changes$/);
+    await type(field()!, 'Leave Apple Pay for later');
+    epics.readEpic.mockResolvedValue(planOf(3));
+    await away();
+    expect(field()).toBeNull();
+    expect(buttons()).toEqual(
+      expect.arrayContaining(['Approve', 'Ask for changes', 'Decline']),
+    );
+
+    await press(container, /^Ask for changes$/);
+    expect(field()?.value).toBe('Leave Apple Pay for later');
+    await press(container, /^Send$/);
+    expect(epics.declineEpicPlan.mock.calls).toEqual([
+      [
+        {
+          epicId: 'replaced',
+          revision: 3,
+          declineEpicPlanDto: { answer: 'Leave Apple Pay for later' },
+        },
+      ],
+    ]);
   });
 
   it('keeps the thread’s own words when it asks about no epic, or that could not be read', async () => {

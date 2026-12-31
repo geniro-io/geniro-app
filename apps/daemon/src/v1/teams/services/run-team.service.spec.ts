@@ -308,6 +308,62 @@ describe('RunTeamService', () => {
       ).resolves.toEqual({ mcpDisabled: ['slack'] });
     });
 
+    it('stay in the chat for every agent of it once a second one joined, from what the first one’s file said then', async () => {
+      const own = {
+        teamId: 'agent:engineer',
+        teamOrigin: 'agent' as const,
+        agentId: 'engineer',
+      };
+      const saved = member('engineer', {
+        mcpRegistryDisabled: ['global/figma'],
+        mcpAllowed: ['slack'],
+        pool: [
+          { agent: 'claude', configDir: '/p/spare', mcpDisabled: ['github'] },
+        ],
+      });
+      const zed = member('zed');
+      const before = service(own, () => [saved]).service;
+      const run = {
+        id: 'run-1',
+        ...own,
+        teamSnapshot: teamSnapshotOf(teamOf([kept])),
+      } as Run;
+      expect(await before.asKeptHere(run, teamOf([kept]))).toEqual(
+        teamOf([kept]),
+      );
+      const team = await before.asKeptHere(run, teamOf([kept, zed]));
+      expect(team.members).toEqual([
+        {
+          ...kept,
+          mcpDisabled: undefined,
+          mcpRegistryDisabled: ['global/figma'],
+          mcpAllowed: ['slack'],
+          mcpByAccount: [
+            { agent: 'claude', configDir: '/p/spare', mcpDisabled: ['github'] },
+          ],
+        },
+        zed,
+      ]);
+
+      const after = service(
+        { ...own, teamSnapshot: teamSnapshotOf(team) },
+        () => [member('engineer', { mcpDisabled: ['changed-since'] })],
+      );
+      await expect(
+        after.service.connectionSwitchesOf('run-1', kept),
+      ).resolves.toEqual({
+        mcpRegistryDisabled: ['global/figma'],
+        mcpAllowed: ['slack'],
+      });
+      await after.service.setConnections('run-1', 'engineer', {
+        mcpDisabled: ['linear'],
+        mcpRegistryDisabled: [],
+        mcpAllowed: null,
+        mcpByAccount: [],
+      });
+      expect(after.updates).toHaveLength(1);
+    });
+
     describe('on a profile whose folder is a link', () => {
       let dir: string;
       let real: string;

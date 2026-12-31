@@ -15,6 +15,8 @@
 - **Connections:** a team that turns on what an agent has off says so in the row, and goes back to the agent's switches with one press
 - **Connections:** connectors nobody ever signed in to are folded at the bottom and no longer count as needing you
 - **Connections:** the **Only picked** setting is no longer offered. An agent that has it keeps it as it is: a connection you add later stays off for it until you press its switch
+- **Connections:** a switch that was not saved, or an account whose connections could not be read, says so at the foot of the window with **Retry**
+- **Connections:** in a chat where you added a second agent, a switch counts in that chat only
 - **Connections:** a missing key or a review of a connection Geniro keeps opens right on that connection
 
 ### Fixed

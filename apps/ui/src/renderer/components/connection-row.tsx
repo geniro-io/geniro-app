@@ -580,18 +580,18 @@ export function AppConnectionRow({
   const copied = parts.find(({ copyState }) => copyState !== null);
   const sameGroups: MenuGroup[] = [
     {
+      label: 'From Geniro: runs instead of it, for every agent',
+      items: sameAs.servers.map((server) => ({
+        value: `geniro:${server.id}`,
+        label: server.name,
+      })),
+    },
+    {
       label: 'Connections of the other profiles',
       items: sameAs.rows.map((other) => ({
         value: `row:${other.id}`,
         label: other.name,
         subLabel: other.parts.map(({ profile }) => nameOf(profile)).join(', '),
-      })),
-    },
-    {
-      label: 'From Geniro: runs instead of it, for every agent',
-      items: sameAs.servers.map((server) => ({
-        value: `geniro:${server.id}`,
-        label: server.name,
       })),
     },
   ].filter(({ items }) => items.length > 0);

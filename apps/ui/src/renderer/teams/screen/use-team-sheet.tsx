@@ -179,6 +179,7 @@ export function useTeamSheet({
                 open.members.find(({ id }) => id === selected.id) ?? selected
               }
               below={connectionsBelow(name)}
+              unsaved={<TeamSaveState {...teamSaveStateProps} onlyTrouble />}
               folder={projectFolder}
               open={memberSelection?.mcpOpen === true}
               onOpenChange={(isOpen) => {

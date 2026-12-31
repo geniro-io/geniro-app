@@ -40,6 +40,15 @@ const TEAM_FILE = {
   },
 };
 
+const getSavedAgent = async (): Promise<object> => ({
+  id: 'ada',
+  hash: 'h1',
+  basedOn: null,
+  changes: null,
+  callable: false,
+  agent: { name: 'Ada', agent: 'claude', approval: 'auto' },
+});
+
 async function open(
   run: Partial<RunDto>,
   apis: { teams?: object; agentLibrary?: object },
@@ -113,15 +122,11 @@ describe('useRunConnections', () => {
       { teamId: 'agent:ada', teamOrigin: 'agent', agentId: 'ada' },
       {
         agentLibrary: {
-          getSavedAgent: vi.fn(async () => ({
-            id: 'ada',
-            hash: 'h1',
-            basedOn: null,
-            changes: null,
-            callable: false,
-            agent: { name: 'Ada', agent: 'claude', approval: 'auto' },
-          })),
+          getSavedAgent,
           saveSavedAgent,
+        },
+        teams: {
+          getTeamRunSnapshot: async () => ({ team: { members: [ADA] } }),
         },
       },
     );
@@ -139,22 +144,26 @@ describe('useRunConnections', () => {
     );
   });
 
-  it('changes this chat alone where nothing saved holds the agent, and says so', async () => {
+  it.each([
+    [
+      'the agent it was started with, once another joined it',
+      { teamId: 'agent:ada', teamOrigin: 'agent' as const, agentId: 'ada' },
+    ],
+    ['an agent nothing saved holds', { teamOrigin: 'chat' as const }],
+  ])('changes this chat alone for %s, and says so', async (_label, run) => {
     let kept: TeamMember = ADA;
     const setTeamRunMemberConnections = vi.fn(async () => {
       kept = { ...ADA, mcpDisabled: ['linear'] };
     });
-    const connections = await open(
-      { teamOrigin: 'chat' },
-      {
-        teams: {
-          setTeamRunMemberConnections,
-          getTeamRunSnapshot: vi.fn(async () => ({
-            team: { members: [kept] },
-          })),
-        },
+    const connections = await open(run, {
+      agentLibrary: { getSavedAgent },
+      teams: {
+        setTeamRunMemberConnections,
+        getTeamRunSnapshot: vi.fn(async () => ({
+          team: { members: [kept, { ...ADA, id: 'zed', name: 'Zed' }] },
+        })),
       },
-    );
+    });
     expect(connections().note).toContain('this chat only');
     await act(async () =>
       connections().onSwitches({ mcpDisabled: ['linear'] }),
@@ -192,6 +201,6 @@ describe('useRunConnections', () => {
         undefined,
       ),
     );
-    expect(connections().error).toContain('TEAM_CHANGED');
+    expect(connections().refusal).toContain('TEAM_CHANGED');
   });
 });

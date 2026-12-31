@@ -188,6 +188,29 @@ describe('an agent’s panel', () => {
     expect(onOpenTeam).toHaveBeenCalledWith('web-team');
   });
 
+  it('says in its connections that a change was not kept, and tries again from there', async () => {
+    const { save } = await open({ view: null });
+    save.mockRejectedValueOnce(new Error('disk full'));
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[aria-label="Other agents can call it"]')!
+        .click();
+    });
+    await act(async () => {
+      [...document.querySelectorAll<HTMLElement>('button')]
+        .find(({ textContent }) => textContent?.startsWith('Connections'))!
+        .click();
+    });
+    const foot = (): HTMLElement =>
+      document.querySelector<HTMLElement>('[data-slot="connections-foot"]')!;
+    await vi.waitFor(() => expect(foot().textContent).toContain('Not saved'));
+
+    await act(async () => foot().querySelector('button')!.click());
+
+    await vi.waitFor(() => expect(foot().textContent).toBe(''));
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it('writes nothing when an agent whose name has odd spacing is opened, visited and left', async () => {
     const { save, leave, redraw } = await open();
     const odd = wire('h1');

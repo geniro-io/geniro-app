@@ -73,6 +73,7 @@ export function MemberConnections({
   below = null,
   note = null,
   error = null,
+  unsaved,
   elsewhere = [],
   folder = null,
   open,
@@ -95,8 +96,10 @@ export function MemberConnections({
   below?: ConnectionsBelow | null;
   /** How far a switch here reaches, where nothing else over the list says it. */
   note?: string | null;
-  /** Why the last switch was not kept, or null. */
+  /** Why the switches could not be read where they are kept, or null. */
   error?: string | null;
+  /** That the last switch is not kept, in the words of the page that keeps it. */
+  unsaved?: React.ReactNode;
   elsewhere?: readonly ConnectionsElsewhere[];
   /** The folder of the project it works in, where there is one: its own connections count there. */
   folder?: string | null;
@@ -316,6 +319,7 @@ export function MemberConnections({
           </>
         )
       }
+      unsaved={unsaved}
       warning={
         warned === undefined
           ? null

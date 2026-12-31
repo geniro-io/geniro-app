@@ -442,6 +442,7 @@ export function ConnectionsWindow({
   focus = null,
   offOutside,
   notes,
+  unsaved,
   onRefresh,
   login,
   signingIn,
@@ -469,6 +470,8 @@ export function ConnectionsWindow({
   };
   /** What is wrong with the accounts themselves, over the list. */
   notes?: React.ReactNode;
+  /** That the last switch is not kept, and the way to try again. */
+  unsaved?: React.ReactNode;
   /** Asks the apps again: every profile, or the named ones. */
   onRefresh: (profiles?: readonly string[]) => void;
   /** The connection whose sign-in was asked for and is not over, and where. */
@@ -941,21 +944,6 @@ export function ConnectionsWindow({
                     : 'No connections'}
               </span>
             )}
-            {refused.map(({ profile, reason }) => (
-              <ListingNotice
-                key={profile.key}
-                words={`Couldn’t list the connections of ${profileName(profile, profiles)}`}
-                reason={reason}
-                loading={profile.loading}
-                onRetry={() => onRefresh([profile.key])}
-              />
-            ))}
-            {geniro.unavailableReason === null ? null : (
-              <ListingNotice
-                words="Couldn’t read Geniro’s connections"
-                reason={geniro.unavailableReason}
-              />
-            )}
             {unread.length > 0 && drawn.length > 0 ? (
               <McpStatusWord
                 tone="busy"
@@ -967,6 +955,27 @@ export function ConnectionsWindow({
                 {warning}
               </p>
             )}
+          </div>
+          <div
+            data-slot="connections-foot"
+            className="sticky bottom-0 z-[3] -mx-[12px] -mb-[16px] flex min-w-0 flex-col items-start gap-[8px] border-t border-border bg-background px-[24px] py-[10px] empty:hidden max-sm:mx-0 max-sm:px-[16px] [&>[data-slot=mcp-listing-notice]]:w-full">
+            {geniro.unavailableReason === null ? null : (
+              <ListingNotice
+                words="Couldn’t read Geniro’s connections"
+                reason={geniro.unavailableReason}
+              />
+            )}
+            {refused.length === 0 ? null : (
+              <ListingNotice
+                words={`Couldn’t list the connections of ${refused.map(({ profile }) => profileName(profile, profiles)).join(' and ')}, so they are missing here`}
+                reason={refused.map(({ reason }) => reason).join('\n')}
+                loading={refused.some(({ profile }) => profile.loading)}
+                onRetry={() =>
+                  onRefresh(refused.map(({ profile }) => profile.key))
+                }
+              />
+            )}
+            {unsaved}
           </div>
         </div>
       </Dialog>

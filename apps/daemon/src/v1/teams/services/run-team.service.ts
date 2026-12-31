@@ -18,7 +18,12 @@ import type {
 } from '../teams.types';
 import { type AccountSwitches, accountSwitchesOf } from '../utils/agent-pool';
 import { accountOf, sameAccount } from '../utils/member-account';
-import { parseTeamSnapshot, teamSnapshotOf } from '../utils/team-snapshot';
+import { accountSwitchesIn } from '../utils/team-overlay';
+import {
+  parseTeamSnapshot,
+  readTeamSnapshot,
+  teamSnapshotOf,
+} from '../utils/team-snapshot';
 import { isUnattendedApproval, membersThatAsk } from '../utils/unattended';
 import { CliProfilesService } from './cli-profiles.service';
 import { TeamStoreService } from './team-store.service';
@@ -147,7 +152,7 @@ export class RunTeamService {
     memberId: string,
   ): Promise<TeamMember | null> {
     if (isAgentChatRun(run)) {
-      if (run.agentId !== memberId) {
+      if (run.agentId !== memberId || !hasOneMember(run)) {
         return null;
       }
       const { agents } = await this.store.files();
@@ -162,6 +167,42 @@ export class RunTeamService {
       : (this.store
           .wireOf(await this.store.files(), slug)
           .team.members.find(({ id }) => id === memberId) ?? null);
+  }
+
+  /**
+   * `next` as the run's own copy is to hold it. A chat with one saved agent
+   * follows that agent's file; a second one makes it a team kept in this chat
+   * alone, so the first keeps from then on what its file says at that moment.
+   */
+  async asKeptHere(run: Run, next: Team): Promise<Team> {
+    const { agentId } = run;
+    if (
+      !isAgentChatRun(run) ||
+      agentId === null ||
+      !hasOneMember(run) ||
+      next.members.length < 2
+    ) {
+      return next;
+    }
+    const saved = await this.savedMemberOf(run, agentId).catch(() => null);
+    return saved === null
+      ? next
+      : {
+          ...next,
+          members: next.members.map((member) =>
+            member.id === agentId
+              ? {
+                  ...member,
+                  mcpDisabled: saved.mcpDisabled,
+                  mcpRegistryDisabled: saved.mcpRegistryDisabled,
+                  mcpAllowed: saved.mcpAllowed,
+                  mcpByAccount:
+                    saved.mcpByAccount ??
+                    (saved.pool ?? []).flatMap(accountSwitchesIn),
+                }
+              : member,
+          ),
+        };
   }
 
   /** Writes the connection switches of one member of the run's own copy, for a member no saved team or agent holds. */
@@ -257,6 +298,11 @@ export class RunTeamService {
       profileNames,
     };
   }
+}
+
+/** Whether the run's copy has only ever had one agent: one taken out stays in it. */
+function hasOneMember(run: Run): boolean {
+  return (readTeamSnapshot(run.teamSnapshot)?.members.length ?? 1) === 1;
 }
 
 /**

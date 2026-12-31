@@ -63,7 +63,10 @@ export interface RunConnections {
   below: ConnectionsBelow | null;
   /** How far a switch here reaches, where the window does not say it itself. */
   note: string | null;
+  /** Why the switches could not be read, or null. */
   error: string | null;
+  /** Why the last switch was not kept, so the window shows what it was before; or null. */
+  refusal: string | null;
   onSwitches: (switches: ConnectionSwitches) => void;
 }
 
@@ -72,8 +75,15 @@ async function readSource(
   run: RunDto,
   member: TeamMember,
 ): Promise<Source> {
+  const ofChat = async (): Promise<readonly TeamMember[]> =>
+    (await apis.teams.getTeamRunSnapshot({ runId: run.id })).team.members;
   try {
-    if (run.teamOrigin === 'agent' && run.agentId === member.id) {
+    if (
+      run.teamOrigin === 'agent' &&
+      run.agentId === member.id &&
+      // A second agent makes the chat a team kept in it alone, which it stays.
+      (await ofChat()).length === 1
+    ) {
       const wire = await apis.agentLibrary.getSavedAgent({ id: member.id });
       const base =
         wire.basedOn === null
@@ -107,10 +117,9 @@ async function readSource(
   } catch {
     // The daemon runs the chat's own copy then, so that is what the window shows and changes.
   }
-  const { team } = await apis.teams.getTeamRunSnapshot({ runId: run.id });
   return {
     kind: 'chat',
-    member: team.members.find(({ id }) => id === member.id) ?? member,
+    member: (await ofChat()).find(({ id }) => id === member.id) ?? member,
   };
 }
 
@@ -123,11 +132,12 @@ export function useRunConnections(
 ): RunConnections | null {
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const latest = useRef<Source | null>(null);
   const writing = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(0);
   const writes = useLiveValue(teamLibraryWrites);
-  const { id: runId, teamId, teamChild } = run;
+  const { id: runId, teamId, teamChild, teamHash } = run;
   const memberId = member.id;
 
   const hold = (next: Source): void => {
@@ -151,7 +161,7 @@ export function useRunConnections(
     return () => {
       live = false;
     };
-  }, [read, runId, teamId, teamChild, memberId, writes]);
+  }, [read, runId, teamId, teamChild, teamHash, memberId, writes]);
 
   const save = async (): Promise<void> => {
     const held = latest.current;
@@ -198,10 +208,11 @@ export function useRunConnections(
     }
     hold(next(latest.current));
     setError(null);
+    setRefusal(null);
     waiting.current += 1;
     writing.current = writing.current
       .then(save)
-      .catch((err: unknown) => setError(describeDaemonError(err)))
+      .catch((err: unknown) => setRefusal(describeDaemonError(err)))
       .then(() => {
         waiting.current -= 1;
         // What was refused is not what runs: show the file again.
@@ -253,6 +264,7 @@ export function useRunConnections(
       mcpByAccount: offByAccount(kept),
     },
     error,
+    refusal,
     onSwitches: write,
   };
   if (source.kind === 'team') {

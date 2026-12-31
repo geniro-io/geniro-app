@@ -154,7 +154,7 @@ export function ownsConnections(own: TeamOverlayMember | undefined): boolean {
 }
 
 /** The switches a pool entry holds itself, as those of its account. */
-function accountSwitchesIn({
+export function accountSwitchesIn({
   agent,
   configDir,
   mcpDisabled,

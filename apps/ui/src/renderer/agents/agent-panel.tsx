@@ -652,6 +652,7 @@ export function AgentPanel({
               onOpenTeam(id);
             },
           }))}
+        unsaved={saveTrouble}
         folder={folder}
         open={mcpOpen}
         onOpenChange={setMcpOpen}

@@ -4145,7 +4145,7 @@ export class TeamExecutorService
     await this.runDao.updateWithoutActivity(
       runId,
       {
-        teamSnapshot: teamSnapshotOf(next),
+        teamSnapshot: teamSnapshotOf(await this.runTeams.asKeptHere(run, next)),
         teamDeparted:
           departures.length === 0 ? null : JSON.stringify(departures),
         teamJoined: joined.length === 0 ? null : JSON.stringify(joined),

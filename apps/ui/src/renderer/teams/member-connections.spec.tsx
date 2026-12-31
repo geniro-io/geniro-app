@@ -471,7 +471,9 @@ describe('MemberConnections', () => {
   it('ties an app’s own server to a Geniro one, saying what that does, on an agent with one profile too, and only one its settings define', async () => {
     patches.github = { inUserConfig: true };
     const { pool: _, ...alone } = MEMBER;
-    const lists = { [OWN]: { github: 'connected', here: 'connected' } };
+    const lists = {
+      [OWN]: { github: 'connected', here: 'connected' },
+    } satisfies Record<string, Servers>;
     const github = aRegistryServer({ name: 'github', id: 'global/github' });
     const page = await open(alone, lists, null, null, undefined, {
       servers: [github],
@@ -500,6 +502,26 @@ describe('MemberConnections', () => {
       expect.objectContaining({ server: github, copy }),
       false,
     );
+  });
+
+  it('offers Geniro’s connections before the many of the other profiles', async () => {
+    patches.github = { inUserConfig: true };
+    const page = await open(
+      MEMBER,
+      { [OWN]: { github: 'connected' }, [BACKUP]: { notes: 'connected' } },
+      null,
+      null,
+      undefined,
+      { servers: [aRegistryServer({ name: 'github', id: 'global/github' })] },
+    );
+    await vi.waitFor(() => expect(page.row('notes')).toBeDefined());
+    await press(page.row('github'), 'github');
+    await press(page.row('github'), 'Same as…');
+    expect(
+      [...document.querySelectorAll('[role="option"]')].map(
+        ({ textContent }) => textContent,
+      ),
+    ).toEqual(['github', expect.stringContaining('notes')]);
   });
 
   it('lets go of an app’s own server tied to a Geniro one, on every profile at once', async () => {
@@ -670,6 +692,7 @@ describe('MemberConnections', () => {
       page.row('github').compareDocumentPosition(notice) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
+    expect(notice.parentElement!.className).toContain('sticky bottom-0');
   });
 
   it('keeps every row where it is under a mouse, with what came after them until it leaves', async () => {

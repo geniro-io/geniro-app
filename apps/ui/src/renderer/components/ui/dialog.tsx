@@ -205,8 +205,8 @@ export function swallowFollowingTap(near: DOMRect): () => void {
  * platform's Back closes the top one; the ✕, Escape and the
  * backdrop pop that entry rather than close beside it, so every way out runs
  * `onClose` exactly once. Where a platform Back would lose typed words it asks
- * first, unless `draft` leaves that to `onClose`. A viewer's ✕ is 44px and sits
- * inside the safe area.
+ * first, unless `draft` or `asksOnClose` leaves that to `onClose`. A viewer's ✕
+ * is 44px and sits inside the safe area.
  *
  * In the desktop window it also keeps clear of the macOS window buttons
  * (`window-controls.ts`): a card stays below the title bar's band, and a
@@ -230,6 +230,7 @@ export function Dialog({
   closeHeld = false,
   phoneSheet = false,
   draft,
+  asksOnClose = false,
   label,
 }: {
   open: boolean;
@@ -303,6 +304,8 @@ export function Dialog({
    * entry pushed right after a Back.
    */
   draft?: { unsaved: () => boolean; asking: boolean; drop: () => void };
+  /** `onClose` itself asks before it drops typed words, so a platform Back adds no question. */
+  asksOnClose?: boolean;
 }): React.JSX.Element | null {
   const cardRef = React.useRef<HTMLDivElement | null>(null);
   const titleId = React.useId();
@@ -332,7 +335,7 @@ export function Dialog({
       setBackAsked(null);
       return true;
     }
-    if (draftRef.current !== undefined || closeHeld) {
+    if (draftRef.current !== undefined || asksOnClose || closeHeld) {
       return false;
     }
     const loss = lossOf(typedWordsIn(typedRef.current));

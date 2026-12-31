@@ -133,11 +133,7 @@ export function PluginFileDialog({
         open={open}
         onClose={close}
         closeHeld={busy}
-        draft={{
-          unsaved: () => dirty,
-          asking: discarding !== null,
-          drop: onClose,
-        }}
+        asksOnClose
         title={`Edit plugin ${name}`}
         className="max-w-[900px]">
         <div className="flex flex-col gap-3">

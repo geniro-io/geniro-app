@@ -43,7 +43,7 @@ export function newEditing(
   return { kind: 'new', vouched: [], start, value: createLiveValue(start) };
 }
 
-export function hasTypedText(editing: MemoryEditing | null): boolean {
+function hasTypedText(editing: MemoryEditing | null): boolean {
   if (editing === null) {
     return false;
   }

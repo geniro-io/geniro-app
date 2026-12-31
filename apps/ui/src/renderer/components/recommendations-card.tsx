@@ -179,7 +179,7 @@ function subjectKindLabel(tool: RecommendationToolView): string {
     ? 'Geniro tool'
     : tool.source === ''
       ? 'CLI tool'
-      : `Connection tool (${tool.source})`;
+      : `MCP tool (${tool.source})`;
 }
 
 function ToolData({
@@ -196,7 +196,7 @@ function ToolData({
       : [
           [
             'Calls',
-            `${figures.calls.toLocaleString('en-US')} (${figures.subagent.toLocaleString('en-US')} by helpers)`,
+            `${figures.calls.toLocaleString('en-US')} (${figures.subagent.toLocaleString('en-US')} by sub-agents)`,
           ],
           ['Errors', figures.errors.toLocaleString('en-US')],
           ['Refused', figures.refused.toLocaleString('en-US')],

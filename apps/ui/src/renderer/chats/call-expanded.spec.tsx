@@ -225,7 +225,7 @@ describe('an opened call row', () => {
         callId: 'c1',
         callee: 'Tess',
         caller: 'Mira',
-        standing: expect.objectContaining({ words: 'Waiting on 1 helper' }),
+        standing: expect.objectContaining({ words: 'Waiting on 1 sub-agent' }),
         open: true,
       }),
     );

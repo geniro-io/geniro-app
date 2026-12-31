@@ -180,7 +180,7 @@ describe('an agent’s panel', () => {
     });
     await act(async () => {
       [...document.querySelectorAll<HTMLElement>('button')]
-        .find(({ textContent }) => textContent?.startsWith('Connections'))!
+        .find(({ textContent }) => textContent?.startsWith('MCP servers'))!
         .click();
     });
     const lead = document.querySelector('[data-slot="connections-lead"]')!;
@@ -199,7 +199,7 @@ describe('an agent’s panel', () => {
     });
     await act(async () => {
       [...document.querySelectorAll<HTMLElement>('button')]
-        .find(({ textContent }) => textContent?.startsWith('Connections'))!
+        .find(({ textContent }) => textContent?.startsWith('MCP servers'))!
         .click();
     });
     const foot = (): HTMLElement =>

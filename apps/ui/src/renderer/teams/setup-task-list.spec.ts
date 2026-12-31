@@ -75,7 +75,7 @@ describe('setupTasksOf', () => {
       title: 'Backups need sign-in',
       lines: [
         { name: 'Work', detail: 'sentry' },
-        { name: 'Home', detail: '3 connections', counted: true },
+        { name: 'Home', detail: '3 MCP servers', counted: true },
       ],
       fix: { label: 'Show' },
     });

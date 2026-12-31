@@ -298,7 +298,7 @@ export class CliAuthService {
       throw new BadRequestException(
         'MCP_LOGIN_UNSUPPORTED',
         loginUnavailableReason ??
-          `${input.agent} cannot sign in to a connection`,
+          `${input.agent} cannot sign in to an MCP server`,
       );
     }
     const projectDir =

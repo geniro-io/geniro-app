@@ -1158,7 +1158,7 @@ describe('ChatListItem — a HELD row reads as live, not as history', () => {
       />,
     );
 
-    expect(container.textContent).toContain('Waiting on 6 helpers');
+    expect(container.textContent).toContain('Waiting on 6 sub-agents');
     expect(container.textContent).not.toContain('idle');
     expect(container.querySelector('time')?.textContent).toBe('5m');
   });

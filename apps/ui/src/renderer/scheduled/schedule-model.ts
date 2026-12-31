@@ -179,7 +179,7 @@ export function keptApproval(
     : ChatApprovalMode.Auto;
 }
 export const COPY_NOTE =
-  'Each run works in its own copy of the project, on a branch of its own. The branch stands beside the run.';
+  'Each run works in its own worktree, on a branch of its own. The branch stands beside the run.';
 export const SERVER_COPY_NOTE =
   'Each run works in its own worktree on the server, on a branch of its own. The branch stands beside the run.';
 export const MANUAL_WORDS = 'Only when you press Run';

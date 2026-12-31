@@ -182,7 +182,7 @@ export const PARKED_SEND_TITLE: Record<ParkedReason, string> = {
   'roots-idle':
     'Send — the manager has ended its turn while its agents work on',
   'background-subagents':
-    'Send — the agent has finished its reply; helpers it started run on in the background',
+    'Send — the agent has finished its reply; sub-agents it started run on in the background',
   'background-shells':
     'Send — the agent has finished its reply; a command it started runs on in the background',
 };

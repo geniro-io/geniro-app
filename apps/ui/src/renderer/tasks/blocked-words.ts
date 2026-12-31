@@ -41,7 +41,7 @@ export function blockedSentence(
     case BlockedTaskKind.Attached:
       return 'Its chat waits for you.';
     case BlockedTaskKind.Worktree:
-      return `Couldn’t make a separate copy of the project.${again}`;
+      return `Couldn’t make a worktree of the project.${again}`;
     case BlockedTaskKind.Overlay:
       return 'Its team or agent settings can’t be read.';
     case BlockedTaskKind.Checkout:

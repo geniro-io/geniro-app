@@ -714,7 +714,7 @@ describe('Settings notifications section', () => {
     expect(page().textContent).not.toContain('Sent lately');
   });
 
-  it('catches up on the permission whose read was lost with the connection', async () => {
+  it('catches up on the permission whose read was lost with the MCP server', async () => {
     const at = new Date().toISOString();
     const state = (shown: boolean): NotificationPermissionState => ({
       supported: true,
@@ -2244,7 +2244,7 @@ describe('Settings — sign in to a new configuration', () => {
         only: { agentKind: 'claude', dir: NEW_DIR },
       }),
     });
-    expect(document.body.textContent).toContain('Bring in connections');
+    expect(document.body.textContent).toContain('Bring in MCP servers');
   });
 
   it.each([
@@ -2411,7 +2411,7 @@ describe('Settings — sign in to a new configuration', () => {
     expect(document.querySelector('#new-config-profile-name')).toBeNull();
   });
 
-  it('keeps and signs in to the new configuration when copying its connections fails, and says so', async () => {
+  it('keeps and signs in to the new configuration when copying its MCP servers fails, and says so', async () => {
     capabilitiesApi.getCapabilities.mockResolvedValue({
       hostPreamble: '',
       approvals: [],
@@ -2479,7 +2479,7 @@ describe('Settings — sign in to a new configuration', () => {
       configDir: NEW_DIR,
     });
     expect(container.textContent).toContain(
-      'Work was created, but its connections were not copied',
+      'Work was created, but its MCP servers were not copied',
     );
   });
 });
@@ -3977,11 +3977,11 @@ describe('Settings — addresses, paired devices and search by name', () => {
 
   it.each([
     ['MCP', 'agents.connections'],
-    ['Connections', 'agents.connections'],
+    ['MCP servers', 'agents.connections'],
     ['effort', 'memory.memoryModel'],
     ['reflections', 'memory.reflections'],
     ['CLIs', 'agents.apps'],
-    ['Agent apps', 'agents.apps'],
+    ['CLIs', 'agents.apps'],
     ['Remote access', 'remote-access.remoteAccess'],
     ['Phone access', 'remote-access.remoteAccess'],
     ['Fast actions', 'fast-actions.prompts'],
@@ -4026,7 +4026,7 @@ describe('Settings — addresses, paired devices and search by name', () => {
     ).toBe('WhenMemory · Learn from finished chats');
   });
 
-  it('opens the Connections page from its search result', async () => {
+  it('opens the MCP servers page from its search result', async () => {
     await mountShell();
     await search('MCP');
     await pickResult('agents.connections');
@@ -4051,13 +4051,13 @@ describe('Settings — addresses, paired devices and search by name', () => {
     ).toBe('page');
   });
 
-  it('opens an agent app and its More options at Program location from its search result', async () => {
+  it('opens a CLI and its More options at Program location from its search result', async () => {
     geniro.detectClis.mockResolvedValue([det('claude')]);
     await mountShell();
     await search('Program location');
     await pickResult('agents.programLocation');
 
-    expect(pageTitle()).toBe('Agent apps');
+    expect(pageTitle()).toBe('CLIs');
     expect(
       container
         .querySelector(

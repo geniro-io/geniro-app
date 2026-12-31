@@ -105,7 +105,7 @@ export const COMMIT_MARKING_OPTIONS: readonly {
 export const COMMIT_MARKING_CONSEQUENCES: Readonly<
   Record<CommitAttributionMode, string>
 > = {
-  off: 'Commits stay as the agent apps write them.',
+  off: 'Commits stay as the CLIs write them.',
   coauthor: 'You stay the author; the agent is added on a line below.',
   author: 'The agent is the commit’s author; you stay the committer.',
 };

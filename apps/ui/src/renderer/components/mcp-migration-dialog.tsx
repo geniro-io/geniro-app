@@ -121,7 +121,7 @@ function nameErrorOf(
   if (error === null || names?.has(name.trim()) !== true) {
     return error;
   }
-  return placeLabel + ' already has a connection with this name.';
+  return placeLabel + ' already has an MCP server with this name.';
 }
 
 function registryIdOf(scope: string, name: string): string {
@@ -741,7 +741,7 @@ export function McpMigrationDialog({
       onClose={onClose}
       title={
         <span className="flex min-w-0 flex-wrap items-center gap-x-[5px] gap-y-[2px]">
-          <span className="max-w-full truncate">Bring in connections</span>
+          <span className="max-w-full truncate">Bring in MCP servers</span>
           <span
             data-slot="mcp-migration-place"
             className="flex min-w-0 items-center gap-[2px]">
@@ -773,25 +773,25 @@ export function McpMigrationDialog({
           <p
             data-slot="mcp-migration-claude-note"
             className="type-description text-muted-foreground">
-            Claude needs its own copy of a connection for skills and background
+            Claude needs its own copy of an MCP server for skills and background
             tasks.
           </p>
         ) : null}
         {loading ? (
           <p role="status" className="text-[13px] text-muted-foreground">
-            Looking in your agent apps…
+            Looking in your CLIs…
           </p>
         ) : null}
         {!loading && offered.length === 0 && found !== null ? (
           <EmptyState heading="Nothing to bring in">
             {dismissedServers.length === 0
-              ? 'Your agent apps use no connections Geniro could take over.'
+              ? 'Your CLIs use no MCP servers Geniro could take over.'
               : 'The rest are hidden; restore one below to bring it in.'}
           </EmptyState>
         ) : null}
         {offered.length === 0 ? null : (
           <ul
-            aria-label="Connections in your agent apps"
+            aria-label="MCP servers in your CLIs"
             className="flex flex-col gap-[8px]">
             {offered.map((server) => {
               const row = done[server.key];

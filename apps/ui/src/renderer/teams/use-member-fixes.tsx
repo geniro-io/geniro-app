@@ -119,7 +119,7 @@ export function useMemberFixes({
       case 'mcp_duplicate':
       case 'mcp_geniro_problem':
         return {
-          label: 'Open Connections',
+          label: 'Open MCP servers',
           run: () =>
             openConnections(
               problem.memberId,

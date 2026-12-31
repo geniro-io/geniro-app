@@ -64,8 +64,8 @@ export class McpServerStoreService {
       suffix: MCP_SERVER_SUFFIX,
       key: MCP_SERVER_NAME_RE,
       keyRule:
-        'A connection name is lowercase letters and digits, joined by single - or _',
-      noun: 'connection',
+        'An MCP server name is lowercase letters and digits, joined by single - or _',
+      noun: 'MCP server',
       code: 'MCP_SERVER',
       keyCode: 'MCP_SERVER_NAME_INVALID',
       read: readMcpServerText,

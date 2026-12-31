@@ -23,7 +23,7 @@ import { VOICE_SETTINGS } from './voice';
 /** What was once a section of Settings and is a page of its own now. */
 const ELSEWHERE = defineSettings('agents', {
   connections: {
-    label: 'Connections',
+    label: 'MCP servers',
     words: 'mcp servers tools services keys sign in',
     address: '#/mcp',
   },

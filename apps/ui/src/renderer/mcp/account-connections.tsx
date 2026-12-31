@@ -77,12 +77,12 @@ function stateOf(
       return {
         tone: 'sign_in',
         word: 'Not signed in',
-        note: 'Sign in from an agent’s own Connections',
+        note: 'Sign in from an agent’s own MCP servers',
       };
     case 'loading':
       return { tone: 'busy', word: 'Connecting…' };
     case 'disabled':
-      return { tone: 'unknown', word: 'Off in the agent app' };
+      return { tone: 'unknown', word: 'Off in the CLI' };
     default:
       return { tone: 'ok', word: 'On' };
   }
@@ -158,7 +158,7 @@ export function AccountConnections({
       className="flex min-w-0 flex-col gap-[4px] max-sm:gap-0">
       {list.unreadable ? (
         <ErrorText className="m-0 px-[12px] py-[8px] text-[12.5px] leading-[18px] max-sm:px-[16px] max-sm:text-[13.5px]">
-          Geniro can’t read what you switched off, so every connection here
+          Geniro can’t read what you switched off, so every MCP server here
           stays off. Turn on the ones you want, and it is remembered again.
         </ErrorText>
       ) : null}
@@ -239,7 +239,7 @@ function AccountGroup({
               All<span className="max-sm:hidden"> of them</span>
             </span>
             <Switch
-              aria-label={`All connections of your ${account.account} account`}
+              aria-label={`All MCP servers of your ${account.account} account`}
               checked={!allOff}
               onCheckedChange={(on) => set(agent, null, on)}
             />
@@ -319,7 +319,7 @@ function AccountFoot({
   if (pending && total === 0) {
     return (
       <LoadingRows
-        label={`Reading the connections of your ${account} account`}
+        label={`Reading the MCP servers of your ${account} account`}
       />
     );
   }

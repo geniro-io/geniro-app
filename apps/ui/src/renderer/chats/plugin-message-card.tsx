@@ -374,8 +374,8 @@ function Answer({
 }
 
 const NOTICE_ACTIONS: Record<NonNullable<PluginNotice['action']>, string> = {
-  mcp: 'Open Connections',
-  accounts: 'Open Agent apps',
+  mcp: 'Open MCP servers',
+  accounts: 'Open CLIs',
   plugin: 'Open the plugin',
 };
 

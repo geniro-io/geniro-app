@@ -2,7 +2,7 @@ import { defineSettings } from '../settings-catalog';
 
 export const MACHINES_HELP = [
   'A machine here is a Linux computer of yours where Geniro runs as a service, so its agents go on while this Mac sleeps. One command puts it there and prints a line; pasted here, it lets this Mac in once, and from then on the Mac has a key of its own for that machine, kept in your Keychain. Remove takes it back.',
-  'The machine then sets itself up: the agent apps of this Mac, your git name and time zone, and the sign-ins. Claude and Codex are signed in to once for every machine, GitHub by the sign-in of gh here, Cursor and Grok on each machine.',
+  'The machine then sets itself up: the CLIs of this Mac, your git name and time zone, and the sign-ins. Claude and Codex are signed in to once for every machine, GitHub by the sign-in of gh here, Cursor and Grok on each machine.',
   'Open window shows that machine in a window of its own. Its chats, settings and sign-ins live there, apart from the ones on this Mac.',
 ];
 

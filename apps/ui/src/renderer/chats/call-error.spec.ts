@@ -40,26 +40,26 @@ describe('callErrorOf — one plain line for how a call ended', () => {
     [
       'a CLI exit with its last stderr line, and not the path it ran from',
       `CALLEE_FAILED[crashed]: /Users/me/bin/claude exited with code 1: warming up\nstand: this member fails on purpose${THREAD}`,
-      'Agent app exited with code 1: stand: this member fails on purpose',
+      'CLI exited with code 1: stand: this member fails on purpose',
     ],
     [
       'a CLI that ended without finishing the turn',
       'CALLEE_FAILED[crashed]: codex exited without completing the turn: broken pipe',
-      'Agent app ended before it finished the turn: broken pipe',
+      'CLI ended before it finished the turn: broken pipe',
     ],
     [
       'a turn given up on after silence',
       'CALLEE_FAILED[crashed]: claude produced nothing for 60 minutes — giving up on the turn',
-      'Timed out — nothing from the agent app for 60 minutes',
+      'Timed out — nothing from the CLI for 60 minutes',
     ],
     [
-      'a refused connection',
+      'a refused MCP server',
       'CALLEE_FAILED[crashed]: API Error: Unable to connect to API (ECONNRESET)',
       'Network error — API Error: Unable to connect to API (ECONNRESET)',
     ],
     [
       'a call the user stopped',
-      'CALLEE_CANCELLED: Helper was stopped by the user while it was working',
+      'CALLEE_CANCELLED: Sub-agent was stopped by the user while it was working',
       'Stopped by you',
     ],
     [
@@ -114,9 +114,11 @@ describe('callStopReasonOf', () => {
   it('stays the reason as the broker worded it, for the line under a Stopped turn', () => {
     expect(
       callStopReasonOf(
-        'CALLEE_CANCELLED: Helper was stopped by the user — it had produced nothing for 10m',
+        'CALLEE_CANCELLED: Sub-agent was stopped by the user — it had produced nothing for 10m',
       ),
-    ).toBe('Helper was stopped by the user — it had produced nothing for 10m');
+    ).toBe(
+      'Sub-agent was stopped by the user — it had produced nothing for 10m',
+    );
     expect(
       callStopReasonOf(
         'CALLEE_FAILED: interrupted — the app quit before the call finished',

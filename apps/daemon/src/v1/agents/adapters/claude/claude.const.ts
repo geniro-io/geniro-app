@@ -1342,7 +1342,7 @@ export const CLAUDE_MCP_READY_MAX_WAIT_MS = 60_000;
 export const CLAUDE_MCP_NOT_READY_MESSAGE =
   'their tools are missing from this turn: %s. They will be available from your next message.';
 
-export const CLAUDE_MCP_NOT_READY_CAPTION = 'Connections still starting';
+export const CLAUDE_MCP_NOT_READY_CAPTION = 'MCP servers still starting';
 
 /**
  * Said when the CLI never answered a single readiness poll inside the stall
@@ -1354,7 +1354,7 @@ export const CLAUDE_MCP_READINESS_UNCONFIRMED_MESSAGE =
   'Claude did not say whether they had finished starting, so this turn began without waiting for them. If a tool seems to be missing, it will be available from your next message.';
 
 export const CLAUDE_MCP_READINESS_UNCONFIRMED_CAPTION =
-  'Connections not confirmed';
+  'MCP servers not confirmed';
 
 // ── MCP repair on a LIVE session (PROBE EVIDENCE) ─────────────────────────
 //
@@ -1432,7 +1432,7 @@ export const CLAUDE_MCP_NOT_CONNECTED_PATTERN =
  * this row is the only account of why a call that just failed now succeeds.
  */
 export const CLAUDE_MCP_RECONNECTED_MESSAGE =
-  'Connection %s had dropped out of this chat and has been reconnected — the agent can use its tools again.';
+  'MCP server %s had dropped out of this chat and has been reconnected — the agent can use its tools again.';
 
 /**
  * Said when the re-dial FAILED: `%s` is the server, `%r` the CLI's own reason.
@@ -1443,7 +1443,7 @@ export const CLAUDE_MCP_RECONNECTED_MESSAGE =
  * the bare "not connected" this exists to improve on.
  */
 export const CLAUDE_MCP_RECONNECT_FAILED_MESSAGE =
-  'Connection %s is not connected to this chat and could not be reconnected: %r';
+  'MCP server %s is not connected to this chat and could not be reconnected: %r';
 
 // ── MCP server listing (PROBE EVIDENCE — human-readable output) ───────────
 //
@@ -1795,7 +1795,7 @@ export const CLAUDE_MCP_DETAIL_SEPARATOR = '—';
  * an empty listing: only one of the two is a fact about their configuration.
  */
 export const CLAUDE_MCP_LIST_FAILED_MESSAGE =
-  'could not read connections — Claude did not answer';
+  'could not read MCP servers — Claude did not answer';
 
 /**
  * Printed INSTEAD of any rows when the folder has none. It is the only thing
@@ -1807,7 +1807,7 @@ export const CLAUDE_MCP_EMPTY_MARKER = 'No MCP servers configured';
 
 /** Shown when the CLI answered but nothing in its output looked like a row. */
 export const CLAUDE_MCP_LIST_UNREADABLE_MESSAGE =
-  'could not read connections — the Claude output format may have changed';
+  'could not read MCP servers — the Claude output format may have changed';
 
 // ── Context compaction ────────────────────────────────────────────────────
 

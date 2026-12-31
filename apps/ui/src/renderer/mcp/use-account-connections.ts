@@ -172,7 +172,7 @@ export function useAccountConnections({
       const account = list?.accounts.find((entry) => entry.agent === agent);
       const what =
         name === null
-          ? `all connections of your ${account?.account ?? agent} account`
+          ? `all MCP servers of your ${account?.account ?? agent} account`
           : (account?.connections.find((entry) => entry.name === name)?.label ??
             name);
       presses.current += 1;

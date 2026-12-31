@@ -630,7 +630,7 @@ export function Mcp({
         variant="secondary"
         disabled={tools.openMove === undefined}
         onClick={tools.openMove}>
-        Bring in from your agent apps
+        Bring in from your CLIs
       </Button>
     ) : undefined;
 
@@ -705,8 +705,8 @@ export function Mcp({
             <div className="px-[20px] pt-[12px] max-sm:px-[16px] max-sm:pb-[12px]">
               <SearchField
                 query={query}
-                label="Search connections"
-                placeholder="Search connections"
+                label="Search MCP servers"
+                placeholder="Search MCP servers"
                 clearable
                 autoFocus
               />
@@ -715,7 +715,7 @@ export function Mcp({
           {servers !== null && narrowed ? (
             <FilterStrip
               chips={connectionChips({ state, from }, setFilter, accountList)}
-              found={`${found} ${found === 1 ? 'connection' : 'connections'}`}
+              found={`${found} ${found === 1 ? 'MCP server' : 'MCP servers'}`}
               onClear={() => setFilter(ALL_CONNECTIONS)}
             />
           ) : null}
@@ -736,7 +736,7 @@ export function Mcp({
           )}
           {servers === null ? (
             <DataState
-              what="connections"
+              what="MCP servers"
               data={servers}
               error={controller.serversError}
               loading={<ConnectionsSkeleton />}
@@ -763,8 +763,8 @@ export function Mcp({
                   {needingElsewhere === 0
                     ? null
                     : needingElsewhere === 1
-                      ? '1\u00a0connection of another project needs you. '
-                      : `${needingElsewhere}\u00a0connections of other projects need you. `}
+                      ? '1\u00a0MCP server of another project needs you. '
+                      : `${needingElsewhere}\u00a0MCP servers of other projects need you. `}
                   <span className="sm:hidden">
                     A switch under Every project is for {current?.name}{' '}
                     alone.{' '}
@@ -791,8 +791,8 @@ export function Mcp({
                     icon={<Search />}
                     heading={
                       needle === ''
-                        ? 'No connection is like that'
-                        : `No connection matches “${search.trim()}”`
+                        ? 'No MCP server is like that'
+                        : `No MCP server matches “${search.trim()}”`
                     }
                     actions={
                       <Button
@@ -802,7 +802,7 @@ export function Mcp({
                         onClick={showAll}>
                         {state === null && from === null
                           ? 'Clear the search'
-                          : 'Show every connection'}
+                          : 'Show every MCP server'}
                       </Button>
                     }>
                     {needle === ''
@@ -814,7 +814,7 @@ export function Mcp({
                 <div className="flex flex-1 flex-col justify-center">
                   <EmptyState
                     icon={<Plug />}
-                    heading="No connections yet"
+                    heading="No MCP servers yet"
                     actions={bringIn}>
                     {remote
                       ? 'They give agents access to GitHub, Linear and other services. Add the first one in Geniro on your Mac.'
@@ -831,8 +831,8 @@ export function Mcp({
                     className="flex min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[8px] px-[12px] py-[8px] max-sm:px-[16px]">
                     <p className="type-description min-w-0 flex-1 text-muted-foreground">
                       {remote
-                        ? 'No connections in Geniro itself yet. Add the first one on your Mac.'
-                        : 'No connections in Geniro itself yet. Every agent can use what you add here.'}
+                        ? 'No MCP servers in Geniro itself yet. Add the first one on your Mac.'
+                        : 'No MCP servers in Geniro itself yet. Every agent can use what you add here.'}
                     </p>
                     {bringIn}
                   </div>
@@ -849,7 +849,7 @@ export function Mcp({
                         total={view.own.length}>
                         {own.length === 0 ? (
                           <li className="py-[10px] pr-[10px] pl-[34px] text-[12.5px]/[18px] text-muted-foreground max-sm:px-[16px] max-sm:text-[13.5px]">
-                            No connections of its own.
+                            No MCP servers of its own.
                             {remote
                               ? null
                               : ' Add one here and other projects will not get it.'}
@@ -947,7 +947,7 @@ export function Mcp({
                   <p
                     data-slot="mcp-on-mac"
                     className="px-[12px] py-[12px] text-[13px]/[20px] text-muted-foreground max-sm:px-[16px]">
-                    Add and edit connections on your Mac.
+                    Add and edit MCP servers on your Mac.
                   </p>
                 ) : null}
               </div>
@@ -1056,7 +1056,7 @@ function ConnectionsSkeleton(): React.JSX.Element {
       <GroupBandSkeleton>
         <Skeleton className="w-[110px]" />
       </GroupBandSkeleton>
-      <LoadingRows label="Loading connections…" widths={SKELETON_WIDTHS} />
+      <LoadingRows label="Loading MCP servers…" widths={SKELETON_WIDTHS} />
     </div>
   );
 }

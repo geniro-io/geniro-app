@@ -444,7 +444,7 @@ export function useNewChatSetups({
                 // surface that cannot offer to go there (see `composerNotice`).
                 heldBy === null
                   ? `Still on ${info.branch ?? 'a detached HEAD'} — could not switch to ${branch}: ${result.error}`
-                  : `${asked} ${branch}, which is checked out in the separate copy at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
+                  : `${asked} ${branch}, which is checked out in the worktree at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
               );
             }
             return result.ok;

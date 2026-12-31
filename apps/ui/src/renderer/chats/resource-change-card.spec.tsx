@@ -556,7 +556,7 @@ describe('applySettingsWhenAcked', () => {
 describe('resourceHeaderOf', () => {
   it('names one MCP server moved into Geniro by its name', () => {
     expect(resourceHeaderOf('Agent', resourceCardOf(moveInput)!).title).toBe(
-      'Agent wants to move connection linear into Geniro',
+      'Agent wants to move MCP server linear into Geniro',
     );
   });
 });

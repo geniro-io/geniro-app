@@ -155,6 +155,6 @@ function endedEarly(words: string | null): string {
   return [
     'Claude ended the sign-in before it was finished',
     words === null ? ' and did not say why.' : `. It said: “${words}”`,
-    ' Start it again, or check Claude in Settings → Agent apps.',
+    ' Start it again, or check Claude in Settings → CLIs.',
   ].join('');
 }

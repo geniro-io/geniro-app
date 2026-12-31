@@ -519,7 +519,7 @@ function placeWords(
     return {
       icon: WORKPLACE_META.worktree.icon,
       folder: name,
-      words: existing === null ? 'separate copy' : 'the copy it already has',
+      words: existing === null ? 'worktree' : 'the worktree it already has',
       branch: null,
       title: pathAndBranch(
         existing?.folder ?? folder,
@@ -534,8 +534,7 @@ function placeWords(
           ? WORKPLACE_META.worktree.icon
           : WORKPLACE_META.machine.icon,
       folder: name,
-      words:
-        machine === null ? 'separate copy' : `on ${machine.name ?? 'a server'}`,
+      words: machine === null ? 'worktree' : `on ${machine.name ?? 'a server'}`,
       branch: null,
       title: folder ?? undefined,
     };

@@ -26,7 +26,7 @@ export const CARD_FIELD_LABELS: Readonly<Record<CardField, string>> = {
   groupId: 'Group',
   teamSlug: 'Who does the work (team)',
   agentId: 'Who does the work (agent)',
-  createWorktree: 'Separate copy per task',
+  createWorktree: 'A worktree for each task',
   autopilotEnabled: 'Autopilot',
   autopilotIntakeStatus: 'Autopilot takes tasks from',
   autopilotMaxConcurrent: 'Autopilot tasks at the same time',

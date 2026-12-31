@@ -474,7 +474,7 @@ function MoreOptions({
         size="sm"
         aria-expanded={open}
         aria-controls={id}
-        title="This app's own switches, and where its program is."
+        title="This CLI's own switches, and where its program is."
         className="-ml-[8px] w-fit max-sm:h-touch"
         onClick={() => setOpen((next) => !next)}>
         More options

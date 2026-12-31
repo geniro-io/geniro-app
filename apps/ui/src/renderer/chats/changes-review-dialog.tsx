@@ -2189,7 +2189,7 @@ function groupSource(group: ReviewGroup, pullRequests: boolean): string {
       root.reading.upstreamBase === null
         ? ''
         : `, against ${root.reading.upstreamBase.ref}`;
-    return `${lead === '' ? 'In ' : lead}a separate copy this chat’s agents worked in${against}`;
+    return `${lead === '' ? 'In ' : lead}a worktree this chat’s agents worked in${against}`;
   }
   if (root.local !== null) {
     return `From this Mac · ${folderName(root.local.folder)}`;

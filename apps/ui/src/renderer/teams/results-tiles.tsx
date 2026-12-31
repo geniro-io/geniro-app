@@ -113,7 +113,7 @@ function tilesOf(
           {results.measuredWorkedMs === 0 ? null : (
             <p>
               {formatDuration(results.measuredWorkedMs)} of it Geniro measured
-              itself, for replies the agent’s app gave no time for.
+              itself, for replies the agent’s CLI gave no time for.
             </p>
           )}
         </>

@@ -127,9 +127,9 @@ export function ProjectMcpServers({
 
   return (
     <SettingsGroup
-      title="Connections"
+      title="MCP servers"
       count={servers === null ? null : servers.length}
-      help="What agents in this project’s chats and cards can reach through Geniro, whatever app they run in. Open one to see it, edit, move or delete it; one every project gets can be switched off for this project alone."
+      help="What agents in this project’s chats and cards can reach through Geniro, whatever CLI they run in. Open one to see it, edit, move or delete it; one every project gets can be switched off for this project alone."
       actions={tools.actions}>
       {shownError === null ||
       (servers === null && shownError === controller.serversError) ? null : (
@@ -143,18 +143,18 @@ export function ProjectMcpServers({
         />
       )}
       <DataState
-        what="connections"
+        what="MCP servers"
         data={servers}
         error={controller.serversError}
         loading={
-          <LoadingState className="h-auto">Loading connections…</LoadingState>
+          <LoadingState className="h-auto">Loading MCP servers…</LoadingState>
         }
         onRetry={controller.readAll}
         empty={
           <SettingsPanel>
             <EmptyState
               icon={<Plug className="size-[18px]" />}
-              heading="No connections yet"
+              heading="No MCP servers yet"
             />
           </SettingsPanel>
         }>

@@ -530,7 +530,7 @@ describe('ShareService', () => {
       expect(await service.revokeAll([unreadable.id, live.id])).toEqual({
         revoked: 1,
         failed: 1,
-        detail: 'the destination this page was shared to could not be read',
+        detail: 'the destination this artifact was shared to could not be read',
       });
       expect(keys.has(live.id)).toBe(false);
     });
@@ -781,7 +781,9 @@ describe('ShareService', () => {
     });
 
     it('refuses an unknown share', async () => {
-      await expect(service.link('nope')).rejects.toThrow(/no such shared page/);
+      await expect(service.link('nope')).rejects.toThrow(
+        /no such shared artifact/,
+      );
     });
 
     it('says the key is gone rather than minting a new one, for the link and a re-share', async () => {
@@ -1464,11 +1466,12 @@ describe('ShareService', () => {
       expect(await service.list()).toEqual([
         expect.objectContaining({
           status: 'failed',
-          lastError: 'this page is no longer stored, so it cannot be shared',
+          lastError:
+            'this artifact is no longer stored, so it cannot be shared',
         }),
       ]);
       expect(nth(wakes, 0).prompt).toContain(
-        'Not shared: this page is no longer stored, so it cannot be shared',
+        'Not shared: this artifact is no longer stored, so it cannot be shared',
       );
     });
 

@@ -409,7 +409,11 @@ describe('the words for commands a finished turn left running', () => {
       'Waiting on 3 commands',
     ],
     ['a monitor will report beside them', { monitorsOpen: 1 }, 'On a monitor'],
-    ['a helper is out beside them', { subagentsOut: 1 }, 'Waiting on 1 helper'],
+    [
+      'a sub-agent is out beside them',
+      { subagentsOut: 1 },
+      'Waiting on 1 sub-agent',
+    ],
   ])('keeps the waiting words while %s', (_label, over, words) => {
     expect(wordsOf(row(over))).toBe(words);
   });
@@ -753,7 +757,7 @@ describe('threadRowPhrase', () => {
         status: 'running',
         activity: 'waiting on 2 sub-agents',
       }),
-    ).toBe('waiting on 2 helpers');
+    ).toBe('waiting on 2 sub-agents');
     expect(threadRowPhrase({ status: 'running' })).toBe('Working…');
     expect(threadRowPhrase({ status: 'held' })).toBe(
       'waiting on background work',

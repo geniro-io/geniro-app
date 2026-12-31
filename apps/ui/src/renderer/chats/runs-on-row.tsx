@@ -61,7 +61,7 @@ export function placeItems(
             icon: <Server />,
             checked: true,
             disabled: true,
-            subLabel: 'Its agent app is not there',
+            subLabel: 'Its CLI is not there',
           },
         ]),
   ];

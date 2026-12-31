@@ -270,7 +270,7 @@ function CardActions({
       variant="ghost"
       size="sm"
       disabled={busy}
-      title="Stop offering it here. The agent app keeps it as it is."
+      title="Stop offering it here. The CLI keeps it as it is."
       onClick={onDismiss}>
       Hide
     </Button>
@@ -301,7 +301,7 @@ function CardActions({
             variant="outline"
             size="sm"
             busy={busy}
-            title="Agents there use Geniro’s instead. The agent app’s own settings stay as they are."
+            title="Agents there use Geniro’s instead. The CLI’s own settings stay as they are."
             onClick={onTurnOff}>
             {retry ? 'Try again' : 'Turn off its own copy'}
           </Button>
@@ -752,7 +752,7 @@ export function MovedRow({
               title={
                 copiesOn +
                 (done.copiesLeftOn.length === 1 ? '. Turn it' : '. Turn them') +
-                ' off on its card on the Connections page.'
+                ' off on its card on the MCP servers page.'
               }
               className="min-w-0 truncate text-[12.5px] text-muted-foreground">
               {copiesOn}

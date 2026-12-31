@@ -1958,7 +1958,7 @@ describe('ChangesReviewDialog — the thread’s other work folders', () => {
     );
 
     expect(text()).toContain('cw-1256-padding');
-    expect(text()).toContain('a separate copy this chat’s agents worked in');
+    expect(text()).toContain('a worktree this chat’s agents worked in');
     expect(document.querySelectorAll('[data-path="src/a.ts"]')).toHaveLength(2);
   });
 

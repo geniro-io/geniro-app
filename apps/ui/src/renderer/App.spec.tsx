@@ -2061,7 +2061,7 @@ describe('App — Look around Geniro', () => {
 
   describe('the MCP migration popup', () => {
     const popup = (): boolean =>
-      document.body.textContent?.includes('Bring in connections') ?? false;
+      document.body.textContent?.includes('Bring in MCP servers') ?? false;
     const settled: Partial<Settings> = {
       featureGuideShown: true,
       lastChatTarget: 'claude',
@@ -2927,7 +2927,7 @@ describe('App — the Projects address', () => {
     });
     const back = (): HTMLButtonElement | null =>
       container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Back to Connections"]',
+        'button[aria-label="Back to MCP servers"]',
       );
     await waitUntil(() => back() !== null);
     await act(async () => back()!.click());
@@ -5701,7 +5701,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
       {
         page: 'mcp',
         open: '#/mcp/p1',
-        shows: 'get no connections',
+        shows: 'get no MCP servers',
         listed: 'main [data-slot="empty-state"]',
         detail: '[data-slot="mcp-project-gets"]',
       },

@@ -859,7 +859,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          */
         turnToggleUnavailableReason: null,
         allowListUnavailableReason:
-          'this agent app cannot limit the connections of one agent',
+          'this CLI cannot limit the MCP servers of one agent',
         accountConnectorPrefix: null,
         accountConnections: null,
         /**

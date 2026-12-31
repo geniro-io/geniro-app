@@ -46,7 +46,7 @@ export const saveMcpServerArgsSchema = z
       .max(50)
       .optional()
       .describe(
-        `A command server's env names whose values are keys: the user types each on the Connections page, and it is kept in ${SECRETS_NOUN}. A remote server refuses it`,
+        `A command server's env names whose values are keys: the user types each on the MCP servers page, and it is kept in ${SECRETS_NOUN}. A remote server refuses it`,
       ),
     url: z
       .url()
@@ -65,13 +65,13 @@ export const saveMcpServerArgsSchema = z
       .max(50)
       .optional()
       .describe(
-        `A remote server's header names whose values are keys (Authorization and the like): the user types each on the Connections page, and it is kept in ${SECRETS_NOUN}. A command server refuses them`,
+        `A remote server's header names whose values are keys (Authorization and the like): the user types each on the MCP servers page, and it is kept in ${SECRETS_NOUN}. A command server refuses them`,
       ),
     auth: z
       .enum(MCP_AUTH_KINDS)
       .optional()
       .describe(
-        'oauth: the user signs in with the service on the Connections page; key: a key in a header; none',
+        'oauth: the user signs in with the service on the MCP servers page; key: a key in a header; none',
       ),
     enabled: z.boolean().optional(),
   })

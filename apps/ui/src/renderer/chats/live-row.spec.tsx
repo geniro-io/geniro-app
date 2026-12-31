@@ -256,8 +256,8 @@ describe('WorkingRow', () => {
       </RunActivityContext.Provider>,
     );
 
-    expect(container.textContent).toContain('Waiting on 2 helpers');
-    expect(container.textContent).not.toContain('sub-agent');
+    expect(container.textContent).toContain('Waiting on 2 sub-agents');
+    expect(container.textContent).not.toContain('helper');
   });
 
   it('gives a named call wait and a held turn precedence over the agents', () => {
@@ -273,7 +273,7 @@ describe('WorkingRow', () => {
     const held = render(
       <WorkingRow waitingForAgents held={2} heldUnit="subagent" />,
     );
-    expect(held.textContent).toContain('Waiting on 2 helpers');
+    expect(held.textContent).toContain('Waiting on 2 sub-agents');
     expect(held.textContent).not.toContain('Waiting for agents');
   });
 });

@@ -427,7 +427,7 @@ export function convertLibrary(before: LibraryBefore): LibraryAfter {
     if (project.approval === 'plan') {
       report.notApplied.push({
         what: `Plan mode of ${project.name}`,
-        reason: `a saved agent has no Plan mode, so ${name} starts in Ask: pick Plan first in a chat with its agent app`,
+        reason: `a saved agent has no Plan mode, so ${name} starts in Ask: pick Plan first in a chat with its CLI`,
       });
     }
     report.projectAgents.push({ id, name, projectName: project.name, worker });

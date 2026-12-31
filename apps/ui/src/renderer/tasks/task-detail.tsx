@@ -1274,7 +1274,7 @@ export function TaskDetail({
               SIDE_INSET_CLASS,
               'pt-[2px] text-[12.5px]/[18px] text-muted-foreground max-sm:text-[14px]/[20px]',
             )}>
-            Separate copy kept: {keptCopy}.
+            Worktree kept: {keptCopy}.
           </p>
         )}
       </SideSection>

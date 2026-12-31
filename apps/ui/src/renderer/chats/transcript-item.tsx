@@ -273,7 +273,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           // the delegate: the third of the three surfaces that used to say it
           // independently, and the last one to stand down.
           role={
-            subagentIdOf(item) === null || nested ? undefined : tag('helper')
+            subagentIdOf(item) === null || nested ? undefined : tag('sub-agent')
           }>
           <AnswerBlock itemId={item.id}>
             <MessageAttachments runId={item.runId} attachments={attachments} />
@@ -372,7 +372,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           role={
             subagentIdOf(item) === null || nested
               ? undefined
-              : tag('helper thinking')
+              : tag('sub-agent thinking')
           }>
           {headings === null ? (
             <ThinkingDisclosure

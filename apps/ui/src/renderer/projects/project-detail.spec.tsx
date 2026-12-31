@@ -174,7 +174,7 @@ describe('ProjectDetail · worktrees for its cards', () => {
     await act(async () => {
       container!
         .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Separate copy per task"]',
+          '[role="switch"][aria-label="Worktree for each task"]',
         )!
         .click();
     });
@@ -273,7 +273,7 @@ describe('ProjectDetail · a write that was refused', () => {
         { onChanged },
       ),
     );
-    await press('Separate copy per task');
+    await press('Worktree for each task');
     expect(state()).toBe('error');
 
     await retry();
@@ -303,11 +303,11 @@ describe('ProjectDetail · a write that was refused', () => {
         { onError, onErrorCleared },
       ),
     );
-    await press('Separate copy per task');
+    await press('Worktree for each task');
     expect(onError).toHaveBeenLastCalledWith('disk full', expect.any(String));
     expect(onErrorCleared).not.toHaveBeenCalled();
 
-    await press('Separate copy per task');
+    await press('Worktree for each task');
 
     expect(onErrorCleared).toHaveBeenCalledWith('disk full');
     expect(state()).toBe('saved');
@@ -336,7 +336,7 @@ describe('ProjectDetail · a write that was refused', () => {
       apisWith({ updateProject, getProjectChat: async () => ({ chat: null }) }),
     );
     await draw(element);
-    await press('Separate copy per task');
+    await press('Worktree for each task');
     await leaveAndReturn(element);
 
     expect(state()).toBe('saving');
@@ -651,8 +651,8 @@ describe('ProjectDetail · a write that was refused', () => {
         { onError },
       ),
     );
-    await press('Separate copy per task');
-    await press('Separate copy per task');
+    await press('Worktree for each task');
+    await press('Worktree for each task');
 
     await act(async () => refuseOlder(new Error('late refusal')));
 
@@ -794,7 +794,7 @@ describe('ProjectDetail · a write that was refused', () => {
           .find((button) => button.textContent === 'Shop')!
           .click(),
       );
-      await press('Separate copy per task');
+      await press('Worktree for each task');
       expect(offered()).toEqual(['Retry']);
 
       await retry();
@@ -854,7 +854,7 @@ describe('ProjectDetail · a write that was refused', () => {
           .find((button) => button.textContent === 'Shop')!
           .click(),
       );
-      await press('Separate copy per task');
+      await press('Worktree for each task');
 
       await typeInstruction('Short');
       expect(state()).toBe('error');

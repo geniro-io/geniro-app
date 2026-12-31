@@ -256,7 +256,7 @@ export class PluginStepsService {
         }
         // Whether the account has a connector may only be unknown now, so its card says it was not found.
         if (prefix === null || !server.startsWith(prefix)) {
-          return `there is no connection named ${server} for ${accountLabel(account.value.name)}; Geniro's registry has ${namesOf(registry.map((name) => `${PLUGIN_REGISTRY_SERVER_PREFIX}${name}`))}`;
+          return `there is no MCP server named ${server} for ${accountLabel(account.value.name)}; Geniro's registry has ${namesOf(registry.map((name) => `${PLUGIN_REGISTRY_SERVER_PREFIX}${name}`))}`;
         }
       }
     }
@@ -612,7 +612,7 @@ export class PluginStepsService {
         return readings === null
           ? {
               ok: false,
-              problem: `Claude did not say which connections ${accountLabel(account.value.name)} has`,
+              problem: `Claude did not say which MCP servers ${accountLabel(account.value.name)} has`,
             }
           : {
               ok: true,
@@ -791,7 +791,7 @@ const offEverywhereServer = (server: string): MissedServer => ({
   server,
   signIn: false,
   notice: {
-    text: `${serverLabel(server)} is off for every agent in Connections`,
+    text: `${serverLabel(server)} is off for every agent in MCP servers`,
     action: 'mcp',
   },
 });
@@ -830,7 +830,7 @@ function serverProblem(
     case 'needs_sign_in':
       return `${name} needs sign-in`;
     case 'missing':
-      return `${name} is not among the connections`;
+      return `${name} is not among the MCP servers`;
     default:
       return `${name} does not answer`;
   }

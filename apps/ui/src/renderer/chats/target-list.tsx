@@ -301,13 +301,13 @@ export function targetSections({
   ] as const;
   for (const [label, items] of [
     ...(teamsFirst ? [listed[1], listed[0]] : listed),
-    ['Agent apps', cliItems] as const,
+    ['CLIs', cliItems] as const,
   ]) {
     if (items.length > 0) {
       sections.push({
         label,
         items,
-        ...(q === '' && label !== 'Agent apps'
+        ...(q === '' && label !== 'CLIs'
           ? { fold: { limit: TARGETS_SHOWN, noun: label.toLowerCase() } }
           : {}),
       });

@@ -295,7 +295,7 @@ describe('ArtifactShareButton', () => {
     await press(trigger()!);
     const panel = document.querySelector('[data-slot="artifact-share"]');
     expect(panel?.textContent).toContain(
-      'Could not check whether this page is shared.',
+      'Could not check whether this artifact is shared.',
     );
     expect(panel?.textContent).not.toContain('Create link');
 
@@ -516,7 +516,7 @@ describe('a share waiting on sign-in', () => {
 describe('a share the Mac changed meanwhile', () => {
   const notFound = (): Error =>
     new Error(
-      'daemon GET /v1/shares/share-1/link failed (404): {"code":"SHARE_NOT_FOUND","message":"no such shared page"}',
+      'daemon GET /v1/shares/share-1/link failed (404): {"code":"SHARE_NOT_FOUND","message":"no such shared artifact"}',
     );
 
   it('shows Create link, not a stale link and an error, when the link was revoked on the Mac', async () => {
@@ -535,7 +535,7 @@ describe('a share the Mac changed meanwhile', () => {
     const panel = document.querySelector('[data-slot="artifact-share"]');
     expect(button('Create link')).toBeTruthy();
     expect(linkField()).toBeNull();
-    expect(panel?.textContent).not.toContain('no such shared page');
+    expect(panel?.textContent).not.toContain('no such shared artifact');
   });
 
   it('keeps a link whose key left the Keychain, saying so, and its Revoke', async () => {
@@ -614,7 +614,7 @@ describe('on a paired device', () => {
       'Sign in to Google Cloud on your Mac.',
     );
     expect(document.body.textContent).toContain(
-      'Sign-in required (gcloud) — this page is not shared yet. Sign in to Google Cloud on your Mac.',
+      'Sign-in required (gcloud) — this artifact is not shared yet. Sign in to Google Cloud on your Mac.',
     );
     expect(
       [...document.querySelectorAll('button')].some(

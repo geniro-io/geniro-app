@@ -581,7 +581,7 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
       aTask({ createWorktree: true }),
     );
 
-    expect(dialog().textContent).toContain('separate copy');
+    expect(dialog().textContent).toContain('worktree');
     expect(dialog().textContent).not.toContain('not a git repository');
     pressRun('Run task');
 
@@ -800,7 +800,7 @@ describe('RunTaskDialog where the code host has no login', () => {
     ['a new copy, whatever branch the folder is on', {}, false],
     ['the folder itself', { place: 'checkout' }, true],
     [
-      'the copy it already has',
+      'the worktree it already has',
       {
         existing: {
           folder: '/data/worktrees/t1',
@@ -846,7 +846,7 @@ describe('RunTaskDialog where the code host has no login', () => {
       GITHUB,
       codeAccounts({ github: { tool: { ...READY, state: 'missing' } } }),
     );
-    expect(document.body.textContent).toContain('Needs GitHub’s own app, gh');
+    expect(document.body.textContent).toContain('Needs GitHub CLI (gh)');
     expect(button('Install and sign in')).toBeDefined();
   });
 
@@ -1104,7 +1104,7 @@ describe('RunTaskDialog saying who runs the task and where', () => {
 
     expect(onChooseLocation).toHaveBeenCalledExactlyOnceWith('machine:dev');
     expect(read).toHaveBeenCalledOnce();
-    expect(words()).toBe('acme · separate copy');
+    expect(words()).toBe('acme · worktree');
   });
 
   it('names the server a card goes to, whoever chose it', async () => {
@@ -1127,7 +1127,7 @@ describe('RunTaskDialog saying who runs the task and where', () => {
   });
 
   it.each<[string, Partial<TaskDto>, TaskStartPlace, string]>([
-    ['a worktree of its own', {}, inCopy, 'acme · separate copy'],
+    ['a worktree of its own', {}, inCopy, 'acme · worktree'],
     [
       'a server',
       { createWorktree: false },
@@ -1138,13 +1138,13 @@ describe('RunTaskDialog saying who runs the task and where', () => {
       'the copy a rerun goes into',
       {},
       standing,
-      'acme · the copy it already has',
+      'acme · the worktree it already has',
     ],
     [
       'the copy kept with the option off',
       { createWorktree: false },
       standing,
-      'acme · the copy it already has',
+      'acme · the worktree it already has',
     ],
     [
       'the checkout itself, the card’s folder being the project’s',

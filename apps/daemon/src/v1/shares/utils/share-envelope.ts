@@ -56,9 +56,9 @@ export function buildShareEnvelope(html: string, key: string): string {
 const NOTICE_MISSING_KEY =
   'This link is missing its key. Open the original link again — if you had to sign in first, the sign-in may have dropped the part after #.';
 const NOTICE_WRONG_KEY =
-  'This page could not be opened: the key in the link does not match. It may have been copied incompletely.';
+  'This artifact could not be opened: the key in the link does not match. It may have been copied incompletely.';
 const NOTICE_INSECURE =
-  'This page can only be opened over https in a current browser.';
+  'This artifact can only be opened over https in a current browser.';
 
 const DECRYPT_SCRIPT = `
 (function () {
@@ -115,7 +115,7 @@ const ENVELOPE_TEMPLATE = `<!DOCTYPE html>
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shared page</title>
+<title>Shared artifact</title>
 <style>
 html, body { margin: 0; height: 100%; background: #fff; }
 iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }

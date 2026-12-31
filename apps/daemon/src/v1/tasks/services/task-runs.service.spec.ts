@@ -1490,7 +1490,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await orm.em.fork().find(Item, { runId: 'run-1', kind: 'system' })
     ).map((row) => (JSON.parse(row.payload) as { message: string }).message);
     expect(notices).toEqual([
-      `This chat now works in its task's separate copy ${worktree}.`,
+      `This chat now works in its task's worktree ${worktree}.`,
     ]);
   });
 
@@ -2310,7 +2310,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         kind: 'error',
         role: null,
         payload: JSON.stringify({
-          message: 'the Agent app exited with code 1',
+          message: 'the CLI exited with code 1',
         }),
       });
 

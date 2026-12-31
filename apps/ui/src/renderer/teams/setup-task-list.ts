@@ -102,7 +102,7 @@ function connectionTask(
       ...(troubles.size === 1
         ? { detail: signInOnly ? first![0] : first!.join(' ') }
         : {
-            detail: plural(troubles.size, 'connection'),
+            detail: plural(troubles.size, 'MCP server'),
             counted: true,
           }),
     };
@@ -116,10 +116,10 @@ function connectionTask(
       title: signInOnly
         ? one !== null
           ? `${one.server} needs sign-in`
-          : `${servers.length} connections need sign-in`
+          : `${servers.length} MCP servers need sign-in`
         : one !== null
           ? said[0]!
-          : 'Connections need you',
+          : 'MCP servers need you',
       lines:
         one !== null
           ? []
@@ -138,7 +138,7 @@ function connectionTask(
     key: 'connections',
     level: 'warning',
     title: !signInOnly
-      ? 'Connections need you'
+      ? 'MCP servers need you'
       : ownWaits
         ? 'Sign-in needed'
         : accounts.length === 1
@@ -177,7 +177,7 @@ export function setupTasksOf(
   const ofKind = (...kinds: MemberProblemKind[]): MemberProblem[] =>
     problems.filter(({ kind }) => kinds.includes(kind));
   const labelOf = ({ agent }: MemberProblem): string =>
-    agent === null ? 'The agent app' : agentLabelOf(agent);
+    agent === null ? 'The CLI' : agentLabelOf(agent);
 
   const accounts = new Map<string, SetupTask>();
   for (const problem of ofKind('signed_out', 'sign_in_unknown')) {

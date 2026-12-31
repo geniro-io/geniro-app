@@ -278,7 +278,7 @@ export class McpAgentToolsService {
       return {
         ok: false,
         code: 'MCP_SERVER_NOT_APPROVED',
-        message: `${place.name} is ${stored.state === 'changed' ? 'changed since the user approved it' : 'not approved'}: nothing of it runs until the user approves it (save_mcp_server, or Review on the Connections page)`,
+        message: `${place.name} is ${stored.state === 'changed' ? 'changed since the user approved it' : 'not approved'}: nothing of it runs until the user approves it (save_mcp_server, or Review on the MCP servers page)`,
       };
     }
     const chatFolder =

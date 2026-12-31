@@ -1185,7 +1185,7 @@ export const REFUSED_TOOL_RESULT =
  * cancelled or failed sub-agent says nothing more about the calls it was in.
  */
 export const SUBAGENT_ENDED_TOOL_RESULT =
-  'Stopped — the helper ended before this step finished.';
+  'Stopped — the sub-agent ended before this step finished.';
 
 /**
  * Said once per turn when a message is HELD because sending it would cancel
@@ -1193,7 +1193,7 @@ export const SUBAGENT_ENDED_TOOL_RESULT =
  * AcpTurnDriver.sendFollowUp}.
  */
 export const QUEUED_FOR_SUBAGENTS_NOTICE =
-  'Your message was held back: the agent’s background helpers were still running, and sending it would have cancelled them.';
+  'Your message was held back: the agent’s background sub-agents were still running, and sending it would have cancelled them.';
 
 /**
  * How long a turn HELD for its background delegates waits with nothing moving
@@ -4126,7 +4126,7 @@ export class AcpTurnDriver {
     events.push({
       type: 'notice',
       severity: 'info',
-      message: `Waiting for ${out} background helper${out === 1 ? '' : 's'} to finish — the agent is told when ${out === 1 ? 'it does' : 'they do'}, and this turn ends on its answer.`,
+      message: `Waiting for ${out} background sub-agent${out === 1 ? '' : 's'} to finish — the agent is told when ${out === 1 ? 'it does' : 'they do'}, and this turn ends on its answer.`,
     });
     // The same fact spawn-cli announces for its own holds: the reply is over,
     // so the composer sends a message straight in, which ends this hold.
@@ -4228,7 +4228,7 @@ export class AcpTurnDriver {
         {
           type: 'notice',
           severity: 'warning',
-          message: `Stopped waiting for ${out} background helper${out === 1 ? '' : 's'} — none finished for ${Math.round(DELEGATE_HOLD_IDLE_MS / 60_000)} minutes. This turn ends on the answer it had; ${out === 1 ? 'it is' : 'they are'} still shown as running until ${out === 1 ? 'it ends' : 'they end'}.`,
+          message: `Stopped waiting for ${out} background sub-agent${out === 1 ? '' : 's'} — none finished for ${Math.round(DELEGATE_HOLD_IDLE_MS / 60_000)} minutes. This turn ends on the answer it had; ${out === 1 ? 'it is' : 'they are'} still shown as running until ${out === 1 ? 'it ends' : 'they end'}.`,
         },
         ...this.completionEvents(this.heldStopReason),
       ];

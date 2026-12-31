@@ -104,7 +104,7 @@ export const BLOCKING_LIST_TIMEOUT_MS = 45_000;
  * arm only fires when an adapter broke its contract, which is precisely the
  * case where nobody can guess what happened from the sentence alone.
  */
-const MCP_LIST_FAILED_REASON = 'could not read connections';
+const MCP_LIST_FAILED_REASON = 'could not read MCP servers';
 
 /**
  * The cache key. Four dimensions, and dropping any one of them serves a
@@ -339,7 +339,7 @@ interface CacheEntry {
  * the CLI's capabilities.
  */
 const MCP_STATE_UNREADABLE_REASON =
-  'the state of this folder’s connections could not be read, so switching one could not be verified';
+  'the state of this folder’s MCP servers could not be read, so switching one could not be verified';
 
 @Injectable()
 export class AgentMcpService {
@@ -417,7 +417,7 @@ export class AgentMcpService {
     if (same && accounts.size < refs.length) {
       throw new BadRequestException(
         'CONNECTIONS_OF_ONE_ACCOUNT',
-        'two connections of one account are never one',
+        'two MCP servers of one account are never one',
       );
     }
     this.memory?.say(
@@ -494,7 +494,7 @@ export class AgentMcpService {
       .catch(() => {
         this.sources.delete(key);
         this.logger.warn(
-          `reading what ${agent} defines its connections as failed, so none is told to be another account's`,
+          `reading what ${agent} defines its MCP servers as failed, so none is told to be another account's`,
         );
         return [];
       });

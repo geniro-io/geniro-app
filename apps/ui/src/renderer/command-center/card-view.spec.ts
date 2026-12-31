@@ -150,7 +150,7 @@ describe('statusTextOf', () => {
         'working',
       );
 
-    expect(working('waiting on 2 sub-agents')).toBe('Waiting on 2 helpers');
+    expect(working('waiting on 2 sub-agents')).toBe('Waiting on 2 sub-agents');
     expect(working('waiting on 1 background command')).toBe(
       'Waiting on 1 background command',
     );
@@ -638,7 +638,7 @@ describe('stillWorkingOf', () => {
 
   it.each([
     ['its agent works', { status: 'running' }, 'Still working'],
-    ['a helper is out', { subagentsOut: 1 }, 'Waiting on 1 helper'],
+    ['a sub-agent is out', { subagentsOut: 1 }, 'Waiting on 1 sub-agent'],
     [
       'a command was left running after the question',
       { shellsOpen: 1, flag: { at: ASKED }, newestShellOpenedAt: LATER },

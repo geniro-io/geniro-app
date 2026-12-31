@@ -19302,7 +19302,7 @@ describe('Chats queued messages', () => {
     // And the sentence stays: the badge says nobody is being waited for, the
     // line under it says what the process is still waiting on. Neither alone
     // is the answer.
-    expect(container.textContent).toContain('Waiting on 2 helpers');
+    expect(container.textContent).toContain('Waiting on 2 sub-agents');
   });
 
   /** The turn ending because the user pressed Stop. */
@@ -28564,7 +28564,7 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
 
     expect(
       [...document.querySelectorAll('[role="dialog"]')].some((dialog) =>
-        dialog.textContent?.includes('Connections'),
+        dialog.textContent?.includes('MCP servers'),
       ),
     ).toBe(false);
     expect(agentsApi.listAgentMcpServers).not.toHaveBeenCalled();
@@ -31226,7 +31226,7 @@ describe('Chats — running shells', () => {
     expect(details.innerHTML).not.toContain('s3cr3t');
   });
 
-  it('says on the agent’s own Details page that it runs a tool, where its agent app names the tool by the command', async () => {
+  it('says on the agent’s own Details page that it runs a tool, where its CLI names the tool by the command', async () => {
     api.listChats.mockResolvedValue([run1]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'start it')]);
     const { client, emitRunStatus } = makeClient();
@@ -32198,7 +32198,7 @@ describe('Chats — background sub-agents', () => {
     await clickRun(container, 'My chat');
     expect(
       container.querySelector('aside[aria-label="Details"]')?.textContent,
-    ).toContain('Helpers1 · 1 running');
+    ).toContain('Sub-agents1 · 1 running');
     const block = container.querySelector('[data-role="subagent-block"]');
     expect(block?.textContent).toContain('running');
     expect(block?.textContent).not.toContain('untracked');
@@ -32228,7 +32228,7 @@ describe('Chats — background sub-agents', () => {
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain('Helper · Review the diff');
+    expect(dialog?.textContent).toContain('Sub-agent · Review the diff');
     expect(dialog?.textContent).toContain('reading the diff now');
 
     // A later row from the same delegate must appear in the OPEN dialog —

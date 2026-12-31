@@ -514,7 +514,7 @@ describe('standalone transcript rows', () => {
   );
 
   it.each([true, false])(
-    'says a delegate’s words are a helper’s (soloAgent=%s)',
+    'says a delegate’s words are a sub-agent’s (soloAgent=%s)',
     (solo) => {
       // Reproduced in the real UI before this existed: five near-identical
       // reviewer openers rendered as flat main-thread prose, indistinguishable
@@ -568,7 +568,7 @@ describe('standalone transcript rows', () => {
       expect(
         delegate.querySelector('[data-role="subagent-label"]'),
       ).not.toBeNull();
-      expect(delegate.textContent).toContain('helper');
+      expect(delegate.textContent).toContain('sub-agent');
 
       // …and the main thread is NOT labelled, or the marker would mean nothing.
       expect(main.getAttribute('data-subagent')).toBeNull();
@@ -1340,7 +1340,7 @@ describe('TurnBlock — adjacent sub-agents share one block', () => {
     ].filter((shell) =>
       shell
         .querySelector('[data-slot="block-header"]')
-        ?.textContent?.includes('Helpers'),
+        ?.textContent?.includes('Sub-agents'),
     );
   const rowsOf = (group: HTMLElement): (string | null)[] =>
     [...group.querySelectorAll('[data-role="subagent-block"]')].map((row) =>

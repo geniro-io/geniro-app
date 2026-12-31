@@ -156,7 +156,7 @@ export class RunTeamService implements OnModuleInit {
     const saved = await this.savedMemberOf(run, member.id).catch(
       (error: unknown) => {
         this.logger.warn(
-          `run ${runId} keeps its own copy of the connections of ${member.id}: ${error instanceof Error ? error.message : String(error)}`,
+          `run ${runId} keeps its own copy of the MCP servers of ${member.id}: ${error instanceof Error ? error.message : String(error)}`,
         );
         return null;
       },
@@ -387,7 +387,7 @@ export class RunTeamService implements OnModuleInit {
     if ((await this.savedMemberOf(run, memberId).catch(() => null)) !== null) {
       throw new ConflictException(
         'CONNECTIONS_SAVED_ELSEWHERE',
-        `the connections of '${memberId}' are those of its saved team or agent, and change there`,
+        `the MCP servers of '${memberId}' are those of its saved team or agent, and change there`,
       );
     }
     await this.keepConnections(run, memberId, switches);

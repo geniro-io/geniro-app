@@ -38,7 +38,7 @@ const label = (agent: string): string =>
 function group(
   findings: { memberId: string; problems: MemberProblem[] }[],
   fixOf = vi.fn((problem: MemberProblem) => ({
-    label: problem.server === null ? 'Open Connections' : 'Sign in',
+    label: problem.server === null ? 'Open MCP servers' : 'Sign in',
     run: () => undefined,
   })),
 ) {
@@ -68,10 +68,10 @@ describe('groupMemberFindings', () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      message: '4 connections need signing in.',
+      message: '4 MCP servers need signing in.',
       account: 'Claude Code · default profile',
       details: SERVERS,
-      fix: { label: 'Open Connections' },
+      fix: { label: 'Open MCP servers' },
     });
     expect(rows[0]!.members.map((member) => member.id)).toEqual([
       'manager',

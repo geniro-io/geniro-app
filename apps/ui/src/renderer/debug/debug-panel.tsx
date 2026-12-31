@@ -47,7 +47,7 @@ const CHANNELS: { value: DebugChannel; label: string; hint: string }[] = [
   {
     value: 'agent-stdio',
     label: 'Agent I/O',
-    hint: 'RAW conversation with the agent app — large, and it contains your code',
+    hint: 'RAW conversation with the CLI — large, and it contains your code',
   },
   { value: 'ui', label: 'UI', hint: 'Errors and events from this window' },
 ];
@@ -211,7 +211,7 @@ export function DebugPanel({
             variant="outline"
             size="sm"
             className="gap-1 px-2 text-[11px]"
-            title="Copy versions, paths, agent app status and the recent log for a bug report"
+            title="Copy versions, paths, CLI status and the recent log for a bug report"
             onClick={copyReport}>
             <ClipboardCheck className="size-3 shrink-0" />
             {copied ? 'Copied' : 'Copy diagnostics'}
@@ -238,7 +238,7 @@ export function DebugPanel({
             variant="ghost"
             size="icon"
             aria-label="Open Chrome DevTools"
-            title="Chrome DevTools (⌥⌘I) — DOM, Console, and this window’s requests. Geniro’s own service and the agent apps are separate processes; they only appear here."
+            title="Chrome DevTools (⌥⌘I) — DOM, Console, and this window’s requests. Geniro’s own service and the CLIs are separate processes; they only appear here."
             onClick={() => void window.geniro.toggleDevTools()}>
             <SquareCode className="size-3.5 shrink-0" />
           </Button>

@@ -803,7 +803,7 @@ async function prepareTaskWorktree(
       if (dirty !== false) {
         throw new Error(
           dirty === true
-            ? `this task's separate copy at ${path} has uncommitted changes — commit or clear them before running it again`
+            ? `this task's worktree at ${path} has uncommitted changes — commit or clear them before running it again`
             : `a directory already exists at ${path} and git cannot say what is in it — clear it before running this task again`,
         );
       }
@@ -815,7 +815,7 @@ async function prepareTaskWorktree(
         throw new Error(
           head === null
             ? `a directory already exists at ${path} and git cannot say what is in it — clear it before running this task again`
-            : `this task's separate copy at ${path} is ${head === 'detached' ? 'on a detached HEAD' : 'in the middle of a merge or rebase'} — finish or clear it before running it again`,
+            : `this task's worktree at ${path} is ${head === 'detached' ? 'on a detached HEAD' : 'in the middle of a merge or rebase'} — finish or clear it before running it again`,
         );
       }
       const standing = await removeWorktree(
@@ -829,7 +829,7 @@ async function prepareTaskWorktree(
       );
       if (standing !== null) {
         throw new Error(
-          `this task's separate copy at ${path} could not be cleared: ${standing} — clear it before running it again`,
+          `this task's worktree at ${path} could not be cleared: ${standing} — clear it before running it again`,
         );
       }
     }
@@ -938,7 +938,7 @@ export async function prepareFireWorktree(
     }
     if (readdirSync(path).length !== 0) {
       throw new Error(
-        `a directory already exists at ${path} and is not this run's separate copy — clear it before the run is retried`,
+        `a directory already exists at ${path} and is not this run's worktree — clear it before the run is retried`,
       );
     }
     rmSync(path, { recursive: true, force: true });
@@ -1679,7 +1679,7 @@ async function removeStandingWorktree(
   }
   const folder = record?.folder ?? (await repositoryOf(path));
   if (folder === null) {
-    return { removed: false, reason: 'git does not call it a separate copy' };
+    return { removed: false, reason: 'git does not call it a worktree' };
   }
   const entries = await readWorktreeEntries(gitStdoutIn(folder));
   if (
@@ -1688,7 +1688,7 @@ async function removeStandingWorktree(
   ) {
     return {
       removed: false,
-      reason: 'git does not list it as a separate copy of its repository',
+      reason: 'git does not list it as a worktree of its repository',
     };
   }
   const head = await readHeadState(path, record?.branch ?? '');

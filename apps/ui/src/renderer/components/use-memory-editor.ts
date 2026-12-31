@@ -159,6 +159,8 @@ export interface MemoryEditor {
   formError: string | null;
   /** The open form's save is out. */
   saving: boolean;
+  /** Whether closing now would lose typed text. */
+  unsaved: () => boolean;
   /** Typed text is about to be lost, and the user is asked. */
   leaving: boolean;
   stay: () => void;
@@ -395,6 +397,7 @@ export function useMemoryEditor(
     open: leaveFor,
     formError,
     saving: editing !== null && savingForm === editing.value,
+    unsaved: () => hasTypedText(editing),
     leaving: leaving !== null,
     stay: () => setLeaving(null),
     discard: () => show(leaving?.next ?? null),

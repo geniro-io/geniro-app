@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode, useEffect } from 'react';
+import { act, StrictMode, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -91,6 +91,29 @@ describe('usePhoneBackEntry', () => {
     await draw(true, vi.fn(), { strict: true });
 
     expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes focus off a field before the platform Back closes its page, so what saves on blur saves', async () => {
+    const order: string[] = [];
+    function Page(): React.JSX.Element {
+      const [open, setOpen] = useState(true);
+      usePhoneBackEntry('board-card', open, () => {
+        order.push('closed');
+        setOpen(false);
+      });
+      return open ? (
+        <input autoFocus onBlur={() => order.push('saved')} />
+      ) : (
+        <p>Tasks</p>
+      );
+    }
+    await act(async () => {
+      root.render(<Page />);
+    });
+
+    await systemBack();
+
+    expect(order).toEqual(['saved', 'closed']);
   });
 
   it('pushes AFTER the rest of the commit’s effects, so the entry underneath carries what they wrote', async () => {

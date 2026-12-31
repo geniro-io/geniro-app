@@ -3,6 +3,7 @@ import { act, type ReactNode, useMemo, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from './__fixtures__/preload-stub';
+import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
 import {
   AskAction,
@@ -29,7 +30,7 @@ import { groupTranscript } from './chats/transcript-groups';
 import { useCallMessageQueues } from './chats/use-call-message-queues';
 import { type SurfaceHost, SurfaceHostContext } from './chats/use-surface';
 import { dropVerdictNotes } from './chats/verdict-note';
-import { Dialog } from './components/ui/dialog';
+import { Dialog, DialogTakesBackContext } from './components/ui/dialog';
 import type { DaemonApis } from './daemon-api';
 import { aProject, aTask } from './tasks/__tests__/fixtures';
 import { EpicAskContext, EpicThreadAsk } from './tasks/epic-thread-ask';
@@ -634,5 +635,37 @@ describe('a goal closed by hand', () => {
 
     evidence.open!();
     expect(fieldOf(evidence)?.value).toBe('');
+  });
+});
+
+describe('a tab pressed while a Back’s leave question is up', () => {
+  it('asks once, and Leave goes where the tab said', async () => {
+    const note: Place = {
+      field: 'input[aria-label="Note"]',
+      draw: () => <input aria-label="Note" />,
+    };
+    history.replaceState(null, '');
+    act(() =>
+      openRoot().root.render(
+        <DialogTakesBackContext.Provider value>
+          <Screen place={note} />
+        </DialogTakesBackContext.Provider>,
+      ),
+    );
+    await settle();
+    typeInto(fieldOf(note)!, WORDS);
+    await afterPopstate(() => history.back(), 'the platform back');
+    await settle();
+
+    press('Go elsewhere');
+
+    const questions = (): number =>
+      [...document.querySelectorAll('[role="dialog"]')].filter((dialog) =>
+        dialog.textContent.startsWith('Leave without saving?'),
+      ).length;
+    expect(questions()).toBe(1);
+    press('Leave');
+    expect(questions()).toBe(0);
+    expect(fieldOf(note)).toBeNull();
   });
 });

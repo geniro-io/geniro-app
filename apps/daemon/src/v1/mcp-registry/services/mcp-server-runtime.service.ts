@@ -413,12 +413,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       );
       let key = revision;
       if (server.auth === 'oauth') {
-        const token = await this.oauth.accessToken(
-          id,
-          server,
-          bundle,
-          { signal: reading?.signal },
-        );
+        const token = await this.oauth.accessToken(id, server, bundle, {
+          signal: reading?.signal,
+        });
         headers.Authorization = `Bearer ${token}`;
         secrets.push(token);
         key = signedKey(revision, token);

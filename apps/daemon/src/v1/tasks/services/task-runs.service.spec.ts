@@ -155,7 +155,9 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
   let startTeamRun: Mock;
-  let startAgentRun: ReturnType<typeof vi.fn>;
+  let startAgentRun: Mock<
+    (agentId: string, input: Partial<Run>) => Promise<unknown>
+  >;
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
   let putMembersInAuto: ReturnType<typeof vi.fn>;
@@ -1708,12 +1710,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     it('goes through while the start still waits for the server, and is told to it after', async () => {
       const { task, told } = await onServer();
-      const create = startAgentRun.getMockImplementation() as (
-        ...args: unknown[]
-      ) => Promise<never>;
-      startAgentRun.mockImplementationOnce(async (...args: unknown[]) => {
+      const create = startAgentRun.getMockImplementation()!;
+      startAgentRun.mockImplementationOnce(async (agentId, input) => {
         await tasks.unlinkTracker(task.id);
-        return create(...args);
+        return create(agentId, input);
       });
 
       await service.start(task.id, start({ branch: undefined }));

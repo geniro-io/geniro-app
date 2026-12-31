@@ -34,7 +34,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 - **Configurations geniro made → `agent-configs/<cli>/<slug>/`**: the CLI keeps that account's login in it. Removing the configuration leaves the folder, as it does one the user picked.
 - **GitHub accounts → `code-accounts/`**, names only: `accounts.json` holds the default account and `github/<login>/` the folder its processes read, with the small `gh` script they run (`daemon-run-processes.md` → _GitHub account_). Written by the daemon alone, 0600 (the script 0700), and never a token.
 - **The practice's sample folder → `practice/shop-website/`**: removed only by Remove sample items, never while a thread works there or a project is set on it; main asks the daemon right before the delete and keeps the folder when it cannot tell.
-- **Task worktrees → `worktrees/<taskId>/`**, a schedule's → `worktrees/sched-<fireId>/`, registry `worktrees.json`. Every git call belongs to Electron main; the daemon runs no git and is only told the path (`apps/ui/src/main/AGENTS.md` → _Task worktrees_).
+- **Task worktrees → `worktrees/<taskId>/`**, a schedule's or a message's (fire id `msg-<uuid>`) → `worktrees/sched-<fireId>/`, registry `worktrees.json`. Every git call belongs to Electron main; the daemon runs no git and is only told the path (`apps/ui/src/main/AGENTS.md` → _Task worktrees_).
 - **Debug log → `logs/`**, 0600 JSONL, rotated. Redaction is by registration, never by pattern: register a new credential at its mint site, before it can be logged (`v1/diagnostics/utils/redact.ts`). The `agent-stdio` channel records the user's raw CLI conversation, so it stays off unless switched on.
   - **UI freezes → `logs/ui-freezes.jsonl`** (0600, moved to `.1` at 1 MB). At most six a minute are kept from the Mac's window and six from the paired devices together; the gateway's mark says which, never the body. It holds sizes, screen names, request paths without query or ids, and timings, never a title or any text.
   - `logs/update.log` (0600) and `updates/` are the app updater's: versions, steps and paths, never a secret.
@@ -43,7 +43,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 ## Outside the data folder
 
 - **MCP config → each CLI's own config files**, one of two exceptions to "geniro writes only its own files" (the other: an ARCHIVED run's own CLI session transcripts are deleted with it). Written only on the user's press, through each CLI's own mechanism and lock (`daemon-mcp-config.md` → MCP config writes).
-- **Secrets → the Keychain only**: share keys and one item per MCP registry server. Every CLI authenticates from its own login. The browser jars above are the one kind kept outside it.
+- **Secrets → the Keychain only**: share keys, one item per MCP registry server and the two tokens of the user's Slack app. Every CLI authenticates from its own login. The browser jars above are the one kind kept outside it.
   - Accepted exception: an agent's `show_artifact(share: true)` receipt, or its wake after a sign-in wait, carries the whole link, so the key is also in that agent's transcript, the CLI's session file and the provider's copy. `shares_changed` and the sign-in notification never carry it.
 
 ## SQLite (`geniro.db`): runtime and history only
@@ -65,7 +65,9 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 - `schedule_fires`: history, kept after its schedule goes; a deleted chat reads as `chatDeleted`.
 - what plugins keep, keyed by one life of a plugin and a project, never by a run: `plugin_installs`, `plugin_records` (the values its buttons saved, at most 10 000 and 10 MB a plugin), `plugin_messages` (the newest 30 a place, which carry the older answers on; their items' words live here alone, never in `items`) and `plugin_places` (when it last ran and runs next). They stay when the plugin is deleted unless the user ticks the box, and are deleted in Settings → Storage.
 
-**Dropped with the run**: `items`, `node_state`, `wall_turns`, `goal_checks` (it holds command output and what the user was shown; the goal itself stays in `run_goals`), `ui_surfaces` (never holds an obscured field's value), `review_comments`, `pull_request_follows` (handed to the next thread that opened the same pull request first), `lesson_segments`, `session_context_readings`, `monitor_stop_notes`, and `thread_messages` (after each waiting one's sender is told).
+**Dropped with the run**: `items`, `node_state`, `wall_turns`, `goal_checks` (it holds command output and what the user was shown; the goal itself stays in `run_goals`), `ui_surfaces` (never holds an obscured field's value), `review_comments`, `pull_request_follows` (handed to the next thread that opened the same pull request first), `lesson_segments`, `session_context_readings`, `monitor_stop_notes`, `thread_messages` (after each waiting one's sender is told), and `trigger_threads` with its `trigger_messages` and `trigger_cards`: the conversation in Slack a chat answers in.
+
+**Kept until Disconnect**: `slack_connections` (names and ids, never a token), `trigger_owners` and `message_triggers`, whose rows also go with their project.
 
 - A purged memory stays as an empty tombstone, so its handle is never reused. geniro never writes into any CLI's own memory store. Knowledge documents never leave for a project's repository; a Markdown export the user asks for is the one way out.
 

@@ -44,8 +44,11 @@ export class LibraryPlacesService {
     if (places.length === 0) {
       return;
     }
-    const shown = places.slice(0, SHOWN_PLACES);
-    const more = places.length - shown.length;
+    const named = [
+      ...new Map(places.map((place) => [place.name, place])).values(),
+    ];
+    const shown = named.slice(0, SHOWN_PLACES);
+    const more = named.length - shown.length;
     const list = more === 0 ? shown : [...shown, { name: `${more} more` }];
     throw new ConflictException(
       'LIBRARY_IN_USE',

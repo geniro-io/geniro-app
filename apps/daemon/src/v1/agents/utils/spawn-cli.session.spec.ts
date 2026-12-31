@@ -5724,6 +5724,30 @@ describe('runCliSession — a CLI that reports a backgrounded command finished',
     return { session, child, events, offTurn, handle };
   }
 
+  it('opens a shell row, and keeps it, for a long command whose redirection its process does not show', async () => {
+    const server = `node "/work/${'long-'.repeat(30)}app/server.js" --port 3000`;
+    const { child, events, offTurn } = openShellSession(async () => [
+      { pid: 501, ppid: 999, args: server },
+    ]);
+    const settled = async (): Promise<void> => {
+      for (let hop = 0; hop < 4; hop += 1) {
+        await new Promise((r) => {
+          setImmediate(r);
+        });
+      }
+    };
+    const kinds = (): string[] =>
+      [...events, ...offTurn].flatMap(({ type }) =>
+        type === 'shell_open' || type === 'shell_info' ? [type] : [],
+      );
+    emit(child, { run: `${server} > /tmp/server.log 2>&1`, id: 'call-1' });
+    emit(child, { answered: 'call-1' });
+    emit(child, { done: true });
+    await settled();
+
+    expect(kinds()).toEqual(['shell_open']);
+  });
+
   it('opens a shell row for a command the OS says is still running', async () => {
     // The whole defect in one test: the CLI answered `exitCode: 0` and the
     // process is alive, so believing the CLI loses the command entirely — no

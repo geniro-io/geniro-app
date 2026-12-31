@@ -1216,6 +1216,19 @@ describe('ChatListItem — its marks', () => {
     });
   });
 
+  describe('source mark', () => {
+    it('names the messenger the thread was started from, and stands on no other row', async () => {
+      const marked = await mount(
+        <ChatListItem {...props()} startedFrom="slack" />,
+      );
+      expect(
+        marked.querySelector('[role="img"][aria-label="Started from Slack"]'),
+      ).not.toBeNull();
+      const plain = await mount(<ChatListItem {...props()} />);
+      expect(plain.querySelector('[data-slot="source-mark"]')).toBeNull();
+    });
+  });
+
   describe('scheduled run mark', () => {
     it('opens the schedule that started the run, without opening the row', async () => {
       const onOpenSchedule = vi.fn();

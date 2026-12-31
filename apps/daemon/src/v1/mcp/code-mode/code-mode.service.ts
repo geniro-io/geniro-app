@@ -1642,6 +1642,7 @@ export class CodeModeService {
             toolName,
             input: args,
             question: false,
+            agentCall: true,
             deferred: true,
             get standing(): boolean {
               return script.handedBack;

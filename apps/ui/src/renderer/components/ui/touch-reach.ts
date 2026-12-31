@@ -78,6 +78,9 @@ export const PHONE_TOUCH_REACH_ROW_CLASS = 'max-sm:-my-[8px] max-sm:py-[8px]';
 /** A list that scrolls clips its presses' boxes on every side, so on a phone it pads 14px round them, which a negative margin takes back. */
 export const PHONE_TOUCH_REACH_LIST_CLASS = 'max-sm:-m-[14px] max-sm:p-[14px]';
 
+/** From `sm` up the same press reaches 26px, 3px into the lines above and below, and the line keeps its height. */
+export const DESKTOP_TEXT_REACH_CLASS = 'sm:-my-[3px] sm:py-[3px]';
+
 /** On a phone a press inside a sentence reaches 44px by padding that a negative margin takes back, so the line keeps its height and a press standing after it still lies above it. */
 export const PHONE_TEXT_REACH_CLASS =
   'max-sm:-mx-[2px] max-sm:-mt-[16px] max-sm:-mb-[13px] max-sm:px-[2px] max-sm:pt-[16px] max-sm:pb-[13px]';

@@ -27,6 +27,12 @@ export interface PendingApproval {
    */
   question: boolean;
   /**
+   * The agent asks leave for a call of its own, a script's included. Marked
+   * where such a card is raised: any other, a card added later too, is answered
+   * on Geniro's own screens alone.
+   */
+  agentCall?: true;
+  /**
    * Whether this card OUTLIVES the turn that raised it — a question, a plan or
    * a patch whose agent was told to stop and wait, because its CLI's MCP
    * client will not hold a call open for a person

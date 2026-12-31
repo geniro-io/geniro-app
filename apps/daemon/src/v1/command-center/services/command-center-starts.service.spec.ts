@@ -282,7 +282,7 @@ describe('CommandCenterStartsService', () => {
         {} as ProjectDao,
         new RunDao(db.em),
         fakeLiveWork().liveWork,
-        { worksElsewhere: async () => false } as unknown as TeamOverlayService,
+        { locationOf: async () => null } as unknown as TeamOverlayService,
         '/nowhere/worktrees',
       ),
     );

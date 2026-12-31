@@ -2288,6 +2288,8 @@ export interface TaskStartPlace {
   branch: string | null;
   /** The branch out there is a main one, where the agent leaves its changes uncommitted. */
   mainBranch: boolean;
+  /** Run goes on in the chat the card already has rather than starting a new one. */
+  continues: boolean;
   /** The other threads at work in that checkout; always empty for the other places. */
   workingThreads: {
     runId: string;

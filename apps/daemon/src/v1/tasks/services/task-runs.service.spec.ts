@@ -762,6 +762,36 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(startAgentRun).toHaveBeenCalledWith('grace', expect.anything());
     });
 
+    it('goes on in a thread on a server only while the agent still works there', async () => {
+      await library.agents.create({
+        agent: {
+          name: 'Rosa',
+          role: 'Builds',
+          agent: 'claude',
+          approval: 'auto',
+        },
+        location: 'machine:a',
+      });
+      const task = await seed({ agentKind: null });
+      await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+      await em.flush();
+      const press = start({ branch: undefined });
+      await service.start(task.id, press);
+      await settled(task.id, 'agent-run-1', { location: 'machine:a' });
+      startAgentRun.mockClear();
+
+      await service.start(task.id, press);
+      expect(startAgentRun).not.toHaveBeenCalled();
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+
+      await settled(task.id, 'agent-run-1');
+      await library.agents.save('rosa', { location: 'machine:b' });
+      await service.start(task.id, press);
+
+      expect(startAgentRun).toHaveBeenCalledWith('rosa', expect.anything());
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+    });
+
     it('continues a CLI chat that has since called agents in, as the chat on its lead’s CLI', async () => {
       const task = await seed();
       await service.start(task.id, start());

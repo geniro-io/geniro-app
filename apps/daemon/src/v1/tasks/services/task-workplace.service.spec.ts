@@ -65,6 +65,8 @@ describe('TaskWorkplaceService', () => {
   let root: string;
   let repo: string;
   let worktrees: string;
+  /** Where the card's saved agent works; null for this Mac. */
+  let agentAt: string | null;
 
   beforeAll(async () => {
     orm = await MikroORM.init(
@@ -93,6 +95,7 @@ describe('TaskWorkplaceService', () => {
     mkdirSync(worktrees);
     writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/feature/x\n');
     live = fakeLiveWork();
+    agentAt = null;
     taskDao = new TaskDao(em);
     projectDao = new ProjectDao(em);
     runDao = new RunDao(em);
@@ -102,7 +105,10 @@ describe('TaskWorkplaceService', () => {
       projectDao,
       runDao,
       live.liveWork,
-      { worksElsewhere: async () => false } as unknown as TeamOverlayService,
+      {
+        locationOf: async () => agentAt,
+        agentHere: async (agentId: string) => agentId,
+      } as unknown as TeamOverlayService,
       worktrees,
     );
   });
@@ -149,6 +155,30 @@ describe('TaskWorkplaceService', () => {
     writeFileSync(join(gitdir, 'HEAD'), head);
     return tree;
   };
+
+  it.each<[string, string | null, string | null, Date | null, boolean]>([
+    ['the Mac, where it ran', null, null, null, true],
+    ['the server it ran on', 'machine:a', 'machine:a', null, true],
+    ['another server', 'machine:a', 'machine:b', null, false],
+    ['a server, having run on the Mac', null, 'machine:a', null, false],
+    ['the Mac, having run on a server', 'machine:a', null, null, false],
+    ['the Mac, its chat archived', null, null, new Date(), false],
+  ])(
+    'says whether a Run on %s goes on in the card’s chat',
+    async (_, ranAt, now, archivedAt, continues) => {
+      const runId = await thread({
+        status: 'completed',
+        teamId: 'agent:rosa',
+        agentId: 'rosa',
+        location: ranAt,
+        archivedAt,
+      });
+      const card = await cardIn({}, { agentId: 'rosa', runId });
+      agentAt = now;
+
+      expect(await service.read(card.id)).toMatchObject({ continues });
+    },
+  );
 
   it('gives a project and a card nobody set the worktree they always had', async () => {
     const card = await cardIn();

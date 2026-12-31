@@ -469,6 +469,7 @@ export function createPreloadStub(
         ok: true,
         place: {
           place: 'worktree',
+          continues: false,
           folder: '/Users/dev/acme',
           repository: true,
           branch: 'main',

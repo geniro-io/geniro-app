@@ -131,15 +131,6 @@ export function RunTaskDialog({
   }, [shownTaskId, prompt]);
 
   const identifier = taskIdentifier(taskKey, task?.number ?? null);
-  /**
-   * Whether this press continues the thread the card already has.
-   *
-   * Read off the card's own `runId`, which is all the board holds. The daemon
-   * makes the real decision and falls back to a new thread when that run has
-   * since been deleted or archived — states this side cannot see, and rare
-   * enough that stating the ordinary case is worth more than saying nothing.
-   */
-  const continues = task?.runId !== null && task?.runId !== undefined;
   const target =
     task === null
       ? null
@@ -159,6 +150,9 @@ export function RunTaskDialog({
     checking: reading,
     retry,
   } = useTaskStartPlace(open && task !== null ? task.id : null);
+  /** Whether this press goes on in the card's own chat; its `runId` answers until the daemon is read. */
+  const continues =
+    place?.continues ?? (task?.runId !== null && task?.runId !== undefined);
   const expectsCheckout =
     task !== null &&
     !task.runAttached &&
@@ -186,7 +180,7 @@ export function RunTaskDialog({
     }
     if (
       place?.place === 'machine' &&
-      !continues &&
+      !place.continues &&
       !(await askFiles(place.folder, machine))
     ) {
       return;

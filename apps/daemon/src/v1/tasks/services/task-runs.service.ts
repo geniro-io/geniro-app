@@ -40,11 +40,7 @@ import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
 import { Run } from '../../runs/entity/run.entity';
-import {
-  type AgentKind,
-  isTerminalRunStatus,
-  type TaskRunPlace,
-} from '../../runs/runs.types';
+import { isTerminalRunStatus, type TaskRunPlace } from '../../runs/runs.types';
 import { RunMessagesService } from '../../teams/services/run-messages.service';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import {
@@ -52,8 +48,6 @@ import {
   TeamExecutorService,
 } from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
-import { triggerMemberId } from '../../teams/utils/team-roster';
-import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
@@ -107,6 +101,8 @@ type PlacedTaskRun = StartTaskRun & {
   inCheckout: CheckoutState | null;
   /** Its agent works on another machine: `cwd` only names the repository. */
   elsewhere?: true;
+  /** That machine. */
+  location?: string;
   /** There, a copy cut for the card alone; else the folder as it stands. */
   freshCopy?: boolean;
 };
@@ -351,13 +347,16 @@ export class TaskRunsService implements OnModuleInit {
     await this.assertNotAlreadyRunning(task, em);
     await this.assertAutopilotMayStart(project, task, input, em);
     const folder = task.folder ?? project.folder;
-    const elsewhere = await this.isElsewhere(target, project.id);
-    if (elsewhere && (input.checkout === true || input.branch !== undefined)) {
+    const location = await this.workplaces.locationOf(target, project.id);
+    if (
+      location !== null &&
+      (input.checkout === true || input.branch !== undefined)
+    ) {
       throw workplaceChanged(task);
     }
     const inCheckout = await checkoutStateOf(folder);
     const ownCopy = !this.workplaces.usesCheckout(task, project, inCheckout);
-    if (elsewhere) {
+    if (location !== null) {
       return this.startPlaced(
         task,
         project,
@@ -366,7 +365,8 @@ export class TaskRunsService implements OnModuleInit {
           ...input,
           cwd: folder,
           inCheckout: null,
-          elsewhere,
+          elsewhere: true,
+          location,
           freshCopy: ownCopy,
         },
         found,
@@ -477,14 +477,17 @@ export class TaskRunsService implements OnModuleInit {
     // worked in, whichever engine made it. `resumableRun` only ever hands back
     // a run of the engine AND the target this press resolved to, so a chat is
     // never sent into a team run, nor the reverse.
-    const held = await this.resumableRun(task, target, em);
-    if (held !== null && isMachineRun(held) && placed.elsewhere === true) {
+    const held = await this.workplaces.resumableRun(
+      task,
+      target,
+      placed.location ?? null,
+      em,
+    );
+    if (held !== null && isMachineRun(held)) {
       return this.resumeElsewhere(task, placed, held, em);
     }
     if (
       held !== null &&
-      !isMachineRun(held) &&
-      placed.elsewhere !== true &&
       (held.teamId === null ||
         input.startedBy !== 'autopilot' ||
         (await this.teamIsReadable(held, em)))
@@ -571,7 +574,8 @@ export class TaskRunsService implements OnModuleInit {
         `${RUN_TARGET_PROBLEM_REASON[target.reason]} (${project.id})`,
       );
     }
-    const elsewhere = await this.isElsewhere(target, project.id);
+    const elsewhere =
+      (await this.workplaces.locationOf(target, project.id)) !== null;
     if (input.needsGeniroTools === true && elsewhere) {
       throw new BadRequestException(
         'AGENT_ELSEWHERE',
@@ -1069,84 +1073,15 @@ export class TaskRunsService implements OnModuleInit {
   }
 
   /** Whether what `named` asks for, else the project's own choice, works on another machine. */
-  worksElsewhere(named: RunTargetLevel, project: Project): Promise<boolean> {
+  async worksElsewhere(
+    named: RunTargetLevel,
+    project: Project,
+  ): Promise<boolean> {
     const target = resolveRunTarget([named, projectLevel(project)]);
-    return isRunTargetProblem(target)
-      ? Promise.resolve(false)
-      : this.isElsewhere(target, project.id);
-  }
-
-  private async isElsewhere(
-    target: ResolvedRunTarget,
-    projectId: string,
-  ): Promise<boolean> {
     return (
-      target.kind === 'saved-agent' &&
-      (await this.libraries.worksElsewhere(target.agentId, projectId))
+      !isRunTargetProblem(target) &&
+      (await this.workplaces.locationOf(target, project.id)) !== null
     );
-  }
-
-  /**
-   * The card's own run, when it is one this press can actually continue.
-   *
-   * FOUR states disqualify a run, and each one is a real card rather than a
-   * defensive branch: the card has never been run; its run was DELETED by the
-   * user (the conversation is gone, so there is nothing to continue); its run
-   * is ARCHIVED, which the daemon holds inert on purpose (`RUN_ARCHIVED`); or
-   * the run is not one of the target this press resolved to — a card
-   * re-pointed at a different agent, at a different team, or from one
-   * engine to the other. Continuing then would send the new target's
-   * words into the old one: a chat into a team run is refused outright
-   * (`NOT_A_CHAT_RUN`), and the rest would run the old target for good, with
-   * the panel showing the new one. In every one of them the answer is the
-   * same and it is not an error: make a new run.
-   */
-  private async resumableRun(
-    task: Task,
-    target: ResolvedRunTarget,
-    em: EntityManager,
-  ): Promise<Run | null> {
-    if (task.runId === null) {
-      return null;
-    }
-    const run = await this.runDao.getById(task.runId, em);
-    if (
-      !run ||
-      run.archivedAt !== null ||
-      !isTerminalRunStatus(run.status) ||
-      !(await this.isRunOf(run, target, task.projectId))
-    ) {
-      return null;
-    }
-    return run;
-  }
-
-  /**
-   * Whether `run` was made for what `target` means in this project: the same
-   * team (the one based on it that worked, when the run recorded one), the
-   * same saved agent, or a chat on the same CLI.
-   */
-  private async isRunOf(
-    run: Run,
-    target: ResolvedRunTarget,
-    projectId: string,
-  ): Promise<boolean> {
-    switch (target.kind) {
-      case 'team': {
-        const here = await this.libraries.teamHere(target.teamSlug, projectId);
-        return run.teamChild === null
-          ? run.teamId === here.base
-          : run.teamChild === here.slug;
-      }
-      case 'saved-agent':
-        return (
-          run.agentId !== null &&
-          run.agentId ===
-            (await this.libraries.agentHere(target.agentId, projectId))
-        );
-      case 'agent':
-        return chatCliOf(run) === target.agentKind;
-    }
   }
 
   /**
@@ -1473,16 +1408,6 @@ export class TaskRunsService implements OnModuleInit {
     }
     return project;
   }
-}
-
-/** The CLI a chat runs on, one that called agents since included; null for a run of a team or a saved agent. */
-function chatCliOf(run: Run): AgentKind | null {
-  if (run.teamId === null) {
-    return run.agentKind;
-  }
-  const team = isChatTeamRun(run) ? readTeamSnapshot(run.teamSnapshot) : null;
-  const lead = team === null ? null : triggerMemberId(team);
-  return team?.members.find((member) => member.id === lead)?.agent ?? null;
 }
 
 /** The card's option, or the worktree it kept, moved between the caller's read and this start. */

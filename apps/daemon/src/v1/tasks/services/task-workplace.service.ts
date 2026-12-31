@@ -14,13 +14,20 @@ import {
   mainRepositoryOfWorktree,
   repositoryRootOf,
 } from '../../agents/utils/repository-root';
+import { isChatTeamRun } from '../../agents/utils/run-kind';
 import { isFolderGone } from '../../agents/utils/turn-folder';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
+import { Run } from '../../runs/entity/run.entity';
+import { type AgentKind, isTerminalRunStatus } from '../../runs/runs.types';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import { triggerMemberId } from '../../teams/utils/team-roster';
+import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import type {
+  ResolvedRunTarget,
+  RunTargetResolution,
   TaskExistingFolder,
   TaskWorkplaceWire,
   WorkingThread,
@@ -97,20 +104,88 @@ export class TaskWorkplaceService {
     project: Project,
     em: EntityManager,
   ): Promise<boolean> {
+    const target = await this.targetOf(task, project, em);
+    return (
+      !isRunTargetProblem(target) &&
+      (await this.locationOf(target, project.id)) !== null
+    );
+  }
+
+  private async targetOf(
+    task: Task,
+    project: Project,
+    em: EntityManager,
+  ): Promise<RunTargetResolution> {
     const epic =
       task.parentId === null
         ? null
         : await this.taskDao.getById(task.parentId, em);
-    const target = resolveRunTarget([
-      task,
-      ...epicLevel(epic),
-      projectLevel(project),
-    ]);
-    return (
-      !isRunTargetProblem(target) &&
-      target.kind === 'saved-agent' &&
-      (await this.overlays.worksElsewhere(target.agentId, project.id))
-    );
+    return resolveRunTarget([task, ...epicLevel(epic), projectLevel(project)]);
+  }
+
+  /** The machine a run for `target` goes to; null for this Mac. */
+  async locationOf(
+    target: ResolvedRunTarget,
+    projectId: string,
+  ): Promise<string | null> {
+    return target.kind === 'saved-agent'
+      ? this.overlays.locationOf(target.agentId, projectId)
+      : null;
+  }
+
+  /**
+   * The card's own run, when a press for `target` goes on in it. Not one never
+   * made, deleted, archived or still working, one made for another target, or
+   * one that works somewhere other than `target` does now.
+   */
+  async resumableRun(
+    task: Task,
+    target: ResolvedRunTarget,
+    location: string | null,
+    em: EntityManager,
+  ): Promise<Run | null> {
+    if (task.runId === null) {
+      return null;
+    }
+    const run = await this.runDao.getById(task.runId, em);
+    if (
+      !run ||
+      run.archivedAt !== null ||
+      !isTerminalRunStatus(run.status) ||
+      run.location !== location ||
+      !(await this.isRunOf(run, target, task.projectId))
+    ) {
+      return null;
+    }
+    return run;
+  }
+
+  /**
+   * Whether `run` was made for what `target` means in this project: the same
+   * team (the one based on it that worked, when the run recorded one), the
+   * same saved agent, or a chat on the same CLI.
+   */
+  private async isRunOf(
+    run: Run,
+    target: ResolvedRunTarget,
+    projectId: string,
+  ): Promise<boolean> {
+    switch (target.kind) {
+      case 'team': {
+        const here = await this.overlays.teamHere(target.teamSlug, projectId);
+        return run.teamChild === null
+          ? run.teamId === here.base
+          : run.teamChild === here.slug;
+      }
+      case 'saved-agent':
+        return (
+          run.agentId !== null &&
+          run.agentId ===
+            (await this.overlays.agentHere(target.agentId, projectId))
+        );
+      case 'agent':
+        return chatCliOf(run) === target.agentKind;
+    }
   }
 
   /** The copy a run would go into, as main's `prepareWorktree` continues one: a worktree of the folder's repository with a branch out. */
@@ -157,6 +232,7 @@ export class TaskWorkplaceService {
         place: 'thread',
         folder,
         ...state,
+        continues: true,
         workingThreads: [],
         existing:
           run.cwd === null || isFolderGone(run.cwd)
@@ -165,11 +241,19 @@ export class TaskWorkplaceService {
       };
     }
     resolveTaskFolder(folder);
-    if (await this.worksElsewhere(task, project, em)) {
+    const target = await this.targetOf(task, project, em);
+    const location = isRunTargetProblem(target)
+      ? null
+      : await this.locationOf(target, project.id);
+    const continues =
+      !isRunTargetProblem(target) &&
+      (await this.resumableRun(task, target, location, em)) !== null;
+    if (location !== null) {
       return {
         place: 'machine',
         folder,
         ...state,
+        continues,
         workingThreads: [],
         existing: null,
       };
@@ -179,6 +263,7 @@ export class TaskWorkplaceService {
         place: 'worktree',
         folder,
         ...state,
+        continues,
         workingThreads: [],
         existing: await this.standingCopyOf(task.id, folder),
       };
@@ -187,10 +272,21 @@ export class TaskWorkplaceService {
       place: 'checkout',
       folder,
       ...state,
+      continues,
       workingThreads: await this.threadsAtWorkIn(root, task.runId),
       existing: null,
     };
   }
+}
+
+/** The CLI a chat runs on, one that called agents since included; null for a run of a team or a saved agent. */
+function chatCliOf(run: Run): AgentKind | null {
+  if (run.teamId === null) {
+    return run.agentKind;
+  }
+  const team = isChatTeamRun(run) ? readTeamSnapshot(run.teamSnapshot) : null;
+  const lead = team === null ? null : triggerMemberId(team);
+  return team?.members.find((member) => member.id === lead)?.agent ?? null;
 }
 
 async function threadFolderOf(cwd: string): Promise<TaskExistingFolder> {

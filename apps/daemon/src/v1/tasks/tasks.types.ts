@@ -297,6 +297,11 @@ export const TaskWorkplaceSchema = z.object({
     .describe(
       'Whether that branch is a main one, where the agent leaves its changes uncommitted',
     ),
+  continues: z
+    .boolean()
+    .describe(
+      'Whether a Run now goes on in the chat the card already has, rather than starting a new one',
+    ),
   workingThreads: z
     .array(WorkingThreadSchema)
     .describe(

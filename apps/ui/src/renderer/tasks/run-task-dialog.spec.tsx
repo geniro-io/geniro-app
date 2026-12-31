@@ -233,6 +233,7 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
     repository: true,
     branch: 'feature/login',
     mainBranch: false,
+    continues: false,
     workingThreads: [],
     changedFiles: 0,
     existing: null,
@@ -311,6 +312,42 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
     await answer('Leave them here');
     expect(onRun).toHaveBeenCalledOnce();
   });
+
+  it.each<[string, boolean, number]>([
+    ['asks about the settings files first', false, 0],
+    ['asks nothing', true, 1],
+  ])(
+    'a card that had a chat, run on a server, %s when the daemon says the chat goes on: %s',
+    async (_, continues, started) => {
+      window.geniro = createPreloadStub({
+        getTaskStartPlace: async () => ({
+          ok: true,
+          place: { ...free, place: 'machine', continues },
+        }),
+        getMachineFiles: async () => ({ files: ['.env'], allowed: null }),
+      });
+      const onRun = vi.fn();
+      await act(async () => {
+        openRoot().root.render(
+          <MachineFilesQuestionProvider>
+            <RunTaskDialog
+              open
+              task={aTask({ createWorktree: false, runId: 'r1' })}
+              onClose={() => {}}
+              onRun={onRun}
+            />
+          </MachineFilesQuestionProvider>,
+        );
+      });
+
+      expect(
+        document.body.textContent?.includes('Continues this task’s chat'),
+      ).toBe(continues);
+      await act(async () => pressRun('Run task'));
+
+      expect(onRun).toHaveBeenCalledTimes(started);
+    },
+  );
 
   it.each<[string, Partial<TaskStartPlace>, string]>([
     [
@@ -955,6 +992,7 @@ describe('RunTaskDialog saying who runs the task and where', () => {
     repository: true,
     branch: 'main',
     mainBranch: true,
+    continues: false,
     workingThreads: [],
     changedFiles: 0,
     existing: null,

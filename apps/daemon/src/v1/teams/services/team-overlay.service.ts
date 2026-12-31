@@ -911,12 +911,17 @@ export class TeamOverlayService
     return found.kind === 'found' ? found.id : agentId;
   }
 
-  /** Whether a run of this agent goes to another machine, so nothing is cut for it here. One that cannot be read says so at its start. */
+  /** Whether a run of this agent goes to another machine, so nothing is cut for it here. */
   async worksElsewhere(agentId: string, projectId: string): Promise<boolean> {
+    return (await this.locationOf(agentId, projectId)) !== null;
+  }
+
+  /** The machine a run of this agent goes to; null for this Mac. One that cannot be read says so at its start. */
+  async locationOf(agentId: string, projectId: string): Promise<string | null> {
     try {
-      return (await this.agentAlone(agentId, projectId)).location !== null;
+      return (await this.agentAlone(agentId, projectId)).location;
     } catch {
-      return false;
+      return null;
     }
   }
 

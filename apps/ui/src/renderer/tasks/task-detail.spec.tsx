@@ -1084,6 +1084,7 @@ describe('TaskDetail — the Works in row of a card', () => {
       cutsWorktrees,
       branch: null,
       mainBranch: false,
+      continues: false,
       workingThreads: [],
       existing: null,
     });

@@ -17,6 +17,7 @@ const em = { fork: () => ({}) } as never;
 
 let rows: Item[];
 let status: string;
+let remoteState: string | null;
 let seqs: ItemSeqAllocator;
 let bus: AgentEventBus;
 let presence: WsPresenceService;
@@ -24,6 +25,8 @@ let events: ExternalEventsService;
 
 const items = {
   maxSeq: () => Promise.resolve(Math.max(-1, ...rows.map(({ seq }) => seq))),
+  rowsOfKinds: (_run: string, kinds: readonly string[]) =>
+    Promise.resolve(rows.filter(({ kind }) => kinds.includes(kind))),
   getByRun: (
     _run: string,
     after: number,
@@ -65,12 +68,15 @@ const textsOf = (frames: FollowFrame[]): unknown[] =>
 beforeEach(() => {
   rows = [];
   status = 'running';
+  remoteState = null;
   seqs = new ItemSeqAllocator(em, items);
   bus = new AgentEventBus();
   presence = new WsPresenceService();
   events = new ExternalEventsService(
     em,
-    { getById: () => Promise.resolve({ status }) } as unknown as RunDao,
+    {
+      getById: () => Promise.resolve({ status, remoteState }),
+    } as unknown as RunDao,
     items,
     seqs,
     new ApprovalRegistry(),
@@ -81,6 +87,39 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('what a chat of another machine waits for', () => {
+  it('lists no card that can no longer be answered beside the one asked again', async () => {
+    remoteState = JSON.stringify({
+      machine: { id: 'dev', name: 'Dev server', geniroId: 'g' },
+      wire: { awaiting: 'approval' },
+      heardAt: new Date(0).toISOString(),
+    });
+    const card = (seq: number, kind: string, id: string): Item =>
+      ({
+        id: String(seq),
+        runId: RUN,
+        seq,
+        kind,
+        payload: JSON.stringify({
+          id,
+          toolName: 'Bash',
+          input: { command: 'make' },
+          cardOrigin: 'cli_command',
+        }),
+        createdAt: new Date(0),
+      }) as Item;
+    rows = [
+      card(0, 'approval_request', 'given-up'),
+      card(1, 'unanswerable', 'given-up'),
+      card(2, 'approval_request', 'asked-again'),
+    ];
+
+    expect(await events.waiting(RUN)).toMatchObject([
+      { event: 'approval', data: { id: 'asked-again' } },
+    ]);
+  });
 });
 
 describe('following a chat', () => {

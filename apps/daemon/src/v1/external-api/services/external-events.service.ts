@@ -11,6 +11,7 @@ import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
+import { ANSWERABILITY_KINDS } from '../../agents/utils/unanswerable';
 import {
   type MachineState,
   readMachineState,
@@ -132,7 +133,7 @@ export class ExternalEventsService {
     }
     const rows = await this.items.rowsOfKinds(
       runId,
-      ['approval_request', 'approval_verdict'],
+      ANSWERABILITY_KINDS,
       undefined,
       this.em.fork(),
     );

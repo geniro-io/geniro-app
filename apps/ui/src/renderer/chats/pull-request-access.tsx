@@ -26,7 +26,7 @@ export function pullRequestAccessText(access: PullRequestAccess): string {
         ? `Not signed in to ${host} on this Mac.`
         : account === undefined
           ? 'Not signed in to GitHub on this Mac.'
-          : `The GitHub account ${account} is signed out on this Mac.`;
+          : `GitHub account ${account} is signed out.`;
     case 'no-access':
       return `No access to ${path ?? 'this project'} on ${host}.`;
     case 'outdated-cli':

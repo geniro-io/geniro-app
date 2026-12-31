@@ -382,7 +382,7 @@ async function startEpicRun(
       {
         kind,
         startedBy,
-        ...(worktree === null ? {} : { worktree: worktree.id }),
+        ...(worktree === null ? {} : { worktree: worktree.id, folder }),
         ...(await runSnapshotOf(deps, worktree?.path ?? folder)),
       },
       deps.fetchTimeoutMs,

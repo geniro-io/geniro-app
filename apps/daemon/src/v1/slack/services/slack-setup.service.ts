@@ -9,6 +9,8 @@ import { BadRequestException, ConflictException } from '@packages/common';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import type { SlackSetup, SlackSetupPhase, SlackTokens } from '../slack.types';
+import { appIdOf } from '../utils/slack-app';
+import { APP_REFUSALS } from '../utils/slack-refusals';
 import {
   SlackCliError,
   type SlackCliLogin,
@@ -28,12 +30,7 @@ const NEW_COMMAND = 'Get a new command and try again';
 /** What to tell the user of a refusal, by Slack's word for it. */
 const WORDS: Record<string, string> = {
   invalid_challenge: `Slack did not accept this code. ${NEW_COMMAND}`,
-  service_limits_exceeded:
-    'This workspace already has 10 apps, the most Slack’s free plan allows. Remove one in Slack, then try again',
-  app_approval_request_denied:
-    'An admin of this Slack turned the app down. Ask them, or use an app you have',
-  restricted_action:
-    'You may not add apps to this Slack. Ask an admin, or use an app you have',
+  ...APP_REFUSALS,
 };
 
 interface MadeApp {
@@ -242,6 +239,7 @@ export class SlackSetupService
     }
     const { appUrl, goOn, until } = held;
     if (await this.cli.signOut()) {
+      this.connection.reopen();
       await goOn();
       return;
     }
@@ -251,6 +249,7 @@ export class SlackSetupService
     }
     if (Date.now() >= until) {
       await this.cli.remove();
+      this.connection.reopen();
       this.tell(attempt, { appUrl });
       throw new SlackCliError(
         null,
@@ -292,7 +291,16 @@ export class SlackSetupService
     code: string,
   ): Promise<MadeApp | { appId: string | null }> {
     const { signal } = attempt.stop;
-    const login = await this.cli.login(ticket, code, signal);
+    const signingIn = await this.connection.whileNoneStands(() =>
+      this.cli.login(ticket, code, signal),
+    );
+    if (signingIn === null) {
+      throw new SlackCliError(
+        null,
+        'Slack was connected in another way meanwhile',
+      );
+    }
+    const login = await signingIn.begun;
     try {
       const made = await this.cli.deploy(
         login.teamId,
@@ -412,7 +420,7 @@ function newAttempt(phase: SlackSetupPhase): Attempt {
 }
 
 function pageOfApp({ tokens }: MadeApp): string | null {
-  return pageOf(tokens.appToken.split('-')[2]);
+  return pageOf(appIdOf(tokens.appToken));
 }
 
 function pageOf(appId: string | null | undefined): string | null {

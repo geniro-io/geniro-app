@@ -24,7 +24,12 @@ export type SocketNews =
       /** Connections of the same app that are not this one's: during a renewal it holds two. */
       others: number;
     }
-  | { state: 'offline' | 'failed'; problem: string };
+  | {
+      state: 'offline' | 'failed';
+      problem: string;
+      /** Slack's word for why it failed; null where it gave none. */
+      code: string | null;
+    };
 
 export interface SlackSocketOptions {
   /** A fresh one-time address for each connection. */
@@ -68,7 +73,7 @@ export class SlackSocket {
       address = await this.options.address();
     } catch (error) {
       if (error instanceof SlackApiError && !error.passing) {
-        this.fail(error.message);
+        this.fail(error.message, error.code);
       } else {
         this.dialLater(
           error instanceof SlackApiError ? error.retryAfterMs : null,
@@ -138,7 +143,7 @@ export class SlackSocket {
         return;
       case 'disconnect':
         if (frame.reason === 'link_disabled') {
-          this.fail('Socket Mode is switched off in the Slack app');
+          this.fail('Socket Mode is switched off in the Slack app', null);
         } else if (this.current === socket) {
           this.current = null;
           void this.dial();
@@ -153,10 +158,10 @@ export class SlackSocket {
     }
   }
 
-  private fail(problem: string): void {
+  private fail(problem: string, code: string | null): void {
     if (!this.stopped) {
       this.stop();
-      this.options.news({ state: 'failed', problem });
+      this.options.news({ state: 'failed', problem, code });
     }
   }
 
@@ -164,7 +169,11 @@ export class SlackSocket {
     if (this.stopped) {
       return;
     }
-    this.options.news({ state: 'offline', problem: 'Slack cannot be reached' });
+    this.options.news({
+      state: 'offline',
+      problem: 'Slack cannot be reached',
+      code: null,
+    });
     const wait =
       waitMs ?? RETRY_MS[Math.min(this.failures, RETRY_MS.length - 1)]!;
     this.failures += 1;

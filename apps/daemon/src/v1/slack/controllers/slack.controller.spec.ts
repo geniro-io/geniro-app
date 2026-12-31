@@ -3,9 +3,13 @@ import { expect, it } from 'vitest';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { SlackController } from './slack.controller';
+import { SlackCompanyController } from './slack-company.controller';
 
-it('is desktop only: a paired device may not read or change the Slack connection', () => {
-  expect(Reflect.getMetadata(GUARDS_METADATA, SlackController)).toContain(
-    DesktopOnlyGuard,
-  );
-});
+it.each([SlackController, SlackCompanyController])(
+  '%o is desktop only: a paired device may not read or change the Slack connection',
+  (controller) => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toContain(
+      DesktopOnlyGuard,
+    );
+  },
+);

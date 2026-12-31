@@ -8,6 +8,10 @@ import {
   sendFailureOf,
 } from './chats/send-failure';
 import {
+  MAX_ATTACHMENTS,
+  PHONE_ATTACHMENT_BYTES,
+} from './chats/use-attachments';
+import {
   createDaemonApis,
   daemonAnswerLost,
   daemonErrorCode,
@@ -596,6 +600,27 @@ describe('a request that carries a picture or a file over a slow link', () => {
     expect(usual?.afterMs).toBeLessThan(2 * 60_000);
     expect(daemonAnswerLost(largest?.error)).toBe(true);
     expect(largest?.afterMs).toBe(5 * 60_000);
+  });
+
+  it('gets a message with the most pictures a phone sends through a 28 KB/s uplink', async () => {
+    stubUplink(28_000);
+    const picture = 'A'.repeat(Math.ceil(PHONE_ATTACHMENT_BYTES / 3) * 4);
+
+    const outcome = await failureOf((apis) =>
+      apis.chats.sendChatMessage({
+        runId: 'r1',
+        sendMessageDto: {
+          text: 'look',
+          clientMessageId: 'm1',
+          images: Array.from({ length: MAX_ATTACHMENTS }, () => ({
+            mediaType: 'image/jpeg' as const,
+            data: picture,
+          })),
+        },
+      }),
+    );
+
+    expect(outcome).toBeNull();
   });
 
   it('gives a read no longer than before', async () => {
